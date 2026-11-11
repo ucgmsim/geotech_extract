@@ -1,24 +1,32 @@
 """Run configuration: packaged algorithm defaults plus a workspace's overrides."""
 
 import copy
+import datetime
 import hashlib
 import importlib.resources
 import json
+import math
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from geotech_extract.credentials import redact
+
 _TOP_LEVEL_TABLES = ("source", "parameters", "context")
+_SECRET_NAMES = frozenset({"key", "auth", "authorization"})
 _SECRET_SUFFIXES = (
-    "api_key",
+    "_key",
     "apikey",
-    "subscription_key",
     "token",
     "secret",
     "password",
+    "passwd",
+    "credential",
+    "credentials",
 )
+_FROM_THE_ENVIRONMENT = "secrets are read from the environment, never from this file"
 
 
 class ConfigError(ValueError):
@@ -158,41 +166,53 @@ def _is_secret_like(key: str) -> bool:
     Returns
     -------
     bool
-        True if the lowercase name is ``key`` or ends with one of the
-        secret-like suffixes.
+        True if the name, lowercased and with ``-`` and spaces read as ``_``,
+        is one of the secret-like names or ends with a secret-like suffix.
     """
-    lowered = key.lower()
-    return lowered == "key" or lowered.endswith(_SECRET_SUFFIXES)
+    normalised = key.lower().replace("-", "_").replace(" ", "_")
+    return normalised in _SECRET_NAMES or normalised.endswith(_SECRET_SUFFIXES)
 
 
-def _find_secret_like_key(value: object, prefix: str = "") -> str | None:
-    """Search nested configuration for a key named like a secret.
+def _find_problem(value: object, path: str) -> str | None:
+    """Search nested configuration for anything that must not be in it.
 
     Parameters
     ----------
     value : object
         The configuration, or a part of it.
-    prefix : str
-        The dotted path of ``value`` within the whole configuration.
+    path : str
+        The dotted path of ``value`` within the whole configuration; empty
+        for the configuration itself.
 
     Returns
     -------
     str or None
-        The dotted path of the first such key, or None if there is none.
+        A description of the first problem found, or None if there is none.
+        The problems are a key named like a secret, a string value that
+        contains a secret, a date or time value, and a non-finite number.
+        The last two cannot be recorded faithfully as JSON.
     """
     if isinstance(value, Mapping):
         for key, child in value.items():
-            dotted = f"{prefix}{key}"
+            dotted = f"{path}.{key}" if path else str(key)
             if _is_secret_like(str(key)):
-                return dotted
-            found = _find_secret_like_key(child, f"{dotted}.")
-            if found is not None:
-                return found
-    elif isinstance(value, list):
+                return f"{dotted!r} looks like a secret; {_FROM_THE_ENVIRONMENT}"
+            problem = _find_problem(child, dotted)
+            if problem is not None:
+                return problem
+        return None
+    if isinstance(value, list):
         for child in value:
-            found = _find_secret_like_key(child, prefix)
-            if found is not None:
-                return found
+            problem = _find_problem(child, path)
+            if problem is not None:
+                return problem
+        return None
+    if isinstance(value, (datetime.date, datetime.time)):
+        return f"{path!r} is a date or time; write it as a quoted string"
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"{path!r} is not a finite number"
+    if isinstance(value, str) and redact(value) != value:
+        return f"{path!r} holds what looks like a secret; {_FROM_THE_ENVIRONMENT}"
     return None
 
 
@@ -217,9 +237,10 @@ def load_config(path: Path) -> RunConfig:
     ------
     ConfigError
         If the file is missing or is not valid TOML, has a top-level key other
-        than the three tables, has a missing or empty ``source.name``, or
-        contains a key that looks like a secret. Secrets are only ever read
-        from the environment.
+        than the three tables, has a missing or empty ``source.name``,
+        contains a key or a value that looks like a secret, or contains a
+        date, a time or a non-finite number. Secrets are only ever read from
+        the environment.
     """
     try:
         with path.open("rb") as handle:
@@ -239,12 +260,9 @@ def load_config(path: Path) -> RunConfig:
         if not isinstance(raw.get(table, {}), dict):
             raise ConfigError(f"{path}: {table} must be a table")
 
-    secret_like = _find_secret_like_key(raw)
-    if secret_like is not None:
-        raise ConfigError(
-            f"{path}: {secret_like!r} looks like a secret; secrets are read "
-            "from the environment, never from this file"
-        )
+    problem = _find_problem(raw, "")
+    if problem is not None:
+        raise ConfigError(f"{path}: {problem}")
 
     source_table = raw.get("source", {})
     name = source_table.get("name")

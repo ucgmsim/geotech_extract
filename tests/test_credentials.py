@@ -1,14 +1,8 @@
 import pytest
 
-from geotech_extract import credentials
 from geotech_extract.credentials import MissingSecretError, get_secret, redact
 
 SECRET = "s3cr3t-value-0123456789"
-
-
-@pytest.fixture(autouse=True)
-def clean_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(credentials, "_registered_secrets", set())
 
 
 def test_get_secret_returns_the_value(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -16,7 +10,7 @@ def test_get_secret_returns_the_value(monkeypatch: pytest.MonkeyPatch) -> None:
     assert get_secret("GEX_TEST_SECRET") == SECRET
 
 
-@pytest.mark.parametrize("value", [None, ""])
+@pytest.mark.parametrize("value", [None, "", "   ", "\n"])
 def test_unset_or_empty_secret_is_missing(
     monkeypatch: pytest.MonkeyPatch, value: str | None
 ) -> None:
@@ -25,6 +19,14 @@ def test_unset_or_empty_secret_is_missing(
         monkeypatch.setenv("GEX_TEST_SECRET", value)
     with pytest.raises(MissingSecretError, match="GEX_TEST_SECRET"):
         get_secret("GEX_TEST_SECRET")
+
+
+def test_get_secret_strips_surrounding_whitespace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEX_TEST_SECRET", f"  {SECRET}\n")
+    assert get_secret("GEX_TEST_SECRET") == SECRET
+    assert redact(f"key={SECRET}") == "key=***"
 
 
 def test_redact_masks_registered_secrets(monkeypatch: pytest.MonkeyPatch) -> None:

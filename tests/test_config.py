@@ -74,12 +74,53 @@ def test_source_name_is_required(tmp_path: Path, text: str) -> None:
         "token",
         "password",
         "client_secret",
+        "api-key",
+        "subscription-key",
+        "Ocp-Apim-Subscription-Key",
+        "nzgd_key",
+        "secret_key",
+        "access_key",
+        "private_key",
+        "authorization",
     ],
 )
 def test_secret_like_keys_are_rejected(tmp_path: Path, key: str) -> None:
     text = f'[source]\nname = "nzgd"\n{key} = "abc"\n'
-    with pytest.raises(ConfigError, match="environment"):
+    with pytest.raises(ConfigError, match="environment") as raised:
         load_config(write(tmp_path, text))
+    assert f"source.{key}" in str(raised.value)
+
+
+@pytest.mark.parametrize("table", ["parameters.cpt", "context"])
+def test_secret_like_keys_are_rejected_in_every_table(
+    tmp_path: Path, table: str
+) -> None:
+    text = f'[source]\nname = "nzgd"\n[{table}]\ntoken = "abc"\n'
+    with pytest.raises(ConfigError, match=rf"{table}\.token"):
+        load_config(write(tmp_path, text))
+
+
+def test_values_that_look_like_secrets_are_rejected(tmp_path: Path) -> None:
+    url = "https://h.example/c/f?sv=1&sig=AbCdEf123456&se=2"
+    text = f'[source]\nname = "nzgd"\nendpoint = "{url}"\n'
+    with pytest.raises(ConfigError, match=r"source\.endpoint"):
+        load_config(write(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "since = 2024-01-01",
+        "since = 2024-01-01T00:00:00Z",
+        "since = 12:30:00",
+        "since = nan",
+        "since = inf",
+        "since = [1.0, -inf]",
+    ],
+)
+def test_values_that_cannot_be_recorded_are_rejected(tmp_path: Path, line: str) -> None:
+    with pytest.raises(ConfigError, match=r"source\.since"):
+        load_config(write(tmp_path, f'[source]\nname = "local"\n{line}\n'))
 
 
 def test_secret_like_keys_inside_arrays_of_tables_are_rejected(tmp_path: Path) -> None:

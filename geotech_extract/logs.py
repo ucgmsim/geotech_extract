@@ -6,8 +6,8 @@ from pathlib import Path
 
 from geotech_extract.credentials import redact
 
-_LOGGER_NAME = "geotech_extract"
 _FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+_installed_handlers: list[logging.Handler] = []
 
 
 class RedactingFormatter(logging.Formatter):
@@ -30,11 +30,12 @@ class RedactingFormatter(logging.Formatter):
 
 
 def configure_logging(level: int = logging.INFO, log_file: Path | None = None) -> None:
-    """Send the package's log output to stderr and, optionally, a file.
+    """Send all log output to stderr and, optionally, a file, redacted.
 
-    Every handler redacts secrets. The package logger stops propagating to
-    the root logger, so no other handler can emit an unredacted record.
-    Calling this again replaces the handlers installed by the previous call.
+    The handlers go on the root logger, so records from this package, from
+    other libraries and from the ``warnings`` module all pass through the
+    redacting formatter. Calling this again replaces the handlers installed by
+    the previous call and leaves any other handler alone.
 
     Parameters
     ----------
@@ -43,10 +44,11 @@ def configure_logging(level: int = logging.INFO, log_file: Path | None = None) -
     log_file : Path or None
         A file to append log output to, in addition to stderr.
     """
-    logger = logging.getLogger(_LOGGER_NAME)
-    for handler in list(logger.handlers):
-        logger.removeHandler(handler)
+    root = logging.getLogger()
+    for handler in _installed_handlers:
+        root.removeHandler(handler)
         handler.close()
+    _installed_handlers.clear()
 
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stderr)]
     if log_file is not None:
@@ -54,7 +56,8 @@ def configure_logging(level: int = logging.INFO, log_file: Path | None = None) -
     formatter = RedactingFormatter(_FORMAT)
     for handler in handlers:
         handler.setFormatter(formatter)
-        logger.addHandler(handler)
+        root.addHandler(handler)
+        _installed_handlers.append(handler)
 
-    logger.setLevel(level)
-    logger.propagate = False
+    root.setLevel(level)
+    logging.captureWarnings(True)

@@ -25,17 +25,19 @@ def get_secret(env_var: str) -> str:
     Returns
     -------
     str
-        The secret.
+        The secret, without surrounding whitespace.
 
     Raises
     ------
     MissingSecretError
-        If the variable is unset or empty. The message names the variable and
-        never contains a value.
+        If the variable is unset, empty or only whitespace. The message names
+        the variable and never contains a value.
     """
-    value = os.environ.get(env_var, "")
+    value = os.environ.get(env_var, "").strip()
     if not value:
-        raise MissingSecretError(f"environment variable {env_var} is not set")
+        raise MissingSecretError(
+            f"environment variable {env_var} is not set or is empty"
+        )
     _registered_secrets.add(value)
     return value
 

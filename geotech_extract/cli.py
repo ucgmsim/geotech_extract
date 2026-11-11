@@ -1,13 +1,19 @@
 """The ``gex`` command."""
 
 import re
+import signal
+import sys
+import traceback
 from pathlib import Path
+from types import FrameType, TracebackType
 from typing import Annotated
 
 import typer
 
 import geotech_extract
+from geotech_extract.credentials import redact
 from geotech_extract.fileio import atomic_path
+from geotech_extract.logs import configure_logging
 from geotech_extract.workspace import Workspace
 
 _SUMMARY = "Extract, standardise and curate geotechnical investigation data."
@@ -22,7 +28,14 @@ _STARTER_CONFIG = """\
 name = "{source}"
 """
 
-app = typer.Typer(no_args_is_help=True, add_completion=False, help=_SUMMARY)
+# Typer's own exception rendering can print local variables, which may hold
+# a secret, so it is switched off; `run` installs a redacting hook instead.
+app = typer.Typer(
+    no_args_is_help=True,
+    add_completion=False,
+    help=_SUMMARY,
+    pretty_exceptions_enable=False,
+)
 
 
 def _print_version(requested: bool) -> None:
@@ -127,3 +140,59 @@ def init(
             _STARTER_CONFIG.format(source=source), encoding="utf-8"
         )
     typer.echo(f"Wrote a starter configuration to {target.config_path}")
+
+
+def _redacting_excepthook(
+    exc_type: type[BaseException],
+    exc: BaseException,
+    exc_traceback: TracebackType | None,
+) -> None:
+    """Print an uncaught exception to stderr with secrets removed.
+
+    Parameters
+    ----------
+    exc_type : type[BaseException]
+        The exception's class.
+    exc : BaseException
+        The exception.
+    exc_traceback : TracebackType or None
+        Its traceback.
+    """
+    text = "".join(traceback.format_exception(exc_type, exc, exc_traceback))
+    sys.stderr.write(redact(text))
+
+
+def _exit_on_sigterm(signum: int, frame: FrameType | None) -> None:
+    """Turn a termination signal into a normal interpreter exit.
+
+    Exiting through ``SystemExit`` lets ``finally`` blocks and context
+    managers run, so temporary files are removed and locks are released.
+
+    Parameters
+    ----------
+    signum : int
+        The signal number.
+    frame : FrameType or None
+        The interrupted stack frame; unused.
+
+    Raises
+    ------
+    SystemExit
+        Always, with the conventional exit status ``128 + signum``.
+    """
+    raise SystemExit(128 + signum)
+
+
+def run() -> None:
+    """Run the ``gex`` command with its process-wide safeguards in place.
+
+    This is the console entry point. It routes log output and warnings
+    through the redacting formatter, prints any uncaught exception with
+    secrets removed, and makes a termination signal exit cleanly.
+    """
+    configure_logging()
+    sys.excepthook = _redacting_excepthook
+    signal.signal(signal.SIGTERM, _exit_on_sigterm)
+    # Calling the underlying Click command, not `app()`, keeps Typer from
+    # replacing the exception hook installed above.
+    typer.main.get_command(app)()

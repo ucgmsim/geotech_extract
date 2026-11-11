@@ -1,3 +1,6 @@
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -36,7 +39,45 @@ def test_create_is_idempotent_and_preserves_content(tmp_path: Path) -> None:
 def test_lock_is_exclusive_and_released(tmp_path: Path) -> None:
     ws = Workspace(tmp_path)
     ws.create()
-    with ws.lock(), pytest.raises(WorkspaceLockedError), Workspace(tmp_path).lock():
+    with ws.lock():
+        started = time.monotonic()
+        with (
+            pytest.raises(WorkspaceLockedError, match=str(tmp_path)),
+            Workspace(tmp_path).lock(),
+        ):
+            pass
+        assert time.monotonic() - started < 1.0
+    with ws.lock():
         pass
+
+
+HOLD_THE_LOCK = """
+import sys
+from pathlib import Path
+
+from geotech_extract.workspace import Workspace
+
+with Workspace(Path(sys.argv[1])).lock():
+    print("locked", flush=True)
+    sys.stdin.readline()
+"""
+
+
+def test_lock_is_exclusive_across_processes(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    ws.create()
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_THE_LOCK, str(tmp_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == "locked"
+        with pytest.raises(WorkspaceLockedError), ws.lock():
+            pass
+    finally:
+        holder.communicate(input="\n", timeout=10)
     with ws.lock():
         pass
