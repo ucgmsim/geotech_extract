@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=77", "setuptools-scm"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geotech-extract"
+authors = [{ name = "ucgmsim" }]
+description = "Extract, standardise and curate geotechnical investigation data (CPT and borehole/SPT) from heterogeneous source files"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-cov>=5"]
+
+[project.urls]
+Repository = "https://github.com/ucgmsim/geotech_extract"
+
+[dependency-groups]
+dev = ["deptry", "npdlint", "ruff", "ty"]
+
+[tool.setuptools_scm]
+fallback_version = "0.0.0"
+
+[tool.setuptools.packages.find]
+include = ["geotech_extract*"]
+
+[tool.setuptools.package-data]
+geotech_extract = ["py.typed", "resources/*"]
+
+[tool.deptry]
+pep621_dev_dependency_groups = ["test"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+extend-select = [
+  "I",       # isort imports
+  "W605",    # invalid escape sequences
+  "N",       # naming
+  "D101", "D102", "D103", "D105", "D107",  # missing docstrings
+  "UP032",   # f-string instead of format call
+  "UP035",   # deprecated standard-library imports
+  "ANN001",  # missing argument annotations
+  "BLE001",  # blind except
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.isort]
+known-first-party = ["geotech_extract"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["D104"]
+"tests/**.py" = ["D"]
+
+[tool.npdlint]
+include = ["geotech_extract"]
+extend-exclude = ["__init__.py"]
+numpydoc-compat = false
+select = [
+  "GL05", "GL08", "GL10",
+  "PR01", "PR02", "PR03", "PR04", "PR05", "PR06", "PR07",
+  "RT01", "RT02", "RT03", "RT04",
+  "YD01",
+]
