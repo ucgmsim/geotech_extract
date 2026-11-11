@@ -42,6 +42,8 @@ def test_old_a_against_old_b(mode: str) -> None:
 @pytest.mark.parametrize("mode", ["index", "sample", "full"])
 def test_old_a_against_new(mode: str) -> None:
     differences = compare_outputs(
-        finished_run("old-a", mode), finished_run("new", mode), rules_for(mode)
+        finished_run("old-a", mode),
+        finished_run("new", mode),
+        rules_for(mode, renamed=True),
     )
     assert differences == []

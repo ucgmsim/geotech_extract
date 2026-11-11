@@ -28,3 +28,10 @@ def test_the_ignore_rules_are_the_same_in_every_mode() -> None:
 def test_unknown_mode_is_rejected() -> None:
     with pytest.raises(KeyError):
         rules_for("everything")
+
+
+def test_the_package_rename_is_declared_only_for_old_against_new() -> None:
+    assert rules_for("sample").declared_replacements == {}
+    assert rules_for("sample", renamed=True).declared_replacements == {
+        "dedup_run.config_snapshot_json": (("nzgd.dedup.", "geotech_extract.dedup."),)
+    }

@@ -221,3 +221,19 @@ def test_csv_ignored_column_may_differ(tmp_path: Path) -> None:
     differences = compare_outputs(old, new, rules)
     assert [d.item for d in differences] == ["report.csv"]
     assert "line 3" in differences[0].detail
+
+
+def test_sqlite_declared_replacement_is_applied_to_the_old_side(tmp_path: Path) -> None:
+    write_db(tmp_path / "old.db", [(1, 1.5, "old_name.dedup.selector")])
+    write_db(tmp_path / "new.db", [(1, 1.5, "new_name.dedup.selector")])
+    write_db(tmp_path / "other.db", [(1, 1.5, "new_name.dedup.something_else")])
+    rules = Rules(
+        {},
+        frozenset(),
+        (),
+        (),
+        declared_replacements={"cptreport.built": (("old_name.", "new_name."),)},
+    )
+    assert compare_sqlite(tmp_path / "old.db", tmp_path / "new.db", NO_RULES) != []
+    assert compare_sqlite(tmp_path / "old.db", tmp_path / "new.db", rules) == []
+    assert compare_sqlite(tmp_path / "old.db", tmp_path / "other.db", rules) != []

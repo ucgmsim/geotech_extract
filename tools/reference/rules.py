@@ -54,6 +54,22 @@ _REQUIRED = {
 }
 
 
-def rules_for(mode: str) -> Rules:
-    """Return the comparison rules for one run mode."""
-    return replace(RULES, require_non_empty=_REQUIRED[mode])
+# The one intended difference between the old code and the ported code: the
+# package was renamed, and a dedup run records the dotted path of the function
+# it used to pick a canonical report. Not applied when comparing two runs of
+# the old code.
+_RENAME = {
+    "dedup_run.config_snapshot_json": (("nzgd.dedup.", "geotech_extract.dedup."),)
+}
+
+
+def rules_for(mode: str, renamed: bool = False) -> Rules:
+    """Return the comparison rules for one run mode.
+
+    Pass ``renamed=True`` when the second side is the ported code.
+    """
+    return replace(
+        RULES,
+        require_non_empty=_REQUIRED[mode],
+        declared_replacements=_RENAME if renamed else {},
+    )

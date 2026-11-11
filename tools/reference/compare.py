@@ -27,7 +27,10 @@ class Rules:
     `ignored_columns` maps a database table name to columns whose values are
     run-dependent, and `ignored_csv_columns` does the same for a CSV file,
     named by its path relative to the output root. `ignored_paths` are glob
-    patterns relative to the output root. `require_non_empty` lists relative paths, or ``path:table`` entries,
+    patterns relative to the output root. `declared_replacements` maps a
+    ``table.column`` to text replacements applied to the old side's values
+    before comparing: an intended, named difference between old and new, as
+    opposed to output that differs from run to run. `require_non_empty` lists relative paths, or ``path:table`` entries,
     that must exist on both sides and hold at least one file or row.
     """
 
@@ -36,6 +39,9 @@ class Rules:
     ignored_paths: tuple[str, ...]
     require_non_empty: tuple[str, ...]
     ignored_csv_columns: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    declared_replacements: Mapping[str, tuple[tuple[str, str], ...]] = field(
+        default_factory=dict
+    )
 
 
 def compare_frames(old: pd.DataFrame, new: pd.DataFrame) -> str | None:
@@ -77,6 +83,20 @@ def _sorted_rows(
     )
 
 
+def _with_replacements(
+    row: tuple[object, ...], replacements: Mapping[int, tuple[tuple[str, str], ...]]
+) -> tuple[object, ...]:
+    """Apply the declared text replacements to the text cells of one row."""
+    cells = list(row)
+    for index, pairs in replacements.items():
+        cell = cells[index]
+        if isinstance(cell, str):
+            for old_text, new_text in pairs:
+                cell = cell.replace(old_text, new_text)
+            cells[index] = cell
+    return tuple(cells)
+
+
 def _compare_sqlite(old: Path, new: Path, rules: Rules, label: str) -> list[Difference]:
     differences = []
     old_connection, new_connection = _connect(old), _connect(new)
@@ -102,7 +122,14 @@ def _compare_sqlite(old: Path, new: Path, rules: Rules, label: str) -> list[Diff
                 _sorted_rows(old_connection, table, compared),
                 _sorted_rows(new_connection, table, compared),
             )
+            replacements = {
+                index: rules.declared_replacements[f"{table}.{name}"]
+                for index, name in enumerate(compared)
+                if f"{table}.{name}" in rules.declared_replacements
+            }
             for position, (old_row, new_row) in enumerate(pairs, start=1):
+                if old_row is not None and replacements:
+                    old_row = _with_replacements(old_row, replacements)
                 if old_row != new_row:
                     differences.append(
                         Difference(
