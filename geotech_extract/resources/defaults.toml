@@ -1,0 +1,5 @@
+# Packaged algorithm defaults. A workspace's config.toml overrides these in its
+# own [parameters] table. Later phases add extraction and deduplication
+# parameters here.
+
+[parameters]
