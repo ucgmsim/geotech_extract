@@ -1,10 +1,11 @@
 """Compare two sets of pipeline outputs for exact equality."""
 
+import csv
 import fnmatch
 import gzip
 import sqlite3
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import zip_longest
 from pathlib import Path
 
@@ -24,8 +25,9 @@ class Rules:
     """What a comparison may ignore and what it must find.
 
     `ignored_columns` maps a database table name to columns whose values are
-    run-dependent. `ignored_paths` are glob patterns relative to the output
-    root. `require_non_empty` lists relative paths, or ``path:table`` entries,
+    run-dependent, and `ignored_csv_columns` does the same for a CSV file,
+    named by its path relative to the output root. `ignored_paths` are glob
+    patterns relative to the output root. `require_non_empty` lists relative paths, or ``path:table`` entries,
     that must exist on both sides and hold at least one file or row.
     """
 
@@ -33,6 +35,7 @@ class Rules:
     ignored_tables: frozenset[str]
     ignored_paths: tuple[str, ...]
     require_non_empty: tuple[str, ...]
+    ignored_csv_columns: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
 
 def compare_frames(old: pd.DataFrame, new: pd.DataFrame) -> str | None:
@@ -129,8 +132,21 @@ def _read_text(path: Path) -> list[str]:
         return handle.read().splitlines()
 
 
-def _compare_text(old: Path, new: Path) -> str | None:
-    old_lines, new_lines = _read_text(old), _read_text(new)
+def _without_columns(lines: list[str], ignored: frozenset[str]) -> list[list[str]]:
+    """Parse CSV lines and drop the named columns from every row."""
+    rows = list(csv.reader(lines))
+    if not rows:
+        return rows
+    kept = [position for position, name in enumerate(rows[0]) if name not in ignored]
+    return [[row[position] for position in kept if position < len(row)] for row in rows]
+
+
+def _compare_text(old: Path, new: Path, ignored: frozenset[str]) -> str | None:
+    old_lines: list[str] | list[list[str]] = _read_text(old)
+    new_lines: list[str] | list[list[str]] = _read_text(new)
+    if ignored:
+        old_lines = _without_columns(_read_text(old), ignored)
+        new_lines = _without_columns(_read_text(new), ignored)
     for number, (old_line, new_line) in enumerate(
         zip_longest(old_lines, new_lines), start=1
     ):
@@ -196,7 +212,8 @@ def compare_outputs(old_root: Path, new_root: Path, rules: Rules) -> list[Differ
             differences.extend(_compare_sqlite(old, new, rules, name))
             continue
         elif name.endswith((".csv", ".csv.gz")):
-            detail = _compare_text(old, new)
+            ignored = rules.ignored_csv_columns.get(name, frozenset())
+            detail = _compare_text(old, new, ignored)
         else:
             detail = None if old.read_bytes() == new.read_bytes() else "bytes differ"
         if detail is not None:

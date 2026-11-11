@@ -202,3 +202,22 @@ def test_require_non_empty_fails_on_empty_directory(tmp_path: Path) -> None:
     write_traces(old)
     write_traces(new)
     assert compare_outputs(old, new, rules) == []
+
+
+def test_csv_ignored_column_may_differ(tmp_path: Path) -> None:
+    old, new = two_roots(tmp_path)
+    (old / "report.csv").write_text("id,merged_at\n1,monday\n2,monday\n")
+    (new / "report.csv").write_text("id,merged_at\n1,tuesday\n2,tuesday\n")
+    rules = Rules(
+        {},
+        frozenset(),
+        (),
+        (),
+        ignored_csv_columns={"report.csv": frozenset({"merged_at"})},
+    )
+    assert compare_outputs(old, new, NO_RULES) != []
+    assert compare_outputs(old, new, rules) == []
+    (new / "report.csv").write_text("id,merged_at\n1,tuesday\n3,tuesday\n")
+    differences = compare_outputs(old, new, rules)
+    assert [d.item for d in differences] == ["report.csv"]
+    assert "line 3" in differences[0].detail

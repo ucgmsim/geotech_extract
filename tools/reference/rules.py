@@ -25,6 +25,14 @@ RULES = Rules(
     # Step logs, timings and the configuration written for the run.
     ignored_paths=("logs/*",),
     require_non_empty=(),
+    # Wall-clock times in the dedup reports. Each was seen to differ between
+    # two runs of the old code and is the only column that did.
+    ignored_csv_columns={
+        "dedup_report.csv": frozenset({"merged_at"}),
+        "quality_filter_report.csv": frozenset({"rejected_at"}),
+        "quality_reject_record_report.csv": frozenset({"deleted_at"}),
+        "supplemental_consolidation_report.csv": frozenset({"consolidated_at"}),
+    },
 )
 
 _REQUIRED = {
