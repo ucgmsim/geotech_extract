@@ -1,0 +1,51 @@
+"""What an equivalence comparison may ignore, and what each run must produce.
+
+Every ignored column or path is run-dependent output: it differs between two
+runs of the same code. Each carries its reason. Nothing may be added here to
+make a comparison of the old code with the new code pass.
+"""
+
+from dataclasses import replace
+
+from tools.reference.compare import Rules
+
+RULES = Rules(
+    ignored_columns={
+        # Wall-clock times, the run's own database path, and the git state of
+        # the folder the code ran from.
+        "dedup_run": frozenset(
+            {"started_at", "finished_at", "source_db_path", "script_version"}
+        ),
+        # Wall-clock times.
+        "dedup_audit": frozenset({"merged_at"}),
+        "quality_reject": frozenset({"rejected_at"}),
+        "quality_reject_record": frozenset({"deleted_at"}),
+    },
+    ignored_tables=frozenset(),
+    # Step logs, timings and the configuration written for the run.
+    ignored_paths=("logs/*",),
+    require_non_empty=(),
+)
+
+_REQUIRED = {
+    "index": ("index.csv.gz", "location_sidecar.csv.gz"),
+    "sample": (
+        "cpt_trace",
+        "failed_cpt_trace",
+        "supplemental_values",
+        "main.db:cptreport",
+        "main.db:cptmeasurements",
+        "main.db:sptreport",
+        "main.db:sptmeasurements",
+        "main.db:nzgdrecord",
+        "main_deduped.db:dedup_audit",
+        "temp_spt_ags.db:sptreport",
+        "temp_spt_pdf.db:sptreport",
+    ),
+    "full": ("cpt_trace", "failed_cpt_trace"),
+}
+
+
+def rules_for(mode: str) -> Rules:
+    """Return the comparison rules for one run mode."""
+    return replace(RULES, require_non_empty=_REQUIRED[mode])
