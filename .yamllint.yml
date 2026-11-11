@@ -1,0 +1,11 @@
+# Every YAML file here is a GitHub Actions workflow or a hook config, and
+# yamllint's defaults flag things Actions requires.
+extends: default
+
+rules:
+  document-start: disable
+  truthy:
+    check-keys: false
+  line-length:
+    max: 140
+    allow-non-breakable-words: true

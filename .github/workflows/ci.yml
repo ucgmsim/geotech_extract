@@ -1,0 +1,18 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    uses: ucgmsim/meta-ci-action/.github/workflows/ci.yml@v2
+    with:
+      # Docstring scope and exclusions come from [tool.npdlint] in pyproject.toml.
+      exclude-init: false
+      # Test paths come from [tool.pytest.ini_options].
+      pytest-paths: ""
+      enable-coverage: true
+      cov-package: geotech_extract
+      cov-fail-under: 95
