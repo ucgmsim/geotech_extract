@@ -1,0 +1,270 @@
+"""Run the old or the new pipeline steps in the reference workspace.
+
+The old code and the new code each run from their own snapshot folder, with
+the same interpreter and libraries, on the same inputs. See README.md.
+"""
+
+import argparse
+import csv
+import os
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from tools.reference.workspace import (
+    OLD_COMMIT,
+    RunPaths,
+    link_sample_mirror,
+    new_settings,
+    old_config,
+    run_paths,
+    write_sample_index,
+)
+
+MINIMUM_FREE_BYTES = 20 * 10**9
+OLD_RESOURCES = Path("nzgd") / "resources"
+PRISTINE_FILES = {
+    "config.yaml": "nzgd/resources/config.yaml",
+    "location_sidecar.csv.gz": "nzgd/resources/nzgd_id_to_location.csv.gz",
+    "investigation_catalog.csv.gz": (
+        "nzgd/resources/nzgd_catalogs_from_api/"
+        "current_nzgd_investigation_catalog.csv.gz"
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Step:
+    """One step of the pipeline, as the old and the new code name it."""
+
+    name: str
+    old_module: str
+    new_module: str
+    modes: tuple[str, ...]
+    takes_source_db: bool = False
+
+
+STEPS = (
+    Step("index", "metadata.build_nzgd_index", "build_nzgd_index", ("index",)),
+    Step(
+        "cpt_traces",
+        "extract.cpt.extract_cpt_trace_arrays",
+        "extract_cpt_trace_arrays",
+        ("sample", "full"),
+    ),
+    Step(
+        "supplemental_search",
+        "extract.cpt.extract_all_potential_cpt_supplemental_values",
+        "extract_all_potential_cpt_supplemental_values",
+        ("sample",),
+    ),
+    Step(
+        "supplemental_filter",
+        "extract.cpt.filter_potential_cpt_supplemental_values",
+        "filter_potential_cpt_supplemental_values",
+        ("sample",),
+    ),
+    Step(
+        "create_db",
+        "db.create_empty_db_and_fill_support_tables",
+        "create_empty_db_and_fill_support_tables",
+        ("sample",),
+    ),
+    Step("spt", "extract.bh.extract_spt", "extract_spt", ("sample",)),
+    Step("load_cpt", "db.put_cpts_in_db", "put_cpts_in_db", ("sample",)),
+    Step("load_spt", "db.put_spt_in_main_db", "put_spt_in_main_db", ("sample",)),
+    Step("load_metadata", "db.put_nzgd_metadata", "put_nzgd_metadata", ("sample",)),
+    Step("dedup", "db.deduplicate", "deduplicate", ("sample",), takes_source_db=True),
+    Step(
+        "summary",
+        "metadata.make_metadata_summary_csv",
+        "make_metadata_summary_csv",
+        ("sample",),
+    ),
+)
+
+
+def steps_for(mode: str) -> list[Step]:
+    """List the steps a mode runs, in pipeline order."""
+    return [step for step in STEPS if mode in step.modes]
+
+
+def command_for(step: Step, label: str, python: Path, paths: RunPaths) -> list[str]:
+    """Build the command that runs one step with the old or the new code."""
+    if label == "new":
+        module = f"geotech_extract.legacy_scripts.{step.new_module}"
+    else:
+        module = f"nzgd.scripts.{step.old_module}"
+    command = [str(python), "-m", module]
+    if step.takes_source_db:
+        command += ["--source", str(paths.main_db)]
+    return command
+
+
+def _required_directory(variable: str) -> Path:
+    value = os.environ.get(variable)
+    if not value:
+        sys.exit(f"{variable} is not set; see tools/reference/README.md")
+    return Path(value)
+
+
+def _snapshot(repository: Path, commit: str, target: Path) -> None:
+    """Unpack the tracked files of one commit into a fresh folder."""
+    target.mkdir(parents=True)
+    archive = subprocess.Popen(
+        ["git", "-C", str(repository), "archive", commit], stdout=subprocess.PIPE
+    )
+    subprocess.run(["tar", "-x", "-C", str(target)], stdin=archive.stdout, check=True)
+    if archive.wait() != 0:
+        sys.exit(f"git archive of {commit} failed")
+    resolved = subprocess.run(
+        ["git", "-C", str(repository), "rev-parse", commit],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    (target / "COMMIT").write_text(resolved.stdout)
+
+
+def _ensure_pristine(old_repository: Path, pristine: Path) -> None:
+    """Save the old repository's inputs exactly as committed."""
+    pristine.mkdir(parents=True, exist_ok=True)
+    for name, tracked_path in PRISTINE_FILES.items():
+        if not (pristine / name).exists():
+            content = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(old_repository),
+                    "show",
+                    f"{OLD_COMMIT}:{tracked_path}",
+                ],
+                capture_output=True,
+                check=True,
+            )
+            (pristine / name).write_bytes(content.stdout)
+
+
+def _sample_ids(reference: Path) -> list[int]:
+    with (reference / "inputs" / "sample_ids.csv").open(newline="") as handle:
+        return [int(row["nzgd_id"]) for row in csv.DictReader(handle)]
+
+
+def main() -> None:
+    """Prepare one run's inputs and configuration, then run its steps."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--label", required=True)
+    parser.add_argument("--mode", required=True)
+    parser.add_argument(
+        "--refresh-code",
+        action="store_true",
+        help="replace the label's code snapshot before running",
+    )
+    arguments = parser.parse_args()
+    label, mode = arguments.label, arguments.mode
+
+    reference = _required_directory("GEX_REFERENCE_DIR")
+    old_repository = _required_directory("NZGD_REPO")
+    mirror = _required_directory("NZGD_MIRROR")
+    paths = run_paths(reference, label, mode)
+    if paths.root.exists() and any(paths.root.iterdir()):
+        sys.exit(f"{paths.root} already holds a run; remove it to run again")
+    if shutil.disk_usage(reference).free < MINIMUM_FREE_BYTES:
+        sys.exit("less than 20 GB free; not starting a run")
+
+    code = reference / "code" / label
+    if arguments.refresh_code and code.exists():
+        shutil.rmtree(code)
+    if not code.exists():
+        if label == "new":
+            _snapshot(Path.cwd(), "HEAD", code)
+        else:
+            _snapshot(old_repository, OLD_COMMIT, code)
+    pristine = reference / "inputs" / "pristine"
+    _ensure_pristine(old_repository, pristine)
+    original = yaml.safe_load((pristine / "config.yaml").read_text())
+
+    paths.logs.mkdir(parents=True)
+    index_run = run_paths(reference, label, "index")
+    if mode == "index":
+        source_dir = mirror
+        shutil.copyfile(pristine / "location_sidecar.csv.gz", paths.location_sidecar)
+    elif mode == "sample":
+        source_dir = reference / "inputs" / "sample_mirror"
+        sample_ids = _sample_ids(reference)
+        if not source_dir.exists():
+            link_sample_mirror(mirror, sample_ids, source_dir)
+        write_sample_index(index_run.index, sample_ids, paths.index)
+    else:
+        source_dir = mirror
+        shutil.copyfile(index_run.index, paths.index)
+
+    environment = {
+        **os.environ,
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    if label == "new":
+        settings_path = paths.logs / "settings.yaml"
+        settings_path.write_text(
+            yaml.safe_dump(
+                new_settings(
+                    original,
+                    paths,
+                    source_dir,
+                    pristine / "investigation_catalog.csv.gz",
+                ),
+                sort_keys=False,
+            )
+        )
+        environment["GEX_LEGACY_SETTINGS"] = str(settings_path)
+    else:
+        config_text = yaml.safe_dump(
+            old_config(original, paths, source_dir), sort_keys=False
+        )
+        (code / OLD_RESOURCES / "config.yaml").write_text(config_text)
+        (paths.logs / "config.yaml").write_text(config_text)
+        if mode == "index":
+            shutil.copyfile(
+                paths.location_sidecar,
+                code / OLD_RESOURCES / "nzgd_id_to_location.csv.gz",
+            )
+        else:
+            shutil.copyfile(paths.index, code / OLD_RESOURCES / "nzgd_index.csv.gz")
+
+    python = reference / "env" / "bin" / "python"
+    with (paths.logs / "timings.csv").open("w", newline="") as timings:
+        writer = csv.writer(timings)
+        writer.writerow(["step", "seconds", "exit_code"])
+        for number, step in enumerate(steps_for(mode), start=1):
+            started = time.monotonic()
+            with (paths.logs / f"{number:02d}_{step.name}.log").open("w") as log:
+                done = subprocess.run(
+                    command_for(step, label, python, paths),
+                    cwd=code,
+                    env=environment,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
+            seconds = round(time.monotonic() - started, 1)
+            writer.writerow([step.name, seconds, done.returncode])
+            timings.flush()
+            print(f"{label} {mode} {step.name}: {seconds} s, exit {done.returncode}")
+            if done.returncode != 0:
+                sys.exit(done.returncode)
+
+    if label != "new" and mode == "index":
+        shutil.copyfile(code / OLD_RESOURCES / "nzgd_index.csv.gz", paths.index)
+        shutil.copyfile(
+            code / OLD_RESOURCES / "nzgd_id_to_location.csv.gz", paths.location_sidecar
+        )
+
+
+if __name__ == "__main__":
+    main()

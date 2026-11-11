@@ -1,0 +1,60 @@
+# Equivalence tooling
+
+Temporary tooling that proves the code ported into `geotech_extract` produces
+the same outputs as the code it came from (`nzgd` at commit `b02fd21`). It is
+removed once the port and the defect fixes are finished.
+
+Nothing here contains data. Everything it reads and writes lives outside the
+repository, located by three environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `GEX_REFERENCE_DIR` | The reference workspace; all outputs go under it |
+| `NZGD_REPO` | A clone of the old `nzgd` repository (read only) |
+| `NZGD_MIRROR` | The folder of downloaded source files, one sub-folder per record (read only) |
+
+## How it works
+
+The old code and the new code each run from a snapshot of their tracked files
+(`code/<label>/`), with one shared Python environment (`env/`), so both use
+the same interpreter and library versions. Each run writes to
+`runs/<label>/<mode>/`.
+
+- Labels: `old-a` and `old-b` are two runs of the old code, compared with each
+  other to find output that is not repeatable; `new` is the ported code.
+- Modes: `index` builds the record index; `sample` runs every pipeline step on
+  a fixed sample of records; `full` extracts CPT traces for every record.
+
+## Set-up, once
+
+```bash
+mkdir -p "$GEX_REFERENCE_DIR"
+uv export --all-extras --no-hashes --no-emit-project -o "$GEX_REFERENCE_DIR/requirements.txt"
+uv venv --python 3.12 "$GEX_REFERENCE_DIR/env"
+uv pip install --python "$GEX_REFERENCE_DIR/env" -r "$GEX_REFERENCE_DIR/requirements.txt"
+```
+
+## Running
+
+```bash
+python -m tools.reference.run_pipeline --label old-a --mode index
+python -m tools.reference.sample \
+  --index "$GEX_REFERENCE_DIR/runs/old-a/index/index.csv.gz" \
+  --mirror "$NZGD_MIRROR" \
+  --old-code "$GEX_REFERENCE_DIR/code/old-a" \
+  --out "$GEX_REFERENCE_DIR/inputs/sample_ids.csv"
+python -m tools.reference.run_pipeline --label old-a --mode sample
+python -m tools.reference.run_pipeline --label old-a --mode full
+```
+
+Repeat `index` and `sample` for `old-b`, and all three modes for `new`. The
+`new` snapshot is taken from the current commit; pass `--refresh-code` after
+committing a change.
+
+## Comparing
+
+```bash
+uv run pytest tests/equivalence/test_equivalence.py -q
+```
+
+The test is skipped when `GEX_REFERENCE_DIR` is not set.
