@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dynamic = ["version"]
-dependencies = ["filelock>=3.13", "typer>=0.12"]
+dependencies = ["filelock>=3.13", "pandas>=2.3", "pyarrow", "typer>=0.12"]
 
 [project.scripts]
 gex = "geotech_extract.cli:run"
@@ -25,6 +25,17 @@ Repository = "https://github.com/ucgmsim/geotech_extract"
 [dependency-groups]
 dev = ["deptry", "npdlint", "ruff", "ty"]
 
+[tool.uv]
+# The library versions that built the v0.8.2 dataset. Loosened deliberately,
+# one at a time, with an equivalence run.
+constraint-dependencies = [
+  "chardet==5.2.0", "geopandas==1.1.1", "natsort==8.4.0", "numpy==2.3.3",
+  "openpyxl==3.1.5", "pandas==2.3.2", "pdfminer.six==20250506", "peewee==3.18.2",
+  "pyarrow==21.0.0", "pyogrio==0.11.1", "pyproj==3.7.2", "python-AGS4==1.1.0",
+  "pyyaml==6.0.2", "rapidfuzz==3.14.5", "rasterio==1.4.3", "scikit-learn==1.7.2",
+  "scipy==1.16.2", "shapely==2.1.1", "toml==0.10.2", "tqdm==4.67.1", "xlrd==2.0.2",
+]
+
 [tool.setuptools_scm]
 fallback_version = "0.0.0"
 
@@ -37,8 +48,13 @@ geotech_extract = ["py.typed", "resources/*"]
 [tool.deptry]
 pep621_dev_dependency_groups = ["test"]
 
+[tool.deptry.per_rule_ignores]
+# Used through pandas as the parquet engine, never imported directly.
+DEP002 = ["pyarrow"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff.lint]
 extend-select = [
