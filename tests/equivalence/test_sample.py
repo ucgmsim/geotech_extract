@@ -2,7 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from tools.reference.sample import ids_mentioned_in_code, select_sample, signature
+from tools.reference.sample import (
+    ids_in_duplicate_clusters,
+    ids_mentioned_in_code,
+    select_sample,
+    signature,
+)
 
 STRATA = {
     "cpt:xls": list(range(1, 201)),
@@ -51,3 +56,34 @@ def test_ids_mentioned_in_code(tmp_path: Path) -> None:
     (tmp_path / "b.yaml").write_text("known_special_cases:\n  CPT_59414: corrupt\n")
     (tmp_path / "c.txt").write_text("CPT_1\n")
     assert ids_mentioned_in_code(tmp_path) == {125456, 172267, 59414}
+
+
+def test_ids_mentioned_in_code_covers_the_prose_forms(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text(
+        '# like "89. 9%" from NZGD ID 215925\n'
+        "# (e.g., NZGD IDs 31205, 97660) - if only one\n"
+        "# cpt_nzgd_ids = [218101]\n"
+        "# has been lost for nzgd_id = 187732.\n"
+    )
+    assert ids_mentioned_in_code(tmp_path) == {215925, 31205, 97660, 218101, 187732}
+
+
+def test_ids_in_duplicate_clusters() -> None:
+    rows = [
+        ("CPT", "fuzzy", 1, 2),
+        ("CPT", "hash", 3, 4),
+        ("CPT", "hash", 5, 6),
+        ("CPT", "hash", 7, 8),
+        ("BH", "hash", 9, 10),
+        ("CPT", "within_record", 11, 11),
+    ]
+    assert ids_in_duplicate_clusters(rows, hash_pairs_per_type=2) == {
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        9,
+        10,
+    }

@@ -3,8 +3,14 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from tools.reference.run_pipeline import STEPS, command_for, steps_for
+from tools.reference.run_pipeline import (
+    STEPS,
+    command_for,
+    packages_from_freeze,
+    steps_for,
+)
 from tools.reference.workspace import (
+    drop_location_rows,
     link_sample_mirror,
     new_settings,
     old_config,
@@ -202,3 +208,22 @@ def test_commands_use_the_right_module_for_old_and_new(tmp_path: Path) -> None:
         "--source",
         str(paths.main_db),
     ]
+
+
+def test_drop_location_rows_removes_a_fixed_subset(tmp_path: Path) -> None:
+    sidecar = tmp_path / "sidecar.csv.gz"
+    pd.DataFrame({"nzgd_id": range(1, 2001), "region": "x"}).to_csv(
+        sidecar, index=False
+    )
+    assert drop_location_rows(sidecar, modulus=400) == 5
+    kept = pd.read_csv(sidecar)
+    assert len(kept) == 1995
+    assert not (kept["nzgd_id"] % 400 == 0).any()
+
+
+def test_packages_from_freeze_drops_the_project_itself() -> None:
+    text = (
+        "numpy==2.3.3\n-e /somewhere/code/new\n"
+        "geotech-extract @ file:///somewhere/code/new\npandas==2.3.2\n"
+    )
+    assert packages_from_freeze(text) == ["numpy==2.3.3", "pandas==2.3.2"]

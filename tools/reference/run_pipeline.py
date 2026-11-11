@@ -6,6 +6,7 @@ the same interpreter and libraries, on the same inputs. See README.md.
 
 import argparse
 import csv
+import json
 import os
 import shutil
 import subprocess
@@ -19,6 +20,7 @@ import yaml
 from tools.reference.workspace import (
     OLD_COMMIT,
     RunPaths,
+    drop_location_rows,
     link_sample_mirror,
     new_settings,
     old_config,
@@ -27,9 +29,11 @@ from tools.reference.workspace import (
 )
 
 MINIMUM_FREE_BYTES = 20 * 10**9
+LOCATION_ROWS_MODULUS = 400
 OLD_RESOURCES = Path("nzgd") / "resources"
 PRISTINE_FILES = {
     "config.yaml": "nzgd/resources/config.yaml",
+    "index.csv.gz": "nzgd/resources/nzgd_index.csv.gz",
     "location_sidecar.csv.gz": "nzgd/resources/nzgd_id_to_location.csv.gz",
     "investigation_catalog.csv.gz": (
         "nzgd/resources/nzgd_catalogs_from_api/"
@@ -104,6 +108,22 @@ def command_for(step: Step, label: str, python: Path, paths: RunPaths) -> list[s
     if step.takes_source_db:
         command += ["--source", str(paths.main_db)]
     return command
+
+
+def packages_from_freeze(text: str) -> list[str]:
+    """List the installed third-party packages, leaving out the project itself."""
+    return sorted(
+        line
+        for line in text.splitlines()
+        if line
+        and not line.startswith("-e ")
+        and not line.lower().startswith(("geotech-extract", "geotech_extract"))
+    )
+
+
+def _output(*command: str) -> str:
+    done = subprocess.run(command, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
 
 
 def _required_directory(variable: str) -> Path:
@@ -209,6 +229,9 @@ def main() -> None:
             _install_snapshot(reference / "env", code)
         else:
             _snapshot(old_repository, OLD_COMMIT, code)
+    code_commit = (code / "COMMIT").read_text().strip()
+    if label == "new" and code_commit != _output("git", "rev-parse", "HEAD"):
+        sys.exit("the new code snapshot is not the current commit; pass --refresh-code")
     pristine = reference / "inputs" / "pristine"
     _ensure_pristine(old_repository, pristine)
     original = yaml.safe_load((pristine / "config.yaml").read_text())
@@ -217,7 +240,12 @@ def main() -> None:
     index_run = run_paths(reference, label, "index")
     if mode == "index":
         source_dir = mirror
+        # Both sides start from the committed index (so the checks against the
+        # previous index run) and from a location file with some records
+        # removed (so location classification runs).
+        shutil.copyfile(pristine / "index.csv.gz", paths.index)
         shutil.copyfile(pristine / "location_sidecar.csv.gz", paths.location_sidecar)
+        drop_location_rows(paths.location_sidecar, LOCATION_ROWS_MODULUS)
     elif mode == "sample":
         source_dir = reference / "inputs" / "sample_mirror"
         sample_ids = _sample_ids(reference)
@@ -258,10 +286,19 @@ def main() -> None:
                 paths.location_sidecar,
                 code / OLD_RESOURCES / "nzgd_id_to_location.csv.gz",
             )
-        else:
-            shutil.copyfile(paths.index, code / OLD_RESOURCES / "nzgd_index.csv.gz")
+        shutil.copyfile(paths.index, code / OLD_RESOURCES / "nzgd_index.csv.gz")
 
     python = reference / "env" / "bin" / "python"
+    provenance = {
+        "label": label,
+        "mode": mode,
+        "code_commit": code_commit,
+        "python": _output(str(python), "--version"),
+        "packages": packages_from_freeze(
+            _output("uv", "pip", "freeze", "--python", str(reference / "env"))
+        ),
+    }
+    (paths.logs / "provenance.json").write_text(json.dumps(provenance, indent=2))
     with (paths.logs / "timings.csv").open("w", newline="") as timings:
         writer = csv.writer(timings)
         writer.writerow(["step", "seconds", "exit_code"])

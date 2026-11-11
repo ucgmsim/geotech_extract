@@ -1,6 +1,6 @@
 import pytest
 
-from tools.reference.rules import RULES, rules_for
+from tools.reference.rules import MINIMUM_MERGES, RULES, rules_for
 
 
 def test_every_mode_requires_its_main_outputs() -> None:
@@ -35,3 +35,17 @@ def test_the_package_rename_is_declared_only_for_old_against_new() -> None:
     assert rules_for("sample", renamed=True).declared_replacements == {
         "dedup_run.config_snapshot_json": (("nzgd.dedup.", "geotech_extract.dedup."),)
     }
+
+
+def test_the_recorded_code_version_is_compared() -> None:
+    assert "script_version" not in RULES.ignored_columns["dedup_run"]
+
+
+def test_every_cross_record_dedup_pass_must_be_exercised() -> None:
+    assert set(MINIMUM_MERGES) == {
+        ("CPT", "hash"),
+        ("CPT", "fuzzy"),
+        ("BH", "hash"),
+        ("BH", "fuzzy"),
+    }
+    assert all(count >= 5 for count in MINIMUM_MERGES.values())

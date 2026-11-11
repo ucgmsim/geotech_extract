@@ -5,8 +5,9 @@ import csv
 import math
 import random
 import re
+import sqlite3
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -22,7 +23,10 @@ ALWAYS_INCLUDE = frozenset(
 )
 
 _DATA_EXTENSIONS = frozenset({"xls", "xlsx", "csv", "txt", "ags", "pdf"})
+HASH_PAIRS_PER_TYPE = 150
 _RECORD_TOKEN = re.compile(r"\b(?:CPT|SCPT|BH|Borehole)_(\d+)")
+# "NZGD ID 215925", "NZGD IDs 31205, 97660", "nzgd_id = 187732", "nzgd_ids = [218101]"
+_RECORD_LIST = re.compile(r"(?:\bNZGD IDs?|nzgd_ids? =) \[?((?:\d+(?:, )?)+)")
 
 
 def signature(record_dir: Path) -> str:
@@ -42,7 +46,31 @@ def ids_mentioned_in_code(root: Path) -> set[int]:
         for path in root.rglob(pattern):
             text = path.read_text(encoding="utf-8", errors="replace")
             mentioned.update(int(number) for number in _RECORD_TOKEN.findall(text))
+            for numbers in _RECORD_LIST.findall(text):
+                mentioned.update(int(number) for number in re.findall(r"\d+", numbers))
     return mentioned
+
+
+def ids_in_duplicate_clusters(
+    rows: Iterable[tuple[str, str, int, int]], hash_pairs_per_type: int
+) -> set[int]:
+    """Pick records that an earlier dedup run merged across records.
+
+    Each row is (record type, pass, kept record, merged record). Every pair
+    merged by the fuzzy pass is taken, and the first `hash_pairs_per_type`
+    pairs merged by the exact pass for each record type. Without these a
+    sample holds almost no cross-record duplicates, and those passes would
+    go unexercised.
+    """
+    chosen: set[int] = set()
+    hash_pairs: dict[str, int] = defaultdict(int)
+    for record_type, match_pass, kept, merged in rows:
+        if match_pass == "fuzzy":
+            chosen.update((kept, merged))
+        elif match_pass == "hash" and hash_pairs[record_type] < hash_pairs_per_type:
+            hash_pairs[record_type] += 1
+            chosen.update((kept, merged))
+    return chosen
 
 
 def select_sample(
@@ -76,6 +104,11 @@ def main() -> None:
     parser.add_argument("--mirror", type=Path, required=True)
     parser.add_argument("--old-code", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--dedup-db",
+        type=Path,
+        help="a deduplicated database whose cross-record merges are added to the sample",
+    )
     arguments = parser.parse_args()
 
     old_config = yaml.safe_load(
@@ -106,6 +139,18 @@ def main() -> None:
         stratum_of[int(record_id)] = stratum
 
     must_include = ALWAYS_INCLUDE | ids_mentioned_in_code(arguments.old_code)
+    if arguments.dedup_db is not None:
+        connection = sqlite3.connect(f"file:{arguments.dedup_db}?mode=ro", uri=True)
+        try:
+            merges = connection.execute(
+                "SELECT record_type, match_pass, canonical_nzgd_id, merged_nzgd_id "
+                "FROM dedup_audit WHERE match_pass IN ('hash', 'fuzzy') ORDER BY audit_id"
+            ).fetchall()
+        finally:
+            connection.close()
+        must_include |= ids_in_duplicate_clusters(merges, HASH_PAIRS_PER_TYPE)
+    not_eligible = sorted(must_include - set(stratum_of))
+    print(f"named records not eligible (wrong type or no folder): {not_eligible}")
     sample = sorted(
         set(
             select_sample(

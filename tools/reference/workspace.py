@@ -156,6 +156,20 @@ def link_sample_mirror(mirror: Path, sample_ids: Iterable[int], out: Path) -> in
     return count
 
 
+def drop_location_rows(sidecar: Path, modulus: int) -> int:
+    """Remove a fixed subset of rows from a copy of the location file.
+
+    The index build only classifies records the location file does not hold,
+    so with the complete file that code would never run. Dropping every
+    record whose ID is a multiple of `modulus` makes both the old and the new
+    code classify the same records.
+    """
+    frame = pd.read_csv(sidecar)
+    kept = frame[frame["nzgd_id"] % modulus != 0]
+    kept.to_csv(sidecar, index=False)
+    return len(frame) - len(kept)
+
+
 def write_sample_index(index: Path, sample_ids: Collection[int], out: Path) -> int:
     """Write the rows of a record index that belong to the sample."""
     frame = pd.read_csv(index, low_memory=False)

@@ -11,11 +11,10 @@ from tools.reference.compare import Rules
 
 RULES = Rules(
     ignored_columns={
-        # Wall-clock times, the run's own database path, and the git state of
-        # the folder the code ran from.
-        "dedup_run": frozenset(
-            {"started_at", "finished_at", "source_db_path", "script_version"}
-        ),
+        # Wall-clock times and the run's own database path. The recorded code
+        # version is compared: every snapshot is outside git, so it must read
+        # "unknown" on both sides.
+        "dedup_run": frozenset({"started_at", "finished_at", "source_db_path"}),
         # Wall-clock times.
         "dedup_audit": frozenset({"merged_at"}),
         "quality_reject": frozenset({"rejected_at"}),
@@ -34,6 +33,15 @@ RULES = Rules(
         "supplemental_consolidation_report.csv": frozenset({"consolidated_at"}),
     },
 )
+
+# The fewest merges of each kind the sample's dedup run must make across
+# records, so that those passes are exercised and not merely run.
+MINIMUM_MERGES = {
+    ("CPT", "hash"): 50,
+    ("CPT", "fuzzy"): 10,
+    ("BH", "hash"): 20,
+    ("BH", "fuzzy"): 5,
+}
 
 _REQUIRED = {
     "index": ("index.csv.gz", "location_sidecar.csv.gz"),

@@ -237,3 +237,131 @@ def test_sqlite_declared_replacement_is_applied_to_the_old_side(tmp_path: Path) 
     assert compare_sqlite(tmp_path / "old.db", tmp_path / "new.db", NO_RULES) != []
     assert compare_sqlite(tmp_path / "old.db", tmp_path / "new.db", rules) == []
     assert compare_sqlite(tmp_path / "old.db", tmp_path / "other.db", rules) != []
+
+
+def one_file(tmp_path: Path, name: str, old: bytes, new: bytes) -> list[Difference]:
+    old_root, new_root = two_roots(tmp_path)
+    (old_root / name).write_bytes(old)
+    (new_root / name).write_bytes(new)
+    return compare_outputs(old_root, new_root, NO_RULES)
+
+
+def parquet_pair(
+    tmp_path: Path, old: pd.DataFrame, new: pd.DataFrame
+) -> list[Difference]:
+    old_root, new_root = two_roots(tmp_path)
+    old.to_parquet(old_root / "t.parquet")
+    new.to_parquet(new_root / "t.parquet")
+    return compare_outputs(old_root, new_root, NO_RULES)
+
+
+def test_parquet_attrs_change_is_reported(tmp_path: Path) -> None:
+    old, new = frame(), frame()
+    old.attrs = {"explicit_unit_conversions": "none"}
+    new.attrs = {"explicit_unit_conversions": "kPa to MPa"}
+    assert [d.item for d in parquet_pair(tmp_path, old, new)] == ["t.parquet"]
+
+
+def test_parquet_negative_zero_is_reported(tmp_path: Path) -> None:
+    old = pd.DataFrame({"u": [0.0, 1.0]})
+    new = pd.DataFrame({"u": [-0.0, 1.0]})
+    assert [d.item for d in parquet_pair(tmp_path, old, new)] == ["t.parquet"]
+
+
+def test_parquet_index_kind_change_is_reported(tmp_path: Path) -> None:
+    old = frame()
+    new = frame().set_index(pd.Index([0, 1, 2], dtype="int64"))
+    assert [d.item for d in parquet_pair(tmp_path, old, new)] == ["t.parquet"]
+
+
+def test_unreadable_parquet_is_a_difference_not_a_crash(tmp_path: Path) -> None:
+    old_root, new_root = two_roots(tmp_path)
+    frame().to_parquet(old_root / "t.parquet")
+    (new_root / "t.parquet").write_bytes(b"")
+    assert [d.item for d in compare_outputs(old_root, new_root, NO_RULES)] == [
+        "t.parquet"
+    ]
+
+
+def loose_db(path: Path, value: object, extra_sql: str = "") -> None:
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE t (id INTEGER, x)")
+    connection.execute("INSERT INTO t VALUES (1, ?)", (value,))
+    if extra_sql:
+        connection.execute(extra_sql)
+    connection.commit()
+    connection.close()
+
+
+def test_sqlite_integer_versus_real_is_reported(tmp_path: Path) -> None:
+    loose_db(tmp_path / "old.db", 1)
+    loose_db(tmp_path / "new.db", 1.0)
+    differences = compare_sqlite(tmp_path / "old.db", tmp_path / "new.db", NO_RULES)
+    assert [d.item for d in differences] == ["old.db:t"]
+
+
+def test_sqlite_dropped_index_is_reported(tmp_path: Path) -> None:
+    loose_db(tmp_path / "old.db", 1, "CREATE INDEX t_id ON t (id)")
+    loose_db(tmp_path / "new.db", 1)
+    assert compare_sqlite(tmp_path / "old.db", tmp_path / "new.db", NO_RULES) == [
+        Difference(item="old.db:t_id", detail="only in old")
+    ]
+
+
+def test_sqlite_added_view_is_reported(tmp_path: Path) -> None:
+    loose_db(tmp_path / "old.db", 1)
+    loose_db(tmp_path / "new.db", 1, "CREATE VIEW v AS SELECT id FROM t")
+    assert compare_sqlite(tmp_path / "old.db", tmp_path / "new.db", NO_RULES) == [
+        Difference(item="old.db:v", detail="only in new")
+    ]
+
+
+def test_sqlite_constraint_change_is_reported(tmp_path: Path) -> None:
+    for name, constraint in (("old.db", ""), ("new.db", " NOT NULL")):
+        connection = sqlite3.connect(tmp_path / name)
+        connection.execute(f"CREATE TABLE t (id INTEGER{constraint})")
+        connection.execute("INSERT INTO t VALUES (1)")
+        connection.commit()
+        connection.close()
+    differences = compare_sqlite(tmp_path / "old.db", tmp_path / "new.db", NO_RULES)
+    assert [d.item for d in differences] == ["old.db:t"]
+
+
+def test_csv_line_ending_change_is_reported(tmp_path: Path) -> None:
+    differences = one_file(tmp_path, "v.csv", b"a,b\n1,2\n", b"a,b\r\n1,2\r\n")
+    assert [d.item for d in differences] == ["v.csv"]
+
+
+def test_csv_missing_final_newline_is_reported(tmp_path: Path) -> None:
+    differences = one_file(tmp_path, "v.csv", b"a,b\n1,2\n", b"a,b\n1,2")
+    assert [d.item for d in differences] == ["v.csv"]
+
+
+def test_csv_with_ignored_column_still_reports_an_extra_cell(tmp_path: Path) -> None:
+    old_root, new_root = two_roots(tmp_path)
+    (old_root / "r.csv").write_text("id,at\n1,monday\n")
+    (new_root / "r.csv").write_text("id,at\n1,tuesday,extra\n")
+    rules = Rules(
+        {}, frozenset(), (), (), ignored_csv_columns={"r.csv": frozenset({"at"})}
+    )
+    assert [d.item for d in compare_outputs(old_root, new_root, rules)] == ["r.csv"]
+
+
+def test_symbolic_link_is_reported(tmp_path: Path) -> None:
+    old_root, new_root = two_roots(tmp_path)
+    for root in (old_root, new_root):
+        (root / "real").mkdir()
+        (root / "real" / "a.txt").write_text("x")
+        (root / "link").symlink_to(root / "real", target_is_directory=True)
+    differences = compare_outputs(old_root, new_root, NO_RULES)
+    assert [d.item for d in differences] == ["link"]
+    assert "symbolic link" in differences[0].detail
+
+
+def test_require_non_empty_fails_on_a_directory_of_empty_files(tmp_path: Path) -> None:
+    old_root, new_root = two_roots(tmp_path)
+    for root in (old_root, new_root):
+        (root / "traces").mkdir()
+        (root / "traces" / "1.parquet").write_bytes(b"")
+    rules = Rules({}, frozenset(), (), ("traces",))
+    assert [d.item for d in compare_outputs(old_root, new_root, rules)] == ["traces"]
