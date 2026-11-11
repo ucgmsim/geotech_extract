@@ -6,6 +6,8 @@ dist/
 .venv/
 .env
 .env.*
+*.env
+.envrc
 .coverage
 htmlcov/
 .pytest_cache/

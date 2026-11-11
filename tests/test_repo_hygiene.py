@@ -1,7 +1,10 @@
 """Checks that nothing unfit for a public repository is tracked or committed."""
 
+import codecs
+import os
 import re
 import subprocess
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -40,15 +43,20 @@ SESSION_LINK = re.compile(r"claude\.ai/code/")
 # The top-level domain must be alphabetic, so that action references such as
 # "some-action@v1.13.0" are not mistaken for addresses.
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+# A key variable or header followed by a real-looking value. A placeholder such
+# as "<your key>" does not match.
+API_KEY_VALUE = re.compile(
+    r"(?i)(?:NZGD_API_KEY|Subscription-Key)[\"']?\s*[=:]\s*[\"']?[A-Za-z0-9]{16,}"
+)
 
 
 def path_violations(path: str, size: int) -> list[str]:
     """List the reasons a tracked path of the given size must not be tracked."""
     problems = []
     name = PurePosixPath(path).name
-    if path.startswith("docs/superpowers/"):
+    if path.startswith(("docs/superpowers/", ".superpowers/")):
         problems.append("design documents are not committed")
-    if name == ".env" or name.startswith(".env."):
+    if name in (".env", ".envrc") or name.startswith(".env.") or name.endswith(".env"):
         problems.append("environment files are not committed")
     if (
         PurePosixPath(path).suffix.lower() in FORBIDDEN_SUFFIXES
@@ -60,7 +68,7 @@ def path_violations(path: str, size: int) -> list[str]:
     return problems
 
 
-def content_violations(text: str) -> list[str]:
+def content_violations(text: str, secrets: Collection[str] = ()) -> list[str]:
     """List the kinds of forbidden content found in a tracked file's text."""
     problems = []
     if HOME_PATH.search(text):
@@ -71,6 +79,10 @@ def content_violations(text: str) -> list[str]:
         problems.append("Claude Code session link")
     if any(address not in ALLOWED_EMAILS for address in EMAIL.findall(text)):
         problems.append("e-mail address")
+    if API_KEY_VALUE.search(text):
+        problems.append("API key value")
+    if any(secret in text for secret in secrets):
+        problems.append("known secret value")
     return problems
 
 
@@ -81,17 +93,21 @@ def message_violations(message: str) -> list[str]:
     return []
 
 
-def scan_file(root: Path, rel_path: str) -> list[str]:
-    """Check one tracked file's path, size and, where it is text, its content."""
+def scan_file(root: Path, rel_path: str, secrets: Collection[str] = ()) -> list[str]:
+    """Check one tracked file's path, size and content.
+
+    Content is read as UTF-16 when it starts with a byte-order mark and as
+    UTF-8 otherwise, with undecodable bytes replaced, so that text in another
+    encoding is still searched.
+    """
     full_path = root / rel_path
     problems = path_violations(rel_path, full_path.stat().st_size)
     if rel_path in CONTENT_SCAN_EXCLUDED:
         return problems
-    try:
-        text = full_path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError:
-        return problems
-    return problems + content_violations(text)
+    data = full_path.read_bytes()
+    is_utf16 = data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    text = data.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
+    return problems + content_violations(text, secrets)
 
 
 @pytest.mark.parametrize(
@@ -102,6 +118,10 @@ def scan_file(root: Path, rel_path: str) -> list[str]:
         ("deploy/.env.production", 10),
         ("data/catalog.csv.gz", 10),
         ("results/trace.parquet", 10),
+        ("deploy/gex.env", 10),
+        ("mantle.env", 10),
+        (".envrc", 10),
+        (".superpowers/sdd/plan/progress.md", 10),
         ("geotech_extract/big.py", MAX_TRACKED_FILE_BYTES + 1),
     ],
 )
@@ -124,6 +144,9 @@ def test_path_violations_accepts(path: str) -> None:
         "https://host.example/c/f?sv=2023-11-03&sig=AbCdEfGhIjKlMnOpQrStUv%3D&se=2026",
         "Claude-Session: https://claude.ai/code/session_abc",
         "contact: someone@example.org",
+        "NZGD_API_KEY=0123456789abcdef0123456789abcdef",
+        "export NZGD_API_KEY='0123456789abcdef0123456789abcdef'",
+        "Ocp-Apim-Subscription-Key: 0123456789abcdef0123456789abcdef",
     ],
 )
 def test_content_violations_flags(text: str) -> None:
@@ -138,6 +161,9 @@ def test_content_violations_flags(text: str) -> None:
         "uses: ucgmsim/meta-ci-action/.github/workflows/ci.yml@v2",
         "@app.callback()",
         "the /home partition",
+        "NZGD_API_KEY=<your key>",
+        "reads its API key from the NZGD_API_KEY environment variable",
+        'redact(f"Subscription-Key: {SECRET}")',
     ],
 )
 def test_content_violations_accepts(text: str) -> None:
@@ -149,9 +175,20 @@ def test_message_violations() -> None:
     assert message_violations("fix: x\n\nCo-Authored-By: Someone") == []
 
 
+def test_content_violations_flags_a_known_secret_value() -> None:
+    assert content_violations("header: s3cr3t-value", secrets=["s3cr3t-value"])
+    assert content_violations("header: other", secrets=["s3cr3t-value"]) == []
+
+
 def test_scan_file_tolerates_non_utf8_bytes(tmp_path: Path) -> None:
     (tmp_path / "blob.bin").write_bytes(b"\xff\xfe\x00\x01")
     assert scan_file(tmp_path, "blob.bin") == []
+
+
+@pytest.mark.parametrize("encoding", ["latin-1", "utf-16"])
+def test_scan_file_reads_text_that_is_not_utf8(tmp_path: Path, encoding: str) -> None:
+    (tmp_path / "notes.txt").write_bytes("café: /home/someone/data/".encode(encoding))
+    assert scan_file(tmp_path, "notes.txt") == ["home-directory path"]
 
 
 def _git(*args: str) -> str:
@@ -165,11 +202,14 @@ def _git(*args: str) -> str:
 
 
 def test_tracked_files_are_clean() -> None:
+    # Where the real key is available, also prove it is in no tracked file.
+    api_key = os.environ.get("NZGD_API_KEY", "").strip()
+    secrets = [api_key] if api_key else []
     violations = [
         f"{rel}: {problem}"
         for rel in _git("ls-files", "-z").split("\0")
         if rel
-        for problem in scan_file(REPO_ROOT, rel)
+        for problem in scan_file(REPO_ROOT, rel, secrets)
     ]
     assert violations == []
 
