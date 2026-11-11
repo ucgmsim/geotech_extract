@@ -131,6 +131,29 @@ def _snapshot(repository: Path, commit: str, target: Path) -> None:
     (target / "COMMIT").write_text(resolved.stdout)
 
 
+def _install_snapshot(environment: Path, code: Path) -> None:
+    """Register the new code's snapshot in the shared environment.
+
+    The package reads its own version from installed metadata when imported,
+    so the snapshot must be installed. It is installed in place and without
+    its dependencies, which leaves the shared library versions untouched.
+    """
+    subprocess.run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            str(environment),
+            "--no-deps",
+            "-e",
+            str(code),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
 def _ensure_pristine(old_repository: Path, pristine: Path) -> None:
     """Save the old repository's inputs exactly as committed."""
     pristine.mkdir(parents=True, exist_ok=True)
@@ -183,6 +206,7 @@ def main() -> None:
     if not code.exists():
         if label == "new":
             _snapshot(Path.cwd(), "HEAD", code)
+            _install_snapshot(reference / "env", code)
         else:
             _snapshot(old_repository, OLD_COMMIT, code)
     pristine = reference / "inputs" / "pristine"

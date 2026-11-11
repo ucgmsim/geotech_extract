@@ -17,7 +17,9 @@ repository, located by three environment variables:
 
 The old code and the new code each run from a snapshot of their tracked files
 (`code/<label>/`), with one shared Python environment (`env/`), so both use
-the same interpreter and library versions. Each run writes to
+the same interpreter and library versions. The new code's snapshot is
+installed into that environment in place and without dependencies, because
+the package reads its own version from installed metadata. Each run writes to
 `runs/<label>/<mode>/`.
 
 - Labels: `old-a` and `old-b` are two runs of the old code, compared with each
