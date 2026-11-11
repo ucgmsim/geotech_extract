@@ -84,7 +84,7 @@ def _script_version() -> str:
             capture_output=True,
             text=True,
             check=False,
-            cwd=Path(__file__).resolve().parents[3],
+            cwd=Path(__file__).resolve().parents[2],
         )
         if result.returncode == 0:
             return result.stdout.strip()
