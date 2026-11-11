@@ -16,3 +16,18 @@ jobs:
       enable-coverage: true
       cov-package: geotech_extract
       cov-fail-under: 95
+
+  # The shared pytest job checks out at depth 1, so the hygiene test cannot see
+  # a pull request's own commit messages there. This job fetches full history.
+  commit-messages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No Claude Code session links in commit messages
+        run: |
+          if git log --all --format=%B | grep -n 'claude\.ai/code/'; then
+            echo "::error::A commit message contains a Claude Code session link."
+            exit 1
+          fi
