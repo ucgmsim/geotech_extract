@@ -9,3 +9,8 @@ rules:
   line-length:
     max: 140
     allow-non-breakable-words: true
+
+# Lifted unchanged from the old pipeline and replaced by defaults.toml in the
+# next stage of the port.
+ignore: |
+  geotech_extract/resources/legacy_defaults.yaml
