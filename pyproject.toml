@@ -11,19 +11,52 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dynamic = ["version"]
-dependencies = ["filelock>=3.13", "typer>=0.12"]
+dependencies = [
+  "chardet",
+  "filelock>=3.13",
+  "natsort",
+  "numpy",
+  "openpyxl",
+  "pandas>=2.3",
+  "pdfminer.six",
+  "peewee",
+  "pyarrow",
+  "python-AGS4",
+  "pyyaml",
+  "rapidfuzz",
+  "scikit-learn",
+  "scipy",
+  "toml",
+  "tqdm",
+  "typer>=0.12",
+  "xlrd",
+]
 
 [project.scripts]
 gex = "geotech_extract.cli:run"
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-cov>=5"]
+# Needed only to build the site-context supplement (location names and model
+# values at record locations).
+context = ["geopandas", "rasterio", "qcore-utils"]
 
 [project.urls]
 Repository = "https://github.com/ucgmsim/geotech_extract"
 
 [dependency-groups]
 dev = ["deptry", "npdlint", "ruff", "ty"]
+
+[tool.uv]
+# The library versions that built the v0.8.2 dataset. Loosened deliberately,
+# one at a time, with an equivalence run.
+constraint-dependencies = [
+  "chardet==5.2.0", "geopandas==1.1.1", "natsort==8.4.0", "numpy==2.3.3",
+  "openpyxl==3.1.5", "pandas==2.3.2", "pdfminer.six==20250506", "peewee==3.18.2",
+  "pyarrow==21.0.0", "pyogrio==0.11.1", "pyproj==3.7.2", "python-AGS4==1.1.0",
+  "pyyaml==6.0.2", "rapidfuzz==3.14.5", "rasterio==1.4.3", "scikit-learn==1.7.2",
+  "scipy==1.16.2", "shapely==2.1.1", "toml==0.10.2", "tqdm==4.67.1", "xlrd==2.0.2",
+]
 
 [tool.setuptools_scm]
 fallback_version = "0.0.0"
@@ -37,8 +70,13 @@ geotech_extract = ["py.typed", "resources/*"]
 [tool.deptry]
 pep621_dev_dependency_groups = ["test"]
 
+[tool.deptry.per_rule_ignores]
+# Used through pandas as the parquet and Excel engines, never imported directly.
+DEP002 = ["pyarrow", "openpyxl"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff.lint]
 extend-select = [
@@ -61,10 +99,79 @@ known-first-party = ["geotech_extract"]
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["D104"]
 "tests/**.py" = ["D"]
+# Legacy quarantine: rules that code lifted unchanged from the old pipeline
+# does not yet meet. These lists may only shrink.
+"geotech_extract/borehole/**.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
+"geotech_extract/cpt/**.py" = ["E722", "RUF015", "SIM102"]
+"geotech_extract/db/**.py" = ["N815"]
+"geotech_extract/dedup/**.py" = ["ANN001", "B023", "BLE001", "FURB192", "RUF059", "RUF100", "SIM103"]
+"geotech_extract/legacy_scripts/**.py" = ["B008", "PERF402"]
+"tests/legacy/**.py" = ["ANN001", "RUF059"]
+
+[tool.ty.src]
+# Legacy quarantine: lifted code that does not yet pass the type check. This
+# list may only shrink.
+exclude = [
+  "geotech_extract/borehole",
+  "geotech_extract/context",
+  "geotech_extract/cpt",
+  "geotech_extract/db",
+  "geotech_extract/dedup",
+  "geotech_extract/legacy_scripts",
+  "tests/legacy",
+]
+
+[tool.coverage.run]
+# Legacy quarantine: lifted modules whose tests do not yet reach the 95% gate.
+# Everything not listed here is held to the gate. This list may only shrink.
+omit = [
+  "geotech_extract/borehole/ags_miner.py",
+  "geotech_extract/borehole/ags_parser.py",
+  "geotech_extract/borehole/miner.py",
+  "geotech_extract/borehole/utils.py",
+  "geotech_extract/context/build.py",
+  "geotech_extract/context/rasters.py",
+  "geotech_extract/cpt/conditioning.py",
+  "geotech_extract/cpt/data_structures.py",
+  "geotech_extract/cpt/errors.py",
+  "geotech_extract/cpt/extraction.py",
+  "geotech_extract/cpt/info.py",
+  "geotech_extract/cpt/output.py",
+  "geotech_extract/cpt/search.py",
+  "geotech_extract/cpt/select_columns.py",
+  "geotech_extract/cpt/tasks.py",
+  "geotech_extract/cpt/validation.py",
+  "geotech_extract/cpt/workflow.py",
+  "geotech_extract/db/cpt_ids.py",
+  "geotech_extract/db/orm.py",
+  "geotech_extract/dedup/executor.py",
+  "geotech_extract/dedup/pass0_within_record.py",
+  "geotech_extract/dedup/pass1_hash.py",
+  "geotech_extract/dedup/pass2_fuzzy.py",
+  "geotech_extract/dedup/plausibility.py",
+  "geotech_extract/dedup/quality_filter.py",
+  "geotech_extract/dedup/reports.py",
+  "geotech_extract/dedup/schema.py",
+  "geotech_extract/dedup/selection.py",
+  "geotech_extract/dedup/supplemental_consolidation.py",
+  "geotech_extract/dedup/trace_compare.py",
+  "geotech_extract/dedup/verify.py",
+  "geotech_extract/legacy_scripts/*.py",
+]
 
 [tool.npdlint]
 include = ["geotech_extract"]
-extend-exclude = ["__init__.py"]
+# The folders after __init__.py are the legacy quarantine: lifted code whose
+# docstrings do not yet meet the rules. This list may only shrink.
+extend-exclude = [
+  "__init__.py",
+  "geotech_extract/borehole/",
+  "geotech_extract/context/",
+  "geotech_extract/cpt/",
+  "geotech_extract/db/",
+  "geotech_extract/dedup/",
+  "geotech_extract/legacy_scripts/",
+]
 numpydoc-compat = false
 select = [
   "GL05", "GL08", "GL10",
