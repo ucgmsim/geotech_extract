@@ -4,9 +4,11 @@ These tests verify that the fallback matching strategies correctly handle
 cases where simple substring matching fails.
 """
 
+import os
+from pathlib import Path
+
 import pytest
 
-from geotech_extract import constants
 from geotech_extract.borehole.ags_miner import (
     _collect_loca_ids_and_table_counts,
     _find_matching_loca_from_investigation,
@@ -199,8 +201,17 @@ class TestRealWorldCases:
     def test_real_world_cases(
         self, nzgd_id: int, investigation_id: str, expected_match: str
     ):
-        """Test matching with actual AGS files from problematic cases."""
-        nzgd_dir = constants.NZGD_SOURCE_DATA_DIR / str(nzgd_id)
+        """Test matching with actual AGS files from problematic cases.
+
+        The files are read from the folder of source files named by the
+        NZGD_MIRROR environment variable, which has one sub-folder per
+        record. The cases are skipped when it is not set.
+        """
+        source_dir = os.environ.get("NZGD_MIRROR")
+        if not source_dir:
+            pytest.skip("NZGD_MIRROR is not set")
+
+        nzgd_dir = Path(source_dir) / str(nzgd_id)
         ags_files = list(nzgd_dir.glob("*.ags"))
 
         if not ags_files:

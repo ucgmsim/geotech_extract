@@ -49,8 +49,9 @@ import os
 import re
 import sqlite3
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -63,6 +64,8 @@ import typer
 from geotech_extract import constants
 from geotech_extract.borehole.ags_parser import load_ags_tables
 from geotech_extract.borehole.utils import SPTReport, extract_soil_report
+from geotech_extract.config import load_defaults
+from geotech_extract.parameters import BoreholeParameters, borehole_parameters
 
 # Initialize Typer app
 app = typer.Typer()
@@ -630,31 +633,48 @@ def _find_matching_loca_from_investigation(
 
 
 @lru_cache(maxsize=1)
-def _load_index_data() -> pd.DataFrame:
-    """Load NZGD index metadata."""
+def _load_index_data(index_path: Path) -> pd.DataFrame:
+    """Load NZGD index metadata.
+
+    The most recently loaded index is kept in memory, keyed on its path, so
+    a process reads the index file of a run once.
+
+    Parameters
+    ----------
+    index_path : Path
+        The record index file.
+
+    Returns
+    -------
+    pd.DataFrame
+        The index, or an empty frame with the columns ``nzgd_id`` and
+        ``InvestigationId`` if the file is missing or cannot be read.
+    """
     try:
-        return pd.read_csv(constants.INDEX_FILE_PATH, low_memory=False)
+        return pd.read_csv(index_path, low_memory=False)
     except FileNotFoundError:
-        warnings.warn(f"Index file not found at {constants.INDEX_FILE_PATH}")
+        warnings.warn(f"Index file not found at {index_path}")
     except Exception as exc:
-        warnings.warn(f"Failed to load index file {constants.INDEX_FILE_PATH}: {exc}")
+        warnings.warn(f"Failed to load index file {index_path}: {exc}")
     return pd.DataFrame(columns=["nzgd_id", "InvestigationId"])
 
 
-def _get_investigation_id(nzgd_id: int) -> str | None:
+def _get_investigation_id(nzgd_id: int, index_path: Path) -> str | None:
     """Return the raw InvestigationId string for the given nzgd_id.
 
     Parameters
     ----------
     nzgd_id : int
         The NZGD ID to look up.
+    index_path : Path
+        The record index file to look it up in.
 
     Returns
     -------
     str | None
         The InvestigationId string if found, None otherwise.
     """
-    index_df = _load_index_data()
+    index_df = _load_index_data(index_path)
     if index_df.empty or "InvestigationId" not in index_df.columns:
         return None
 
@@ -766,10 +786,12 @@ def _filter_by_investigation(
         return df.iloc[0:0].copy()
 
 
-def _extract_density_from_description(description: str) -> list[str]:
+def _extract_density_from_description(
+    description: str, density_related_keywords: Sequence[str]
+) -> list[str]:
     """Extract density-related keywords from a soil description string.
 
-    Extracts all density-related keywords from DENSITY_RELATED_KEYWORDS along with
+    Extracts all density-related keywords from ``density_related_keywords`` along with
     their modifiers (e.g., "very", "high", "low", "medium", "well", "poorly", etc.).
     Patterns are matched in order from most specific to least specific to avoid
     double-counting (e.g., "very dense" is matched before standalone "dense").
@@ -778,6 +800,8 @@ def _extract_density_from_description(description: str) -> list[str]:
     ----------
     description : str
         Soil description text (e.g., from GEOL_DESC).
+    density_related_keywords : Sequence[str]
+        Lowercase words that mark a density description.
 
     Returns
     -------
@@ -795,12 +819,10 @@ def _extract_density_from_description(description: str) -> list[str]:
 
     # Separate single-word and multi-word keywords
     single_word_keywords = [
-        kw
-        for kw in constants.DENSITY_RELATED_KEYWORDS
-        if " " not in kw and "-" not in kw
+        kw for kw in density_related_keywords if " " not in kw and "-" not in kw
     ]
     multi_word_keywords = [
-        kw for kw in constants.DENSITY_RELATED_KEYWORDS if " " in kw or "-" in kw
+        kw for kw in density_related_keywords if " " in kw or "-" in kw
     ]
 
     # First, add patterns with modifiers + single-word keywords (most specific)
@@ -1011,7 +1033,12 @@ def _build_loca_diagnostics(
     return diagnostics
 
 
-def process_borehole(borehole_id: int, report: Path) -> BoreholeProcessingResult:
+def process_borehole(
+    borehole_id: int,
+    report: Path,
+    index_path: Path,
+    parameters: BoreholeParameters,
+) -> BoreholeProcessingResult:
     """Process a borehole report to extract SPT values and soil types.
 
     Parameters
@@ -1020,6 +1047,12 @@ def process_borehole(borehole_id: int, report: Path) -> BoreholeProcessingResult
         The borehole ID.
     report : Path
         The path to the borehole report AGS.
+    index_path : Path
+        The record index file, from which the borehole's InvestigationId is
+        read.
+    parameters : BoreholeParameters
+        The density keywords to look for and the bounds of an accepted
+        groundwater level.
 
     Returns
     -------
@@ -1030,7 +1063,7 @@ def process_borehole(borehole_id: int, report: Path) -> BoreholeProcessingResult
     """
     tables, headings = load_ags_tables(report)
 
-    investigation_id = _get_investigation_id(borehole_id)
+    investigation_id = _get_investigation_id(borehole_id, index_path)
 
     diagnostics = _build_loca_diagnostics(
         tables,
@@ -1160,7 +1193,9 @@ def process_borehole(borehole_id: int, report: Path) -> BoreholeProcessingResult
                 bottom_depth = row.get("GEOL_BASE", None)
 
             # Extract density keywords (with modifiers like "very", "high", etc.)
-            density_keywords = _extract_density_from_description(description)
+            density_keywords = _extract_density_from_description(
+                description, parameters.density_related_keywords
+            )
 
             # Try to convert depths to float
             top_depth_float = None
@@ -1222,8 +1257,8 @@ def process_borehole(borehole_id: int, report: Path) -> BoreholeProcessingResult
     # Validate groundwater_level against allowed bounds
     if groundwater_level is not None:
         if (
-            groundwater_level > constants.MAX_ALLOWED_GWL
-            or groundwater_level < constants.MIN_ALLOWED_GWL
+            groundwater_level > parameters.max_allowed_gwl
+            or groundwater_level < parameters.min_allowed_gwl
         ):
             groundwater_level = None
 
@@ -1305,6 +1340,9 @@ LABEL_RE = re.compile(r"\b(ratio|efficien(t|cy)|hammer\s+energy)\b", re.IGNORECA
 
 def process_borehole_no_exceptions(
     borehole_file_tuple: tuple[int, Path],
+    index_path: Path,
+    warnings_dir: Path,
+    parameters: BoreholeParameters,
 ) -> BoreholeProcessingResult | None:
     """Process a borehole report while suppressing exceptions.
 
@@ -1312,6 +1350,14 @@ def process_borehole_no_exceptions(
     ----------
     borehole_file_tuple : tuple[int, Path]
         A tuple containing (borehole_id, file_path).
+    index_path : Path
+        The record index file, from which the borehole's InvestigationId is
+        read.
+    warnings_dir : Path
+        The folder that receives this file's extraction status CSV.
+    parameters : BoreholeParameters
+        The density keywords to look for and the bounds of an accepted
+        groundwater level.
 
     Returns
     -------
@@ -1326,16 +1372,13 @@ def process_borehole_no_exceptions(
     # Create a unique extraction status file for this worker process
     # Use process ID and borehole ID to ensure uniqueness
     process_id = os.getpid()
-    status_file = (
-        constants.SPT_AGS_EXTRACTION_WARNINGS_DIR
-        / f"extraction_status_{process_id}_{borehole_id}.csv"
-    )
+    status_file = warnings_dir / f"extraction_status_{process_id}_{borehole_id}.csv"
 
     # Track extraction status for this file
     status_logger = ExtractionStatusLogger(status_file, borehole_id, report.name)
     with status_logger:
         try:
-            result = process_borehole(borehole_id, report)
+            result = process_borehole(borehole_id, report, index_path, parameters)
 
             # Update extraction status based on actual results
             if result:
@@ -1390,15 +1433,20 @@ def process_borehole_no_exceptions(
             return None
 
 
-def _consolidate_warning_files():
-    """Consolidate all extraction status CSV files from worker processes into a single file."""
-    if not constants.SPT_AGS_EXTRACTION_WARNINGS_DIR.exists():
+def _consolidate_warning_files(warnings_dir: Path) -> None:
+    """Consolidate all extraction status CSV files from worker processes into a single file.
+
+    Parameters
+    ----------
+    warnings_dir : Path
+        The folder holding the per-file extraction status CSVs. The
+        consolidated file is written there and the per-file ones are removed.
+    """
+    if not warnings_dir.exists():
         return
 
     # Find all extraction status CSV files
-    status_files = list(
-        constants.SPT_AGS_EXTRACTION_WARNINGS_DIR.glob("extraction_status_*.csv")
-    )
+    status_files = list(warnings_dir.glob("extraction_status_*.csv"))
 
     if not status_files:
         return
@@ -1422,9 +1470,7 @@ def _consolidate_warning_files():
         by=["nzgd_id", "file_name"], inplace=True, ignore_index=True
     )
 
-    consolidated_file = (
-        constants.SPT_AGS_EXTRACTION_WARNINGS_DIR / "all_spt_ags_extraction_status.csv"
-    )
+    consolidated_file = warnings_dir / "all_spt_ags_extraction_status.csv"
     consolidated_df.to_csv(consolidated_file, index=False)
 
     # Clean up individual status files
@@ -1628,8 +1674,17 @@ def mine_individual_borehole(
             dir_okay=False,
         ),
     ],
+    index_path: Annotated[
+        Path,
+        typer.Argument(
+            help="Path to the record index file.",
+            dir_okay=False,
+        ),
+    ],
 ):
     """Extract SPT readings from a single borehole log file.
+
+    The packaged default parameters are used.
 
     Parameters
     ----------
@@ -1637,6 +1692,9 @@ def mine_individual_borehole(
         Path to the borehole log AGS file.
     output_path : Path
         Path to the output file (a JSON file).
+    index_path : Path
+        Path to the record index file, from which the borehole's
+        InvestigationId is read.
 
     """
     match = re.search(r"(\d+)", borehole_ags.stem)
@@ -1646,7 +1704,12 @@ def mine_individual_borehole(
         )
     borehole_id = int(match.group(1))
 
-    result = process_borehole(borehole_id, borehole_ags)
+    result = process_borehole(
+        borehole_id,
+        borehole_ags,
+        index_path,
+        borehole_parameters(load_defaults()["parameters"]),
+    )
     spt_report = result.report
     with open(output_path, "w") as output:
         json.dump(
@@ -1668,6 +1731,10 @@ def mine_individual_borehole(
 def mine_borehole_log(
     input_file_tuples: list[tuple[int, Path]],
     output_path: Path,
+    index_path: Path,
+    log_path: Path,
+    warnings_dir: Path,
+    parameters: BoreholeParameters,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -1676,17 +1743,36 @@ def mine_borehole_log(
     input_file_tuples : list[tuple[int, Path]]
         List of tuples of borehole ID and path to the borehole log AGS files.
     output_path : Path
-        Path to the output SQLite database.
+        Path to the output SQLite database. It must already exist and hold
+        the support tables.
+    index_path : Path
+        The record index file, from which each borehole's InvestigationId is
+        read.
+    log_path : Path
+        Path of the CSV log of location-ID matching to write, one row per
+        mined file. Its parent folder is created.
+    warnings_dir : Path
+        The folder that receives the extraction status CSV. It is created.
+    parameters : BoreholeParameters
+        The density keywords to look for and the bounds of an accepted
+        groundwater level.
 
     """
     # Ensure warnings directory exists
-    constants.SPT_AGS_EXTRACTION_WARNINGS_DIR.mkdir(parents=True, exist_ok=True)
+    warnings_dir.mkdir(parents=True, exist_ok=True)
 
+    # Each worker process receives the paths and parameters with its task.
+    worker = partial(
+        process_borehole_no_exceptions,
+        index_path=index_path,
+        warnings_dir=warnings_dir,
+        parameters=parameters,
+    )
     with multiprocessing.Pool() as pool:
         results = [
             result
             for result in tqdm.tqdm(
-                pool.imap(process_borehole_no_exceptions, input_file_tuples),
+                pool.imap(worker, input_file_tuples),
                 total=len(input_file_tuples),
             )
             if result is not None
@@ -1700,11 +1786,11 @@ def mine_borehole_log(
 
     log_df = pd.DataFrame(log_rows, columns=LOG_COLUMNS)
     log_df.sort_values(by=["nzgd_id", "AGS_file_name"], inplace=True, ignore_index=True)
-    constants.SPT_AGS_LOG_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    log_df.to_csv(constants.SPT_AGS_LOG_FILE_PATH, index=False)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_df.to_csv(log_path, index=False)
 
     # Consolidate all warning files into a single file
-    _consolidate_warning_files()
+    _consolidate_warning_files(warnings_dir)
 
 
 if __name__ == "__main__":
