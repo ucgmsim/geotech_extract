@@ -1,5 +1,224 @@
-# Packaged algorithm defaults. A workspace's config.toml overrides these in its
-# own [parameters] table. Later phases add extraction and deduplication
-# parameters here.
+# Packaged algorithm defaults. A workspace's config.toml overrides any of these
+# in its own [parameters] table.
 
-[parameters]
+# ---------------------------------------------------------------------------
+# CPT trace extraction
+# ---------------------------------------------------------------------------
+
+[parameters.cpt]
+# A column whose name contains one of these is chosen only when there is no
+# alternative.
+avoid_columns_containing_if_possible = ["clean"]
+min_num_data_points_per_column = 3
+min_numerical_surplus_per_row = 3
+# Values that source files use to mean "no measurement".
+known_missing_value_placeholders = [
+  9999,
+  -8.888,
+  -9.999,
+  -7.7777,
+  -7.777,
+  -777,
+  -1944.2234,
+  -2592.1785,
+  -3888.4823,
+  -4999.4882,
+  -5832.7411,
+  -5184.5892,
+  -7777,
+  -7776.9999,
+  -7776.995,
+  -8888,
+  -9999,
+  -9999.0027,
+  -7.752,
+]
+
+# Text that identifies the header of each column.
+[parameters.cpt.search_patterns.depth]
+characters = ["m", "w", "h", "r", "cf"]
+substrings = ["depth", "length", "top", "h "]
+
+[parameters.cpt.search_patterns.qc]
+characters = ["q", "mpa"]
+substrings = ["qc", "q_c", "cone", "resistance", "res", "tip"]
+
+[parameters.cpt.search_patterns.fs]
+characters = ["mpa"]
+substrings = ["fs", "sleeve", "friction", "local"]
+
+[parameters.cpt.search_patterns.u]
+characters = ["u", "mpa"]
+substrings = ["u2", "u ", "pore", "water", "dynamic"]
+
+# Records whose files are known to be unusable, by record name. These belong
+# to one data source and will move to that source's profile.
+[parameters.cpt.known_special_cases]
+CPT_59414 = "corrupt_file - all data in first column"
+CPT_73271 = "corrupt_file - data columns are not recognized"
+
+[parameters.cpt.column_data_validation]
+# Minimum number of data rows needed for magnitude-based scoring.
+min_data_rows_for_scoring = 10
+# Fraction of successive depth differences that must be positive.
+depth_monotonicity_threshold = 0.9
+# Sleeve friction may have at most this fraction of negative values (small
+# negatives come from measurement uncertainty).
+max_negative_fraction_for_fs = 0.2
+
+[parameters.cpt.infer_wrong_units_thresholds]
+# Depth steps are typically about 1 cm.
+typical_depth_step_size_m = 1e-2
+# A much smaller median step means the depths are probably not in metres.
+smaller_depth_step_size_implies_not_in_m = 1e-3
+# Depths consistently above this are taken to be in centimetres.
+cm_threshold = 99
+# Depths consistently above this are taken to be in millimetres.
+mm_threshold = 999
+# Values consistently above these are taken to be in kPa.
+qc_kpa_threshold = 100
+fs_kpa_threshold = 10
+u_kpa_threshold = 5
+# "Consistently" means more than this percentage of the data points.
+percent_exceeding_threshold = 75.0
+# Values above these are certainly in kPa, not MPa.
+max_plausible_qc_mpa = 500
+max_plausible_fs_mpa = 5
+max_plausible_u_mpa = 10
+
+# ---------------------------------------------------------------------------
+# CPT supplemental values (groundwater level, pre-drill depth, tip net area
+# ratio, termination reason)
+# ---------------------------------------------------------------------------
+
+[parameters.supplemental]
+# Groundwater levels that source files use to mean "no water encountered".
+gwl_no_water_sentinels = [-30, -60, -100]
+
+[parameters.supplemental.allowed_bounds]
+max_allowed_gwl = 1000
+min_allowed_gwl = 0
+max_allowed_predrill_depth = 50
+min_allowed_predrill_depth = 0
+max_allowed_tip_net_area_ratio = 1.0
+min_allowed_tip_net_area_ratio = 0.2
+
+# ---------------------------------------------------------------------------
+# Borehole and SPT mining
+# ---------------------------------------------------------------------------
+
+[parameters.borehole]
+# The record types that are mined as boreholes. These belong to one data
+# source and will move to that source's profile.
+record_types = [
+  "Rotary Cored borehole",
+  "borehole_definition_from_previous_nzgd",
+  "Wash boring",
+  "Rotary open hole borehole",
+  "Sonic core drilling",
+]
+min_allowed_gwl = 0
+max_allowed_gwl = 1000
+# Words that mark a density description in a soil log (lowercase).
+density_related_keywords = [
+  "compact",
+  "compacted",
+  "compaction",
+  "compactor",
+  "compressibility",
+  "compressible",
+  "consolidated",
+  "consolidation",
+  "dense",
+  "densely packed",
+  "density",
+  "density index",
+  "firm",
+  "hard",
+  "impermeable",
+  "loose",
+  "loosely",
+  "loosely packed",
+  "looser",
+  "open",
+  "packed",
+  "packing",
+  "permeable",
+  "poorly compacted",
+  "porous",
+  "relative density",
+  "soft",
+  "softness",
+  "solid",
+  "stiff",
+  "stiffness",
+  "strongly compacted",
+  "tight",
+  "tightly",
+  "tightly packed",
+  "tightly-packed",
+  "voids",
+  "well compacted",
+]
+
+# ---------------------------------------------------------------------------
+# Deduplication. A dedup run records this whole table, in this order.
+# ---------------------------------------------------------------------------
+
+[parameters.dedup.hash_pass]
+stream_chunk_size = 100000
+
+[parameters.dedup.fuzzy_pass]
+spatial_radius_m = 50
+date_window_days = 90
+name_similarity_min = 80
+trace_score_max = 0.05
+trace_resample_step_m = 0.05
+containment_frac = 0.9
+
+[parameters.dedup.calibration]
+random_pair_sample_size = 5000
+
+[parameters.dedup.output]
+deduped_db_suffix = "_deduped"
+report_filename = "dedup_report.csv"
+calibration_report_filename = "calibration_report.csv"
+failures_filename = "dedup_failures.csv"
+supplemental_consolidation_report_filename = "supplemental_consolidation_report.csv"
+quality_filter_report_filename = "quality_filter_report.csv"
+quality_reject_record_report_filename = "quality_reject_record_report.csv"
+
+[parameters.dedup.within_record_supplemental.small_spread_threshold]
+predrill_depth_m = 0.5
+extracted_gwl_m = 0.5
+tip_net_area_ratio = 0.05
+
+[parameters.dedup.within_record]
+canonical_selector = "geotech_extract.dedup.canonical_selectors.default_within_record_canonical"
+# Record types that run the within-record pass. SPT is left out because every
+# SPT report is one source file, so the only mechanism left would be matching
+# traces across files, which would merge the AGS and PDF copies of a borehole.
+enabled_record_types = ["CPT"]
+
+[parameters.dedup.quality_filter]
+# Discard any report with a single constant value in one of these columns.
+enabled_record_types = ["CPT"]
+constant_columns = { CPT = ["depth_m", "qc_MPa", "fs_MPa", "u2_MPa"] }
+min_non_null_rows = 3
+
+[parameters.dedup.field_plausibility_ranges.nzgdrecord]
+latitude = [-47.5, -33.5]
+longitude = [165.0, 180.0]
+model_vs30_foster_2019_m_per_s = [50.0, 2000.0]
+model_vs30_stddev_foster_2019_ln = [0.0, 10.0]
+model_gwl_westerhoff_2018_m = [0.0, 100.0]
+model_gwl_nlm_2025_m = [0.0, 100.0]
+model_gwl_nlm_2025_stddev_m = [0.0, 100.0]
+
+[parameters.dedup.field_plausibility_ranges.cptreport]
+extracted_gwl_m = [0.01, 50.0]
+tip_net_area_ratio = [0.5, 1.0]
+predrill_depth_m = [0.0, 30.0]
+
+[parameters.dedup.field_plausibility_ranges.sptreport]
+extracted_gwl_m = [0.01, 50.0]
