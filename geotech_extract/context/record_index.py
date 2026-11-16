@@ -1,0 +1,113 @@
+"""Rebuild the record index from the current investigation catalog.
+
+Inputs are all local: the catalog, the location assignments, LINZ shapefiles,
+and the model GeoTIFFs. No NZGD API calls are made.
+"""
+
+from pathlib import Path
+
+import geopandas as gpd
+import pandas as pd
+
+from geotech_extract.context import build
+from geotech_extract.context.io_utils import atomic_write_csv_gz
+from geotech_extract.context.location import LOCATION_COLUMNS, UNCLASSIFIED
+from geotech_extract.context.rasters import (
+    MODEL_COLUMNS,
+    ModelRasters,
+    sample_model_columns,
+)
+
+
+def build_record_index(
+    catalog_path: Path,
+    assignments_path: Path,
+    index_path: Path,
+    district_boundaries: Path,
+    suburb_boundaries: Path,
+    rasters: ModelRasters,
+) -> int:
+    """Build the index; return a process exit code.
+
+    Records of the catalog that have no location assignment yet are
+    classified and appended to the assignments file. If an index already
+    exists it is replaced, after checking that no record would disappear
+    from it.
+
+    Parameters
+    ----------
+    catalog_path : Path
+        The investigation catalog.
+    assignments_path : Path
+        The location assigned to each record (the location sidecar). It must
+        exist; it is rewritten when records are added to it.
+    index_path : Path
+        The record index to write.
+    district_boundaries : Path
+        The shapefile of land districts.
+    suburb_boundaries : Path
+        The shapefile of suburbs and localities.
+    rasters : ModelRasters
+        The model rasters to sample at each record's location.
+
+    Returns
+    -------
+    int
+        0 if the index was written, 1 if the assignments file is missing.
+
+    Raises
+    ------
+    ValueError
+        If the catalog lists a record more than once.
+    RuntimeError
+        If a record of the existing index is missing from the catalog, or an
+        existing location assignment would change.
+    """
+    catalog = build.load_catalog(catalog_path)
+    if not assignments_path.exists():
+        print(f"ERROR: {assignments_path} not found.")
+        return 1
+    sidecar = pd.read_csv(assignments_path)
+    district_gdf = gpd.read_file(district_boundaries)
+    suburbs_gdf = gpd.read_file(suburb_boundaries)
+
+    sidecar, new_rows = build.update_sidecar(
+        sidecar, catalog, district_gdf, suburbs_gdf
+    )
+    nztm = build.compute_nztm(catalog)
+    print("Sampling model rasters...")
+    models = sample_model_columns(nztm, rasters)
+    index_df = build.assemble_index(catalog, sidecar, nztm, models)
+
+    added_ids: list = []
+    changed: dict = {}
+    if index_path.exists():
+        prev = pd.read_csv(index_path, low_memory=False)
+        build.check_id_superset(prev["nzgd_id"], index_df["nzgd_id"])
+        added_ids = sorted(set(index_df["nzgd_id"]) - set(prev["nzgd_id"]))
+        changed = build.diff_raw_columns(prev, index_df)
+
+    if len(new_rows):
+        atomic_write_csv_gz(sidecar, assignments_path)
+    atomic_write_csv_gz(index_df, index_path)
+
+    print(f"Wrote {index_path} ({len(index_df):,} rows).")
+    print(f"Newly classified IDs appended to sidecar: {len(new_rows)}")
+    if len(new_rows):
+        print(f"  IDs: {new_rows['nzgd_id'].tolist()}")
+        fully_unclassified = new_rows[
+            (new_rows[LOCATION_COLUMNS] == UNCLASSIFIED).all(axis=1)
+        ]
+        print(
+            f"  of which fully unclassified: {fully_unclassified['nzgd_id'].tolist()}"
+        )
+    if added_ids:
+        print(f"IDs added since previous index ({len(added_ids)}): {added_ids[:50]}")
+    if changed:
+        print("Catalog-column changes since previous index (column: changed IDs):")
+        for col, ids in changed.items():
+            shown = ids if len(ids) <= 20 else ids[:20] + ["..."]
+            print(f"  {col}: {shown}")
+    print("NaN model-value counts:")
+    print(index_df[MODEL_COLUMNS].isna().sum().to_string())
+    return 0

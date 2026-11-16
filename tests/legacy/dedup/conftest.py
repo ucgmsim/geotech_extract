@@ -204,6 +204,41 @@ def add_spt_report(
     )
 
 
+def write_source_db(path: Path, second_spt_file: str = "synthetic.ags") -> None:
+    """Write a source database that gives every dedup pass something to do.
+
+    Records 1 and 2 hold the same CPT trace (merged by the hash pass). Record
+    3 holds one report with a constant column (discarded by the quality
+    filter, which empties and deletes the record). Records 6 and 7 are close
+    together and hold nearly the same trace (merged by the fuzzy pass).
+    Boreholes 4 and 5 hold the same SPT trace (merged by the hash pass); the
+    second one's source file is `second_spt_file`.
+    """
+    varied = [(0.1, 1.0, 0.010, 0.05), (0.2, 1.1, 0.011, 0.06), (0.3, 1.2, 0.012, 0.07)]
+    constant_qc = [(depth, 2.0, fs, u2) for depth, _, fs, u2 in varied]
+    deeper = [(0.1 * i, 3.0 + 0.2 * i, 0.02 + 0.001 * i, 0.01 * i) for i in range(1, 9)]
+    deeper_perturbed = [(d, qc + 0.001, fs + 0.0001, u2) for d, qc, fs, u2 in deeper]
+    spt_trace = [(1.0, 5, 5, 5), (2.0, 7, 7, 7), (3.0, 10, 10, 10)]
+
+    conn = _make_fresh_db(path)
+    add_cpt_record(conn, 1, investigation_name="Site A", record_created_on="2024-01-15")
+    add_cpt_record(conn, 2)
+    add_cpt_report(conn, 10, 1, varied)
+    add_cpt_report(conn, 20, 2, varied)
+    add_cpt_record(conn, 3, lat=-42.0)
+    add_cpt_report(conn, 30, 3, constant_qc)
+    add_cpt_record(conn, 6, -44.0, 171.0, "Site B", "2024-03-01")
+    add_cpt_record(conn, 7, -44.0, 171.0001, "Site B", "2024-03-05")
+    add_cpt_report(conn, 60, 6, deeper)
+    add_cpt_report(conn, 70, 7, deeper_perturbed)
+    add_bh_record(conn, 4, lat=-43.0)
+    add_bh_record(conn, 5, lat=-43.0)
+    add_spt_report(conn, 100, 4, spt_trace)
+    add_spt_report(conn, 200, 5, spt_trace, source_file=second_spt_file)
+    conn.commit()
+    conn.close()
+
+
 @pytest.fixture
 def fresh_db(tmp_path: Path) -> sqlite3.Connection:
     """A blank schema-loaded DB. Each test populates it as needed."""

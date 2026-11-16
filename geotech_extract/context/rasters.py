@@ -5,13 +5,12 @@ legacy index baked nodata sentinels (e.g. -32767) into its model columns;
 this module never lets a sentinel through.
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import rasterio
-
-from geotech_extract import constants
 
 MODEL_COLUMNS = [
     "model_gwl_westerhoff_2018_m",
@@ -20,6 +19,32 @@ MODEL_COLUMNS = [
     "model_vs30_foster_2019_m_per_s",
     "model_vs30_stddev_foster_2019_ln",
 ]
+
+
+@dataclass(frozen=True)
+class ModelRasters:
+    """The model GeoTIFFs that are sampled at record locations.
+
+    Every raster is in NZTM (EPSG:2193).
+
+    Parameters
+    ----------
+    westerhoff_2018_gwl : Path
+        The raster sampled for ``model_gwl_westerhoff_2018_m``.
+    nlm_2025_gwd : Path
+        The raster sampled for ``model_gwl_nlm_2025_m``.
+    nlm_2025_gw_std : Path
+        The raster sampled for ``model_gwl_nlm_2025_stddev_m``.
+    foster_2019_vs30 : Path
+        The raster whose band 1 is sampled for
+        ``model_vs30_foster_2019_m_per_s`` and whose band 2 is sampled for
+        ``model_vs30_stddev_foster_2019_ln``.
+    """
+
+    westerhoff_2018_gwl: Path
+    nlm_2025_gwd: Path
+    nlm_2025_gw_std: Path
+    foster_2019_vs30: Path
 
 
 def sample_band(raster_path: Path, xy_pairs: list, band: int = 1) -> list:
@@ -55,11 +80,17 @@ def sample_band(raster_path: Path, xy_pairs: list, band: int = 1) -> list:
     return values
 
 
-def sample_model_columns(nztm_df: pd.DataFrame) -> pd.DataFrame:
+def sample_model_columns(nztm_df: pd.DataFrame, rasters: ModelRasters) -> pd.DataFrame:
     """Sample all five model columns for a frame with `nztm_x`/`nztm_y`.
 
-    Rows with missing NZTM coordinates get NaN in every model column. Raster
-    paths come from `geotech_extract.constants` (config.yaml).
+    Rows with missing NZTM coordinates get NaN in every model column.
+
+    Parameters
+    ----------
+    nztm_df : pd.DataFrame
+        A frame with the columns `nztm_x` (easting) and `nztm_y` (northing).
+    rasters : ModelRasters
+        The rasters to sample.
 
     Returns
     -------
@@ -72,18 +103,18 @@ def sample_model_columns(nztm_df: pd.DataFrame) -> pd.DataFrame:
         return out
     xy = list(zip(nztm_df.loc[valid, "nztm_x"], nztm_df.loc[valid, "nztm_y"]))
     out.loc[valid, "model_gwl_westerhoff_2018_m"] = sample_band(
-        constants.WESTERHOFF_2018_MODEL_PATH, xy, band=1
+        rasters.westerhoff_2018_gwl, xy, band=1
     )
     out.loc[valid, "model_gwl_nlm_2025_m"] = sample_band(
-        constants.NLM_GWD_PATH, xy, band=1
+        rasters.nlm_2025_gwd, xy, band=1
     )
     out.loc[valid, "model_gwl_nlm_2025_stddev_m"] = sample_band(
-        constants.NLM_GW_STD_PATH, xy, band=1
+        rasters.nlm_2025_gw_std, xy, band=1
     )
     out.loc[valid, "model_vs30_foster_2019_m_per_s"] = sample_band(
-        constants.FOSTER_2019_VS30_MODEL_PATH, xy, band=1
+        rasters.foster_2019_vs30, xy, band=1
     )
     out.loc[valid, "model_vs30_stddev_foster_2019_ln"] = sample_band(
-        constants.FOSTER_2019_VS30_MODEL_PATH, xy, band=2
+        rasters.foster_2019_vs30, xy, band=2
     )
     return out
