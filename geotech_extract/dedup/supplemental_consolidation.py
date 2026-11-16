@@ -14,9 +14,10 @@ filled; a valid value is never overridden.
 import json
 import sqlite3
 from collections import Counter
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
-from geotech_extract import constants
 from geotech_extract.dedup.data_types import TableConfig
 from geotech_extract.dedup.plausibility import is_useful_value
 
@@ -60,22 +61,39 @@ def consolidate_within_record_supplemental(
     conn: sqlite3.Connection,
     table_cfg: TableConfig,
     run_id: int,
+    settings: Mapping[str, Any],
     failures: list[dict] | None = None,
 ) -> tuple[int, int]:
     """Fill each nzgd_id's surviving rows with its best-available supplemental value.
 
-    Returns (n_records_changed, n_cells_filled). Writes one dedup_audit row per
-    affected nzgd_id (match_pass='supplemental_consolidation'), recording filled
-    cells in metadata_copied_json and skipped conflicts in metadata_conflicts_json.
-    If `failures` is given, a per-record error appends `{nzgd_id, error}` and
-    continues; otherwise it re-raises.
+    Writes one dedup_audit row per affected nzgd_id
+    (match_pass='supplemental_consolidation'), recording filled cells in
+    metadata_copied_json and skipped conflicts in metadata_conflicts_json.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        The deduped target database.
+    table_cfg : TableConfig
+        The tables of the record type being consolidated.
+    run_id : int
+        The dedup run the audit rows belong to.
+    settings : Mapping[str, Any]
+        The deduplication settings, for the small-spread thresholds and the
+        plausibility ranges.
+    failures : list[dict] or None
+        If given, a per-record error appends `{nzgd_id, error}` and the run
+        continues; otherwise the error is re-raised.
+
+    Returns
+    -------
+    tuple[int, int]
+        (n_records_changed, n_cells_filled).
     """
     table = table_cfg.report_table
     id_col = table_cfg.report_id_column
     cols = list(_SUPPLEMENTAL_COLUMNS) + [_GWL_METHOD_COLUMN]
-    thresholds = constants.DEDUP_CONFIG["within_record_supplemental"][
-        "small_spread_threshold"
-    ]
+    thresholds = settings["within_record_supplemental"]["small_spread_threshold"]
 
     cur = conn.cursor()
     cur.execute(
@@ -102,7 +120,7 @@ def consolidate_within_record_supplemental(
                 useful = [
                     (r[col], r["_id"])
                     for r in rows
-                    if is_useful_value(r[col], table, col)
+                    if is_useful_value(r[col], table, col, settings)
                 ]
                 recorded = [(r[col], r["_id"]) for r in rows if r[col] is not None]
 
@@ -139,7 +157,9 @@ def consolidate_within_record_supplemental(
 
                 filled = []
                 for r in rows:
-                    if r[col] == consolidated or is_useful_value(r[col], table, col):
+                    if r[col] == consolidated or is_useful_value(
+                        r[col], table, col, settings
+                    ):
                         continue  # already set, or a valid value we must not override
                     cur.execute(
                         f"UPDATE {table} SET {col} = ? WHERE {id_col} = ?",

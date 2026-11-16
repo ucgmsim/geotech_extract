@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from geotech_extract.config import load_defaults
 from geotech_extract.dedup.data_types import (
     CPT_TABLE_CONFIG,
     SPT_TABLE_CONFIG,
@@ -16,12 +17,15 @@ from geotech_extract.dedup.executor import apply_merge_plan
 from geotech_extract.dedup.pass1_hash import generate_hash_merge_plan
 from geotech_extract.dedup.schema import apply_dedup_schema
 from geotech_extract.dedup.trace_compare import trace_depth_extent
+from geotech_extract.parameters import dedup_parameters
 from tests.legacy.dedup.conftest import (
     add_bh_record,
     add_cpt_record,
     add_cpt_report,
     add_spt_report,
 )
+
+_SETTINGS = dedup_parameters(load_defaults()["parameters"])
 
 
 def _start_run(conn: sqlite3.Connection) -> int:
@@ -61,7 +65,9 @@ def test_exact_duplicate_pair_is_merged(fresh_db: sqlite3.Connection) -> None:
 
     run_id = _start_run(fresh_db)
     plan = generate_hash_merge_plan(fresh_db, CPT_TABLE_CONFIG)
-    n_clusters, n_records = apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG)
+    n_clusters, n_records = apply_merge_plan(
+        fresh_db, plan, run_id, CPT_TABLE_CONFIG, _SETTINGS
+    )
 
     assert n_clusters == 1 and n_records == 1
     # nzgd 1 has more non-null metadata (investigation_name set), so it wins.
@@ -105,9 +111,9 @@ def _run_both_passes(
     from geotech_extract.dedup.pass2_fuzzy import generate_fuzzy_merge_plan
 
     hash_plan = generate_hash_merge_plan(conn, cfg)
-    c1, r1 = apply_merge_plan(conn, hash_plan, run_id, cfg)
+    c1, r1 = apply_merge_plan(conn, hash_plan, run_id, cfg, _SETTINGS)
     fuzzy_plan = generate_fuzzy_merge_plan(conn, cfg, thresholds)
-    c2, r2 = apply_merge_plan(conn, fuzzy_plan, run_id, cfg)
+    c2, r2 = apply_merge_plan(conn, fuzzy_plan, run_id, cfg, _SETTINGS)
     return c1 + c2, r1 + r2
 
 
@@ -167,7 +173,7 @@ def test_3way_transitive_cluster_via_hash(fresh_db: sqlite3.Connection) -> None:
     add_cpt_report(fresh_db, 30, 3, trace_y)
     run_id = _start_run(fresh_db)
     plan = generate_hash_merge_plan(fresh_db, CPT_TABLE_CONFIG)
-    apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG)
+    apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG, _SETTINGS)
     audit = fresh_db.execute(
         "SELECT cluster_id, canonical_nzgd_id, merged_nzgd_id FROM dedup_audit ORDER BY merged_nzgd_id"
     ).fetchall()
@@ -195,7 +201,7 @@ def test_partial_overlap_reparents_unique_reports(fresh_db: sqlite3.Connection) 
     add_cpt_report(fresh_db, 21, 2, unique_2)
     run_id = _start_run(fresh_db)
     plan = generate_hash_merge_plan(fresh_db, CPT_TABLE_CONFIG)
-    apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG)
+    apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG, _SETTINGS)
     # nzgd 1 has more unique data (3 rows) → canonical; nzgd 2 merged into 1.
     assert (
         fresh_db.execute(
@@ -230,7 +236,7 @@ def test_metadata_conflict_picks_one_and_records_conflict(
     add_cpt_report(fresh_db, 30, 3, trace)
     run_id = _start_run(fresh_db)
     plan = generate_hash_merge_plan(fresh_db, CPT_TABLE_CONFIG)
-    apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG)
+    apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG, _SETTINGS)
     # Canonical's investigation_name is now non-NULL (one of Foo/Bar).
     name = fresh_db.execute(
         "SELECT original_investigation_name FROM nzgdrecord WHERE nzgd_id = 1"
@@ -296,7 +302,7 @@ def test_spt_cluster_cascades_dependent_table_deletes(
 
     run_id = _start_run(fresh_db)
     plan = generate_hash_merge_plan(fresh_db, SPT_TABLE_CONFIG)
-    apply_merge_plan(fresh_db, plan, run_id, SPT_TABLE_CONFIG)
+    apply_merge_plan(fresh_db, plan, run_id, SPT_TABLE_CONFIG, _SETTINGS)
 
     # spt_id 200 and all its dependents are gone
     assert (
@@ -372,7 +378,7 @@ def test_spt_with_string_blowcount_values_hashes_without_error(
 
     run_id = _start_run(fresh_db)
     plan = generate_hash_merge_plan(fresh_db, SPT_TABLE_CONFIG)
-    apply_merge_plan(fresh_db, plan, run_id, SPT_TABLE_CONFIG)
+    apply_merge_plan(fresh_db, plan, run_id, SPT_TABLE_CONFIG, _SETTINGS)
 
     audit = fresh_db.execute(
         "SELECT match_pass, record_type FROM dedup_audit"
@@ -436,8 +442,8 @@ def _run_pass0(conn: sqlite3.Connection, cfg: TableConfig) -> tuple[int, int]:
 
     run_id = _start_run(conn)
     thresholds = {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}
-    plan = generate_within_record_consolidation_plan(conn, cfg, thresholds)
-    return apply_within_record_consolidation_plan(conn, plan, run_id, cfg)
+    plan = generate_within_record_consolidation_plan(conn, cfg, thresholds, _SETTINGS)
+    return apply_within_record_consolidation_plan(conn, plan, run_id, cfg, _SETTINGS)
 
 
 def test_pass0_typical_multi_sheet_collapse(fresh_db: sqlite3.Connection) -> None:
@@ -746,11 +752,13 @@ def test_pass0_then_pass1_cross_record(fresh_db: sqlite3.Connection) -> None:
     )
 
     plan0 = generate_within_record_consolidation_plan(
-        fresh_db, CPT_TABLE_CONFIG, thresholds
+        fresh_db, CPT_TABLE_CONFIG, thresholds, _SETTINGS
     )
-    apply_within_record_consolidation_plan(fresh_db, plan0, run_id, CPT_TABLE_CONFIG)
+    apply_within_record_consolidation_plan(
+        fresh_db, plan0, run_id, CPT_TABLE_CONFIG, _SETTINGS
+    )
     plan1 = generate_hash_merge_plan(fresh_db, CPT_TABLE_CONFIG)
-    apply_merge_plan(fresh_db, plan1, run_id, CPT_TABLE_CONFIG)
+    apply_merge_plan(fresh_db, plan1, run_id, CPT_TABLE_CONFIG, _SETTINGS)
 
     merged = fresh_db.execute(
         "SELECT merged_into_nzgd_id FROM nzgdrecord WHERE nzgd_id = 2"
@@ -882,7 +890,7 @@ def test_cross_record_plausibility_aware_enrichment(
     )
     run_id = _start_run(fresh_db)
     plan = generate_hash_merge_plan(fresh_db, CPT_TABLE_CONFIG)
-    apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG)
+    apply_merge_plan(fresh_db, plan, run_id, CPT_TABLE_CONFIG, _SETTINGS)
     lat = fresh_db.execute(
         "SELECT latitude FROM nzgdrecord WHERE merged_into_nzgd_id IS NULL"
     ).fetchone()[0]
@@ -951,9 +959,11 @@ def test_pass0_spt_with_all_nan_depths_does_not_crash(
     thresholds = {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}
     # Must not raise
     plan = generate_within_record_consolidation_plan(
-        fresh_db, SPT_TABLE_CONFIG, thresholds
+        fresh_db, SPT_TABLE_CONFIG, thresholds, _SETTINGS
     )
-    apply_within_record_consolidation_plan(fresh_db, plan, run_id, SPT_TABLE_CONFIG)
+    apply_within_record_consolidation_plan(
+        fresh_db, plan, run_id, SPT_TABLE_CONFIG, _SETTINGS
+    )
 
 
 def test_supplemental_consolidation_match_pass_allowed(
@@ -1036,7 +1046,7 @@ def _run_supp_consolidation(
     )
 
     run_id = _start_run(conn)
-    return consolidate_within_record_supplemental(conn, cfg, run_id)
+    return consolidate_within_record_supplemental(conn, cfg, run_id, _SETTINGS)
 
 
 def test_supp_cross_cluster_fill(fresh_db: sqlite3.Connection) -> None:
@@ -1207,7 +1217,9 @@ def test_supplemental_consolidation_report(
         consolidate_within_record_supplemental,
     )
 
-    consolidate_within_record_supplemental(fresh_db, CPT_TABLE_CONFIG, run_id)
+    consolidate_within_record_supplemental(
+        fresh_db, CPT_TABLE_CONFIG, run_id, _SETTINGS
+    )
 
     out = tmp_path / "supp.csv"
     write_supplemental_consolidation_report(fresh_db, run_id, out)

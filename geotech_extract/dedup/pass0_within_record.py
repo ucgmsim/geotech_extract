@@ -10,15 +10,15 @@ import json
 import math
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import combinations
+from typing import Any
 
 import numpy as np
 from tqdm import tqdm
 
-from geotech_extract import constants
 from geotech_extract.dedup import executor
 from geotech_extract.dedup.canonical_selectors import (
     CanonicalSelector,
@@ -84,9 +84,21 @@ class WithinRecordConsolidation:
     record_type: str  # 'CPT' or 'BH'
 
 
-def _resolve_default_selector() -> CanonicalSelector:
-    """Resolve the default canonical-selector callable from config (dotted path)."""
-    cfg = constants.DEDUP_CONFIG.get("within_record", {})
+def _resolve_default_selector(settings: Mapping[str, Any]) -> CanonicalSelector:
+    """Resolve the default canonical-selector callable from its dotted path.
+
+    Parameters
+    ----------
+    settings : Mapping[str, Any]
+        The deduplication settings. The path is read from
+        ``within_record.canonical_selector``, which may be absent.
+
+    Returns
+    -------
+    CanonicalSelector
+        The function that picks a cluster's canonical report.
+    """
+    cfg = settings.get("within_record", {})
     dotted = cfg.get(
         "canonical_selector",
         "geotech_extract.dedup.canonical_selectors.default_within_record_canonical",
@@ -321,11 +333,33 @@ def generate_within_record_consolidation_plan(
     conn: sqlite3.Connection,
     table_cfg: TableConfig,
     thresholds: dict,
+    settings: Mapping[str, Any],
     canonical_selector: CanonicalSelector | None = None,
 ) -> list[WithinRecordConsolidation]:
-    """Build a list of consolidation actions, one per cluster needing collapse."""
+    """Build a list of consolidation actions, one per cluster needing collapse.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        The deduped target database.
+    table_cfg : TableConfig
+        The tables of the record type being consolidated.
+    thresholds : dict
+        ``trace_score_max`` and ``trace_resample_step_m``.
+    settings : Mapping[str, Any]
+        The deduplication settings, used to find the canonical selector when
+        `canonical_selector` is None.
+    canonical_selector : CanonicalSelector or None
+        The function that picks a cluster's canonical report. None means the
+        one named by ``within_record.canonical_selector`` in `settings`.
+
+    Returns
+    -------
+    list[WithinRecordConsolidation]
+        One action per cluster that has rows to absorb.
+    """
     if canonical_selector is None:
-        canonical_selector = _resolve_default_selector()
+        canonical_selector = _resolve_default_selector(settings)
 
     cur = conn.cursor()
     type_id = 1 if table_cfg.record_type == "CPT" else 2
@@ -429,9 +463,31 @@ def apply_within_record_consolidation_plan(
     plan: Iterable[WithinRecordConsolidation],
     run_id: int,
     table_cfg: TableConfig,
+    settings: Mapping[str, Any],
     failures: list[dict] | None = None,
 ) -> tuple[int, int]:
-    """Apply within-record consolidation. Returns (n_clusters, n_records_absorbed)."""
+    """Apply within-record consolidation.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        The deduped target database.
+    plan : Iterable[WithinRecordConsolidation]
+        The consolidation actions to apply.
+    run_id : int
+        The dedup run the audit rows belong to.
+    table_cfg : TableConfig
+        The tables of the record type being consolidated.
+    settings : Mapping[str, Any]
+        The deduplication settings, for the plausibility ranges.
+    failures : list[dict] or None
+        If given, a dict describing each cluster that failed is appended.
+
+    Returns
+    -------
+    tuple[int, int]
+        (n_clusters, n_records_absorbed).
+    """
     plan_list = list(plan)
     if not plan_list:
         return 0, 0
@@ -471,12 +527,14 @@ def apply_within_record_consolidation_plan(
                 if col == "source_file":
                     # Always keep canonical's source_file
                     continue
-                if is_useful_value(canon_vals[col], table_cfg.report_table, col):
+                if is_useful_value(
+                    canon_vals[col], table_cfg.report_table, col, settings
+                ):
                     continue
                 useful_candidates = []
                 for absorbed in consolidation.absorbed_reports:
                     v = rows_by_id[absorbed.absorbed_report_id][col]
-                    if is_useful_value(v, table_cfg.report_table, col):
+                    if is_useful_value(v, table_cfg.report_table, col, settings):
                         useful_candidates.append((v, absorbed.absorbed_report_id))
                 if not useful_candidates:
                     continue

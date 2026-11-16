@@ -105,7 +105,6 @@ known-first-party = ["geotech_extract"]
 "geotech_extract/cpt/**.py" = ["E722", "RUF015", "SIM102"]
 "geotech_extract/db/**.py" = ["N815"]
 "geotech_extract/dedup/**.py" = ["ANN001", "B023", "BLE001", "FURB192", "RUF059", "RUF100", "SIM103"]
-"geotech_extract/dedup/run.py" = ["B008"]
 "geotech_extract/legacy_scripts/**.py" = ["B008", "PERF402"]
 "tests/legacy/**.py" = ["ANN001", "RUF059"]
 
@@ -152,10 +151,8 @@ omit = [
   "geotech_extract/dedup/plausibility.py",
   "geotech_extract/dedup/quality_filter.py",
   "geotech_extract/dedup/reports.py",
-  "geotech_extract/dedup/run.py",
   "geotech_extract/dedup/schema.py",
   "geotech_extract/dedup/selection.py",
-  "geotech_extract/dedup/summary.py",
   "geotech_extract/dedup/supplemental_consolidation.py",
   "geotech_extract/dedup/trace_compare.py",
   "geotech_extract/dedup/verify.py",

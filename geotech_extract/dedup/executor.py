@@ -2,8 +2,9 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 from tqdm import tqdm
 
@@ -30,12 +31,30 @@ _NZGDRECORD_METADATA_COLUMNS = (
 
 
 def _enrich_canonical_metadata(
-    conn: sqlite3.Connection, canonical_nzgd_id: int, merged_nzgd_ids: list[int]
+    conn: sqlite3.Connection,
+    canonical_nzgd_id: int,
+    merged_nzgd_ids: list[int],
+    settings: Mapping[str, Any],
 ) -> tuple[dict, dict]:
     """Merge non-null metadata from merged records into canonical.
 
-    Returns `(copied, conflicts)`. `copied` is `{column: {"value": v, "source_nzgd_id": id}}`.
-    `conflicts` is `{column: [{"value": v, "source_nzgd_id": id}, ...]}`.
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        The deduped target database.
+    canonical_nzgd_id : int
+        The record that survives the merge.
+    merged_nzgd_ids : list[int]
+        The records merged into it.
+    settings : Mapping[str, Any]
+        The deduplication settings, for the plausibility ranges.
+
+    Returns
+    -------
+    tuple[dict, dict]
+        `(copied, conflicts)`. `copied` is
+        `{column: {"value": v, "source_nzgd_id": id}}`. `conflicts` is
+        `{column: [{"value": v, "source_nzgd_id": id}, ...]}`.
     """
     cur = conn.cursor()
     cols_sql = ", ".join(_NZGDRECORD_METADATA_COLUMNS)
@@ -60,12 +79,12 @@ def _enrich_canonical_metadata(
     conflicts: dict[str, list[dict]] = {}
     updates: dict[str, object] = {}
     for col in _NZGDRECORD_METADATA_COLUMNS:
-        if is_useful_value(canon_vals[col], "nzgdrecord", col):
+        if is_useful_value(canon_vals[col], "nzgdrecord", col, settings):
             continue  # canonical's useful value wins
         useful_candidates = [
             (v, nz)
             for v, nz in merged_vals[col]
-            if is_useful_value(v, "nzgdrecord", col)
+            if is_useful_value(v, "nzgdrecord", col, settings)
         ]
         if not useful_candidates:
             continue  # nothing useful to copy; leave canonical's value (NULL or sentinel) alone
@@ -132,12 +151,33 @@ def apply_merge_plan(
     plan: Iterable[MergePlanEntry],
     run_id: int,
     table_cfg: TableConfig,
+    settings: Mapping[str, Any],
     failures: list[dict] | None = None,
 ) -> tuple[int, int]:
-    """Apply a merge plan and write audit rows. Returns (n_clusters, n_records).
+    """Apply a merge plan and write audit rows.
 
     Each cluster is applied in its own SAVEPOINT so a single bad cluster only
-    rolls back itself. Failures are appended to `failures` as dicts if provided.
+    rolls back itself.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        The deduped target database.
+    plan : Iterable[MergePlanEntry]
+        The merges to apply.
+    run_id : int
+        The dedup run the audit rows belong to.
+    table_cfg : TableConfig
+        The tables of the record type being merged.
+    settings : Mapping[str, Any]
+        The deduplication settings, for the plausibility ranges.
+    failures : list[dict] or None
+        If given, a dict describing each cluster that failed is appended.
+
+    Returns
+    -------
+    tuple[int, int]
+        (n_clusters, n_records) merged.
     """
     plan = list(plan)
     if not plan:
@@ -158,7 +198,9 @@ def apply_merge_plan(
         savepoint = f"cluster_{cluster_id}"
         cur.execute(f"SAVEPOINT {savepoint}")
         try:
-            copied, conflicts = _enrich_canonical_metadata(conn, canonical, merged_ids)
+            copied, conflicts = _enrich_canonical_metadata(
+                conn, canonical, merged_ids, settings
+            )
             for entry in entries:
                 for pair in entry.matched_pairs:
                     delete_report(conn, pair.merged_report_id, table_cfg)
