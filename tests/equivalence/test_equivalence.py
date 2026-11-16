@@ -18,6 +18,8 @@ from tools.reference.rules import MINIMUM_MERGES, rules_for
 from tools.reference.run_pipeline import steps_for
 
 REPOSITORY = Path(__file__).resolve().parents[2]
+# The run of the ported code to compare; `new` unless another is named.
+NEW_LABEL = os.environ.get("GEX_NEW_LABEL", "new")
 
 
 def finished_run(label: str, mode: str) -> Path:
@@ -81,7 +83,7 @@ def test_old_a_against_old_b(mode: str) -> None:
 
 @pytest.mark.parametrize("mode", ["index", "sample", "full"])
 def test_old_a_against_new(mode: str) -> None:
-    old, new = finished_run("old-a", mode), finished_run("new", mode)
+    old, new = finished_run("old-a", mode), finished_run(NEW_LABEL, mode)
     assert_same_environment(old, new)
     assert_package_unchanged_since(new)
     assert compare_outputs(old, new, rules_for(mode, renamed=True)) == []

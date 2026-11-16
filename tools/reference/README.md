@@ -24,6 +24,9 @@ the package reads its own version from installed metadata. Each run writes to
 
 - Labels: `old-a` and `old-b` are two runs of the old code, compared with each
   other to find output that is not repeatable; `new` is the ported code.
+  `new-<suffix>` is a further run of the ported code kept beside `new`, for
+  checking a change before it is merged; it needs its own `index` run before
+  its `sample` or `full` run.
 - Modes: `index` builds the record index; `sample` runs every pipeline step on
   a fixed sample of records; `full` extracts CPT traces for every record.
 
@@ -59,4 +62,5 @@ committing a change.
 uv run pytest tests/equivalence/test_equivalence.py -q
 ```
 
-The test is skipped when `GEX_REFERENCE_DIR` is not set.
+The test is skipped when `GEX_REFERENCE_DIR` is not set. It compares `old-a`
+with `new`; set `GEX_NEW_LABEL` to compare with a `new-<suffix>` run instead.

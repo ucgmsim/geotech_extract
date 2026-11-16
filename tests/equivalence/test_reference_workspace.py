@@ -11,6 +11,7 @@ from tools.reference.run_pipeline import (
 )
 from tools.reference.workspace import (
     drop_location_rows,
+    is_new,
     link_sample_mirror,
     new_settings,
     old_config,
@@ -82,13 +83,27 @@ def test_run_paths_layout(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("label", "mode"), [("old-c", "sample"), ("new", "everything")]
+    ("label", "mode"),
+    [
+        ("old-c", "sample"),
+        ("new", "everything"),
+        ("newer", "sample"),
+        ("new-", "sample"),
+    ],
 )
 def test_run_paths_rejects_unknown_label_or_mode(
     tmp_path: Path, label: str, mode: str
 ) -> None:
-    with pytest.raises(ValueError, match=label if label == "old-c" else mode):
+    with pytest.raises(ValueError, match=mode if label == "new" else label):
         run_paths(tmp_path, label, mode)
+
+
+def test_a_suffixed_label_is_another_run_of_the_new_code(tmp_path: Path) -> None:
+    assert is_new("new")
+    assert is_new("new-cpt")
+    assert not is_new("old-a")
+    paths = run_paths(tmp_path, "new-cpt", "sample")
+    assert paths.root == tmp_path / "runs" / "new-cpt" / "sample"
 
 
 def test_old_config_replaces_only_run_settings(tmp_path: Path) -> None:
@@ -197,6 +212,11 @@ def test_commands_use_the_right_module_for_old_and_new(tmp_path: Path) -> None:
         "nzgd.scripts.extract.cpt.extract_cpt_trace_arrays",
     ]
     assert command_for(by_name["cpt_traces"], "new", python, paths) == [
+        "/env/bin/python",
+        "-m",
+        "geotech_extract.legacy_scripts.extract_cpt_trace_arrays",
+    ]
+    assert command_for(by_name["cpt_traces"], "new-cpt", python, paths) == [
         "/env/bin/python",
         "-m",
         "geotech_extract.legacy_scripts.extract_cpt_trace_arrays",

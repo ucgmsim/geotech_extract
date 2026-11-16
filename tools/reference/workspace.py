@@ -83,10 +83,20 @@ class RunPaths:
         return self.root / "logs"
 
 
+def is_new(label: str) -> bool:
+    """Say whether a label names a run of the ported code.
+
+    That is ``new``, or ``new-<suffix>`` for a further run kept beside it.
+    """
+    return label == "new" or (label.startswith("new-") and len(label) > len("new-"))
+
+
 def run_paths(reference_dir: Path, label: str, mode: str) -> RunPaths:
     """Locate the output folder of one run in the reference workspace."""
-    if label not in LABELS:
-        raise ValueError(f"unknown label {label!r}; expected one of {LABELS}")
+    if label not in LABELS and not is_new(label):
+        raise ValueError(
+            f"unknown label {label!r}; expected one of {LABELS} or new-<suffix>"
+        )
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}; expected one of {MODES}")
     return RunPaths(reference_dir / "runs" / label / mode)

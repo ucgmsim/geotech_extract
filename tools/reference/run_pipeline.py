@@ -21,6 +21,7 @@ from tools.reference.workspace import (
     OLD_COMMIT,
     RunPaths,
     drop_location_rows,
+    is_new,
     link_sample_mirror,
     new_settings,
     old_config,
@@ -100,7 +101,7 @@ def steps_for(mode: str) -> list[Step]:
 
 def command_for(step: Step, label: str, python: Path, paths: RunPaths) -> list[str]:
     """Build the command that runs one step with the old or the new code."""
-    if label == "new":
+    if is_new(label):
         module = f"geotech_extract.legacy_scripts.{step.new_module}"
     else:
         module = f"nzgd.scripts.{step.old_module}"
@@ -224,13 +225,13 @@ def main() -> None:
     if arguments.refresh_code and code.exists():
         shutil.rmtree(code)
     if not code.exists():
-        if label == "new":
+        if is_new(label):
             _snapshot(Path.cwd(), "HEAD", code)
             _install_snapshot(reference / "env", code)
         else:
             _snapshot(old_repository, OLD_COMMIT, code)
     code_commit = (code / "COMMIT").read_text().strip()
-    if label == "new" and code_commit != _output("git", "rev-parse", "HEAD"):
+    if is_new(label) and code_commit != _output("git", "rev-parse", "HEAD"):
         sys.exit("the new code snapshot is not the current commit; pass --refresh-code")
     pristine = reference / "inputs" / "pristine"
     _ensure_pristine(old_repository, pristine)
@@ -261,7 +262,7 @@ def main() -> None:
         "PYTHONUNBUFFERED": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
-    if label == "new":
+    if is_new(label):
         settings_path = paths.logs / "settings.yaml"
         settings_path.write_text(
             yaml.safe_dump(
@@ -320,7 +321,7 @@ def main() -> None:
             if done.returncode != 0:
                 sys.exit(done.returncode)
 
-    if label != "new" and mode == "index":
+    if not is_new(label) and mode == "index":
         shutil.copyfile(code / OLD_RESOURCES / "nzgd_index.csv.gz", paths.index)
         shutil.copyfile(
             code / OLD_RESOURCES / "nzgd_id_to_location.csv.gz", paths.location_sidecar
