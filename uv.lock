@@ -606,7 +606,6 @@ dependencies = [
     { name = "peewee" },
     { name = "pyarrow" },
     { name = "python-ags4" },
-    { name = "pyyaml" },
     { name = "rapidfuzz" },
     { name = "scikit-learn" },
     { name = "scipy" },
@@ -625,6 +624,7 @@ context = [
 test = [
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "pyyaml" },
 ]
 
 [package.dev-dependencies]
@@ -650,7 +650,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=5" },
     { name = "python-ags4" },
-    { name = "pyyaml" },
+    { name = "pyyaml", marker = "extra == 'test'" },
     { name = "qcore-utils", marker = "extra == 'context'" },
     { name = "rapidfuzz" },
     { name = "rasterio", marker = "extra == 'context'" },

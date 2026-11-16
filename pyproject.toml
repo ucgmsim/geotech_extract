@@ -22,7 +22,6 @@ dependencies = [
   "peewee",
   "pyarrow",
   "python-AGS4",
-  "pyyaml",
   "rapidfuzz",
   "scikit-learn",
   "scipy",
@@ -36,7 +35,9 @@ dependencies = [
 gex = "geotech_extract.cli:run"
 
 [project.optional-dependencies]
-test = ["pytest>=8", "pytest-cov>=5"]
+# pyyaml is read only by the reference tooling in tools/, which the
+# equivalence tests import.
+test = ["pytest>=8", "pytest-cov>=5", "pyyaml"]
 # Needed only to build the site-context supplement (location names and model
 # values at record locations).
 context = ["geopandas", "rasterio", "qcore-utils"]
@@ -73,6 +74,8 @@ pep621_dev_dependency_groups = ["test"]
 [tool.deptry.per_rule_ignores]
 # Used through pandas as the parquet and Excel engines, never imported directly.
 DEP002 = ["pyarrow", "openpyxl"]
+# Imported by the development-only reference tooling in tools/.
+DEP004 = ["yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
