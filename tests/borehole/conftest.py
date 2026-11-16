@@ -31,9 +31,7 @@ def create_database() -> Callable[[Path], Path]:
     def create(db_path: Path) -> Path:
         # Imported here, not at the top: the module reads the transitional
         # settings when it is imported.
-        from geotech_extract.legacy_scripts import (
-            create_empty_db_and_fill_support_tables as create_db,
-        )
+        from geotech_extract.db.create import create_database
 
         locations = pd.DataFrame(
             {
@@ -43,8 +41,7 @@ def create_database() -> Callable[[Path], Path]:
                 "suburb": ["Suburb A"],
             }
         )
-        create_db.initialize_database_at_path(db_path)
-        create_db.populate_database(db_path, locations)
+        create_database(db_path, locations)
         return db_path
 
     return create

@@ -5,10 +5,6 @@ import pandas as pd
 from natsort import index_natsorted, natsorted
 from tqdm import tqdm
 
-from geotech_extract import constants
-
-extracted_files = natsorted(list(constants.CPT_TRACE_OUTPUT_DIR.glob("*.parquet")))
-
 
 def extracted_cpt_trace_summary_for_file(file_path: str) -> pd.DataFrame:
     """Get the extraction information for a single parquet file.
@@ -44,12 +40,26 @@ def extracted_cpt_trace_summary_for_file(file_path: str) -> pd.DataFrame:
         return pd.DataFrame(columns=["nzgd_id", "file_name", "sheet_name"])
 
 
-def extracted_cpt_trace_summary():
+def extracted_cpt_trace_summary(trace_dir: Path) -> pd.DataFrame:
     """Process all extracted CPT parquet files in parallel and return a summary DataFrame.
 
     Uses a multiprocessing pool with number of processes equal to available CPUs
     and collects per-file summaries into one DataFrame.
+
+    Parameters
+    ----------
+    trace_dir : Path
+        The folder of extracted CPT traces, one parquet file per record.
+
+    Returns
+    -------
+    pd.DataFrame
+        The per-file summaries in natural order of ``nzgd_id``, with columns
+        ['nzgd_id', 'file_name', 'sheet_name']. It has no columns when no
+        file has any row.
     """
+    extracted_files = natsorted(list(trace_dir.glob("*.parquet")))
+
     nproc = mp.cpu_count()
     extracted_data_summary_df = pd.DataFrame()
 
@@ -76,8 +86,16 @@ def extracted_cpt_trace_summary():
     return extracted_data_summary_df
 
 
-def assign():
+def assign(trace_dir: Path, supplemental_values_path: Path) -> pd.DataFrame:
     """Assign CPT IDs to extracted CPT data and supplemental values.
+
+    Parameters
+    ----------
+    trace_dir : Path
+        The folder of extracted CPT traces, one parquet file per record.
+    supplemental_values_path : Path
+        The CSV file of supplemental values chosen for each sheet of each
+        source file.
 
     Returns
     -------
@@ -89,7 +107,7 @@ def assign():
         "Assigning CPT IDs Part 1 of 2: summarizing extraction source keys "
         "(not deduplicating CPT trace content)..."
     )
-    extracted_cpt_trace_summary_df = extracted_cpt_trace_summary()
+    extracted_cpt_trace_summary_df = extracted_cpt_trace_summary(trace_dir)
     if not extracted_cpt_trace_summary_df.empty:
         order = index_natsorted(extracted_cpt_trace_summary_df["nzgd_id"].astype(str))
         extracted_cpt_trace_summary_df = extracted_cpt_trace_summary_df.loc[
@@ -109,8 +127,7 @@ def assign():
     ]
 
     extracted_supplemental_values_df = pd.read_csv(
-        constants.SUPPLEMENTAL_VALUES_OUTPUT_DIR
-        / constants.CPT_SUPPLEMENTAL_VALUES_FILENAME,
+        supplemental_values_path,
     )
 
     extracted_supplemental_values_df.loc[:, "nzgd_id_AND_filename_AND_sheetname"] = (

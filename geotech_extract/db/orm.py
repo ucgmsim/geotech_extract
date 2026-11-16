@@ -17,10 +17,11 @@ from peewee import (
     TextField,
 )
 
-from geotech_extract import constants
-
+# Bound to no file here, so that importing the models names no path. The code
+# that creates a database binds it for as long as it needs (see
+# geotech_extract.db.create).
 db = SqliteDatabase(
-    constants.OUTPUT_DB_PATH,
+    None,
 )
 
 
