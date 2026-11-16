@@ -128,7 +128,6 @@ omit = [
   "geotech_extract/borehole/ags_miner.py",
   "geotech_extract/borehole/ags_parser.py",
   "geotech_extract/borehole/miner.py",
-  "geotech_extract/borehole/run.py",
   "geotech_extract/borehole/utils.py",
   "geotech_extract/context/build.py",
   "geotech_extract/context/rasters.py",

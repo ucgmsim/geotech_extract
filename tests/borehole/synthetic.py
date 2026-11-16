@@ -1,0 +1,133 @@
+"""Synthetic borehole source files, and a reader for the databases they fill."""
+
+import contextlib
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+# An AGS4 file that logs two boreholes, BH01 and BH02. Which of them is mined
+# depends on the InvestigationId that the record index gives for the record.
+_TWO_BOREHOLE_AGS_LINES = (
+    '"GROUP","ISPT"',
+    (
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL","ISPT_REP","ISPT_MAIN",'
+        '"ISPT_ERAT","ISPT_WAT"'
+    ),
+    '"UNIT","","m","","","","%","m"',
+    '"TYPE","ID","2DP","0DP","X","0DP","0DP","2DP"',
+    '"DATA","BH01","1.50","12","2,3/3,3,3,3","12","72","2.50"',
+    '"DATA","BH01","3.00","25","4,5/6,6,6,7","25","72","2.50"',
+    '"DATA","BH02","4.50","31","5,6/7,8,8,8","31","68","3.50"',
+    "",
+    '"GROUP","GEOL"',
+    '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+    '"UNIT","","m","m",""',
+    '"TYPE","ID","2DP","2DP","X"',
+    '"DATA","BH01","0.00","2.00","Loose silty SAND"',
+    '"DATA","BH01","2.00","5.00","Very dense sandy GRAVEL"',
+    '"DATA","BH02","0.00","6.00","Stiff CLAY"',
+    "",
+    '"GROUP","HDIA"',
+    '"HEADING","LOCA_ID","HDIA_DPTH","HDIA_DIAM"',
+    '"UNIT","","m","mm"',
+    '"TYPE","ID","2DP","0DP"',
+    '"DATA","BH01","5.00","100"',
+    '"DATA","BH02","6.00","150"',
+    "",
+    '"GROUP","CDIA"',
+    '"HEADING","LOCA_ID","CDIA_DPTH","CDIA_DIAM"',
+    '"UNIT","","m","mm"',
+    '"TYPE","ID","2DP","0DP"',
+    '"DATA","BH01","5.00","125"',
+    '"DATA","BH02","6.00","175"',
+    "",
+)
+
+# The text of a one-page PDF borehole log, as (x, y, text) in PDF points with
+# the origin at the bottom left: a depth column, two SPT values, two soil
+# descriptions and the hammer efficiency.
+_PDF_LOG_TEXTS = (
+    (72, 720, "Depth (m)"),
+    (300, 720, "Hammer efficiency 72%"),
+    (72, 600, "1.0"),
+    (300, 600, "N = 12"),
+    (450, 600, "Loose SAND"),
+    (72, 500, "2.0"),
+    (300, 500, "N = 25"),
+    (72, 400, "3.0"),
+    (450, 400, "Stiff CLAY"),
+)
+
+
+def write_two_borehole_ags(path: Path) -> Path:
+    """Write the AGS4 file that logs the boreholes BH01 and BH02."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("\r\n".join(_TWO_BOREHOLE_AGS_LINES).encode("ascii"))
+    return path
+
+
+def write_pdf_log(path: Path) -> Path:
+    """Write a one-page PDF borehole log with selectable text."""
+    escaped = str.maketrans({"(": r"\(", ")": r"\)"})
+    content = "".join(
+        f"BT /F1 12 Tf {x} {y} Td ({text.translate(escaped)}) Tj ET\n"
+        for x, y, text in _PDF_LOG_TEXTS
+    ).encode("ascii")
+    objects = (
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+            b" /Resources << /Font << /F1 5 0 R >> >> >>"
+        ),
+        b"<< /Length %d >>\nstream\n%bendstream" % (len(content), content),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    )
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj\n%b\nendobj\n" % (number, body)
+    cross_reference_offset = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        pdf += b"%010d 00000 n \n" % offset
+    pdf += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        cross_reference_offset,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(pdf))
+    return path
+
+
+def write_index(path: Path, rows: list[dict[str, Any]]) -> Path:
+    """Write a record index holding the given rows."""
+    pd.DataFrame(rows).to_csv(path, index=False)
+    return path
+
+
+def rows(db_path: Path, query: str) -> list[tuple[Any, ...]]:
+    """Return the rows a query selects from a database."""
+    with contextlib.closing(sqlite3.connect(db_path)) as connection:
+        return connection.execute(query).fetchall()
+
+
+SPT_REPORTS = "SELECT * FROM sptreport ORDER BY spt_id"
+SPT_MEASUREMENTS = (
+    "SELECT spt_id, depth_m, ISPT_MAIN, ISPT_NVAL, ISPT_REP FROM sptmeasurements "
+    "ORDER BY spt_id, depth_m"
+)
+SOIL_LAYERS = (
+    "SELECT m.spt_id, m.top_depth_m, m.bottom_depth_m, t.value "
+    "FROM soilmeasurements m "
+    "JOIN soilmeasurementsoiltype j ON j.soil_measurement_id = m.soil_measurement_id "
+    "JOIN soiltypes t ON t.id = j.soil_type_id "
+    "ORDER BY m.spt_id, m.top_depth_m, t.value"
+)
+DENSITY_LAYERS = (
+    "SELECT spt_id, top_depth_m, bottom_depth_m, density_keyword "
+    "FROM densitymeasurements ORDER BY spt_id, top_depth_m, density_keyword"
+)
