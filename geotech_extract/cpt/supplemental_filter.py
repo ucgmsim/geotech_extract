@@ -6,12 +6,14 @@ for terminating the CPT investigation.
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
 from geotech_extract import constants
+from geotech_extract.parameters import SupplementalParameters
 
 
 @dataclass
@@ -89,6 +91,7 @@ class ExtractedSingleValuesDict(dict):
 
 def extract_numerical_value(
     s: str,
+    gwl_no_water_sentinels: frozenset[float],
     check_for_cm: bool = False,
     is_gwl: bool = False,
 ) -> float | None:
@@ -98,11 +101,14 @@ def extract_numerical_value(
     ----------
     s : str
         The input string from which to extract the numerical value.
+    gwl_no_water_sentinels : frozenset[float]
+        Ground water levels that source files use to mean "no water
+        encountered". Only consulted when ``is_gwl`` is True.
     check_for_cm : bool
         Whether to check for "cm" units and convert to meters.
     is_gwl : bool
         Whether the value being extracted is a ground water level. When True,
-        raw negative values in constants.GWL_NO_WATER_SENTINELS are treated as
+        raw negative values in ``gwl_no_water_sentinels`` are treated as
         "no-water" template defaults and returned as None rather than being
         abs'd into a fabricated in-range value.
 
@@ -119,7 +125,7 @@ def extract_numerical_value(
         return None
 
     raw = float(match.group())
-    if is_gwl and raw in constants.GWL_NO_WATER_SENTINELS:
+    if is_gwl and raw in gwl_no_water_sentinels:
         # "no-water" template default; np.abs would fabricate 30/60/100.
         return None
     value = np.abs(raw)
@@ -209,6 +215,7 @@ def extract_numerical_quantity(
     extracted_values: ExtractedSingleValues,
     possible_values_df: pd.DataFrame,
     quantity_to_extract: constants.QuantityToExtract,
+    parameters: SupplementalParameters,
 ) -> ExtractedSingleValues:
     """Extract a numerical quantity from possible values DataFrame.
 
@@ -220,6 +227,9 @@ def extract_numerical_quantity(
         DataFrame containing possible extracted values for the specified quantity.
     quantity_to_extract : constants.QuantityToExtract
         The specific quantity to extract (e.g., ground water level, tip net area ratio).
+    parameters : SupplementalParameters
+        The smallest and largest value accepted for each quantity, and the
+        ground water levels that mean "no water encountered".
 
     Returns
     -------
@@ -251,17 +261,17 @@ def extract_numerical_quantity(
     check_for_cm = True
     if quantity_to_extract == constants.QuantityToExtract.ground_water_level:
         extracted_values_df["ground_water_level_note"] = pd.NA
-        max_allowed_value = constants.MAX_ALLOWED_GWL
-        min_allowed_value = constants.MIN_ALLOWED_GWL
+        max_allowed_value = parameters.max_allowed_gwl
+        min_allowed_value = parameters.min_allowed_gwl
 
     elif quantity_to_extract == constants.QuantityToExtract.predrill_depth:
-        max_allowed_value = constants.MAX_ALLOWED_PREDRILL_DEPTH
-        min_allowed_value = constants.MIN_ALLOWED_PREDRILL_DEPTH
+        max_allowed_value = parameters.max_allowed_predrill_depth
+        min_allowed_value = parameters.min_allowed_predrill_depth
 
     else:  # tip_net_area_ratio
         check_for_cm = False
-        max_allowed_value = constants.MAX_ALLOWED_TIP_NET_AREA_RATIO
-        min_allowed_value = constants.MIN_ALLOWED_TIP_NET_AREA_RATIO
+        max_allowed_value = parameters.max_allowed_tip_net_area_ratio
+        min_allowed_value = parameters.min_allowed_tip_net_area_ratio
 
     is_gwl = quantity_to_extract == constants.QuantityToExtract.ground_water_level
 
@@ -400,6 +410,7 @@ def extract_numerical_quantity(
                         cell_contents[
                             cell_contents.find(associated_numerical_value_str) :
                         ],
+                        parameters.gwl_no_water_sentinels,
                         check_for_cm=check_for_cm,
                         is_gwl=is_gwl,
                     )
@@ -418,6 +429,7 @@ def extract_numerical_quantity(
             extracted_values_df.at[row_idx, str(quantity_to_extract)] = (  # type: ignore  # Pylance is overly strict about pandas indexing types
                 extract_numerical_value(
                     cell_contents,
+                    parameters.gwl_no_water_sentinels,
                     check_for_cm=check_for_cm,
                     is_gwl=is_gwl,
                 )
@@ -588,11 +600,24 @@ def extract_termination_reason(
     return extracted_values
 
 
-def main() -> None:
-    """Read the candidate CSV, filter it to final per-record supplemental values, and write the output CSV."""
+def filter_supplemental_values(
+    candidates_path: Path, output_path: Path, parameters: SupplementalParameters
+) -> None:
+    """Read the candidate CSV, filter it to final per-record supplemental values, and write the output CSV.
+
+    Parameters
+    ----------
+    candidates_path : Path
+        The CSV file of candidate values that the supplemental search wrote.
+    output_path : Path
+        The CSV file to write, with one row for each sheet of each source
+        file that has a candidate. Its folder must exist.
+    parameters : SupplementalParameters
+        The smallest and largest value accepted for each quantity, and the
+        ground water levels that mean "no water encountered".
+    """
     all_options_df = pd.read_csv(
-        constants.SUPPLEMENTAL_VALUES_OUTPUT_DIR
-        / constants.ALL_POTENTIAL_CPT_SUPPLEMENTAL_VALUES_FILENAME,
+        candidates_path,
     )
 
     # Create reverse mapping from search term to quantity description
@@ -665,6 +690,7 @@ def main() -> None:
                                 extracted_values_from_sheet_filename_id,
                                 per_quantity_sheet_filename_id_df,
                                 quantity,
+                                parameters,
                             )
                         )
 
@@ -690,11 +716,6 @@ def main() -> None:
     extracted_df = pd.DataFrame(df_data)
 
     extracted_df.to_csv(
-        constants.SUPPLEMENTAL_VALUES_OUTPUT_DIR
-        / constants.CPT_SUPPLEMENTAL_VALUES_FILENAME,
+        output_path,
         index=False,
     )
-
-
-if __name__ == "__main__":
-    main()

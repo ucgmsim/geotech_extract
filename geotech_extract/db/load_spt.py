@@ -8,8 +8,6 @@ when necessary.
 import sqlite3
 from pathlib import Path
 
-from geotech_extract import constants
-
 
 def get_next_available_spt_id(main_conn: sqlite3.Connection) -> int:
     """Get the next available spt_id in the main database.
@@ -374,18 +372,26 @@ def copy_spt_data_from_temp_db(
         copy_density_measurements(temp_conn, main_conn, spt_id_mapping, source_name)
 
 
-def main():
-    """Main function to copy SPT data from temporary databases to main database."""
+def load_spt(db_path: Path, ags_db_path: Path, pdf_db_path: Path) -> None:
+    """Copy SPT data from the temporary databases to the main database.
+
+    Parameters
+    ----------
+    db_path : Path
+        The main database. Its tables must already exist.
+    ags_db_path : Path
+        The temporary database of SPT data mined from AGS files. It is
+        skipped if it does not exist.
+    pdf_db_path : Path
+        The temporary database of SPT data mined from PDF files. It is
+        skipped if it does not exist.
+    """
     # Connect to main database
-    with sqlite3.connect(str(constants.OUTPUT_DB_PATH)) as main_conn:
+    with sqlite3.connect(str(db_path)) as main_conn:
         # Copy from AGS temporary database
-        copy_spt_data_from_temp_db(constants.TEMP_SPT_AGS_DB_PATH, main_conn, "AGS")
+        copy_spt_data_from_temp_db(ags_db_path, main_conn, "AGS")
 
         # Copy from PDF temporary database
-        copy_spt_data_from_temp_db(constants.TEMP_SPT_PDF_DB_PATH, main_conn, "PDF")
+        copy_spt_data_from_temp_db(pdf_db_path, main_conn, "PDF")
 
     print("SPT data copying completed successfully!")
-
-
-if __name__ == "__main__":
-    main()

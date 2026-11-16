@@ -186,11 +186,27 @@ def serialize_cpt_data_arrays(
                     cpt_measurements_id += 1
 
 
-if __name__ == "__main__":
-    cpt_id_and_single_values_df = cpt_ids.assign()
+def load_cpt(
+    db_path: Path, index_path: Path, trace_dir: Path, supplemental_values_path: Path
+) -> None:
+    """Replace the CPT reports and measurements of a database with the extracted ones.
+
+    Parameters
+    ----------
+    db_path : Path
+        The database to load into. Its tables must already exist.
+    index_path : Path
+        The record index. A record that is not in it is not loaded.
+    trace_dir : Path
+        The folder of extracted CPT traces, one parquet file per record.
+    supplemental_values_path : Path
+        The CSV file of supplemental values chosen for each sheet of each
+        source file.
+    """
+    cpt_id_and_single_values_df = cpt_ids.assign(trace_dir, supplemental_values_path)
 
     nzgd_index_with_metadata_from_coordinates = pd.read_csv(
-        constants.INDEX_FILE_PATH,
+        index_path,
     )
 
     # The metadata (including lat, lon) has been lost for nzgd_id = 187732.
@@ -203,11 +219,11 @@ if __name__ == "__main__":
     ]
 
     extracted_cpt_dir = Path(
-        constants.CPT_TRACE_OUTPUT_DIR,
+        trace_dir,
     )
 
     output_path = Path(
-        constants.OUTPUT_DB_PATH,
+        db_path,
     )
 
     print("Clearing existing CPT tables...")

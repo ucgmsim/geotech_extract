@@ -5,11 +5,10 @@ index, which samples the GeoTIFFs at build time (nzgd/metadata/rasters.py).
 """
 
 import sqlite3
+from pathlib import Path
 
 import pandas as pd
 from tqdm import tqdm
-
-from geotech_extract import constants
 
 
 def serialize_record_metadata(
@@ -89,8 +88,19 @@ def serialize_record_metadata(
         )
 
 
-if __name__ == "__main__":
-    with sqlite3.connect(constants.OUTPUT_DB_PATH) as db:
+def load_records(db_path: Path, index_path: Path) -> None:
+    """Write a record row for every record that has a CPT or an SPT report.
+
+    Parameters
+    ----------
+    db_path : Path
+        The database to load into. Its CPT and SPT reports must already be
+        loaded.
+    index_path : Path
+        The record index, which holds each record's location, model values
+        and dates.
+    """
+    with sqlite3.connect(db_path) as db:
         sptreport_df = pd.read_sql_query("SELECT * FROM sptreport", db)
         cpt_report_df = pd.read_sql_query("SELECT * FROM cptreport", db)
 
@@ -98,8 +108,8 @@ if __name__ == "__main__":
     cpt_ids = set(cpt_report_df["nzgd_id"].unique().tolist())
     nzgd_ids_in_db = spt_ids.union(cpt_ids)
 
-    metadata_df = pd.read_csv(constants.INDEX_FILE_PATH, low_memory=False)
+    metadata_df = pd.read_csv(index_path, low_memory=False)
     metadata_df = metadata_df[metadata_df["nzgd_id"].isin(nzgd_ids_in_db)]
 
-    with sqlite3.connect(constants.OUTPUT_DB_PATH) as db:
+    with sqlite3.connect(db_path) as db:
         serialize_record_metadata(metadata_df, spt_ids, cpt_ids, db)

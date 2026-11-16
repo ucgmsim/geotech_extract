@@ -340,25 +340,19 @@ def populate_database(db_path: Path, metadata_df: pd.DataFrame):
         serialize_location_name_tables(metadata_df, db)
 
 
-if __name__ == "__main__":
-    metadata_from_location_coordinates = pd.read_csv(
-        constants.INDEX_FILE_PATH,
-    )
+def create_database(db_path: Path, index: pd.DataFrame) -> None:
+    """Create one database with every table and fill its support tables.
 
-    # List of all database paths to create
-    database_paths = [
-        constants.OUTPUT_DB_PATH,
-        constants.TEMP_SPT_PDF_DB_PATH,
-        constants.TEMP_SPT_AGS_DB_PATH,
-    ]
+    Parameters
+    ----------
+    db_path : Path
+        The path of the database to create. Its folder is created if it does
+        not exist.
+    index : pd.DataFrame
+        The record index. Its ``region``, ``district``, ``city`` and
+        ``suburb`` columns supply the names in the location tables.
+    """
+    print(f"Creating database at {db_path}")
+    initialize_database_at_path(db_path)
 
-    print("Creating and initializing databases...")
-    for db_path in database_paths:
-        print(f"Creating database at {db_path}")
-        initialize_database_at_path(db_path)
-
-    print("Populating databases with support tables...")
-    for db_path in database_paths:
-        populate_database(db_path, metadata_from_location_coordinates)
-
-    print("Database creation and population completed successfully!")
+    populate_database(db_path, index)
