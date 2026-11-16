@@ -132,7 +132,6 @@ omit = [
   "geotech_extract/borehole/utils.py",
   "geotech_extract/context/build.py",
   "geotech_extract/context/rasters.py",
-  "geotech_extract/context/record_index.py",
   "geotech_extract/cpt/conditioning.py",
   "geotech_extract/cpt/data_structures.py",
   "geotech_extract/cpt/errors.py",
