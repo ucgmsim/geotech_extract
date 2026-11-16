@@ -6,6 +6,9 @@ each step: it pulls in large libraries, and the record index needs the
 optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
+import logging
+import secrets
+import shutil
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +18,8 @@ from geotech_extract import parameters
 from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.fileio import atomic_path
 from geotech_extract.workspace import Workspace
+
+_LOG = logging.getLogger(__name__)
 
 EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt")
 _MODEL_KEYS = (
@@ -185,6 +190,17 @@ class Layout:
         return self.workspace.databases_dir / "main_deduped.db"
 
     @property
+    def dedup_reports_dir(self) -> Path:
+        """The folder of reports written by the latest deduplication.
+
+        Returns
+        -------
+        Path
+            ``reports/dedup``.
+        """
+        return self.workspace.reports_dir / "dedup"
+
+    @property
     def metadata_summary(self) -> Path:
         """The one-row-per-record summary of the deduplicated database.
 
@@ -228,6 +244,24 @@ def _path_setting(
     return workspace.root / value
 
 
+def _require_inputs(inputs: Mapping[str, Path]) -> None:
+    """Refuse to continue if a file named in the configuration is absent.
+
+    Parameters
+    ----------
+    inputs : Mapping[str, Path]
+        The path each setting names, by the setting's dotted name.
+
+    Raises
+    ------
+    ConfigError
+        If one of the paths does not exist; the first such setting is named.
+    """
+    for dotted, path in inputs.items():
+        if not path.exists():
+            raise ConfigError(f"{dotted} names {path}, which does not exist")
+
+
 def source_files_dir(workspace: Workspace, config: RunConfig) -> Path:
     """Locate the source files, one sub-folder per record.
 
@@ -248,13 +282,66 @@ def source_files_dir(workspace: Workspace, config: RunConfig) -> Path:
     ------
     ConfigError
         If ``source.files_dir`` is set to something other than a non-empty
-        string.
+        string, or the folder it names, or the workspace's own ``files``
+        folder when it is not set, does not exist.
     """
     if "files_dir" not in config.source_options:
+        if not workspace.files_dir.is_dir():
+            raise ConfigError(
+                f"the workspace has no folder of source files at "
+                f"{workspace.files_dir}; create it or set source.files_dir"
+            )
         return workspace.files_dir
-    return _path_setting(
+    source_dir = _path_setting(
         config.source_options, "files_dir", "source.files_dir", workspace
     )
+    if not source_dir.is_dir():
+        raise ConfigError(f"source.files_dir names {source_dir}, which is not a folder")
+    return source_dir
+
+
+def _require_source_files(index_path: Path, source_dir: Path) -> None:
+    """Refuse to extract when the source folder holds no record of the index.
+
+    Without this a mistaken source folder would give an extraction that
+    finishes at once, with nothing extracted and nothing said.
+
+    Parameters
+    ----------
+    index_path : Path
+        The record index.
+    source_dir : Path
+        The folder of source files, one sub-folder per record, named by the
+        record's ID.
+
+    Raises
+    ------
+    PipelineError
+        If no record of the index has a sub-folder in ``source_dir``.
+    """
+    import pandas as pd
+
+    record_ids = pd.read_csv(index_path, low_memory=False)["nzgd_id"]
+    folders = {entry.name for entry in source_dir.iterdir()}
+    if not any(str(record_id) in folders for record_id in record_ids):
+        raise PipelineError(
+            f"no record of the index has a folder of source files in {source_dir}"
+        )
+
+
+def _empty_folder(folder: Path) -> None:
+    """Remove a folder of results and everything in it, if it exists.
+
+    A step that writes one file per record calls this first, so that its
+    folder never mixes the results of two runs.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder to remove.
+    """
+    if folder.exists():
+        shutil.rmtree(folder)
 
 
 def _require(path: Path, what: str, made_by: str) -> None:
@@ -297,7 +384,7 @@ def build_index(workspace: Workspace, config: RunConfig) -> None:
     Raises
     ------
     ConfigError
-        If a required setting is absent.
+        If a required setting is absent, or names a file that does not exist.
     PipelineError
         If the index is not built.
     """
@@ -319,6 +406,14 @@ def build_index(workspace: Workspace, config: RunConfig) -> None:
         key: _path_setting(models, key, f"context.models.{key}", workspace)
         for key in _MODEL_KEYS
     }
+    _require_inputs(
+        {
+            "source.investigation_catalog": catalog,
+            "context.district_boundaries": boundaries[0],
+            "context.suburb_boundaries": boundaries[1],
+            **{f"context.models.{key}": path for key, path in rasters.items()},
+        }
+    )
 
     import pandas as pd
 
@@ -328,8 +423,13 @@ def build_index(workspace: Workspace, config: RunConfig) -> None:
 
     layout.record_index.parent.mkdir(parents=True, exist_ok=True)
     if not layout.location_assignments.exists():
-        # The first build in a workspace has nothing to carry forward, so
-        # every record is classified from the boundary files.
+        # The first build in a workspace has nothing to carry forward.
+        _LOG.warning(
+            "No location assignments at %s: every record is classified from the "
+            "boundary files. To keep earlier assignments, put their file there "
+            "before the first index build.",
+            layout.location_assignments,
+        )
         pd.DataFrame(columns=pd.Index(["nzgd_id", *LOCATION_COLUMNS])).to_csv(
             layout.location_assignments, index=False
         )
@@ -353,6 +453,9 @@ def extract(
 ) -> None:
     """Extract data from the source files of every record in the index.
 
+    Each kind of extraction replaces whatever an earlier run of that kind
+    left in the workspace.
+
     Parameters
     ----------
     workspace : Workspace
@@ -374,7 +477,8 @@ def extract(
     ConfigError
         If a parameter the extraction needs is missing or unknown.
     PipelineError
-        If there is no record index.
+        If there is no record index, or no record of the index has a folder
+        of source files.
     """
     wanted = set(only or EXTRACT_KINDS)
     unknown = sorted(wanted - set(EXTRACT_KINDS))
@@ -389,11 +493,16 @@ def extract(
     supplemental = parameters.supplemental_parameters(config.parameters)
     borehole = parameters.borehole_parameters(config.parameters)
     _require(layout.record_index, "the record index", "gex index")
+    _require_source_files(layout.record_index, source_dir)
     worker_option = {} if workers is None else {"workers": workers}
 
     if "cpt-traces" in wanted:
         from geotech_extract.cpt.run import extract_traces
 
+        # A record gets a file in each folder only if it has something to
+        # put there, so what an earlier run wrote must not stay.
+        _empty_folder(layout.cpt_trace_dir)
+        _empty_folder(layout.failed_cpt_trace_dir)
         extract_traces(
             layout.record_index,
             source_dir,
@@ -431,6 +540,7 @@ def extract(
         for database in (layout.spt_pdf_db, layout.spt_ags_db):
             database.unlink(missing_ok=True)
             create_database(database, index)
+        _empty_folder(layout.spt_ags_warnings_dir)
         mine_boreholes(
             layout.record_index,
             source_dir,
@@ -500,8 +610,9 @@ def deduplicate(
 ) -> None:
     """Write a deduplicated copy of the main database, with its reports.
 
-    The main database is not modified. The copy is built under a temporary
-    name and takes its place only when it is complete.
+    The main database is not modified. The copy and its reports are built
+    under temporary names and take their places only when they are complete,
+    replacing those of an earlier run.
 
     Parameters
     ----------
@@ -530,20 +641,33 @@ def deduplicate(
     from geotech_extract.dedup.run import DedupError
     from geotech_extract.dedup.run import deduplicate as run_dedup
 
-    workspace.reports_dir.mkdir(parents=True, exist_ok=True)
+    # The reports are written to a folder of their own, which takes its
+    # place with the database, so the two always come from the same run.
+    reports = layout.dedup_reports_dir
+    new_reports = reports.with_name(f"{reports.name}.{secrets.token_hex(8)}.part")
+    new_reports.mkdir(parents=True)
     try:
         with atomic_path(layout.deduped_db) as target:
             run_dedup(
                 layout.main_db,
                 target,
-                workspace.reports_dir,
+                new_reports,
                 settings,
                 skip_cpt=skip_cpt,
                 skip_spt=skip_spt,
                 skip_quality_filter=skip_quality_filter,
             )
+        _empty_folder(reports)
+        new_reports.rename(reports)
     except DedupError as error:
         raise PipelineError(str(error)) from error
+    finally:
+        _empty_folder(new_reports)
+    _LOG.info(
+        "The deduplicated database is %s and its reports are in %s",
+        layout.deduped_db,
+        reports,
+    )
 
 
 def summarise(workspace: Workspace, config: RunConfig) -> None:

@@ -25,15 +25,29 @@ gex summary my-workspace    # one row per record, as CSV
 ```
 
 `config.toml` names the data source and, under `[source]`, where its files are
-(`files_dir`; the workspace's own `files/` folder by default) and its catalog
-of records (`investigation_catalog`). Any algorithm parameter can be
-overridden under `[parameters]`; the defaults are in
-`geotech_extract/resources/defaults.toml`. Secrets never go in this file.
+(`files_dir`; the workspace's own `files/` folder by default, with one
+sub-folder per record) and its catalog of records (`investigation_catalog`).
+Secrets never go in this file.
+
+Any algorithm parameter can be overridden under `[parameters]`; the defaults
+are in `geotech_extract/resources/defaults.toml`. An override must replace a
+parameter that exists, with a value of the same kind as the default (a whole
+number stays a whole number); anything else is reported before a step starts.
 
 `gex index` also needs the boundary files and model rasters named under
 `[context]` (`district_boundaries`, `suburb_boundaries`, and the four rasters
 of `[context.models]`), and the optional geospatial dependencies, installed
 with the `context` extra.
+
+The index build gives each record its region, district, city and suburb, and
+keeps them in `location_assignments.csv.gz` in the workspace root. A record
+that is already in that file keeps its names; only new records are classified
+from the boundary files. To carry assignments over from another workspace,
+copy that file into the new workspace before its first `gex index`.
+
+Running a step again replaces what its earlier run left in the workspace. The
+databases are in `databases/`, the deduplication reports in `reports/dedup/`
+and the summary in `reports/`.
 
 ## Development
 

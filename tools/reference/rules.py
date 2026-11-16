@@ -92,7 +92,7 @@ def _layout_renames() -> dict[str, str]:
         # The old code named its summary after the database it summarised.
         layout.metadata_summary: "uc_nzgd_metadata_summary_main_deduped.csv",
         # The old code wrote its dedup reports beside the database.
-        layout.workspace.reports_dir: ".",
+        layout.dedup_reports_dir: ".",
     }
     return {path.as_posix(): name for path, name in old_names.items()}
 

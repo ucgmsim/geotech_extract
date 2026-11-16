@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from geotech_extract import pipeline
@@ -53,6 +54,7 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
     assert layout.spt_ags_warnings_dir == root / "results" / "spt" / "ags_warnings"
     assert layout.main_db == root / "databases" / "main.db"
     assert layout.deduped_db == root / "databases" / "main_deduped.db"
+    assert layout.dedup_reports_dir == root / "reports" / "dedup"
     assert layout.metadata_summary == root / "reports" / "metadata_summary.csv"
 
 
@@ -64,6 +66,8 @@ def test_source_files_default_to_the_workspace_files_folder(
 
 def test_source_files_may_live_elsewhere(workspace: Workspace, tmp_path: Path) -> None:
     elsewhere = tmp_path / "mirror"
+    elsewhere.mkdir()
+    (workspace.root / "mirror").mkdir()
 
     assert (
         pipeline.source_files_dir(workspace, config({"files_dir": str(elsewhere)}))
@@ -80,6 +84,52 @@ def test_a_source_files_setting_that_is_not_a_path_is_refused(
 ) -> None:
     with pytest.raises(ConfigError, match=r"source\.files_dir must be set to a path"):
         pipeline.source_files_dir(workspace, config({"files_dir": 3}))
+
+
+def test_a_source_files_folder_that_does_not_exist_is_refused(
+    workspace: Workspace,
+) -> None:
+    with pytest.raises(ConfigError) as raised:
+        pipeline.source_files_dir(workspace, config({"files_dir": "fiels"}))
+
+    assert str(raised.value) == (
+        f"source.files_dir names {workspace.root / 'fiels'}, which is not a folder"
+    )
+
+
+INDEX_INPUTS = {
+    "source.investigation_catalog": "catalog.csv.gz",
+    "context.district_boundaries": "districts.shp",
+    "context.suburb_boundaries": "suburbs.shp",
+    **{f"context.models.{key}": name for key, name in MODELS.items()},
+}
+
+
+@pytest.mark.parametrize("missing", list(INDEX_INPUTS))
+def test_the_index_build_names_an_input_that_does_not_exist(
+    workspace: Workspace, missing: str
+) -> None:
+    for name in INDEX_INPUTS.values():
+        (workspace.root / name).parent.mkdir(exist_ok=True)
+        (workspace.root / name).touch()
+    (workspace.root / INDEX_INPUTS[missing]).unlink()
+    complete = config(
+        {"investigation_catalog": "catalog.csv.gz"},
+        {
+            "district_boundaries": "districts.shp",
+            "suburb_boundaries": "suburbs.shp",
+            "models": MODELS,
+        },
+    )
+
+    with pytest.raises(ConfigError) as raised:
+        pipeline.build_index(workspace, complete)
+
+    assert str(raised.value) == (
+        f"{missing} names {workspace.root / INDEX_INPUTS[missing]}, "
+        "which does not exist"
+    )
+    assert not Layout(workspace).location_assignments.exists()
 
 
 @pytest.mark.parametrize(
@@ -123,6 +173,33 @@ def test_extract_refuses_an_unknown_kind(workspace: Workspace) -> None:
 def test_extract_needs_a_record_index(workspace: Workspace) -> None:
     with pytest.raises(PipelineError, match="run `gex index` first"):
         pipeline.extract(workspace, config())
+
+
+def test_extract_refuses_a_source_folder_that_does_not_exist(
+    workspace: Workspace,
+) -> None:
+    with pytest.raises(ConfigError, match=r"source\.files_dir names .* not a folder"):
+        pipeline.extract(workspace, config({"files_dir": "fiels"}))
+
+
+def test_extract_refuses_to_run_when_no_record_has_source_files(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"nzgd_id": [1, 2], "Type": ["SCP", "SCP"]}).to_csv(
+        layout.record_index, index=False
+    )
+    (workspace.files_dir / "3").mkdir()
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.extract(workspace, config())
+
+    assert str(raised.value) == (
+        f"no record of the index has a folder of source files in {workspace.files_dir}"
+    )
+    assert not layout.cpt_trace_dir.exists()
+    assert not layout.spt_ags_db.exists()
 
 
 def test_extract_checks_its_parameters_before_doing_any_work(

@@ -3,6 +3,7 @@
 import contextlib
 import gzip
 import json
+import logging
 import sqlite3
 from pathlib import Path
 
@@ -113,12 +114,21 @@ def _column(database: Path, query: str) -> list:
 
 
 def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
-    workspace: Workspace,
+    workspace: Workspace, caplog: pytest.LogCaptureFixture
 ) -> None:
     layout = Layout(workspace)
 
-    _gex("index", workspace.root)
+    with caplog.at_level(logging.WARNING, logger="geotech_extract.pipeline"):
+        _gex("index", workspace.root)
 
+    # The first build says that it starts the location assignments afresh.
+    assert [record.getMessage() for record in caplog.records] == [
+        (
+            f"No location assignments at {layout.location_assignments}: every record "
+            "is classified from the boundary files. To keep earlier assignments, put "
+            "their file there before the first index build."
+        )
+    ]
     index = pd.read_csv(layout.record_index).set_index("nzgd_id")
     assert index.index.tolist() == list(RECORDS)
     assert index.loc[CPT, "district"] == "Toy_City"
@@ -164,7 +174,7 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
     # The two CPT records hold the same trace, so one of them is merged away.
     assert _column(layout.deduped_db, by_id.format("cptreport")) == [CPT]
     assert _column(layout.main_db, by_id.format("cptreport")) == [CPT, CPT_COPY]
-    assert (workspace.reports_dir / "dedup_report.csv").exists()
+    assert (layout.dedup_reports_dir / "dedup_report.csv").exists()
 
     _gex("summary", workspace.root)
 
@@ -174,7 +184,7 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
 
 
 def test_every_step_can_be_run_again_in_the_same_workspace(
-    workspace: Workspace,
+    workspace: Workspace, caplog: pytest.LogCaptureFixture
 ) -> None:
     layout = Layout(workspace)
     steps = (
@@ -200,12 +210,96 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
         }
 
     first = results()
+    caplog.clear()
 
-    for step, *options in steps:
-        _gex(step, workspace.root, *options)
+    with caplog.at_level(logging.WARNING, logger="geotech_extract.pipeline"):
+        for step, *options in steps:
+            _gex(step, workspace.root, *options)
 
     assert results() == first
+    # The second index build carries the assignments forward, and says nothing.
+    assert caplog.records == []
     assert sorted(path.name for path in workspace.databases_dir.iterdir()) == [
         "main.db",
         "main_deduped.db",
     ]
+
+
+def _names(folder: Path) -> list[str]:
+    """Return the names of what a folder holds, in order."""
+    return sorted(path.name for path in folder.iterdir())
+
+
+def test_a_second_extraction_leaves_nothing_of_the_first(workspace: Workspace) -> None:
+    layout = Layout(workspace)
+    _gex("index", workspace.root)
+    _gex("extract", workspace.root, "--workers", 2)
+    assert _names(layout.cpt_trace_dir) == [f"{CPT}.parquet", f"{CPT_COPY}.parquet"]
+    assert _names(layout.failed_cpt_trace_dir) == []
+    # A status file such as an interrupted borehole run leaves behind.
+    stray = layout.spt_ags_warnings_dir / "extraction_status_1_99.csv"
+    stray.write_text(
+        (layout.spt_ags_warnings_dir / "all_spt_ags_extraction_status.csv")
+        .read_text()
+        .replace(f"\n{AGS_BOREHOLE},", "\n99,")
+    )
+
+    # The second record's files are now declared unusable.
+    with workspace.config_path.open("a") as config_file:
+        config_file.write(
+            "\n[parameters.cpt.known_special_cases]\n"
+            f'CPT_{CPT_COPY} = "corrupt_file - declared unusable"\n'
+        )
+    _gex("extract", workspace.root, "--workers", 2)
+
+    assert _names(layout.cpt_trace_dir) == [f"{CPT}.parquet"]
+    assert _names(layout.failed_cpt_trace_dir) == [f"{CPT_COPY}.parquet"]
+    status = pd.read_csv(
+        layout.spt_ags_warnings_dir / "all_spt_ags_extraction_status.csv"
+    )
+    assert status["nzgd_id"].tolist() == [AGS_BOREHOLE]
+    assert _names(layout.spt_ags_warnings_dir) == ["all_spt_ags_extraction_status.csv"]
+
+
+def test_a_second_deduplication_replaces_the_reports_of_the_first(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    for step in ("index", "extract", "build-db", "dedup"):
+        _gex(step, workspace.root)
+    written = _names(layout.dedup_reports_dir)
+    assert "dedup_report.csv" in written
+    # A report that only some runs write, left by an earlier one.
+    (layout.dedup_reports_dir / "dedup_failures.csv").write_text("left behind\n")
+    (workspace.reports_dir / "notes.txt").write_text("not a dedup report\n")
+
+    _gex("dedup", workspace.root)
+
+    assert _names(layout.dedup_reports_dir) == written
+    assert _names(workspace.reports_dir) == ["dedup", "notes.txt"]
+
+
+def test_a_failed_deduplication_keeps_the_previous_database_and_reports(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = Layout(workspace)
+    for step in ("index", "extract", "build-db", "dedup"):
+        _gex(step, workspace.root)
+    database = layout.deduped_db.read_bytes()
+    report = (layout.dedup_reports_dir / "dedup_report.csv").read_bytes()
+
+    def fail_after_writing(
+        source: Path, target: Path, report_dir: Path, *_: object, **__: object
+    ) -> None:
+        target.write_bytes(b"half a database")
+        (report_dir / "dedup_report.csv").write_text("half a report\n")
+        raise RuntimeError("the deduplication stopped part-way")
+
+    monkeypatch.setattr("geotech_extract.dedup.run.deduplicate", fail_after_writing)
+    result = runner.invoke(app, ["dedup", str(workspace.root)])
+
+    assert isinstance(result.exception, RuntimeError)
+    assert layout.deduped_db.read_bytes() == database
+    assert (layout.dedup_reports_dir / "dedup_report.csv").read_bytes() == report
+    assert _names(workspace.databases_dir) == ["main.db", "main_deduped.db"]
+    assert _names(workspace.reports_dir) == ["dedup"]

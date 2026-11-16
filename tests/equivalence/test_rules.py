@@ -22,8 +22,8 @@ OLD_TO_NEW = {
     "spt_ags_warnings/all.csv": "results/spt/ags_warnings/all.csv",
     "main.db": "databases/main.db",
     "main_deduped.db": "databases/main_deduped.db",
-    "dedup_report.csv": "reports/dedup_report.csv",
-    "cpt_calibration_report.csv": "reports/cpt_calibration_report.csv",
+    "dedup_report.csv": "reports/dedup/dedup_report.csv",
+    "cpt_calibration_report.csv": "reports/dedup/cpt_calibration_report.csv",
     "uc_nzgd_metadata_summary_main_deduped.csv": "reports/metadata_summary.csv",
 }
 
