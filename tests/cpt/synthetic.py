@@ -3,6 +3,8 @@
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+import openpyxl
+
 ROWS = 40
 # A cone resistance far above the rest of a trace. No packaged default lists
 # it as a missing-value placeholder.
@@ -50,3 +52,30 @@ def write_index(index_path: Path, record_types: Mapping[int, str]) -> None:
     """Write a record index that gives the type of each record."""
     rows = [f"{record_id},{kind}" for record_id, kind in record_types.items()]
     index_path.write_text("\n".join(["nzgd_id,Type", *rows]) + "\n")
+
+
+def write_xlsx_record(
+    source_dir: Path,
+    record_id: int,
+    qc_values: Sequence[float],
+    preamble: Sequence[Sequence[object]] = (),
+    sheet: str = "Data",
+) -> Path:
+    """Write one record's folder, holding one spreadsheet, and return the folder.
+
+    The sheet has the preamble rows, a header row and one trace.
+    """
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    worksheet.title = sheet
+    for row in preamble:
+        worksheet.append(list(row))
+    worksheet.append(["Depth (m)", "qc (MPa)", "fs (MPa)", "u (MPa)"])
+    for row, (depth, qc) in enumerate(zip(depths(), qc_values, strict=True)):
+        worksheet.append(
+            [depth, qc, round(0.011 + 0.0007 * row, 4), round(-0.004 + 0.0013 * row, 4)]
+        )
+    folder = source_dir / str(record_id)
+    folder.mkdir(parents=True)
+    workbook.save(folder / f"CPT_{record_id}_Raw01.xlsx")
+    return folder

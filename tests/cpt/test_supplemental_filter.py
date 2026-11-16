@@ -6,9 +6,6 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-# Imported first for its side effect: the filter still takes its keyword lists
-# from `geotech_extract.constants`, which reads a settings file when imported.
-import tests.legacy.conftest  # noqa: F401
 from geotech_extract.config import load_defaults
 from geotech_extract.cpt.supplemental_filter import filter_supplemental_values
 from geotech_extract.parameters import SupplementalParameters, supplemental_parameters

@@ -1,71 +1,12 @@
-"""Constants and configuration for NZGD data extraction."""
+"""Constants of the extraction code.
+
+Nothing here depends on a run: the algorithm parameters a user may change
+are in `geotech_extract.parameters`, and paths belong to a workspace.
+"""
 
 import enum
-import os
-from pathlib import Path
 
 import numpy as np
-import yaml
-
-from geotech_extract.config import load_defaults
-
-# Transitional, until every module takes its parameters and paths as
-# arguments: the packaged algorithm defaults are read here, and the settings
-# of one run (paths and file names) come from the YAML file named by the
-# GEX_LEGACY_SETTINGS environment variable.
-_PARAMETERS = load_defaults()["parameters"]
-
-if "GEX_LEGACY_SETTINGS" not in os.environ:
-    raise RuntimeError(
-        "GEX_LEGACY_SETTINGS must name the YAML file holding the run settings"
-    )
-with open(os.environ["GEX_LEGACY_SETTINGS"]) as f:
-    CONFIG = yaml.safe_load(f)
-
-INDEX_FILE_PATH = Path(CONFIG["index_file_path"])
-
-NZGD_TypeDisplay_VALUES_FOR_BOREHOLES = _PARAMETERS["borehole"]["record_types"]
-
-CPT_TRACE_OUTPUT_DIR = Path(CONFIG["base_output_dir"]) / Path(
-    CONFIG["subdirectories"]["cpt_trace"]
-)
-
-FAILED_CPT_TRACE_OUTPUT_DIR = Path(CONFIG["base_output_dir"]) / Path(
-    CONFIG["subdirectories"]["failed_cpt_trace"]
-)
-
-SUPPLEMENTAL_VALUES_OUTPUT_DIR = Path(CONFIG["base_output_dir"]) / Path(
-    CONFIG["subdirectories"]["supplemental_values"]
-)
-
-ALL_POTENTIAL_CPT_SUPPLEMENTAL_VALUES_FILENAME = CONFIG[
-    "all_potential_cpt_supplemental_values_filename"
-]
-CPT_SUPPLEMENTAL_VALUES_FILENAME = CONFIG["cpt_supplemental_values_filename"]
-
-NZGD_SOURCE_DATA_DIR = Path(
-    CONFIG["nzgd_source_data_dir"],
-)
-
-OUTPUT_DB_PATH = Path(CONFIG["output_db_path"])
-
-TEMP_SPT_AGS_DB_PATH = Path(CONFIG["temp_spt_ags_db"])
-TEMP_SPT_PDF_DB_PATH = Path(CONFIG["temp_spt_pdf_db"])
-
-SPT_AGS_LOG_FILE_PATH = Path(CONFIG["spt_ags_log_file_path"])
-SPT_AGS_EXTRACTION_WARNINGS_DIR = Path(CONFIG["spt_ags_extraction_warnings_dir"])
-
-# Paths to groundwater level model GeoTIFF files
-WESTERHOFF_2018_MODEL_PATH = Path(CONFIG["westerhoff_2018_model_path"])
-NLM_GWD_PATH = Path(CONFIG["nlm_gwd_path"])
-NLM_GW_STD_PATH = Path(CONFIG["nlm_gw_std_path"])
-
-# Path to Foster et al. (2019) Vs30 model GeoTIFF file
-FOSTER_2019_VS30_MODEL_PATH = Path(CONFIG["foster_2019_vs30_model_path"])
-
-# Paths to LINZ shapefiles for location classification
-DISTRICT_SHAPEFILE_PATH = Path(CONFIG["district_shapefile_path"])
-SUBURBS_SHAPEFILE_PATH = Path(CONFIG["suburbs_shapefile_path"])
 
 # The file extensions each loader handles. The checks are case-insensitive.
 FILE_EXTENSIONS = {
@@ -87,32 +28,7 @@ COLUMN_DESCRIPTIONS = {
 # The four columns every CPT trace must have
 COLUMN_CPT_DATA_TYPES = np.array(list(COLUMN_DESCRIPTIONS.keys())[:4])
 
-# Load known missing value placeholders
-KNOWN_MISSING_VALUE_PLACEHOLDERS = np.array(
-    _PARAMETERS["cpt"]["known_missing_value_placeholders"]
-)
-
-# Get known special cases from the configuration file
-KNOWN_SPECIAL_CASES = _PARAMETERS["cpt"]["known_special_cases"]
-
-# Get search patterns from the configuration file
-SEARCH_PATTERNS_CONFIG = _PARAMETERS["cpt"]["search_patterns"]
-
-# Get the list of strings in column names to avoid if possible
-AVOID_COLUMN_NAMES_CONTAINING_IF_POSSIBLE = _PARAMETERS["cpt"][
-    "avoid_columns_containing_if_possible"
-]
-
-MIN_NUM_DATA_POINTS_PER_COLUMN = _PARAMETERS["cpt"]["min_num_data_points_per_column"]
-MIN_NUMERICAL_SURPLUS_PER_ROW = _PARAMETERS["cpt"]["min_numerical_surplus_per_row"]
-
 REQUIRED_NUMBER_OF_COLUMNS = 4
-
-INFER_WRONG_UNITS_THRESHOLDS = _PARAMETERS["cpt"][
-    "infer_wrong_units_thresholds"
-]  # Dictionary with keys as column names and values as thresholds
-
-COLUMN_DATA_VALIDATION = _PARAMETERS["cpt"]["column_data_validation"]
 
 
 class ExcelEngine(enum.StrEnum):
@@ -330,29 +246,6 @@ search_comment__from_one_cell__values_for_target_depth_reached = [
 # Examples: 123, -0.80, 1.40, 1.4E+0000, -1.4e-03, 123E5
 # Note: This pattern ensures that if a decimal point exists, digits must follow it
 NUMERICAL_VALUES_REGEX = r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
-
-MAX_ALLOWED_GWL = _PARAMETERS["supplemental"]["allowed_bounds"]["max_allowed_gwl"]
-MIN_ALLOWED_GWL = _PARAMETERS["supplemental"]["allowed_bounds"]["min_allowed_gwl"]
-
-# GWL "no-water" sentinel defaults (e.g. RAW01.txt "Waterlevel: -30/-60/-100").
-# np.abs() would otherwise fabricate 30/60/100.
-GWL_NO_WATER_SENTINELS = frozenset(
-    float(v) for v in _PARAMETERS["supplemental"]["gwl_no_water_sentinels"]
-)
-
-MAX_ALLOWED_PREDRILL_DEPTH = _PARAMETERS["supplemental"]["allowed_bounds"][
-    "max_allowed_predrill_depth"
-]
-MIN_ALLOWED_PREDRILL_DEPTH = _PARAMETERS["supplemental"]["allowed_bounds"][
-    "min_allowed_predrill_depth"
-]
-
-MAX_ALLOWED_TIP_NET_AREA_RATIO = _PARAMETERS["supplemental"]["allowed_bounds"][
-    "max_allowed_tip_net_area_ratio"
-]
-MIN_ALLOWED_TIP_NET_AREA_RATIO = _PARAMETERS["supplemental"]["allowed_bounds"][
-    "min_allowed_tip_net_area_ratio"
-]
 
 gwl__not_measured_terms = [
     "no",
@@ -771,9 +664,6 @@ DESIRED_ISPT_COLUMNS = [
     "ISPT_ERAT",
 ]
 
-# Density-related keywords found in AGS files
-DENSITY_RELATED_KEYWORDS = _PARAMETERS["borehole"]["density_related_keywords"]
-
 # Density keyword modifiers (ordered from most specific to least specific)
 # Each tuple contains (regex_pattern, display_text)
 # These modifiers can appear before density keywords to create compound phrases
@@ -846,10 +736,3 @@ SPT_DEPTH_OFFSET_m = 0.3048
 PHRASE_BOUNDARY_CHARACTERS = [",", ";", r"\|", r"(?<!\d)\.(?!\d)"]
 
 LIKELY_PRECEDING_NUMERICAL_VALUES = [":", "="]
-
-# The investigation catalog and the location file the index build reads
-NZGD_API_INVESTIGATION_CATALOG_PATH_CURRENT = Path(CONFIG["investigation_catalog_path"])
-LOCATION_SIDECAR_PATH = Path(CONFIG["location_sidecar_path"])
-
-# Deduplication configuration
-DEDUP_CONFIG = _PARAMETERS["dedup"]

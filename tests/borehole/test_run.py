@@ -1,19 +1,14 @@
-"""Mining every borehole record of an index, and the transitional script."""
+"""Mining every borehole record of an index."""
 
 import dataclasses
-import inspect
-import runpy
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pandas as pd
 import pytest
 
-from geotech_extract import constants
 from geotech_extract.borehole import run
-from geotech_extract.config import load_defaults
-from geotech_extract.parameters import BoreholeParameters, borehole_parameters
+from geotech_extract.parameters import BoreholeParameters
 from tests.borehole import synthetic
 
 AGS_BOREHOLE = 7
@@ -118,30 +113,4 @@ def test_the_record_types_mined_are_the_ones_given(
     ]
     assert synthetic.rows(workspace / "spt" / "pdf.db", synthetic.SPT_REPORTS) == [
         (OTHER_TYPE, OTHER_TYPE, 72.0, None, None, None, "log_8.pdf")
-    ]
-
-
-def test_the_legacy_script_passes_its_settings_to_mine_boreholes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    signature = inspect.signature(run.mine_boreholes)
-    calls: list[dict[str, Any]] = []
-
-    def record_call(*args: Any, **kwargs: Any) -> None:
-        calls.append(dict(signature.bind(*args, **kwargs).arguments))
-
-    monkeypatch.setattr(run, "mine_boreholes", record_call)
-
-    runpy.run_module("geotech_extract.legacy_scripts.extract_spt", run_name="__main__")
-
-    assert calls == [
-        {
-            "index_path": constants.INDEX_FILE_PATH,
-            "source_dir": constants.NZGD_SOURCE_DATA_DIR,
-            "ags_db_path": constants.TEMP_SPT_AGS_DB_PATH,
-            "pdf_db_path": constants.TEMP_SPT_PDF_DB_PATH,
-            "ags_log_path": constants.SPT_AGS_LOG_FILE_PATH,
-            "ags_warnings_dir": constants.SPT_AGS_EXTRACTION_WARNINGS_DIR,
-            "parameters": borehole_parameters(load_defaults()["parameters"]),
-        }
     ]

@@ -1,6 +1,5 @@
 """Importing the database modules reads no settings and touches no data path."""
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -49,18 +48,11 @@ assert not hasattr(cpt_ids, "extracted_files")
 
 
 def test_importing_the_database_modules_touches_no_path(tmp_path: Path) -> None:
-    environment = {
-        name: value
-        for name, value in os.environ.items()
-        if name != "GEX_LEGACY_SETTINGS"
-    }
-
     # -P keeps the working folder off the module search path, so the import
     # system itself does not list it; -B writes no bytecode files.
     done = subprocess.run(
         [sys.executable, "-P", "-B", "-c", _SCRIPT],
         cwd=tmp_path,
-        env=environment,
         capture_output=True,
         text=True,
         check=False,

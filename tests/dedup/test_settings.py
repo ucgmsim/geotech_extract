@@ -6,7 +6,6 @@ value changed, and checks that the outcome follows the argument.
 
 import copy
 import json
-import os
 import sqlite3
 import subprocess
 import sys
@@ -29,7 +28,7 @@ from geotech_extract.dedup.supplemental_consolidation import (
     consolidate_within_record_supplemental,
 )
 from geotech_extract.parameters import dedup_parameters
-from tests.legacy.dedup.conftest import add_cpt_record, add_cpt_report
+from tests.dedup.conftest import add_cpt_record, add_cpt_report
 
 _SETTINGS = dedup_parameters(load_defaults()["parameters"])
 _THRESHOLDS = {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}
@@ -53,7 +52,9 @@ def _start_run(conn: sqlite3.Connection) -> int:
         "VALUES (?, ?, ?, ?)",
         ("2026-05-20T00:00:00Z", ":memory:", "test", "{}"),
     )
-    return cur.lastrowid
+    run_id = cur.lastrowid
+    assert run_id is not None
+    return run_id
 
 
 def highest_report_id(
@@ -286,11 +287,10 @@ def test_supplemental_consolidation_uses_the_given_plausibility_ranges(
     }
 
 
-def test_the_dedup_and_index_modules_do_not_load_the_transitional_constants() -> None:
-    """None of them can read a setting from a module global.
+def test_the_dedup_and_index_modules_do_not_load_the_extraction_constants() -> None:
+    """Their settings arrive as arguments, not from a shared module.
 
-    Run in a fresh interpreter, because other tests import the constants, and
-    without the settings file the constants need.
+    Run in a fresh interpreter, because other tests import the constants.
     """
     script = (
         "import importlib, pkgutil, sys\n"
@@ -303,16 +303,10 @@ def test_the_dedup_and_index_modules_do_not_load_the_transitional_constants() ->
         "assert 'geotech_extract.dedup.summary' in sys.modules\n"
         "assert 'geotech_extract.constants' not in sys.modules\n"
     )
-    environment = {
-        name: value
-        for name, value in os.environ.items()
-        if name != "GEX_LEGACY_SETTINGS"
-    }
     done = subprocess.run(
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
         check=False,
-        env=environment,
     )
     assert done.returncode == 0, done.stderr

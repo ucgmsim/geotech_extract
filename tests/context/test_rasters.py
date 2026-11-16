@@ -67,7 +67,7 @@ def test_sample_model_columns_reads_each_column_from_its_raster(tmp_path):
             "nztm_x": [1550.0, np.nan, 1050.0, 999999.0],
             "nztm_y": [5550.0, 5550.0, 5950.0, 999999.0],
         },
-        index=[10, 11, 12, 13],
+        index=pd.Index([10, 11, 12, 13]),
     )
 
     out = sample_model_columns(nztm, rasters)
@@ -97,5 +97,5 @@ def test_sample_model_columns_without_coordinates_opens_no_raster(tmp_path):
     out = sample_model_columns(nztm, rasters)
 
     assert list(out.columns) == MODEL_COLUMNS
-    assert out.isna().all().all()
+    assert out.isna().to_numpy().all()
     assert len(out) == 2

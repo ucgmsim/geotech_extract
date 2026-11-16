@@ -1,9 +1,12 @@
+import tomllib
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from tools.reference.run_pipeline import (
+    GEX,
+    NEW_STEPS,
     STEPS,
     command_for,
     packages_from_freeze,
@@ -13,7 +16,7 @@ from tools.reference.workspace import (
     drop_location_rows,
     is_new,
     link_sample_mirror,
-    new_settings,
+    new_config,
     old_config,
     run_paths,
     write_sample_index,
@@ -106,6 +109,37 @@ def test_a_suffixed_label_is_another_run_of_the_new_code(tmp_path: Path) -> None
     assert paths.root == tmp_path / "runs" / "new-cpt" / "sample"
 
 
+def test_a_run_of_the_new_code_is_laid_out_as_a_workspace(tmp_path: Path) -> None:
+    new = run_paths(tmp_path, "new-cpt", "sample")
+    assert new.index == new.root / "results" / "record_index.csv.gz"
+    assert new.location_sidecar == new.root / "location_assignments.csv.gz"
+    assert new.logs == new.root / "logs"
+    old = run_paths(tmp_path, "old-a", "sample")
+    assert old.index == old.root / "index.csv.gz"
+    assert old.location_sidecar == old.root / "location_sidecar.csv.gz"
+
+
+def test_new_config_points_a_workspace_at_the_run_inputs(tmp_path: Path) -> None:
+    text = new_config(ORIGINAL, tmp_path / "mirror", tmp_path / "catalog.csv.gz")
+    assert tomllib.loads(text) == {
+        "source": {
+            "name": "nzgd",
+            "files_dir": str(tmp_path / "mirror"),
+            "investigation_catalog": str(tmp_path / "catalog.csv.gz"),
+        },
+        "context": {
+            "district_boundaries": "/shapes/districts.shp",
+            "suburb_boundaries": "/shapes/suburbs.shp",
+            "models": {
+                "westerhoff_2018_gwl": "/rasters/w.tif",
+                "nlm_2025_gwd": "/rasters/gwd.tif",
+                "nlm_2025_gw_std": "/rasters/std.tif",
+                "foster_2019_vs30": "/rasters/vs30.tif",
+            },
+        },
+    }
+
+
 def test_old_config_replaces_only_run_settings(tmp_path: Path) -> None:
     paths = run_paths(tmp_path, "old-a", "sample")
     config = old_config(ORIGINAL, paths, tmp_path / "mirror")
@@ -130,25 +164,6 @@ def test_old_config_replaces_only_run_settings(tmp_path: Path) -> None:
     assert config["cpt_supplemental_values_filename"] == "cpt_supplemental_values.csv"
     assert config["nzgd_source_data_dir"] == str(tmp_path / "mirror")
     assert ORIGINAL["base_output_dir"] == "/somewhere/out"
-
-
-def test_new_settings_has_the_run_settings_and_the_extra_paths(tmp_path: Path) -> None:
-    paths = run_paths(tmp_path, "new", "sample")
-    settings = new_settings(
-        ORIGINAL, paths, tmp_path / "mirror", tmp_path / "catalog.csv.gz"
-    )
-    assert set(settings) == RUN_KEYS | EXTERNAL_DATA_KEYS | {
-        "index_file_path",
-        "location_sidecar_path",
-        "investigation_catalog_path",
-    }
-    assert settings["index_file_path"] == str(paths.index)
-    assert settings["location_sidecar_path"] == str(paths.location_sidecar)
-    assert settings["investigation_catalog_path"] == str(tmp_path / "catalog.csv.gz")
-    for key in EXTERNAL_DATA_KEYS:
-        assert settings[key] == ORIGINAL[key]
-    for key in RUN_KEYS:
-        assert settings[key] == old_config(ORIGINAL, paths, tmp_path / "mirror")[key]
 
 
 def test_link_sample_mirror_creates_links(tmp_path: Path) -> None:
@@ -185,9 +200,9 @@ def test_write_sample_index_keeps_only_sample_rows(tmp_path: Path) -> None:
 
 
 def test_steps_cover_each_mode() -> None:
-    assert [step.name for step in steps_for("index")] == ["index"]
-    assert [step.name for step in steps_for("full")] == ["cpt_traces"]
-    assert [step.name for step in steps_for("sample")] == [
+    assert [step.name for step in steps_for("index", "old-a")] == ["index"]
+    assert [step.name for step in steps_for("full", "old-b")] == ["cpt_traces"]
+    assert [step.name for step in steps_for("sample", "old-a")] == [
         "cpt_traces",
         "supplemental_search",
         "supplemental_filter",
@@ -202,32 +217,55 @@ def test_steps_cover_each_mode() -> None:
     assert len(STEPS) == 11
 
 
-def test_commands_use_the_right_module_for_old_and_new(tmp_path: Path) -> None:
-    paths = run_paths(tmp_path, "new", "sample")
+def test_the_new_code_runs_the_same_work_in_fewer_steps() -> None:
+    assert [step.name for step in steps_for("index", "new")] == ["index"]
+    assert [step.name for step in steps_for("full", "new-cpt")] == ["cpt_traces"]
+    assert [step.name for step in steps_for("sample", "new")] == [
+        "cpt_traces",
+        "supplemental",
+        "spt",
+        "build_db",
+        "dedup",
+        "summary",
+    ]
+    assert len(NEW_STEPS) == 7
+
+
+def test_old_steps_run_scripts_and_new_steps_run_gex(tmp_path: Path) -> None:
     python = Path("/env/bin/python")
-    by_name = {step.name: step for step in STEPS}
-    assert command_for(by_name["cpt_traces"], "old-a", python, paths) == [
+    old_paths = run_paths(tmp_path, "old-a", "sample")
+    old = {step.name: step for step in STEPS}
+    assert command_for(old["cpt_traces"], python, old_paths) == [
         "/env/bin/python",
         "-m",
         "nzgd.scripts.extract.cpt.extract_cpt_trace_arrays",
     ]
-    assert command_for(by_name["cpt_traces"], "new", python, paths) == [
+    assert command_for(old["dedup"], python, old_paths) == [
         "/env/bin/python",
         "-m",
-        "geotech_extract.legacy_scripts.extract_cpt_trace_arrays",
-    ]
-    assert command_for(by_name["cpt_traces"], "new-cpt", python, paths) == [
-        "/env/bin/python",
-        "-m",
-        "geotech_extract.legacy_scripts.extract_cpt_trace_arrays",
-    ]
-    assert command_for(by_name["dedup"], "new", python, paths) == [
-        "/env/bin/python",
-        "-m",
-        "geotech_extract.legacy_scripts.deduplicate",
+        "nzgd.scripts.db.deduplicate",
         "--source",
-        str(paths.main_db),
+        str(old_paths.main_db),
     ]
+    new_paths = run_paths(tmp_path, "new-cpt", "sample")
+    new = {step.name: step for step in NEW_STEPS}
+    assert command_for(new["index"], python, new_paths) == [
+        "/env/bin/python",
+        "-c",
+        GEX,
+        "index",
+        str(new_paths.root),
+    ]
+    assert command_for(new["cpt_traces"], python, new_paths) == [
+        "/env/bin/python",
+        "-c",
+        GEX,
+        "extract",
+        str(new_paths.root),
+        "--only",
+        "cpt-traces",
+    ]
+    assert "geotech_extract.cli" in GEX
 
 
 def test_drop_location_rows_removes_a_fixed_subset(tmp_path: Path) -> None:

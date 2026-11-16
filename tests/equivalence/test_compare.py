@@ -365,3 +365,92 @@ def test_require_non_empty_fails_on_a_directory_of_empty_files(tmp_path: Path) -
         (root / "traces" / "1.parquet").write_bytes(b"")
     rules = Rules({}, frozenset(), (), ("traces",))
     assert [d.item for d in compare_outputs(old_root, new_root, rules)] == ["traces"]
+
+
+def test_a_renamed_folder_is_compared_under_its_old_name(tmp_path: Path) -> None:
+    old, new = two_roots(tmp_path)
+    (old / "traces").mkdir()
+    (new / "results" / "traces").mkdir(parents=True)
+    (old / "traces" / "1.txt").write_text("same")
+    (new / "results" / "traces" / "1.txt").write_text("same")
+    (old / "traces" / "2.txt").write_text("before")
+    (new / "results" / "traces" / "2.txt").write_text("after")
+    rules = Rules({}, frozenset(), (), (), renamed_paths={"results/traces": "traces"})
+
+    assert compare_outputs(old, new, rules) == [
+        Difference("traces/2.txt", "bytes differ")
+    ]
+
+
+def test_a_renamed_file_keeps_the_rules_written_for_its_old_name(
+    tmp_path: Path,
+) -> None:
+    old, new = two_roots(tmp_path)
+    (new / "reports").mkdir()
+    (old / "old_summary.csv").write_text("id,when\n1,monday\n")
+    (new / "reports" / "summary.csv").write_text("id,when\n1,tuesday\n")
+    rules = Rules(
+        {},
+        frozenset(),
+        (),
+        (),
+        ignored_csv_columns={"old_summary.csv": frozenset({"when"})},
+        renamed_paths={"reports/summary.csv": "old_summary.csv"},
+    )
+
+    assert compare_outputs(old, new, rules) == []
+
+
+def test_a_renamed_path_does_not_match_a_longer_name(tmp_path: Path) -> None:
+    old, new = two_roots(tmp_path)
+    (new / "results").mkdir()
+    (new / "results" / "tracesextra.txt").write_text("x")
+    rules = Rules({}, frozenset(), (), (), renamed_paths={"results/traces": "traces"})
+
+    assert compare_outputs(old, new, rules) == [
+        Difference("results/tracesextra.txt", "only in new")
+    ]
+
+
+def test_required_outputs_are_found_under_their_new_names(tmp_path: Path) -> None:
+    old, new = two_roots(tmp_path)
+    write_traces(old)
+    (new / "results").mkdir()
+    write_traces(new / "results")
+    write_db(old / "main.db", ROWS)
+    (new / "databases").mkdir()
+    write_db(new / "databases" / "main.db", ROWS)
+    rules = Rules(
+        {},
+        frozenset(),
+        (),
+        ("traces", "main.db:cptreport"),
+        renamed_paths={"results/traces": "traces", "databases/main.db": "main.db"},
+    )
+
+    assert compare_outputs(old, new, rules) == []
+
+
+def test_a_required_output_missing_under_its_new_name_is_reported(
+    tmp_path: Path,
+) -> None:
+    old, new = two_roots(tmp_path)
+    write_traces(old)
+    write_traces(new)
+    rules = Rules(
+        {}, frozenset(), (), ("traces",), renamed_paths={"results/traces": "traces"}
+    )
+
+    assert Difference("traces", "missing or empty") in compare_outputs(old, new, rules)
+
+
+def test_two_new_files_with_one_old_name_are_reported(tmp_path: Path) -> None:
+    old, new = two_roots(tmp_path)
+    (old / "a.txt").write_text("x")
+    (new / "a.txt").write_text("x")
+    (new / "b.txt").write_text("x")
+    rules = Rules({}, frozenset(), (), (), renamed_paths={"b.txt": "a.txt"})
+
+    assert Difference("a.txt", "two files of the new side map to this name") in (
+        compare_outputs(old, new, rules)
+    )

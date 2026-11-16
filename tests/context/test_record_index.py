@@ -1,42 +1,14 @@
 """Smoke tests for building the record index from files given explicitly."""
 
-import runpy
 from pathlib import Path
 
-import geopandas as gpd
-import numpy as np
 import pandas as pd
 import pytest
-import rasterio
-from rasterio.transform import from_origin
-from shapely.geometry import Polygon
 
-from geotech_extract import constants
-from geotech_extract.context import build, record_index
+from geotech_extract.context import build
 from geotech_extract.context.rasters import ModelRasters
 from geotech_extract.context.record_index import build_record_index
-
-_SQUARE = Polygon([(172.0, -44.0), (173.0, -44.0), (173.0, -43.0), (172.0, -43.0)])
-_INSIDE = (-43.5, 172.5)
-_OUTSIDE = (-41.0, 174.8)
-
-
-def _write_raster(path: Path, values: tuple[float, ...]) -> None:
-    """Write an EPSG:2193 raster that covers the country, one constant per band."""
-    with rasterio.open(
-        path,
-        "w",
-        driver="GTiff",
-        height=160,
-        width=110,
-        count=len(values),
-        dtype="float32",
-        crs="EPSG:2193",
-        transform=from_origin(1_000_000.0, 6_300_000.0, 10_000.0, 10_000.0),
-        nodata=-32767.0,
-    ) as dataset:
-        for band, value in enumerate(values, start=1):
-            dataset.write(np.full((160, 110), value, dtype="float32"), band)
+from tests.context.synthetic import INSIDE, OUTSIDE, write_boundaries, write_raster
 
 
 def _write_catalog(
@@ -70,22 +42,11 @@ class Inputs:
             foster_2019_vs30=root / "vs30.tif",
         )
         self.index.parent.mkdir()
-        gpd.GeoDataFrame(
-            {"name": ["Toy Land District"]}, geometry=[_SQUARE], crs="EPSG:4326"
-        ).to_file(self.districts)
-        gpd.GeoDataFrame(
-            {
-                "territoria": ["Toy City"],
-                "major_na_2": ["Toytown"],
-                "name_ascii": ["Toy Suburb"],
-            },
-            geometry=[_SQUARE],
-            crs="EPSG:4326",
-        ).to_file(self.suburbs)
-        _write_raster(self.rasters.westerhoff_2018_gwl, (1.0,))
-        _write_raster(self.rasters.nlm_2025_gwd, (2.0,))
-        _write_raster(self.rasters.nlm_2025_gw_std, (3.0,))
-        _write_raster(self.rasters.foster_2019_vs30, (400.0, 0.5))
+        write_boundaries(self.districts, self.suburbs)
+        write_raster(self.rasters.westerhoff_2018_gwl, (1.0,))
+        write_raster(self.rasters.nlm_2025_gwd, (2.0,))
+        write_raster(self.rasters.nlm_2025_gw_std, (3.0,))
+        write_raster(self.rasters.foster_2019_vs30, (400.0, 0.5))
         # Record 1 already has a location, assigned by hand.
         pd.DataFrame(
             {
@@ -116,9 +77,7 @@ def inputs(tmp_path: Path) -> Inputs:
 def test_builds_the_index_and_extends_the_assignments(
     inputs: Inputs, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _write_catalog(
-        inputs.catalog, {1: _INSIDE, 2: _INSIDE, 3: (None, None), 4: _OUTSIDE}
-    )
+    _write_catalog(inputs.catalog, {1: INSIDE, 2: INSIDE, 3: (None, None), 4: OUTSIDE})
 
     assert inputs.build() == 0
 
@@ -179,12 +138,12 @@ def test_builds_the_index_and_extends_the_assignments(
 def test_a_rebuild_reports_what_changed_since_the_previous_index(
     inputs: Inputs, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _write_catalog(inputs.catalog, {1: _INSIDE, 2: _INSIDE})
+    _write_catalog(inputs.catalog, {1: INSIDE, 2: INSIDE})
     assert inputs.build() == 0
     capsys.readouterr()
 
     # Record 5 is new but already has a location; record 2's remarks changed.
-    _write_catalog(inputs.catalog, {1: _INSIDE, 2: _INSIDE, 5: _OUTSIDE})
+    _write_catalog(inputs.catalog, {1: INSIDE, 2: INSIDE, 5: OUTSIDE})
     catalog = pd.read_csv(inputs.catalog)
     catalog.loc[catalog["Id"] == 2, "Remarks"] = "revised"
     catalog.to_csv(inputs.catalog, index=False)
@@ -212,7 +171,7 @@ def test_a_rebuild_reports_what_changed_since_the_previous_index(
 def test_a_missing_assignments_file_returns_1_and_writes_nothing(
     inputs: Inputs, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _write_catalog(inputs.catalog, {1: _INSIDE})
+    _write_catalog(inputs.catalog, {1: INSIDE})
     inputs.assignments.unlink()
 
     assert inputs.build() == 1
@@ -223,46 +182,12 @@ def test_a_missing_assignments_file_returns_1_and_writes_nothing(
 
 
 def test_a_record_may_not_disappear_from_an_existing_index(inputs: Inputs) -> None:
-    _write_catalog(inputs.catalog, {1: _INSIDE, 2: _INSIDE})
+    _write_catalog(inputs.catalog, {1: INSIDE, 2: INSIDE})
     assert inputs.build() == 0
     index_before = inputs.index.read_bytes()
 
-    _write_catalog(inputs.catalog, {1: _INSIDE})
+    _write_catalog(inputs.catalog, {1: INSIDE})
     with pytest.raises(RuntimeError, match="would disappear"):
         inputs.build()
 
     assert inputs.index.read_bytes() == index_before
-
-
-def test_the_script_passes_the_configured_paths_and_exits_with_the_result(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = []
-
-    def fake_build(*arguments: object) -> int:
-        calls.append(arguments)
-        return 3
-
-    monkeypatch.setattr(record_index, "build_record_index", fake_build)
-
-    with pytest.raises(SystemExit) as exit_info:
-        runpy.run_module(
-            "geotech_extract.legacy_scripts.build_nzgd_index", run_name="__main__"
-        )
-
-    assert exit_info.value.code == 3
-    assert calls == [
-        (
-            constants.NZGD_API_INVESTIGATION_CATALOG_PATH_CURRENT,
-            constants.LOCATION_SIDECAR_PATH,
-            constants.INDEX_FILE_PATH,
-            constants.DISTRICT_SHAPEFILE_PATH,
-            constants.SUBURBS_SHAPEFILE_PATH,
-            ModelRasters(
-                westerhoff_2018_gwl=constants.WESTERHOFF_2018_MODEL_PATH,
-                nlm_2025_gwd=constants.NLM_GWD_PATH,
-                nlm_2025_gw_std=constants.NLM_GW_STD_PATH,
-                foster_2019_vs30=constants.FOSTER_2019_VS30_MODEL_PATH,
-            ),
-        )
-    ]

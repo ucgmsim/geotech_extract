@@ -23,7 +23,7 @@ from tools.reference.workspace import (
     drop_location_rows,
     is_new,
     link_sample_mirror,
-    new_settings,
+    new_config,
     old_config,
     run_paths,
     write_sample_index,
@@ -43,69 +43,74 @@ PRISTINE_FILES = {
 }
 
 
+# Runs the new code's `gex` command from whichever copy of the package is in
+# the current directory, which is the run's code snapshot.
+GEX = "from geotech_extract.cli import run; run()"
+
+
 @dataclass(frozen=True)
 class Step:
-    """One step of the pipeline, as the old and the new code name it."""
+    """One step of a run.
+
+    The old code runs a script, named by `module`. The new code runs a `gex`
+    sub-command, given with its options in `gex`.
+    """
 
     name: str
-    old_module: str
-    new_module: str
     modes: tuple[str, ...]
+    module: str = ""
+    gex: tuple[str, ...] = ()
     takes_source_db: bool = False
 
 
 STEPS = (
-    Step("index", "metadata.build_nzgd_index", "build_nzgd_index", ("index",)),
-    Step(
-        "cpt_traces",
-        "extract.cpt.extract_cpt_trace_arrays",
-        "extract_cpt_trace_arrays",
-        ("sample", "full"),
-    ),
+    Step("index", ("index",), "metadata.build_nzgd_index"),
+    Step("cpt_traces", ("sample", "full"), "extract.cpt.extract_cpt_trace_arrays"),
     Step(
         "supplemental_search",
-        "extract.cpt.extract_all_potential_cpt_supplemental_values",
-        "extract_all_potential_cpt_supplemental_values",
         ("sample",),
+        "extract.cpt.extract_all_potential_cpt_supplemental_values",
     ),
     Step(
         "supplemental_filter",
+        ("sample",),
         "extract.cpt.filter_potential_cpt_supplemental_values",
-        "filter_potential_cpt_supplemental_values",
-        ("sample",),
     ),
-    Step(
-        "create_db",
-        "db.create_empty_db_and_fill_support_tables",
-        "create_empty_db_and_fill_support_tables",
-        ("sample",),
-    ),
-    Step("spt", "extract.bh.extract_spt", "extract_spt", ("sample",)),
-    Step("load_cpt", "db.put_cpts_in_db", "put_cpts_in_db", ("sample",)),
-    Step("load_spt", "db.put_spt_in_main_db", "put_spt_in_main_db", ("sample",)),
-    Step("load_metadata", "db.put_nzgd_metadata", "put_nzgd_metadata", ("sample",)),
-    Step("dedup", "db.deduplicate", "deduplicate", ("sample",), takes_source_db=True),
-    Step(
-        "summary",
-        "metadata.make_metadata_summary_csv",
-        "make_metadata_summary_csv",
-        ("sample",),
-    ),
+    Step("create_db", ("sample",), "db.create_empty_db_and_fill_support_tables"),
+    Step("spt", ("sample",), "extract.bh.extract_spt"),
+    Step("load_cpt", ("sample",), "db.put_cpts_in_db"),
+    Step("load_spt", ("sample",), "db.put_spt_in_main_db"),
+    Step("load_metadata", ("sample",), "db.put_nzgd_metadata"),
+    Step("dedup", ("sample",), "db.deduplicate", takes_source_db=True),
+    Step("summary", ("sample",), "metadata.make_metadata_summary_csv"),
+)
+
+# The same work as STEPS, in the same order, except that the new code makes
+# the two borehole databases as part of mining them and the main database as
+# part of loading it.
+NEW_STEPS = (
+    Step("index", ("index",), gex=("index",)),
+    Step("cpt_traces", ("sample", "full"), gex=("extract", "--only", "cpt-traces")),
+    Step("supplemental", ("sample",), gex=("extract", "--only", "cpt-supplemental")),
+    Step("spt", ("sample",), gex=("extract", "--only", "spt")),
+    Step("build_db", ("sample",), gex=("build-db",)),
+    Step("dedup", ("sample",), gex=("dedup",)),
+    Step("summary", ("sample",), gex=("summary",)),
 )
 
 
-def steps_for(mode: str) -> list[Step]:
-    """List the steps a mode runs, in pipeline order."""
-    return [step for step in STEPS if mode in step.modes]
+def steps_for(mode: str, label: str) -> list[Step]:
+    """List the steps a run makes in a mode, in pipeline order."""
+    steps = NEW_STEPS if is_new(label) else STEPS
+    return [step for step in steps if mode in step.modes]
 
 
-def command_for(step: Step, label: str, python: Path, paths: RunPaths) -> list[str]:
-    """Build the command that runs one step with the old or the new code."""
-    if is_new(label):
-        module = f"geotech_extract.legacy_scripts.{step.new_module}"
-    else:
-        module = f"nzgd.scripts.{step.old_module}"
-    command = [str(python), "-m", module]
+def command_for(step: Step, python: Path, paths: RunPaths) -> list[str]:
+    """Build the command that runs one step."""
+    if step.gex:
+        command, *options = step.gex
+        return [str(python), "-c", GEX, command, str(paths.root), *options]
+    command = [str(python), "-m", f"nzgd.scripts.{step.module}"]
     if step.takes_source_db:
         command += ["--source", str(paths.main_db)]
     return command
@@ -244,6 +249,7 @@ def main() -> None:
         # Both sides start from the committed index (so the checks against the
         # previous index run) and from a location file with some records
         # removed (so location classification runs).
+        paths.index.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(pristine / "index.csv.gz", paths.index)
         shutil.copyfile(pristine / "location_sidecar.csv.gz", paths.location_sidecar)
         drop_location_rows(paths.location_sidecar, LOCATION_ROWS_MODULUS)
@@ -255,6 +261,7 @@ def main() -> None:
         write_sample_index(index_run.index, sample_ids, paths.index)
     else:
         source_dir = mirror
+        paths.index.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(index_run.index, paths.index)
 
     environment = {
@@ -263,19 +270,11 @@ def main() -> None:
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     if is_new(label):
-        settings_path = paths.logs / "settings.yaml"
-        settings_path.write_text(
-            yaml.safe_dump(
-                new_settings(
-                    original,
-                    paths,
-                    source_dir,
-                    pristine / "investigation_catalog.csv.gz",
-                ),
-                sort_keys=False,
-            )
+        config_text = new_config(
+            original, source_dir, pristine / "investigation_catalog.csv.gz"
         )
-        environment["GEX_LEGACY_SETTINGS"] = str(settings_path)
+        (paths.root / "config.toml").write_text(config_text)
+        (paths.logs / "config.toml").write_text(config_text)
     else:
         config_text = yaml.safe_dump(
             old_config(original, paths, source_dir), sort_keys=False
@@ -303,11 +302,11 @@ def main() -> None:
     with (paths.logs / "timings.csv").open("w", newline="") as timings:
         writer = csv.writer(timings)
         writer.writerow(["step", "seconds", "exit_code"])
-        for number, step in enumerate(steps_for(mode), start=1):
+        for number, step in enumerate(steps_for(mode, label), start=1):
             started = time.monotonic()
             with (paths.logs / f"{number:02d}_{step.name}.log").open("w") as log:
                 done = subprocess.run(
-                    command_for(step, label, python, paths),
+                    command_for(step, python, paths),
                     cwd=code,
                     env=environment,
                     stdout=log,

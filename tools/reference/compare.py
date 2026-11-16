@@ -40,7 +40,11 @@ class Rules:
     at least one non-empty file or one row. `declared_replacements` maps a
     ``table.column`` to text replacements applied to the old side's values
     before comparing: an intended, named difference between old and new, as
-    opposed to output that differs from run to run.
+    opposed to output that differs from run to run. `renamed_paths` maps a
+    file or a folder of the new side to its name on the old side (``"."`` for
+    a folder whose files are at the top of the old side), for a new side that
+    keeps the same outputs in a different layout; every other rule, and every
+    reported difference, uses the old side's names.
     """
 
     ignored_columns: Mapping[str, frozenset[str]]
@@ -51,6 +55,7 @@ class Rules:
     declared_replacements: Mapping[str, tuple[tuple[str, str], ...]] = field(
         default_factory=dict
     )
+    renamed_paths: Mapping[str, str] = field(default_factory=dict)
 
 
 def compare_frames(old: pd.DataFrame, new: pd.DataFrame) -> str | None:
@@ -252,6 +257,17 @@ def _entries(root: Path, rules: Rules) -> tuple[set[str], set[str]]:
     return files, links
 
 
+def _renamed(name: str, renames: Mapping[str, str]) -> str:
+    """Translate a relative path whose own name, or a folder above it, is renamed."""
+    for before, after in renames.items():
+        if name == before:
+            return after
+        if name.startswith(before + "/"):
+            inside = name[len(before) + 1 :]
+            return inside if after == "." else f"{after}/{inside}"
+    return name
+
+
 def _is_empty(root: Path, entry: str) -> bool:
     """Whether a required output is missing or holds nothing under `root`."""
     name, _, table = entry.partition(":")
@@ -285,14 +301,23 @@ def compare_outputs(old_root: Path, new_root: Path, rules: Rules) -> list[Differ
     """
     differences = []
     old_files, old_links = _entries(old_root, rules)
-    new_files, new_links = _entries(new_root, rules)
+    new_paths, new_links = _entries(new_root, rules)
+    # The new side's files, keyed by the names they have on the old side.
+    new_files: dict[str, str] = {}
+    for path in sorted(new_paths):
+        name = _renamed(path, rules.renamed_paths)
+        if name in new_files:
+            differences.append(
+                Difference(name, "two files of the new side map to this name")
+            )
+        new_files[name] = path
     for name in sorted(old_links | new_links):
         differences.append(Difference(name, "symbolic link; not compared"))
-    for name in sorted(old_files ^ new_files):
+    for name in sorted(old_files ^ set(new_files)):
         side = "old" if name in old_files else "new"
         differences.append(Difference(name, f"only in {side}"))
-    for name in sorted(old_files & new_files):
-        old, new = old_root / name, new_root / name
+    for name in sorted(old_files & set(new_files)):
+        old, new = old_root / name, new_root / new_files[name]
         if name.endswith(".db"):
             differences.extend(_compare_sqlite(old, new, rules, name))
             continue
@@ -305,7 +330,10 @@ def compare_outputs(old_root: Path, new_root: Path, rules: Rules) -> list[Differ
             detail = None if _same_bytes(old, new) else "bytes differ"
         if detail is not None:
             differences.append(Difference(name, detail))
+    to_new_names = {old: new for new, old in rules.renamed_paths.items()}
     for entry in rules.require_non_empty:
-        if _is_empty(old_root, entry) or _is_empty(new_root, entry):
+        name, separator, table = entry.partition(":")
+        new_entry = _renamed(name, to_new_names) + separator + table
+        if _is_empty(old_root, entry) or _is_empty(new_root, new_entry):
             differences.append(Difference(entry, "missing or empty"))
     return differences

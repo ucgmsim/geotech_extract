@@ -6,7 +6,10 @@ make a comparison of the old code with the new code pass.
 """
 
 from dataclasses import replace
+from pathlib import Path
 
+from geotech_extract.pipeline import Layout
+from geotech_extract.workspace import Workspace
 from tools.reference.compare import Rules
 
 RULES = Rules(
@@ -71,13 +74,45 @@ _RENAME = {
 }
 
 
+def _layout_renames() -> dict[str, str]:
+    """Map each place in a workspace to the old run's name for the same output."""
+    layout = Layout(Workspace(Path()))
+    old_names = {
+        layout.record_index: "index.csv.gz",
+        layout.location_assignments: "location_sidecar.csv.gz",
+        layout.cpt_trace_dir: "cpt_trace",
+        layout.failed_cpt_trace_dir: "failed_cpt_trace",
+        layout.supplemental_values.parent: "supplemental_values",
+        layout.spt_ags_db: "temp_spt_ags.db",
+        layout.spt_pdf_db: "temp_spt_pdf.db",
+        layout.spt_ags_log: "spt_ags_log.csv",
+        layout.spt_ags_warnings_dir: "spt_ags_warnings",
+        layout.main_db: "main.db",
+        layout.deduped_db: "main_deduped.db",
+        # The old code named its summary after the database it summarised.
+        layout.metadata_summary: "uc_nzgd_metadata_summary_main_deduped.csv",
+        # The old code wrote its dedup reports beside the database.
+        layout.workspace.reports_dir: ".",
+    }
+    return {path.as_posix(): name for path, name in old_names.items()}
+
+
+# A workspace's own files, which an old run has no counterpart for.
+_WORKSPACE_FILES = ("config.toml", ".lock")
+
+
 def rules_for(mode: str, renamed: bool = False) -> Rules:
     """Return the comparison rules for one run mode.
 
-    Pass ``renamed=True`` when the second side is the ported code.
+    Pass ``renamed=True`` when the second side is the ported code: its
+    package has another name and it keeps its outputs in a workspace.
     """
+    if not renamed:
+        return replace(RULES, require_non_empty=_REQUIRED[mode])
     return replace(
         RULES,
         require_non_empty=_REQUIRED[mode],
-        declared_replacements=_RENAME if renamed else {},
+        declared_replacements=_RENAME,
+        renamed_paths=_layout_renames(),
+        ignored_paths=(*RULES.ignored_paths, *_WORKSPACE_FILES),
     )

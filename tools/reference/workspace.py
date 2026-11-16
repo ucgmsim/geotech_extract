@@ -1,12 +1,16 @@
 """Lay out the reference workspace and write each run's configuration."""
 
 import copy
+import json
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from geotech_extract.pipeline import Layout
+from geotech_extract.workspace import Workspace
 
 OLD_COMMIT = "b02fd21"
 LABELS = ("old-a", "old-b", "new")
@@ -23,9 +27,15 @@ EXTERNAL_DATA_KEYS = (
 
 @dataclass(frozen=True)
 class RunPaths:
-    """Where one run of the pipeline reads its index and writes its outputs."""
+    """Where one run of the pipeline reads its index and writes its outputs.
+
+    A run of the old code keeps everything at the top of its folder. A run of
+    the new code is a workspace, so its inputs go where the pipeline's layout
+    puts them.
+    """
 
     root: Path
+    is_workspace: bool = False
 
     @property
     def cpt_trace(self) -> Path:
@@ -70,11 +80,15 @@ class RunPaths:
     @property
     def index(self) -> Path:
         """The record index this run reads (or, in index mode, builds)."""
+        if self.is_workspace:
+            return Layout(Workspace(self.root)).record_index
         return self.root / "index.csv.gz"
 
     @property
     def location_sidecar(self) -> Path:
         """The location file the index build reads and appends to."""
+        if self.is_workspace:
+            return Layout(Workspace(self.root)).location_assignments
         return self.root / "location_sidecar.csv.gz"
 
     @property
@@ -99,7 +113,7 @@ def run_paths(reference_dir: Path, label: str, mode: str) -> RunPaths:
         )
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}; expected one of {MODES}")
-    return RunPaths(reference_dir / "runs" / label / mode)
+    return RunPaths(reference_dir / "runs" / label / mode, is_workspace=is_new(label))
 
 
 def _run_settings(paths: RunPaths, source_dir: Path) -> dict[str, Any]:
@@ -134,22 +148,32 @@ def old_config(
     return {**copy.deepcopy(dict(original)), **_run_settings(paths, source_dir)}
 
 
-def new_settings(
-    original: Mapping[str, Any], paths: RunPaths, source_dir: Path, catalog_path: Path
-) -> dict[str, Any]:
-    """Write the settings the lifted code reads for one run.
+def new_config(
+    original: Mapping[str, Any], source_dir: Path, catalog_path: Path
+) -> str:
+    """Write the workspace configuration for one run of the new code.
 
-    These are the run settings the old configuration held, the paths the old
-    code derived from its own package folder, and the raster and
-    boundary-file paths copied from the old configuration.
+    It names the run's source files and catalog, and the boundary files and
+    rasters copied from the old configuration. Algorithm parameters are left
+    to the packaged defaults.
     """
-    return {
-        **_run_settings(paths, source_dir),
-        "index_file_path": str(paths.index),
-        "location_sidecar_path": str(paths.location_sidecar),
-        "investigation_catalog_path": str(catalog_path),
-        **{key: original[key] for key in EXTERNAL_DATA_KEYS},
-    }
+    lines = [
+        "[source]",
+        'name = "nzgd"',
+        f"files_dir = {json.dumps(str(source_dir))}",
+        f"investigation_catalog = {json.dumps(str(catalog_path))}",
+        "",
+        "[context]",
+        f"district_boundaries = {json.dumps(original['district_shapefile_path'])}",
+        f"suburb_boundaries = {json.dumps(original['suburbs_shapefile_path'])}",
+        "",
+        "[context.models]",
+        f"westerhoff_2018_gwl = {json.dumps(original['westerhoff_2018_model_path'])}",
+        f"nlm_2025_gwd = {json.dumps(original['nlm_gwd_path'])}",
+        f"nlm_2025_gw_std = {json.dumps(original['nlm_gw_std_path'])}",
+        f"foster_2019_vs30 = {json.dumps(original['foster_2019_vs30_model_path'])}",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def link_sample_mirror(mirror: Path, sample_ids: Iterable[int], out: Path) -> int:

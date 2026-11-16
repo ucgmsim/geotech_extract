@@ -7,11 +7,11 @@ import pytest
 from typer.testing import CliRunner
 
 import geotech_extract
-from geotech_extract import cli, logs
+from geotech_extract import cli, logs, pipeline
 from geotech_extract.cli import app
 from geotech_extract.config import load_config
 from geotech_extract.credentials import get_secret
-from geotech_extract.workspace import Workspace
+from geotech_extract.workspace import Workspace, WorkspaceLockedError
 
 runner = CliRunner()
 SECRET = "s3cr3t-value-0123456789"
@@ -158,3 +158,94 @@ def test_sigterm_during_a_write_leaves_no_temporary_file(tmp_path: Path) -> None
     writer.send_signal(signal.SIGTERM)
     assert writer.wait(timeout=10) == 128 + signal.SIGTERM
     assert list(tmp_path.iterdir()) == []
+
+
+def ready_workspace(tmp_path: Path) -> Workspace:
+    ws = Workspace(tmp_path / "ws")
+    assert runner.invoke(app, ["init", str(ws.root)]).exit_code == 0
+    return ws
+
+
+@pytest.mark.parametrize(
+    ("arguments", "step", "options"),
+    [
+        (["index"], "build_index", {}),
+        (["extract"], "extract", {"only": [], "workers": None}),
+        (
+            ["extract", "--only", "spt", "--only", "cpt-traces", "--workers", "3"],
+            "extract",
+            {"only": ["spt", "cpt-traces"], "workers": 3},
+        ),
+        (["build-db"], "build_database", {}),
+        (
+            ["dedup"],
+            "deduplicate",
+            {"skip_cpt": False, "skip_spt": False, "skip_quality_filter": False},
+        ),
+        (
+            ["dedup", "--skip-cpt", "--skip-spt", "--skip-quality-filter"],
+            "deduplicate",
+            {"skip_cpt": True, "skip_spt": True, "skip_quality_filter": True},
+        ),
+        (["summary"], "summarise", {}),
+    ],
+)
+def test_each_command_runs_its_step_on_the_locked_workspace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    arguments: list[str],
+    step: str,
+    options: dict[str, object],
+) -> None:
+    ws = ready_workspace(tmp_path)
+    calls = []
+
+    def fake_step(workspace: Workspace, config: object, **given: object) -> None:
+        with pytest.raises(WorkspaceLockedError), workspace.lock():
+            pass
+        calls.append((workspace, config, given))
+
+    monkeypatch.setattr(pipeline, step, fake_step)
+
+    result = runner.invoke(app, [arguments[0], str(ws.root), *arguments[1:]])
+
+    assert result.exit_code == 0, result.output
+    assert calls == [(ws, load_config(ws.config_path), options)]
+
+
+def test_extract_refuses_an_unknown_kind(tmp_path: Path) -> None:
+    ws = ready_workspace(tmp_path)
+
+    result = runner.invoke(app, ["extract", str(ws.root), "--only", "spc"])
+
+    assert result.exit_code == 2
+    assert "spc" in result.output
+
+
+def test_a_step_that_cannot_run_exits_with_one_line(tmp_path: Path) -> None:
+    ws = ready_workspace(tmp_path)
+
+    result = runner.invoke(app, ["build-db", str(ws.root)])
+
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: the record index not found at ")
+    assert "Traceback" not in result.output
+
+
+def test_a_command_without_a_configuration_exits_with_one_line(
+    tmp_path: Path,
+) -> None:
+    result = runner.invoke(app, ["extract", str(tmp_path / "nowhere")])
+
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: configuration file not found")
+
+
+def test_a_command_refuses_a_workspace_that_is_in_use(tmp_path: Path) -> None:
+    ws = ready_workspace(tmp_path)
+
+    with ws.lock():
+        result = runner.invoke(app, ["summary", str(ws.root)])
+
+    assert result.exit_code == 1
+    assert "is in use by another run" in result.output

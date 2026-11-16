@@ -1,9 +1,12 @@
 """The ``gex`` command."""
 
+import enum
+import functools
 import re
 import signal
 import sys
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 from types import FrameType, TracebackType
 from typing import Annotated
@@ -11,10 +14,12 @@ from typing import Annotated
 import typer
 
 import geotech_extract
+from geotech_extract import pipeline
+from geotech_extract.config import ConfigError, RunConfig, load_config
 from geotech_extract.credentials import redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.logs import configure_logging
-from geotech_extract.workspace import Workspace
+from geotech_extract.workspace import Workspace, WorkspaceLockedError
 
 _SUMMARY = "Extract, standardise and curate geotechnical investigation data."
 _SOURCE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
@@ -140,6 +145,167 @@ def init(
             _STARTER_CONFIG.format(source=source), encoding="utf-8"
         )
     typer.echo(f"Wrote a starter configuration to {target.config_path}")
+
+
+class ExtractKind(enum.StrEnum):
+    """The kinds of extraction that ``gex extract --only`` accepts."""
+
+    cpt_traces = "cpt-traces"
+    cpt_supplemental = "cpt-supplemental"
+    spt = "spt"
+
+
+WorkspaceArgument = Annotated[
+    Path, typer.Argument(help="The workspace directory, as made by `gex init`.")
+]
+
+
+def _run_step(workspace: Path, step: Callable[[Workspace, RunConfig], None]) -> None:
+    """Run one pipeline step on a workspace, holding the workspace's lock.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    step : Callable[[Workspace, RunConfig], None]
+        The step, called with the workspace and its configuration.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after printing a one-line message, if the
+        configuration is missing or invalid, another run holds the
+        workspace, or the step cannot do its work.
+    """
+    target = Workspace(workspace)
+    try:
+        config = load_config(target.config_path)
+        with target.lock():
+            step(target, config)
+    except (ConfigError, WorkspaceLockedError, pipeline.PipelineError) as error:
+        typer.echo(redact(f"Error: {error}"), err=True)
+        raise typer.Exit(code=1) from error
+
+
+@app.command(help="Build the record index from the data source's catalog of records.")
+def index(workspace: WorkspaceArgument) -> None:
+    """Build the record index from the data source's catalog of records.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    """
+    _run_step(workspace, pipeline.build_index)
+
+
+@app.command(
+    help="Extract CPT traces, CPT supplemental values and borehole data "
+    "from the source files."
+)
+def extract(
+    workspace: WorkspaceArgument,
+    only: Annotated[
+        list[ExtractKind] | None,
+        typer.Option(
+            "--only",
+            help="Run only this kind of extraction. May be given more than once.",
+        ),
+    ] = None,
+    workers: Annotated[
+        int | None,
+        typer.Option(
+            "--workers",
+            min=1,
+            help="The number of worker processes. Each step has its own default.",
+        ),
+    ] = None,
+) -> None:
+    """Extract data from the source files of every record in the index.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    only : list[ExtractKind] or None
+        The kinds of extraction to run; all of them if none is given.
+    workers : int or None
+        The number of worker processes; each step's own default if not
+        given.
+    """
+    _run_step(
+        workspace,
+        functools.partial(
+            pipeline.extract,
+            only=[kind.value for kind in only or []],
+            workers=workers,
+        ),
+    )
+
+
+@app.command("build-db", help="Assemble the main database from the extraction results.")
+def build_db(workspace: WorkspaceArgument) -> None:
+    """Assemble the main database from the extraction results.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    """
+    _run_step(workspace, pipeline.build_database)
+
+
+@app.command(help="Write a deduplicated copy of the main database, with its reports.")
+def dedup(
+    workspace: WorkspaceArgument,
+    skip_cpt: Annotated[
+        bool, typer.Option("--skip-cpt", help="Leave CPT records as they are.")
+    ] = False,
+    skip_spt: Annotated[
+        bool, typer.Option("--skip-spt", help="Leave borehole records as they are.")
+    ] = False,
+    skip_quality_filter: Annotated[
+        bool,
+        typer.Option(
+            "--skip-quality-filter",
+            help="Do not discard reports that hold a single constant value.",
+        ),
+    ] = False,
+) -> None:
+    """Write a deduplicated copy of the main database, with its reports.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    skip_cpt : bool
+        Leave CPT records as they are.
+    skip_spt : bool
+        Leave borehole records as they are.
+    skip_quality_filter : bool
+        Do not discard reports that hold a single constant value.
+    """
+    _run_step(
+        workspace,
+        functools.partial(
+            pipeline.deduplicate,
+            skip_cpt=skip_cpt,
+            skip_spt=skip_spt,
+            skip_quality_filter=skip_quality_filter,
+        ),
+    )
+
+
+@app.command(help="Write a one-row-per-record summary of the deduplicated database.")
+def summary(workspace: WorkspaceArgument) -> None:
+    """Write a one-row-per-record summary of the deduplicated database.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    """
+    _run_step(workspace, pipeline.summarise)
 
 
 def _redacting_excepthook(

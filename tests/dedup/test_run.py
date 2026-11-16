@@ -13,7 +13,7 @@ from geotech_extract.config import load_defaults
 from geotech_extract.dedup import run
 from geotech_extract.dedup.run import DedupError, code_version, deduplicate
 from geotech_extract.parameters import dedup_parameters
-from tests.legacy.dedup.conftest import write_source_db
+from tests.dedup.conftest import write_source_db
 
 _SETTINGS = dedup_parameters(load_defaults()["parameters"])
 

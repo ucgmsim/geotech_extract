@@ -18,7 +18,7 @@ from geotech_extract.dedup.pass1_hash import generate_hash_merge_plan
 from geotech_extract.dedup.schema import apply_dedup_schema
 from geotech_extract.dedup.trace_compare import trace_depth_extent
 from geotech_extract.parameters import dedup_parameters
-from tests.legacy.dedup.conftest import (
+from tests.dedup.conftest import (
     add_bh_record,
     add_cpt_record,
     add_cpt_report,
@@ -35,7 +35,9 @@ def _start_run(conn: sqlite3.Connection) -> int:
         "VALUES (?, ?, ?, ?)",
         ("2026-05-20T00:00:00Z", ":memory:", "test", "{}"),
     )
-    return cur.lastrowid
+    run_id = cur.lastrowid
+    assert run_id is not None
+    return run_id
 
 
 def test_exact_duplicate_pair_is_merged(fresh_db: sqlite3.Connection) -> None:

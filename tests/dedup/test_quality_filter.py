@@ -5,8 +5,8 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
 
+from geotech_extract.config import load_defaults
 from geotech_extract.dedup.data_types import CPT_TABLE_CONFIG
 from geotech_extract.dedup.quality_filter import (
     apply_quality_filter,
@@ -17,11 +17,13 @@ from geotech_extract.dedup.reports import (
     write_quality_filter_report,
     write_quality_reject_record_report,
 )
+from geotech_extract.dedup.run import deduplicate
 from geotech_extract.dedup.schema import apply_dedup_schema
-from geotech_extract.legacy_scripts.deduplicate import app
-from tests.legacy.dedup.conftest import _make_fresh_db, add_cpt_record, add_cpt_report
+from geotech_extract.parameters import dedup_parameters
+from tests.dedup.conftest import _make_fresh_db, add_cpt_record, add_cpt_report
 
 _COLUMNS = ["depth_m", "qc_MPa", "fs_MPa", "u2_MPa"]
+_SETTINGS = dedup_parameters(load_defaults()["parameters"])
 
 
 def _populate_scenarios(conn: sqlite3.Connection) -> None:
@@ -83,7 +85,9 @@ def _start_run(conn: sqlite3.Connection) -> int:
         "VALUES (?, ?, ?, ?)",
         ("2026-07-03T00:00:00Z", ":memory:", "test", "{}"),
     )
-    return cur.lastrowid
+    run_id = cur.lastrowid
+    assert run_id is not None
+    return run_id
 
 
 def test_apply_quality_filter_discards_and_audits(
@@ -214,10 +218,7 @@ def test_quality_filter_runs_in_full_pipeline(tmp_path: Path) -> None:
     conn.close()
 
     target = tmp_path / "deduped.db"
-    result = CliRunner().invoke(
-        app, ["--source", str(src), "--target", str(target), "--skip-spt"]
-    )
-    assert result.exit_code == 0, result.output
+    deduplicate(src, target, tmp_path, _SETTINGS, skip_spt=True)
 
     out = sqlite3.connect(target)
     try:
@@ -257,10 +258,7 @@ def test_emptied_record_deleted_in_full_pipeline(tmp_path: Path) -> None:
     conn.close()
 
     target = tmp_path / "deduped.db"
-    result = CliRunner().invoke(
-        app, ["--source", str(src), "--target", str(target), "--skip-spt"]
-    )
-    assert result.exit_code == 0, result.output
+    deduplicate(src, target, tmp_path, _SETTINGS, skip_spt=True)
 
     out = sqlite3.connect(target)
     try:

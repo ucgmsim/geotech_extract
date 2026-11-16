@@ -106,8 +106,10 @@ known-first-party = ["geotech_extract"]
 "geotech_extract/cpt/supplemental_search.py" = ["PERF402"]
 "geotech_extract/db/**.py" = ["N815"]
 "geotech_extract/dedup/**.py" = ["ANN001", "B023", "BLE001", "FURB192", "RUF059", "RUF100", "SIM103"]
-"geotech_extract/legacy_scripts/**.py" = ["B008", "PERF402"]
-"tests/legacy/**.py" = ["ANN001", "RUF059"]
+"tests/context/test_build.py" = ["ANN001"]
+"tests/context/test_io_utils.py" = ["ANN001"]
+"tests/context/test_rasters.py" = ["ANN001"]
+"tests/dedup/test_dedup_pipeline.py" = ["RUF059"]
 
 [tool.ty.src]
 # Legacy quarantine: lifted code that does not yet pass the type check. This
@@ -118,8 +120,6 @@ exclude = [
   "geotech_extract/cpt",
   "geotech_extract/db",
   "geotech_extract/dedup",
-  "geotech_extract/legacy_scripts",
-  "tests/legacy",
 ]
 
 [tool.coverage.run]
@@ -163,7 +163,6 @@ omit = [
   "geotech_extract/dedup/supplemental_consolidation.py",
   "geotech_extract/dedup/trace_compare.py",
   "geotech_extract/dedup/verify.py",
-  "geotech_extract/legacy_scripts/*.py",
 ]
 
 [tool.npdlint]
@@ -177,7 +176,6 @@ extend-exclude = [
   "geotech_extract/cpt/",
   "geotech_extract/db/",
   "geotech_extract/dedup/",
-  "geotech_extract/legacy_scripts/",
 ]
 numpydoc-compat = false
 select = [

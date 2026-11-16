@@ -1,20 +1,17 @@
 """Smoke tests for the metadata summary of a deduplicated database."""
 
-import runpy
 import sqlite3
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from geotech_extract import constants
 from geotech_extract.config import load_defaults
-from geotech_extract.dedup import summary as summary_module
 from geotech_extract.dedup.run import deduplicate
 from geotech_extract.dedup.schema import apply_dedup_schema
 from geotech_extract.dedup.summary import write_metadata_summary
 from geotech_extract.parameters import dedup_parameters
-from tests.legacy.dedup.conftest import (
+from tests.dedup.conftest import (
     _make_fresh_db,
     add_bh_record,
     add_cpt_record,
@@ -185,34 +182,6 @@ def test_summary_of_a_database_the_dedup_run_wrote(tmp_path: Path) -> None:
     assert summary["merged_into_nzgd_id"].dropna().to_dict() == {2: 1, 5: 4, 7: 6}
     assert summary["has_extracted_cpt_trace"].dropna().index.tolist() == [1, 6]
     assert summary["has_extracted_spt_trace"].dropna().index.tolist() == [4]
-
-
-@pytest.mark.parametrize(
-    ("database_name", "summary_name"),
-    [
-        ("main.db", "uc_nzgd_metadata_summary_main_deduped.csv"),
-        ("uc_nzgd_v9.db", "uc_nzgd_metadata_summary_v9_deduped.csv"),
-    ],
-)
-def test_the_script_passes_the_paths_the_old_script_used(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    database_name: str,
-    summary_name: str,
-) -> None:
-    calls = []
-    monkeypatch.setattr(constants, "OUTPUT_DB_PATH", tmp_path / database_name)
-    monkeypatch.setattr(constants, "INDEX_FILE_PATH", tmp_path / "index.csv.gz")
-    monkeypatch.setattr(
-        summary_module, "write_metadata_summary", lambda *paths: calls.append(paths)
-    )
-
-    runpy.run_module(
-        "geotech_extract.legacy_scripts.make_metadata_summary_csv", run_name="__main__"
-    )
-
-    deduped = tmp_path / f"{Path(database_name).stem}_deduped.db"
-    assert calls == [(deduped, tmp_path / "index.csv.gz", tmp_path / summary_name)]
 
 
 def test_a_missing_database_is_reported_and_not_created(tmp_path: Path) -> None:

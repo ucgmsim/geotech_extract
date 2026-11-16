@@ -1,6 +1,7 @@
 """Synthetic-DB fixtures for dedup integration tests."""
 
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -240,7 +241,7 @@ def write_source_db(path: Path, second_spt_file: str = "synthetic.ags") -> None:
 
 
 @pytest.fixture
-def fresh_db(tmp_path: Path) -> sqlite3.Connection:
+def fresh_db(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     """A blank schema-loaded DB. Each test populates it as needed."""
     db_path = tmp_path / "fresh.db"
     conn = _make_fresh_db(db_path)

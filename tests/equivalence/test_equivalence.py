@@ -33,7 +33,7 @@ def finished_run(label: str, mode: str) -> Path:
     with timings.open(newline="") as handle:
         rows = list(csv.DictReader(handle))
     finished = [row["step"] for row in rows if row["exit_code"] == "0"]
-    if finished != [step.name for step in steps_for(mode)]:
+    if finished != [step.name for step in steps_for(mode, label)]:
         pytest.skip(f"the {label} {mode} run has not finished every step")
     return root
 

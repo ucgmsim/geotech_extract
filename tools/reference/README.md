@@ -22,6 +22,12 @@ installed into that environment in place and without dependencies, because
 the package reads its own version from installed metadata. Each run writes to
 `runs/<label>/<mode>/`.
 
+The old code is run as its eleven scripts, pointed at the run folder by its
+configuration file. The new code is run with the `gex` commands: its run
+folder is a workspace whose `config.toml` names the same inputs, and the
+comparison pairs each file of the workspace layout with the old code's name
+for it (the table is in `rules.py`).
+
 - Labels: `old-a` and `old-b` are two runs of the old code, compared with each
   other to find output that is not repeatable; `new` is the ported code.
   `new-<suffix>` is a further run of the ported code kept beside `new`, for
