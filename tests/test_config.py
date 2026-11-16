@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -131,9 +132,10 @@ def test_secret_like_keys_inside_arrays_of_tables_are_rejected(tmp_path: Path) -
 
 def test_keyword_lists_are_not_mistaken_for_secrets(tmp_path: Path) -> None:
     text = (
-        '[source]\nname = "local"\n[parameters]\ndensity_related_keywords = ["dense"]\n'
+        '[source]\nname = "local"\n'
+        '[parameters.borehole]\ndensity_related_keywords = ["dense"]\n'
     )
-    assert load_config(write(tmp_path, text)).parameters[
+    assert load_config(write(tmp_path, text)).parameters["borehole"][
         "density_related_keywords"
     ] == ["dense"]
 
@@ -188,3 +190,156 @@ def test_deep_merge_does_not_mutate_inputs() -> None:
     assert deep_merge(base, override) == {"a": {"x": 1, "y": 2}}
     assert base == {"a": {"x": 1}}
     assert override == {"a": {"y": 2}}
+
+
+@pytest.mark.parametrize(
+    ("override", "named"),
+    [
+        ("[parameters.cpts]\nmin_num_data_points_per_column = 3", "parameters.cpts"),
+        ("[parameters]\nmin_allowed_gwl = 0", "parameters.min_allowed_gwl"),
+        (
+            "[parameters.dedup.fuzy_pass]\nspatial_radius_m = 500",
+            "parameters.dedup.fuzy_pass",
+        ),
+        (
+            "[parameters.cpt.infer_wrong_units_thresholds]\ncm_treshold = 50",
+            "parameters.cpt.infer_wrong_units_thresholds.cm_treshold",
+        ),
+        (
+            "[parameters.cpt.search_patterns.depht]\ncharacters = ['m']",
+            "parameters.cpt.search_patterns.depht",
+        ),
+    ],
+)
+def test_an_override_of_a_parameter_that_does_not_exist_is_refused(
+    tmp_path: Path, override: str, named: str
+) -> None:
+    path = write(tmp_path, f'[source]\nname = "local"\n{override}\n')
+
+    with pytest.raises(ConfigError) as raised:
+        load_config(path)
+
+    assert str(raised.value) == f"{path}: {named} is not a known parameter"
+
+
+@pytest.mark.parametrize(
+    ("override", "problem"),
+    [
+        (
+            '[parameters.borehole]\nmax_allowed_gwl = "1000"',
+            "parameters.borehole.max_allowed_gwl must be a whole number",
+        ),
+        (
+            "[parameters.cpt]\nmin_num_data_points_per_column = 2.5",
+            "parameters.cpt.min_num_data_points_per_column must be a whole number",
+        ),
+        (
+            "[parameters.cpt]\nmin_num_data_points_per_column = true",
+            "parameters.cpt.min_num_data_points_per_column must be a whole number",
+        ),
+        (
+            (
+                "[parameters.supplemental.allowed_bounds]\n"
+                'max_allowed_tip_net_area_ratio = "1.0"'
+            ),
+            (
+                "parameters.supplemental.allowed_bounds.max_allowed_tip_net_area_ratio"
+                " must be a number"
+            ),
+        ),
+        (
+            "[parameters.dedup.output]\nreport_filename = 3",
+            "parameters.dedup.output.report_filename must be text",
+        ),
+        (
+            "[parameters.borehole]\nrecord_types = 'Wash boring'",
+            "parameters.borehole.record_types must be a list",
+        ),
+        (
+            "[parameters.borehole]\nrecord_types = ['Wash boring', 2]",
+            "parameters.borehole.record_types must be a list of text",
+        ),
+        (
+            "[parameters.supplemental]\ngwl_no_water_sentinels = [-30, '-60']",
+            "parameters.supplemental.gwl_no_water_sentinels must be a list of numbers",
+        ),
+        (
+            "[parameters.cpt]\nsearch_patterns = 3",
+            "parameters.cpt.search_patterns must be a table",
+        ),
+        (
+            "[parameters.cpt.known_special_cases]\nCPT_1 = 3",
+            "parameters.cpt.known_special_cases.CPT_1 must be text",
+        ),
+        (
+            "[parameters.dedup.field_plausibility_ranges.cptreport]\nnew_column = 'wide'",
+            (
+                "parameters.dedup.field_plausibility_ranges.cptreport.new_column"
+                " must be a list"
+            ),
+        ),
+        (
+            "[parameters.dedup.field_plausibility_ranges]\nanother_table = [0, 1]",
+            "parameters.dedup.field_plausibility_ranges.another_table must be a table",
+        ),
+    ],
+)
+def test_an_override_of_the_wrong_kind_is_refused(
+    tmp_path: Path, override: str, problem: str
+) -> None:
+    path = write(tmp_path, f'[source]\nname = "local"\n{override}\n')
+
+    with pytest.raises(ConfigError, match=re.escape(problem)) as raised:
+        load_config(path)
+
+    assert str(raised.value).startswith(f"{path}: {problem}, like the default")
+
+
+def test_overrides_of_the_right_kind_are_merged(tmp_path: Path) -> None:
+    text = """
+[source]
+name = "local"
+
+[parameters.cpt]
+min_num_data_points_per_column = 5
+known_missing_value_placeholders = []
+
+[parameters.cpt.known_special_cases]
+CPT_1 = "corrupt_file - unreadable"
+
+[parameters.supplemental]
+gwl_no_water_sentinels = [-30.5, -60]
+
+[parameters.supplemental.allowed_bounds]
+max_allowed_tip_net_area_ratio = 1
+
+[parameters.dedup.quality_filter.constant_columns]
+SPT = ["depth_m"]
+
+[parameters.dedup.field_plausibility_ranges.cptreport]
+new_column = [0, 1.5]
+
+[parameters.dedup.field_plausibility_ranges.another_table]
+some_column = [0.0, 1.0]
+"""
+    defaults = load_defaults()["parameters"]
+
+    parameters = load_config(write(tmp_path, text)).parameters
+
+    assert parameters["cpt"]["min_num_data_points_per_column"] == 5
+    assert parameters["cpt"]["known_missing_value_placeholders"] == []
+    assert parameters["cpt"]["known_special_cases"] == {
+        **defaults["cpt"]["known_special_cases"],
+        "CPT_1": "corrupt_file - unreadable",
+    }
+    assert parameters["supplemental"]["gwl_no_water_sentinels"] == [-30.5, -60]
+    bounds = parameters["supplemental"]["allowed_bounds"]
+    assert bounds["max_allowed_tip_net_area_ratio"] == 1
+    assert parameters["dedup"]["quality_filter"]["constant_columns"] == {
+        "CPT": ["depth_m", "qc_MPa", "fs_MPa", "u2_MPa"],
+        "SPT": ["depth_m"],
+    }
+    ranges = parameters["dedup"]["field_plausibility_ranges"]
+    assert ranges["cptreport"]["new_column"] == [0, 1.5]
+    assert ranges["another_table"] == {"some_column": [0.0, 1.0]}
+    assert parameters["borehole"] == defaults["borehole"]

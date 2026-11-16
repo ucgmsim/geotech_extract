@@ -15,6 +15,13 @@ from typing import Any
 from geotech_extract.credentials import redact
 
 _TOP_LEVEL_TABLES = ("source", "parameters", "context")
+# The tables of packaged parameters, and the tables inside them, to which a
+# workspace may add keys of its own.
+_OPEN_PARAMETER_TABLES = (
+    "parameters.cpt.known_special_cases",
+    "parameters.dedup.quality_filter.constant_columns",
+    "parameters.dedup.field_plausibility_ranges",
+)
 _SECRET_NAMES = frozenset({"key", "auth", "authorization"})
 _SECRET_SUFFIXES = (
     "_key",
@@ -216,6 +223,107 @@ def _find_problem(value: object, path: str) -> str | None:
     return None
 
 
+def _is_number(value: object) -> bool:
+    """Tell whether a value is a number, which a truth value is not.
+
+    Parameters
+    ----------
+    value : object
+        The value.
+
+    Returns
+    -------
+    bool
+        True for an integer or a decimal, False for anything else.
+    """
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _leaf_problem(value: object, default: object) -> str | None:
+    """Say what is wrong with an override of one packaged value, if anything.
+
+    Parameters
+    ----------
+    value : object
+        The override.
+    default : object
+        The packaged value it would replace; not a table.
+
+    Returns
+    -------
+    str or None
+        What the override must be, or None if it is of the default's kind. A
+        whole number may stand in for a decimal, but not the reverse.
+    """
+    if isinstance(default, bool):
+        return None if isinstance(value, bool) else "true or false"
+    if isinstance(default, int):
+        return (
+            None if _is_number(value) and isinstance(value, int) else "a whole number"
+        )
+    if isinstance(default, float):
+        return None if _is_number(value) else "a number"
+    if isinstance(default, str):
+        return None if isinstance(value, str) else "text"
+    if isinstance(default, list):
+        if not isinstance(value, list):
+            return "a list"
+        for wanted, is_wanted in (
+            ("a list of numbers", _is_number),
+            ("a list of text", lambda item: isinstance(item, str)),
+        ):
+            if default and all(is_wanted(item) for item in default):
+                return None if all(is_wanted(item) for item in value) else wanted
+    return None
+
+
+def _override_problem(value: object, default: object, dotted: str) -> str | None:
+    """Find the first parameter override that the packaged defaults rule out.
+
+    An override must replace a parameter that exists, with a value of the
+    same kind. Only the tables named in ``_OPEN_PARAMETER_TABLES`` take new
+    keys, and a new entry there must look like the entries already present.
+
+    Parameters
+    ----------
+    value : object
+        The override, or a table of overrides.
+    default : object
+        The packaged value or table at the same place.
+    dotted : str
+        The dotted name of that place, used in the message.
+
+    Returns
+    -------
+    str or None
+        A description of the first problem, or None if there is none.
+    """
+    if not isinstance(default, Mapping):
+        problem = _leaf_problem(value, default)
+        if problem is None:
+            return None
+        return f"{dotted} must be {problem}, like the default {default!r}"
+    if not isinstance(value, Mapping):
+        return f"{dotted} must be a table, like the default"
+    takes_new_keys = any(
+        dotted == table or dotted.startswith(f"{table}.")
+        for table in _OPEN_PARAMETER_TABLES
+    )
+    for key, child in value.items():
+        if key in default:
+            pattern = default[key]
+        elif takes_new_keys and default:
+            pattern = next(iter(default.values()))
+        elif takes_new_keys:
+            continue
+        else:
+            return f"{dotted}.{key} is not a known parameter"
+        problem = _override_problem(child, pattern, f"{dotted}.{key}")
+        if problem is not None:
+            return problem
+    return None
+
+
 def load_config(path: Path) -> RunConfig:
     """Read and validate a workspace's run configuration file.
 
@@ -238,9 +346,10 @@ def load_config(path: Path) -> RunConfig:
     ConfigError
         If the file is missing or is not valid TOML, has a top-level key other
         than the three tables, has a missing or empty ``source.name``,
-        contains a key or a value that looks like a secret, or contains a
-        date, a time or a non-finite number. Secrets are only ever read from
-        the environment.
+        contains a key or a value that looks like a secret, contains a
+        date, a time or a non-finite number, or overrides a parameter that
+        does not exist or with a value of another kind than its default.
+        Secrets are only ever read from the environment.
     """
     try:
         with path.open("rb") as handle:
@@ -269,13 +378,17 @@ def load_config(path: Path) -> RunConfig:
     if not isinstance(name, str) or not name:
         raise ConfigError(f"{path}: source.name must be a non-empty string")
 
+    defaults = load_defaults().get("parameters", {})
+    overrides = raw.get("parameters", {})
+    problem = _override_problem(overrides, defaults, "parameters")
+    if problem is not None:
+        raise ConfigError(f"{path}: {problem}")
+
     return RunConfig(
         source=name,
         source_options={
             key: value for key, value in source_table.items() if key != "name"
         },
-        parameters=deep_merge(
-            load_defaults().get("parameters", {}), raw.get("parameters", {})
-        ),
+        parameters=deep_merge(defaults, overrides),
         context=raw.get("context", {}),
     )
