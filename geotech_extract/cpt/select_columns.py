@@ -12,10 +12,12 @@ from geotech_extract.cpt import (
     info,
     validation,
 )
+from geotech_extract.parameters import CptParameters
 
 
 def select_columns_for_one_sheet(
     sheet_extraction_result: data_structures.SheetExtractionResult,
+    parameters: CptParameters,
 ) -> data_structures.SheetExtractionResult:
     """Select columns for a single sheet based on the successful extraction results.
 
@@ -23,6 +25,9 @@ def select_columns_for_one_sheet(
     ----------
     sheet_extraction_result : data_structures.SheetExtractionResult
         A SheetExtractionResult object containing the extraction results.
+    parameters : CptParameters
+        The CPT extraction parameters; their minimum number of data points per
+        column is used.
 
     Returns
     -------
@@ -45,6 +50,7 @@ def select_columns_for_one_sheet(
     # Remove invalid column options
     sheet_extraction_result = remove_invalid_column_options(
         sheet_extraction_result,
+        parameters,
     )
 
     # Check if required columns were removed
@@ -181,6 +187,7 @@ def keep_one_of_repeated_column_names(
 
 def remove_invalid_column_options(
     sheet_extraction_result: data_structures.SheetExtractionResult,
+    parameters: CptParameters,
 ) -> data_structures.SheetExtractionResult:
     """Remove columns options that contain invalid data.
 
@@ -188,11 +195,19 @@ def remove_invalid_column_options(
     ----------
     sheet_extraction_result : data_structures.SheetExtractionResult
         A SheetExtractionResult object containing the extraction results.
+    parameters : CptParameters
+        The CPT extraction parameters; a column must hold more numerical
+        values than their minimum number of data points per column.
 
     Returns
     -------
     data_structures.SheetExtractionResult
         A SheetExtractionResult object with invalid columns removed.
+
+    Raises
+    ------
+    errors.FileProcessingError
+        If the column options are not given for exactly four parameters.
 
     """
     # If this sheet did not provide a successful extraction, return immediately
@@ -224,7 +239,7 @@ def remove_invalid_column_options(
                     data_type_count.num_numerical_values_per_col[
                         col_option.matched_string
                     ]
-                    > constants.MIN_NUM_DATA_POINTS_PER_COLUMN
+                    > parameters.min_num_data_points_per_column
                 )
                 and (
                     not info.array_is_like_an_index(

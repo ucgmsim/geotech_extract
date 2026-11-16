@@ -4,10 +4,12 @@ import numpy as np
 import pandas as pd
 
 from geotech_extract.cpt import data_structures, tasks
+from geotech_extract.parameters import CptParameters
 
 
 def data_conditioning_for_one_sheet(
     extraction_from_sheet: data_structures.SheetExtractionResult,
+    parameters: CptParameters,
 ) -> data_structures.SheetExtractionResult:
     """Apply complete data conditioning pipeline to a single sheet extraction.
 
@@ -15,6 +17,9 @@ def data_conditioning_for_one_sheet(
     ----------
     extraction_from_sheet : data_structures.SheetExtractionResult
         The sheet extraction result to be conditioned.
+    parameters : CptParameters
+        The CPT extraction parameters; their known missing value placeholders
+        and thresholds for inferring wrong units are used.
 
     Returns
     -------
@@ -28,6 +33,7 @@ def data_conditioning_for_one_sheet(
 
     extraction_from_sheet = tasks.explicit_unit_conversions_in_sheet(
         extraction_from_sheet,
+        parameters,
     )
 
     extraction_from_sheet = tasks.standardize_column_names_in_sheet(
@@ -36,6 +42,7 @@ def data_conditioning_for_one_sheet(
 
     return tasks.infer_unit_conversions_for_sheet(
         extraction_from_sheet,
+        parameters,
     )
 
 

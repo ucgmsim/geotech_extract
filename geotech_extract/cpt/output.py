@@ -1,8 +1,9 @@
 """Output functions for handling extracted geotechnical data."""
 
+from pathlib import Path
+
 import pandas as pd
 
-from geotech_extract import constants
 from geotech_extract.cpt import (
     data_structures,
 )
@@ -10,14 +11,23 @@ from geotech_extract.cpt import (
 
 def write_extracted_data(
     extractions: list[data_structures.SheetExtractionResult],
+    trace_dir: Path,
+    failed_dir: Path,
 ) -> None:
     """Write the extracted data to parquet files.
+
+    Both folders are created if they do not exist. Each file is named after
+    the record's folder.
 
     Parameters
     ----------
     extractions : list[data_structures.SheetExtractionResult]
         A list of SheetExtractionResult objects containing the extracted data and
         failed extractions.
+    trace_dir : Path
+        The folder to write the record's extracted data to, if it has any.
+    failed_dir : Path
+        The folder to write the record's failed extractions to, if it has any.
 
     Returns
     -------
@@ -100,20 +110,19 @@ def write_extracted_data(
             "failed_extraction_index",
         ] = failed_extraction_index
 
-    constants.CPT_TRACE_OUTPUT_DIR.mkdir(exist_ok=True, parents=True)
-    constants.FAILED_CPT_TRACE_OUTPUT_DIR.mkdir(exist_ok=True, parents=True)
+    trace_dir.mkdir(exist_ok=True, parents=True)
+    failed_dir.mkdir(exist_ok=True, parents=True)
 
     # If there are any dataframes of extracted data or failed extractions,
     # save them to parquet files
     if len(successful_extraction_dfs) > 0:
         all_extracted_data = pd.concat(successful_extraction_dfs)
         all_extracted_data.to_parquet(
-            constants.CPT_TRACE_OUTPUT_DIR / f"{first_valid_path.parent.name}.parquet",
+            trace_dir / f"{first_valid_path.parent.name}.parquet",
         )
 
     if len(failed_extraction_dfs) > 0:
         all_failed_extractions = pd.concat(failed_extraction_dfs)
         all_failed_extractions.to_parquet(
-            constants.FAILED_CPT_TRACE_OUTPUT_DIR
-            / f"{first_valid_path.parent.name}.parquet",
+            failed_dir / f"{first_valid_path.parent.name}.parquet",
         )

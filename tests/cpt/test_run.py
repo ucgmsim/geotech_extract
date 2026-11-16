@@ -1,0 +1,165 @@
+"""The CPT trace extraction, run on synthetic records in worker processes."""
+
+import dataclasses
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from geotech_extract.cpt import run, workflow
+from geotech_extract.parameters import CptParameters
+from tests.cpt import synthetic
+
+STANDARD_COLUMNS = [
+    "Depth",
+    "qc",
+    "fs",
+    "u",
+    "file_name",
+    "sheet_name",
+    "explicit_unit_conversions",
+    "inferred_unit_conversions",
+    "investigation_number",
+]
+KPA_RECORD, MPA_RECORD, BOREHOLE_RECORD = 1, 2, 3
+KPA_SPIKE_ROW, MPA_SPIKE_ROW = 7, 11
+
+
+@dataclasses.dataclass(frozen=True)
+class Inputs:
+    """Where the synthetic record index and source files are."""
+
+    index_path: Path
+    source_dir: Path
+
+
+@pytest.fixture
+def inputs(tmp_path: Path) -> Inputs:
+    """Write two CPT records, a borehole record and their index.
+
+    The first record gives its cone resistance in kPa and says so in the
+    column header. The second gives it in MPa. Each holds the spike value
+    once.
+    """
+    source_dir = tmp_path / "source"
+    synthetic.write_record(
+        source_dir,
+        KPA_RECORD,
+        synthetic.trace_csv(
+            "qc (kPa)", synthetic.cone_resistances(1000.0, KPA_SPIKE_ROW)
+        ),
+    )
+    synthetic.write_record(
+        source_dir,
+        MPA_RECORD,
+        synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0, MPA_SPIKE_ROW)),
+    )
+    synthetic.write_record(
+        source_dir,
+        BOREHOLE_RECORD,
+        synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0)),
+    )
+    index_path = tmp_path / "index.csv"
+    synthetic.write_index(
+        index_path, {KPA_RECORD: "SCP", MPA_RECORD: "SCP", BOREHOLE_RECORD: "BH"}
+    )
+    return Inputs(index_path, source_dir)
+
+
+def extract(
+    inputs: Inputs, out: Path, parameters: CptParameters
+) -> dict[int, pd.DataFrame]:
+    """Extract the traces with two workers and read them back by record."""
+    run.extract_traces(
+        index_path=inputs.index_path,
+        source_dir=inputs.source_dir,
+        trace_dir=out / "trace",
+        failed_dir=out / "failed",
+        parameters=parameters,
+        workers=2,
+    )
+    return {
+        int(path.stem): pd.read_parquet(path)
+        for path in sorted((out / "trace").iterdir())
+    }
+
+
+def test_extract_traces_writes_one_file_per_cpt_record(
+    inputs: Inputs, defaults: CptParameters, tmp_path: Path
+) -> None:
+    traces = extract(inputs, tmp_path / "out", defaults)
+
+    assert sorted(traces) == [KPA_RECORD, MPA_RECORD]
+    assert list((tmp_path / "out" / "failed").iterdir()) == []
+    for record_id, trace in traces.items():
+        assert list(trace.columns) == STANDARD_COLUMNS
+        assert trace["Depth"].tolist() == synthetic.depths()
+        assert set(trace["file_name"]) == {f"CPT_{record_id}_Raw01.csv"}
+    assert set(traces[KPA_RECORD]["explicit_unit_conversions"]) == {
+        "qc (kPa) was converted from kPa to MPa"
+    }
+
+
+def test_worker_processes_use_the_placeholders_they_are_given(
+    inputs: Inputs, defaults: CptParameters, tmp_path: Path
+) -> None:
+    with_spike = dataclasses.replace(
+        defaults,
+        known_missing_value_placeholders=(
+            *defaults.known_missing_value_placeholders,
+            synthetic.SPIKE,
+        ),
+    )
+
+    usual = extract(inputs, tmp_path / "usual", defaults)
+    changed = extract(inputs, tmp_path / "changed", with_spike)
+
+    # A placeholder is not a measurement, so it stays as written when its
+    # column is converted from kPa to MPa. Nothing else changes.
+    assert usual[KPA_RECORD].loc[KPA_SPIKE_ROW, "qc"] == pytest.approx(
+        synthetic.SPIKE / 1000
+    )
+    assert changed[KPA_RECORD].loc[KPA_SPIKE_ROW, "qc"] == synthetic.SPIKE
+    pd.testing.assert_frame_equal(
+        changed[KPA_RECORD].drop(index=KPA_SPIKE_ROW),
+        usual[KPA_RECORD].drop(index=KPA_SPIKE_ROW),
+    )
+
+    # A placeholder is also left out when judging whether a column is in kPa.
+    # Counted as a measurement, the spike is too large to be in MPa, so the
+    # whole column is divided by 1000; as a placeholder it changes nothing.
+    written = synthetic.cone_resistances(1.0, MPA_SPIKE_ROW)
+    assert set(usual[MPA_RECORD]["inferred_unit_conversions"]) == {
+        "qc was converted from kPa to MPa"
+    }
+    assert usual[MPA_RECORD]["qc"].tolist() == pytest.approx(
+        [value / 1000 for value in written]
+    )
+    assert set(changed[MPA_RECORD]["inferred_unit_conversions"]) == {""}
+    assert changed[MPA_RECORD]["qc"].tolist() == written
+    unaffected = ["Depth", "fs", "u", "file_name", "explicit_unit_conversions"]
+    pd.testing.assert_frame_equal(
+        changed[MPA_RECORD][unaffected], usual[MPA_RECORD][unaffected]
+    )
+
+
+def test_process_one_record_reports_a_failure_in_the_failed_folder(
+    inputs: Inputs, defaults: CptParameters, tmp_path: Path
+) -> None:
+    unusable = dataclasses.replace(
+        defaults,
+        known_special_cases={f"CPT_{KPA_RECORD}": "unusable - a synthetic reason"},
+    )
+
+    workflow.process_one_record(
+        record_dir=inputs.source_dir / str(KPA_RECORD),
+        parameters=unusable,
+        trace_dir=tmp_path / "trace",
+        failed_dir=tmp_path / "failed",
+    )
+
+    assert list((tmp_path / "trace").iterdir()) == []
+    failure = pd.read_parquet(tmp_path / "failed" / f"{KPA_RECORD}.parquet")
+    assert failure["file_name"].tolist() == [f"CPT_{KPA_RECORD}_Raw01.csv"]
+    assert failure["category"].tolist() == ["unusable"]
+    assert failure["details"].tolist() == ["a synthetic reason"]

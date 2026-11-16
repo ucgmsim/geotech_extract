@@ -15,6 +15,7 @@ from geotech_extract.cpt import (
     info,
     search,
 )
+from geotech_extract.parameters import CptParameters
 
 
 def apply_func_to_all_sheets(
@@ -92,6 +93,7 @@ def enforce_positive_depth_for_sheet(
 
 def explicit_unit_conversions_in_sheet(
     sheet_extraction: data_structures.SheetExtractionResult,
+    parameters: CptParameters,
 ) -> data_structures.SheetExtractionResult:
     """Explicit unit conversions in sheet.
 
@@ -102,6 +104,9 @@ def explicit_unit_conversions_in_sheet(
     ----------
     sheet_extraction : data_structures.SheetExtractionResult
         The SheetExtractionResult object containing the extraction results.
+    parameters : CptParameters
+        The CPT extraction parameters; their known missing value placeholders
+        are left as they are.
 
     Returns
     -------
@@ -125,7 +130,7 @@ def explicit_unit_conversions_in_sheet(
     data_df = sheet_extraction.extraction.data_df
 
     placeholder_mask = data_df.isin(
-        constants.KNOWN_MISSING_VALUE_PLACEHOLDERS,
+        np.array(parameters.known_missing_value_placeholders),
     )
 
     # Save placeholder values so they can be restored after numeric operations.
@@ -351,6 +356,7 @@ def combine_multiple_header_rows(
 
 def infer_unit_conversions_for_sheet(
     sheet_extraction: data_structures.SheetExtractionResult,
+    parameters: CptParameters,
 ) -> data_structures.SheetExtractionResult:
     """Infer from numerical values whether units should be converted.
 
@@ -360,11 +366,15 @@ def infer_unit_conversions_for_sheet(
     ----------
     sheet_extraction : data_structures.SheetExtractionResult
         The SheetExtractionResult object containing the extraction results.
+    parameters : CptParameters
+        The CPT extraction parameters; their known missing value placeholders
+        are left out of the inference and left as they are, and their
+        thresholds for inferring wrong units are used.
 
     Returns
     -------
     data_structures.SheetExtractionResult
-        The corrected DataFrame with inferred unit conversions and updated attributes.
+        The SheetExtractionResult object with inferred unit conversions applied.
 
     """
     # Type guard: Immediately return if there is no successful extraction to check
@@ -376,15 +386,19 @@ def infer_unit_conversions_for_sheet(
 
     data_df = sheet_extraction.extraction.data_df
 
+    known_missing_value_placeholders = np.array(
+        parameters.known_missing_value_placeholders,
+    )
+
     placeholder_mask = data_df.isin(
-        constants.KNOWN_MISSING_VALUE_PLACEHOLDERS,
+        known_missing_value_placeholders,
     )
 
     # Save placeholder values so they can be restored after numeric operations.
     original_placeholder_values = data_df[placeholder_mask]
 
     converted_units_data_df = data_df.infer_objects(copy=False).replace(
-        constants.KNOWN_MISSING_VALUE_PLACEHOLDERS,
+        known_missing_value_placeholders,
         np.nan,
     )
 
@@ -395,11 +409,11 @@ def infer_unit_conversions_for_sheet(
         * np.sum(
             (
                 converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]]
-                > constants.INFER_WRONG_UNITS_THRESHOLDS["cm_threshold"]
+                > parameters.infer_wrong_units_thresholds["cm_threshold"]
             )
             & (
                 converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]]
-                < constants.INFER_WRONG_UNITS_THRESHOLDS["mm_threshold"]
+                < parameters.infer_wrong_units_thresholds["mm_threshold"]
             ),
         )
         / len(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]])
@@ -409,7 +423,7 @@ def infer_unit_conversions_for_sheet(
         100
         * np.sum(
             converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]]
-            > constants.INFER_WRONG_UNITS_THRESHOLDS["mm_threshold"],
+            > parameters.infer_wrong_units_thresholds["mm_threshold"],
         )
         / len(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]])
     )
@@ -418,7 +432,7 @@ def infer_unit_conversions_for_sheet(
         100
         * np.sum(
             converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[1]]
-            > constants.INFER_WRONG_UNITS_THRESHOLDS["qc_kpa_threshold"],
+            > parameters.infer_wrong_units_thresholds["qc_kpa_threshold"],
         )
         / len(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[1]])
     )
@@ -427,7 +441,7 @@ def infer_unit_conversions_for_sheet(
         100
         * np.sum(
             converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[2]]
-            > constants.INFER_WRONG_UNITS_THRESHOLDS["fs_kpa_threshold"],
+            > parameters.infer_wrong_units_thresholds["fs_kpa_threshold"],
         )
         / len(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[2]])
     )
@@ -436,7 +450,7 @@ def infer_unit_conversions_for_sheet(
         100
         * np.sum(
             np.abs(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[3]])
-            > constants.INFER_WRONG_UNITS_THRESHOLDS["u_kpa_threshold"],
+            > parameters.infer_wrong_units_thresholds["u_kpa_threshold"],
         )
         / len(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[3]])
     )
@@ -447,7 +461,7 @@ def infer_unit_conversions_for_sheet(
 
     if (
         percent_depths_between_cm_thresh_and_mm_thresh
-        > constants.INFER_WRONG_UNITS_THRESHOLDS["percent_exceeding_threshold"]
+        > parameters.infer_wrong_units_thresholds["percent_exceeding_threshold"]
     ):
         # depth values are likely in cm
         converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[0]] /= 100.0
@@ -460,7 +474,7 @@ def infer_unit_conversions_for_sheet(
 
     elif (
         percent_depths_exceeding_mm_thresh
-        > constants.INFER_WRONG_UNITS_THRESHOLDS["percent_exceeding_threshold"]
+        > parameters.infer_wrong_units_thresholds["percent_exceeding_threshold"]
     ):
         # depth values are likely in mm
         converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[0]] /= 1000.0
@@ -481,12 +495,12 @@ def infer_unit_conversions_for_sheet(
     # Therefore, we estimate a scaling factor to multiply the depth values by to convert
     # them to metres.
     elif median_depth_step_size < float(
-        constants.INFER_WRONG_UNITS_THRESHOLDS[
+        parameters.infer_wrong_units_thresholds[
             "smaller_depth_step_size_implies_not_in_m"
         ],
     ):
         guessed_scaling_factor = info.round_to_nearest_power_of_10(
-            float(constants.INFER_WRONG_UNITS_THRESHOLDS["typical_depth_step_size_m"])
+            float(parameters.infer_wrong_units_thresholds["typical_depth_step_size_m"])
             / median_depth_step_size,
         )
         converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[0]] *= (
@@ -511,8 +525,8 @@ def infer_unit_conversions_for_sheet(
 
     if (
         percentage_qc_exceeding_kpa_threshold
-        > constants.INFER_WRONG_UNITS_THRESHOLDS["percent_exceeding_threshold"]
-    ) or max_qc > constants.INFER_WRONG_UNITS_THRESHOLDS["max_plausible_qc_mpa"]:
+        > parameters.infer_wrong_units_thresholds["percent_exceeding_threshold"]
+    ) or max_qc > parameters.infer_wrong_units_thresholds["max_plausible_qc_mpa"]:
         # qc values are likely in kPa
         converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[1]] /= 1000.0
         inferred_unit_conversions.append(
@@ -520,8 +534,8 @@ def infer_unit_conversions_for_sheet(
         )
     if (
         percentage_fs_exceeding_kpa_threshold
-        > constants.INFER_WRONG_UNITS_THRESHOLDS["percent_exceeding_threshold"]
-    ) or max_fs > constants.INFER_WRONG_UNITS_THRESHOLDS["max_plausible_fs_mpa"]:
+        > parameters.infer_wrong_units_thresholds["percent_exceeding_threshold"]
+    ) or max_fs > parameters.infer_wrong_units_thresholds["max_plausible_fs_mpa"]:
         # fs values are likely in kPa
         converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[2]] /= 1000.0
         inferred_unit_conversions.append(
@@ -530,8 +544,8 @@ def infer_unit_conversions_for_sheet(
 
     if (
         percentage_u_exceeding_kpa_threshold
-        > constants.INFER_WRONG_UNITS_THRESHOLDS["percent_exceeding_threshold"]
-    ) or max_abs_u > constants.INFER_WRONG_UNITS_THRESHOLDS["max_plausible_u_mpa"]:
+        > parameters.infer_wrong_units_thresholds["percent_exceeding_threshold"]
+    ) or max_abs_u > parameters.infer_wrong_units_thresholds["max_plausible_u_mpa"]:
         # u values are likely in kPa
         converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[3]] /= 1000.0
         inferred_unit_conversions.append(
@@ -692,6 +706,7 @@ def make_column_names_unique(df: pd.DataFrame) -> pd.DataFrame:
 
 def identify_cols_to_avoid_if_possible(
     possible_cols_for_parameter: list[data_structures.SearchForColResults],
+    parameters: CptParameters,
 ) -> npt.NDArray[np.bool_]:
     """Check if a column should be avoided if possible.
 
@@ -699,6 +714,9 @@ def identify_cols_to_avoid_if_possible(
     ----------
     possible_cols_for_parameter : list[data_structures.SearchForColResults]
         The possible column names with additional information.
+    parameters : CptParameters
+        The CPT extraction parameters; their list of text that marks a column
+        to avoid if possible is used.
 
     Returns
     -------
@@ -714,7 +732,7 @@ def identify_cols_to_avoid_if_possible(
     for possible_col_idx, possible_col in enumerate(
         possible_cols_for_parameter,
     ):
-        for avoid_word in constants.AVOID_COLUMN_NAMES_CONTAINING_IF_POSSIBLE:
+        for avoid_word in parameters.avoid_columns_containing_if_possible:
             if avoid_word in possible_col.matched_string.lower():
                 should_avoid_col_if_possible[possible_col_idx] = True
                 break
@@ -724,6 +742,7 @@ def identify_cols_to_avoid_if_possible(
 
 def select_columns_to_extract_from_one_sheet(
     sheet_extraction_result: data_structures.SheetExtractionResult,
+    parameters: CptParameters,
 ) -> data_structures.AllCPTColsSearchResults:
     """Select column names from among the identified options.
 
@@ -731,11 +750,19 @@ def select_columns_to_extract_from_one_sheet(
     ----------
     sheet_extraction_result : data_structures.SheetExtractionResult
         The SheetExtractionResult object containing the extraction results.
+    parameters : CptParameters
+        The CPT extraction parameters; their list of text that marks a column
+        to avoid if possible is used.
 
     Returns
     -------
     data_structures.AllCPTColsSearchResults
         The column search results.
+
+    Raises
+    ------
+    errors.IncorrectNumberOfColumnsError
+        If the selected columns do not have four different names.
 
     """
     selected_cols = []
@@ -743,6 +770,7 @@ def select_columns_to_extract_from_one_sheet(
     for param_col_options in sheet_extraction_result.extraction.col_info:
         should_avoid_col_idx = identify_cols_to_avoid_if_possible(
             param_col_options,
+            parameters,
         )
 
         # If there is only one option or all columns should be avoided,
@@ -1059,8 +1087,28 @@ def load_excel_sheet(
     file_path: Path,
     sheet_name: str,
     engine: constants.ExcelEngine,
+    parameters: CptParameters,
 ) -> data_structures.SheetExtractionResult:
-    """Load an Excel sheet and return a DataFrame with the required columns."""
+    """Load an Excel sheet and find its CPT columns.
+
+    Parameters
+    ----------
+    file_path : Path
+        The path to the Excel file.
+    sheet_name : str
+        The name of the sheet to load.
+    engine : constants.ExcelEngine
+        The engine that can read the file.
+    parameters : CptParameters
+        The CPT extraction parameters; their search patterns, column data
+        validation thresholds, minimum numerical surplus per row and minimum
+        number of data points per column are used.
+
+    Returns
+    -------
+    data_structures.SheetExtractionResult
+        The outcome of the attempted extraction.
+    """
     extracted_data_df = pd.read_excel(
         file_path,
         sheet_name=sheet_name,
@@ -1102,13 +1150,17 @@ def load_excel_sheet(
     # Try the new scoring-based approach: find all candidate header rows,
     # try multiple combinations, and pick the best based on data magnitude
     # validation. Fall back to the existing approach if scoring fails.
-    candidate_header_rows = search.find_all_candidate_header_rows(extracted_data_df)
+    candidate_header_rows = search.find_all_candidate_header_rows(
+        extracted_data_df,
+        parameters,
+    )
 
     best_header_result = None
     if len(candidate_header_rows) > 0:
         best_header_result = search.find_best_header_combination(
             extracted_data_df,
             candidate_header_rows,
+            parameters,
         )
 
     if best_header_result is not None:
@@ -1136,6 +1188,7 @@ def load_excel_sheet(
         try:
             multi_row_header_indices = search.find_row_indices_of_header_lines(
                 extracted_data_df,
+                parameters,
             )
         except errors.FileProcessingError as e:
             return data_structures.SheetExtractionResult(
@@ -1177,6 +1230,7 @@ def load_excel_sheet(
             search.remove_repeated_column_finds_across_all_params(
                 search.search_line_for_all_needed_cells(
                     list(extracted_data_df.columns),
+                    parameters,
                 ),
             )
         )
@@ -1209,7 +1263,10 @@ def load_excel_sheet(
     )
 
 
-def safe_load_csv_or_txt(file_path: Path) -> data_structures.SheetExtractionResult:
+def safe_load_csv_or_txt(
+    file_path: Path,
+    parameters: CptParameters,
+) -> data_structures.SheetExtractionResult:
     """Load CSV or TXT files that have a different number of columns in each row.
 
     The "safe" part of the name indicates that this function is designed to handle
@@ -1220,6 +1277,8 @@ def safe_load_csv_or_txt(file_path: Path) -> data_structures.SheetExtractionResu
     ----------
     file_path : Path
         The path to the CSV or TXT file.
+    parameters : CptParameters
+        The CPT extraction parameters; their search patterns are used.
 
     Returns
     -------
@@ -1228,8 +1287,9 @@ def safe_load_csv_or_txt(file_path: Path) -> data_structures.SheetExtractionResu
 
     Raises
     ------
-    errors.FileProcessingError
-        If the file is empty or if no header rows are found.
+    ValueError
+        If no delimiter is found in the file, or if a row is identified as a
+        header row twice.
 
     """
     file_encoding = info.find_encoding(file_path)
@@ -1277,6 +1337,7 @@ def safe_load_csv_or_txt(file_path: Path) -> data_structures.SheetExtractionResu
 
     header_row_indices_in_csv_or_txt_file = search.find_row_indices_of_header_lines(
         lines_and_cells_iterable,
+        parameters,
     )
 
     if len(header_row_indices_in_csv_or_txt_file) == 0:
@@ -1293,6 +1354,7 @@ def safe_load_csv_or_txt(file_path: Path) -> data_structures.SheetExtractionResu
     if len(header_row_indices_in_csv_or_txt_file) == 1:
         possible_col_names_with_info = search.search_line_for_all_needed_cells(
             lines_and_cells_iterable[header_row_indices_in_csv_or_txt_file[0]],
+            parameters,
         )
 
     if len(header_row_indices_in_csv_or_txt_file) > 1:
@@ -1335,6 +1397,7 @@ def safe_load_csv_or_txt(file_path: Path) -> data_structures.SheetExtractionResu
         # If there is only one header row, we can also use just use index -1.
         possible_col_names_with_info = search.search_line_for_all_needed_cells(
             lines_and_cells_iterable[header_row_indices_in_csv_or_txt_file[-1]],
+            parameters,
         )
 
     highest_safe_column_index = len(
@@ -1390,6 +1453,7 @@ def safe_load_csv_or_txt(file_path: Path) -> data_structures.SheetExtractionResu
     # Update the column names now that inconsistent columns have been removed
     possible_col_names_with_info = search.search_line_for_all_needed_cells(
         extracted_df.columns,
+        parameters,
     )
 
     return data_structures.SheetExtractionResult(

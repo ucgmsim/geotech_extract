@@ -6,10 +6,12 @@ from geotech_extract.cpt import (
     info,
     tasks,
 )
+from geotech_extract.parameters import CptParameters
 
 
 def validate_initial_extraction_of_sheet(
     extraction_from_sheet: data_structures.SheetExtractionResult,
+    parameters: CptParameters,
 ) -> data_structures.SheetExtractionResult:
     """Perform basic validation checks of the raw extractions.
 
@@ -17,6 +19,9 @@ def validate_initial_extraction_of_sheet(
     ----------
     extraction_from_sheet : data_structures.SheetExtractionResult
         The extraction result from a single sheet.
+    parameters : CptParameters
+        The CPT extraction parameters; a row is kept only if it has at least
+        their minimum numerical surplus per row.
 
     Returns
     -------
@@ -39,7 +44,7 @@ def validate_initial_extraction_of_sheet(
     # Identify rows that have sufficient numerical data
     keep_row_mask = (
         data_type_count.numerical_surplus_per_row
-        >= constants.MIN_NUMERICAL_SURPLUS_PER_ROW
+        >= parameters.min_numerical_surplus_per_row
     )
 
     # Only keep rows that have sufficient numerical data
