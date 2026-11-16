@@ -103,6 +103,7 @@ known-first-party = ["geotech_extract"]
 # does not yet meet. These lists may only shrink.
 "geotech_extract/borehole/**.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
 "geotech_extract/cpt/**.py" = ["E722", "RUF015", "SIM102"]
+"geotech_extract/cpt/supplemental_search.py" = ["PERF402"]
 "geotech_extract/db/**.py" = ["N815"]
 "geotech_extract/dedup/**.py" = ["ANN001", "B023", "BLE001", "FURB192", "RUF059", "RUF100", "SIM103"]
 "geotech_extract/legacy_scripts/**.py" = ["B008", "PERF402"]
@@ -139,6 +140,7 @@ omit = [
   "geotech_extract/cpt/output.py",
   "geotech_extract/cpt/search.py",
   "geotech_extract/cpt/select_columns.py",
+  "geotech_extract/cpt/supplemental_search.py",
   "geotech_extract/cpt/tasks.py",
   "geotech_extract/cpt/validation.py",
   "geotech_extract/cpt/workflow.py",

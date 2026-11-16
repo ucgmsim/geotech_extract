@@ -1,38 +1,18 @@
-"""Script to extract CPT data arrays from NZGD source files."""
+"""Script to extract CPT data arrays from NZGD source files.
 
-import multiprocessing as mp
-import os
+Transitional: it runs `geotech_extract.cpt.run.extract_traces` with the paths
+of the legacy settings file and the packaged parameters.
+"""
 
-import pandas as pd
-from natsort import natsorted
-from tqdm import tqdm
-
-from geotech_extract import constants
-from geotech_extract.cpt import workflow
+from geotech_extract import constants, parameters
+from geotech_extract.config import load_defaults
+from geotech_extract.cpt import run
 
 if __name__ == "__main__":
-    nzgd_index_df = pd.read_csv(str(constants.INDEX_FILE_PATH))
-
-    cpt_nzgd_ids = set(
-        nzgd_index_df[nzgd_index_df["Type"] == "SCP"]["nzgd_id"].tolist()
+    run.extract_traces(
+        index_path=constants.INDEX_FILE_PATH,
+        source_dir=constants.NZGD_SOURCE_DATA_DIR,
+        trace_dir=constants.CPT_TRACE_OUTPUT_DIR,
+        failed_dir=constants.FAILED_CPT_TRACE_OUTPUT_DIR,
+        parameters=parameters.cpt_parameters(load_defaults()["parameters"]),
     )
-
-    # A particularly challenging CPT to extract due to it having conflicting headers
-    # cpt_nzgd_ids = [218101]
-
-    downloaded_nzgd_paths = natsorted(list(constants.NZGD_SOURCE_DATA_DIR.glob("*")))
-
-    cpt_paths = [
-        path for path in downloaded_nzgd_paths if int(path.name) in cpt_nzgd_ids
-    ]
-
-    NUM_WORKERS = os.cpu_count()
-    # NUM_WORKERS = 1
-
-    # Discard each return value as it arrives; process_one_record returns None.
-    with mp.Pool(processes=NUM_WORKERS) as pool:
-        for _ in tqdm(
-            pool.imap(workflow.process_one_record, cpt_paths),
-            total=len(cpt_paths),
-        ):
-            pass

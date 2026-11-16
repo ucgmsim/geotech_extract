@@ -1,3 +1,4 @@
+import functools
 from pathlib import Path
 
 from geotech_extract.cpt import (
@@ -8,10 +9,14 @@ from geotech_extract.cpt import (
     tasks,
     validation,
 )
+from geotech_extract.parameters import CptParameters
 
 
 def process_one_record(
     record_dir: Path,
+    parameters: CptParameters,
+    trace_dir: Path,
+    failed_dir: Path,
 ) -> None:
     """Manage the main flow of the data extraction process.
 
@@ -19,13 +24,14 @@ def process_one_record(
     ----------
     record_dir : Path
         The directory containing the data files for a given NZGD record.
-    investigation_type : cpt_data_extraction_helpers.InvestigationType
-        The type of investigation being processed (CPT or SCPT)
-    extracted_data_per_record_output_path : Optional[Path]
-        The location to save the extracted data in a file named after the record.
-    extraction_failures_per_record_output_path : Optional[Path]
-        The location to save information about failed extractions in a file named after
-        the record.
+    parameters : CptParameters
+        The CPT extraction parameters.
+    trace_dir : Path
+        The folder to save the extracted data to, in a file named after the
+        record.
+    failed_dir : Path
+        The folder to save information about failed extractions to, in a file
+        named after the record.
 
     Returns
     -------
@@ -35,6 +41,7 @@ def process_one_record(
 
     sheet_extractions = extraction.extract_all_data_for_one_record(
         record_dir=record_dir,
+        parameters=parameters,
     )
 
     sheet_extractions = tasks.apply_func_to_all_sheets(
@@ -48,18 +55,27 @@ def process_one_record(
     )
 
     sheet_extractions = tasks.apply_func_to_all_sheets(
-        select_columns.select_columns_for_one_sheet,
+        functools.partial(
+            select_columns.select_columns_for_one_sheet,
+            parameters=parameters,
+        ),
         sheet_extractions,
     )
 
     validated_extractions = tasks.apply_func_to_all_sheets(
-        validation.validate_initial_extraction_of_sheet,
+        functools.partial(
+            validation.validate_initial_extraction_of_sheet,
+            parameters=parameters,
+        ),
         sheet_extractions,
     )
 
     conditioned_extractions = tasks.apply_func_to_all_sheets(
-        conditioning.data_conditioning_for_one_sheet,
+        functools.partial(
+            conditioning.data_conditioning_for_one_sheet,
+            parameters=parameters,
+        ),
         validated_extractions,
     )
 
-    output.write_extracted_data(conditioned_extractions)
+    output.write_extracted_data(conditioned_extractions, trace_dir, failed_dir)

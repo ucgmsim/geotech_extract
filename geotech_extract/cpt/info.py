@@ -8,6 +8,7 @@ import toml
 
 from geotech_extract import constants
 from geotech_extract.cpt import data_structures, search
+from geotech_extract.parameters import CptParameters
 
 
 def count_num_str_float(
@@ -154,13 +155,18 @@ def str_cannot_become_float(value: str) -> bool:
         return False
 
 
-def get_column_names(loaded_data_df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+def get_column_names(
+    loaded_data_df: pd.DataFrame,
+    parameters: CptParameters,
+) -> tuple[pd.DataFrame, list[str]]:
     """Find names of the required columns in the DataFrame.
 
     Parameters
     ----------
     loaded_data_df : pd.DataFrame
         The DataFrame containing the data with potential column names.
+    parameters : CptParameters
+        The CPT extraction parameters; their search patterns are used.
 
     Returns
     -------
@@ -184,6 +190,7 @@ def get_column_names(loaded_data_df: pd.DataFrame) -> tuple[pd.DataFrame, list[s
 
     new_col_search_results = search.search_line_for_all_needed_cells(
         loaded_data_df.columns.tolist(),
+        parameters,
     )
 
     all_possible_col_indices = []

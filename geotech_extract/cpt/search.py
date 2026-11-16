@@ -4,6 +4,7 @@ import pandas as pd
 
 from geotech_extract import constants
 from geotech_extract.cpt import data_structures, errors, tasks
+from geotech_extract.parameters import CptParameters
 
 
 def find_cell_with_exact_match_in_line(
@@ -253,6 +254,7 @@ def remove_col_name_false_positives(
 
 def search_line_for_all_needed_cells(
     line: list[str | float] | pd.Series | pd.Index,
+    parameters: CptParameters,
 ) -> data_structures.AllCPTColsSearchResults:
     """Search an iterable line for all needed CPT column headers.
 
@@ -263,12 +265,10 @@ def search_line_for_all_needed_cells(
 
     Parameters
     ----------
-    line : line: list[str] | pd.Series | pd.Index
+    line : list[str | float] | pd.Series | pd.Index
         The line of cells to search through.
-    file_path : Path, optional
-        The file path of the original data file, used for error reporting.
-    sheet_name : str, optional
-        The name of the sheet being processed, used for error reporting.
+    parameters : CptParameters
+        The CPT extraction parameters; their search patterns are used.
 
     Returns
     -------
@@ -276,33 +276,28 @@ def search_line_for_all_needed_cells(
         A named tuple containing search results for each of the four CPT columns.
         Each column result is a list of SearchForColResults objects, where each
         SearchForColResults contains the column index, search term used, and the
-        actual matched string from the line.
-
-    Raises
-    ------
-    errors.FileProcessingError
-        If any of the four required columns (depth, qc, fs, u) cannot be found
-        in the line.
+        actual matched string from the line. A column for which nothing in the
+        line matches has an empty list.
 
     Notes
     -----
     The function searches for exact character matches and substring matches based
-    on patterns defined in constants.SEARCH_PATTERNS_CONFIG for each column type.
+    on the search patterns of `parameters` for each column type.
     All matching cells are returned, not just the first match, allowing the caller
     to choose the most appropriate column if multiple candidates exist.
 
     """
-    characters1 = tuple(constants.SEARCH_PATTERNS_CONFIG["depth"]["characters"])
-    substrings1 = tuple(constants.SEARCH_PATTERNS_CONFIG["depth"]["substrings"])
+    characters1 = tuple(parameters.search_patterns["depth"]["characters"])
+    substrings1 = tuple(parameters.search_patterns["depth"]["substrings"])
 
-    characters2 = tuple(constants.SEARCH_PATTERNS_CONFIG["qc"]["characters"])
-    substrings2 = tuple(constants.SEARCH_PATTERNS_CONFIG["qc"]["substrings"])
+    characters2 = tuple(parameters.search_patterns["qc"]["characters"])
+    substrings2 = tuple(parameters.search_patterns["qc"]["substrings"])
 
-    characters3 = tuple(constants.SEARCH_PATTERNS_CONFIG["fs"]["characters"])
-    substrings3 = tuple(constants.SEARCH_PATTERNS_CONFIG["fs"]["substrings"])
+    characters3 = tuple(parameters.search_patterns["fs"]["characters"])
+    substrings3 = tuple(parameters.search_patterns["fs"]["substrings"])
 
-    characters4 = tuple(constants.SEARCH_PATTERNS_CONFIG["u"]["characters"])
-    substrings4 = tuple(constants.SEARCH_PATTERNS_CONFIG["u"]["substrings"])
+    characters4 = tuple(parameters.search_patterns["u"]["characters"])
+    substrings4 = tuple(parameters.search_patterns["u"]["substrings"])
 
     col1_search_results = remove_col_name_false_positives(
         remove_repeated_finds_of_same_column_per_param(
@@ -356,6 +351,7 @@ def search_line_for_all_needed_cells(
 
 def find_one_header_row_index_from_column_names(
     lines_and_cells_iterable: list[str] | pd.Series | pd.Index,
+    parameters: CptParameters,
 ) -> int:
     """Find the one header row index from column names in lines_and_cells_iterable.
 
@@ -366,6 +362,8 @@ def find_one_header_row_index_from_column_names(
     ----------
     lines_and_cells_iterable : list[str] | pd.Series | pd.Index
         The input data as a list of lists or a DataFrame.
+    parameters : CptParameters
+        The CPT extraction parameters; their search patterns are used.
 
     Returns
     -------
@@ -406,6 +404,7 @@ def find_one_header_row_index_from_column_names(
     for check_row in check_rows:
         line_check = search_line_for_all_needed_cells(
             lines_and_cells_iterable[check_row],
+            parameters,
         )
 
         # Type narrowing: line_check is always a tuple in this context
@@ -478,18 +477,27 @@ def get_number_of_numeric_or_text_cells_per_line(
 
 def find_row_indices_of_header_lines(
     lines_and_cells_iterable: pd.DataFrame | list,
+    parameters: CptParameters,
 ) -> list:
     """Find the row indices of the header lines.
 
     Parameters
     ----------
-    lines_and_cells_iterable : Union[pd.DataFrame, list]
+    lines_and_cells_iterable : pd.DataFrame | list
         The input data as a list of lists containing strings or a DataFrame.
+    parameters : CptParameters
+        The CPT extraction parameters; their search patterns are used.
 
     Returns
     -------
-    np.ndarray
-        An array containing the row index of each header row.
+    list
+        The row index of each header row, in ascending order. Empty if no
+        header row was found.
+
+    Raises
+    ------
+    ValueError
+        If a row was identified as a header row twice.
 
     """
     if isinstance(lines_and_cells_iterable, pd.DataFrame):
@@ -520,6 +528,7 @@ def find_row_indices_of_header_lines(
 
     initial_header_row = find_one_header_row_index_from_column_names(
         lines_and_cells_iterable,
+        parameters,
     )
 
     ## If no header row was found, there will be a single value of -1 in the
@@ -575,6 +584,7 @@ def find_row_indices_of_header_lines(
 
 def find_all_candidate_header_rows(
     lines_and_cells_iterable: pd.DataFrame | list,
+    parameters: CptParameters,
 ) -> list[int]:
     """Find all rows that could potentially be header rows.
 
@@ -588,6 +598,9 @@ def find_all_candidate_header_rows(
     ----------
     lines_and_cells_iterable : pd.DataFrame | list
         The input data as a DataFrame or list of lists.
+    parameters : CptParameters
+        The CPT extraction parameters; their column data validation thresholds
+        and minimum numerical surplus per row are used.
 
     Returns
     -------
@@ -620,7 +633,7 @@ def find_all_candidate_header_rows(
     # row that starts a run of at least min_contiguous_data_rows consecutive
     # rows with numerical surplus > 0. This avoids being tricked by isolated
     # metadata rows that happen to contain a few numbers.
-    min_contiguous_data_rows = constants.COLUMN_DATA_VALIDATION[
+    min_contiguous_data_rows = parameters.column_data_validation[
         "min_data_rows_for_scoring"
     ]
     first_data_row = len(cleaned_lines)
@@ -628,7 +641,7 @@ def find_all_candidate_header_rows(
         # Check if there's a contiguous run of numerical rows starting at i
         is_contiguous = True
         for j in range(i, min(i + min_contiguous_data_rows, len(cleaned_lines))):
-            if num_numeric_cells_per_line[j] < constants.MIN_NUMERICAL_SURPLUS_PER_ROW:
+            if num_numeric_cells_per_line[j] < parameters.min_numerical_surplus_per_row:
                 is_contiguous = False
                 break
         if is_contiguous and i + min_contiguous_data_rows <= len(cleaned_lines):
@@ -712,6 +725,7 @@ def score_column_assignment(
     qc_col_idx: int,
     fs_col_idx: int,
     u_col_idx: int,
+    parameters: CptParameters,
 ) -> float:
     """Score a proposed column assignment based on data magnitude characteristics.
 
@@ -734,6 +748,9 @@ def score_column_assignment(
         Proposed column index for sleeve friction (fs).
     u_col_idx : int
         Proposed column index for pore pressure (u).
+    parameters : CptParameters
+        The CPT extraction parameters; their column data validation thresholds
+        and minimum number of data points per column are used.
 
     Returns
     -------
@@ -742,9 +759,9 @@ def score_column_assignment(
         Higher scores indicate better matches.
 
     """
-    min_rows = constants.COLUMN_DATA_VALIDATION["min_data_rows_for_scoring"]
-    mono_threshold = constants.COLUMN_DATA_VALIDATION["depth_monotonicity_threshold"]
-    max_neg_fs = constants.COLUMN_DATA_VALIDATION["max_negative_fraction_for_fs"]
+    min_rows = parameters.column_data_validation["min_data_rows_for_scoring"]
+    mono_threshold = parameters.column_data_validation["depth_monotonicity_threshold"]
+    max_neg_fs = parameters.column_data_validation["max_negative_fraction_for_fs"]
 
     # Column uniqueness check
     col_indices = [depth_col_idx, qc_col_idx, fs_col_idx, u_col_idx]
@@ -803,7 +820,7 @@ def score_column_assignment(
 
     # 5. All 4 columns have sufficient data (+3)
     if all(
-        len(v) >= constants.MIN_NUM_DATA_POINTS_PER_COLUMN
+        len(v) >= parameters.min_num_data_points_per_column
         for v in [depth_vals, qc_vals, fs_vals, u_vals]
     ):
         score += 3.0
@@ -814,6 +831,7 @@ def score_column_assignment(
 def find_best_header_combination(
     extracted_data_df: pd.DataFrame,
     candidate_header_rows: list[int],
+    parameters: CptParameters,
 ) -> tuple[int, list[str], data_structures.AllCPTColsSearchResults] | None:
     """Try multiple combinations of candidate header rows and pick the best.
 
@@ -827,6 +845,10 @@ def find_best_header_combination(
         The full DataFrame loaded with header=None.
     candidate_header_rows : list[int]
         List of row indices that could be header rows.
+    parameters : CptParameters
+        The CPT extraction parameters; their search patterns, column data
+        validation thresholds and minimum number of data points per column
+        are used.
 
     Returns
     -------
@@ -861,7 +883,7 @@ def find_best_header_combination(
             continue
 
         # Search the combined header for column names
-        col_search = search_line_for_all_needed_cells(combined_header)
+        col_search = search_line_for_all_needed_cells(combined_header, parameters)
         col_search = remove_repeated_column_finds_across_all_params(col_search)
 
         # Count how many of the 4 required columns were found
@@ -882,7 +904,7 @@ def find_best_header_combination(
 
         if (
             len(data_rows)
-            < constants.COLUMN_DATA_VALIDATION["min_data_rows_for_scoring"]
+            < parameters.column_data_validation["min_data_rows_for_scoring"]
         ):
             continue
 
@@ -904,6 +926,7 @@ def find_best_header_combination(
                 missing_param,
                 assigned_col_indices,
                 max_cols=len(combined_header),
+                parameters=parameters,
             )
             if inferred_col is not None:
                 col_indices[missing_param] = inferred_col
@@ -958,6 +981,7 @@ def find_best_header_combination(
             col_indices["qc"],
             col_indices["fs"],
             col_indices["u"],
+            parameters,
         )
 
         # On ties, prefer combinations with more header rows (more unit info)
@@ -1029,6 +1053,7 @@ def _infer_missing_column_from_data(
     missing_param: str,
     assigned_col_indices: set[int],
     max_cols: int,
+    parameters: CptParameters,
 ) -> int | None:
     """Infer a missing column from data characteristics.
 
@@ -1046,6 +1071,9 @@ def _infer_missing_column_from_data(
         Column indices already assigned to other parameters.
     max_cols : int
         Maximum number of columns in the data.
+    parameters : CptParameters
+        The CPT extraction parameters; their depth monotonicity threshold is
+        used.
 
     Returns
     -------
@@ -1053,7 +1081,7 @@ def _infer_missing_column_from_data(
         The inferred column index, or None if inference failed.
 
     """
-    mono_threshold = constants.COLUMN_DATA_VALIDATION["depth_monotonicity_threshold"]
+    mono_threshold = parameters.column_data_validation["depth_monotonicity_threshold"]
 
     # Get unassigned column indices
     unassigned = [i for i in range(max_cols) if i not in assigned_col_indices]

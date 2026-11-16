@@ -5,6 +5,7 @@ from python_ags4 import AGS4
 
 from geotech_extract import constants
 from geotech_extract.cpt import data_structures, errors, info, search, tasks
+from geotech_extract.parameters import CptParameters
 
 
 def get_file_list_for_record(record_dir: Path) -> data_structures.FilePathList:
@@ -42,6 +43,7 @@ def get_file_list_for_record(record_dir: Path) -> data_structures.FilePathList:
 
 def extract_all_data_for_one_record(
     record_dir: Path,
+    parameters: CptParameters,
 ) -> list[data_structures.SheetExtractionResult]:
     """Try to extract all data for a single record.
 
@@ -49,9 +51,8 @@ def extract_all_data_for_one_record(
     ----------
     record_dir : Path
         The directory containing the data files for a given NZGD record.
-    extraction_failures_per_record_output_path : Optional[Path]
-        The location to save information about failed extractions in a file named after
-        the record.
+    parameters : CptParameters
+        The CPT extraction parameters.
 
     Returns
     -------
@@ -92,17 +93,19 @@ def extract_all_data_for_one_record(
         preliminary_sheet_extractions.extend(
             extract_sheets_in_file(
                 file_to_try,
+                parameters,
             ),
         )
 
     for file_to_try in paths.ags:
-        preliminary_sheet_extractions.extend(extract_ags(file_to_try))
+        preliminary_sheet_extractions.extend(extract_ags(file_to_try, parameters))
 
     return preliminary_sheet_extractions
 
 
 def extract_sheets_in_file(
     file_path: Path,
+    parameters: CptParameters,
 ) -> list[data_structures.SheetExtractionResult]:
     """Load the results of a Cone Penetration Test (CPT) from a spreadsheet file.
 
@@ -113,10 +116,19 @@ def extract_sheets_in_file(
     ----------
     file_path : Path
         The path to the spreadsheet file (e.g., .xls, .xlsx, .csv, .txt).
+    parameters : CptParameters
+        The CPT extraction parameters; a file of a record named in their known
+        special cases is not read.
 
     Returns
     -------
-    data_structures.ExtractionResultsForFile
+    list[data_structures.SheetExtractionResult]
+        The outcome of the attempted extraction of each sheet in the file.
+
+    Raises
+    ------
+    errors.UnsupportedInputFileTypeError
+        If the file is not an .xls, .xlsx, .csv or .txt file.
 
     """
     if "_" not in file_path.name:
@@ -135,15 +147,15 @@ def extract_sheets_in_file(
 
     record_name = f"{file_path.name.split('_')[0]}_{file_path.name.split('_')[1]}"
 
-    if record_name in constants.KNOWN_SPECIAL_CASES:
+    if record_name in parameters.known_special_cases:
         return [
             data_structures.SheetExtractionResult(
                 extraction=tasks.make_error_summary_df(
                     file_path=file_path,
-                    error_category=constants.KNOWN_SPECIAL_CASES[record_name]
+                    error_category=parameters.known_special_cases[record_name]
                     .split("-")[0]
                     .strip(),
-                    error_details=constants.KNOWN_SPECIAL_CASES[record_name]
+                    error_details=parameters.known_special_cases[record_name]
                     .split("-")[1]
                     .strip(),
                 ),
@@ -157,7 +169,7 @@ def extract_sheets_in_file(
         # in a list of length 1 so they can be treated in the same way as the
         # list of extractions from an XLS/XLSX file that has sheets.
         try:
-            return [tasks.safe_load_csv_or_txt(file_path)]
+            return [tasks.safe_load_csv_or_txt(file_path, parameters)]
 
         except errors.FileProcessingError as e:
             return [
@@ -197,6 +209,7 @@ def extract_sheets_in_file(
                 file_path,
                 sheet_name,
                 engine,
+                parameters,
             )
             for sheet_name in sheet_names
         ]
@@ -206,6 +219,7 @@ def extract_sheets_in_file(
 
 def extract_ags(
     file_path: Path,
+    parameters: CptParameters,
 ) -> list[data_structures.SheetExtractionResult]:
     """Load an AGS file.
 
@@ -213,6 +227,8 @@ def extract_ags(
     ----------
     file_path : Path
         The path to the AGS file.
+    parameters : CptParameters
+        The CPT extraction parameters; their search patterns are used.
 
     Returns
     -------
@@ -322,6 +338,7 @@ def extract_ags(
                 data_df=extracted_data_df,
                 col_info=search.search_line_for_all_needed_cells(
                     extracted_data_df.columns,
+                    parameters,
                 ),
             ),
             file_path=file_path,
