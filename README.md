@@ -42,8 +42,11 @@ with the `context` extra.
 The index build gives each record its region, district, city and suburb, and
 keeps them in `location_assignments.csv.gz` in the workspace root. A record
 that is already in that file keeps its names; only new records are classified
-from the boundary files. To carry assignments over from another workspace,
-copy that file into the new workspace before its first `gex index`.
+from the boundary files. A workspace therefore has to be told where its
+assignments come from before its first `gex index`: either copy the file of
+an earlier workspace into the new one, or run
+`gex index my-workspace --new-location-assignments` to classify every record
+afresh. Without one or the other the command stops and says so.
 
 Running a step again replaces what its earlier run left in the workspace. The
 databases are in `databases/`, the deduplication reports in `reports/dedup/`

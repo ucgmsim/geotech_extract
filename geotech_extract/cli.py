@@ -188,15 +188,33 @@ def _run_step(workspace: Path, step: Callable[[Workspace, RunConfig], None]) -> 
 
 
 @app.command(help="Build the record index from the data source's catalog of records.")
-def index(workspace: WorkspaceArgument) -> None:
+def index(
+    workspace: WorkspaceArgument,
+    new_location_assignments: Annotated[
+        bool,
+        typer.Option(
+            "--new-location-assignments",
+            help="Start this workspace's location assignments, classifying every "
+            "record from the boundary files. Needed for the first build in a "
+            "workspace that was not given the assignments of an earlier one.",
+        ),
+    ] = False,
+) -> None:
     """Build the record index from the data source's catalog of records.
 
     Parameters
     ----------
     workspace : Path
         The workspace directory.
+    new_location_assignments : bool
+        Start the workspace's location assignments afresh.
     """
-    _run_step(workspace, pipeline.build_index)
+    _run_step(
+        workspace,
+        functools.partial(
+            pipeline.build_index, new_location_assignments=new_location_assignments
+        ),
+    )
 
 
 @app.command(

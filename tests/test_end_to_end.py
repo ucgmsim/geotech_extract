@@ -3,7 +3,6 @@
 import contextlib
 import gzip
 import json
-import logging
 import sqlite3
 from pathlib import Path
 
@@ -114,21 +113,25 @@ def _column(database: Path, query: str) -> list:
 
 
 def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
-    workspace: Workspace, caplog: pytest.LogCaptureFixture
+    workspace: Workspace,
 ) -> None:
     layout = Layout(workspace)
 
-    with caplog.at_level(logging.WARNING, logger="geotech_extract.pipeline"):
-        _gex("index", workspace.root)
+    # A workspace has no location assignments to begin with, and the index
+    # build does not start them unless it is told to.
+    refused = runner.invoke(app, ["index", str(workspace.root)])
+    assert refused.exit_code == 1
+    assert refused.output == (
+        f"Error: there are no location assignments at {layout.location_assignments}. "
+        "To keep the assignments of an earlier build, copy its file there. To "
+        "classify every record afresh from the boundary files, run "
+        "`gex index` again with --new-location-assignments.\n"
+    )
+    assert not layout.location_assignments.exists()
+    assert not layout.record_index.exists()
 
-    # The first build says that it starts the location assignments afresh.
-    assert [record.getMessage() for record in caplog.records] == [
-        (
-            f"No location assignments at {layout.location_assignments}: every record "
-            "is classified from the boundary files. To keep earlier assignments, put "
-            "their file there before the first index build."
-        )
-    ]
+    _gex("index", workspace.root, "--new-location-assignments")
+
     index = pd.read_csv(layout.record_index).set_index("nzgd_id")
     assert index.index.tolist() == list(RECORDS)
     assert index.loc[CPT, "district"] == "Toy_City"
@@ -184,7 +187,7 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
 
 
 def test_every_step_can_be_run_again_in_the_same_workspace(
-    workspace: Workspace, caplog: pytest.LogCaptureFixture
+    workspace: Workspace,
 ) -> None:
     layout = Layout(workspace)
     steps = (
@@ -194,7 +197,8 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
         ["dedup"],
         ["summary"],
     )
-    for step, *options in steps:
+    _gex("index", workspace.root, "--new-location-assignments")
+    for step, *options in steps[1:]:
         _gex(step, workspace.root, *options)
 
     def results() -> dict[str, object]:
@@ -210,15 +214,26 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
         }
 
     first = results()
-    caplog.clear()
+    assignments = layout.location_assignments.read_bytes()
 
-    with caplog.at_level(logging.WARNING, logger="geotech_extract.pipeline"):
-        for step, *options in steps:
-            _gex(step, workspace.root, *options)
+    # The second index build carries the assignments forward, unasked.
+    for step, *options in steps:
+        _gex(step, workspace.root, *options)
 
     assert results() == first
-    # The second index build carries the assignments forward, and says nothing.
-    assert caplog.records == []
+    assert layout.location_assignments.read_bytes() == assignments
+
+    # Asking for new assignments when there are some is refused, not ignored.
+    refused = runner.invoke(
+        app, ["index", str(workspace.root), "--new-location-assignments"]
+    )
+    assert refused.exit_code == 1
+    assert refused.output == (
+        "Error: --new-location-assignments was given, but there are already "
+        f"location assignments at {layout.location_assignments}. Leave the option "
+        "out to keep them, or move that file away to start afresh.\n"
+    )
+    assert layout.location_assignments.read_bytes() == assignments
     assert sorted(path.name for path in workspace.databases_dir.iterdir()) == [
         "main.db",
         "main_deduped.db",
@@ -232,7 +247,7 @@ def _names(folder: Path) -> list[str]:
 
 def test_a_second_extraction_leaves_nothing_of_the_first(workspace: Workspace) -> None:
     layout = Layout(workspace)
-    _gex("index", workspace.root)
+    _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root, "--workers", 2)
     assert _names(layout.cpt_trace_dir) == [f"{CPT}.parquet", f"{CPT_COPY}.parquet"]
     assert _names(layout.failed_cpt_trace_dir) == []
@@ -265,7 +280,8 @@ def test_a_second_deduplication_replaces_the_reports_of_the_first(
     workspace: Workspace,
 ) -> None:
     layout = Layout(workspace)
-    for step in ("index", "extract", "build-db", "dedup"):
+    _gex("index", workspace.root, "--new-location-assignments")
+    for step in ("extract", "build-db", "dedup"):
         _gex(step, workspace.root)
     written = _names(layout.dedup_reports_dir)
     assert "dedup_report.csv" in written
@@ -283,7 +299,8 @@ def test_a_failed_deduplication_keeps_the_previous_database_and_reports(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     layout = Layout(workspace)
-    for step in ("index", "extract", "build-db", "dedup"):
+    _gex("index", workspace.root, "--new-location-assignments")
+    for step in ("extract", "build-db", "dedup"):
         _gex(step, workspace.root)
     database = layout.deduped_db.read_bytes()
     report = (layout.dedup_reports_dir / "dedup_report.csv").read_bytes()

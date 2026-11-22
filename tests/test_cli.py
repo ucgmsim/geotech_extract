@@ -169,7 +169,12 @@ def ready_workspace(tmp_path: Path) -> Workspace:
 @pytest.mark.parametrize(
     ("arguments", "step", "options"),
     [
-        (["index"], "build_index", {}),
+        (["index"], "build_index", {"new_location_assignments": False}),
+        (
+            ["index", "--new-location-assignments"],
+            "build_index",
+            {"new_location_assignments": True},
+        ),
         (["extract"], "extract", {"only": [], "workers": None}),
         (
             ["extract", "--only", "spt", "--only", "cpt-traces", "--workers", "3"],

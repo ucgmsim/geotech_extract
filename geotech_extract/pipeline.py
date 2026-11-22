@@ -365,12 +365,19 @@ def _require(path: Path, what: str, made_by: str) -> None:
         raise PipelineError(f"{what} not found at {path}; run `{made_by}` first")
 
 
-def build_index(workspace: Workspace, config: RunConfig) -> None:
+def build_index(
+    workspace: Workspace, config: RunConfig, *, new_location_assignments: bool = False
+) -> None:
     """Build the record index from the data source's catalog of records.
 
     Each record gets its location names, carried forward from the
     workspace's location assignments or classified from the boundary files,
     and the model values at its coordinates.
+
+    A record keeps the location names it was first given, so where the
+    assignments come from is never decided silently: a workspace without
+    assignments is refused unless ``new_location_assignments`` asks for them
+    to be started, and that request is refused when assignments exist.
 
     Parameters
     ----------
@@ -380,13 +387,18 @@ def build_index(workspace: Workspace, config: RunConfig) -> None:
         Its configuration. ``source.investigation_catalog``,
         ``context.district_boundaries``, ``context.suburb_boundaries`` and
         the four ``context.models`` rasters must be set.
+    new_location_assignments : bool
+        Start the workspace's location assignments, classifying every record
+        from the boundary files.
 
     Raises
     ------
     ConfigError
         If a required setting is absent, or names a file that does not exist.
     PipelineError
-        If the index is not built.
+        If the workspace has no location assignments and none were asked
+        for, if new ones were asked for and it has some, or if the index is
+        not built.
     """
     layout = Layout(workspace)
     catalog = _path_setting(
@@ -415,6 +427,21 @@ def build_index(workspace: Workspace, config: RunConfig) -> None:
         }
     )
 
+    assignments = layout.location_assignments
+    if new_location_assignments and assignments.exists():
+        raise PipelineError(
+            "--new-location-assignments was given, but there are already location "
+            f"assignments at {assignments}. Leave the option out to keep them, or "
+            "move that file away to start afresh."
+        )
+    if not new_location_assignments and not assignments.exists():
+        raise PipelineError(
+            f"there are no location assignments at {assignments}. To keep the "
+            "assignments of an earlier build, copy its file there. To classify "
+            "every record afresh from the boundary files, run `gex index` again "
+            "with --new-location-assignments."
+        )
+
     import pandas as pd
 
     from geotech_extract.context.location import LOCATION_COLUMNS
@@ -422,16 +449,9 @@ def build_index(workspace: Workspace, config: RunConfig) -> None:
     from geotech_extract.context.record_index import build_record_index
 
     layout.record_index.parent.mkdir(parents=True, exist_ok=True)
-    if not layout.location_assignments.exists():
-        # The first build in a workspace has nothing to carry forward.
-        _LOG.warning(
-            "No location assignments at %s: every record is classified from the "
-            "boundary files. To keep earlier assignments, put their file there "
-            "before the first index build.",
-            layout.location_assignments,
-        )
+    if new_location_assignments:
         pd.DataFrame(columns=pd.Index(["nzgd_id", *LOCATION_COLUMNS])).to_csv(
-            layout.location_assignments, index=False
+            assignments, index=False
         )
     exit_code = build_record_index(
         catalog,
