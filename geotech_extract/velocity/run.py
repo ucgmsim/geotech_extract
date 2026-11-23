@@ -1,10 +1,8 @@
 """Extract the velocity profiles of every record that has source files."""
 
 import functools
-import itertools
 import multiprocessing
 import os
-import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -13,6 +11,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from geotech_extract.parameters import VelocityParameters
+from geotech_extract.sounding_names import sounding_relation
 from geotech_extract.velocity import sheets
 from geotech_extract.velocity.profiles import (
     VelocityColumn,
@@ -73,66 +72,6 @@ _WHOLE_NUMBER_COLUMNS = [
     "readings",
 ]
 _RECORDS_PER_TASK = 20
-
-
-def _sounding_labels(name: str) -> dict[str, set[str]]:
-    """Find the labels of soundings in a name.
-
-    Parameters
-    ----------
-    name : str
-        The name of a sheet or of an investigation.
-
-    Returns
-    -------
-    dict[str, set[str]]
-        For each run of letters that is followed by a number, in lower
-        case, the numbers that follow it, without leading zeros: ``SCPT-01``
-        gives ``{"scpt": {"1"}}``.
-    """
-    tokens = re.findall(r"[a-z]+|\d+", name.lower())
-    labels: dict[str, set[str]] = {}
-    for letters, number in itertools.pairwise(tokens):
-        if letters.isalpha() and number.isdigit():
-            labels.setdefault(letters, set()).add(str(int(number)))
-    return labels
-
-
-def sounding_relation(sheet_name: str, investigation_id: str | None) -> str:
-    """Say what a sheet's name tells about whose profile the sheet holds.
-
-    The names are compared by their sounding labels: letters followed by a
-    number, such as ``SCPT-01``, ``sCPT1`` or ``SCPT7006``.
-
-    Parameters
-    ----------
-    sheet_name : str
-        The name of a sheet of a workbook.
-    investigation_id : str or None
-        The name the index gives the record's investigation.
-
-    Returns
-    -------
-    str
-        ``conflicts`` if some letters of a label are in both names but with
-        no number in common, as in ``SCPT7006_Seismic Data`` and
-        ``SCPT7007``, or ``AU22-DC-SCPT002`` and ``AU22-DC-SCPT001`` (which
-        share a project code): the sheet is another sounding's. ``agrees``
-        if the names share label letters and every shared one has a number
-        in common, as ``SCPT-01`` and ``sCPT1`` do. ``neutral`` if the
-        names have no label letters in common, or there is no investigation
-        name.
-    """
-    sheet_labels = _sounding_labels(sheet_name)
-    record_labels = _sounding_labels(investigation_id or "")
-    shared_letters = sheet_labels.keys() & record_labels.keys()
-    if not shared_letters:
-        return "neutral"
-    if any(
-        not sheet_labels[letters] & record_labels[letters] for letters in shared_letters
-    ):
-        return "conflicts"
-    return "agrees"
 
 
 def _sounding_outcomes(

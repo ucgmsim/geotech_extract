@@ -2,7 +2,9 @@
 
 import sqlite3
 from collections import defaultdict
+from collections.abc import Mapping
 from itertools import combinations
+from typing import Any
 
 from tqdm import tqdm
 
@@ -12,16 +14,81 @@ from geotech_extract.dedup.data_types import (
     ReportPairMatch,
     TableConfig,
 )
+from geotech_extract.dedup.distance import haversine_m
 from geotech_extract.dedup.fingerprint import compute_trace_hash
 from geotech_extract.dedup.selection import select_canonical
+from geotech_extract.sounding_names import sounding_relation
+
+# The columns of the report of identical pairs that are not merged.
+NOT_MERGED_REPORT_COLUMNS = (
+    "record_type",
+    "nzgd_id_a",
+    "nzgd_id_b",
+    "report_id_a",
+    "report_id_b",
+    "investigation_name_a",
+    "investigation_name_b",
+    "distance_m",
+    "n_readings",
+    "reason",
+)
+_IN_A_GROUP_NOT_MERGED = "in a group with boreholes that are not merged"
+
+
+def why_not_the_same_borehole(
+    distance_m: float,
+    name: str | None,
+    other_name: str | None,
+    n_readings: int,
+    rules: Mapping[str, Any],
+) -> str | None:
+    """Say why two borehole records with the same SPT readings are not one borehole.
+
+    The same readings are not enough: one reading (a refusal at the same
+    depth) is shared by chance, the boreholes of one site can come out of
+    the extraction with the same readings, and a log can be filed a second
+    time under coordinates far away.
+
+    Parameters
+    ----------
+    distance_m : float
+        The distance between the two records, in metres.
+    name : str or None
+        The investigation name of one record.
+    other_name : str or None
+        The investigation name of the other record.
+    n_readings : int
+        The number of readings (rows with a blow count) they share.
+    rules : Mapping[str, Any]
+        The ``same_borehole`` settings: ``min_readings`` and
+        ``max_distance_m``.
+
+    Returns
+    -------
+    str or None
+        The reason, or None if the two records are taken as one borehole.
+    """
+    if n_readings < rules["min_readings"]:
+        return f"fewer than {rules['min_readings']} readings"
+    if distance_m > rules["max_distance_m"]:
+        return f"farther apart than {rules['max_distance_m']:g} m"
+    if sounding_relation(name, other_name) == "conflicts":
+        return "the investigation names are of different boreholes"
+    return None
+
+
+def _n_readings(rows: list[tuple]) -> int:
+    """Count the distinct rows of a trace that hold a value beside the depth."""
+    return len({row for row in rows if any(value is not None for value in row[1:])})
 
 
 def _compute_report_hashes(
     conn: sqlite3.Connection, table_cfg: TableConfig
-) -> dict[int, bytes]:
-    """Compute one fingerprint per non-merged report.
+) -> tuple[dict[int, bytes], dict[int, int]]:
+    """Compute one fingerprint per non-merged report, and count its readings.
 
-    Returns a dict `{report_id: hash}`. Only reports whose nzgd_id has
+    Returns a dict `{report_id: hash}` and a dict `{report_id: number of
+    readings}`. Only reports whose nzgd_id has
     `merged_into_nzgd_id IS NULL` are processed (so a re-run after pass 1
     doesn't re-hash already-merged data). Streams the full measurement table
     in (report_id, depth) order and filters in Python — using an `IN (?, ?, ...)`
@@ -37,7 +104,7 @@ def _compute_report_hashes(
     )
     active_report_ids: set[int] = {r[0] for r in cur.fetchall()}
     if not active_report_ids:
-        return {}
+        return {}, {}
 
     select_cols = ", ".join(table_cfg.measurement_value_columns)
     cur.execute(
@@ -47,6 +114,7 @@ def _compute_report_hashes(
     )
 
     hashes: dict[int, bytes] = {}
+    n_readings: dict[int, int] = {}
     current_id: int | None = None
     current_rows: list[tuple] = []
     for row in tqdm(cur, desc=f"hashing {table_cfg.measurement_table}"):
@@ -56,19 +124,130 @@ def _compute_report_hashes(
         if rid != current_id:
             if current_id is not None:
                 hashes[current_id] = compute_trace_hash(current_rows)
+                n_readings[current_id] = _n_readings(current_rows)
                 current_rows = []
             current_id = rid
         current_rows.append(row[1:])
     if current_id is not None:
         hashes[current_id] = compute_trace_hash(current_rows)
-    return hashes
+        n_readings[current_id] = _n_readings(current_rows)
+    return hashes, n_readings
+
+
+def _pairs_of_one_borehole(
+    conn: sqlite3.Connection,
+    table_cfg: TableConfig,
+    pairs: list[tuple[int, int, int, int, str]],
+    n_readings: Mapping[int, int],
+    rules: Mapping[str, Any],
+    not_merged: list[dict[str, Any]],
+) -> list[tuple[int, int, int, int, str]]:
+    """Keep the identical pairs whose two records are one borehole.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        The database being deduplicated.
+    table_cfg : TableConfig
+        The tables of the record type.
+    pairs : list[tuple[int, int, int, int, str]]
+        The pairs of reports with the same trace, each as (record, report,
+        other record, other report, hash).
+    n_readings : Mapping[int, int]
+        The number of readings of each report.
+    rules : Mapping[str, Any]
+        The ``same_borehole`` settings.
+    not_merged : list[dict[str, Any]]
+        Gains a row (see ``NOT_MERGED_REPORT_COLUMNS``) for each pair that is
+        left out.
+
+    Returns
+    -------
+    list[tuple[int, int, int, int, str]]
+        The pairs to merge. A group of records joined by such pairs is left
+        out as a whole if two of its records must not be merged: a record
+        that could be either of two different boreholes is neither.
+    """
+    place_and_name = {
+        nzgd_id: (latitude, longitude, name)
+        for nzgd_id, latitude, longitude, name in conn.execute(
+            "SELECT nzgd_id, latitude, longitude, original_investigation_name "
+            "FROM nzgdrecord"
+        )
+    }
+    reason_of: dict[tuple[int, int, int, int, str], str | None] = {}
+    rows: dict[tuple[int, int, int, int, str], dict[str, Any]] = {}
+    for pair in pairs:
+        nz_a, rep_a, nz_b, rep_b, _ = pair
+        lat_a, lon_a, name_a = place_and_name[nz_a]
+        lat_b, lon_b, name_b = place_and_name[nz_b]
+        distance_m = haversine_m(lat_a, lon_a, lat_b, lon_b)
+        reason_of[pair] = why_not_the_same_borehole(
+            distance_m, name_a, name_b, n_readings[rep_a], rules
+        )
+        rows[pair] = {
+            "record_type": table_cfg.record_type,
+            "nzgd_id_a": nz_a,
+            "nzgd_id_b": nz_b,
+            "report_id_a": rep_a,
+            "report_id_b": rep_b,
+            "investigation_name_a": name_a,
+            "investigation_name_b": name_b,
+            "distance_m": round(distance_m, 1),
+            "n_readings": n_readings[rep_a],
+        }
+
+    group_of = connected_components_from_edges(
+        (pair[0], pair[2]) for pair in pairs if reason_of[pair] is None
+    )
+    groups_left_alone = {
+        group_of[pair[0]]
+        for pair in pairs
+        if reason_of[pair] is not None
+        and pair[0] in group_of
+        and group_of[pair[0]] == group_of.get(pair[2])
+    }
+    kept = []
+    for pair in pairs:
+        reason = reason_of[pair]
+        if reason is None and group_of[pair[0]] in groups_left_alone:
+            reason = _IN_A_GROUP_NOT_MERGED
+        if reason is None:
+            kept.append(pair)
+        else:
+            not_merged.append({**rows[pair], "reason": reason})
+    return kept
 
 
 def generate_hash_merge_plan(
-    conn: sqlite3.Connection, table_cfg: TableConfig
+    conn: sqlite3.Connection,
+    table_cfg: TableConfig,
+    same_borehole: Mapping[str, Any] | None = None,
+    not_merged: list[dict[str, Any]] | None = None,
 ) -> list[MergePlanEntry]:
-    """Produce a list of MergePlanEntry for byte-identical traces across nzgd_ids."""
-    hashes = _compute_report_hashes(conn, table_cfg)
+    """Produce a list of MergePlanEntry for byte-identical traces across nzgd_ids.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        The database being deduplicated.
+    table_cfg : TableConfig
+        The tables of the record type.
+    same_borehole : Mapping[str, Any] or None
+        The ``same_borehole`` settings, for borehole records: two records
+        with the same trace are then merged only if
+        :func:`why_not_the_same_borehole` finds no reason against it. None
+        merges every pair of records with the same trace.
+    not_merged : list[dict[str, Any]] or None
+        If given, gains a row (see ``NOT_MERGED_REPORT_COLUMNS``) for each
+        pair with the same trace that is not merged.
+
+    Returns
+    -------
+    list[MergePlanEntry]
+        One entry for each record to merge into another.
+    """
+    hashes, n_readings = _compute_report_hashes(conn, table_cfg)
     if not hashes:
         return []
 
@@ -104,6 +283,18 @@ def generate_hash_merge_plan(
             if nz_a == nz_b:
                 continue
             all_matched_pairs.append((nz_a, a, nz_b, b, h_hex))
+
+    if same_borehole is not None:
+        all_matched_pairs = _pairs_of_one_borehole(
+            conn,
+            table_cfg,
+            all_matched_pairs,
+            n_readings,
+            same_borehole,
+            [] if not_merged is None else not_merged,
+        )
+        if not all_matched_pairs:
+            return []
 
     edges = [(nz_a, nz_b) for nz_a, _, nz_b, _, _ in all_matched_pairs]
 

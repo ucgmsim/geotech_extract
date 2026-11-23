@@ -99,6 +99,15 @@ record through merges, and
 `reports/dedup/velocity_profile_report.csv` lists each profile that was moved
 or removed. Velocities given only in PDF reports are not read.
 
+In the deduplicated database two borehole records are merged as one borehole
+when their SPT readings are the same, they are no more than 1 km apart, they
+share at least two readings, and their investigation names are not those of
+different boreholes (`BH04` and `BH05`). Records with the same readings that
+are not merged are listed, with the reason, in
+`reports/dedup/identical_boreholes_not_merged.csv`: such a pair is often one
+log filed under two records, or one borehole's data extracted for two. CPT
+records with the same trace are merged wherever they are.
+
 Running a step again replaces what its earlier run left in the workspace. The
 databases are in `databases/`, the deduplication reports in `reports/dedup/`
 and the summary in `reports/`.

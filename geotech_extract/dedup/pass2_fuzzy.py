@@ -18,6 +18,7 @@ from geotech_extract.dedup.data_types import (
     ReportPairMatch,
     TableConfig,
 )
+from geotech_extract.dedup.distance import haversine_m
 from geotech_extract.dedup.selection import select_canonical
 from geotech_extract.dedup.trace_compare import (
     best_trace_score as _best_trace_score,
@@ -79,18 +80,6 @@ def _predicate(features: dict, thresholds: dict) -> bool:
     if features["overlap_containment"] < thresholds["containment_frac"]:
         return False
     return True
-
-
-def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6371008.8
-    phi1, phi2 = math.radians(lat1), math.radians(lat2)
-    dphi = math.radians(lat2 - lat1)
-    dlam = math.radians(lon2 - lon1)
-    a = (
-        math.sin(dphi / 2) ** 2
-        + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2
-    )
-    return float(2 * r * math.asin(math.sqrt(a)))
 
 
 def _date_diff_days(a: str | None, b: str | None) -> float | None:
@@ -171,7 +160,7 @@ def generate_fuzzy_merge_plan(
     for nz_a, nz_b in tqdm(candidate_pairs, desc=f"fuzzy {table_cfg.record_type}"):
         rec_a = by_nzgd[nz_a]
         rec_b = by_nzgd[nz_b]
-        spatial = _haversine_m(rec_a["lat"], rec_a["lon"], rec_b["lat"], rec_b["lon"])
+        spatial = haversine_m(rec_a["lat"], rec_a["lon"], rec_b["lat"], rec_b["lon"])
         date_days = _date_diff_days(rec_a["date"], rec_b["date"])
         name_sim = _name_sim(rec_a["name"], rec_b["name"])
         ta, tb = traces_for(nz_a), traces_for(nz_b)

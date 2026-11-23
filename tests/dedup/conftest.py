@@ -1,7 +1,7 @@
 """Synthetic-DB fixtures for dedup integration tests."""
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -192,7 +192,7 @@ def add_spt_report(
     conn: sqlite3.Connection,
     spt_id: int,
     nzgd_id: int,
-    trace: list[tuple[float, int, int, int]],
+    trace: Sequence[tuple[float, int | None, int | None, int | None]],
     source_file: str = "synthetic.ags",
 ) -> None:
     conn.execute(

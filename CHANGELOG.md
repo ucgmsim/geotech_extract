@@ -20,6 +20,14 @@ Changes that alter what the package produces or how it is used.
   record that has a velocity profile and no CPT trace now has a record row.
 - The per-record summary has two more columns, `vs_profile_count` and
   `vp_profile_count`.
+- Deduplication merges two borehole records with the same SPT readings only
+  if they are within 1 km of each other, share at least two readings and do
+  not carry the names of different boreholes (the new settings
+  `hash_pass.same_borehole.max_distance_m` and `min_readings`). Before, the
+  same readings alone were enough, which merged unrelated boreholes hundreds
+  of kilometres apart on a single shared reading, and the boreholes of one
+  site. The pairs that are not merged are listed in the new report
+  `identical_boreholes_not_merged.csv`.
 
 ### Fixed
 

@@ -22,6 +22,7 @@ _ALWAYS_WRITTEN = {
     "supplemental_consolidation_report.csv",
     "quality_filter_report.csv",
     "quality_reject_record_report.csv",
+    "identical_boreholes_not_merged.csv",
 }
 
 
@@ -259,6 +260,10 @@ def test_the_printed_lines_of_a_run(
         f"Supplemental consolidation report at {supplemental}.",
         f"Quality filter report at {report_dir / 'quality_filter_report.csv'}.",
         f"Quality reject record report at {rejected_records}.",
+        (
+            "0 pair(s) of boreholes with the same readings not merged; "
+            f"see {report_dir / 'identical_boreholes_not_merged.csv'}."
+        ),
         "VERIFY OK: 1 cross-record SPT merges checked; no orphaned AGS/PDF formats.",
         f"Done. Deduped DB at {target}. Report at {report_dir / 'dedup_report.csv'}.",
     ]

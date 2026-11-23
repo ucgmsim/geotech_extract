@@ -192,6 +192,15 @@ p_wave_bounds_m_per_s = [100.0, 10000.0]
 [parameters.dedup.hash_pass]
 stream_chunk_size = 100000
 
+# Two borehole records with the same SPT readings are merged as one borehole
+# only if they are no farther apart than this, the readings (rows with a blow
+# count) are at least this many, and their investigation names do not name
+# different boreholes (BH04 and BH05). Every other pair with the same readings
+# is listed in the report of identical boreholes not merged.
+[parameters.dedup.hash_pass.same_borehole]
+max_distance_m = 1000.0
+min_readings = 2
+
 [parameters.dedup.fuzzy_pass]
 spatial_radius_m = 50
 date_window_days = 90
@@ -211,6 +220,7 @@ failures_filename = "dedup_failures.csv"
 supplemental_consolidation_report_filename = "supplemental_consolidation_report.csv"
 quality_filter_report_filename = "quality_filter_report.csv"
 quality_reject_record_report_filename = "quality_reject_record_report.csv"
+not_merged_report_filename = "identical_boreholes_not_merged.csv"
 
 [parameters.dedup.within_record_supplemental.small_spread_threshold]
 predrill_depth_m = 0.5

@@ -35,6 +35,7 @@ from geotech_extract.dedup.reports import (
     write_calibration_report,
     write_dedup_report,
     write_failures_report,
+    write_not_merged_report,
     write_quality_filter_report,
     write_quality_reject_record_report,
     write_supplemental_consolidation_report,
@@ -168,6 +169,7 @@ def deduplicate(
     }
 
     all_failures: list[dict] = []
+    not_merged: list[dict] = []
     total_clusters = 0
     total_records = 0
 
@@ -225,7 +227,12 @@ def deduplicate(
             )
             c0, r0 = 0, 0
         _echo(f"[{cfg.record_type}] Pass 1: hash ...")
-        hash_plan = generate_hash_merge_plan(conn, cfg)
+        hash_plan = generate_hash_merge_plan(
+            conn,
+            cfg,
+            settings["hash_pass"]["same_borehole"] if cfg.record_type == "BH" else None,
+            not_merged,
+        )
         c1, r1 = apply_merge_plan(
             conn, hash_plan, run_id, cfg, settings, failures=all_failures
         )
@@ -305,6 +312,13 @@ def deduplicate(
     )
     write_quality_reject_record_report(conn, run_id, qrr_report_path)
     _echo(f"Quality reject record report at {qrr_report_path}.")
+
+    not_merged_path = out_dir / settings["output"]["not_merged_report_filename"]
+    write_not_merged_report(not_merged, not_merged_path)
+    _echo(
+        f"{len(not_merged)} pair(s) of boreholes with the same readings not merged; "
+        f"see {not_merged_path}."
+    )
 
     if all_failures:
         failures_path = out_dir / settings["output"]["failures_filename"]

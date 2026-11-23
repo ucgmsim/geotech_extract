@@ -3,7 +3,11 @@
 import csv
 import json
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
+
+from geotech_extract.dedup.pass1_hash import NOT_MERGED_REPORT_COLUMNS
 
 
 def write_dedup_report(conn: sqlite3.Connection, run_id: int, path: Path) -> None:
@@ -220,3 +224,21 @@ def write_quality_reject_record_report(
             ["record_type", "nzgd_id", "reason", "n_reports_discarded", "deleted_at"]
         )
         writer.writerows(rows)
+
+
+def write_not_merged_report(rows: Sequence[dict[str, Any]], path: Path) -> None:
+    """Write the pairs of records with the same trace that were not merged.
+
+    Parameters
+    ----------
+    rows : Sequence[dict[str, Any]]
+        One row for each pair, with the keys of ``NOT_MERGED_REPORT_COLUMNS``.
+    path : Path
+        The CSV file to write. It is written even if there are no rows.
+    """
+    with path.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(NOT_MERGED_REPORT_COLUMNS))
+        writer.writeheader()
+        writer.writerows(
+            sorted(rows, key=lambda row: (row["nzgd_id_a"], row["nzgd_id_b"]))
+        )
