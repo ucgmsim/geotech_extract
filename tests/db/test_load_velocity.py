@@ -276,6 +276,23 @@ def test_a_record_with_only_a_profile_has_the_type_the_index_gives_it(
     assert rows(database, types + " ORDER BY r.nzgd_id") == [(5, "CPT"), (6, "BH")]
 
 
+def test_an_index_whose_ids_read_as_decimals_still_matches_its_profiles(
+    tmp_path: Path,
+) -> None:
+    one_record(tmp_path, {"Seismic": synthetic.SEISMIC})
+    index = pd.read_csv(tmp_path / "index.csv")
+    # An index whose ID column holds a gap is written with decimal IDs.
+    index["nzgd_id"] = index["nzgd_id"].astype(float)
+    pd.concat([index, index.assign(nzgd_id=float("nan"))]).to_csv(
+        tmp_path / "index.csv", index=False
+    )
+    assert "5.0" in (tmp_path / "index.csv").read_text()
+
+    database = load(tmp_path)
+
+    assert rows(database, "SELECT nzgd_id FROM velocityprofile") == [(5,)]
+
+
 def test_loading_again_replaces_what_was_loaded(extracted: Path) -> None:
     database = load(extracted)
     report = pd.read_csv(extracted / "velocity_columns.csv")

@@ -180,7 +180,7 @@ class Layout:
 
     @property
     def velocity_columns(self) -> Path:
-        """The report of the velocity columns found in CPT spreadsheets.
+        """The report of the velocity columns found in records' spreadsheets.
 
         Returns
         -------

@@ -48,6 +48,7 @@ def test_a_records_measured_profile_is_extracted_and_its_estimate_is_not(
         "wave_type": "S",
         "depth_kind": "point",
         "depth_headers": "Depth (m)",
+        "depths_negated": False,
         "values": 60,
         "out_of_bounds": 0,
         "ignored_below": 0,
@@ -284,6 +285,12 @@ def test_two_tables_in_the_same_columns_are_two_profiles(tmp_path: Path) -> None
         ("SCPT-10", "sCPT1", "conflicts"),
         ("SCPT-1", "sCPT10", "conflicts"),
         ("SCPT7006_Seismic Data", "SCPT7007", "conflicts"),
+        # A project code shared by every sounding does not make two soundings one.
+        ("AU22-DC-SCPT002", "AU22-DC-SCPT001", "conflicts"),
+        ("AVD-TCR01-XH03", "AVD-TCR01-XH02", "conflicts"),
+        ("Site 37 SCPT2", "Site 37 SCPT1", "conflicts"),
+        ("AU22-DC-SCPT001", "AU22-DC-SCPT001", "agrees"),
+        ("Site 37 SCPT1 seismic", "Site 37 SCPT1", "agrees"),
         ("Seismic Data", "sCPT01", "neutral"),
         ("Seismic", "Seismic CPT 3", "neutral"),
         ("2", "Site 2 CPT 5", "neutral"),
@@ -397,10 +404,10 @@ def test_whole_numbers_are_written_as_whole_numbers(source: Path) -> None:
         line.split(",") for line in columns.read_text().splitlines()[1:3]
     )
     assert unreadable[:2] == ["5", "CPT_5_Raw00.xlsx"]
-    assert unreadable[2:16] == [""] * 14
-    assert unreadable[16] == "unreadable file"
+    assert unreadable[2:17] == [""] * 15
+    assert unreadable[17] == "unreadable file"
     assert estimate[:5] == ["5", "SCPT_5_Raw01.xlsx", "CPT Data", "3", "1"]
-    assert estimate[9:13] == ["60", "0", "0", "60"]
+    assert estimate[9:14] == ["False", "60", "0", "0", "60"]
 
 
 def test_a_run_that_finds_nothing_writes_files_with_only_their_headers(

@@ -163,7 +163,7 @@ density_related_keywords = [
 
 # ---------------------------------------------------------------------------
 # Velocity profiles: shear and pressure wave velocity with depth, measured by
-# seismic CPTs and found in the spreadsheets of CPT records
+# seismic CPTs and crosshole tests and found in the spreadsheets of records
 # ---------------------------------------------------------------------------
 
 [parameters.velocity]

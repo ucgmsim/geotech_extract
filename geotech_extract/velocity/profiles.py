@@ -9,6 +9,7 @@ header, read its values with their depths, and decide whether it is a
 measured profile.
 """
 
+import dataclasses
 import itertools
 import math
 import numbers
@@ -53,7 +54,7 @@ _CALLED_A_VELOCITY = re.compile(r"veloc|m\s*/\s*s", re.IGNORECASE)
 # the cone's push speed, a derived quantity, or a detail of the test set-up.
 _NOT_A_VELOCITY = re.compile(
     r"mm\s*/\s*s|cm\s*/\s*s|mm_s|cm_s|modul|strength|source|offset|densit|time"
-    r"|ratio|\(v\)|volt",
+    r"|ratio|v\s?[ps]\s*/\s*v\s?[ps]|kpa|mpa|\(v\)|volt",
     re.IGNORECASE,
 )
 _ESTIMATE = re.compile(
@@ -62,14 +63,18 @@ _ESTIMATE = re.compile(
 )
 # A column of a cone trace: cone resistance or sleeve friction.
 _CONE_TRACE = re.compile(
-    r"(?<![a-z])q[ct](?![a-z])|(?<![a-z])fs(?![a-z])|(cone|tip)[\s_-]*resistance"
-    r"|sleeve[\s_-]*friction",
+    r"(?<![a-z])q_?[ct](?![a-z])|(?<![a-z])f_?s(?![a-z])|(?<![a-z])cone(?![a-z])"
+    r"|tip[\s_-]*resistance|friction|sleeve",
     re.IGNORECASE,
 )
 # A table with at least this many rows of a cone trace holds a CPT, and a
-# velocity on at least this share of those rows was worked out from it.
+# velocity on at least this share of those rows was worked out from it,
+# provided its readings are no further apart than a cone's rows can be (a
+# mechanical cone records every 20 cm). Readings further apart than that
+# beside cone values are measurements with the cone values averaged to them.
 _ROWS_OF_A_CONE_TRACE = 10
 _MOST_OF_A_CONE_TRACE = 0.5
+_WIDEST_CONE_SPACING_M = 0.3
 _LOWER_BOUND = re.compile(r"lower|\bmin\b|minimum", re.IGNORECASE)
 _UPPER_BOUND = re.compile(r"upper|\bmax\b|maximum", re.IGNORECASE)
 # The only words the header of a depth column may hold. A header with any
@@ -134,21 +139,26 @@ class VelocityColumn:
         if it has one depth, None if the sheet gives no depth for the column.
     depth_headers : tuple[str, ...]
         The headers of the depth columns used: top then bottom, or the one.
+    depths_negated : bool
+        Whether the sheet gives its depths as negative numbers (metres
+        relative to ground level, downwards), which are stored as positive
+        depths below ground.
     readings : tuple[Reading, ...]
         The readings that have a depth and a velocity within the bounds for
         the wave, in the order of the sheet.
     values : int
         How many numeric cells the column has from its header down to where
-        a depth is less than the one before.
+        its depths turn back.
     out_of_bounds : int
         How many of those are outside the bounds for the wave.
     ignored_below : int
         How many numeric cells the column has below that point. They belong
         to something else, such as another table lower in the sheet.
     median_spacing_m : float or None
-        The median distance between one reading and the next, or None if
-        there are fewer than two readings. Readings recorded again and again
-        at one depth, as a signal is, have a spacing of zero.
+        The median distance, up or down, between one reading and the next,
+        or None if there are fewer than two readings. Readings recorded
+        again and again at one depth, as a signal is, have a spacing of
+        zero.
     rejection_reason : str or None
         Why the column is not a measured profile, or None if it is one.
     """
@@ -159,6 +169,7 @@ class VelocityColumn:
     wave_type: str
     depth_kind: str | None
     depth_headers: tuple[str, ...]
+    depths_negated: bool
     readings: tuple[Reading, ...]
     values: int
     out_of_bounds: int
@@ -218,6 +229,22 @@ def _number(cell: Any) -> float | None:
     if isinstance(cell, str) and _NUMBER.fullmatch(cell.strip()):
         return float(cell)
     return None
+
+
+def _positive(depth: float | None) -> float | None:
+    """Turn a depth written as a negative number into a depth below ground.
+
+    Parameters
+    ----------
+    depth : float or None
+        A depth of zero or less, or None.
+
+    Returns
+    -------
+    float or None
+        Its size, or None.
+    """
+    return None if depth is None else abs(depth)
 
 
 def _cell(grid: Grid, row: int, column: int) -> Any:
@@ -417,13 +444,14 @@ def _median_spacing(depths: Sequence[float]) -> float | None:
     Returns
     -------
     float or None
-        The median difference between the depths of neighbouring readings,
-        or None if there are fewer than two readings.
+        The median distance between the depths of neighbouring readings,
+        whichever way the depths run, or None if there are fewer than two
+        readings.
     """
     if len(depths) < 2:
         return None
     return statistics.median(
-        later - earlier for earlier, later in itertools.pairwise(depths)
+        abs(later - earlier) for earlier, later in itertools.pairwise(depths)
     )
 
 
@@ -492,7 +520,9 @@ def _rejection_reason(
         return "fewer than two readings"
     if _ESTIMATE.search(header):
         return "named as an estimate"
-    if spacing < parameters.min_reading_spacing_m or on_a_cone_trace:
+    if spacing < parameters.min_reading_spacing_m or (
+        on_a_cone_trace and spacing < _WIDEST_CONE_SPACING_M
+    ):
         return "a value on nearly every CPT row: an estimate"
     return None
 
@@ -563,8 +593,10 @@ def velocity_columns(
     side, or one depth. A column headed as the depth of something else is
     not a depth column.
 
-    A column's readings end where a depth is less than the one before:
-    what lies below is another table.
+    A column's readings end where its depths turn back (go up after going
+    down, or down after going up): what lies below is another table. Depths
+    may run downwards or upwards. Depths written as negative numbers are
+    metres below ground level and are stored as positive depths.
 
     A column is a measured profile unless, in this order: the sheet gives it
     no depth; it has fewer than two readings; its header numbers the
@@ -572,8 +604,9 @@ def velocity_columns(
     or it has a value on nearly every row of a CPT, which marks an estimate
     worked out from the CPT. That is so when its readings are closer
     together than any seismic test's, or when its table holds a cone trace
-    (cone resistance or sleeve friction) and it has a value on at least
-    half of that trace's rows.
+    (cone resistance or sleeve friction), it has a value on at least half
+    of that trace's rows and its readings are no further apart than a
+    cone's rows can be.
 
     Parameters
     ----------
@@ -622,23 +655,26 @@ def velocity_columns(
             readings = []
             reading_depths = []
             values = out_of_bounds = ignored_below = 0
-            deepest: float | None = None
+            previous: float | None = None
+            direction = 0.0
             for data_row in range(band.stop, len(grid)):
                 velocity = _number(_cell(grid, data_row, column))
                 if velocity is None:
                     continue
                 depths = [_number(_cell(grid, data_row, at)) for at in depth_at]
                 first_depth = None if not depths or None in depths else depths[0]
-                if ignored_below or (
-                    first_depth is not None
-                    and deepest is not None
-                    and first_depth < deepest
-                ):
-                    # A depth above the one before: the table has ended.
+                step = (
+                    0.0
+                    if first_depth is None or previous is None
+                    else first_depth - previous
+                )
+                if ignored_below or step * direction < 0:
+                    # The depths have turned back: the table has ended.
                     ignored_below += 1
                     continue
                 if first_depth is not None:
-                    deepest = first_depth
+                    previous = first_depth
+                    direction = direction or step
                 values += 1
                 if not low <= velocity <= high:
                     out_of_bounds += 1
@@ -662,6 +698,20 @@ def velocity_columns(
                 )
             if not values:
                 continue
+            # Depths written as negative numbers are metres below ground.
+            depths_negated = bool(reading_depths) and max(reading_depths) <= 0 > min(
+                reading_depths
+            )
+            if depths_negated:
+                readings = [
+                    dataclasses.replace(
+                        reading,
+                        top_depth_m=_positive(reading.top_depth_m),
+                        bottom_depth_m=_positive(reading.bottom_depth_m),
+                        depth_m=_positive(reading.depth_m),
+                    )
+                    for reading in readings
+                ]
             spacing = _median_spacing(reading_depths)
             found.append(
                 VelocityColumn(
@@ -671,6 +721,7 @@ def velocity_columns(
                     wave_type=wave_type,
                     depth_kind=depth_kind or None,
                     depth_headers=tuple(headers[at] for at in depth_at),
+                    depths_negated=depths_negated,
                     readings=tuple(readings),
                     values=values,
                     out_of_bounds=out_of_bounds,

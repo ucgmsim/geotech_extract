@@ -26,6 +26,7 @@ COLUMN_REPORT_COLUMNS = (
     "wave_type",
     "depth_kind",
     "depth_headers",
+    "depths_negated",
     "values",
     "out_of_bounds",
     "ignored_below",
@@ -69,7 +70,7 @@ _WHOLE_NUMBER_COLUMNS = [
 _RECORDS_PER_TASK = 20
 
 
-def _sounding_labels(name: str) -> set[tuple[str, str]]:
+def _sounding_labels(name: str) -> dict[str, set[str]]:
     """Find the labels of soundings in a name.
 
     Parameters
@@ -79,17 +80,17 @@ def _sounding_labels(name: str) -> set[tuple[str, str]]:
 
     Returns
     -------
-    set[tuple[str, str]]
-        Each run of letters that is followed by a number, in lower case,
-        with that number without leading zeros: ``SCPT-01`` gives
-        ``("scpt", "1")``.
+    dict[str, set[str]]
+        For each run of letters that is followed by a number, in lower
+        case, the numbers that follow it, without leading zeros: ``SCPT-01``
+        gives ``{"scpt": {"1"}}``.
     """
     tokens = re.findall(r"[a-z]+|\d+", name.lower())
-    return {
-        (letters, str(int(number)))
-        for letters, number in itertools.pairwise(tokens)
-        if letters.isalpha() and number.isdigit()
-    }
+    labels: dict[str, set[str]] = {}
+    for letters, number in itertools.pairwise(tokens):
+        if letters.isalpha() and number.isdigit():
+            labels.setdefault(letters, set()).add(str(int(number)))
+    return labels
 
 
 def sounding_relation(sheet_name: str, investigation_id: str | None) -> str:
@@ -108,21 +109,25 @@ def sounding_relation(sheet_name: str, investigation_id: str | None) -> str:
     Returns
     -------
     str
-        ``agrees`` if the two names share a label, as ``SCPT-01`` and
-        ``sCPT1`` do. ``conflicts`` if they share the letters of a label
-        but with different numbers, as ``SCPT7006_Seismic Data`` and
-        ``SCPT7007`` do: the sheet is another sounding's. ``neutral`` if
-        the names have no label letters in common, or there is no
-        investigation name.
+        ``conflicts`` if some letters of a label are in both names but with
+        no number in common, as in ``SCPT7006_Seismic Data`` and
+        ``SCPT7007``, or ``AU22-DC-SCPT002`` and ``AU22-DC-SCPT001`` (which
+        share a project code): the sheet is another sounding's. ``agrees``
+        if the names share label letters and every shared one has a number
+        in common, as ``SCPT-01`` and ``sCPT1`` do. ``neutral`` if the
+        names have no label letters in common, or there is no investigation
+        name.
     """
     sheet_labels = _sounding_labels(sheet_name)
     record_labels = _sounding_labels(investigation_id or "")
-    if sheet_labels & record_labels:
-        return "agrees"
-    shared_letters = {letters for letters, _ in sheet_labels} & {
-        letters for letters, _ in record_labels
-    }
-    return "conflicts" if shared_letters else "neutral"
+    shared_letters = sheet_labels.keys() & record_labels.keys()
+    if not shared_letters:
+        return "neutral"
+    if any(
+        not sheet_labels[letters] & record_labels[letters] for letters in shared_letters
+    ):
+        return "conflicts"
+    return "agrees"
 
 
 def _sounding_outcomes(
@@ -222,6 +227,7 @@ def record_profiles(
                     "wave_type": column.wave_type,
                     "depth_kind": column.depth_kind,
                     "depth_headers": " ; ".join(column.depth_headers),
+                    "depths_negated": column.depths_negated,
                     "values": column.values,
                     "out_of_bounds": column.out_of_bounds,
                     "ignored_below": column.ignored_below,

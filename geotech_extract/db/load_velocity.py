@@ -77,7 +77,9 @@ def load_velocity(
         If the readings found for a profile are not as many as its report
         row counts, as when the two files are not from the same run.
     """
-    indexed = set(pd.read_csv(index_path, usecols=["nzgd_id"])["nzgd_id"].astype(str))
+    # Written out as whole numbers, however the index's column happens to read.
+    index_ids = pd.read_csv(index_path, usecols=["nzgd_id"])["nzgd_id"].dropna()
+    indexed = {str(int(record_id)) for record_id in index_ids}
     report = _read_as_text(columns_path)
     profiles = report[
         (report["decision"] == "accepted") & report["nzgd_id"].isin(indexed)

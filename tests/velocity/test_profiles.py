@@ -588,7 +588,8 @@ def test_a_velocity_on_every_row_of_a_cone_trace_is_an_estimate() -> None:
 
     assert column.median_spacing_m == pytest.approx(0.2)
     assert column.rejection_reason == "a value on nearly every CPT row: an estimate"
-    (most,) = find(cone_trace(0.2, 40, range(0, 40, 2)))
+    (most,) = find(cone_trace(0.1, 40, range(0, 40, 2)))
+    assert most.median_spacing_m == pytest.approx(0.2)
     assert most.rejection_reason == "a value on nearly every CPT row: an estimate"
 
 
@@ -606,3 +607,95 @@ def test_a_few_readings_beside_a_cone_trace_are_measurements() -> None:
     assert column.accepted
     # A short table is not a trace to speak of.
     assert find(cone_trace(0.5, 6, range(6)))[0].accepted
+
+
+def test_depths_written_as_negative_numbers_are_depths_below_ground() -> None:
+    # A downhole test in a borehole, logged to 112.5 m with depths as -1, -1.5, ...
+    grid = [
+        ["Borehole 2 (Channel 1)", NAN, NAN, NAN],
+        ["depth from", "depth to", "average", "Vs"],
+        ["[m] GL", "[m] GL", NAN, "[m/s]"],
+        [-1, -1.5, 1.25, 76.4],
+        [-1.5, -2, 1.75, 151.0],
+        [-2, -2.5, 2.25, 208.3],
+        [-112, -112.5, 112.25, 1332.7],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.readings == (
+        Reading(1.0, 1.5, None, 76.4, None, None),
+        Reading(1.5, 2.0, None, 151.0, None, None),
+        Reading(2.0, 2.5, None, 208.3, None, None),
+        Reading(112.0, 112.5, None, 1332.7, None, None),
+    )
+    assert column.depths_negated
+    assert (column.values, column.ignored_below) == (4, 0)
+    assert column.median_spacing_m == 0.5
+    assert column.accepted
+
+
+def test_a_profile_listed_from_the_bottom_up_is_read_whole() -> None:
+    grid = [["Depth (m)", "Vs (m/s)"], [10, 300], [9.5, 280], [9, 250], [8.5, 240]]
+
+    (column,) = find(grid)
+
+    assert [reading.depth_m for reading in column.readings] == [10.0, 9.5, 9.0, 8.5]
+    assert not column.depths_negated
+    assert column.median_spacing_m == 0.5
+    assert column.accepted
+
+
+def test_a_table_ends_where_its_depths_turn_back() -> None:
+    grid = [
+        ["Depth (m)", "Vs (m/s)"],
+        [10, 300],
+        [9.5, 280],
+        [9, 250],
+        [9.5, 281],
+        [10, 301],
+    ]
+
+    (column,) = find(grid)
+
+    assert [reading.depth_m for reading in column.readings] == [10.0, 9.5, 9.0]
+    assert column.ignored_below == 2
+
+
+@pytest.mark.parametrize(
+    "header", ["Vp/Vs", "Vs/Vp", "Vp / Vs", "Vs (kPa)", "VS (kPa)", "Vs [MPa]"]
+)
+def test_a_symbol_in_a_ratio_or_with_a_stress_unit_is_not_a_velocity(
+    header: str,
+) -> None:
+    assert find([["Depth (m)", header], [1, 12.8], [2, 13.5], [3, 15.0]]) == []
+
+
+@pytest.mark.parametrize(
+    "cone_headers",
+    [
+        ("Cone (MPa)", "Friction (kPa)"),
+        ("q_c (MPa)", "f_s (MPa)"),
+        ("qt", "Sleeve friction"),
+    ],
+)
+def test_a_cone_trace_is_known_by_other_names_too(
+    cone_headers: tuple[str, str],
+) -> None:
+    body = [[round(0.2 * (row + 1), 1), 5.0, 0.05, 150 + row] for row in range(40)]
+
+    (column,) = find([["Depth (m)", *cone_headers, "Vs (m/s)"], *body])
+
+    assert column.rejection_reason == "a value on nearly every CPT row: an estimate"
+
+
+def test_widely_spaced_readings_beside_averaged_cone_values_are_measurements() -> None:
+    # Cone resistance averaged over each seismic interval, one row per reading.
+    body = [
+        [round(0.5 * (row + 1), 1), 5.0 + row, 0.05, 150 + row] for row in range(20)
+    ]
+
+    (column,) = find([["Depth (m)", "qc (MPa)", "fs (MPa)", "Vs (m/s)"], *body])
+
+    assert column.median_spacing_m == 0.5
+    assert column.accepted
