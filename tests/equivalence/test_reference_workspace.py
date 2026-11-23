@@ -217,18 +217,19 @@ def test_steps_cover_each_mode() -> None:
     assert len(STEPS) == 11
 
 
-def test_the_new_code_runs_the_same_work_in_fewer_steps() -> None:
+def test_the_new_code_runs_the_work_as_gex_steps() -> None:
     assert [step.name for step in steps_for("index", "new")] == ["index"]
     assert [step.name for step in steps_for("full", "new-cpt")] == ["cpt_traces"]
     assert [step.name for step in steps_for("sample", "new")] == [
         "cpt_traces",
         "supplemental",
         "spt",
+        "velocity",
         "build_db",
         "dedup",
         "summary",
     ]
-    assert len(NEW_STEPS) == 7
+    assert len(NEW_STEPS) == 8
 
 
 def test_old_steps_run_scripts_and_new_steps_run_gex(tmp_path: Path) -> None:

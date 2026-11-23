@@ -87,12 +87,14 @@ STEPS = (
 
 # The same work as STEPS, in the same order, except that the new code makes
 # the two borehole databases as part of mining them and the main database as
-# part of loading it.
+# part of loading it, and extracts velocity profiles, which the old code
+# never did.
 NEW_STEPS = (
     Step("index", ("index",), gex=("index",)),
     Step("cpt_traces", ("sample", "full"), gex=("extract", "--only", "cpt-traces")),
     Step("supplemental", ("sample",), gex=("extract", "--only", "cpt-supplemental")),
     Step("spt", ("sample",), gex=("extract", "--only", "spt")),
+    Step("velocity", ("sample",), gex=("extract", "--only", "velocity")),
     Step("build_db", ("sample",), gex=("build-db",)),
     Step("dedup", ("sample",), gex=("dedup",)),
     Step("summary", ("sample",), gex=("summary",)),
