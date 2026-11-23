@@ -23,6 +23,10 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A CPT text file that holds another table after its trace (a table of soil
+  layers, say) is extracted. Before, the words of that table made every
+  number of the file read as text, the trace was taken to end at its first
+  row, and the file failed with all four columns missing.
 - A CPT text file (`.csv` or `.txt`) that has only the four columns of a
   trace (depth, cone resistance, sleeve friction, pore pressure) is
   extracted. Before, such a file always failed with

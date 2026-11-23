@@ -1450,6 +1450,16 @@ def safe_load_csv_or_txt(
     # Make column names unique by adding suffixes to duplicates
     extracted_df = make_column_names_unique(extracted_df)
 
+    # A file that holds another table after its trace (soil layers, say) has
+    # words in its columns, so every cell of such a column is read as text.
+    # The numbers among them are made numbers again, as the cells of a sheet
+    # are, or the trace would end at its first row: the rows after the data
+    # are found by the first text in the depth column.
+    for column_index in np.flatnonzero(extracted_df.dtypes == object):
+        cells = extracted_df.iloc[:, column_index]
+        numbers = pd.to_numeric(cells, errors="coerce")
+        extracted_df.isetitem(column_index, numbers.where(numbers.notna(), cells))
+
     # Update the column names now that inconsistent columns have been removed
     possible_col_names_with_info = search.search_line_for_all_needed_cells(
         extracted_df.columns,

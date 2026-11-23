@@ -185,3 +185,33 @@ def test_a_text_file_with_only_the_four_columns_of_a_trace_is_extracted(
     assert sorted(traces) == [MPA_RECORD]
     assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()
     assert traces[MPA_RECORD]["qc"].tolist() == synthetic.cone_resistances(1.0)
+
+
+def test_a_text_file_with_another_table_after_its_trace_is_extracted(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    # A table of soil layers follows the trace, as some sounding software
+    # writes it. Its words make every column of the file read as text.
+    source_dir = tmp_path / "source"
+    synthetic.write_record(
+        source_dir,
+        MPA_RECORD,
+        synthetic.trace_csv(
+            "qc (MPa)",
+            synthetic.cone_resistances(1.0),
+            footer=(
+                "[LAYER DATA],,,,",
+                "From,To,Code,Soil,",
+                "0.00,0.35,0110,Gravelly sand to sand,",
+                "0.35,0.80,0050,Clay,",
+            ),
+        ),
+    )
+    index_path = tmp_path / "index.csv"
+    synthetic.write_index(index_path, {MPA_RECORD: "SCP"})
+
+    traces = extract(Inputs(index_path, source_dir), tmp_path / "out", defaults)
+
+    assert list((tmp_path / "out" / "failed").iterdir()) == []
+    assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()
+    assert traces[MPA_RECORD]["qc"].tolist() == synthetic.cone_resistances(1.0)

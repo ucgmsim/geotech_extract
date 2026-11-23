@@ -29,11 +29,13 @@ def trace_csv(
     qc_values: Sequence[float],
     preamble: Sequence[str] = (),
     time_column: bool = True,
+    footer: Sequence[str] = (),
 ) -> str:
     """Build the text of a CSV file that holds one CPT trace.
 
     The file has the four columns of a trace and, unless ``time_column`` is
-    False, a fifth with the time of each row.
+    False, a fifth with the time of each row. The lines of ``preamble`` come
+    before the header row and those of ``footer`` after the trace.
     """
     lines = [*preamble, f"Depth (m),{qc_header},fs (MPa),u (MPa),Time (s)"]
     for row, (depth, qc) in enumerate(zip(depths(), qc_values, strict=True)):
@@ -42,14 +44,55 @@ def trace_csv(
         lines.append(f"{depth},{qc},{fs},{u},{0.5 * (row + 1)}")
     if not time_column:
         lines = [line.rsplit(",", 1)[0] for line in lines]
+    return "\n".join([*lines, *footer]) + "\n"
+
+
+def trace_rows() -> list[tuple[float, float, float, float, float]]:
+    """Return the rows of a trace: depth, cone resistance in MPa, fs, u, time."""
+    return [
+        (
+            depth,
+            qc,
+            round(0.011 + 0.0007 * row, 4),
+            round(-0.004 + 0.0013 * row, 4),
+            0.5 * (row + 1),
+        )
+        for row, (depth, qc) in enumerate(
+            zip(depths(), cone_resistances(1.0), strict=True)
+        )
+    ]
+
+
+def trace_with_a_row_of_units(delimiter: str = ",") -> str:
+    """Build a text file whose header is a row of names over a row of units."""
+    lines = [
+        delimiter.join(("Depth", "qc", "fs", "u", "t")),
+        delimiter.join(("m", "MPa", "MPa", "MPa", "s")),
+        *(delimiter.join(str(value) for value in row) for row in trace_rows()),
+    ]
     return "\n".join(lines) + "\n"
 
 
-def write_record(source_dir: Path, record_id: int, text: str) -> Path:
-    """Write one record's folder, holding one CSV file, and return the folder."""
+def right_aligned_trace() -> str:
+    """Build a text file of columns nine characters wide, right aligned.
+
+    Every line starts with spaces, as sounding software writes such files.
+    """
+    rows = [("depth", "qc", "fs", "u", "t"), ("(m)", "(MPa)", "(MPa)", "(MPa)", "(s)")]
+    lines = ["Sounding 12", ""]
+    lines += [
+        "".join(f"{value!s:>9}" for value in row) for row in [*rows, *trace_rows()]
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write_record(
+    source_dir: Path, record_id: int, text: str, suffix: str = ".csv"
+) -> Path:
+    """Write one record's folder, holding one text file, and return the folder."""
     folder = source_dir / str(record_id)
     folder.mkdir(parents=True)
-    (folder / f"CPT_{record_id}_Raw01.csv").write_text(text)
+    (folder / f"CPT_{record_id}_Raw01{suffix}").write_text(text)
     return folder
 
 
