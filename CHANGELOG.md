@@ -23,6 +23,14 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A CPT column is no longer lost because a column to its left has a name
+  that is known not to be it. `Depth` after `Target depth`, or `u` after
+  another rejected name, was thrown out with it; the pore pressure was then
+  taken from an unrelated column (often `Bq`) chosen by its values.
+- A supplemental value written without its leading zero is read whole:
+  `SWL .98` is a groundwater level of 0.98 m, not 98 m.
+- A remark that a sounding stopped short of its target depth, or before
+  it, is no longer read as "target depth reached".
 - The header rows of a CPT text file are joined the way those of a sheet
   are. A name over its unit (`u` over `MPa`) is now found, where the two
   joined with an underscore were not. In a whitespace-delimited file a unit

@@ -245,7 +245,10 @@ search_comment__from_one_cell__values_for_target_depth_reached = [
 #   \d+ - matches one or more digits for the exponent
 # Examples: 123, -0.80, 1.40, 1.4E+0000, -1.4e-03, 123E5
 # Note: This pattern ensures that if a decimal point exists, digits must follow it
-NUMERICAL_VALUES_REGEX = r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
+# A number, with or without digits before its decimal point: "SWL .98" is
+# 0.98, not 98. A dot that follows a letter or a digit is not a decimal
+# point ("No.2", "1.2.3"), so the digits after it are a number of their own.
+NUMERICAL_VALUES_REGEX = r"-?(?:\d+(?:\.\d+)?|(?<![\w.])\.\d+)(?:[eE][+-]?\d+)?"
 
 gwl__not_measured_terms = [
     "no",

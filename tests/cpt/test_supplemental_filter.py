@@ -149,3 +149,65 @@ def test_the_no_water_sentinels_come_from_the_parameters(
     assert _differences(candidates_path, tmp_path, defaults, changed) == {
         (2, "ground_water_level"): (None, 30.0)
     }
+
+
+VALUE_NAMED = "assuming_cell_is_a_value_in_need_of_field_name_to_confirm"
+
+
+def filtered(
+    rows: list[tuple], folder: Path, parameters: SupplementalParameters
+) -> pd.DataFrame:
+    """Run the filter on candidate rows and return its output by record."""
+    candidates = folder / "candidates.csv"
+    frame = pd.DataFrame(
+        [dict(zip(CANDIDATE_COLUMNS, row, strict=True)) for row in rows]
+    )
+    frame.to_csv(candidates, index=False)
+    filter_supplemental_values(candidates, folder / "values.csv", parameters)
+    return pd.read_csv(folder / "values.csv").set_index("nzgd_id")
+
+
+def test_a_number_written_without_its_leading_zero_is_read_whole(
+    tmp_path: Path, defaults: SupplementalParameters
+) -> None:
+    rows = [
+        (4, "CPT_4.xls", "Data", "columns", "swl", STANDALONE, None, None,
+         "Dipped Hole SWL .29, Collapsed 1.78"),
+        (5, "CPT_5.xls", "Data", "columns", "predrill", FIELD_NAME, "columns",
+         "Predrill", ".2m"),
+        # A dot that ends an abbreviation is not a decimal point.
+        (6, "CPT_6.xls", "Data", "columns", "predrill", FIELD_NAME, "columns",
+         "Predrill", "No.2 m"),
+    ]  # fmt: skip
+
+    values = filtered(rows, tmp_path, defaults)
+
+    assert values.loc[4, "ground_water_level"] == 0.29
+    assert values.loc[5, "predrill_depth"] == 0.2
+    assert values.loc[6, "predrill_depth"] == 2.0
+
+
+@pytest.mark.parametrize(
+    ("remark", "reason"),
+    [
+        ("Stopped short of target depth to avoid creating a spring.", None),
+        ("Target depth not reached", None),
+        ("Was soft before target depth of 12 m so stopped", None),
+        ("Refusal before target depth", "refusal"),
+        ("Target depth reached", "target_depth"),
+        ("Reached target depth of 20 m", "target_depth"),
+    ],
+)
+def test_a_remark_that_the_target_depth_was_not_reached_does_not_say_it_was(
+    remark: str, reason: str | None, tmp_path: Path, defaults: SupplementalParameters
+) -> None:
+    rows = [
+        (7, "CPT_7.xls", "Data", "columns", "remarks", FIELD_NAME, "columns",
+         "Remarks Field", remark),
+        (7, "CPT_7.xls", "Data", "columns", "target", STANDALONE, None, None, remark),
+    ]  # fmt: skip
+
+    values = filtered(rows, tmp_path, defaults).astype(object)
+
+    stored = values.loc[7, "termination_reason"]
+    assert (None if pd.isna(stored) else stored) == reason

@@ -499,6 +499,17 @@ def extract_numerical_quantity(
     return extracted_values
 
 
+# Words that say a sounding stopped without reaching its target depth, in a
+# text that names the target: "stopped short of target depth", "was soft
+# before target depth", "target depth not reached".
+_TARGET_NOT_REACHED = re.compile(
+    r"\b(short of|before)\b[^.;]*\btarget\b"
+    r"|\btarget\b[^.;]*\bnot\b[^.;]*\b(reached|achieved|attained|met)\b"
+    r"|\b(not|unable to|failed to)\b[^.;]*\breach\w*[^.;]*\btarget\b",
+    re.IGNORECASE,
+)
+
+
 def extract_termination_reason(
     extracted_values: ExtractedSingleValues,
     possible_df: pd.DataFrame,
@@ -522,6 +533,12 @@ def extract_termination_reason(
     termination_reasons = []
 
     for _, row in possible_df.iterrows():
+        # A row that says the target depth was not reached is no evidence that
+        # it was, though it names the target.
+        target_not_reached = any(
+            isinstance(row[name], str) and _TARGET_NOT_REACHED.search(row[name])
+            for name in ("field_label", "value")
+        )
         # If the search assumption is `assuming_cell_is_a_value_in_need_of_field_name_to_confirm`
         # we we need to check if the `field_label` is in the refused or target depth
         # dictionaries. For the other search assumptions, we need to check if the found
@@ -543,7 +560,7 @@ def extract_termination_reason(
                 in constants.target_depth_keywords_dict[row["search_term"]][
                     row["search_assumption"]
                 ]
-            ):
+            ) and not target_not_reached:
                 termination_reasons.append(constants.TerminationReason.TARGET_DEPTH)
         elif (
             row["search_assumption"]
@@ -568,7 +585,7 @@ def extract_termination_reason(
                 )
                 or "target" in row["value"].lower()
                 or "reached" in row["value"].lower()
-            ):
+            ) and not target_not_reached:
                 termination_reasons.append(constants.TerminationReason.TARGET_DEPTH)
 
         # The only remaining case is if it is assumed to be a standalone cell
@@ -586,7 +603,7 @@ def extract_termination_reason(
                 in constants.target_depth_keywords_dict[row["search_term"]][
                     row["search_assumption"]
                 ]
-            ):
+            ) and not target_not_reached:
                 termination_reasons.append(constants.TerminationReason.TARGET_DEPTH)
 
     if constants.TerminationReason.REFUSAL in termination_reasons:
