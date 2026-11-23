@@ -176,6 +176,26 @@ def write_index(index_path: Path, record_types: Mapping[int, str]) -> None:
     index_path.write_text("\n".join(["nzgd_id,Type", *rows]) + "\n")
 
 
+def write_rows_as_xlsx(
+    source_dir: Path, record_id: int, rows: Sequence[Sequence[object]]
+) -> Path:
+    """Write one record's folder, holding one spreadsheet of the given rows."""
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Data"
+    for row in rows:
+        worksheet.append(list(row))
+    folder = source_dir / str(record_id)
+    folder.mkdir(parents=True)
+    workbook.save(folder / f"CPT_{record_id}_Raw01.xlsx")
+    return folder
+
+
+def inclinations() -> list[float]:
+    """Return the inclination of the cone at each row, in degrees: mostly negative."""
+    return [round(-0.4 - 0.11 * row, 2) for row in range(ROWS)]
+
+
 def write_xlsx_record(
     source_dir: Path,
     record_id: int,

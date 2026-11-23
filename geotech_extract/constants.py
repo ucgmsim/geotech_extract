@@ -180,6 +180,11 @@ search_termination__is_field_name__values_for_refused = [
     "danger of buckling rods",  # E.g., SCPT_172267
 ]
 
+# A sounding made without a pore pressure sensor has no pore pressure column.
+# Its trace is kept, with an empty column under this name in its place.
+NO_PORE_PRESSURE_COLUMN = "pore pressure (not in the file)"
+NO_PORE_PRESSURE_SEARCH_TERM = "no_pore_pressure_column"
+
 header_search_false_positives = [
     ["drilled", "target", "start", "end", "water", "max", "initial", "final"],
     [

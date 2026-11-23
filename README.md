@@ -55,7 +55,9 @@ records every centimetre or two), and cone resistance, sleeve friction and
 pore pressure are taken to be in kPa when their values are too large for
 MPa. Each trace says what was converted (`explicit_unit_conversions`,
 `inferred_unit_conversions`). A value that a file uses to mean "no
-measurement" (such as -9999) is stored as an empty value.
+measurement" (such as -9999) is stored as an empty value. A sounding whose
+file names no pore pressure column (a cone without that sensor) is stored
+with its pore pressure empty.
 
 A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the

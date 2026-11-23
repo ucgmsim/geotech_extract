@@ -102,3 +102,9 @@ def test_a_name_goes_to_the_parameter_whose_first_choice_it_is(
     header: list[str], expected: list[list[str]], defaults: CptParameters
 ) -> None:
     assert names_allotted(header, defaults) == expected
+
+
+def test_pwp_is_a_name_of_the_pore_pressure(defaults: CptParameters) -> None:
+    header = ["Depth", "qc", "fs", "pwp", "PointID"]
+
+    assert names_found(header, defaults) == [["Depth"], ["qc"], ["fs"], ["pwp"]]

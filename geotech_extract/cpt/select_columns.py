@@ -233,6 +233,10 @@ def remove_invalid_column_options(
         for col_option in col_options_for_this_param:
             # Check that the column has the minimum number of data points and
             # is not like an index like [0, 1, 2, 3...]
+            if col_option.search_term == constants.NO_PORE_PRESSURE_SEARCH_TERM:
+                # The empty column of a sounding without a pore pressure.
+                valid_cols_for_this_param.append(col_option)
+                continue
             if (
                 data_type_count.num_numerical_values_per_col[col_option.matched_string]
                 <= parameters.min_num_data_points_per_column
@@ -280,8 +284,6 @@ def remove_invalid_column_options(
         data_structures.ExtractedDataAndColInfo,
     ):
         return sheet_extraction_result
-
-    sheet_extraction_result.extraction.col_info = valid_cols
 
     valid_column_names = [
         col_info[0].matched_string

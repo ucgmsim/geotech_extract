@@ -28,6 +28,13 @@ Changes that alter what the package produces or how it is used.
   of kilometres apart on a single shared reading, and the boreholes of one
   site. The pairs that are not merged are listed in the new report
   `identical_boreholes_not_merged.csv`.
+- A CPT sheet that names its depth, cone resistance and sleeve friction but
+  no pore pressure is stored as a trace with an empty pore pressure (a cone
+  without a pore pressure sensor). Before, the pore pressure of a
+  spreadsheet was then taken from the column with the most negative values,
+  which is the cone's inclination or a temperature in such a file (35 of the
+  sample's sheets); a text file without a pore pressure column had no trace
+  at all. `pwp` is now known as a name of the pore pressure.
 - The unit of a CPT's depths is judged from the step between them, not from
   their size: a cone records every centimetre or two, whatever the length
   of the sounding. Depths whose step and greatest depth are not those of a

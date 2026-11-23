@@ -1,5 +1,7 @@
 """Functions to validate extracted CPT data."""
 
+import numpy as np
+
 from geotech_extract import constants
 from geotech_extract.cpt import (
     data_structures,
@@ -74,7 +76,13 @@ def validate_initial_extraction_of_sheet(
 def identify_missing_columns_in_sheet(
     extraction_from_sheet: data_structures.SheetExtractionResult,
 ) -> data_structures.SheetExtractionResult:
-    """Check that every parameter has at least one possible column name."""
+    """Check that every parameter has at least one possible column name.
+
+    A sheet that names its depth, cone resistance and sleeve friction but no
+    pore pressure is a sounding made without a pore pressure sensor: it is
+    given an empty pore pressure column, so that its trace is kept. A sheet
+    without one of the other three is not a trace.
+    """
     # If this sheet did not result in a successful extraction, return immediately
     if not isinstance(
         extraction_from_sheet.extraction,
@@ -86,6 +94,29 @@ def identify_missing_columns_in_sheet(
         not len(possible_col_names) > 0
         for possible_col_names in extraction_from_sheet.extraction.col_info
     ]
+
+    if missing_col_indices == [False, False, False, True]:
+        data_df = extraction_from_sheet.extraction.data_df
+        if constants.NO_PORE_PRESSURE_COLUMN not in data_df.columns:
+            data_df[constants.NO_PORE_PRESSURE_COLUMN] = np.nan
+        found = extraction_from_sheet.extraction.col_info
+        extraction_from_sheet.extraction.col_info = (
+            data_structures.AllCPTColsSearchResults(
+                col1_search_result=found[0],
+                col2_search_result=found[1],
+                col3_search_result=found[2],
+                col4_search_result=[
+                    data_structures.SearchForColResults(
+                        col_index_in_line=list(data_df.columns).index(
+                            constants.NO_PORE_PRESSURE_COLUMN
+                        ),
+                        search_term=constants.NO_PORE_PRESSURE_SEARCH_TERM,
+                        matched_string=constants.NO_PORE_PRESSURE_COLUMN,
+                    )
+                ],
+            )
+        )
+        return extraction_from_sheet
 
     # Identify the missing columns by indexing into a numpy array of column names
     missing_cols = constants.COLUMN_CPT_DATA_TYPES[missing_col_indices]
