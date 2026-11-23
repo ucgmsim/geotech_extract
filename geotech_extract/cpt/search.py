@@ -240,16 +240,17 @@ def remove_col_name_false_positives(
     """
     header_search_negating_terms = constants.header_search_false_positives[column_index]
 
-    validated_search_results_for_col = []
-    any_negating_term = False
-    for term_search_result in search_results_for_col:
-        for negating_term in header_search_negating_terms:
-            if negating_term in term_search_result.matched_string.lower():
-                any_negating_term = True
-        if not any_negating_term:
-            validated_search_results_for_col.append(term_search_result)
-
-    return validated_search_results_for_col
+    # Each name is judged on its own. (A flag that was set once and never
+    # cleared used to reject every name after the first false positive, so
+    # "Depth" was lost when "Target depth" stood to its left.)
+    return [
+        term_search_result
+        for term_search_result in search_results_for_col
+        if not any(
+            negating_term in term_search_result.matched_string.lower()
+            for negating_term in header_search_negating_terms
+        )
+    ]
 
 
 def search_line_for_all_needed_cells(
