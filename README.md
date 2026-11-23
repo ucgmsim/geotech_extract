@@ -62,7 +62,10 @@ borehole that was mined, with whether it was adopted or why it was not; its
 several readings and how far apart they are. One AGS file is mined for a
 record, the one named for it; `source_file` in the database says which, and
 a warning names each AGS file that was left out.
-Boreholes that have only PDF files get no depth.
+Boreholes that have only PDF files get no depth. For the PDF logs, only the
+files with the record's current NZGD name (`Borehole_<ID>_Raw01.pdf`,
+`Borehole_<ID>_Rep01.pdf`) are mined, or all its PDF files if none has that
+name, and the one with the most SPT readings supplies the record's report.
 
 Measured velocity profiles (shear wave velocity against depth, and pressure
 wave velocity where a file gives it) are read from the spreadsheets of every

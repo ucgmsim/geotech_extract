@@ -44,13 +44,14 @@ Notes
 
 """
 
+import dataclasses
 import json
 import multiprocessing
 import os
 import re
 import sqlite3
 import warnings
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -533,6 +534,91 @@ def process_borehole_no_exceptions(
         return None
 
 
+def _without_repeated_rows(report: SPTReport) -> SPTReport:
+    """Drop the rows of a report that repeat an earlier row of it.
+
+    A log may print a reading twice, in its column and again in a summary.
+    An SPT at one depth with one blow count is one test, and a soil layer at
+    one depth with one description is one layer.
+
+    Parameters
+    ----------
+    report : SPTReport
+        The report mined from one file.
+
+    Returns
+    -------
+    SPTReport
+        The report with each distinct SPT reading and each distinct soil
+        layer once, in their first order.
+    """
+    soil = report.soil_measurements
+    if not soil.empty:
+        hashable = soil.apply(
+            lambda column: column.map(
+                lambda cell: (
+                    tuple(sorted(cell))
+                    if isinstance(cell, (list, set, tuple))
+                    else cell
+                )
+            )
+        )
+        soil = soil[~hashable.duplicated()].reset_index(drop=True)
+    return dataclasses.replace(
+        report,
+        spt_measurements=report.spt_measurements.drop_duplicates(ignore_index=True),
+        soil_measurements=soil,
+    )
+
+
+def reports_to_store(reports: Iterable[SPTReport]) -> list[SPTReport]:
+    """Choose the report to store for each borehole.
+
+    A borehole has one report in the database, and one file supplies it, so
+    that the report's source file is the source of all its rows. Storing
+    the rows of several files under one report doubles the readings when
+    the files are copies of one log, and mixes logs when they are not.
+
+    Parameters
+    ----------
+    reports : Iterable[SPTReport]
+        The reports mined, one for each file.
+
+    Returns
+    -------
+    list[SPTReport]
+        One report for each borehole, in the order of the borehole IDs: of
+        the borehole's reports, without their repeated rows, the one with
+        the most SPT readings, then the one with the most soil layers, then
+        the one whose file is first by name.
+    """
+    chosen: dict[int, SPTReport] = {}
+    for report in sorted(
+        map(_without_repeated_rows, reports),
+        key=lambda report: (report.borehole_id, report.source_file.name),
+    ):
+        best = chosen.get(report.borehole_id)
+        if best is None or _size(report) > _size(best):
+            chosen[report.borehole_id] = report
+    return list(chosen.values())
+
+
+def _size(report: SPTReport) -> tuple[int, int]:
+    """Say how much a report holds.
+
+    Parameters
+    ----------
+    report : SPTReport
+        A report.
+
+    Returns
+    -------
+    tuple[int, int]
+        Its number of SPT readings, then its number of soil layers.
+    """
+    return len(report.spt_measurements), len(report.soil_measurements)
+
+
 def serialize_reports(reports: list[SPTReport], conn: sqlite3.Connection):
     cursor = conn.cursor()
 
@@ -701,8 +787,10 @@ def mine_borehole_log(
     ----------
     input_file_tuples : list[tuple[int, Path]]
         List of tuples of borehole ID and path to the borehole log PDF files.
+        Of the files of one borehole, one supplies its report (see
+        :func:`reports_to_store`).
     output_path : Path
-        Path to save the consolidated output as a Parquet file.
+        Path to the database to add the reports to.
 
     """
 
@@ -717,7 +805,7 @@ def mine_borehole_log(
         ]
 
     with sqlite3.connect(output_path) as db:
-        serialize_reports(reports, db)
+        serialize_reports(reports_to_store(reports), db)
 
 
 if __name__ == "__main__":

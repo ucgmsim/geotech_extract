@@ -23,6 +23,15 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- SPT readings and soil layers of boreholes read from PDF logs are stored
+  once. Before, almost every such borehole had each of them twice, because
+  a record's folder holds its log under the name NZGD gives it now and under
+  the name it had before NZGD renamed its files, and both were mined into
+  one report. Now only the PDF files with the record's current name are
+  mined (all of them if none has it), one of them supplies the record's
+  report (the one with the most SPT readings), and a reading that a log
+  prints twice is stored once. A stray log of another borehole under an
+  earlier name no longer adds its readings.
 - A borehole record whose AGS file logs several boreholes is matched to the
   borehole its investigation name gives in full. Before, a borehole whose
   name is the start of another's could be taken instead: a record named

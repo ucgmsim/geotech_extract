@@ -208,3 +208,66 @@ def test_the_ags_file_of_a_record_is_its_own_or_the_first(
     chosen = run.ags_file_to_mine(192161, tmp_path)
 
     assert (chosen.name if chosen else None) == expected
+
+
+def test_the_pdf_files_of_a_record_are_those_with_its_current_name(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "7"
+    folder.mkdir()
+    names = (
+        "Borehole_7_Raw01.pdf",
+        "Borehole_7_REP02.PDF",
+        # Earlier names of the same documents, and other records' files.
+        "RC_7_1890.pdf",
+        "BH01.pdf",
+        "Borehole_TT7_Rep01.pdf",
+        "Borehole_77_Raw01.pdf",
+        "Borehole_7_Rep01 (1).pdf",
+        "Borehole_7_AGS01.ags",
+    )
+    for name in names:
+        (folder / name).write_bytes(b"")
+
+    assert [path.name for path in run.pdf_files_to_mine(7, folder)] == [
+        "Borehole_7_REP02.PDF",
+        "Borehole_7_Raw01.pdf",
+    ]
+
+
+def test_a_record_without_a_currently_named_pdf_has_all_its_pdfs_mined(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "7"
+    folder.mkdir()
+    for name in ("RC_7_1890.pdf", "BH01.PDF", "notes.txt"):
+        (folder / name).write_bytes(b"")
+
+    assert [path.name for path in run.pdf_files_to_mine(7, folder)] == [
+        "BH01.PDF",
+        "RC_7_1890.pdf",
+    ]
+    assert run.pdf_files_to_mine(8, tmp_path / "8") == []
+
+
+def test_an_earlier_named_log_beside_a_records_current_one_is_not_mined(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    # `log_9.PDF` is in the folder already; the record's current file has
+    # one reading more.
+    synthetic.write_pdf_log(
+        workspace / "source" / str(PDF_BOREHOLE) / "Borehole_9_Rep01.pdf",
+        synthetic.PDF_THIRD_READING,
+    )
+
+    _mine(workspace, default_parameters)
+
+    pdf_db = workspace / "spt" / "pdf.db"
+    assert [row[-1] for row in synthetic.rows(pdf_db, synthetic.SPT_REPORTS)] == [
+        "Borehole_9_Rep01.pdf"
+    ]
+    assert [row[1:3] for row in synthetic.rows(pdf_db, synthetic.SPT_MEASUREMENTS)] == [
+        (1.0, 12),
+        (2.0, 25),
+        (3.0, 30),
+    ]
