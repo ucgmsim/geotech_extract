@@ -59,10 +59,10 @@ a standpipe reading is adopted only when drilling left no usable reading.
 `results/spt/ags_groundwater_readings.csv` lists every reading of each
 borehole that was mined, with whether it was adopted or why it was not; its
 `usable_readings` and `usable_spread_m` columns show which boreholes have
-several readings and how far apart they are. Where a record has more than one
-AGS file the report has rows for each of them, and `source_file` in the
-database says which file's depth was stored. Boreholes that have only PDF
-files get no depth.
+several readings and how far apart they are. One AGS file is mined for a
+record, the one named for it; `source_file` in the database says which, and
+a warning names each AGS file that was left out.
+Boreholes that have only PDF files get no depth.
 
 Measured velocity profiles (shear wave velocity against depth, and pressure
 wave velocity where a file gives it) are read from the spreadsheets of every

@@ -136,7 +136,19 @@ def test_a_stray_copy_of_another_records_file_is_not_mined(
     synthetic.write_water_ags(folder / "Borehole_77_AGS01.ags")
     synthetic.write_water_ags(folder / "Borehole_1_AGS01.ags")
 
-    _mine(workspace, default_parameters)
+    # A file that is left out is named, so that it is not left out unseen.
+    with pytest.warns(UserWarning, match="not mined") as caught:
+        _mine(workspace, default_parameters)
+
+    left_out = sorted(
+        str(warning.message)
+        for warning in caught
+        if "not mined" in str(warning.message)
+    )
+    assert [message.split(": ")[1] for message in left_out] == [
+        "Borehole_1_AGS01.ags (record 7 is mined from Borehole_7_AGS01.ags)",
+        "Borehole_77_AGS01.ags (record 7 is mined from Borehole_7_AGS01.ags)",
+    ]
 
     assert _mined_ags_files(workspace) == [(AGS_BOREHOLE, "Borehole_7_AGS01.ags")]
     log = pd.read_csv(workspace / "spt" / "ags_log.csv")

@@ -1,6 +1,7 @@
 """Run the borehole data extraction code."""
 
 import re
+import warnings
 from pathlib import Path
 
 import pandas as pd
@@ -51,7 +52,7 @@ def mine_boreholes(
     """Mine the AGS and PDF files of every borehole record in the index.
 
     One AGS file is mined for a record (see :func:`ags_file_to_mine`) and
-    every PDF file. The AGS files are mined into one database and the PDF
+    every PDF file. Each AGS file that is left out is named in a warning. The AGS files are mined into one database and the PDF
     files into another.
     Both databases must already exist and hold the support tables; this
     function does not create them.
@@ -101,8 +102,16 @@ def mine_boreholes(
                 pdf_files.append((nzgd_id, f))
 
         ags_file = ags_file_to_mine(nzgd_id, source_dir / str(nzgd_id))
-        if ags_file is not None:
-            ags_files.append((nzgd_id, ags_file))
+        if ags_file is None:
+            continue
+        ags_files.append((nzgd_id, ags_file))
+        for left_out in sorted(available_files):
+            if left_out.suffix.lower() == ".ags" and left_out != ags_file:
+                warnings.warn(
+                    f"AGS file not mined: {left_out.name} "
+                    f"(record {nzgd_id} is mined from {ags_file.name})",
+                    stacklevel=2,
+                )
 
     ags_miner.mine_borehole_log(
         ags_files,

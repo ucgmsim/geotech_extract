@@ -478,3 +478,20 @@ def test_standpipe_readings_alone_follow_the_same_rule() -> None:
     assert choose(standpipe("0.65")).rows[0]["adoption_basis"] == "only usable reading"
     # A reading from drilling that cannot be used does not stand in the way.
     assert choose(strike("dry"), standpipe("0.65")).adopted_m == 0.65
+
+
+def test_a_standpipe_reading_in_another_unit_is_not_a_depth_in_metres() -> None:
+    tables = {
+        "MOND": table(
+            ["LOCA_ID", "MOND_DTIM", "MOND_TYPE", "MOND_RDNG", "MOND_UNIT"],
+            ("BH01", "2018-06-19", "WDEP", "1.980", "m"),
+            ("BH01", "2018-06-20", "WDEP", "2.050", " M "),
+            ("BH01", "2018-06-21", "WDEP", "2.100", ""),
+            ("BH01", "2018-06-22", "WDEP", "6.50", "ft"),
+            ("BH01", "2018-06-23", "WDEP", "12.3", "mAOD"),
+        )
+    }
+
+    readings = groundwater.read_readings(tables, ["BH01"], None)
+
+    assert [reading.raw_value for reading in readings] == ["1.980", "2.050", "2.100"]

@@ -1,9 +1,11 @@
 """Groundwater depth of a borehole from the water readings in its AGS file.
 
 An AGS file can hold several readings of the depth to water in a borehole:
-water strikes (``WSTG_DPTH``), the water depth noted with the drilling
-progress (``PTIM_WAT``) and the water depth at the time of each SPT
-(``ISPT_WAT``). The functions here read them for one borehole, set aside
+water strikes (``WSTG_DPTH``), the water depths noted with the drilling
+progress (``PTIM_WAT``, ``PTIM_WAT1``, ``PTIM_WAT2``), the water depth at
+the time of each SPT (``ISPT_WAT``) and the readings of a standpipe
+installed afterwards (``MOND_RDNG``). The functions here read them for one
+borehole, set aside
 those that cannot be a water depth and adopt one of the rest. Every reading
 is kept, with the decision made about it, for a report.
 
@@ -257,8 +259,9 @@ def read_readings(
         Each non-empty cell of ``WSTG_DPTH``, then of ``PTIM_WAT``,
         ``PTIM_WAT1`` and ``PTIM_WAT2``, then of ``ISPT_WAT``, then of
         ``MOND_RDNG`` in rows whose ``MOND_TYPE`` is ``WDEP`` (a water
-        depth read in a standpipe), in the order of the file, for the rows
-        that :func:`own_rows` keeps. The time of a reading is the text of its
+        depth read in a standpipe) and whose unit, if one is given, is
+        metres, in the order of the file, for the rows that
+        :func:`own_rows` keeps. The time of a reading is the text of its
         row's ``WSTG_DTIM`` or ``PTIM_DTIM``; where that is empty or absent
         in a drilling-progress row, its ``PTIM_DATE`` and ``PTIM_TIME``
         joined by a space.
@@ -275,6 +278,9 @@ def read_readings(
             if not raw_value:
                 continue
             if kind is not None and _cell(row[kind[0]]).upper() != kind[1]:
+                continue
+            # A standpipe reading in a unit other than metres is not a depth.
+            if _cell(row.get(f"{group}_UNIT")).lower() not in ("", "m"):
                 continue
             times = (
                 " ".join(filter(None, (_cell(row.get(name)) for name in names)))

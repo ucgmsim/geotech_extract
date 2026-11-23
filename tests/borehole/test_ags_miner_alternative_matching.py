@@ -294,6 +294,11 @@ class TestWholeNameMatching:
             # A name found only inside a longer word is still the last resort.
             (["45C", "55A", "67A"], "SAM-PLE-A Reconductoring [BH45C]", "45C"),
             (["BH1", "BH2"], "PROJECTBH2X", "BH2"),
+            # A name that ends where the record's name ends it ("45C" in
+            # "[BH45C]") is taken before the looser rules can pick a neighbour.
+            (["45A", "45C"], "SAM-PLE-A Reconductoring [BH45C]", "45C"),
+            (["45C", "T1"], "SAM-PLE-A Reconductoring [BH45C]", "45C"),
+            (["1", "11"], "Site BH11", "11"),
         ],
     )
     def test_the_name_given_in_full_is_matched(

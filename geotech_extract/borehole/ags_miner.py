@@ -575,8 +575,10 @@ def _find_matching_loca_from_investigation(
     either side; the longest such LOCA_ID is returned, and of equally long ones
     the one in more tables.
 
-    If no LOCA_ID is given in full, alternative strategies are tried as fallbacks,
-    and last of all a LOCA_ID found anywhere in the InvestigationId:
+    If no LOCA_ID is given in full, the longest LOCA_ID that ends where a word
+    of the InvestigationId ends is taken. Failing that, alternative strategies
+    are tried as fallbacks, and last of all a LOCA_ID found anywhere in the
+    InvestigationId:
     1. Context-based matching (e.g., "Town Hall" → "TH", "Michael Fowler" → "MF")
     2. Single prefix match (e.g., NZGD IDs 31205, 97660) - if only one LOCA_ID has
        a prefix that appears in InvestigationId, that one is selected
@@ -628,6 +630,19 @@ def _find_matching_loca_from_investigation(
     ]
     if given_in_full:
         return max(given_in_full, key=len)
+
+    # Next, a LOCA_ID that ends where a word of the InvestigationId ends, that
+    # is, not followed by a letter or a digit: "45C" in "[BH45C]". The longest
+    # wins. "BH-t1" in "BH-t10" and "BH314" in "[BH314A]" do not end there. This
+    # comes before the looser fallback rules, which could otherwise pick a
+    # neighbour ("45A" for "[BH45C]") although the record's own name is there.
+    ending_a_word = [
+        loca_id
+        for loca_id, _table_count in loca_ids_with_counts
+        if re.search(rf"{re.escape(loca_id.upper())}(?![A-Z0-9])", investigation_upper)
+    ]
+    if ending_a_word:
+        return max(ending_a_word, key=len)
 
     # Strategy 2: Single prefix match (fallback)
     match = _try_single_prefix_match(loca_ids_with_counts, investigation_id)

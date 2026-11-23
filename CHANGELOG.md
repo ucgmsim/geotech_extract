@@ -30,13 +30,15 @@ Changes that alter what the package produces or how it is used.
 - One AGS file is mined for a borehole record: the one named for the record.
   Before, a stray copy of another record's file in the record's folder was
   mined too, its rows went under the same report, and which file's values
-  were stored depended on the order of the folder.
+  were stored depended on the order of the folder. A warning names each AGS
+  file that is left out.
 
 ### Added
 
 - More water readings are read from AGS borehole files: the start-of-shift
   and end-of-shift water depths (`PTIM_WAT1`, `PTIM_WAT2`) and the water
-  depths read in an installed standpipe (`MOND_RDNG` of type `WDEP`). They
+  depths read in an installed standpipe (`MOND_RDNG` of type `WDEP`, in
+  metres). They
   are in the readings report. The shift readings take part in the choice of
   a borehole's groundwater depth like the others; a standpipe reading is
   adopted only when drilling left no usable reading.
