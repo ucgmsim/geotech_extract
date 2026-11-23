@@ -51,7 +51,7 @@ import os
 import re
 import sqlite3
 import warnings
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -777,35 +777,72 @@ def mine_individual_borehole(
         )
 
 
+def _mine_files(file_tuples: Sequence[tuple[int, Path]]) -> list[SPTReport]:
+    """Mine PDF files in worker processes.
+
+    Parameters
+    ----------
+    file_tuples : Sequence[tuple[int, Path]]
+        Tuples of borehole ID and path to a borehole log PDF file.
+
+    Returns
+    -------
+    list[SPTReport]
+        The report of each file that could be mined, in the order given.
+    """
+    if not file_tuples:
+        return []
+    with multiprocessing.Pool(processes=os.cpu_count()) as pool:
+        return [
+            report
+            for report in tqdm.tqdm(
+                pool.imap(process_borehole_no_exceptions, file_tuples),
+                total=len(file_tuples),
+            )
+            if report is not None
+        ]
+
+
 def mine_borehole_log(
-    input_file_tuples: list[tuple[int, Path]],
+    input_file_tuples: Sequence[tuple[int, Path]],
     output_path: Path,
+    fallback_file_tuples: Sequence[tuple[int, Path]] = (),
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
     Parameters
     ----------
-    input_file_tuples : list[tuple[int, Path]]
-        List of tuples of borehole ID and path to the borehole log PDF files.
-        Of the files of one borehole, one supplies its report (see
+    input_file_tuples : Sequence[tuple[int, Path]]
+        Tuples of borehole ID and path to the borehole log PDF files. Of the
+        files of one borehole, one supplies its report (see
         :func:`reports_to_store`).
     output_path : Path
         Path to the database to add the reports to.
+    fallback_file_tuples : Sequence[tuple[int, Path]], optional
+        More files, as tuples of borehole ID and path. Those of a borehole
+        are mined only if its files in ``input_file_tuples`` give no SPT
+        reading and no soil layer; one of them then supplies the borehole's
+        report if it gives any, or if the borehole would have no report.
 
     """
-
-    with multiprocessing.Pool(processes=os.cpu_count()) as pool:
-        reports = [
-            report
-            for report in tqdm.tqdm(
-                pool.imap(process_borehole_no_exceptions, input_file_tuples),
-                total=len(input_file_tuples),
-            )
-            if report is not None
-        ]
+    chosen = {
+        report.borehole_id: report
+        for report in reports_to_store(_mine_files(input_file_tuples))
+    }
+    with_rows = {
+        borehole_id for borehole_id, report in chosen.items() if any(_size(report))
+    }
+    spare = [
+        (borehole_id, path)
+        for borehole_id, path in fallback_file_tuples
+        if borehole_id not in with_rows
+    ]
+    for report in reports_to_store(_mine_files(spare)):
+        if any(_size(report)) or report.borehole_id not in chosen:
+            chosen[report.borehole_id] = report
 
     with sqlite3.connect(output_path) as db:
-        serialize_reports(reports_to_store(reports), db)
+        serialize_reports([chosen[borehole_id] for borehole_id in sorted(chosen)], db)
 
 
 if __name__ == "__main__":

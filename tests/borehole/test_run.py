@@ -229,9 +229,19 @@ def test_the_pdf_files_of_a_record_are_those_with_its_current_name(
     for name in names:
         (folder / name).write_bytes(b"")
 
-    assert [path.name for path in run.pdf_files_to_mine(7, folder)] == [
+    first, others = run.pdf_files_to_mine(7, folder)
+
+    assert [path.name for path in first] == [
         "Borehole_7_REP02.PDF",
         "Borehole_7_Raw01.pdf",
+    ]
+    # The rest are kept for a record whose current files give nothing.
+    assert [path.name for path in others] == [
+        "BH01.pdf",
+        "Borehole_77_Raw01.pdf",
+        "Borehole_7_Rep01 (1).pdf",
+        "Borehole_TT7_Rep01.pdf",
+        "RC_7_1890.pdf",
     ]
 
 
@@ -243,11 +253,11 @@ def test_a_record_without_a_currently_named_pdf_has_all_its_pdfs_mined(
     for name in ("RC_7_1890.pdf", "BH01.PDF", "notes.txt"):
         (folder / name).write_bytes(b"")
 
-    assert [path.name for path in run.pdf_files_to_mine(7, folder)] == [
-        "BH01.PDF",
-        "RC_7_1890.pdf",
-    ]
-    assert run.pdf_files_to_mine(8, tmp_path / "8") == []
+    first, others = run.pdf_files_to_mine(7, folder)
+
+    assert [path.name for path in first] == ["BH01.PDF", "RC_7_1890.pdf"]
+    assert others == []
+    assert run.pdf_files_to_mine(8, tmp_path / "8") == ([], [])
 
 
 def test_an_earlier_named_log_beside_a_records_current_one_is_not_mined(
@@ -270,4 +280,23 @@ def test_an_earlier_named_log_beside_a_records_current_one_is_not_mined(
         (1.0, 12),
         (2.0, 25),
         (3.0, 30),
+    ]
+
+
+def test_a_record_whose_current_pdf_gives_nothing_is_read_from_its_other_pdfs(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The record's current file cannot be read; `log_9.PDF` beside it can.
+    folder = workspace / "source" / str(PDF_BOREHOLE)
+    (folder / "Borehole_9_Rep01.pdf").write_bytes(b"%PDF-1.4 not a document")
+
+    _mine(workspace, default_parameters)
+
+    pdf_db = workspace / "spt" / "pdf.db"
+    assert [row[-1] for row in synthetic.rows(pdf_db, synthetic.SPT_REPORTS)] == [
+        "log_9.PDF"
+    ]
+    assert [row[1:3] for row in synthetic.rows(pdf_db, synthetic.SPT_MEASUREMENTS)] == [
+        (1.0, 12),
+        (2.0, 25),
     ]

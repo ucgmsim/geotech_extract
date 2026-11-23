@@ -174,16 +174,22 @@ PDF_THIRD_READING = ((300, 400, "N = 30"),)
 PDF_REPEATED_READING = ((380, 600, "N = 12"),)
 
 
-def write_pdf_log(path: Path, more_texts: Sequence[tuple[int, int, str]] = ()) -> Path:
+def write_pdf_log(
+    path: Path,
+    more_texts: Sequence[tuple[int, int, str]] = (),
+    only: Sequence[tuple[int, int, str]] | None = None,
+) -> Path:
     """Write a one-page PDF borehole log with selectable text.
 
     The log has SPT values 12 at 1.0 m and 25 at 2.0 m, SAND at 1.0 m and
-    CLAY at 3.0 m; ``more_texts`` adds text as (x, y, text) in PDF points.
+    CLAY at 3.0 m; ``more_texts`` adds text as (x, y, text) in PDF points,
+    and ``only`` replaces the log's own text.
     """
     escaped = str.maketrans({"(": r"\(", ")": r"\)"})
+    texts = (*(_PDF_LOG_TEXTS if only is None else only), *more_texts)
     content = "".join(
         f"BT /F1 12 Tf {x} {y} Td ({text.translate(escaped)}) Tj ET\n"
-        for x, y, text in (*_PDF_LOG_TEXTS, *more_texts)
+        for x, y, text in texts
     ).encode("ascii")
     objects = (
         b"<< /Type /Catalog /Pages 2 0 R >>",

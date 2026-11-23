@@ -39,7 +39,9 @@ def ags_file_to_mine(record_id: int, record_dir: Path) -> Path | None:
     return min(candidates, key=lambda path: (len(path.name), path.name), default=None)
 
 
-def pdf_files_to_mine(record_id: int, record_dir: Path) -> list[Path]:
+def pdf_files_to_mine(
+    record_id: int, record_dir: Path
+) -> tuple[list[Path], list[Path]]:
     """Choose the PDF files to mine for a record.
 
     A record's folder usually holds each of its documents twice: under the
@@ -58,21 +60,26 @@ def pdf_files_to_mine(record_id: int, record_dir: Path) -> list[Path]:
 
     Returns
     -------
-    list[Path]
-        The PDF files that have the record's current name (letters, the
-        record's ID, then ``Raw`` or ``Rep`` and a number), in the order of
-        their names. If none has it, all the record's PDF files, in the
-        order of their names. Empty if the folder does not exist or holds no
-        PDF file.
+    tuple[list[Path], list[Path]]
+        First the files to mine: the PDF files that have the record's
+        current name (letters, the record's ID, then ``Raw`` or ``Rep`` and
+        a number), in the order of their names, or all the record's PDF
+        files if none has it. Then the record's other PDF files, in the
+        order of their names, to be mined only if the first give nothing.
+        Both are empty if the folder does not exist or holds no PDF file.
     """
     if not record_dir.is_dir():
-        return []
+        return [], []
     files = sorted(
         path for path in record_dir.iterdir() if path.suffix.lower() == ".pdf"
     )
     current_name = re.compile(rf"[a-z]+_{record_id}_(raw|rep)\d+\.pdf", re.IGNORECASE)
     named_for_the_record = [path for path in files if current_name.fullmatch(path.name)]
-    return named_for_the_record or files
+    if not named_for_the_record:
+        return files, []
+    return named_for_the_record, [
+        path for path in files if path not in named_for_the_record
+    ]
 
 
 def mine_boreholes(
@@ -90,7 +97,7 @@ def mine_boreholes(
     One AGS file is mined for a record (see :func:`ags_file_to_mine`) and
     the PDF files that have the record's current name (see
     :func:`pdf_files_to_mine`); one of those supplies the record's PDF
-    report. Each AGS file that is left out is named in a warning. The AGS files are mined into one database and the PDF
+    report, or one of the record's other PDF files if those give nothing. Each AGS file that is left out is named in a warning. The AGS files are mined into one database and the PDF
     files into another.
     Both databases must already exist and hold the support tables; this
     function does not create them.
@@ -130,14 +137,15 @@ def mine_boreholes(
     ]
 
     pdf_files = []
+    other_pdf_files = []
     ags_files = []
 
     for nzgd_id in nzgd_index_df["nzgd_id"]:
         available_files = list((source_dir / str(nzgd_id)).glob("*"))
 
-        pdf_files.extend(
-            (nzgd_id, f) for f in pdf_files_to_mine(nzgd_id, source_dir / str(nzgd_id))
-        )
+        first_choice, others = pdf_files_to_mine(nzgd_id, source_dir / str(nzgd_id))
+        pdf_files.extend((nzgd_id, f) for f in first_choice)
+        other_pdf_files.extend((nzgd_id, f) for f in others)
 
         ags_file = ags_file_to_mine(nzgd_id, source_dir / str(nzgd_id))
         if ags_file is None:
@@ -160,4 +168,4 @@ def mine_boreholes(
         ags_groundwater_path,
         parameters,
     )
-    miner.mine_borehole_log(pdf_files, pdf_db_path)
+    miner.mine_borehole_log(pdf_files, pdf_db_path, other_pdf_files)
