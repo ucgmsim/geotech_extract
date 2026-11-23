@@ -23,6 +23,10 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A CPT text file (`.csv` or `.txt`) that has only the four columns of a
+  trace (depth, cone resistance, sleeve friction, pore pressure) is
+  extracted. Before, such a file always failed with
+  `unable_to_load_csv_or_txt`, because the loader needed a fifth column.
 - The values found in a CPT sheet whose name has a hyphen (its termination
   reason, groundwater level, tip net area ratio and predrill depth) now
   reach the CPT of that sheet. Before, the trace was stored under the name

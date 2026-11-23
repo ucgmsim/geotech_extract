@@ -1415,7 +1415,7 @@ def safe_load_csv_or_txt(
     # failure is recorded in the SheetExtractionResult object.
     while (
         not loaded_as_df
-        and highest_safe_column_index > constants.REQUIRED_NUMBER_OF_COLUMNS
+        and highest_safe_column_index >= constants.REQUIRED_NUMBER_OF_COLUMNS
     ):
         try:
             extracted_df = pd.read_csv(

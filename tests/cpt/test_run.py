@@ -163,3 +163,25 @@ def test_process_one_record_reports_a_failure_in_the_failed_folder(
     assert failure["file_name"].tolist() == [f"CPT_{KPA_RECORD}_Raw01.csv"]
     assert failure["category"].tolist() == ["unusable"]
     assert failure["details"].tolist() == ["a synthetic reason"]
+
+
+def test_a_text_file_with_only_the_four_columns_of_a_trace_is_extracted(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    source_dir = tmp_path / "source"
+    synthetic.write_record(
+        source_dir,
+        MPA_RECORD,
+        synthetic.trace_csv(
+            "qc (MPa)", synthetic.cone_resistances(1.0), time_column=False
+        ),
+    )
+    index_path = tmp_path / "index.csv"
+    synthetic.write_index(index_path, {MPA_RECORD: "SCP"})
+
+    traces = extract(Inputs(index_path, source_dir), tmp_path / "out", defaults)
+
+    assert list((tmp_path / "out" / "failed").iterdir()) == []
+    assert sorted(traces) == [MPA_RECORD]
+    assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()
+    assert traces[MPA_RECORD]["qc"].tolist() == synthetic.cone_resistances(1.0)

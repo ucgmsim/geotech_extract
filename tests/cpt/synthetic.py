@@ -25,18 +25,23 @@ def cone_resistances(scale: float, spike_row: int | None = None) -> list[float]:
 
 
 def trace_csv(
-    qc_header: str, qc_values: Sequence[float], preamble: Sequence[str] = ()
+    qc_header: str,
+    qc_values: Sequence[float],
+    preamble: Sequence[str] = (),
+    time_column: bool = True,
 ) -> str:
     """Build the text of a CSV file that holds one CPT trace.
 
-    The fifth column is there because the loader reads a CSV file only if its
-    header row has more than four cells.
+    The file has the four columns of a trace and, unless ``time_column`` is
+    False, a fifth with the time of each row.
     """
     lines = [*preamble, f"Depth (m),{qc_header},fs (MPa),u (MPa),Time (s)"]
     for row, (depth, qc) in enumerate(zip(depths(), qc_values, strict=True)):
         fs = round(0.011 + 0.0007 * row, 4)
         u = round(-0.004 + 0.0013 * row, 4)
         lines.append(f"{depth},{qc},{fs},{u},{0.5 * (row + 1)}")
+    if not time_column:
+        lines = [line.rsplit(",", 1)[0] for line in lines]
     return "\n".join(lines) + "\n"
 
 
