@@ -202,10 +202,14 @@ class NZGDRecord(BaseModel):
 
     record_created_on = DateField(formats=["%Y-%m-%d"], null=True)
     """date: When the record was created in NZGD (NZGD CreatedOn). Not the
-    investigation date: NZGD stores that, sparsely, in EndDate."""
+    investigation date: see ``investigation_end_date``."""
 
     record_last_modified_on = DateField(formats=["%Y-%m-%d"], null=True)
     """date: When the record was last modified in NZGD (NZGD LastModifiedOn)."""
+
+    investigation_end_date = DateField(formats=["%Y-%m-%d"], null=True)
+    """date: The day the investigation ended (NZGD EndDate), as the index
+    gives it. A few records carry a placeholder such as the year 0001."""
 
     region_id = ForeignKeyField(Region, backref="region")
     """int: The foreign key referencing the region."""

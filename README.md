@@ -112,7 +112,10 @@ different boreholes (`BH04` and `BH05`). Records with the same readings that
 are not merged are listed, with the reason, in
 `reports/dedup/identical_boreholes_not_merged.csv`: such a pair is often one
 log filed under two records, or one borehole's data extracted for two. CPT
-records with the same trace are merged wherever they are.
+records with the same trace are merged wherever they are. Records
+close together whose traces are nearly the same are merged too, unless their
+investigations ended more than 90 days apart
+(`nzgdrecord.investigation_end_date`).
 
 Running a step again replaces what its earlier run left in the workspace. The
 databases are in `databases/`, the deduplication reports in `reports/dedup/`

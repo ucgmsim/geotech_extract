@@ -23,6 +23,7 @@ CREATE TABLE nzgdrecord (
     original_investigation_name TEXT,
     record_created_on TEXT,
     record_last_modified_on TEXT,
+    investigation_end_date TEXT,
     region_id INTEGER NOT NULL DEFAULT 0,
     district_id INTEGER NOT NULL DEFAULT 0,
     city_id INTEGER NOT NULL DEFAULT 0,
@@ -141,11 +142,20 @@ def add_cpt_record(
     lon: float = 174.0,
     investigation_name: str | None = None,
     record_created_on: str | None = None,
+    investigation_end_date: str | None = None,
 ) -> None:
     conn.execute(
         "INSERT INTO nzgdrecord (nzgd_id, type_id, latitude, longitude, "
-        "original_investigation_name, record_created_on) VALUES (?,1,?,?,?,?)",
-        (nzgd_id, lat, lon, investigation_name, record_created_on),
+        "original_investigation_name, record_created_on, investigation_end_date) "
+        "VALUES (?,1,?,?,?,?,?)",
+        (
+            nzgd_id,
+            lat,
+            lon,
+            investigation_name,
+            record_created_on,
+            investigation_end_date,
+        ),
     )
 
 
@@ -156,11 +166,20 @@ def add_bh_record(
     lon: float = 174.0,
     investigation_name: str | None = None,
     record_created_on: str | None = None,
+    investigation_end_date: str | None = None,
 ) -> None:
     conn.execute(
         "INSERT INTO nzgdrecord (nzgd_id, type_id, latitude, longitude, "
-        "original_investigation_name, record_created_on) VALUES (?,2,?,?,?,?)",
-        (nzgd_id, lat, lon, investigation_name, record_created_on),
+        "original_investigation_name, record_created_on, investigation_end_date) "
+        "VALUES (?,2,?,?,?,?,?)",
+        (
+            nzgd_id,
+            lat,
+            lon,
+            investigation_name,
+            record_created_on,
+            investigation_end_date,
+        ),
     )
 
 

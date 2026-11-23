@@ -34,11 +34,16 @@ from geotech_extract.dedup.trace_compare import (
 def _load_active_records(
     conn: sqlite3.Connection, table_cfg: TableConfig
 ) -> list[dict]:
-    """Return one dict per nzgd_id of the given record type that still has active reports."""
+    """Return one dict per nzgd_id of the given record type that still has active reports.
+
+    Its ``date`` is the day the investigation ended: two soundings made
+    months apart at one place are not duplicates, while a duplicate is
+    often uploaded years after the first copy.
+    """
     type_id = 1 if table_cfg.record_type == "CPT" else 2
     cur = conn.cursor()
     cur.execute(
-        "SELECT n.nzgd_id, n.latitude, n.longitude, n.record_created_on, "
+        "SELECT n.nzgd_id, n.latitude, n.longitude, n.investigation_end_date, "
         "n.original_investigation_name "
         "FROM nzgdrecord n "
         f"WHERE n.merged_into_nzgd_id IS NULL AND n.type_id = ? "
@@ -82,13 +87,34 @@ def _predicate(features: dict, thresholds: dict) -> bool:
     return True
 
 
+# A date of an investigation before this year is a placeholder (the year
+# 0001), not a date.
+_EARLIEST_YEAR = 1900
+
+
 def _date_diff_days(a: str | None, b: str | None) -> float | None:
-    if a is None or b is None:
-        return None
+    """Count the days between the ends of two investigations.
+
+    Parameters
+    ----------
+    a : str or None
+        The day one investigation ended, as ``YYYY-MM-DD``; a time of day
+        after it is ignored.
+    b : str or None
+        The day the other ended.
+
+    Returns
+    -------
+    float or None
+        The number of days between them; None if either is missing, is not
+        a date or is a placeholder, so that it says nothing.
+    """
     try:
-        da = _dt.date.fromisoformat(a)
-        db = _dt.date.fromisoformat(b)
-    except (TypeError, ValueError):
+        da = _dt.date.fromisoformat(str(a)[:10])
+        db = _dt.date.fromisoformat(str(b)[:10])
+    except ValueError:
+        return None
+    if min(da.year, db.year) < _EARLIEST_YEAR:
         return None
     return float(abs((da - db).days))
 

@@ -28,6 +28,12 @@ Changes that alter what the package produces or how it is used.
   of kilometres apart on a single shared reading, and the boreholes of one
   site. The pairs that are not merged are listed in the new report
   `identical_boreholes_not_merged.csv`.
+- The day an investigation ended is stored in the new column
+  `nzgdrecord.investigation_end_date`, and the pass that merges nearly
+  identical records applies its date window (`fuzzy_pass.date_window_days`,
+  90 days) to it. Before, the window compared the dates on which the records
+  were uploaded, in a form it could not read, so it never applied: two
+  soundings made months apart at one place could be merged as one.
 
 ### Fixed
 

@@ -4,11 +4,31 @@ Model values (Vs30, groundwater) come straight from the regenerated NZGD
 index, which samples the GeoTIFFs at build time (nzgd/metadata/rasters.py).
 """
 
+import re
 import sqlite3
 from pathlib import Path
 
 import pandas as pd
 from tqdm import tqdm
+
+
+def _day(timestamp: object) -> str | None:
+    """Take the day from a date that may carry a time of day.
+
+    Parameters
+    ----------
+    timestamp : object
+        A date as the index gives it, such as ``2010-11-19T12:00:00+12:00``,
+        or nothing.
+
+    Returns
+    -------
+    str or None
+        Its first ten characters if they are a date (``2010-11-19``), else
+        None.
+    """
+    day = str(timestamp)[:10]
+    return day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else None
 
 
 def serialize_record_metadata(
@@ -20,7 +40,8 @@ def serialize_record_metadata(
     ----------
     metadata_df : pd.DataFrame
         Rows of the NZGD index (nzgd_id, Latitude, Longitude, model columns,
-        InvestigationId, CreatedOn, LastModifiedOn, region/district/city/suburb).
+        InvestigationId, CreatedOn, LastModifiedOn, region/district/city/suburb,
+        and EndDate if the index has it).
     spt_ids : set
         nzgd_id values that correspond to SPT records (type_id 2).
     cpt_ids : set
@@ -63,9 +84,10 @@ def serialize_record_metadata(
                 model_gwl_westerhoff_2018_m, model_gwl_nlm_2025_m,
                 model_gwl_nlm_2025_stddev_m, original_investigation_name,
                 record_created_on, record_last_modified_on,
+                investigation_end_date,
                 region_id, district_id, city_id, suburb_id
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 int(row["nzgd_id"]),
@@ -80,6 +102,7 @@ def serialize_record_metadata(
                 row["InvestigationId"],
                 row["CreatedOn"],
                 row["LastModifiedOn"],
+                _day(row.get("EndDate")),
                 row["region_id"],
                 row["district_id"],
                 row["city_id"],

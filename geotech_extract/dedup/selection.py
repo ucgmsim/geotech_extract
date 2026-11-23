@@ -25,6 +25,7 @@ _NZGDRECORD_METADATA_COLUMNS = (
     "original_investigation_name",
     "record_created_on",
     "record_last_modified_on",
+    "investigation_end_date",
     "region_id",
     "district_id",
     "city_id",

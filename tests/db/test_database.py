@@ -75,6 +75,7 @@ def _index() -> pd.DataFrame:
             "Longitude": [172.6, 172.7, 174.8, 174.7, 170.5, 175.0],
             "CreatedOn": ["2020-01-02", "2021-03-04", np.nan, "2019-05-06", "2018-07-08", np.nan],
             "LastModifiedOn": ["2022-01-02", np.nan, np.nan, "2019-06-06", "2018-08-08", np.nan],
+            "EndDate": ["2019-12-24T12:00:00+13:00", "2021-03-01", np.nan, "0001-01-01T00:00:00+11:30", "2018-07-01T12:00:00+12:00", np.nan],
             "region": ["Region B", "Region B", "Region A", "Region C", "Region A", "Region D"],
             "district": ["District B", "District B", "District A", "District C", "District A", "District D"],
             "city": ["City B", "City B", "City A", "City C", "City A", "City D"],
@@ -416,9 +417,26 @@ def test_load_records_writes_a_row_for_each_record_with_a_report(
     loaded_db: Path,
 ) -> None:
     assert _rows(loaded_db, "SELECT * FROM nzgdrecord ORDER BY nzgd_id") == [
-        (11, 1, -43.5, 172.6, 200.0, 0.3, 1.0, 1.5, 0.1, "CPT_11", "2020-01-02", "2022-01-02", 2, 2, 2, 6),
-        (12, 1, -43.6, 172.7, 250.0, 0.35, None, 2.5, 0.2, "CPT_12", "2021-03-04", None, 2, 2, 2, 5),
-        (13, 1, -41.3, 174.8, 300.0, 0.4, 3.0, None, None, "CPT_13", None, None, 1, 1, 1, 4),
-        (21, 2, -36.8, 174.7, None, None, 4.0, 4.5, 0.4, "BH_21", "2019-05-06", "2019-06-06", 3, 3, 3, 3),
-        (22, 2, -45.9, 170.5, 400.0, 0.5, 5.0, 5.5, 0.5, "BH_22", "2018-07-08", "2018-08-08", 1, 1, 1, 2),
+        (11, 1, -43.5, 172.6, 200.0, 0.3, 1.0, 1.5, 0.1, "CPT_11", "2020-01-02", "2022-01-02", "2019-12-24", 2, 2, 2, 6),
+        (12, 1, -43.6, 172.7, 250.0, 0.35, None, 2.5, 0.2, "CPT_12", "2021-03-04", None, "2021-03-01", 2, 2, 2, 5),
+        (13, 1, -41.3, 174.8, 300.0, 0.4, 3.0, None, None, "CPT_13", None, None, None, 1, 1, 1, 4),
+        (21, 2, -36.8, 174.7, None, None, 4.0, 4.5, 0.4, "BH_21", "2019-05-06", "2019-06-06", "0001-01-01", 3, 3, 3, 3),
+        (22, 2, -45.9, 170.5, 400.0, 0.5, 5.0, 5.5, 0.5, "BH_22", "2018-07-08", "2018-08-08", "2018-07-01", 1, 1, 1, 2),
     ]  # fmt: skip
+
+
+def test_load_records_stores_the_date_the_investigation_ended(loaded_db: Path) -> None:
+    rows = _rows(
+        loaded_db,
+        "SELECT nzgd_id, investigation_end_date FROM nzgdrecord ORDER BY nzgd_id",
+    )
+
+    # The date as the index writes it, without its time of day; a record
+    # without one has none.
+    assert rows == [
+        (11, "2019-12-24"),
+        (12, "2021-03-01"),
+        (13, None),
+        (21, "0001-01-01"),
+        (22, "2018-07-01"),
+    ]
