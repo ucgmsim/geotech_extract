@@ -45,6 +45,7 @@ Notes
 """
 
 import dataclasses
+import functools
 import json
 import multiprocessing
 import os
@@ -68,6 +69,7 @@ from pdfminer.pdfpage import PDFPage, PDFTextExtractionNotAllowed
 from pdfminer.pdfparser import PDFParser
 
 from geotech_extract.borehole.utils import SPTReport, TextObject, extract_soil_report
+from geotech_extract.parameters import BoreholeParameters
 
 # Initialize Typer app
 app = typer.Typer()
@@ -157,7 +159,11 @@ def is_valid_depth_measurement(text: str, max_depth_cutoff: float = 60) -> bool:
         return False
 
 
-def process_borehole(report: Path, borehole_id: int) -> SPTReport:
+def process_borehole(
+    report: Path,
+    borehole_id: int,
+    efficiency_bounds: tuple[float, float],
+) -> SPTReport:
     """Process a borehole report to extract SPT values and soil types.
 
     Parameters
@@ -166,6 +172,9 @@ def process_borehole(report: Path, borehole_id: int) -> SPTReport:
         The path to the borehole report PDF.
     borehole_id : int
         The borehole ID to use instead of extracting from filename.
+    efficiency_bounds : tuple[float, float]
+        The smallest and the largest hammer efficiency, in per cent, taken
+        as a real value.
 
     Returns
     -------
@@ -204,7 +213,7 @@ def process_borehole(report: Path, borehole_id: int) -> SPTReport:
             )
             text_objects.append(page_text_objects)
 
-    return _analyze_text_objects(text_objects, report, borehole_id)
+    return _analyze_text_objects(text_objects, report, borehole_id, efficiency_bounds)
 
 
 def invalid_scale(scale: list[float]) -> bool:
@@ -397,6 +406,7 @@ def _analyze_text_objects(
     text_objects: list[list[TextObject]],
     report: Path,
     borehole_id: int,
+    efficiency_bounds: tuple[float, float],
 ) -> SPTReport:
     """Analyse extracted text objects to extract borehole data.
 
@@ -433,11 +443,21 @@ def _analyze_text_objects(
     except StopIteration as exc:
         raise ValueError(f"Depth column not found in {report}") from exc
 
+    # The label is loose ("ratio" is in "recovery ratio" too) and the figure
+    # taken is the first percentage in the label's row, so a log can give
+    # figures that are not the hammer's: a few per cent, typically. Only a
+    # figure within the bounds is kept, and a label that gives none does not
+    # undo one found before it.
     hammer_efficiency = None
     for page in text_objects:
         for node in page:
             if re.search(LABEL_RE, node.text.lower()):
-                hammer_efficiency = get_ratio_near(node, page)
+                candidate = get_ratio_near(node, page)
+                if (
+                    candidate is not None
+                    and efficiency_bounds[0] <= candidate <= efficiency_bounds[1]
+                ):
+                    hammer_efficiency = candidate
 
     for page in text_objects:
         try:
@@ -512,6 +532,7 @@ def _analyze_text_objects(
 
 def process_borehole_no_exceptions(
     borehole_file_tuple: tuple[int, Path],
+    efficiency_bounds: tuple[float, float],
 ) -> SPTReport | None:
     """Process a borehole report while suppressing exceptions.
 
@@ -528,7 +549,7 @@ def process_borehole_no_exceptions(
     """
     borehole_id, report = borehole_file_tuple
     try:
-        return process_borehole(report, borehole_id)
+        return process_borehole(report, borehole_id, efficiency_bounds)
     except Exception as e:
         warnings.warn(f"Failed to data_extraction {report}: {e}")
         return None
@@ -918,13 +939,19 @@ def mine_individual_borehole(
         )
 
 
-def _mine_files(file_tuples: Sequence[tuple[int, Path]]) -> list[SPTReport]:
+def _mine_files(
+    file_tuples: Sequence[tuple[int, Path]],
+    efficiency_bounds: tuple[float, float],
+) -> list[SPTReport]:
     """Mine PDF files in worker processes.
 
     Parameters
     ----------
     file_tuples : Sequence[tuple[int, Path]]
         Tuples of borehole ID and path to a borehole log PDF file.
+    efficiency_bounds : tuple[float, float]
+        The smallest and the largest hammer efficiency, in per cent, taken
+        as a real value.
 
     Returns
     -------
@@ -937,7 +964,13 @@ def _mine_files(file_tuples: Sequence[tuple[int, Path]]) -> list[SPTReport]:
         return [
             report
             for report in tqdm.tqdm(
-                pool.imap(process_borehole_no_exceptions, file_tuples),
+                pool.imap(
+                    functools.partial(
+                        process_borehole_no_exceptions,
+                        efficiency_bounds=efficiency_bounds,
+                    ),
+                    file_tuples,
+                ),
                 total=len(file_tuples),
             )
             if report is not None
@@ -947,6 +980,7 @@ def _mine_files(file_tuples: Sequence[tuple[int, Path]]) -> list[SPTReport]:
 def mine_borehole_log(
     input_file_tuples: Sequence[tuple[int, Path]],
     output_path: Path,
+    parameters: BoreholeParameters,
     fallback_file_tuples: Sequence[tuple[int, Path]] = (),
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
@@ -959,6 +993,9 @@ def mine_borehole_log(
         :func:`reports_to_store`).
     output_path : Path
         Path to the database to add the reports to.
+    parameters : BoreholeParameters
+        The borehole mining parameters; their hammer efficiency bounds are
+        used.
     fallback_file_tuples : Sequence[tuple[int, Path]], optional
         More files, as tuples of borehole ID and path. Those of a borehole
         are mined only if its files in ``input_file_tuples`` give no SPT
@@ -966,9 +1003,10 @@ def mine_borehole_log(
         report if it gives any, or if the borehole would have no report.
 
     """
+    bounds = parameters.hammer_efficiency_bounds_percent
     chosen = {
         report.borehole_id: report
-        for report in reports_to_store(_mine_files(input_file_tuples))
+        for report in reports_to_store(_mine_files(input_file_tuples, bounds))
     }
     with_rows = {
         borehole_id for borehole_id, report in chosen.items() if any(_size(report))
@@ -978,7 +1016,7 @@ def mine_borehole_log(
         for borehole_id, path in fallback_file_tuples
         if borehole_id not in with_rows
     ]
-    for report in reports_to_store(_mine_files(spare)):
+    for report in reports_to_store(_mine_files(spare, bounds)):
         if any(_size(report)) or report.borehole_id not in chosen:
             chosen[report.borehole_id] = report
 

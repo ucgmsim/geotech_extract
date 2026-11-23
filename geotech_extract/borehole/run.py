@@ -168,4 +168,4 @@ def mine_boreholes(
         ags_groundwater_path,
         parameters,
     )
-    miner.mine_borehole_log(pdf_files, pdf_db_path, other_pdf_files)
+    miner.mine_borehole_log(pdf_files, pdf_db_path, parameters, other_pdf_files)

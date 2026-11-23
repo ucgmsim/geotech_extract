@@ -137,6 +137,12 @@ _PDF_LOG_TEXTS = (
 )
 
 
+# The log without the line that gives the hammer efficiency.
+PDF_LOG_WITHOUT_HAMMER = tuple(
+    text for text in _PDF_LOG_TEXTS if "Hammer" not in text[2]
+)
+
+
 def write_two_borehole_ags(path: Path) -> Path:
     """Write the AGS4 file that logs the boreholes BH01 and BH02."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -187,6 +193,9 @@ PDF_MIDDLE_PAGE = (
     (300, 500, "N = 18"),
     (72, 400, "6.0"),
 )
+# More text for the log: another ratio and its percentage, near the foot of
+# the page. It is not the hammer's efficiency.
+PDF_OTHER_RATIO = ((72, 300, "Recovery ratio"), (300, 300, "4%"))
 # More text for the log: a third SPT value, at 3.0 m.
 PDF_THIRD_READING = ((300, 400, "N = 30"),)
 # More text for the log: the SPT value at 1.0 m printed a second time.

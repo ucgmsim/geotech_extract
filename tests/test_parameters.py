@@ -62,6 +62,7 @@ def test_borehole_parameters_come_from_the_packaged_defaults(defaults: dict) -> 
     assert "dense" in borehole.density_related_keywords
     assert len(borehole.density_related_keywords) == 38
     assert (borehole.min_allowed_gwl, borehole.max_allowed_gwl) == (0, 1000)
+    assert borehole.hammer_efficiency_bounds_percent == (20.0, 150.0)
 
 
 def test_dedup_parameters_are_the_dedup_table_itself(defaults: dict) -> None:

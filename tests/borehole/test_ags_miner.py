@@ -386,3 +386,29 @@ def test_water_rows_that_cannot_be_read_do_not_cost_a_file_its_other_data(
     assert list(result.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
     assert result.report.extracted_gwl is None
     assert result.groundwater_rows == []
+
+
+def test_an_efficiency_of_a_few_percent_in_an_ags_file_is_not_stored(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
+    # BH01's energy ratio becomes 4 per cent.
+    ags_file.write_bytes(ags_file.read_bytes().replace(b'"72"', b'"4"'))
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+    db = create_database(tmp_path / "ags.db")
+
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file)],
+        db,
+        index,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        default_parameters,
+    )
+
+    ((_, _, stored_efficiency, *_),) = synthetic.rows(db, synthetic.SPT_REPORTS)
+    assert stored_efficiency is None
+    assert len(synthetic.rows(db, synthetic.SPT_MEASUREMENTS)) == 2

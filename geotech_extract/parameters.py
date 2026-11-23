@@ -36,6 +36,7 @@ _BOREHOLE_KEYS = (
     "density_related_keywords",
     "min_allowed_gwl",
     "max_allowed_gwl",
+    "hammer_efficiency_bounds_percent",
 )
 _VELOCITY_KEYS = (
     "min_reading_spacing_m",
@@ -128,12 +129,16 @@ class BoreholeParameters:
         The smallest groundwater level, in metres, accepted as a real value.
     max_allowed_gwl : float
         The largest groundwater level, in metres, accepted as a real value.
+    hammer_efficiency_bounds_percent : tuple[float, float]
+        The smallest and the largest hammer efficiency (energy ratio), in
+        per cent, accepted as a real value.
     """
 
     record_types: tuple[str, ...]
     density_related_keywords: tuple[str, ...]
     min_allowed_gwl: float
     max_allowed_gwl: float
+    hammer_efficiency_bounds_percent: tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -283,8 +288,9 @@ def borehole_parameters(parameters: Mapping[str, Any]) -> BoreholeParameters:
     Raises
     ------
     ConfigError
-        If the ``borehole`` table is absent, or has a missing or an unknown
-        key.
+        If the ``borehole`` table is absent, has a missing or an unknown
+        key, or gives efficiency bounds that are not a smaller then a larger
+        number.
     """
     table = _checked_table(
         parameters, "borehole", "parameters.borehole", _BOREHOLE_KEYS
@@ -294,6 +300,10 @@ def borehole_parameters(parameters: Mapping[str, Any]) -> BoreholeParameters:
         density_related_keywords=tuple(table["density_related_keywords"]),
         min_allowed_gwl=table["min_allowed_gwl"],
         max_allowed_gwl=table["max_allowed_gwl"],
+        hammer_efficiency_bounds_percent=_bounds(
+            table["hammer_efficiency_bounds_percent"],
+            "parameters.borehole.hammer_efficiency_bounds_percent",
+        ),
     )
 
 
@@ -318,15 +328,39 @@ def velocity_parameters(parameters: Mapping[str, Any]) -> VelocityParameters:
     """
     path = "parameters.velocity"
     table = _checked_table(parameters, "velocity", path, _VELOCITY_KEYS)
-    bounds = {}
-    for key in ("s_wave_bounds_m_per_s", "p_wave_bounds_m_per_s"):
-        pair = tuple(table[key])
-        if len(pair) != 2 or not pair[0] < pair[1]:
-            raise ConfigError(f"{path}.{key} must be a smaller then a larger number")
-        bounds[key] = (float(pair[0]), float(pair[1]))
+    bounds = {
+        key: _bounds(table[key], f"{path}.{key}")
+        for key in ("s_wave_bounds_m_per_s", "p_wave_bounds_m_per_s")
+    }
     return VelocityParameters(
         min_reading_spacing_m=table["min_reading_spacing_m"], **bounds
     )
+
+
+def _bounds(value: Any, path: str) -> tuple[float, float]:
+    """Read a pair of bounds from a configuration value.
+
+    Parameters
+    ----------
+    value : Any
+        The value of the key: a sequence of two numbers.
+    path : str
+        The dotted path of the key, for the error message.
+
+    Returns
+    -------
+    tuple[float, float]
+        The smaller and the larger bound.
+
+    Raises
+    ------
+    ConfigError
+        If the value is not a smaller then a larger number.
+    """
+    pair = tuple(value)
+    if len(pair) != 2 or not pair[0] < pair[1]:
+        raise ConfigError(f"{path} must be a smaller then a larger number")
+    return float(pair[0]), float(pair[1])
 
 
 def dedup_parameters(parameters: Mapping[str, Any]) -> Mapping[str, Any]:

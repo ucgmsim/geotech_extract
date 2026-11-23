@@ -23,6 +23,11 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A hammer efficiency is stored only if it lies within
+  `hammer_efficiency_bounds_percent` (a new borehole parameter, 20 to 150
+  per cent by default). A PDF log could give a figure of a few per cent,
+  taken from a percentage beside some other "ratio" on the page; and a
+  later label without a figure could erase an efficiency found before it.
 - A CPT column is no longer lost because a column to its left has a name
   that is known not to be it. `Depth` after `Target depth`, or `u` after
   another rejected name, was thrown out with it; the pore pressure was then

@@ -1345,6 +1345,16 @@ def process_borehole(
         except Exception as e:
             warnings.warn(f"Could not extract efficiency from {report}: {e}")
 
+    # A figure outside the bounds is not a hammer efficiency: a few per cent
+    # is another number read by mistake.
+    low, high = parameters.hammer_efficiency_bounds_percent
+    if efficiency is not None and not low <= efficiency <= high:
+        warnings.warn(
+            f"Efficiency of {efficiency} per cent in {report} is outside "
+            f"{low} to {high} and is not stored"
+        )
+        efficiency = None
+
     # Check if any meaningful data was extracted
     # Check SPT data: either ISPT_MAIN or ISPT_NVAL should have values
     has_spt_data = False

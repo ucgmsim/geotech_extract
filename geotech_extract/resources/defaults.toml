@@ -119,6 +119,12 @@ record_types = [
 ]
 min_allowed_gwl = 0
 max_allowed_gwl = 1000
+# The smallest and the largest hammer efficiency (energy ratio, in per cent)
+# accepted as a real value. A figure of a few per cent is another percentage
+# on the page read by mistake: in the source data the wrong values go up to
+# 8 and the real ones run from 33.5 to 110.4 (a calibrated automatic hammer
+# can deliver more than the nominal energy).
+hammer_efficiency_bounds_percent = [20.0, 150.0]
 # Words that mark a density description in a soil log (lowercase).
 density_related_keywords = [
   "compact",
