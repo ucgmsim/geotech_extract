@@ -70,3 +70,22 @@ uv run pytest tests/equivalence/test_equivalence.py -q
 
 The test is skipped when `GEX_REFERENCE_DIR` is not set. It compares `old-a`
 with `new`; set `GEX_NEW_LABEL` to compare with a `new-<suffix>` run instead.
+
+## After the port: checking a change in behaviour
+
+The proof that the ported code matches the old code ends at the local tag
+`phase-1a-equivalent`; the `new` runs were made from that commit. A later
+change that is meant to alter the outputs (a defect fix, a new capability)
+cannot pass the test above. It is checked by running the changed code under
+a `new-<suffix>` label and reading what differs from the `new` runs:
+
+```bash
+python -m tools.reference.run_pipeline --label new-fix --mode index
+python -m tools.reference.run_pipeline --label new-fix --mode sample
+python -m tools.reference.diff_report \
+  "$GEX_REFERENCE_DIR/runs/new/sample" "$GEX_REFERENCE_DIR/runs/new-fix/sample"
+```
+
+The report lists the files only one run has and, for each database table and
+CSV file that differs, how many rows changed in which columns, with examples.
+Every listed difference should be one the change intends.
