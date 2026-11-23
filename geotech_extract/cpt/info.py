@@ -72,67 +72,6 @@ def nth_highest_value(array: npt.NDArray, n: int) -> float:
     return float(sorted_array[-n])
 
 
-def round_to_nearest_power_of_10(number: float) -> float:
-    """Round a number to the nearest power of 10.
-
-    Parameters
-    ----------
-    number : float
-        The input number to round.
-
-    Returns
-    -------
-    float
-        The nearest power of 10. Returns 0 if the input is 0.
-
-    """
-    if number == 0:
-        return 0
-    power = round(np.log10(abs(number)))
-    return 10**power
-
-
-def get_depth_step_size(depth_array: npt.ArrayLike) -> float:
-    """Calculate the median depth step, correcting for repeated consecutive values.
-
-    Parameters
-    ----------
-    depth_array : npt.ArrayLike
-        An array of depth values.
-
-    Returns
-    -------
-    float
-        The median step size in the depth values.
-
-    """
-    conditioned_depths = np.abs(
-        depth_array,
-    )  # Take the absolute value of the depth array
-    conditioned_depths = conditioned_depths[
-        np.isfinite(conditioned_depths)
-    ]  # Remove non-finite values
-
-    median_step_size = float(
-        np.median(np.diff(conditioned_depths)),
-    )
-
-    if median_step_size == 0:
-        # The depth array likely has many repeated consecutive values, so try this
-        # function again, but only using unique depth values
-
-        unique_depths = (
-            pd.Series(np.abs(depth_array)).drop_duplicates(keep="first").to_numpy()
-        )
-
-        if len(unique_depths) < 2:
-            return 1.0  # Not enough unique depth values to calculate a step size
-
-        median_step_size = get_depth_step_size(unique_depths)
-
-    return median_step_size
-
-
 def str_cannot_become_float(value: str) -> bool:
     """Check if a string cannot be converted to a float.
 

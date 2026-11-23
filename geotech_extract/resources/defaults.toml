@@ -67,14 +67,18 @@ depth_monotonicity_threshold = 0.9
 max_negative_fraction_for_fs = 0.2
 
 [parameters.cpt.infer_wrong_units_thresholds]
-# Depth steps are typically about 1 cm.
-typical_depth_step_size_m = 1e-2
-# A much smaller median step means the depths are probably not in metres.
-smaller_depth_step_size_implies_not_in_m = 1e-3
-# Depths consistently above this are taken to be in centimetres.
-cm_threshold = 99
-# Depths consistently above this are taken to be in millimetres.
-mm_threshold = 999
+# The unit of a sounding's depths is judged from the step between them: a
+# cone records every centimetre or two, whatever the length of the sounding.
+# Depths are in metres if the median step between the distinct depths is
+# within these limits and the deepest is no more than max_depth_m. If not,
+# they are taken to be in centimetres or in millimetres, whichever makes
+# them so; of the two, the one that brings the step nearest the usual step.
+min_depth_step_m = 0.004
+max_depth_step_m = 0.3
+max_depth_m = 150.0
+usual_depth_step_m = 0.014
+# The step is judged from at least this many distinct depths.
+min_distinct_depths = 10
 # Values consistently above these are taken to be in kPa.
 qc_kpa_threshold = 100
 fs_kpa_threshold = 10

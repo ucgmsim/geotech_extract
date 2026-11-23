@@ -48,6 +48,15 @@ an earlier workspace into the new one, or run
 `gex index my-workspace --new-location-assignments` to classify every record
 afresh. Without one or the other the command stops and says so.
 
+CPT traces are stored in metres and MPa. A column whose header gives another
+unit (cm, kPa) is converted, and so is one whose values are those of another
+unit: the unit of the depths is judged from the step between them (a cone
+records every centimetre or two), and cone resistance, sleeve friction and
+pore pressure are taken to be in kPa when their values are too large for
+MPa. Each trace says what was converted (`explicit_unit_conversions`,
+`inferred_unit_conversions`). A value that a file uses to mean "no
+measurement" (such as -9999) is stored as an empty value.
+
 A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the
 drilling progress, the water depths noted against SPTs and the water depths

@@ -28,6 +28,21 @@ Changes that alter what the package produces or how it is used.
   of kilometres apart on a single shared reading, and the boreholes of one
   site. The pairs that are not merged are listed in the new report
   `identical_boreholes_not_merged.csv`.
+- The unit of a CPT's depths is judged from the step between them, not from
+  their size: a cone records every centimetre or two, whatever the length
+  of the sounding. Depths whose step and greatest depth are not those of a
+  sounding in metres are taken to be in centimetres or millimetres,
+  whichever makes them so. Before, depths were taken to be in centimetres or
+  millimetres if most of them were above 99 or 999, which is right only for
+  some lengths of sounding and never applied in practice; and a trace whose
+  rows are out of order had its depths multiplied by a "guessed scaling
+  factor" (51 traces of the source data are stored ten times too shallow).
+  The step is now taken between the distinct depths in order, so the order
+  of the rows does not matter. The parameters `cm_threshold`,
+  `mm_threshold`, `typical_depth_step_size_m` and
+  `smaller_depth_step_size_implies_not_in_m` are replaced by
+  `min_depth_step_m`, `max_depth_step_m`, `max_depth_m`,
+  `usual_depth_step_m` and `min_distinct_depths`.
 - A value that a CPT file uses to mean "no measurement" (one of
   `known_missing_value_placeholders`, such as -9999) is stored as an empty
   value. Before, it was stored as written, so it read as a measurement

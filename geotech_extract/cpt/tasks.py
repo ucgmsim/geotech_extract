@@ -13,6 +13,7 @@ import xlrd
 from geotech_extract import constants
 from geotech_extract.cpt import (
     data_structures,
+    depth_scale,
     errors,
     info,
     search,
@@ -402,30 +403,6 @@ def infer_unit_conversions_for_sheet(
 
     inferred_unit_conversions = []
 
-    percent_depths_between_cm_thresh_and_mm_thresh = (
-        100
-        * np.sum(
-            (
-                converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]]
-                > parameters.infer_wrong_units_thresholds["cm_threshold"]
-            )
-            & (
-                converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]]
-                < parameters.infer_wrong_units_thresholds["mm_threshold"]
-            ),
-        )
-        / len(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]])
-    )
-
-    percent_depths_exceeding_mm_thresh = (
-        100
-        * np.sum(
-            converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]]
-            > parameters.infer_wrong_units_thresholds["mm_threshold"],
-        )
-        / len(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]])
-    )
-
     percentage_qc_exceeding_kpa_threshold = (
         100
         * np.sum(
@@ -453,59 +430,16 @@ def infer_unit_conversions_for_sheet(
         / len(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[3]])
     )
 
-    median_depth_step_size = info.get_depth_step_size(
-        converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]],
+    # The unit of the depths is judged from the step between them.
+    depth_name = list(constants.COLUMN_DESCRIPTIONS)[0]
+    factor = depth_scale.depth_factor(
+        converted_units_data_df[depth_name],
+        parameters.infer_wrong_units_thresholds,
     )
-
-    if (
-        percent_depths_between_cm_thresh_and_mm_thresh
-        > parameters.infer_wrong_units_thresholds["percent_exceeding_threshold"]
-    ):
-        # depth values are likely in cm
-        converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[0]] /= 100.0
-        median_depth_step_size = info.get_depth_step_size(
-            converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]],
-        )
+    if factor != 1.0:
+        converted_units_data_df.loc[:, depth_name] *= factor
         inferred_unit_conversions.append(
-            f"{list(constants.COLUMN_DESCRIPTIONS)[0]} was converted from cm to m",
-        )
-
-    elif (
-        percent_depths_exceeding_mm_thresh
-        > parameters.infer_wrong_units_thresholds["percent_exceeding_threshold"]
-    ):
-        # depth values are likely in mm
-        converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[0]] /= 1000.0
-        median_depth_step_size = info.get_depth_step_size(
-            converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[0]],
-        )
-        inferred_unit_conversions.append(
-            f"{list(constants.COLUMN_DESCRIPTIONS)[0]} was converted from mm to m",
-        )
-
-    # CPT_24476, CPT_24479, and CPT_24481 indicate units of cm, so they are divided
-    # by 100 by the explicit unit conversion function.  However, the depth values are
-    # actually in m, so they become far too small if dividing by 100.  This check is to
-    # catch such cases.
-
-    # If the median step size in depth values is less than 1mm, then the depth values
-    # are likely not in m, as a typical step size in depth values is around 1cm.
-    # Therefore, we estimate a scaling factor to multiply the depth values by to convert
-    # them to metres.
-    elif median_depth_step_size < float(
-        parameters.infer_wrong_units_thresholds[
-            "smaller_depth_step_size_implies_not_in_m"
-        ],
-    ):
-        guessed_scaling_factor = info.round_to_nearest_power_of_10(
-            float(parameters.infer_wrong_units_thresholds["typical_depth_step_size_m"])
-            / median_depth_step_size,
-        )
-        converted_units_data_df.loc[:, list(constants.COLUMN_DESCRIPTIONS)[0]] *= (
-            guessed_scaling_factor
-        )
-        inferred_unit_conversions.append(
-            f"{list(constants.COLUMN_DESCRIPTIONS)[0]} was multiplied by a guessed scaling factor of {guessed_scaling_factor}",
+            f"{depth_name} {depth_scale.NOTES[factor]}",
         )
 
     # Compute max values for secondary plausibility checks.

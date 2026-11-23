@@ -30,15 +30,19 @@ def trace_csv(
     preamble: Sequence[str] = (),
     time_column: bool = True,
     footer: Sequence[str] = (),
+    depth_header: str = "Depth (m)",
+    depth_values: Sequence[float] | None = None,
 ) -> str:
     """Build the text of a CSV file that holds one CPT trace.
 
     The file has the four columns of a trace and, unless ``time_column`` is
     False, a fifth with the time of each row. The lines of ``preamble`` come
-    before the header row and those of ``footer`` after the trace.
+    before the header row and those of ``footer`` after the trace. The depths
+    are those of ``depths()`` unless ``depth_values`` gives others.
     """
-    lines = [*preamble, f"Depth (m),{qc_header},fs (MPa),u (MPa),Time (s)"]
-    for row, (depth, qc) in enumerate(zip(depths(), qc_values, strict=True)):
+    lines = [*preamble, f"{depth_header},{qc_header},fs (MPa),u (MPa),Time (s)"]
+    written_depths = depths() if depth_values is None else depth_values
+    for row, (depth, qc) in enumerate(zip(written_depths, qc_values, strict=True)):
         fs = round(0.011 + 0.0007 * row, 4)
         u = round(-0.004 + 0.0013 * row, 4)
         lines.append(f"{depth},{qc},{fs},{u},{0.5 * (row + 1)}")

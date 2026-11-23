@@ -245,6 +245,61 @@ def test_a_text_file_with_a_row_of_units_under_its_names_is_extracted(
     ]
 
 
+@pytest.mark.parametrize(
+    ("written", "note"),
+    [
+        # Centimetres and millimetres, with nothing in the header to say so.
+        ([100 * depth for depth in synthetic.depths()], "cm"),
+        ([1000 * depth for depth in synthetic.depths()], "mm"),
+    ],
+)
+def test_depths_in_another_unit_are_known_by_their_step(
+    defaults: CptParameters, tmp_path: Path, written: list[float], note: str
+) -> None:
+    text = synthetic.trace_csv(
+        "qc (MPa)",
+        synthetic.cone_resistances(1.0),
+        depth_header="Depth",
+        depth_values=[round(depth, 1) for depth in written],
+    )
+
+    traces = extract(one_record(tmp_path, text), tmp_path / "out", defaults)
+
+    assert traces[MPA_RECORD]["Depth"].tolist() == pytest.approx(synthetic.depths())
+    assert set(traces[MPA_RECORD]["inferred_unit_conversions"]) == {
+        f"Depth was converted from {note} to m"
+    }
+
+
+def test_rows_out_of_order_do_not_change_the_unit_of_the_depths(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    # The deepest row first, as some sheets are written.
+    text = synthetic.trace_csv(
+        "qc (MPa)",
+        synthetic.cone_resistances(1.0),
+        depth_values=synthetic.depths()[::-1],
+    )
+
+    traces = extract(one_record(tmp_path, text), tmp_path / "out", defaults)
+
+    assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()[::-1]
+    assert set(traces[MPA_RECORD]["inferred_unit_conversions"]) == {""}
+
+
+def test_depths_divided_by_100_on_the_word_of_their_header_are_put_back(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    # The header says centimetres; the depths are in metres.
+    text = synthetic.trace_csv(
+        "qc (MPa)", synthetic.cone_resistances(1.0), depth_header="Depth (cm)"
+    )
+
+    traces = extract(one_record(tmp_path, text), tmp_path / "out", defaults)
+
+    assert traces[MPA_RECORD]["Depth"].tolist() == pytest.approx(synthetic.depths())
+
+
 @pytest.mark.parametrize("unnamed_first_column", ["row number", "time"])
 def test_names_stand_over_their_own_values_when_the_first_column_has_no_name(
     defaults: CptParameters, tmp_path: Path, unnamed_first_column: str

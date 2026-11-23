@@ -29,14 +29,14 @@ def test_cpt_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
     assert len(cpt.known_missing_value_placeholders) == 19
     assert cpt.known_special_cases["CPT_59414"].startswith("corrupt_file")
     assert cpt.column_data_validation["min_data_rows_for_scoring"] == 10
-    assert cpt.infer_wrong_units_thresholds["cm_threshold"] == 99
-    assert cpt.infer_wrong_units_thresholds["typical_depth_step_size_m"] == 0.01
+    assert cpt.infer_wrong_units_thresholds["qc_kpa_threshold"] == 100
+    assert cpt.infer_wrong_units_thresholds["max_depth_step_m"] == 0.3
 
 
 def test_integer_defaults_stay_integers(defaults: dict) -> None:
     cpt = parameters.cpt_parameters(defaults)
 
-    assert type(cpt.infer_wrong_units_thresholds["cm_threshold"]) is int
+    assert type(cpt.infer_wrong_units_thresholds["min_distinct_depths"]) is int
     assert type(cpt.known_missing_value_placeholders[0]) is int
     assert type(cpt.known_missing_value_placeholders[1]) is float
 
