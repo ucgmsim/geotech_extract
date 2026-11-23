@@ -37,6 +37,11 @@ _BOREHOLE_KEYS = (
     "min_allowed_gwl",
     "max_allowed_gwl",
 )
+_VELOCITY_KEYS = (
+    "min_reading_spacing_m",
+    "s_wave_bounds_m_per_s",
+    "p_wave_bounds_m_per_s",
+)
 
 
 @dataclass(frozen=True)
@@ -129,6 +134,29 @@ class BoreholeParameters:
     density_related_keywords: tuple[str, ...]
     min_allowed_gwl: float
     max_allowed_gwl: float
+
+
+@dataclass(frozen=True)
+class VelocityParameters:
+    """Parameters of velocity profile extraction.
+
+    Parameters
+    ----------
+    min_reading_spacing_m : float
+        A column whose readings are, in the median, closer together than
+        this many metres is taken as an estimate from the CPT and not as a
+        measured profile.
+    s_wave_bounds_m_per_s : tuple[float, float]
+        The smallest and the largest shear wave velocity, in metres per
+        second, accepted as a real value.
+    p_wave_bounds_m_per_s : tuple[float, float]
+        The smallest and the largest pressure wave velocity, in metres per
+        second, accepted as a real value.
+    """
+
+    min_reading_spacing_m: float
+    s_wave_bounds_m_per_s: tuple[float, float]
+    p_wave_bounds_m_per_s: tuple[float, float]
 
 
 def _checked_table(
@@ -266,6 +294,38 @@ def borehole_parameters(parameters: Mapping[str, Any]) -> BoreholeParameters:
         density_related_keywords=tuple(table["density_related_keywords"]),
         min_allowed_gwl=table["min_allowed_gwl"],
         max_allowed_gwl=table["max_allowed_gwl"],
+    )
+
+
+def velocity_parameters(parameters: Mapping[str, Any]) -> VelocityParameters:
+    """Build the velocity profile extraction parameters.
+
+    Parameters
+    ----------
+    parameters : Mapping[str, Any]
+        A run configuration's ``parameters``.
+
+    Returns
+    -------
+    VelocityParameters
+        The values of its ``velocity`` table.
+
+    Raises
+    ------
+    ConfigError
+        If the ``velocity`` table is absent, has a missing or an unknown
+        key, or gives bounds that are not a smaller then a larger number.
+    """
+    path = "parameters.velocity"
+    table = _checked_table(parameters, "velocity", path, _VELOCITY_KEYS)
+    bounds = {}
+    for key in ("s_wave_bounds_m_per_s", "p_wave_bounds_m_per_s"):
+        pair = tuple(table[key])
+        if len(pair) != 2 or not pair[0] < pair[1]:
+            raise ConfigError(f"{path}.{key} must be a smaller then a larger number")
+        bounds[key] = (float(pair[0]), float(pair[1]))
+    return VelocityParameters(
+        min_reading_spacing_m=table["min_reading_spacing_m"], **bounds
     )
 
 

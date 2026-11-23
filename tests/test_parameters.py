@@ -87,6 +87,7 @@ def test_dedup_parameters_are_the_dedup_table_itself(defaults: dict) -> None:
         (parameters.cpt_parameters, "cpt", "search_patterns"),
         (parameters.supplemental_parameters, "supplemental", "gwl_no_water_sentinels"),
         (parameters.borehole_parameters, "borehole", "record_types"),
+        (parameters.velocity_parameters, "velocity", "min_reading_spacing_m"),
     ],
 )
 def test_a_missing_parameter_is_named(
@@ -104,6 +105,7 @@ def test_a_missing_parameter_is_named(
         (parameters.cpt_parameters, "cpt"),
         (parameters.supplemental_parameters, "supplemental"),
         (parameters.borehole_parameters, "borehole"),
+        (parameters.velocity_parameters, "velocity"),
     ],
 )
 def test_an_unknown_parameter_is_named(
@@ -164,3 +166,27 @@ def test_parameters_survive_pickling(
     built = builder(defaults)
 
     assert pickle.loads(pickle.dumps(built)) == built
+
+
+def test_velocity_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
+    velocity = parameters.velocity_parameters(defaults)
+
+    assert velocity == parameters.VelocityParameters(
+        min_reading_spacing_m=0.1,
+        s_wave_bounds_m_per_s=(10.0, 5000.0),
+        p_wave_bounds_m_per_s=(100.0, 10000.0),
+    )
+    assert pickle.loads(pickle.dumps(velocity)) == velocity
+
+
+@pytest.mark.parametrize("bounds", [[5000.0, 10.0], [10.0], [10.0, 20.0, 30.0]])
+def test_velocity_bounds_must_be_a_smaller_then_a_larger_number(
+    defaults: dict, bounds: list[float]
+) -> None:
+    defaults["velocity"]["s_wave_bounds_m_per_s"] = bounds
+
+    with pytest.raises(
+        ConfigError,
+        match=r"parameters\.velocity\.s_wave_bounds_m_per_s must be a smaller then",
+    ):
+        parameters.velocity_parameters(defaults)

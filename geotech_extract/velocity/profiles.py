@@ -1,0 +1,519 @@
+"""Find the wave velocity columns of a sheet and tell measurements from estimates.
+
+A seismic CPT measures the shear wave velocity (and sometimes the pressure
+wave velocity) of the ground at intervals of about half a metre. Source files
+give those readings in many layouts, and many more files hold a velocity
+*estimated* from the CPT by a correlation, with a value on every row of the
+CPT trace. The functions here find every velocity column of a sheet from its
+header, read its values with their depths, and decide whether it is a
+measured profile.
+"""
+
+import itertools
+import math
+import re
+import statistics
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from geotech_extract.parameters import VelocityParameters
+
+type Grid = Sequence[Sequence[Any]]
+"""The cells of one sheet, row by row. Rows may differ in length."""
+
+# How far down a sheet a header may be.
+_HEADER_SEARCH_ROWS = 100
+# A header is a text cell and up to this many text cells stacked under it,
+# as in "vs" over "velocity" over "[m/s]".
+_HEADER_STACK_ROWS = 4
+_LONGEST_HEADER_CELL = 60
+
+_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
+_S_WAVE = re.compile(
+    r"(?<![a-z])v\s?s(?![a-z0-9])|shear[\s_-]*wave|(?<![a-z])s[\s-]?wave"
+    r"|(?<![a-z])swv(?![a-z])",
+    re.IGNORECASE,
+)
+_P_WAVE = re.compile(
+    r"(?<![a-z])v\s?p(?![a-z0-9])|(?<![a-z])p[\s-]?wave"
+    r"|compression(al)?[\s_-]*wave|(?<![a-z])pwv(?![a-z])",
+    re.IGNORECASE,
+)
+# A header that names a wave but is not its velocity in metres per second:
+# the cone's push speed, a derived quantity, or a detail of the test set-up.
+_NOT_A_VELOCITY = re.compile(
+    r"mm\s*/\s*s|cm\s*/\s*s|mm_s|cm_s|modul|strength|source|offset|densit|time"
+    r"|ratio|\(v\)|volt",
+    re.IGNORECASE,
+)
+_ESTIMATE = re.compile(
+    r"(velocity|v\s?s|v\s?p|swv|pwv)[\s_]*\d|extrap|correl|estimat|predict",
+    re.IGNORECASE,
+)
+_LOWER_BOUND = re.compile(r"lower|\bmin\b|minimum", re.IGNORECASE)
+_UPPER_BOUND = re.compile(r"upper|\bmax\b|maximum", re.IGNORECASE)
+_DEPTH = re.compile(r"depth|(?<![a-z])z(?![a-z])", re.IGNORECASE)
+_INTERVAL_TOP = re.compile(r"\bfrom\b|\btop\b|\bstart\b", re.IGNORECASE)
+_INTERVAL_BOTTOM = re.compile(r"\bto\b|\bbase\b|\bbottom\b|\bend\b", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One velocity reading of a profile.
+
+    Parameters
+    ----------
+    top_depth_m : float or None
+        The top of the interval the velocity is for, in an interval profile.
+    bottom_depth_m : float or None
+        The bottom of that interval, in an interval profile.
+    depth_m : float or None
+        The depth the source gives for the reading, in a point profile.
+    velocity_m_per_s : float
+        The wave velocity.
+    lower_bound_m_per_s : float or None
+        The lower bound the source gives for the velocity, if any.
+    upper_bound_m_per_s : float or None
+        The upper bound the source gives for the velocity, if any.
+    """
+
+    top_depth_m: float | None
+    bottom_depth_m: float | None
+    depth_m: float | None
+    velocity_m_per_s: float
+    lower_bound_m_per_s: float | None
+    upper_bound_m_per_s: float | None
+
+
+@dataclass(frozen=True)
+class VelocityColumn:
+    """A velocity column found in a sheet, and what was decided about it.
+
+    Parameters
+    ----------
+    header : str
+        The cells of the column's header, top to bottom, joined by `` | ``.
+    wave_type : str
+        ``S`` for a shear wave, ``P`` for a pressure wave.
+    depth_kind : str or None
+        ``interval`` if each reading has a top and a bottom depth, ``point``
+        if it has one depth, None if the sheet gives no depth for the column.
+    depth_headers : tuple[str, ...]
+        The headers of the depth columns used: top then bottom, or the one.
+    readings : tuple[Reading, ...]
+        The readings that have a depth and a velocity within the bounds for
+        the wave, in the order of the sheet.
+    values : int
+        How many numeric cells the column has under its header.
+    out_of_bounds : int
+        How many of those are outside the bounds for the wave.
+    median_spacing_m : float or None
+        The median distance between the distinct depths of the readings, or
+        None if they have fewer than two distinct depths.
+    rejection_reason : str or None
+        Why the column is not a measured profile, or None if it is one.
+    """
+
+    header: str
+    wave_type: str
+    depth_kind: str | None
+    depth_headers: tuple[str, ...]
+    readings: tuple[Reading, ...]
+    values: int
+    out_of_bounds: int
+    median_spacing_m: float | None
+    rejection_reason: str | None
+
+    @property
+    def accepted(self) -> bool:
+        """Whether the column is a measured profile.
+
+        Returns
+        -------
+        bool
+            True if nothing rejects it.
+        """
+        return self.rejection_reason is None
+
+
+def _text(cell: Any) -> str:
+    """Return a cell as text with single spaces.
+
+    Parameters
+    ----------
+    cell : Any
+        The value of a cell.
+
+    Returns
+    -------
+    str
+        Its text without surrounding or repeated spaces; empty for a missing
+        cell.
+    """
+    if cell is None or (isinstance(cell, float) and math.isnan(cell)):
+        return ""
+    return " ".join(str(cell).split())
+
+
+def _number(cell: Any) -> float | None:
+    """Return the number a cell holds.
+
+    Parameters
+    ----------
+    cell : Any
+        The value of a cell.
+
+    Returns
+    -------
+    float or None
+        The finite number the cell holds, as a number or as text in plain
+        decimal or exponent form; None for anything else.
+    """
+    if isinstance(cell, bool):
+        return None
+    if isinstance(cell, int | float):
+        return float(cell) if math.isfinite(cell) else None
+    if isinstance(cell, str) and _NUMBER.fullmatch(cell.strip()):
+        return float(cell)
+    return None
+
+
+def _cell(grid: Grid, row: int, column: int) -> Any:
+    """Return one cell of a grid whose rows may be short.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    row : int
+        The row of the cell.
+    column : int
+        The column of the cell.
+
+    Returns
+    -------
+    Any
+        The cell, or None if the row does not reach the column.
+    """
+    return grid[row][column] if column < len(grid[row]) else None
+
+
+def _is_header_text(cell: Any) -> bool:
+    """Say whether a cell could be part of a header.
+
+    Parameters
+    ----------
+    cell : Any
+        The value of a cell.
+
+    Returns
+    -------
+    bool
+        True if the cell holds text that is not a number.
+    """
+    return bool(_text(cell)) and _number(cell) is None
+
+
+def _header_stack(grid: Grid, row: int, column: int) -> list[str]:
+    """Return a header cell and the text cells stacked directly under it.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    row : int
+        The row of the header's first cell.
+    column : int
+        The column of the header.
+
+    Returns
+    -------
+    list[str]
+        The text of the cells from ``row`` down to the first cell that is
+        empty or a number, at most four of them.
+    """
+    stack = []
+    while (
+        row < len(grid)
+        and len(stack) < _HEADER_STACK_ROWS
+        and _is_header_text(_cell(grid, row, column))
+    ):
+        stack.append(_text(_cell(grid, row, column)))
+        row += 1
+    return stack
+
+
+def _wave_type(header: str) -> str | None:
+    """Say which wave's velocity a header names.
+
+    Parameters
+    ----------
+    header : str
+        The joined text of a column's header.
+
+    Returns
+    -------
+    str or None
+        ``S`` or ``P``, or None if the header names neither wave or names
+        something that is not a velocity in metres per second.
+    """
+    if _NOT_A_VELOCITY.search(header):
+        return None
+    if _S_WAVE.search(header):
+        return "S"
+    if _P_WAVE.search(header):
+        return "P"
+    return None
+
+
+def _band_headers(grid: Grid, rows: range) -> dict[int, str]:
+    """Return the header of every column over the rows of a header band.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    rows : range
+        The rows that hold the header.
+
+    Returns
+    -------
+    dict[int, str]
+        For each column, the text of its cells in those rows joined by
+        `` | ``; empty if it has none.
+    """
+    width = max(len(grid[row]) for row in rows)
+    headers = {}
+    for column in range(width):
+        cells = [_text(_cell(grid, row, column)) for row in rows]
+        headers[column] = " | ".join(cell for cell in cells if cell)
+    return headers
+
+
+def _depth_columns(headers: dict[int, str], taken: set[int]) -> tuple[str, list[int]]:
+    """Find the depth columns of a header band.
+
+    Parameters
+    ----------
+    headers : dict[int, str]
+        The header of every column of the band.
+    taken : set[int]
+        The columns that hold velocities, which are never depths.
+
+    Returns
+    -------
+    tuple[str, list[int]]
+        ``interval`` with the columns of the top and of the bottom of an
+        interval, or ``point`` with the first column headed as a depth, or
+        an empty kind and no column if the band has no depth column.
+    """
+    free = {column: text for column, text in headers.items() if column not in taken}
+    tops = [column for column, text in free.items() if _INTERVAL_TOP.search(text)]
+    bottoms = [
+        column
+        for column, text in free.items()
+        if _INTERVAL_BOTTOM.search(text) and column not in tops[:1]
+    ]
+    if tops and bottoms:
+        return "interval", [tops[0], bottoms[0]]
+    depths = [column for column, text in free.items() if _DEPTH.search(text)]
+    return ("point", depths[:1]) if depths else ("", [])
+
+
+def _median_spacing(depths: Sequence[float]) -> float | None:
+    """Return the median distance between the distinct depths of readings.
+
+    Parameters
+    ----------
+    depths : Sequence[float]
+        The depth of each reading: its one depth, or the top of its
+        interval.
+
+    Returns
+    -------
+    float or None
+        The median difference between neighbouring distinct depths, or None
+        if there are fewer than two distinct depths.
+    """
+    distinct = sorted(set(depths))
+    if len(distinct) < 2:
+        return None
+    return statistics.median(
+        later - earlier for earlier, later in itertools.pairwise(distinct)
+    )
+
+
+def _rejection_reason(
+    header: str,
+    depth_kind: str,
+    spacing: float | None,
+    parameters: VelocityParameters,
+) -> str | None:
+    """Say why a column is not a measured profile.
+
+    Parameters
+    ----------
+    header : str
+        The joined text of the column's header.
+    depth_kind : str
+        ``interval``, ``point``, or empty if the column has no depth.
+    spacing : float or None
+        The median spacing of the column's readings.
+    parameters : VelocityParameters
+        The spacing below which a column is an estimate.
+
+    Returns
+    -------
+    str or None
+        The first reason that applies, or None if the column is a measured
+        profile.
+    """
+    if not depth_kind:
+        return "no depth column"
+    if spacing is None:
+        return "fewer than two readings"
+    if _ESTIMATE.search(header):
+        return "named as an estimate"
+    if spacing < parameters.min_reading_spacing_m:
+        return "a value on nearly every CPT row: an estimate"
+    return None
+
+
+def _bound_column(
+    headers: dict[int, str], wave_type: str, pattern: re.Pattern[str]
+) -> int | None:
+    """Find the lower or the upper bound column of a wave in a header band.
+
+    Parameters
+    ----------
+    headers : dict[int, str]
+        The header of every column of the band.
+    wave_type : str
+        The wave whose bound is wanted.
+    pattern : re.Pattern[str]
+        What marks a header as the lower, or as the upper, bound.
+
+    Returns
+    -------
+    int or None
+        The first column whose header names the wave and the bound, or None.
+    """
+    for column, text in headers.items():
+        if pattern.search(text) and _wave_type(text) == wave_type:
+            return column
+    return None
+
+
+def velocity_columns(
+    grid: Grid, parameters: VelocityParameters
+) -> list[VelocityColumn]:
+    """Find the velocity columns of a sheet and judge each one.
+
+    A column is a velocity column when its header names a shear wave or a
+    pressure wave and does not give a unit of millimetres or centimetres per
+    second (the cone's push speed) or name another quantity. The header is
+    the naming cell and the text cells stacked under it. Columns that give a
+    lower or an upper bound supply the bounds of the main column of the same
+    wave. The depths are read from a pair of columns headed as the top and
+    the bottom of an interval, or else from the first column headed as a
+    depth, among the same header rows.
+
+    A column is a measured profile unless, in this order: the sheet gives it
+    no depth; it has fewer than two readings at distinct depths; its header
+    numbers the quantity or calls it extrapolated, correlated, estimated or
+    predicted; or its readings are closer together than a seismic test's.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    parameters : VelocityParameters
+        The bounds of a usable velocity for each wave, and the reading
+        spacing below which a column is an estimate.
+
+    Returns
+    -------
+    list[VelocityColumn]
+        The main velocity columns that hold at least one numeric value, in
+        the order their headers are met, top to bottom and left to right.
+    """
+    bounds = {
+        "S": parameters.s_wave_bounds_m_per_s,
+        "P": parameters.p_wave_bounds_m_per_s,
+    }
+    found = []
+    in_a_header: set[tuple[int, int]] = set()
+    for row in range(min(len(grid), _HEADER_SEARCH_ROWS)):
+        for column in range(len(grid[row])):
+            cell = _cell(grid, row, column)
+            if (row, column) in in_a_header or not _is_header_text(cell):
+                continue
+            if len(_text(cell)) > _LONGEST_HEADER_CELL:
+                continue
+            stack = _header_stack(grid, row, column)
+            header = " | ".join(stack)
+            wave_type = _wave_type(header)
+            if wave_type is None:
+                continue
+            in_a_header.update((row + below, column) for below in range(len(stack)))
+            if _LOWER_BOUND.search(header) or _UPPER_BOUND.search(header):
+                continue
+            band = range(row, row + len(stack))
+            headers = _band_headers(grid, band)
+            velocity_like = {
+                other for other, text in headers.items() if _wave_type(text)
+            }
+            depth_kind, depth_at = _depth_columns(headers, velocity_like)
+            lower_at = _bound_column(headers, wave_type, _LOWER_BOUND)
+            upper_at = _bound_column(headers, wave_type, _UPPER_BOUND)
+            low, high = bounds[wave_type]
+            readings = []
+            reading_depths = []
+            values = out_of_bounds = 0
+            for data_row in range(band.stop, len(grid)):
+                velocity = _number(_cell(grid, data_row, column))
+                if velocity is None:
+                    continue
+                values += 1
+                if not low <= velocity <= high:
+                    out_of_bounds += 1
+                    continue
+                depths = [_number(_cell(grid, data_row, at)) for at in depth_at]
+                first_depth = depths[0] if depths else None
+                if first_depth is None or None in depths:
+                    continue
+                reading_depths.append(first_depth)
+                readings.append(
+                    Reading(
+                        top_depth_m=first_depth if depth_kind == "interval" else None,
+                        bottom_depth_m=depths[1] if depth_kind == "interval" else None,
+                        depth_m=first_depth if depth_kind == "point" else None,
+                        velocity_m_per_s=velocity,
+                        lower_bound_m_per_s=None
+                        if lower_at is None
+                        else _number(_cell(grid, data_row, lower_at)),
+                        upper_bound_m_per_s=None
+                        if upper_at is None
+                        else _number(_cell(grid, data_row, upper_at)),
+                    )
+                )
+            if not values:
+                continue
+            spacing = _median_spacing(reading_depths)
+            found.append(
+                VelocityColumn(
+                    header=header,
+                    wave_type=wave_type,
+                    depth_kind=depth_kind or None,
+                    depth_headers=tuple(headers[at] for at in depth_at),
+                    readings=tuple(readings),
+                    values=values,
+                    out_of_bounds=out_of_bounds,
+                    median_spacing_m=spacing,
+                    rejection_reason=_rejection_reason(
+                        header, depth_kind, spacing, parameters
+                    ),
+                )
+            )
+    return found

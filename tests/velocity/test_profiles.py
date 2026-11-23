@@ -1,0 +1,349 @@
+"""Finding the velocity columns of a sheet and telling measurements from estimates."""
+
+from collections.abc import Sequence
+
+import pytest
+
+from geotech_extract.parameters import VelocityParameters
+from geotech_extract.velocity.profiles import Reading, VelocityColumn, velocity_columns
+
+PARAMETERS = VelocityParameters(
+    min_reading_spacing_m=0.1,
+    s_wave_bounds_m_per_s=(10.0, 5000.0),
+    p_wave_bounds_m_per_s=(100.0, 10000.0),
+)
+NAN = float("nan")
+
+
+def find(grid: Sequence[Sequence[object]]) -> list[VelocityColumn]:
+    return velocity_columns(grid, PARAMETERS)
+
+
+def point(depth: float, velocity: float) -> Reading:
+    return Reading(None, None, depth, velocity, None, None)
+
+
+def test_a_stacked_header_with_depth_intervals_gives_an_interval_profile() -> None:
+    grid = [
+        [NAN, NAN, "vs", "ρ", "G"],
+        ["depth from", "depth to", "velocity", "density", "dyn shear mod"],
+        ["[m] GL", "[m] GL", "[m/s]", "[t/m3]", "[MPa]"],
+        [NAN, NAN, NAN, NAN, NAN],
+        [0, 0.5, 57, 1.79, 5.8],
+        [0.5, 1, 62, 1.79, 6.9],
+        [1, 1.5, 83.5, 1.70, 8.1],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.header == "vs | velocity | [m/s]"
+    assert column.wave_type == "S"
+    assert column.depth_kind == "interval"
+    assert column.depth_headers == ("depth from | [m] GL", "depth to | [m] GL")
+    assert column.readings == (
+        Reading(0.0, 0.5, None, 57.0, None, None),
+        Reading(0.5, 1.0, None, 62.0, None, None),
+        Reading(1.0, 1.5, None, 83.5, None, None),
+    )
+    assert column.values == 3
+    assert column.out_of_bounds == 0
+    assert column.median_spacing_m == 0.5
+    assert column.rejection_reason is None
+    assert column.accepted
+
+
+def test_an_average_with_bounds_gives_one_profile_that_carries_them() -> None:
+    header = [
+        "Depth (m)",
+        "Vs Average(m/s)",
+        "Vs Lower Bound (m/s)",
+        "Vs Upper Bound (m/s)",
+        "Test Name",
+        "Bulk Density (kg/m3)",
+        "G0 Average (MPa)",
+        "Push",
+    ]
+    grid = [
+        header,
+        [1, 192, 189, 193, "SCPT-01", 1906.7, 70.3, 1],
+        [1.5, 203, 192, 211, "SCPT-01", 2059.1, 84.9, 1],
+        [2, 220, 220, "n/a", "SCPT-01", 2078.7, 100.6, 1],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.header == "Vs Average(m/s)"
+    assert column.depth_kind == "point"
+    assert column.depth_headers == ("Depth (m)",)
+    assert column.readings == (
+        Reading(None, None, 1.0, 192.0, 189.0, 193.0),
+        Reading(None, None, 1.5, 203.0, 192.0, 211.0),
+        Reading(None, None, 2.0, 220.0, 220.0, None),
+    )
+
+
+def test_a_plain_depth_and_vs_table_gives_a_point_profile() -> None:
+    grid = [
+        [
+            "Depth (m)",
+            "Vs (m/s)",
+            "Bulk Density (kg/m3)",
+            "G0 (MPa)",
+            "ITEM",
+            "PointID",
+        ],
+        ["1", "406", "1936.7", "319.2", "1", "SCPT-03"],
+        ["1.5", "249", "2037.4", "126.3", "1", "SCPT-03"],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.readings == (point(1.0, 406.0), point(1.5, 249.0))
+    assert column.accepted
+
+
+def test_a_header_under_a_title_with_z_for_depth_is_found() -> None:
+    grid = [
+        ["sCPT-1007", NAN, NAN, NAN, NAN, NAN],
+        [NAN] * 6,
+        ["Z", "Vs", "Repeatability", "Var Coefficient", "ρ", "G₀"],
+        ["[m]", "[m/s]", NAN, "[%]", "[kg/m³]", "[MPa]"],
+        [1.0, 1140, "good", 2.0, 1800, 2339],
+        [1.5, 132, "good", 1.0, 1800, 31],
+        [2.0, 151, "fair", 4.0, 1750, 40],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.header == "Vs | [m/s]"
+    assert column.depth_headers == ("Z | [m]",)
+    assert [reading.velocity_m_per_s for reading in column.readings] == [
+        1140.0,
+        132.0,
+        151.0,
+    ]
+
+
+def test_shear_and_pressure_wave_columns_give_a_profile_each() -> None:
+    grid = [
+        ["Depth (m)", "Vs (m/s)", "Vp (m/s)"],
+        [1, 150, 1480],
+        [2, 180, NAN],
+        [3, 210, 1620],
+    ]
+
+    shear, pressure = find(grid)
+
+    assert (shear.wave_type, pressure.wave_type) == ("S", "P")
+    assert shear.readings == (point(1.0, 150.0), point(2.0, 180.0), point(3.0, 210.0))
+    assert pressure.readings == (point(1.0, 1480.0), point(3.0, 1620.0))
+    assert pressure.values == 2
+    assert pressure.accepted
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Shear wave velocity (m/s)",
+        "Shear_Wave_Velocity",
+        "ShearWaveVelocity",
+        "S-wave velocity [m/s]",
+        "SWV",
+        "SCPT_SWV",
+        "V s (m/s)",
+    ],
+)
+def test_the_ways_a_shear_wave_column_is_named(header: str) -> None:
+    (column,) = find([["Depth", header], [1, 150], [2, 180]])
+
+    assert column.wave_type == "S"
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["Vp", "P-wave velocity (m/s)", "Compression wave velocity", "PWV", "SCPT_PWV"],
+)
+def test_the_ways_a_pressure_wave_column_is_named(header: str) -> None:
+    (column,) = find([["Depth", header], [1, 1500], [2, 1600]])
+
+    assert column.wave_type == "P"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Velocity (mm/s)",
+        "Velocity_mm_s",
+        "Vs (cm/s)",
+        "Vs30 (m/s)",
+        "Vs Source Offset (m)",
+        "Vs Source Type",
+        "Undrained_Shear_Strength_1",
+        "Small_Strain_Shear_Modulus_1",
+        "Shear Left (v)",
+        "Compression (v)",
+        "G0 (MPa)",
+        "Shear wave arrival time (ms)",
+        "Vp/Vs ratio",
+        "Velocity",
+    ],
+)
+def test_a_column_that_is_not_a_wave_velocity_is_left_alone(header: str) -> None:
+    assert find([["Depth (m)", header], [1, 150], [2, 180], [3, 200]]) == []
+
+
+def test_a_value_on_every_cpt_row_is_an_estimate() -> None:
+    rows = [[round(0.02 * step, 2), 5.0, 120 + step] for step in range(1, 400)]
+    grid = [["Depth (m)", "qc (MPa)", "Vs (m/s)"], *rows]
+
+    (column,) = find(grid)
+
+    assert column.values == 399
+    assert column.median_spacing_m == pytest.approx(0.02)
+    assert column.rejection_reason == "a value on nearly every CPT row: an estimate"
+    assert not column.accepted
+
+
+@pytest.mark.parametrize(
+    "stack",
+    [
+        ("Shear_Wave_Velocity_1", "Vs 1", "m/s"),
+        ("Vs 4", "m/s"),
+        ("Shear_Wave_Velocity_Extrapolated", "Vs Extrap", "m/s"),
+        ("Vs from correlation (m/s)",),
+        ("Estimated Vs (m/s)",),
+    ],
+)
+def test_a_column_named_as_an_estimate_is_not_a_measurement(
+    stack: tuple[str, ...],
+) -> None:
+    header: list[list[object]] = [
+        ["Depth" if row == 0 else NAN, cell] for row, cell in enumerate(stack)
+    ]
+    grid = [*header, [1, 150], [2, 180], [3, 200]]
+
+    (column,) = find(grid)
+
+    assert column.rejection_reason == "named as an estimate"
+
+
+def test_velocities_without_a_depth_column_are_rejected() -> None:
+    (column,) = find([["Test", "Vs (m/s)"], ["a", 150], ["b", 180]])
+
+    assert column.depth_kind is None
+    assert column.readings == ()
+    assert column.values == 2
+    assert column.rejection_reason == "no depth column"
+
+
+def test_one_reading_is_not_a_profile() -> None:
+    (column,) = find([["Depth (m)", "Vs (m/s)"], [1, 150], [NAN, 180]])
+
+    assert column.values == 2
+    assert column.readings == (point(1.0, 150.0),)
+    assert column.rejection_reason == "fewer than two readings"
+
+
+def test_velocities_outside_the_bounds_are_dropped_and_counted() -> None:
+    grid = [
+        ["Depth (m)", "Vs (m/s)", "Vp (m/s)"],
+        [1, 0, 1500],
+        [2, 180, 99],
+        [3, 99999, 1600],
+        [4, 210, 1700],
+    ]
+
+    shear, pressure = find(grid)
+
+    assert shear.readings == (point(2.0, 180.0), point(4.0, 210.0))
+    assert (shear.values, shear.out_of_bounds) == (4, 2)
+    assert pressure.readings == (
+        point(1.0, 1500.0),
+        point(3.0, 1600.0),
+        point(4.0, 1700.0),
+    )
+    assert pressure.out_of_bounds == 1
+
+
+def test_the_bounds_are_the_ones_given() -> None:
+    narrow = VelocityParameters(0.1, (100.0, 200.0), (100.0, 10000.0))
+    grid = [["Depth (m)", "Vs (m/s)"], [1, 90], [2, 150], [3, 180], [4, 250]]
+
+    (column,) = velocity_columns(grid, narrow)
+
+    assert column.readings == (point(2.0, 150.0), point(3.0, 180.0))
+
+
+def test_the_spacing_that_marks_an_estimate_is_the_one_given() -> None:
+    strict = VelocityParameters(0.75, (10.0, 5000.0), (100.0, 10000.0))
+    grid = [["Depth (m)", "Vs (m/s)"], [1, 150], [1.5, 180], [2, 200]]
+
+    (column,) = velocity_columns(grid, strict)
+
+    assert column.rejection_reason == "a value on nearly every CPT row: an estimate"
+
+
+def test_text_and_blank_cells_among_the_values_are_skipped() -> None:
+    grid = [
+        ["Depth (m)", "Vs (m/s)"],
+        [1, 150],
+        [2, "no signal"],
+        [NAN, NAN],
+        [3, None],
+        [4, " 200 "],
+        ["end of test", 999],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.readings == (point(1.0, 150.0), point(4.0, 200.0))
+    assert column.values == 3
+
+
+def test_an_empty_template_column_is_not_reported() -> None:
+    grid = [
+        ["Depth", "Shear_Wave_Velocity", "Shear_Wave_Velocity_Extrapolated"],
+        ["Depth", "Vs", "Vs Extrap"],
+        ["m", "m/s", "m/s"],
+        [0.02, NAN, NAN],
+        [0.04, NAN, NAN],
+    ]
+
+    assert find(grid) == []
+
+
+def test_a_header_below_a_preamble_is_found() -> None:
+    preamble = [[f"note {row}", NAN, NAN] for row in range(20)]
+    grid = [*preamble, ["Top (m)", "Base (m)", "Vs (m/s)"], [0, 1, 150], [1, 2, 180]]
+
+    (column,) = find(grid)
+
+    assert column.depth_kind == "interval"
+    assert column.depth_headers == ("Top (m)", "Base (m)")
+    assert column.readings == (
+        Reading(0.0, 1.0, None, 150.0, None, None),
+        Reading(1.0, 2.0, None, 180.0, None, None),
+    )
+
+
+def test_a_velocity_word_far_down_a_sheet_is_not_a_header() -> None:
+    rows = [[row, 150] for row in range(1, 120)]
+    grid = [["Depth (m)", "qc"], *rows, ["Depth (m)", "Vs (m/s)"], [1, 150], [2, 180]]
+
+    assert find(grid) == []
+
+
+def test_ragged_rows_and_an_empty_grid_are_read() -> None:
+    grid = [["Depth (m)", "Vs (m/s)"], [1], [], [2, 180], [3, 200, "extra"]]
+
+    (column,) = find(grid)
+
+    assert column.readings == (point(2.0, 180.0), point(3.0, 200.0))
+    assert find([]) == []
+
+
+def test_readings_at_one_depth_have_no_spacing() -> None:
+    (column,) = find([["Depth (m)", "Vs (m/s)"], [1, 150], [1, 180]])
+
+    assert column.median_spacing_m is None
+    assert column.rejection_reason == "fewer than two readings"
