@@ -64,7 +64,11 @@ import typer
 from geotech_extract import constants
 from geotech_extract.borehole import groundwater
 from geotech_extract.borehole.ags_parser import load_ags_tables
-from geotech_extract.borehole.utils import SPTReport, extract_soil_report
+from geotech_extract.borehole.utils import (
+    SPTReport,
+    extract_soil_report,
+    hammer_label,
+)
 from geotech_extract.config import load_defaults
 from geotech_extract.parameters import BoreholeParameters, borehole_parameters
 
@@ -1326,7 +1330,7 @@ def process_borehole(
 
             if efficiencies := list(re.finditer(RATIO_RE, report_text)):
                 efficiencies = [m for m in efficiencies if float(m.group(1)) != 0]
-                label = re.search(LABEL_RE, report_text)
+                label = hammer_label(report_text)
                 if label and efficiencies:
                     label_start = label.start(0)
                     label_end = label.end(0)
@@ -1404,7 +1408,6 @@ def process_borehole(
 
 
 RATIO_RE = re.compile(r"(\d{1,3}(\.\d+)?)\s*%")
-LABEL_RE = re.compile(r"\b(ratio|efficien(t|cy)|hammer\s+energy)\b", re.IGNORECASE)
 
 
 def process_borehole_no_exceptions(

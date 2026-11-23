@@ -68,7 +68,12 @@ from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.pdfpage import PDFPage, PDFTextExtractionNotAllowed
 from pdfminer.pdfparser import PDFParser
 
-from geotech_extract.borehole.utils import SPTReport, TextObject, extract_soil_report
+from geotech_extract.borehole.utils import (
+    SPTReport,
+    TextObject,
+    extract_soil_report,
+    hammer_label,
+)
 from geotech_extract.parameters import BoreholeParameters
 
 # Initialize Typer app
@@ -351,11 +356,10 @@ def extract_depth_scale(
 
 # RATIO_RE allows a single optional space after the decimal point to catch cases like "89. 9%" from NZGD ID 215925
 RATIO_RE = re.compile(r"(\d{1,3}(?:\.\s?\d+)?)\s*%")
-LABEL_RE = re.compile(r"\b(ratio|efficien(t|cy)|hammer\s+energy)\b", re.IGNORECASE)
 
 
 def get_ratio_near(node: TextObject, page: list[TextObject]) -> float | None:
-    """Extract the energy ratio from the given node or nearby.
+    """Extract the hammer's energy ratio from the given node or nearby.
 
     Parameters
     ----------
@@ -368,11 +372,16 @@ def get_ratio_near(node: TextObject, page: list[TextObject]) -> float | None:
     Returns
     -------
     Optional[float]
-        Either the efficiency ratio, or None if it could be found.
+        The percentage nearest the node's label of a hammer efficiency (see
+        :func:`geotech_extract.borehole.utils.hammer_label`), or the first
+        percentage in the label's row when the node has none. None if the
+        node has no such label or no percentage is found.
 
     """
+    label = hammer_label(node.text)
+    if label is None:
+        return None
     if efficiencies := list(re.finditer(RATIO_RE, node.text)):
-        label = re.search(LABEL_RE, node.text)
         label_start = label.start(0)
         label_end = label.end(0)
         return float(
@@ -443,21 +452,20 @@ def _analyze_text_objects(
     except StopIteration as exc:
         raise ValueError(f"Depth column not found in {report}") from exc
 
-    # The label is loose ("ratio" is in "recovery ratio" too) and the figure
-    # taken is the first percentage in the label's row, so a log can give
-    # figures that are not the hammer's: a few per cent, typically. Only a
-    # figure within the bounds is kept, and a label that gives none does not
-    # undo one found before it.
+    # The figure taken is the percentage nearest the label, or the first in
+    # the label's row, so a log can give figures that are not the hammer's.
+    # Only a label that is about the hammer counts, only a figure within the
+    # bounds is kept, and a label that gives none does not undo one found
+    # before it.
     hammer_efficiency = None
     for page in text_objects:
         for node in page:
-            if re.search(LABEL_RE, node.text.lower()):
-                candidate = get_ratio_near(node, page)
-                if (
-                    candidate is not None
-                    and efficiency_bounds[0] <= candidate <= efficiency_bounds[1]
-                ):
-                    hammer_efficiency = candidate
+            candidate = get_ratio_near(node, page)
+            if (
+                candidate is not None
+                and efficiency_bounds[0] <= candidate <= efficiency_bounds[1]
+            ):
+                hammer_efficiency = candidate
 
     for page in text_objects:
         try:

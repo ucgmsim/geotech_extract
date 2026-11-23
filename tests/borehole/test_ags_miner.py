@@ -412,3 +412,66 @@ def test_an_efficiency_of_a_few_percent_in_an_ags_file_is_not_stored(
     ((_, _, stored_efficiency, *_),) = synthetic.rows(db, synthetic.SPT_REPORTS)
     assert stored_efficiency is None
     assert len(synthetic.rows(db, synthetic.SPT_MEASUREMENTS)) == 2
+
+
+def _stored_efficiency_of_ags(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    parameters: BoreholeParameters,
+    descriptions: dict[bytes, bytes],
+) -> float | None:
+    """Mine BH01 of the two-borehole file with no ISPT_ERAT and other soil descriptions."""
+    ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
+    content = ags_file.read_bytes().replace(b'"72"', b'""')
+    for description, replacement in descriptions.items():
+        assert description in content
+        content = content.replace(description, replacement)
+    ags_file.write_bytes(content)
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+    db = create_database(tmp_path / "ags.db")
+
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file)],
+        db,
+        index,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        parameters,
+    )
+
+    ((_, _, stored_efficiency, *_),) = synthetic.rows(db, synthetic.SPT_REPORTS)
+    return stored_efficiency
+
+
+def test_a_ratio_in_a_soil_description_of_an_ags_file_is_not_the_hammer_efficiency(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    stored = _stored_efficiency_of_ags(
+        tmp_path,
+        create_database,
+        default_parameters,
+        {b"Loose silty SAND": b"SANDSTONE (65%), high ratio of broken faces"},
+    )
+
+    assert stored is None
+
+
+def test_the_hammer_efficiency_of_an_ags_file_is_read_past_another_ratio(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    stored = _stored_efficiency_of_ags(
+        tmp_path,
+        create_database,
+        default_parameters,
+        {
+            b"Loose silty SAND": b"SANDSTONE (65%), high ratio of broken faces",
+            b"Very dense sandy GRAVEL": b"GRAVEL. SPT hammer energy ratio 85%.",
+        },
+    )
+
+    assert stored == 85.0

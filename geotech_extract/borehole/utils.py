@@ -1,11 +1,44 @@
 """Data structures used in borehole SPT extraction."""
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
 
 from geotech_extract.constants import SOIL_TYPE_TO_ID
+
+# What a log calls the efficiency of its SPT hammer.
+LABEL_RE = re.compile(r"\b(ratio|efficien(t|cy)|hammer\s+energy)\b", re.IGNORECASE)
+# A label is the hammer's only if one of these words stands near it: "ratio"
+# alone is also an area ratio, a friction ratio, a pore pressure ratio or a
+# "high ratio of broken faces" in a soil description.
+_HAMMER_RE = re.compile(r"energ|enery|hammer|efficien", re.IGNORECASE)
+# How far before and after the label, in characters, such a word may stand.
+_HAMMER_WORD_WITHIN = (40, 20)
+
+
+def hammer_label(text: str) -> re.Match[str] | None:
+    """Find where a text names the efficiency of an SPT hammer.
+
+    Parameters
+    ----------
+    text : str
+        The text of one text object of a PDF page, or of a whole AGS file.
+
+    Returns
+    -------
+    re.Match[str] | None
+        The first label of an efficiency or a ratio that a word near it
+        says is the hammer's, or None if the text has none.
+
+    """
+    before, after = _HAMMER_WORD_WITHIN
+    for label in LABEL_RE.finditer(text):
+        near = text[max(0, label.start() - before) : label.end() + after]
+        if _HAMMER_RE.search(near):
+            return label
+    return None
 
 
 def extract_soil_report(description: str) -> set[str]:

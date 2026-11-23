@@ -196,6 +196,15 @@ PDF_MIDDLE_PAGE = (
 # More text for the log: another ratio and its percentage, near the foot of
 # the page. It is not the hammer's efficiency.
 PDF_OTHER_RATIO = ((72, 300, "Recovery ratio"), (300, 300, "4%"))
+# More text for the log: the area ratio of a sampler, above the hammer's
+# line, so read after it. Its figure could be an efficiency but is not one.
+PDF_AREA_RATIO = ((72, 760, "Area Ratio"), (300, 760, "23.2%"))
+# More text for the log: a sentence of a laboratory report.
+PDF_PORE_PRESSURE_RATIO = (
+    (72, 300, "Maximum pore pressure ratio equal to 98% of the stress"),
+)
+# More text for the log: the hammer's efficiency as a drilling note gives it.
+PDF_ENERGY_RATIO = ((72, 300, "Auto Trip Hammer 393 used (energy ratio 85.4%)"),)
 # More text for the log: a third SPT value, at 3.0 m.
 PDF_THIRD_READING = ((300, 400, "N = 30"),)
 # More text for the log: the SPT value at 1.0 m printed a second time.

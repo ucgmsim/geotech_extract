@@ -307,6 +307,53 @@ def test_an_efficiency_of_a_few_percent_is_not_stored(
     assert spt_rows(db) == [(1.0, 12), (2.0, 25)]
 
 
+def test_a_ratio_that_is_not_the_hammers_does_not_replace_its_efficiency(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    pdf_file = synthetic.write_pdf_log(tmp_path / "log.pdf", synthetic.PDF_AREA_RATIO)
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log([(RECORD, pdf_file)], db, default_parameters)
+
+    assert efficiency(db) == 72.0
+
+
+def test_a_percentage_in_a_sentence_about_another_ratio_is_not_stored(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    pdf_file = synthetic.write_pdf_log(
+        tmp_path / "log.pdf",
+        synthetic.PDF_PORE_PRESSURE_RATIO,
+        only=synthetic.PDF_LOG_WITHOUT_HAMMER,
+    )
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log([(RECORD, pdf_file)], db, default_parameters)
+
+    assert efficiency(db) is None
+
+
+def test_an_energy_ratio_in_a_drilling_note_is_the_hammer_efficiency(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    pdf_file = synthetic.write_pdf_log(
+        tmp_path / "log.pdf",
+        synthetic.PDF_ENERGY_RATIO,
+        only=synthetic.PDF_LOG_WITHOUT_HAMMER,
+    )
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log([(RECORD, pdf_file)], db, default_parameters)
+
+    assert efficiency(db) == 85.4
+
+
 def test_a_split_log_without_any_spt_reading_is_put_together_too(
     tmp_path: Path,
     create_database: Callable[[Path], Path],

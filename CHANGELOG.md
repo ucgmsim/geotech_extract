@@ -28,6 +28,11 @@ Changes that alter what the package produces or how it is used.
   per cent by default). A PDF log could give a figure of a few per cent,
   taken from a percentage beside some other "ratio" on the page; and a
   later label without a figure could erase an efficiency found before it.
+- A percentage is taken as a hammer efficiency only where the text says it
+  is the hammer's: the word "ratio" counts only with "energy", "hammer" or
+  "efficiency" near it. Before, any "ratio" would do, so a PDF log could
+  give its sampler's area ratio and an AGS file a percentage from a soil
+  description ("SANDSTONE (65%)", after "high ratio of broken faces").
 - A CPT column is no longer lost because a column to its left has a name
   that is known not to be it. `Depth` after `Target depth`, or `u` after
   another rejected name, was thrown out with it; the pore pressure was then
