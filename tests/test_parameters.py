@@ -172,7 +172,7 @@ def test_velocity_parameters_come_from_the_packaged_defaults(defaults: dict) -> 
     velocity = parameters.velocity_parameters(defaults)
 
     assert velocity == parameters.VelocityParameters(
-        min_reading_spacing_m=0.1,
+        min_reading_spacing_m=0.25,
         s_wave_bounds_m_per_s=(10.0, 5000.0),
         p_wave_bounds_m_per_s=(100.0, 10000.0),
     )

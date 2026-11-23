@@ -75,3 +75,12 @@ def test_a_file_that_cannot_be_opened_as_what_it_is_says_so(tmp_path: Path) -> N
     for path in (broken, old_format, tmp_path / "missing.xlsx"):
         with pytest.raises(sheets.UnreadableFileError, match=path.name):
             sheets.read_grids(path)
+
+
+def test_text_that_cannot_be_split_into_cells_says_so(tmp_path: Path) -> None:
+    # One cell longer than the reader of delimited text allows.
+    path = tmp_path / "long.txt"
+    path.write_text("Depth (m),Vs (m/s)\n1," + "9" * 200_000 + "\n")
+
+    with pytest.raises(sheets.UnreadableFileError, match=r"long\.txt: Error: field"):
+        sheets.read_grids(path)

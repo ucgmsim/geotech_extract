@@ -550,9 +550,10 @@ class VelocityProfile(BaseModel):
     ``point`` if it has the one depth the source gives."""
 
     sounding_match = TextField()
-    """str: ``only`` if the source file holds one profile of this wave,
-    ``matched`` if its sheet was picked from several by the record's name,
-    ``unmatched`` if the file holds several and none could be picked."""
+    """str: ``matched`` if the name of the profile's sheet agrees with the
+    record's investigation name, ``only`` if that name says nothing and no
+    other sheet of the source file has a profile, ``unmatched`` if it says
+    nothing and other sheets have profiles too."""
 
     source_file = TextField()
     """str: The name of the file the profile was read from."""

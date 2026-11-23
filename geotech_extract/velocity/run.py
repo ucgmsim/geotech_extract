@@ -1,6 +1,7 @@
 """Extract the velocity profiles of every CPT record that has source files."""
 
 import functools
+import itertools
 import multiprocessing
 import os
 import re
@@ -20,12 +21,14 @@ COLUMN_REPORT_COLUMNS = (
     "file_name",
     "sheet_name",
     "column_number",
+    "header_row",
     "header",
     "wave_type",
     "depth_kind",
     "depth_headers",
     "values",
     "out_of_bounds",
+    "ignored_below",
     "readings",
     "median_spacing_m",
     "min_velocity_m_per_s",
@@ -41,6 +44,7 @@ MEASUREMENT_COLUMNS = (
     "file_name",
     "sheet_name",
     "column_number",
+    "header_row",
     "wave_type",
     "top_depth_m",
     "bottom_depth_m",
@@ -49,14 +53,15 @@ MEASUREMENT_COLUMNS = (
     "lower_bound_m_per_s",
     "upper_bound_m_per_s",
 )
-"""The columns of the file of readings of the accepted profiles, in order."""
+"""The columns of the file of readings of the accepted profiles, in order.
+The first five identify the profile a reading belongs to."""
 
 _CPT_RECORD_TYPE = "SCP"
 _RECORDS_PER_TASK = 20
 
 
-def _name_tokens(name: str) -> list[str]:
-    """Reduce a name to its runs of letters and its numbers.
+def _sounding_labels(name: str) -> set[tuple[str, str]]:
+    """Find the labels of soundings in a name.
 
     Parameters
     ----------
@@ -65,43 +70,50 @@ def _name_tokens(name: str) -> list[str]:
 
     Returns
     -------
-    list[str]
-        The runs of letters, in lower case, and the runs of digits, without
-        leading zeros, in the order they occur.
+    set[tuple[str, str]]
+        Each run of letters that is followed by a number, in lower case,
+        with that number without leading zeros: ``SCPT-01`` gives
+        ``("scpt", "1")``.
     """
     tokens = re.findall(r"[a-z]+|\d+", name.lower())
-    return [str(int(token)) if token.isdigit() else token for token in tokens]
+    return {
+        (letters, str(int(number)))
+        for letters, number in itertools.pairwise(tokens)
+        if letters.isalpha() and number.isdigit()
+    }
 
 
-def same_sounding(sheet_name: str, investigation_id: str) -> bool:
-    """Say whether a sheet's name and an investigation's name agree.
+def sounding_relation(sheet_name: str, investigation_id: str | None) -> str:
+    """Say what a sheet's name tells about whose profile the sheet holds.
 
-    Both names are reduced to their runs of letters and their numbers, so
-    that ``SCPT-01`` and ``sCPT1`` are the same while ``SCPT-1`` and
-    ``SCPT-10`` are not.
+    The names are compared by their sounding labels: letters followed by a
+    number, such as ``SCPT-01``, ``sCPT1`` or ``SCPT7006``.
 
     Parameters
     ----------
     sheet_name : str
         The name of a sheet of a workbook.
-    investigation_id : str
+    investigation_id : str or None
         The name the index gives the record's investigation.
 
     Returns
     -------
-    bool
-        True if one name's letters and numbers occur, in order and unbroken,
-        within the other's. False if either name has neither.
+    str
+        ``agrees`` if the two names share a label, as ``SCPT-01`` and
+        ``sCPT1`` do. ``conflicts`` if they share the letters of a label
+        but with different numbers, as ``SCPT7006_Seismic Data`` and
+        ``SCPT7007`` do: the sheet is another sounding's. ``neutral`` if
+        the names have no label letters in common, or there is no
+        investigation name.
     """
-    shorter, longer = sorted(
-        (_name_tokens(sheet_name), _name_tokens(investigation_id)), key=len
-    )
-    if not shorter:
-        return False
-    return any(
-        longer[start : start + len(shorter)] == shorter
-        for start in range(len(longer) - len(shorter) + 1)
-    )
+    sheet_labels = _sounding_labels(sheet_name)
+    record_labels = _sounding_labels(investigation_id or "")
+    if sheet_labels & record_labels:
+        return "agrees"
+    shared_letters = {letters for letters, _ in sheet_labels} & {
+        letters for letters, _ in record_labels
+    }
+    return "conflicts" if shared_letters else "neutral"
 
 
 def _sounding_outcomes(
@@ -120,43 +132,29 @@ def _sounding_outcomes(
     -------
     list[tuple[str or None, str or None]]
         For each column, why it is rejected (or None) and its sounding
-        match (or None). A profile whose wave has accepted columns on one
-        sheet only is ``only``. Where several sheets have one, the sheet
-        whose name agrees with the investigation's is ``matched`` and the
-        others are rejected as another sounding's; if none or several
-        agree, all are ``unmatched``.
+        match (or None). The decision is made for a sheet as a whole. A
+        profile on a sheet whose name conflicts with the investigation's
+        is rejected as another sounding's, even if it is the only one in
+        the file. One on a sheet whose name agrees is ``matched``. One on
+        a sheet whose name says nothing is ``only`` if no other sheet of
+        the file has a measured profile, and ``unmatched`` otherwise.
     """
-    own_sheet: dict[str, str | None] = {}
-    several: dict[str, bool] = {}
-    for wave_type in ("S", "P"):
-        names = list(
-            dict.fromkeys(
-                sheet_name
-                for sheet_name, column in found
-                if column.accepted and column.wave_type == wave_type
-            )
-        )
-        agreeing = [
-            name
-            for name in names
-            if investigation_id and same_sounding(name, investigation_id)
-        ]
-        several[wave_type] = len(names) > 1
-        own_sheet[wave_type] = agreeing[0] if len(agreeing) == 1 else None
-
+    sheets_with_a_profile = {
+        sheet_name for sheet_name, column in found if column.accepted
+    }
     outcomes: list[tuple[str | None, str | None]] = []
     for sheet_name, column in found:
-        own = own_sheet[column.wave_type]
+        relation = sounding_relation(sheet_name, investigation_id)
         if not column.accepted:
             outcomes.append((column.rejection_reason, None))
-        elif not several[column.wave_type]:
-            outcomes.append((None, "only"))
-        elif own is None:
-            outcomes.append((None, "unmatched"))
-        elif sheet_name == own:
-            outcomes.append((None, "matched"))
-        else:
+        elif relation == "conflicts":
             outcomes.append(("another sounding's sheet", None))
+        elif relation == "agrees":
+            outcomes.append((None, "matched"))
+        elif len(sheets_with_a_profile) == 1:
+            outcomes.append((None, "only"))
+        else:
+            outcomes.append((None, "unmatched"))
     return outcomes
 
 
@@ -170,8 +168,8 @@ def record_profiles(
     record_dir : Path
         The folder of the record's source files, named with the record's ID.
     investigation_id : str or None
-        The name the index gives the record's investigation, used to pick
-        the record's own sheet from a workbook that has one per sounding.
+        The name the index gives the record's investigation, used to tell
+        the record's own sheet from another sounding's.
     parameters : VelocityParameters
         The parameters for judging a velocity column.
 
@@ -210,12 +208,14 @@ def record_profiles(
                 | {
                     "sheet_name": sheet_name,
                     "column_number": column.column_index + 1,
+                    "header_row": column.header_row + 1,
                     "header": column.header,
                     "wave_type": column.wave_type,
                     "depth_kind": column.depth_kind,
                     "depth_headers": " ; ".join(column.depth_headers),
                     "values": column.values,
                     "out_of_bounds": column.out_of_bounds,
+                    "ignored_below": column.ignored_below,
                     "readings": len(column.readings),
                     "median_spacing_m": column.median_spacing_m,
                     "min_velocity_m_per_s": min(velocities, default=None),
@@ -233,6 +233,7 @@ def record_profiles(
                     "file_name": path.name,
                     "sheet_name": sheet_name,
                     "column_number": column.column_index + 1,
+                    "header_row": column.header_row + 1,
                     "wave_type": column.wave_type,
                     "top_depth_m": reading.top_depth_m,
                     "bottom_depth_m": reading.bottom_depth_m,

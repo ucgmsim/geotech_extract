@@ -49,6 +49,34 @@ def _text_grid(data: bytes) -> list[list[Any]]:
     return [list(row) for row in csv.reader(text.splitlines(), delimiter=delimiter)]
 
 
+def _read_text(path: Path, data: bytes) -> dict[str, list[list[Any]]]:
+    """Read a file's content as one grid of delimited text.
+
+    Parameters
+    ----------
+    path : Path
+        The file, for the error message.
+    data : bytes
+        Its content.
+
+    Returns
+    -------
+    dict[str, list[list[Any]]]
+        The grid, under the empty name.
+
+    Raises
+    ------
+    UnreadableFileError
+        If the text cannot be split into cells, as when one cell is longer
+        than the reader allows.
+    """
+    try:
+        return {"": _text_grid(data)}
+    except csv.Error as error:
+        message = f"{path.name}: {type(error).__name__}: {error}"
+        raise UnreadableFileError(message) from error
+
+
 def read_grids(path: Path) -> dict[str, list[list[Any]]]:
     """Read the cells of every sheet of a file.
 
@@ -68,8 +96,8 @@ def read_grids(path: Path) -> dict[str, list[list[Any]]]:
     Raises
     ------
     UnreadableFileError
-        If the file cannot be opened, or starts like a workbook but cannot
-        be read as one.
+        If the file cannot be opened, starts like a workbook but cannot be
+        read as one, or holds text that cannot be split into cells.
     """
     try:
         data = path.read_bytes()
@@ -80,7 +108,7 @@ def read_grids(path: Path) -> dict[str, list[list[Any]]]:
     elif data.startswith(_OLE_START):
         engine = "xlrd"
     else:
-        return {"": _text_grid(data)}
+        return _read_text(path, data)
     try:
         frames = pd.read_excel(path, sheet_name=None, header=None, engine=engine)
     except Exception as error:

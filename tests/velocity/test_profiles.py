@@ -349,3 +349,161 @@ def test_readings_at_one_depth_have_no_spacing() -> None:
 
     assert column.median_spacing_m is None
     assert column.rejection_reason == "fewer than two readings"
+
+
+def test_the_depth_column_is_the_one_nearest_the_velocity() -> None:
+    # A CPT trace on the left and a seismic table on the right share a header row.
+    trace = [(round(0.01 * row, 2), 5.0, 0.05) for row in range(1, 9)]
+    seismic = [(0.5, 150), (1.0, 180), (1.5, 210)]
+    grid: list[list[object]] = [
+        ["Depth (m)", "qc (MPa)", "fs (MPa)", NAN, "Depth (m)", "Vs (m/s)"]
+    ]
+    for row, left in enumerate(trace):
+        right = seismic[row] if row < len(seismic) else (NAN, NAN)
+        grid.append([*left, NAN, *right])
+
+    (column,) = find(grid)
+
+    assert column.readings == (point(0.5, 150.0), point(1.0, 180.0), point(1.5, 210.0))
+    assert column.accepted
+
+
+@pytest.mark.parametrize(
+    "others",
+    [
+        ("Distance from source (m)", "Depth to water (m)"),
+        ("Start Time", "End Time"),
+        ("From station", "To station"),
+    ],
+)
+def test_columns_that_only_sound_like_an_interval_are_not_depths(
+    others: tuple[str, str],
+) -> None:
+    grid = [
+        [others[0], others[1], "Depth (m)", "Vs (m/s)"],
+        [9, 8, 1, 150],
+        [9, 8, 2, 180],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.depth_kind == "point"
+    assert column.depth_headers == ("Depth (m)",)
+    assert column.readings == (point(1.0, 150.0), point(2.0, 180.0))
+
+
+def test_a_depth_of_something_else_is_not_the_readings_depth() -> None:
+    grid = [
+        ["Predrill depth (m)", "Depth (m)", "Vs (m/s)"],
+        [0.4, 1, 150],
+        [0.4, 2, 180],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.depth_headers == ("Depth (m)",)
+    assert (
+        find([["Predrill depth (m)", "Vs (m/s)"], [0.4, 150], [0.8, 180]])[
+            0
+        ].rejection_reason
+        == "no depth column"
+    )
+
+
+def test_an_interval_needs_its_top_and_bottom_side_by_side() -> None:
+    # A table of soil layers on the left, and readings with one depth each.
+    grid = [
+        ["From (m)", "To (m)", "Soil", "Depth (m)", "Vs (m/s)"],
+        [0, 3, "SAND", 1, 150],
+        [3, 9, "SILT", 2, 180],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.depth_kind == "point"
+    assert column.readings == (point(1.0, 150.0), point(2.0, 180.0))
+    apart = find([["From (m)", "Vs (m/s)", "To (m)"], [0, 150, 1], [1, 180, 2]])
+    assert apart[0].rejection_reason == "no depth column"
+
+
+def test_a_profile_ends_where_its_depths_stop_increasing() -> None:
+    grid = [
+        ["Depth (m)", "Vs (m/s)"],
+        [1, 150],
+        [2, 180],
+        [3, 210],
+        ["Depth (m)", "Vs (m/s)"],
+        [1, 151],
+        [2, 181],
+    ]
+
+    first, second = find(grid)
+
+    assert (first.header_row, second.header_row) == (0, 4)
+    assert first.readings == (point(1.0, 150.0), point(2.0, 180.0), point(3.0, 210.0))
+    assert (first.values, first.ignored_below) == (3, 2)
+    assert second.readings == (point(1.0, 151.0), point(2.0, 181.0))
+    assert (second.values, second.ignored_below) == (2, 0)
+
+
+def test_one_depth_repeated_down_a_sheet_is_not_a_profile() -> None:
+    # A sheet of recorded signals has the test depth on every row.
+    grid = [["Test Depth (m)", "Vs (m/s)"], *([0.96, 150 + row] for row in range(50))]
+
+    (column,) = find(grid)
+
+    assert len(column.readings) == 1
+    assert column.ignored_below == 49
+    assert column.rejection_reason == "fewer than two readings"
+
+
+def test_each_velocity_column_takes_the_bounds_beside_it() -> None:
+    grid = [
+        [
+            "Depth (m)",
+            "Vs (m/s)",
+            "Vs lower",
+            "Vs upper",
+            "Vs (m/s)",
+            "Vs lower",
+            "Vs upper",
+        ],
+        [1, 110, 105, 115, 410, 400, 420],
+        [2, 120, 115, 125, 420, 410, 430],
+    ]
+
+    first, second = find(grid)
+
+    assert first.readings[0] == Reading(None, None, 1.0, 110.0, 105.0, 115.0)
+    assert second.readings[0] == Reading(None, None, 1.0, 410.0, 400.0, 420.0)
+    assert second.readings[1] == Reading(None, None, 2.0, 420.0, 410.0, 430.0)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Shear wave path length (m)",
+        "S-wave frequency (Hz)",
+        "Shear Wave Left (mV)",
+        "P-wave amplitude",
+        "Shear wave",
+    ],
+)
+def test_a_wave_named_in_words_needs_to_be_called_a_velocity(header: str) -> None:
+    assert find([["Depth (m)", header], [1, 150], [2, 180], [3, 200]]) == []
+
+
+@pytest.mark.parametrize(
+    ("header", "wave_type"),
+    [
+        ("Shear Velocity (m/s)", "S"),
+        ("Shear wave (m/s)", "S"),
+        ("Pressure wave velocity (m/s)", "P"),
+        ("Compression velocity (m/s)", "P"),
+        ("Compressional wave velocity", "P"),
+    ],
+)
+def test_more_ways_a_wave_velocity_is_named(header: str, wave_type: str) -> None:
+    (column,) = find([["Depth (m)", header], [1, 1500], [2, 1600]])
+
+    assert column.wave_type == wave_type

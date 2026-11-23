@@ -98,7 +98,7 @@ def test_the_accepted_profiles_of_indexed_records_are_loaded(extracted: Path) ->
         (1, 5, "S", "interval", "only", "SCPT_5_Raw01.xlsx", "Seismic", "Vs (m/s)"),
         (2, 5, "S", "point", "only", "SCPT_5_Raw02.csv", None, "Vs (m/s)"),
         (3, 9, "S", "point", "matched", "SCPT_9_Raw01.xlsx", "SCPT-02", "Vs (m/s)"),
-        (4, 9, "P", "point", "only", "SCPT_9_Raw01.xlsx", "SCPT-02", "Vp (m/s)"),
+        (4, 9, "P", "point", "matched", "SCPT_9_Raw01.xlsx", "SCPT-02", "Vp (m/s)"),
     ]
     assert rows(database, MEASUREMENTS) == [
         (1, 0.0, 1.0, None, 150.0, 140.0, 160.0),
@@ -149,6 +149,62 @@ def test_a_velocity_is_stored_exactly_as_the_source_gives_it(tmp_path: Path) -> 
         database, "SELECT depth_m, velocity_m_per_s FROM velocitymeasurements"
     )
     assert stored == list(zip([1 / 3, 2 / 3, 1.0], exact, strict=True))
+
+
+def one_record(folder: Path, sheets: dict) -> Path:
+    """Extract one record's workbook and make an empty database beside it."""
+    index = pd.DataFrame(
+        {
+            "nzgd_id": [5],
+            "Type": ["SCP"],
+            "region": ["Region A"],
+            "district": ["District A"],
+            "city": ["City A"],
+            "suburb": ["Suburb A"],
+        }
+    )
+    index.to_csv(folder / "index.csv", index=False)
+    synthetic.write_workbook(folder / "files" / "5" / "SCPT_5_Raw01.xlsx", sheets)
+    run.extract_velocity_profiles(
+        folder / "index.csv",
+        folder / "files",
+        folder / "velocity_columns.csv",
+        folder / "velocity_measurements.csv",
+        PARAMETERS,
+        1,
+    )
+    create_database(folder / "main.db", index)
+    return load(folder)
+
+
+def test_a_sheet_name_is_kept_as_the_text_it_is(tmp_path: Path) -> None:
+    # Names that a reader guessing types would turn into numbers, a missing
+    # value or a truth value; two of them would become the same number.
+    names = ["1", "01", "NA", "True", "1e5"]
+    sheets = {name: synthetic.seismic(101 + n) for n, name in enumerate(names)}
+    sheets["Data"] = synthetic.cpt_sheet_with_an_estimate()
+
+    database = one_record(tmp_path, sheets)
+
+    stored = rows(
+        database,
+        "SELECT p.source_sheet, MIN(m.velocity_m_per_s), COUNT(*) "
+        "FROM velocityprofile p JOIN velocitymeasurements m USING (velocity_id) "
+        "GROUP BY p.velocity_id ORDER BY p.velocity_id",
+    )
+    assert stored == [(name, 101.0 + n, 3) for n, name in enumerate(names)]
+
+
+def test_two_tables_in_the_same_column_keep_their_own_readings(tmp_path: Path) -> None:
+    stacked = [*synthetic.seismic(101), *synthetic.seismic(102)]
+
+    database = one_record(tmp_path, {"Seismic": stacked})
+
+    assert rows(
+        database,
+        "SELECT velocity_id, velocity_m_per_s FROM velocitymeasurements "
+        "ORDER BY measurement_id",
+    ) == [(1, 101.0), (1, 180.0), (1, 210.0), (2, 102.0), (2, 180.0), (2, 210.0)]
 
 
 def test_loading_again_replaces_what_was_loaded(extracted: Path) -> None:

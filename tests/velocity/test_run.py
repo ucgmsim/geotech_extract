@@ -43,12 +43,14 @@ def test_a_records_measured_profile_is_extracted_and_its_estimate_is_not(
         "file_name": "SCPT_5_Raw01.xlsx",
         "sheet_name": "CPT Data",
         "column_number": 3,
+        "header_row": 1,
         "header": "Vs (m/s)",
         "wave_type": "S",
         "depth_kind": "point",
         "depth_headers": "Depth (m)",
         "values": 60,
         "out_of_bounds": 0,
+        "ignored_below": 0,
         "readings": 60,
         "median_spacing_m": pytest.approx(0.02),
         "min_velocity_m_per_s": 120.0,
@@ -68,6 +70,7 @@ def test_a_records_measured_profile_is_extracted_and_its_estimate_is_not(
         "file_name": "SCPT_5_Raw01.xlsx",
         "sheet_name": "Seismic Data",
         "column_number": 2,
+        "header_row": 1,
         "wave_type": "S",
         "top_depth_m": None,
         "bottom_depth_m": None,
@@ -105,14 +108,14 @@ def test_only_the_records_own_sheet_of_a_project_workbook_is_kept(
     assert measurements[0]["velocity_m_per_s"] == 101.0
 
 
-@pytest.mark.parametrize("investigation_id", ["Site 37b", None, "SCPT-01 and SCPT-02"])
-def test_every_sheet_is_kept_and_marked_when_none_or_several_match(
+@pytest.mark.parametrize("investigation_id", ["Site 37b", None, "SCPT 37b"])
+def test_every_sheet_is_kept_and_marked_when_no_name_says_whose_it_is(
     tmp_path: Path, investigation_id: str | None
 ) -> None:
     record_dir = tmp_path / str(RECORD)
     synthetic.write_workbook(
         record_dir / "SCPT_5_Raw01.xlsx",
-        {"SCPT-01": synthetic.seismic(101), "SCPT-02": synthetic.seismic(102)},
+        {"North": synthetic.seismic(101), "South": synthetic.seismic(102)},
     )
 
     report, measurements = run.record_profiles(record_dir, investigation_id, PARAMETERS)
@@ -156,13 +159,16 @@ def test_a_file_that_cannot_be_read_is_reported_and_the_rest_are_read(
     (record_dir / "CPT_5_Raw01.xlsx").write_bytes(b"PK\x03\x04 not a workbook")
     synthetic.write_text(record_dir / "CPT_5_Raw02.csv", synthetic.SEISMIC)
     synthetic.write_workbook(record_dir / "CPT_5_Raw03.XLS", {"S": synthetic.SEISMIC})
+    (record_dir / "CPT_5_Raw04.txt").write_text("Depth,Vs\n1," + "9" * 200_000 + "\n")
 
     report, measurements = run.record_profiles(record_dir, None, PARAMETERS)
 
     assert decisions(report)[1:] == [
         ("CPT_5_Raw02.csv", "", "accepted", None),
         ("CPT_5_Raw03.XLS", "S", "accepted", None),
+        ("CPT_5_Raw04.txt", None, "unreadable file", report[3]["reason"]),
     ]
+    assert report[3]["reason"].startswith("CPT_5_Raw04.txt: Error: field")
     unreadable = report[0]
     assert unreadable["file_name"] == "CPT_5_Raw01.xlsx"
     assert unreadable["decision"] == "unreadable file"
@@ -171,25 +177,127 @@ def test_a_file_that_cannot_be_read_is_reported_and_the_rest_are_read(
     assert len(measurements) == 6
 
 
+def test_a_sheet_named_for_another_sounding_is_not_taken_even_alone(
+    tmp_path: Path,
+) -> None:
+    # The workbook of sounding 7007 was exported with sounding 7006's seismic sheet.
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(
+        record_dir / "CPT_5_Raw01.xlsx",
+        {
+            "SCPT7007_CPT Data": synthetic.cpt_sheet_with_an_estimate(),
+            "SCPT7006_Seismic Data": synthetic.SEISMIC,
+        },
+    )
+
+    report, measurements = run.record_profiles(record_dir, "SCPT7007", PARAMETERS)
+
+    assert [(row["sheet_name"], row["decision"], row["reason"]) for row in report] == [
+        (
+            "SCPT7007_CPT Data",
+            "rejected",
+            "a value on nearly every CPT row: an estimate",
+        ),
+        ("SCPT7006_Seismic Data", "rejected", "another sounding's sheet"),
+    ]
+    assert measurements == []
+
+
+def test_a_sheet_named_for_the_record_is_matched(tmp_path: Path) -> None:
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(
+        record_dir / "CPT_5_Raw01.xlsx",
+        {
+            "SCPT7007_Seismic Data": synthetic.SEISMIC,
+            "Seismic summary": synthetic.seismic(99),
+            "SCPT-01 and SCPT-02": synthetic.seismic(98),
+        },
+    )
+
+    report, _ = run.record_profiles(record_dir, "SCPT7007", PARAMETERS)
+
+    assert [
+        (row["sheet_name"], row["decision"], row["sounding_match"]) for row in report
+    ] == [
+        ("SCPT7007_Seismic Data", "accepted", "matched"),
+        ("Seismic summary", "accepted", "unmatched"),
+        ("SCPT-01 and SCPT-02", "rejected", None),
+    ]
+
+
+def test_every_wave_of_another_soundings_sheet_is_left_out(tmp_path: Path) -> None:
+    record_dir = tmp_path / str(RECORD)
+    both_waves = [["Depth (m)", "Vs (m/s)", "Vp (m/s)"], [1, 150, 1500], [2, 180, 1600]]
+    synthetic.write_workbook(
+        record_dir / "SCPT_5_Raw01.xlsx",
+        {
+            # The record's own sheet has too few readings to be a profile.
+            "SCPT-01": [["Depth (m)", "Vs (m/s)"], [1, 150]],
+            "SCPT-02": both_waves,
+        },
+    )
+
+    report, measurements = run.record_profiles(record_dir, "sCPT1", PARAMETERS)
+
+    assert [(row["sheet_name"], row["wave_type"], row["reason"]) for row in report] == [
+        ("SCPT-01", "S", "fewer than two readings"),
+        ("SCPT-02", "S", "another sounding's sheet"),
+        ("SCPT-02", "P", "another sounding's sheet"),
+    ]
+    assert measurements == []
+
+
+def test_two_tables_in_the_same_columns_are_two_profiles(tmp_path: Path) -> None:
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(
+        record_dir / "SCPT_5_Raw01.xlsx",
+        {"Seismic": [*synthetic.seismic(101), *synthetic.seismic(102)]},
+    )
+
+    report, measurements = run.record_profiles(record_dir, None, PARAMETERS)
+
+    assert [
+        (row["column_number"], row["header_row"], row["readings"]) for row in report
+    ] == [
+        (2, 1, 3),
+        (2, 5, 3),
+    ]
+    assert report[0]["ignored_below"] == 3
+    assert [(row["header_row"], row["velocity_m_per_s"]) for row in measurements] == [
+        (1, 101.0),
+        (1, 180.0),
+        (1, 210.0),
+        (5, 102.0),
+        (5, 180.0),
+        (5, 210.0),
+    ]
+
+
 @pytest.mark.parametrize(
-    ("sheet_name", "investigation_id", "same"),
+    ("sheet_name", "investigation_id", "relation"),
     [
-        ("SCPT-01", "sCPT01", True),
-        ("SCPT-10", "sCPT1", False),
-        ("SCPT-1", "sCPT10", False),
-        ("SCPT 2", "227927 - SCPT2", True),
-        ("SCPT-1", "Site 4 SCPT 001 (north)", True),
-        ("Site 4 SCPT 001 (north)", "SCPT-1", True),
-        ("Seismic Data", "sCPT01", False),
-        ("", "sCPT01", False),
-        ("SCPT-01", "", False),
-        ("---", "---", False),
+        ("SCPT-01", "sCPT01", "agrees"),
+        ("SCPT 2", "227927 - SCPT2", "agrees"),
+        ("SCPT2_DATA", "227927 - SCPT2", "agrees"),
+        ("SCPT-1", "Site 4 SCPT 001 (north)", "agrees"),
+        ("SCPT7001_Seismic Data", "SCPT7001", "agrees"),
+        ("SCPT-10", "sCPT1", "conflicts"),
+        ("SCPT-1", "sCPT10", "conflicts"),
+        ("SCPT7006_Seismic Data", "SCPT7007", "conflicts"),
+        ("Seismic Data", "sCPT01", "neutral"),
+        ("Seismic", "Seismic CPT 3", "neutral"),
+        ("2", "Site 2 CPT 5", "neutral"),
+        ("HN22-0011-01 - Vs", "98-7654 8 Van Fernleaf Street (CPT02)", "neutral"),
+        ("", "sCPT01", "neutral"),
+        ("SCPT-01", "", "neutral"),
+        ("SCPT-01", None, "neutral"),
+        ("---", "---", "neutral"),
     ],
 )
-def test_a_sheet_is_a_soundings_own_when_their_names_agree(
-    sheet_name: str, investigation_id: str, same: bool
+def test_what_a_sheets_name_says_about_whose_profile_it_holds(
+    sheet_name: str, investigation_id: str | None, relation: str
 ) -> None:
-    assert run.same_sounding(sheet_name, investigation_id) is same
+    assert run.sounding_relation(sheet_name, investigation_id) == relation
 
 
 def test_the_cells_a_workbook_reader_gives_are_understood() -> None:
@@ -205,6 +313,7 @@ def test_the_cells_a_workbook_reader_gives_are_understood() -> None:
     assert [reading.depth_m for reading in column.readings] == [1.0, 1.5]
     assert [reading.velocity_m_per_s for reading in column.readings] == [150.0, 180.0]
     assert column.column_index == 1
+    assert column.header_row == 0
 
 
 @pytest.fixture

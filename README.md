@@ -72,10 +72,13 @@ a correlation and is not taken; nor is the cone's push speed. The profiles
 are in the tables `velocityprofile` and `velocitymeasurements`, with depths
 as the source gives them: the top and bottom of an interval, or one depth.
 `results/velocity/velocity_columns.csv` lists every velocity column that
-holds a value, with the decision made about it. Where a workbook has a
-profile sheet for each of several soundings, a record gets the sheet whose
-name agrees with its investigation name; if none can be picked, all are kept
-and marked `unmatched`. In the deduplicated database a profile follows its
+holds a value, with the decision made about it. A sheet named for a different
+sounding than the record's (`SCPT7006` in the workbook of `SCPT7007`) is not
+taken. Each profile says how sure its ownership is: `matched` when its
+sheet's name agrees with the record's investigation name, `only` when the
+name says nothing and no other sheet of the file has a profile, and
+`unmatched` when the name says nothing and other sheets have profiles too.
+In the deduplicated database a profile follows its
 record through merges, and
 `reports/dedup/velocity_profile_report.csv` lists each profile that was moved
 or removed. Velocities given only in PDF reports are not read.

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
-_PROFILE_KEY = ["nzgd_id", "file_name", "sheet_name", "column_number"]
+# What identifies a profile in both files the extraction writes.
+_PROFILE_KEY = ["nzgd_id", "file_name", "sheet_name", "column_number", "header_row"]
 _MEASUREMENT_VALUES = [
     "top_depth_m",
     "bottom_depth_m",
@@ -16,21 +17,39 @@ _MEASUREMENT_VALUES = [
 ]
 
 
-def _without_missing(frame: pd.DataFrame) -> list[tuple]:
-    """Return the rows of a frame with None for every missing value.
+def _read_as_text(path: Path) -> pd.DataFrame:
+    """Read a CSV file with every cell as the text it holds.
+
+    Nothing is guessed: a sheet named ``01``, ``NA`` or ``True`` stays that
+    name, and an empty cell is the empty string.
 
     Parameters
     ----------
-    frame : pd.DataFrame
-        The values to hand to the database.
+    path : Path
+        The CSV file.
 
     Returns
     -------
-    list[tuple]
-        One tuple per row, holding plain Python values.
+    pd.DataFrame
+        Its rows, every value a string.
     """
-    plain = frame.astype(object).where(frame.notna(), None)
-    return list(plain.itertuples(index=False, name=None))
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
+def _number(text: str) -> float | None:
+    """Read a number exactly as it is written.
+
+    Parameters
+    ----------
+    text : str
+        A cell of a CSV file.
+
+    Returns
+    -------
+    float or None
+        The number, or None for an empty cell.
+    """
+    return float(text) if text else None
 
 
 def load_velocity(
@@ -52,22 +71,38 @@ def load_velocity(
     measurements_path : Path
         The readings of the accepted profiles that the extraction wrote.
     """
-    index = pd.read_csv(index_path, usecols=["nzgd_id"])
-    # The exact reader, so that a velocity is stored as the source gives it.
-    report = pd.read_csv(columns_path, float_precision="round_trip")
+    indexed = set(pd.read_csv(index_path, usecols=["nzgd_id"])["nzgd_id"].astype(str))
+    report = _read_as_text(columns_path)
     profiles = report[
-        (report["decision"] == "accepted") & report["nzgd_id"].isin(index["nzgd_id"])
+        (report["decision"] == "accepted") & report["nzgd_id"].isin(indexed)
     ].copy()
     profiles["velocity_id"] = range(1, len(profiles) + 1)
-    measurements = pd.read_csv(measurements_path, float_precision="round_trip")
-    # A text file has no sheet name, and a missing value never matches itself.
-    for frame in (profiles, measurements):
-        frame["sheet_name"] = frame["sheet_name"].fillna("")
-    measurements = measurements.merge(
-        profiles[[*_PROFILE_KEY, "velocity_id"]], on=_PROFILE_KEY, how="inner"
+    measurements = _read_as_text(measurements_path).merge(
+        profiles[[*_PROFILE_KEY, "velocity_id"]],
+        on=_PROFILE_KEY,
+        how="inner",
+        validate="many_to_one",
     )
-    profiles["sheet_name"] = profiles["sheet_name"].replace("", None)
 
+    profile_rows = [
+        (
+            row.velocity_id,
+            int(row.nzgd_id),
+            row.wave_type,
+            row.depth_kind,
+            row.sounding_match,
+            row.file_name,
+            row.sheet_name or None,  # a text file has no sheet
+            row.header,
+        )
+        for row in profiles.itertuples(index=False)
+    ]
+    measurement_rows = [
+        (velocity_id, *(_number(value) for value in values))
+        for velocity_id, *values in measurements[
+            ["velocity_id", *_MEASUREMENT_VALUES]
+        ].itertuples(index=False, name=None)
+    ]
     with sqlite3.connect(db_path) as db:
         db.execute("DELETE FROM velocitymeasurements")
         db.execute("DELETE FROM velocityprofile")
@@ -75,25 +110,12 @@ def load_velocity(
             "INSERT INTO velocityprofile (velocity_id, nzgd_id, wave_type, "
             "depth_kind, sounding_match, source_file, source_sheet, source_column) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            _without_missing(
-                profiles[
-                    [
-                        "velocity_id",
-                        "nzgd_id",
-                        "wave_type",
-                        "depth_kind",
-                        "sounding_match",
-                        "file_name",
-                        "sheet_name",
-                        "header",
-                    ]
-                ]
-            ),
+            profile_rows,
         )
         db.executemany(
             "INSERT INTO velocitymeasurements (velocity_id, top_depth_m, "
             "bottom_depth_m, depth_m, velocity_m_per_s, lower_bound_m_per_s, "
             "upper_bound_m_per_s) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            _without_missing(measurements[["velocity_id", *_MEASUREMENT_VALUES]]),
+            measurement_rows,
         )
     db.close()

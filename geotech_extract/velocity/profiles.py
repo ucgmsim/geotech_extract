@@ -25,22 +25,30 @@ type Grid = Sequence[Sequence[Any]]
 
 # How far down a sheet a header may be.
 _HEADER_SEARCH_ROWS = 100
-# A header is a text cell and up to this many text cells stacked under it,
-# as in "vs" over "velocity" over "[m/s]".
+# A header is a text cell and the text cells stacked directly under it, as in
+# "vs" over "velocity" over "[m/s]": at most this many cells in all.
 _HEADER_STACK_ROWS = 4
 _LONGEST_HEADER_CELL = 60
 
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
-_S_WAVE = re.compile(
-    r"(?<![a-z0-9])v\s?s(?![a-z0-9])|shear[\s_-]*wave|(?<![a-z])s[\s-]?wave"
-    r"|(?<![a-z0-9])swv(?![a-z])",
-    re.IGNORECASE,
-)
-_P_WAVE = re.compile(
-    r"(?<![a-z0-9])v\s?p(?![a-z0-9])|(?<![a-z])p[\s-]?wave"
-    r"|compression(al)?[\s_-]*wave|(?<![a-z0-9])pwv(?![a-z])",
-    re.IGNORECASE,
-)
+# A wave is named by its symbol, which means its velocity, or in words, which
+# also name its arrival time, its path and its recorded signal.
+_SYMBOLS = {
+    "S": re.compile(
+        r"(?<![a-z0-9])v\s?s(?![a-z0-9])|(?<![a-z0-9])swv(?![a-z])", re.IGNORECASE
+    ),
+    "P": re.compile(
+        r"(?<![a-z0-9])v\s?p(?![a-z0-9])|(?<![a-z0-9])pwv(?![a-z])", re.IGNORECASE
+    ),
+}
+_WORDS = {
+    "S": re.compile(r"shear[\s_-]*(wave|veloc)|(?<![a-z])s[\s-]?wave", re.IGNORECASE),
+    "P": re.compile(
+        r"(compression(al)?|pressure|primary)[\s_-]*(wave|veloc)|(?<![a-z])p[\s-]?wave",
+        re.IGNORECASE,
+    ),
+}
+_CALLED_A_VELOCITY = re.compile(r"veloc|m\s*/\s*s", re.IGNORECASE)
 # A header that names a wave but is not its velocity in metres per second:
 # the cone's push speed, a derived quantity, or a detail of the test set-up.
 _NOT_A_VELOCITY = re.compile(
@@ -54,9 +62,19 @@ _ESTIMATE = re.compile(
 )
 _LOWER_BOUND = re.compile(r"lower|\bmin\b|minimum", re.IGNORECASE)
 _UPPER_BOUND = re.compile(r"upper|\bmax\b|maximum", re.IGNORECASE)
-_DEPTH = re.compile(r"depth|(?<![a-z])z(?![a-z])", re.IGNORECASE)
-_INTERVAL_TOP = re.compile(r"\bfrom\b|\btop\b|\bstart\b", re.IGNORECASE)
-_INTERVAL_BOTTOM = re.compile(r"\bto\b|\bbase\b|\bbottom\b|\bend\b", re.IGNORECASE)
+# The only words the header of a depth column may hold. A header with any
+# other word ("depth to water", "predrill depth", "start time") is the depth
+# or the extent of something else.
+_DEPTH_VOCABULARY = frozenset(
+    {
+        "depth", "z", "m", "gl", "bgl", "below", "ground", "level", "surface",
+        "existing", "test", "geophone", "tip", "mid", "midpoint", "point", "of",
+        "the", "interval", "layer", "from", "to", "top", "base", "bottom", "start",
+        "end", "upper", "lower",
+    }
+)  # fmt: skip
+_TOP_WORDS = frozenset({"from", "top", "start", "upper"})
+_BOTTOM_WORDS = frozenset({"to", "base", "bottom", "end", "lower"})
 
 
 @dataclass(frozen=True)
@@ -93,6 +111,8 @@ class VelocityColumn:
 
     Parameters
     ----------
+    header_row : int
+        The row of the first cell of the column's header, counted from zero.
     column_index : int
         The position of the column in its sheet, counted from zero.
     header : str
@@ -108,9 +128,13 @@ class VelocityColumn:
         The readings that have a depth and a velocity within the bounds for
         the wave, in the order of the sheet.
     values : int
-        How many numeric cells the column has under its header.
+        How many numeric cells the column has from its header down to where
+        its depths stop increasing.
     out_of_bounds : int
         How many of those are outside the bounds for the wave.
+    ignored_below : int
+        How many numeric cells the column has below that point. They belong
+        to something else, such as another table lower in the sheet.
     median_spacing_m : float or None
         The median distance between the distinct depths of the readings, or
         None if they have fewer than two distinct depths.
@@ -118,6 +142,7 @@ class VelocityColumn:
         Why the column is not a measured profile, or None if it is one.
     """
 
+    header_row: int
     column_index: int
     header: str
     wave_type: str
@@ -126,6 +151,7 @@ class VelocityColumn:
     readings: tuple[Reading, ...]
     values: int
     out_of_bounds: int
+    ignored_below: int
     median_spacing_m: float | None
     rejection_reason: str | None
 
@@ -259,15 +285,19 @@ def _wave_type(header: str) -> str | None:
     Returns
     -------
     str or None
-        ``S`` or ``P``, or None if the header names neither wave or names
+        ``S`` or ``P`` if the header gives the wave's symbol, or names the
+        wave in words and calls the column a velocity or gives metres per
+        second as its unit. None if it names neither wave, or names
         something that is not a velocity in metres per second.
     """
     if _NOT_A_VELOCITY.search(header):
         return None
-    if _S_WAVE.search(header):
-        return "S"
-    if _P_WAVE.search(header):
-        return "P"
+    called_a_velocity = _CALLED_A_VELOCITY.search(header) is not None
+    for wave_type in ("S", "P"):
+        if _SYMBOLS[wave_type].search(header):
+            return wave_type
+        if called_a_velocity and _WORDS[wave_type].search(header):
+            return wave_type
     return None
 
 
@@ -295,13 +325,45 @@ def _band_headers(grid: Grid, rows: range) -> dict[int, str]:
     return headers
 
 
-def _depth_columns(headers: dict[int, str], taken: set[int]) -> tuple[str, list[int]]:
-    """Find the depth columns of a header band.
+def _depth_role(header: str) -> str | None:
+    """Say what kind of depth a header names.
+
+    Parameters
+    ----------
+    header : str
+        The joined text of a column's header.
+
+    Returns
+    -------
+    str or None
+        ``top`` or ``bottom`` for an end of a depth interval, ``depth`` for
+        a single depth, or None if the header holds a word that a depth
+        header does not have, or names no depth and no length in metres.
+    """
+    words = set(re.findall(r"[a-z]+", header.lower()))
+    if not words or not words <= _DEPTH_VOCABULARY:
+        return None
+    named_as_depth = bool(words & {"depth", "z"})
+    if not named_as_depth and "m" not in words:
+        return None
+    if words & _TOP_WORDS:
+        return "top"
+    if words & _BOTTOM_WORDS:
+        return "bottom"
+    return "depth" if named_as_depth else None
+
+
+def _depth_columns(
+    headers: dict[int, str], column: int, taken: set[int]
+) -> tuple[str, list[int]]:
+    """Find the depth columns of a velocity column in its header band.
 
     Parameters
     ----------
     headers : dict[int, str]
         The header of every column of the band.
+    column : int
+        The velocity column.
     taken : set[int]
         The columns that hold velocities, which are never depths.
 
@@ -309,20 +371,27 @@ def _depth_columns(headers: dict[int, str], taken: set[int]) -> tuple[str, list[
     -------
     tuple[str, list[int]]
         ``interval`` with the columns of the top and of the bottom of an
-        interval, or ``point`` with the first column headed as a depth, or
-        an empty kind and no column if the band has no depth column.
+        interval, which stand side by side, or ``point`` with one column
+        headed as a depth: whichever is nearest the velocity column, the
+        interval if they are equally near. An empty kind and no column if
+        the band has no depth column.
     """
-    free = {column: text for column, text in headers.items() if column not in taken}
-    tops = [column for column, text in free.items() if _INTERVAL_TOP.search(text)]
-    bottoms = [
-        column
-        for column, text in free.items()
-        if _INTERVAL_BOTTOM.search(text) and column not in tops[:1]
-    ]
-    if tops and bottoms:
-        return "interval", [tops[0], bottoms[0]]
-    depths = [column for column, text in free.items() if _DEPTH.search(text)]
-    return ("point", depths[:1]) if depths else ("", [])
+    roles = {
+        other: _depth_role(text)
+        for other, text in headers.items()
+        if other not in taken
+    }
+    candidates: list[tuple[int, int, int, str, list[int]]] = []
+    for other, role in roles.items():
+        if role == "top" and roles.get(other + 1) == "bottom":
+            distance = min(abs(other - column), abs(other + 1 - column))
+            candidates.append((distance, 0, other, "interval", [other, other + 1]))
+        elif role == "depth":
+            candidates.append((abs(other - column), 1, other, "point", [other]))
+    if not candidates:
+        return "", []
+    _distance, _order, _first, depth_kind, columns = min(candidates)
+    return depth_kind, columns
 
 
 def _median_spacing(depths: Sequence[float]) -> float | None:
@@ -385,27 +454,52 @@ def _rejection_reason(
 
 
 def _bound_column(
-    headers: dict[int, str], wave_type: str, pattern: re.Pattern[str]
+    headers: dict[int, str], wave_type: str, pattern: re.Pattern[str], column: int
 ) -> int | None:
-    """Find the lower or the upper bound column of a wave in a header band.
+    """Find the lower or the upper bound column of one velocity column.
 
     Parameters
     ----------
     headers : dict[int, str]
         The header of every column of the band.
     wave_type : str
-        The wave whose bound is wanted.
+        The wave of the velocity column.
     pattern : re.Pattern[str]
         What marks a header as the lower, or as the upper, bound.
+    column : int
+        The velocity column whose bound is wanted.
 
     Returns
     -------
     int or None
-        The first column whose header names the wave and the bound, or None.
+        The column of the bound, or None. Where a band has one velocity
+        column of the wave, every bound of the wave is its. Where it has
+        several, a bound belongs to the velocity column it follows with
+        nothing but bounds between them, and otherwise to the one it comes
+        before in the same way.
     """
-    for column, text in headers.items():
-        if pattern.search(text) and _wave_type(text) == wave_type:
-            return column
+    of_the_wave = sorted(
+        other for other, text in headers.items() if _wave_type(text) == wave_type
+    )
+    bounds = {
+        other
+        for other in of_the_wave
+        if _LOWER_BOUND.search(headers[other]) or _UPPER_BOUND.search(headers[other])
+    }
+    mains = [other for other in of_the_wave if other not in bounds]
+    for bound in sorted(bounds):
+        if not pattern.search(headers[bound]):
+            continue
+        owners = mains[:1] if len(mains) == 1 else []
+        for step in (-1, 1):
+            # Walk over the bounds that stand between this one and a velocity.
+            other = bound + step
+            while other in bounds:
+                other += step
+            if other in mains:
+                owners.append(other)
+        if owners[:1] == [column]:
+            return bound
     return None
 
 
@@ -416,17 +510,22 @@ def velocity_columns(
 
     A column is a velocity column when its header names a shear wave or a
     pressure wave and does not give a unit of millimetres or centimetres per
-    second (the cone's push speed) or name another quantity. The header is
-    the naming cell and the text cells stacked under it. Columns that give a
-    lower or an upper bound supply the bounds of the main column of the same
-    wave. The depths are read from a pair of columns headed as the top and
-    the bottom of an interval, or else from the first column headed as a
-    depth, among the same header rows.
+    second (the cone's push speed) or name another quantity. A wave named
+    in words must also be called a velocity or have metres per second as its
+    unit. The header is the naming cell and the text cells stacked under it.
+    Columns that give a lower or an upper bound supply the bounds of the
+    velocity column they stand beside. The depths are read from the nearest
+    depth columns among the same header rows: a top and a bottom side by
+    side, or one depth. A column headed as the depth of something else is
+    not a depth column.
+
+    A column's readings end where its depths stop increasing: what lies
+    below is another table, or a signal recorded at one depth.
 
     A column is a measured profile unless, in this order: the sheet gives it
-    no depth; it has fewer than two readings at distinct depths; its header
-    numbers the quantity or calls it extrapolated, correlated, estimated or
-    predicted; or its readings are closer together than a seismic test's.
+    no depth; it has fewer than two readings; its header numbers the
+    quantity or calls it extrapolated, correlated, estimated or predicted;
+    or its readings are closer together than a seismic test's.
 
     Parameters
     ----------
@@ -468,24 +567,35 @@ def velocity_columns(
             velocity_like = {
                 other for other, text in headers.items() if _wave_type(text)
             }
-            depth_kind, depth_at = _depth_columns(headers, velocity_like)
-            lower_at = _bound_column(headers, wave_type, _LOWER_BOUND)
-            upper_at = _bound_column(headers, wave_type, _UPPER_BOUND)
+            depth_kind, depth_at = _depth_columns(headers, column, velocity_like)
+            lower_at = _bound_column(headers, wave_type, _LOWER_BOUND, column)
+            upper_at = _bound_column(headers, wave_type, _UPPER_BOUND, column)
             low, high = bounds[wave_type]
             readings = []
             reading_depths = []
-            values = out_of_bounds = 0
+            values = out_of_bounds = ignored_below = 0
+            deepest: float | None = None
             for data_row in range(band.stop, len(grid)):
                 velocity = _number(_cell(grid, data_row, column))
                 if velocity is None:
                     continue
+                depths = [_number(_cell(grid, data_row, at)) for at in depth_at]
+                first_depth = None if not depths or None in depths else depths[0]
+                if ignored_below or (
+                    first_depth is not None
+                    and deepest is not None
+                    and first_depth <= deepest
+                ):
+                    # The depths have stopped increasing: the table has ended.
+                    ignored_below += 1
+                    continue
+                if first_depth is not None:
+                    deepest = first_depth
                 values += 1
                 if not low <= velocity <= high:
                     out_of_bounds += 1
                     continue
-                depths = [_number(_cell(grid, data_row, at)) for at in depth_at]
-                first_depth = depths[0] if depths else None
-                if first_depth is None or None in depths:
+                if first_depth is None:
                     continue
                 reading_depths.append(first_depth)
                 readings.append(
@@ -507,6 +617,7 @@ def velocity_columns(
             spacing = _median_spacing(reading_depths)
             found.append(
                 VelocityColumn(
+                    header_row=row,
                     column_index=column,
                     header=header,
                     wave_type=wave_type,
@@ -515,6 +626,7 @@ def velocity_columns(
                     readings=tuple(readings),
                     values=values,
                     out_of_bounds=out_of_bounds,
+                    ignored_below=ignored_below,
                     median_spacing_m=spacing,
                     rejection_reason=_rejection_reason(
                         header, depth_kind, spacing, parameters
