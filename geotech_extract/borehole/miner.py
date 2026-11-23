@@ -641,7 +641,9 @@ def _one_report(reports: list[SPTReport]) -> SPTReport:
     SPTReport
         The largest report, with the reports that are further parts of the
         same log added to it (see :func:`reports_to_store`): those whose
-        depths are apart from the depths of every part already taken.
+        depths are apart from the depths of every part already taken. If
+        the parts cannot be joined, the largest report alone, with a
+        warning.
     """
     largest_first = sorted(
         reports,
@@ -663,7 +665,16 @@ def _one_report(reports: list[SPTReport]) -> SPTReport:
     if len(parts) == 1:
         return first
     in_depth_order = [report for _depths, report in sorted(parts, key=lambda p: p[0])]
-    return _without_repeated_rows(_joined(first, in_depth_order))
+    try:
+        return _without_repeated_rows(_joined(first, in_depth_order))
+    except Exception as error:
+        # The reports are written only after every file has been mined, so a
+        # borehole that cannot be put together must not stop the others.
+        warnings.warn(
+            f"Could not put together the parts of the log of borehole "
+            f"{first.borehole_id}; its largest part is kept: {error}"
+        )
+        return first
 
 
 def _joined(first: SPTReport, in_depth_order: list[SPTReport]) -> SPTReport:
@@ -689,23 +700,34 @@ def _joined(first: SPTReport, in_depth_order: list[SPTReport]) -> SPTReport:
         source_file=Path(
             "; ".join(sorted(part.source_file.name for part in in_depth_order))
         ),
-        spt_measurements=pd.concat(
-            [
-                part.spt_measurements
-                for part in in_depth_order
-                if not part.spt_measurements.empty
-            ],
-            ignore_index=True,
+        spt_measurements=_rows_of(
+            [part.spt_measurements for part in in_depth_order], first.spt_measurements
         ),
-        soil_measurements=pd.concat(
-            [
-                part.soil_measurements
-                for part in in_depth_order
-                if not part.soil_measurements.empty
-            ],
-            ignore_index=True,
+        soil_measurements=_rows_of(
+            [part.soil_measurements for part in in_depth_order],
+            first.soil_measurements,
         ),
     )
+
+
+def _rows_of(tables: list[pd.DataFrame], if_none: pd.DataFrame) -> pd.DataFrame:
+    """Put the rows of the tables of several parts into one table.
+
+    Parameters
+    ----------
+    tables : list[pd.DataFrame]
+        The table of each part, in the order of the parts.
+    if_none : pd.DataFrame
+        The table to give when no part has a row: a log can be all soil
+        descriptions and no SPT reading, or the other way round.
+
+    Returns
+    -------
+    pd.DataFrame
+        The rows of the tables that have any, in order; or ``if_none``.
+    """
+    with_rows = [table for table in tables if not table.empty]
+    return pd.concat(with_rows, ignore_index=True) if with_rows else if_none
 
 
 # The depth of a soil layer is read from its place on the page, so the last

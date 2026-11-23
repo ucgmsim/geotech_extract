@@ -305,3 +305,84 @@ def test_an_efficiency_of_a_few_percent_is_not_stored(
 
     assert efficiency(db) is None
     assert spt_rows(db) == [(1.0, 12), (2.0, 25)]
+
+
+def test_a_split_log_without_any_spt_reading_is_put_together_too(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Two pages that give only soil descriptions against depth.
+    upper = (
+        (72, 720, "Depth (m)"),
+        (72, 600, "1.0"),
+        (450, 600, "Loose SAND"),
+        (72, 500, "2.0"),
+        (72, 400, "3.0"),
+        (450, 400, "Stiff CLAY"),
+    )
+    lower = (
+        (72, 720, "Depth (m)"),
+        (72, 600, "8.0"),
+        (450, 600, "Dense GRAVEL"),
+        (72, 500, "9.0"),
+        (72, 400, "10.0"),
+    )
+    files = [
+        (
+            RECORD,
+            synthetic.write_pdf_log(tmp_path / "Borehole_9_Raw01.pdf", only=upper),
+        ),
+        (
+            RECORD,
+            synthetic.write_pdf_log(tmp_path / "Borehole_9_Raw02.pdf", only=lower),
+        ),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log(files, db, default_parameters)
+
+    assert spt_rows(db) == []
+    assert [row[-1] for row in synthetic.rows(db, synthetic.SOIL_LAYERS)] == [
+        "SAND",
+        "CLAY",
+        "GRAVEL",
+    ]
+    assert [row[-1] for row in synthetic.rows(db, synthetic.SPT_REPORTS)] == [
+        "Borehole_9_Raw01.pdf; Borehole_9_Raw02.pdf"
+    ]
+
+
+def test_a_borehole_whose_parts_cannot_be_joined_keeps_its_largest_part(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # One record that goes wrong must not cost the reports of all the others,
+    # which are written only after every file has been mined.
+    def fail(*_: object) -> None:
+        raise ValueError("no objects to join")
+
+    monkeypatch.setattr(miner, "_joined", fail)
+    files = [
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Rep01.pdf", only=synthetic.PDF_DEEPER_PAGE
+            ),
+        ),
+        (RECORD, synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep02.pdf")),
+        (RECORD + 1, synthetic.write_pdf_log(tmp_path / "Borehole_10_Rep01.pdf")),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    with pytest.warns(UserWarning, match="borehole 9"):
+        miner.mine_borehole_log(files, db, default_parameters)
+
+    assert [
+        row[:2] + row[-1:] for row in synthetic.rows(db, synthetic.SPT_REPORTS)
+    ] == [
+        (RECORD, RECORD, "Borehole_9_Rep02.pdf"),
+        (RECORD + 1, RECORD + 1, "Borehole_10_Rep01.pdf"),
+    ]
