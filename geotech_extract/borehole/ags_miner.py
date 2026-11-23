@@ -1334,18 +1334,22 @@ def process_borehole(
                 if label and efficiencies:
                     label_start = label.start(0)
                     label_end = label.end(0)
-                    efficiency = float(
-                        min(
-                            efficiencies,
-                            # Hausdorff distance between label spans to find the
-                            # one that is most likely to be the hammer energy
-                            # efficiency ratio.
-                            key=lambda m: max(
-                                abs(m.start(0) - label_start),
-                                abs(m.end(0) - label_end),
-                            ),
-                        ).group(1),
-                    )
+
+                    def distance_from_the_label(m: re.Match[str]) -> int:
+                        # Hausdorff distance between label spans to find the
+                        # one that is most likely to be the hammer energy
+                        # efficiency ratio.
+                        return max(
+                            abs(m.start(0) - label_start),
+                            abs(m.end(0) - label_end),
+                        )
+
+                    nearest = min(efficiencies, key=distance_from_the_label)
+                    # The figure stands beside its label or, when the text is
+                    # continued on the next line of the file, a line away. A
+                    # percentage farther off is not the hammer's.
+                    if distance_from_the_label(nearest) <= _FIGURE_WITHIN_OF_LABEL:
+                        efficiency = float(nearest.group(1))
         except Exception as e:
             warnings.warn(f"Could not extract efficiency from {report}: {e}")
 
@@ -1408,6 +1412,10 @@ def process_borehole(
 
 
 RATIO_RE = re.compile(r"(\d{1,3}(\.\d+)?)\s*%")
+# How far from the label of a hammer efficiency, in characters, its figure may
+# stand in the text of an AGS file. In the source data the figure is within
+# 40 characters of the label, but for one file where it is 141 away.
+_FIGURE_WITHIN_OF_LABEL = 200
 
 
 def process_borehole_no_exceptions(

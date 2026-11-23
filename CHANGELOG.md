@@ -40,7 +40,9 @@ Changes that alter what the package produces or how it is used.
   is the hammer's: the word "ratio" counts only with "energy", "hammer" or
   "efficiency" near it. Before, any "ratio" would do, so a PDF log could
   give its sampler's area ratio and an AGS file a percentage from a soil
-  description ("SANDSTONE (65%)", after "high ratio of broken faces").
+  description ("SANDSTONE (65%)", after "high ratio of broken faces"). In the
+  text of an AGS file the figure must also stand within 200 characters of
+  its label.
 - A CPT column is no longer lost because a column to its left has a name
   that is known not to be it. `Depth` after `Target depth`, or `u` after
   another rejected name, was thrown out with it; the pore pressure was then

@@ -475,3 +475,23 @@ def test_the_hammer_efficiency_of_an_ags_file_is_read_past_another_ratio(
     )
 
     assert stored == 85.0
+
+
+def test_a_percentage_far_from_the_hammers_label_in_an_ags_file_is_not_its_efficiency(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # The log names the hammer's efficiency without giving it; the only
+    # percentage of the file is in a soil description far below.
+    stored = _stored_efficiency_of_ags(
+        tmp_path,
+        create_database,
+        default_parameters,
+        {
+            b"Loose silty SAND": b"SAND. SPT hammer efficiency not known",
+            b"Stiff CLAY": b"CLAY " + b"with a trace of fine sand " * 10 + b"(65%)",
+        },
+    )
+
+    assert stored is None
