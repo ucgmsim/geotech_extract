@@ -130,12 +130,21 @@ def assign(trace_dir: Path, supplemental_values_path: Path) -> pd.DataFrame:
         supplemental_values_path,
     )
 
+    # The trace extraction writes a hyphen in a sheet's name as an underscore
+    # ("CPT-01" as "CPT_01"). The values of a sheet keep the name the workbook
+    # has, so it is written the same way here, or the values of such a sheet
+    # would never meet its trace. A column of whole numbers has no hyphen.
+    supplemental_sheet_names = extracted_supplemental_values_df["sheet_name"]
+    if not pd.api.types.is_numeric_dtype(supplemental_sheet_names):
+        supplemental_sheet_names = supplemental_sheet_names.str.replace(
+            "-", "_", regex=False
+        )
     extracted_supplemental_values_df.loc[:, "nzgd_id_AND_filename_AND_sheetname"] = (
         extracted_supplemental_values_df["nzgd_id"].astype(str)
         + "_AND_"
         + extracted_supplemental_values_df["file_name"]
         + "_AND_"
-        + extracted_supplemental_values_df["sheet_name"]
+        + supplemental_sheet_names
     )
 
     extracted_supplemental_values_df = extracted_supplemental_values_df.drop(

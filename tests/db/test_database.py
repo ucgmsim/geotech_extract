@@ -316,6 +316,31 @@ def test_assign_numbers_every_sheet_with_a_trace_or_values(results: Results) -> 
     assert assigned["ground_water_level"].tolist()[2:] == [2.0, 3.0]
 
 
+def test_values_of_a_sheet_with_a_hyphen_in_its_name_join_its_trace(
+    tmp_path: Path,
+) -> None:
+    # The trace extraction writes the sheet "CPT-01" as "CPT_01"; the values
+    # found in that sheet keep the name as the workbook has it.
+    traces = tmp_path / "traces"
+    traces.mkdir()
+    _write_trace(traces / "14.parquet", "CPT-14.xlsx", "CPT_01", [0.1, 0.2])
+    values = tmp_path / "values.csv"
+    values.write_text(
+        "nzgd_id,file_name,sheet_name,termination_reason,ground_water_level,"
+        "gwl_method,tip_net_area_ratio,predrill_depth\n"
+        "14,CPT-14.xlsx,CPT-01,refusal,1.5,measured,0.8,0.5\n"
+    )
+
+    assigned = cpt_ids.assign(traces, values)
+
+    assert assigned["nzgd_id_AND_filename_AND_sheetname"].tolist() == [
+        "14_AND_CPT-14.xlsx_AND_CPT_01"
+    ]
+    assert assigned["cpt_id"].tolist() == [1]
+    assert assigned["termination_reason"].tolist() == ["refusal"]
+    assert assigned["ground_water_level"].tolist() == [1.5]
+
+
 def test_load_cpt_writes_the_reports_of_records_in_the_index(loaded_db: Path) -> None:
     assert _rows(loaded_db, "SELECT * FROM cptreport ORDER BY cpt_id") == [
         (1, 11, 0.3, 0.1, 1.5, 6, 0.8, 0.5, 1, 1, 1, 0, "CPT_11.csv_sheet_0"),

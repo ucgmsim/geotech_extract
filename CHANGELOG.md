@@ -23,6 +23,11 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The values found in a CPT sheet whose name has a hyphen (its termination
+  reason, groundwater level, tip net area ratio and predrill depth) now
+  reach the CPT of that sheet. Before, the trace was stored under the name
+  with an underscore and the values under the name with the hyphen, so the
+  two never met in the database built by `gex build-db`.
 - SPT readings and soil layers of boreholes read from PDF logs are stored
   once. Before, almost every such borehole had each of them twice, because
   a record's folder holds its log under the name NZGD gives it now and under
