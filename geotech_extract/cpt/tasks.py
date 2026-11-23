@@ -1300,6 +1300,44 @@ def _header_of_whitespace_delimited_file(
     return placed
 
 
+# A number written with a decimal comma, and one written with a decimal point.
+_DECIMAL_COMMA = re.compile(r"[-+]?\d+,\d+")
+_DECIMAL_POINT = re.compile(r"[-+]?\d*\.\d+")
+
+
+def _has_decimal_commas(
+    lines_and_cells: Sequence[Sequence[Any]], delimiter: str
+) -> bool:
+    """Say whether a text file writes its numbers with decimal commas.
+
+    Parameters
+    ----------
+    lines_and_cells : Sequence[Sequence[Any]]
+        The cells of every line of the file; an empty cell is NaN.
+    delimiter : str
+        The delimiter of the file.
+
+    Returns
+    -------
+    bool
+        True if the file is semicolon-separated, some cell is a number with
+        a comma between its digits (``21,68``) and no cell is a number with
+        a decimal point: in a file that has both, a comma may separate
+        thousands.
+    """
+    if delimiter != ";":
+        return False
+    cells = [
+        cell.strip()
+        for line in lines_and_cells
+        for cell in line
+        if isinstance(cell, str)
+    ]
+    return any(_DECIMAL_COMMA.fullmatch(cell) for cell in cells) and not any(
+        _DECIMAL_POINT.fullmatch(cell) for cell in cells
+    )
+
+
 def safe_load_csv_or_txt(
     file_path: Path,
     parameters: CptParameters,
@@ -1361,6 +1399,19 @@ def safe_load_csv_or_txt(
         file_encoding,
         delimiter,
     )
+
+    # A semicolon-separated file may write its numbers with decimal commas.
+    decimal = "," if _has_decimal_commas(lines_and_cells_iterable, delimiter) else "."
+    if decimal == ",":
+        lines_and_cells_iterable = [
+            [
+                cell.replace(",", ".")
+                if isinstance(cell, str) and _DECIMAL_COMMA.fullmatch(cell.strip())
+                else cell
+                for cell in line
+            ]
+            for line in lines_and_cells_iterable
+        ]
 
     if len(lines_and_cells_iterable) == 0:
         return data_structures.SheetExtractionResult(
@@ -1428,6 +1479,7 @@ def safe_load_csv_or_txt(
                 header=None,
                 encoding=file_encoding,
                 sep=delimiter,
+                decimal=decimal,
                 # +1 to skiprows to convert from index to number of lines
                 skiprows=header_row_indices_in_csv_or_txt_file[-1] + 1,
                 usecols=list(range(highest_safe_column_index)),

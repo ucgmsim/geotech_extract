@@ -125,6 +125,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- CPT text files whose depth is a count of centimetres (1, 2, 3, ...) are
+  read: a column of whole numbers that only go up is taken as the depth when
+  the file names no other, and its unit is judged from its step. So are
+  semicolon-separated files that write their numbers with decimal commas.
+  One make of cone logger writes both; 232 soundings of the source data that
+  had no trace have one now.
+
 - An SPT that an AGS file gives only as blows by increment (`ISPT_INC1` to
   `ISPT_INC6`, without `ISPT_MAIN` or `ISPT_NVAL`) is read. The seating
   drive is the first 150 mm of penetration (`ISPT_PEN1` and on; 75 mm an

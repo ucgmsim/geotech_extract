@@ -226,8 +226,9 @@ def remove_invalid_column_options(
     )
 
     already_seen_col_names = []
-    for col_options_for_this_param in col_options_per_param:
+    for param_index, col_options_for_this_param in enumerate(col_options_per_param):
         valid_cols_for_this_param = []
+        counts = []
 
         for col_option in col_options_for_this_param:
             # Check that the column has the minimum number of data points and
@@ -235,23 +236,25 @@ def remove_invalid_column_options(
             # has not been seen before, so all column names are unique
 
             if (
-                (
-                    data_type_count.num_numerical_values_per_col[
-                        col_option.matched_string
-                    ]
-                    > parameters.min_num_data_points_per_column
-                )
-                and (
-                    not info.array_is_like_an_index(
-                        sheet_extraction_result.extraction.data_df[
-                            col_option.matched_string
-                        ],
-                    )
-                )
-                and col_option.matched_string not in already_seen_col_names
+                data_type_count.num_numerical_values_per_col[col_option.matched_string]
+                <= parameters.min_num_data_points_per_column
+                or col_option.matched_string in already_seen_col_names
             ):
-                valid_cols_for_this_param.append(col_option)
-                already_seen_col_names.append(col_option.matched_string)
+                continue
+            if info.array_is_like_an_index(
+                sheet_extraction_result.extraction.data_df[col_option.matched_string],
+            ):
+                counts.append(col_option)
+                continue
+            valid_cols_for_this_param.append(col_option)
+            already_seen_col_names.append(col_option.matched_string)
+
+        # A column of whole numbers that only go up is a row number, unless
+        # it is the only depth the sheet names: one make of logger writes its
+        # depths as a count of centimetres (1, 2, 3, ...).
+        if param_index == 0 and not valid_cols_for_this_param and counts:
+            valid_cols_for_this_param.append(counts[0])
+            already_seen_col_names.append(counts[0].matched_string)
 
         valid_cols_for_all_params.append(valid_cols_for_this_param)
 

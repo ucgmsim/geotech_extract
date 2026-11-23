@@ -300,6 +300,57 @@ def test_depths_divided_by_100_on_the_word_of_their_header_are_put_back(
     assert traces[MPA_RECORD]["Depth"].tolist() == pytest.approx(synthetic.depths())
 
 
+def _assert_is_the_synthetic_trace(trace: pd.DataFrame) -> None:
+    rows = synthetic.trace_rows()
+    assert trace["Depth"].tolist() == pytest.approx([row[0] for row in rows])
+    assert trace["qc"].tolist() == pytest.approx([row[1] for row in rows])
+    assert trace["fs"].tolist() == pytest.approx([row[2] for row in rows])
+    assert trace["u"].tolist() == pytest.approx([row[3] for row in rows])
+
+
+def _with_a_count_of_every_second_centimetre(text: str, delimiter: str) -> str:
+    """Double the count in the first column: the synthetic trace is 2 cm a row."""
+    lines = []
+    for line in text.splitlines():
+        count, _, rest = line.partition(delimiter)
+        lines.append(f"{2 * int(count)}{delimiter}{rest}" if count.isdigit() else line)
+    return "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize(("delimiter", "decimal"), [(",", "."), (";", ",")])
+def test_a_depth_that_counts_centimetres_is_read(
+    defaults: CptParameters, tmp_path: Path, delimiter: str, decimal: str
+) -> None:
+    # One make of logger: with decimal points between commas, or with
+    # decimal commas between semicolons.
+    text = _with_a_count_of_every_second_centimetre(
+        synthetic.counter_logger_file(delimiter, decimal), delimiter
+    )
+
+    traces = extract(one_record(tmp_path, text), tmp_path / "out", defaults)
+
+    assert list((tmp_path / "out" / "failed").iterdir()) == []
+    _assert_is_the_synthetic_trace(traces[MPA_RECORD])
+    assert (
+        "Depth was converted from cm to m"
+        in set(traces[MPA_RECORD]["inferred_unit_conversions"]).pop()
+    )
+
+
+def test_a_comma_between_numbers_of_a_comma_separated_file_is_not_a_decimal_comma(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    # A file may quote a number with a thousands separator, or hold text
+    # with commas; only a semicolon-separated file has decimal commas.
+    text = synthetic.trace_csv(
+        "qc (MPa)", synthetic.cone_resistances(1.0), preamble=["Job;1,5;north"]
+    )
+
+    traces = extract(one_record(tmp_path, text), tmp_path / "out", defaults)
+
+    assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()
+
+
 @pytest.mark.parametrize("unnamed_first_column", ["row number", "time"])
 def test_names_stand_over_their_own_values_when_the_first_column_has_no_name(
     defaults: CptParameters, tmp_path: Path, unnamed_first_column: str

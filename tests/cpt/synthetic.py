@@ -99,6 +99,48 @@ def right_aligned_trace(unnamed_first_column: str | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def counter_logger_file(delimiter: str = ",", decimal: str = ".") -> str:
+    """Build a file as one make of cone logger writes it.
+
+    A preamble of settings, then a table whose ``Depth`` is a count of
+    centimetres (1, 2, 3, ...) and whose columns carry no units: ``Qc`` is
+    in MPa, ``Fs`` and ``U2`` in kPa. Some of these loggers write decimal
+    commas between semicolons.
+    """
+
+    def written(value: float) -> str:
+        return str(value).replace(".", decimal)
+
+    lines = [
+        delimiter.join(cells)
+        for cells in (
+            ("Location:", ""),
+            ("Date:", "12/02/2021 22:36:37"),
+            ("Probe Code:", "Mks868"),
+            ("P. Qc:", "180500"),
+            ("Z. Qc:", "3914", written(21.68), "3909", written(21.65), written(0.03)),
+            ("Depth", "Qc", "Fs", "U2", "Rf", "Tilt", "Speed", "Time"),
+        )
+    ]
+    for count, (_depth, qc, fs, u, time) in enumerate(trace_rows(), start=1):
+        cells = (
+            count,
+            qc,
+            round(fs * 1000, 1),
+            round(u * 1000, 1),
+            0.5,
+            1.8,
+            1.7,
+            time,
+        )
+        lines.append(
+            delimiter.join(
+                str(cell) if isinstance(cell, int) else written(cell) for cell in cells
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
 def write_record(
     source_dir: Path, record_id: int, text: str, suffix: str = ".csv"
 ) -> Path:
