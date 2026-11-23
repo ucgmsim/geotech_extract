@@ -73,16 +73,25 @@ def trace_with_a_row_of_units(delimiter: str = ",") -> str:
     return "\n".join(lines) + "\n"
 
 
-def right_aligned_trace() -> str:
+def right_aligned_trace(unnamed_first_column: str | None = None) -> str:
     """Build a text file of columns nine characters wide, right aligned.
 
     Every line starts with spaces, as sounding software writes such files.
+    With ``unnamed_first_column``, the values have one more column on the
+    left than the header has names: ``"row number"`` or ``"time"``.
     """
-    rows = [("depth", "qc", "fs", "u", "t"), ("(m)", "(MPa)", "(MPa)", "(MPa)", "(s)")]
+    names, units = ("depth", "qc", "fs", "u"), ("(m)", "(MPa)", "(MPa)", "(MPa)")
+    values = [row[:4] for row in trace_rows()]
+    if unnamed_first_column is None:
+        rows = [(*names, "t"), (*units, "(s)"), *trace_rows()]
+    elif unnamed_first_column == "row number":
+        numbered = [(number, *row) for number, row in enumerate(values, start=1)]
+        rows = [("", *names), ("", *units), *numbered]
+    else:
+        timed = [(row[4], *row[:4]) for row in trace_rows()]
+        rows = [("", *names), ("", *units), *timed]
     lines = ["Sounding 12", ""]
-    lines += [
-        "".join(f"{value!s:>9}" for value in row) for row in [*rows, *trace_rows()]
-    ]
+    lines += ["".join(f"{value!s:>9}" for value in row) for row in rows]
     return "\n".join(lines) + "\n"
 
 

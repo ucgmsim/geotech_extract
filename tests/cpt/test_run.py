@@ -241,6 +241,27 @@ def test_a_text_file_with_a_row_of_units_under_its_names_is_extracted(
     ]
 
 
+@pytest.mark.parametrize("unnamed_first_column", ["row number", "time"])
+def test_names_stand_over_their_own_values_when_the_first_column_has_no_name(
+    defaults: CptParameters, tmp_path: Path, unnamed_first_column: str
+) -> None:
+    inputs = one_record(
+        tmp_path, synthetic.right_aligned_trace(unnamed_first_column), ".txt"
+    )
+
+    traces = extract(inputs, tmp_path / "out", defaults)
+
+    assert list((tmp_path / "out" / "failed").iterdir()) == []
+    assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()
+    assert traces[MPA_RECORD]["qc"].tolist() == synthetic.cone_resistances(1.0)
+    assert traces[MPA_RECORD]["fs"].tolist() == [
+        row[2] for row in synthetic.trace_rows()
+    ]
+    assert traces[MPA_RECORD]["u"].tolist() == [
+        row[3] for row in synthetic.trace_rows()
+    ]
+
+
 def test_a_right_aligned_text_file_is_extracted_with_its_own_columns(
     defaults: CptParameters, tmp_path: Path
 ) -> None:

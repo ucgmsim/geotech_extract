@@ -1303,7 +1303,7 @@ def _header_of_delimited_file(
 def _header_of_whitespace_delimited_file(
     raw_lines: Sequence[str],
     header_row_indices: Sequence[int],
-) -> list[str]:
+) -> list[Any]:
     """Make one header from the header rows of a whitespace-delimited file.
 
     In such a file a name and its unit stand in one column of characters,
@@ -1311,6 +1311,8 @@ def _header_of_whitespace_delimited_file(
     column has no unit, and a file with right-aligned columns starts every
     line with spaces. Counting the words of each row would put a unit under
     the wrong name, or every name one column to the right of its values.
+    The values can also have a column that no name stands over: a row
+    number or a time on the left.
 
     Parameters
     ----------
@@ -1321,10 +1323,13 @@ def _header_of_whitespace_delimited_file(
 
     Returns
     -------
-    list[str]
+    list[Any]
         A cell for each word of the header row that has the most words (the
         first such row): that word, with the word of each other header row
-        that shares the most characters of its column, top row first.
+        that shares the most characters of its column, top row first. If
+        the first row of values after the header has more values than
+        that, a cell for each value instead: the name that stands over it,
+        or NaN where none does.
     """
     words = {
         index: [
@@ -1343,7 +1348,29 @@ def _header_of_whitespace_delimited_file(
             shared = [min(end, stop) - max(start, begin) for begin, stop, _ in names]
             if shared and max(shared) > 0:
                 cells[shared.index(max(shared))].append((index, word))
-    return [" ".join(word for _, word in sorted(cell)) for cell in cells]
+    header = [" ".join(word for _, word in sorted(cell)) for cell in cells]
+
+    values = next(
+        (
+            [(match.start(), match.end()) for match in re.finditer(r"\S+", line)]
+            for line in raw_lines[max(header_row_indices) + 1 :]
+            if line.strip()
+        ),
+        [],
+    )
+    if len(values) <= len(names):
+        return header
+    # More values than names: each name goes over the value it shares the
+    # most characters with. If a name stands over no value, or two names
+    # over one, the names are left where they are, over the first values.
+    placed: list[Any] = [np.nan] * len(values)
+    for (start, end, _), cell in zip(names, header, strict=True):
+        shared = [min(end, stop) - max(start, begin) for begin, stop in values]
+        column = shared.index(max(shared))
+        if max(shared) <= 0 or isinstance(placed[column], str):
+            return header
+        placed[column] = cell
+    return placed
 
 
 def safe_load_csv_or_txt(

@@ -55,7 +55,9 @@ Changes that alter what the package produces or how it is used.
   are. A name over its unit (`u` over `MPa`) is now found, where the two
   joined with an underscore were not. In a whitespace-delimited file a unit
   goes with the name it stands under, so a file with right-aligned columns
-  no longer has every name one column to the right of its values.
+  no longer has every name one column to the right of its values. Where the
+  values have a column that no name stands over (a row number or a time on
+  the left), each name goes over its own values.
 - A CPT text file that holds another table after its trace (a table of soil
   layers, say) is extracted. Before, the words of that table made every
   number of the file read as text, the trace was taken to end at its first
