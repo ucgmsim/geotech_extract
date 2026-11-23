@@ -1,0 +1,331 @@
+"""Choosing a borehole's groundwater depth from the water readings of an AGS file."""
+
+from datetime import datetime
+
+import pandas as pd
+import pytest
+
+from geotech_extract.borehole import groundwater
+from geotech_extract.borehole.groundwater import GroundwaterLevel, Reading
+
+
+def table(columns: list[str], *rows: tuple[str, ...]) -> pd.DataFrame:
+    """Build a group as the AGS parser returns one: units, types, then data."""
+    blank = [""] * len(columns)
+    body = [["UNIT", *blank], ["TYPE", *blank], *(["DATA", *row] for row in rows)]
+    return pd.DataFrame(body, columns=pd.Index(["HEADING", *columns]))
+
+
+def strike(depth: str, time: str = "") -> Reading:
+    return Reading("WSTG_DPTH", depth, time, "")
+
+
+def choose(*readings: Reading, hole_depth_m: float | None = 20.0) -> GroundwaterLevel:
+    return groundwater.choose_level(readings, hole_depth_m, 0, 1000)
+
+
+def decisions(level: GroundwaterLevel) -> list[tuple[object, ...]]:
+    return [
+        (row["depth_m"], row["usable"], row["rejection_reason"], row["adopted"])
+        for row in level.rows
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2012-08-28T18:30", datetime(2012, 8, 28, 18, 30)),
+        ("2012-08-28T18:30:15", datetime(2012, 8, 28, 18, 30, 15)),
+        ("2012-08-28T18:30:00+12:00", datetime(2012, 8, 28, 18, 30)),
+        ("2012-08-28 18:30", datetime(2012, 8, 28, 18, 30)),
+        (" 2012-08-28 ", datetime(2012, 8, 28)),
+        ("14/10/2012 8:00:00 a.m.", datetime(2012, 10, 14, 8)),
+        ("14/10/2012 5:00:00 PM", datetime(2012, 10, 14, 17)),
+        ("7/09/2012 12:15:00 am", datetime(2012, 9, 7, 0, 15)),
+        ("7/09/2012 12:15:00 pm", datetime(2012, 9, 7, 12, 15)),
+        ("28/09/2012", datetime(2012, 9, 28)),
+        ("28/09/2012 17:45", datetime(2012, 9, 28, 17, 45)),
+    ],
+)
+def test_times_are_read_in_the_forms_the_files_use(
+    text: str, expected: datetime
+) -> None:
+    assert groundwater.parse_time(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "  ",
+        "<blank>",
+        "yesterday",
+        "31/02/2012",
+        "2012-13-01",
+        "1/1/2012 25:00",
+        "1/1/2012 13:00 pm",
+    ],
+)
+def test_text_that_is_not_a_time_is_undated(text: str) -> None:
+    assert groundwater.parse_time(text) is None
+
+
+STRIKES = table(
+    ["LOCA_ID", "WSTG_DPTH"], ("BH01", "1.10"), ("BH02", "2.20"), ("BH01", "3.30")
+)
+
+
+def depths(rows: pd.DataFrame) -> list[str]:
+    return list(rows["WSTG_DPTH"])
+
+
+def test_a_group_without_a_location_column_is_all_the_boreholes_own() -> None:
+    group = table(["WSTG_DPTH"], ("1.10",), ("2.20",))
+
+    assert depths(groundwater.own_rows(group, ["BH01", "BH02"], "BH01")) == [
+        "1.10",
+        "2.20",
+    ]
+
+
+def test_the_matched_borehole_is_picked_from_a_file_that_names_several() -> None:
+    own = groundwater.own_rows(STRIKES, ["BH01", "BH02"], " bh01")
+
+    assert depths(own) == ["1.10", "3.30"]
+
+
+def test_no_row_is_taken_when_a_file_names_several_and_none_matched() -> None:
+    assert groundwater.own_rows(STRIKES, ["BH01", "BH02"], None).empty
+
+
+def test_a_group_that_holds_only_another_borehole_gives_no_rows() -> None:
+    others = table(["LOCA_ID", "WSTG_DPTH"], ("BH02", "2.20"))
+
+    assert groundwater.own_rows(others, ["BH01"], None).empty
+    assert groundwater.own_rows(others, ["BH01", "BH02"], "BH01").empty
+
+
+def test_the_only_borehole_named_is_the_files_own() -> None:
+    assert depths(groundwater.own_rows(STRIKES, ["BH02"], None)) == ["2.20"]
+
+
+def test_a_file_that_names_no_borehole_keeps_a_group_of_one_location() -> None:
+    one = table(["LOCA_ID", "WSTG_DPTH"], ("BH05", "1.10"), ("BH05 ", "3.30"))
+
+    assert depths(groundwater.own_rows(one, [], None)) == ["1.10", "3.30"]
+    assert groundwater.own_rows(STRIKES, [], None).empty
+
+
+def test_an_older_file_names_its_borehole_in_hole_id() -> None:
+    group = table(["HOLE_ID", "WSTG_DPTH"], ("BH01", "1.10"), ("BH02", "2.20"))
+
+    assert depths(groundwater.own_rows(group, ["BH01", "BH02"], "BH02")) == ["2.20"]
+
+
+TABLES = {
+    "ISPT": table(
+        ["LOCA_ID", "ISPT_TOP", "ISPT_WAT"],
+        ("BH01", "1.50", ""),
+        ("BH01", "3.00", "2.75"),
+        ("BH02", "14.50", "9.00"),
+    ),
+    "WSTG": table(
+        ["LOCA_ID", "WSTG_DPTH", "WSTG_DTIM", "WSTG_REM"],
+        ("BH01", "3.20", "2020-03-02T09:00", "Waterlevel"),
+        ("BH02", "0.80", "", ""),
+        ("BH01", "  ", "", ""),
+        ("BH01", "0.00", "", "seepage"),
+    ),
+    "PTIM": table(
+        ["LOCA_ID", "PTIM_DTIM", "PTIM_DPTH", "PTIM_WAT", "PTIM_REM"],
+        ("BH01", "2020-03-01T17:00", "6.00", "dry", "end of shift"),
+        ("BH01", "2020-03-02T08:00", "-999.00", "4.10", ""),
+    ),
+    "LOCA": table(["LOCA_ID", "LOCA_FDEP"], ("BH01", "10.00"), ("BH02", "25.00")),
+    "HDPH": table(["LOCA_ID", "HDPH_BASE"], ("BH01", "4.00"), ("BH01", "unknown")),
+    "GEOL": table(["LOCA_ID", "GEOL_BASE"], ("BH01", "10.45"), ("BH01", "")),
+}
+
+
+def test_readings_come_from_strikes_then_progress_then_spt_rows() -> None:
+    readings = groundwater.read_readings(TABLES, ["BH01", "BH02"], "BH01")
+
+    assert readings == [
+        Reading("WSTG_DPTH", "3.20", "2020-03-02T09:00", "Waterlevel"),
+        Reading("WSTG_DPTH", "0.00", "", "seepage"),
+        Reading("PTIM_WAT", "dry", "2020-03-01T17:00", "end of shift"),
+        Reading("PTIM_WAT", "4.10", "2020-03-02T08:00", ""),
+        Reading("ISPT_WAT", "2.75", "", ""),
+    ]
+
+
+def test_groups_and_columns_a_file_lacks_give_no_readings() -> None:
+    tables = {
+        "WSTG": table(["LOCA_ID", "WSTG_REM"], ("BH01", "none seen")),
+        "PTIM": table(["LOCA_ID", "PTIM_WAT"], ("BH01", "1.25")),
+    }
+
+    assert groundwater.read_readings({}, ["BH01"], None) == []
+    assert groundwater.read_readings(tables, ["BH01"], None) == [
+        Reading("PTIM_WAT", "1.25", "", "")
+    ]
+
+
+def test_the_boreholes_depth_is_the_deepest_its_own_rows_show() -> None:
+    assert groundwater.borehole_depth(TABLES, ["BH01", "BH02"], "BH01") == 10.45
+    assert groundwater.borehole_depth(TABLES, ["BH01", "BH02"], "BH02") == 25.0
+
+
+def test_a_file_without_a_usable_depth_has_no_borehole_depth() -> None:
+    tables = {
+        "PTIM": table(["LOCA_ID", "PTIM_DPTH"], ("BH01", "-999.00"), ("BH01", "0.00")),
+        "LOCA": table(["LOCA_ID", "LOCA_FDEP"], ("BH01", ""), ("BH01", "deep")),
+    }
+
+    assert groundwater.borehole_depth(tables, ["BH01"], None) is None
+    assert groundwater.borehole_depth({}, ["BH01"], None) is None
+
+
+def test_the_only_usable_reading_is_adopted() -> None:
+    level = choose(strike("3.20", "2020-03-02T09:00"))
+
+    assert level.adopted_m == 3.2
+    assert level.rows == [
+        {
+            "source": "WSTG_DPTH",
+            "raw_value": "3.20",
+            "raw_time": "2020-03-02T09:00",
+            "remark": "",
+            "depth_m": 3.2,
+            "time": "2020-03-02T09:00:00",
+            "hole_depth_m": 20.0,
+            "usable": True,
+            "rejection_reason": None,
+            "adopted": True,
+            "adoption_basis": "only usable reading",
+            "usable_readings": 1,
+            "usable_spread_m": 0.0,
+        }
+    ]
+
+
+def test_the_earliest_dated_reading_is_adopted_over_a_shallower_later_one() -> None:
+    level = choose(
+        strike("0.70", "2020-03-03T08:00"),
+        strike("2.90", "2/03/2020 8:00:00 a.m."),
+        strike("1.80", "2020-03-04"),
+    )
+
+    assert level.adopted_m == 2.9
+    assert [row["adopted"] for row in level.rows] == [False, True, False]
+    assert [row["adoption_basis"] for row in level.rows] == [
+        None,
+        "earliest dated",
+        None,
+    ]
+    assert {row["usable_readings"] for row in level.rows} == {3}
+    assert {row["usable_spread_m"] for row in level.rows} == {2.2}
+
+
+def test_readings_at_the_same_earliest_time_give_the_shallower() -> None:
+    level = choose(
+        strike("2.90", "2020-03-02"),
+        strike("1.40", "2020-03-02"),
+        strike("0.50", "2020-03-05"),
+    )
+
+    assert level.adopted_m == 1.4
+
+
+def test_a_dated_reading_is_adopted_over_a_shallower_undated_one() -> None:
+    level = choose(strike("0.70"), strike("2.90", "2020-03-02T09:00"))
+
+    assert level.adopted_m == 2.9
+    assert level.rows[1]["adoption_basis"] == "earliest dated"
+
+
+def test_the_shallowest_reading_is_adopted_when_none_is_dated() -> None:
+    level = choose(strike("2.90"), strike("0.70", "sometime"), strike("0.70"))
+
+    assert level.adopted_m == 0.7
+    assert [row["adopted"] for row in level.rows] == [False, True, False]
+    assert level.rows[1]["adoption_basis"] == "shallowest, none dated"
+    assert level.rows[1]["time"] is None
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "depth_m", "reason"),
+    [
+        ("dry", None, "not a number"),
+        ("nan", None, "not a number"),
+        ("inf", None, "not a number"),
+        ("-1.2", -1.2, "negative"),
+        ("0.00", 0.0, "zero"),
+        ("1500", 1500.0, "outside the allowed bounds"),
+        ("75.00", 75.0, "deeper than the borehole"),
+    ],
+)
+def test_a_reading_that_cannot_be_a_water_depth_is_rejected(
+    raw_value: str, depth_m: float | None, reason: str
+) -> None:
+    level = choose(strike(raw_value, "2020-03-01"), strike("3.20", "2020-03-02"))
+
+    assert level.adopted_m == 3.2
+    assert decisions(level) == [
+        (depth_m, False, reason, False),
+        (3.2, True, None, True),
+    ]
+    assert level.rows[0]["usable_readings"] == 1
+    assert level.rows[1]["adoption_basis"] == "only usable reading"
+
+
+def test_the_allowed_bounds_are_the_ones_given() -> None:
+    level = groundwater.choose_level([strike("2.50"), strike("1.50")], 20.0, 2, 1000)
+
+    assert decisions(level) == [
+        (2.5, True, None, True),
+        (1.5, False, "outside the allowed bounds", False),
+    ]
+
+
+def test_a_reading_at_the_bottom_of_the_borehole_is_usable() -> None:
+    assert choose(strike("15.45"), hole_depth_m=15.45).adopted_m == 15.45
+    assert choose(strike("15.46"), hole_depth_m=15.45).adopted_m is None
+
+
+def test_the_depth_check_is_skipped_when_the_boreholes_depth_is_unknown() -> None:
+    level = choose(strike("75.00"), hole_depth_m=None)
+
+    assert level.adopted_m == 75.0
+    assert level.rows[0]["hole_depth_m"] is None
+
+
+def test_nothing_is_adopted_when_no_reading_is_usable() -> None:
+    level = choose(strike("dry"), strike("0.00"))
+
+    assert level.adopted_m is None
+    assert decisions(level) == [
+        (None, False, "not a number", False),
+        (0.0, False, "zero", False),
+    ]
+    assert [row["usable_readings"] for row in level.rows] == [0, 0]
+    assert [row["usable_spread_m"] for row in level.rows] == [None, None]
+
+
+def test_a_borehole_without_readings_has_no_level() -> None:
+    assert choose() == GroundwaterLevel(None, [])
+
+
+def test_a_files_tables_give_its_level() -> None:
+    level = groundwater.groundwater_level(TABLES, ["BH01", "BH02"], "BH01", 0, 1000)
+
+    assert level.adopted_m == 4.1
+    assert decisions(level) == [
+        (3.2, True, None, False),
+        (0.0, False, "zero", False),
+        (None, False, "not a number", False),
+        (4.1, True, None, True),
+        (2.75, True, None, False),
+    ]
+    assert {row["hole_depth_m"] for row in level.rows} == {10.45}
+    assert list(level.rows[0]) == list(groundwater.REPORT_COLUMNS[2:])
