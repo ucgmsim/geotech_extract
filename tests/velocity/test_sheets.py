@@ -1,0 +1,77 @@
+"""Reading the cells of spreadsheet and text files."""
+
+from pathlib import Path
+
+import pytest
+
+from geotech_extract.velocity import sheets
+from tests.velocity import synthetic
+
+
+def test_a_workbook_gives_the_cells_of_each_sheet(tmp_path: Path) -> None:
+    path = synthetic.write_workbook(
+        tmp_path / "book.xlsx",
+        {"CPT Data": [["Depth (m)", "qc"], [0.02, 5.5]], "Seismic": synthetic.SEISMIC},
+    )
+
+    grids = sheets.read_grids(path)
+
+    assert list(grids) == ["CPT Data", "Seismic"]
+    assert grids["CPT Data"] == [["Depth (m)", "qc"], [0.02, 5.5]]
+    assert grids["Seismic"][0] == ["Depth (m)", "Vs (m/s)"]
+    assert grids["Seismic"][2] == [1.5, 180]
+
+
+def test_the_format_is_taken_from_the_content_not_the_name(tmp_path: Path) -> None:
+    workbook = synthetic.write_workbook(tmp_path / "old.xls", {"S": synthetic.SEISMIC})
+    text = synthetic.write_text(tmp_path / "text.xls", synthetic.SEISMIC, "\t")
+
+    assert sheets.read_grids(workbook)["S"][1] == [1, 150]
+    assert sheets.read_grids(text) == {
+        "": [["Depth (m)", "Vs (m/s)"], ["1", "150"], ["1.5", "180"], ["2", "210"]]
+    }
+
+
+@pytest.mark.parametrize("delimiter", [",", ";", "\t", "|"])
+def test_a_text_file_is_split_on_its_commonest_delimiter(
+    tmp_path: Path, delimiter: str
+) -> None:
+    rows = [["Site: 4, north", "", ""], ["Depth (m)", "Vs (m/s)", "x"], [1, 150, 2]]
+    if delimiter == ",":
+        rows[0] = ["Site 4", "", ""]
+    path = synthetic.write_text(tmp_path / "data.csv", rows, delimiter)
+
+    grid = sheets.read_grids(path)[""]
+
+    assert grid[1] == ["Depth (m)", "Vs (m/s)", "x"]
+    assert grid[2] == ["1", "150", "2"]
+
+
+def test_quoted_cells_and_other_encodings_are_read(tmp_path: Path) -> None:
+    path = tmp_path / "data.txt"
+    path.write_bytes(
+        '"Depth, m","Vs (m/s)","\xb5 strain"\r\n1,150,3\r\n'.encode("cp1252")
+    )
+
+    assert sheets.read_grids(path)[""] == [
+        ["Depth, m", "Vs (m/s)", "µ strain"],
+        ["1", "150", "3"],
+    ]
+
+
+def test_an_empty_file_has_one_empty_grid(tmp_path: Path) -> None:
+    path = tmp_path / "empty.csv"
+    path.write_bytes(b"")
+
+    assert sheets.read_grids(path) == {"": []}
+
+
+def test_a_file_that_cannot_be_opened_as_what_it_is_says_so(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.xlsx"
+    broken.write_bytes(b"PK\x03\x04 this is not a workbook")
+    old_format = tmp_path / "broken.xls"
+    old_format.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 nor is this")
+
+    for path in (broken, old_format, tmp_path / "missing.xlsx"):
+        with pytest.raises(sheets.UnreadableFileError, match=path.name):
+            sheets.read_grids(path)

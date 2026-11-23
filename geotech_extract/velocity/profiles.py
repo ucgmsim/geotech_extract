@@ -11,6 +11,7 @@ measured profile.
 
 import itertools
 import math
+import numbers
 import re
 import statistics
 from collections.abc import Sequence
@@ -92,6 +93,8 @@ class VelocityColumn:
 
     Parameters
     ----------
+    column_index : int
+        The position of the column in its sheet, counted from zero.
     header : str
         The cells of the column's header, top to bottom, joined by `` | ``.
     wave_type : str
@@ -115,6 +118,7 @@ class VelocityColumn:
         Why the column is not a measured profile, or None if it is one.
     """
 
+    column_index: int
     header: str
     wave_type: str
     depth_kind: str | None
@@ -172,7 +176,7 @@ def _number(cell: Any) -> float | None:
     """
     if isinstance(cell, bool):
         return None
-    if isinstance(cell, int | float):
+    if isinstance(cell, numbers.Real):
         return float(cell) if math.isfinite(cell) else None
     if isinstance(cell, str) and _NUMBER.fullmatch(cell.strip()):
         return float(cell)
@@ -503,6 +507,7 @@ def velocity_columns(
             spacing = _median_spacing(reading_depths)
             found.append(
                 VelocityColumn(
+                    column_index=column,
                     header=header,
                     wave_type=wave_type,
                     depth_kind=depth_kind or None,
