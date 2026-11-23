@@ -129,15 +129,16 @@ class VelocityColumn:
         the wave, in the order of the sheet.
     values : int
         How many numeric cells the column has from its header down to where
-        its depths stop increasing.
+        a depth is less than the one before.
     out_of_bounds : int
         How many of those are outside the bounds for the wave.
     ignored_below : int
         How many numeric cells the column has below that point. They belong
         to something else, such as another table lower in the sheet.
     median_spacing_m : float or None
-        The median distance between the distinct depths of the readings, or
-        None if they have fewer than two distinct depths.
+        The median distance between one reading and the next, or None if
+        there are fewer than two readings. Readings recorded again and again
+        at one depth, as a signal is, have a spacing of zero.
     rejection_reason : str or None
         Why the column is not a measured profile, or None if it is one.
     """
@@ -395,25 +396,24 @@ def _depth_columns(
 
 
 def _median_spacing(depths: Sequence[float]) -> float | None:
-    """Return the median distance between the distinct depths of readings.
+    """Return the median distance between one reading and the next.
 
     Parameters
     ----------
     depths : Sequence[float]
-        The depth of each reading: its one depth, or the top of its
-        interval.
+        The depth of each reading in the order of the sheet: its one depth,
+        or the top of its interval.
 
     Returns
     -------
     float or None
-        The median difference between neighbouring distinct depths, or None
-        if there are fewer than two distinct depths.
+        The median difference between the depths of neighbouring readings,
+        or None if there are fewer than two readings.
     """
-    distinct = sorted(set(depths))
-    if len(distinct) < 2:
+    if len(depths) < 2:
         return None
     return statistics.median(
-        later - earlier for earlier, later in itertools.pairwise(distinct)
+        later - earlier for earlier, later in itertools.pairwise(depths)
     )
 
 
@@ -519,8 +519,8 @@ def velocity_columns(
     side, or one depth. A column headed as the depth of something else is
     not a depth column.
 
-    A column's readings end where its depths stop increasing: what lies
-    below is another table, or a signal recorded at one depth.
+    A column's readings end where a depth is less than the one before:
+    what lies below is another table.
 
     A column is a measured profile unless, in this order: the sheet gives it
     no depth; it has fewer than two readings; its header numbers the
@@ -584,9 +584,9 @@ def velocity_columns(
                 if ignored_below or (
                     first_depth is not None
                     and deepest is not None
-                    and first_depth <= deepest
+                    and first_depth < deepest
                 ):
-                    # The depths have stopped increasing: the table has ended.
+                    # A depth above the one before: the table has ended.
                     ignored_below += 1
                     continue
                 if first_depth is not None:

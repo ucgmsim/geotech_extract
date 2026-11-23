@@ -70,6 +70,12 @@ def load_velocity(
         numbered in the order of the report.
     measurements_path : Path
         The readings of the accepted profiles that the extraction wrote.
+
+    Raises
+    ------
+    ValueError
+        If the readings found for a profile are not as many as its report
+        row counts, as when the two files are not from the same run.
     """
     indexed = set(pd.read_csv(index_path, usecols=["nzgd_id"])["nzgd_id"].astype(str))
     report = _read_as_text(columns_path)
@@ -83,6 +89,17 @@ def load_velocity(
         how="inner",
         validate="many_to_one",
     )
+
+    # Every profile must have all the readings its report row counts: a
+    # profile loaded without them would look like data and hold none.
+    found = measurements["velocity_id"].value_counts()
+    for row in profiles.itertuples(index=False):
+        if int(found.get(row.velocity_id, 0)) != int(row.readings):
+            raise ValueError(
+                f"{row.file_name} of record {row.nzgd_id}: "
+                f"{found.get(row.velocity_id, 0)} readings were found for a profile "
+                f"that the report of velocity columns gives {row.readings}"
+            )
 
     profile_rows = [
         (

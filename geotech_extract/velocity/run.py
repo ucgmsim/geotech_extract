@@ -56,6 +56,16 @@ MEASUREMENT_COLUMNS = (
 """The columns of the file of readings of the accepted profiles, in order.
 The first five identify the profile a reading belongs to."""
 
+# The report's columns of whole numbers. They are empty in the row of a file
+# that could not be read, and must still be written as whole numbers.
+_WHOLE_NUMBER_COLUMNS = [
+    "column_number",
+    "header_row",
+    "values",
+    "out_of_bounds",
+    "ignored_below",
+    "readings",
+]
 _CPT_RECORD_TYPE = "SCP"
 _RECORDS_PER_TASK = 20
 
@@ -325,9 +335,16 @@ def extract_velocity_profiles(
             report.extend(record_report)
             measurements.extend(record_measurements)
 
-    for path, rows, columns in (
-        (columns_path, report, COLUMN_REPORT_COLUMNS),
-        (measurements_path, measurements, MEASUREMENT_COLUMNS),
+    report_frame = pd.DataFrame(report, columns=pd.Index(COLUMN_REPORT_COLUMNS))
+    report_frame[_WHOLE_NUMBER_COLUMNS] = report_frame[_WHOLE_NUMBER_COLUMNS].astype(
+        "Int64"
+    )
+    measurement_frame = pd.DataFrame(
+        measurements, columns=pd.Index(MEASUREMENT_COLUMNS)
+    )
+    for path, frame in (
+        (columns_path, report_frame),
+        (measurements_path, measurement_frame),
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame(rows, columns=pd.Index(columns)).to_csv(path, index=False)
+        frame.to_csv(path, index=False)

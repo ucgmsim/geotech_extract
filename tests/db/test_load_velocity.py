@@ -207,6 +207,27 @@ def test_two_tables_in_the_same_column_keep_their_own_readings(tmp_path: Path) -
     ) == [(1, 101.0), (1, 180.0), (1, 210.0), (2, 102.0), (2, 180.0), (2, 210.0)]
 
 
+def test_profiles_are_loaded_beside_a_file_that_could_not_be_read(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "files" / "5").mkdir(parents=True)
+    (tmp_path / "files" / "5" / "SCPT_5_Raw00.xlsx").write_bytes(b"PK\x03\x04 no")
+
+    database = one_record(tmp_path, {"Seismic": synthetic.SEISMIC})
+
+    assert rows(database, "SELECT COUNT(*) FROM velocityprofile") == [(1,)]
+    assert rows(database, "SELECT COUNT(*) FROM velocitymeasurements") == [(3,)]
+
+
+def test_a_profile_whose_readings_are_not_all_there_is_refused(tmp_path: Path) -> None:
+    one_record(tmp_path, {"Seismic": synthetic.SEISMIC})
+    readings = tmp_path / "velocity_measurements.csv"
+    readings.write_text("\n".join(readings.read_text().splitlines()[:-1]) + "\n")
+
+    with pytest.raises(ValueError, match=r"SCPT_5_Raw01\.xlsx.*2 readings.*report.* 3"):
+        load(tmp_path)
+
+
 def test_loading_again_replaces_what_was_loaded(extracted: Path) -> None:
     database = load(extracted)
     report = pd.read_csv(extracted / "velocity_columns.csv")

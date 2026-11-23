@@ -367,6 +367,30 @@ def test_the_cpt_records_of_the_index_are_read_in_order(source: Path) -> None:
     assert readings["depth_m"].tolist() == [1, 1.5, 2, 1, 1.5, 2]
 
 
+def test_whole_numbers_are_written_as_whole_numbers(source: Path) -> None:
+    # A file that cannot be read has a report row without a column number.
+    (source / "files" / str(RECORD) / "CPT_5_Raw00.xlsx").write_bytes(b"PK\x03\x04 no")
+    columns = source / "velocity_columns.csv"
+
+    run.extract_velocity_profiles(
+        source / "index.csv",
+        source / "files",
+        columns,
+        source / "velocity_measurements.csv",
+        PARAMETERS,
+        2,
+    )
+
+    unreadable, estimate = (
+        line.split(",") for line in columns.read_text().splitlines()[1:3]
+    )
+    assert unreadable[:2] == ["5", "CPT_5_Raw00.xlsx"]
+    assert unreadable[2:16] == [""] * 14
+    assert unreadable[16] == "unreadable file"
+    assert estimate[:5] == ["5", "SCPT_5_Raw01.xlsx", "CPT Data", "3", "1"]
+    assert estimate[9:13] == ["60", "0", "0", "60"]
+
+
 def test_a_run_that_finds_nothing_writes_files_with_only_their_headers(
     tmp_path: Path,
 ) -> None:

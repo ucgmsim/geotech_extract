@@ -344,11 +344,11 @@ def test_ragged_rows_and_an_empty_grid_are_read() -> None:
     assert find([]) == []
 
 
-def test_readings_at_one_depth_have_no_spacing() -> None:
+def test_readings_all_at_one_depth_are_not_a_profile() -> None:
     (column,) = find([["Depth (m)", "Vs (m/s)"], [1, 150], [1, 180]])
 
-    assert column.median_spacing_m is None
-    assert column.rejection_reason == "fewer than two readings"
+    assert column.median_spacing_m == 0.0
+    assert column.rejection_reason == "a value on nearly every CPT row: an estimate"
 
 
 def test_the_depth_column_is_the_one_nearest_the_velocity() -> None:
@@ -448,13 +448,26 @@ def test_a_profile_ends_where_its_depths_stop_increasing() -> None:
 
 def test_one_depth_repeated_down_a_sheet_is_not_a_profile() -> None:
     # A sheet of recorded signals has the test depth on every row.
-    grid = [["Test Depth (m)", "Vs (m/s)"], *([0.96, 150 + row] for row in range(50))]
+    rows = [[0.96, 150 + row] for row in range(50)]
+    rows += [[1.96, 150 + row] for row in range(50)]
+    grid = [["Test Depth (m)", "Vs (m/s)"], *rows]
 
     (column,) = find(grid)
 
-    assert len(column.readings) == 1
-    assert column.ignored_below == 49
-    assert column.rejection_reason == "fewer than two readings"
+    assert len(column.readings) == 100
+    assert column.median_spacing_m == 0.0
+    assert column.rejection_reason == "a value on nearly every CPT row: an estimate"
+
+
+def test_a_reading_repeated_at_one_depth_does_not_end_the_profile() -> None:
+    grid = [["Depth (m)", "Vs (m/s)"], [1, 150], [1, 152], [1.5, 180], [2, 210]]
+
+    (column,) = find(grid)
+
+    assert [reading.depth_m for reading in column.readings] == [1.0, 1.0, 1.5, 2.0]
+    assert column.ignored_below == 0
+    assert column.median_spacing_m == 0.5
+    assert column.accepted
 
 
 def test_each_velocity_column_takes_the_bounds_beside_it() -> None:
