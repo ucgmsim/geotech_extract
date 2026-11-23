@@ -167,12 +167,13 @@ density_related_keywords = [
 # ---------------------------------------------------------------------------
 
 [parameters.velocity]
-# A seismic test gives a reading every half metre or more. A column whose
-# readings are, in the median, closer together than this many metres has a
-# value on nearly every CPT row: it is an estimate from the CPT by a
-# correlation, and is not taken as a measured profile. An electric cone
-# records every 1 to 2 cm and a mechanical cone every 20 cm.
-min_reading_spacing_m = 0.25
+# A seismic CPT gives a reading every half metre or more and a crosshole
+# test every 15 to 20 cm. A column whose readings are, in the median, closer
+# together than this many metres has a value on every row of an electric
+# cone's trace (every 1 to 2 cm): it is an estimate from the CPT by a
+# correlation, and is not taken as a measured profile. An estimate on the
+# 20 cm rows of a mechanical cone is told by the trace it sits beside.
+min_reading_spacing_m = 0.1
 # A reading outside these bounds, in metres per second, is not used. They
 # catch other units and placeholders such as zero.
 s_wave_bounds_m_per_s = [10.0, 5000.0]

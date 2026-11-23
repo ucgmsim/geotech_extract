@@ -338,12 +338,13 @@ def source(tmp_path: Path) -> Path:
             "Seismic": synthetic.SEISMIC,
         },
     )
-    # A borehole record is not a CPT record, and record 6 has no folder.
-    synthetic.write_workbook(files / "7" / "BH_7.xlsx", {"S": synthetic.SEISMIC})
+    # A record of any type is read: record 7 is a borehole record that holds
+    # a velocity test. Record 6 has no folder.
+    synthetic.write_workbook(files / "7" / "VsVp_7.xlsx", {"S": synthetic.SEISMIC})
     return tmp_path
 
 
-def test_the_cpt_records_of_the_index_are_read_in_order(source: Path) -> None:
+def test_the_records_of_the_index_are_read_in_order(source: Path) -> None:
     columns = source / "out" / "velocity_columns.csv"
     measurements = source / "out" / "velocity_measurements.csv"
 
@@ -356,15 +357,26 @@ def test_the_cpt_records_of_the_index_are_read_in_order(source: Path) -> None:
     assert report[["nzgd_id", "sheet_name", "decision"]].to_dict("split")["data"] == [
         [RECORD, "CPT Data", "rejected"],
         [RECORD, "Seismic", "accepted"],
+        [7, "S", "accepted"],
         [9, "SCPT-01", "rejected"],
         [9, "SCPT-02", "accepted"],
     ]
-    assert report["sounding_match"].fillna("").tolist() == ["", "only", "", "matched"]
+    assert report["sounding_match"].fillna("").tolist() == [
+        "",
+        "only",
+        "only",
+        "",
+        "matched",
+    ]
     readings = pd.read_csv(measurements)
     assert list(readings.columns) == list(run.MEASUREMENT_COLUMNS)
-    assert readings["nzgd_id"].tolist() == [RECORD] * 3 + [9] * 3
-    assert readings["velocity_m_per_s"].tolist() == [150, 180, 210, 102, 180, 210]
-    assert readings["depth_m"].tolist() == [1, 1.5, 2, 1, 1.5, 2]
+    assert readings["nzgd_id"].tolist() == [RECORD] * 3 + [7] * 3 + [9] * 3
+    assert readings["velocity_m_per_s"].tolist() == [150, 180, 210] * 2 + [
+        102,
+        180,
+        210,
+    ]
+    assert readings["depth_m"].tolist() == [1, 1.5, 2] * 3
 
 
 def test_whole_numbers_are_written_as_whole_numbers(source: Path) -> None:

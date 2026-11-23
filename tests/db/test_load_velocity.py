@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.db.create import create_database
+from geotech_extract.db.load_records import load_records
 from geotech_extract.db.load_velocity import load_velocity
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.velocity import run
@@ -226,6 +227,53 @@ def test_a_profile_whose_readings_are_not_all_there_is_refused(tmp_path: Path) -
 
     with pytest.raises(ValueError, match=r"SCPT_5_Raw01\.xlsx.*2 readings.*report.* 3"):
         load(tmp_path)
+
+
+def test_a_record_with_only_a_profile_has_the_type_the_index_gives_it(
+    tmp_path: Path,
+) -> None:
+    index = pd.DataFrame(
+        {
+            "nzgd_id": [5, 6],
+            "Type": ["SCP", "RC"],
+            "InvestigationId": ["sCPT 5", "Crosshole 6"],
+            "Latitude": [-43.5, -43.6],
+            "Longitude": [172.6, 172.7],
+            "CreatedOn": ["2020-01-02", "2021-03-04"],
+            "LastModifiedOn": ["2022-01-02", "2022-03-04"],
+            "region": ["Region A"] * 2,
+            "district": ["District A"] * 2,
+            "city": ["City A"] * 2,
+            "suburb": ["Suburb A"] * 2,
+            "model_gwl_westerhoff_2018_m": [1.0, 2.0],
+            "model_gwl_nlm_2025_m": [1.5, 2.5],
+            "model_gwl_nlm_2025_stddev_m": [0.1, 0.2],
+            "model_vs30_foster_2019_m_per_s": [200.0, 250.0],
+            "model_vs30_stddev_foster_2019_ln": [0.3, 0.35],
+        }
+    )
+    index.to_csv(tmp_path / "index.csv", index=False)
+    for record_id in (5, 6):
+        synthetic.write_workbook(
+            tmp_path / "files" / str(record_id) / "Raw01.xlsx", {"S": synthetic.SEISMIC}
+        )
+    run.extract_velocity_profiles(
+        tmp_path / "index.csv",
+        tmp_path / "files",
+        tmp_path / "velocity_columns.csv",
+        tmp_path / "velocity_measurements.csv",
+        PARAMETERS,
+        1,
+    )
+    create_database(tmp_path / "main.db", index)
+    database = load(tmp_path)
+
+    load_records(database, tmp_path / "index.csv")
+
+    types = (
+        "SELECT r.nzgd_id, t.value FROM nzgdrecord r JOIN type t ON t.id = r.type_id"
+    )
+    assert rows(database, types + " ORDER BY r.nzgd_id") == [(5, "CPT"), (6, "BH")]
 
 
 def test_loading_again_replaces_what_was_loaded(extracted: Path) -> None:

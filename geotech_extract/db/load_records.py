@@ -92,8 +92,10 @@ def load_records(db_path: Path, index_path: Path) -> None:
     """Write a record row for every record that has a report or a profile.
 
     A record has a row if it has a CPT report, an SPT report or a velocity
-    profile. Velocity profiles come from CPT records, so a record that has
-    only a profile is given the CPT type.
+    profile. A record that has only a velocity profile takes its type from
+    the index: the CPT type if the index gives it the type ``SCP`` (a
+    seismic CPT) or gives no types, and the borehole type otherwise (a
+    crosshole test is filed as a borehole).
 
     Parameters
     ----------
@@ -110,9 +112,15 @@ def load_records(db_path: Path, index_path: Path) -> None:
         velocity_df = pd.read_sql_query("SELECT nzgd_id FROM velocityprofile", db)
 
     spt_ids = set(sptreport_df["nzgd_id"].unique().tolist())
-    cpt_ids = set(cpt_report_df["nzgd_id"].unique().tolist()) | set(
-        velocity_df["nzgd_id"].unique().tolist()
-    )
+    cpt_ids = set(cpt_report_df["nzgd_id"].unique().tolist())
+    only_a_profile = set(velocity_df["nzgd_id"].unique().tolist()) - spt_ids - cpt_ids
+    index_types = pd.read_csv(index_path, low_memory=False)
+    if "Type" in index_types:
+        cone_tests = set(index_types.loc[index_types["Type"] == "SCP", "nzgd_id"])
+    else:
+        cone_tests = only_a_profile
+    cpt_ids |= only_a_profile & cone_tests
+    spt_ids |= only_a_profile - cone_tests
     nzgd_ids_in_db = spt_ids.union(cpt_ids)
 
     metadata_df = pd.read_csv(index_path, low_memory=False)

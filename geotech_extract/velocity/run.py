@@ -1,4 +1,4 @@
-"""Extract the velocity profiles of every CPT record that has source files."""
+"""Extract the velocity profiles of every record that has source files."""
 
 import functools
 import itertools
@@ -66,7 +66,6 @@ _WHOLE_NUMBER_COLUMNS = [
     "ignored_below",
     "readings",
 ]
-_CPT_RECORD_TYPE = "SCP"
 _RECORDS_PER_TASK = 20
 
 
@@ -286,18 +285,18 @@ def extract_velocity_profiles(
     parameters: VelocityParameters,
     workers: int | None = None,
 ) -> None:
-    """Extract the measured velocity profiles of every CPT record.
+    """Extract the measured velocity profiles of every record.
 
-    The CPT records are those the index gives the type ``SCP``. The
-    spreadsheets and text files of each one that has a folder in
-    ``source_dir`` are searched for shear and pressure wave velocity
-    columns.
+    The spreadsheets and text files of each record of the index that has a
+    folder in ``source_dir`` are searched for shear and pressure wave
+    velocity columns, whatever the record's type: seismic CPTs are CPT
+    records, and crosshole tests are filed as boreholes.
 
     Parameters
     ----------
     index_path : Path
-        The record index, a CSV file with the columns ``nzgd_id`` and
-        ``Type`` and, optionally, ``InvestigationId``.
+        The record index, a CSV file with the column ``nzgd_id`` and,
+        optionally, ``InvestigationId``.
     source_dir : Path
         The folder of source files, holding one folder per record that is
         named with the record's ID.
@@ -315,7 +314,7 @@ def extract_velocity_profiles(
         The number of worker processes. None means one per CPU.
     """
     index = pd.read_csv(index_path, low_memory=False)
-    records = index[index["Type"] == _CPT_RECORD_TYPE].sort_values("nzgd_id")
+    records = index.sort_values("nzgd_id")
     names = records.get("InvestigationId", pd.Series(pd.NA, index=records.index))
     tasks = [
         (source_dir / str(record_id), None if pd.isna(name) else str(name))

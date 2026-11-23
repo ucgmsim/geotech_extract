@@ -60,6 +60,16 @@ _ESTIMATE = re.compile(
     r"(velocity|v\s?s|v\s?p|swv|pwv)[\s_]*\d|extrap|correl|estimat|predict",
     re.IGNORECASE,
 )
+# A column of a cone trace: cone resistance or sleeve friction.
+_CONE_TRACE = re.compile(
+    r"(?<![a-z])q[ct](?![a-z])|(?<![a-z])fs(?![a-z])|(cone|tip)[\s_-]*resistance"
+    r"|sleeve[\s_-]*friction",
+    re.IGNORECASE,
+)
+# A table with at least this many rows of a cone trace holds a CPT, and a
+# velocity on at least this share of those rows was worked out from it.
+_ROWS_OF_A_CONE_TRACE = 10
+_MOST_OF_A_CONE_TRACE = 0.5
 _LOWER_BOUND = re.compile(r"lower|\bmin\b|minimum", re.IGNORECASE)
 _UPPER_BOUND = re.compile(r"upper|\bmax\b|maximum", re.IGNORECASE)
 # The only words the header of a depth column may hold. A header with any
@@ -417,10 +427,42 @@ def _median_spacing(depths: Sequence[float]) -> float | None:
     )
 
 
+def _on_a_cone_trace(grid: Grid, first_row: int, column: int, cone_at: int) -> bool:
+    """Say whether a velocity column has a value on most rows of a cone trace.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    first_row : int
+        The first row under the header band.
+    column : int
+        The velocity column.
+    cone_at : int
+        A column of the same table that holds a cone trace.
+
+    Returns
+    -------
+    bool
+        True if the trace has at least ten values and the velocity column
+        has a number on at least half of the rows that hold one.
+    """
+    trace_rows = with_a_velocity = 0
+    for row in range(first_row, len(grid)):
+        if _number(_cell(grid, row, cone_at)) is not None:
+            trace_rows += 1
+            with_a_velocity += _number(_cell(grid, row, column)) is not None
+    return (
+        trace_rows >= _ROWS_OF_A_CONE_TRACE
+        and with_a_velocity >= _MOST_OF_A_CONE_TRACE * trace_rows
+    )
+
+
 def _rejection_reason(
     header: str,
     depth_kind: str,
     spacing: float | None,
+    on_a_cone_trace: bool,
     parameters: VelocityParameters,
 ) -> str | None:
     """Say why a column is not a measured profile.
@@ -433,6 +475,8 @@ def _rejection_reason(
         ``interval``, ``point``, or empty if the column has no depth.
     spacing : float or None
         The median spacing of the column's readings.
+    on_a_cone_trace : bool
+        Whether the column has a value on most rows of a cone trace.
     parameters : VelocityParameters
         The spacing below which a column is an estimate.
 
@@ -448,7 +492,7 @@ def _rejection_reason(
         return "fewer than two readings"
     if _ESTIMATE.search(header):
         return "named as an estimate"
-    if spacing < parameters.min_reading_spacing_m:
+    if spacing < parameters.min_reading_spacing_m or on_a_cone_trace:
         return "a value on nearly every CPT row: an estimate"
     return None
 
@@ -525,7 +569,11 @@ def velocity_columns(
     A column is a measured profile unless, in this order: the sheet gives it
     no depth; it has fewer than two readings; its header numbers the
     quantity or calls it extrapolated, correlated, estimated or predicted;
-    or its readings are closer together than a seismic test's.
+    or it has a value on nearly every row of a CPT, which marks an estimate
+    worked out from the CPT. That is so when its readings are closer
+    together than any seismic test's, or when its table holds a cone trace
+    (cone resistance or sleeve friction) and it has a value on at least
+    half of that trace's rows.
 
     Parameters
     ----------
@@ -629,7 +677,15 @@ def velocity_columns(
                     ignored_below=ignored_below,
                     median_spacing_m=spacing,
                     rejection_reason=_rejection_reason(
-                        header, depth_kind, spacing, parameters
+                        header,
+                        depth_kind,
+                        spacing,
+                        any(
+                            _on_a_cone_trace(grid, band.stop, column, other)
+                            for other, text in headers.items()
+                            if other not in velocity_like and _CONE_TRACE.search(text)
+                        ),
+                        parameters,
                     ),
                 )
             )

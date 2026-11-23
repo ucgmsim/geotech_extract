@@ -520,3 +520,89 @@ def test_more_ways_a_wave_velocity_is_named(header: str, wave_type: str) -> None
     (column,) = find([["Depth (m)", header], [1, 1500], [2, 1600]])
 
     assert column.wave_type == wave_type
+
+
+CROSSHOLE_HEADER = [
+    ["Source Data"],
+    [
+        "Depth",
+        "S-R1 p-wave",
+        "S-R2 p-wave",
+        "S-R1 s-wave",
+        "S-R2 s-wave",
+        "S1 Run #",
+        "# of rods",
+        "Hit direction",
+        "t, S-R1 p-wave",
+        "t, S-R1 s-wave",
+    ],
+    ["(m)", "(m/s)", "(m/s)", "(m/s)", "(m/s)", NAN, NAN, "(up or down)", "(s)", "(s)"],
+]
+
+
+def test_a_crosshole_test_gives_a_profile_for_each_path_and_wave() -> None:
+    # Readings every 20 cm between boreholes: closer than a seismic CPT's,
+    # but measured, and with no cone trace beside them.
+    rows = [
+        [round(0.6 + 0.2 * n, 1), 300 + 60 * n, 400 + 30 * n, 115 + n, 155 - n]
+        + [5 + n, 2, "down", 0.005, 0.013]
+        for n in range(8)
+    ]
+    rows[3][2] = NAN  # the second path has no pressure wave reading at one depth
+
+    columns = find([*CROSSHOLE_HEADER, *rows])
+
+    assert [(column.header, column.wave_type) for column in columns] == [
+        ("S-R1 p-wave | (m/s)", "P"),
+        ("S-R2 p-wave | (m/s)", "P"),
+        ("S-R1 s-wave | (m/s)", "S"),
+        ("S-R2 s-wave | (m/s)", "S"),
+    ]
+    assert {column.depth_headers for column in columns} == {("Depth | (m)",)}
+    assert [len(column.readings) for column in columns] == [8, 7, 8, 8]
+    assert all(column.accepted for column in columns)
+    assert columns[0].median_spacing_m == pytest.approx(0.2)
+    assert columns[3].readings[0] == point(0.6, 155.0)
+
+
+def cone_trace(
+    step_m: float, rows: int, velocity_on: range
+) -> Sequence[Sequence[object]]:
+    """Build a sheet with a cone trace and a shear wave velocity on some rows."""
+    body = [
+        [
+            round(step_m * (row + 1), 2),
+            5.0,
+            0.05,
+            150 + row if row in velocity_on else NAN,
+        ]
+        for row in range(rows)
+    ]
+    return [["Depth (m)", "qc (MPa)", "fs (MPa)", "Vs (m/s)"], *body]
+
+
+def test_a_velocity_on_every_row_of_a_cone_trace_is_an_estimate() -> None:
+    # A mechanical cone records every 20 cm, which is no closer than a
+    # crosshole test: what marks the estimate is the trace it sits on.
+    (column,) = find(cone_trace(0.2, 40, range(40)))
+
+    assert column.median_spacing_m == pytest.approx(0.2)
+    assert column.rejection_reason == "a value on nearly every CPT row: an estimate"
+    (most,) = find(cone_trace(0.2, 40, range(0, 40, 2)))
+    assert most.rejection_reason == "a value on nearly every CPT row: an estimate"
+
+
+def test_a_few_readings_beside_a_cone_trace_are_measurements() -> None:
+    (column,) = find(cone_trace(0.02, 300, range(49, 300, 50)))
+
+    assert [reading.depth_m for reading in column.readings] == [
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+    ]
+    assert column.accepted
+    # A short table is not a trace to speak of.
+    assert find(cone_trace(0.5, 6, range(6)))[0].accepted

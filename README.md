@@ -63,12 +63,12 @@ database says which file's depth was stored. Boreholes that have only PDF
 files get no depth.
 
 Measured velocity profiles (shear wave velocity against depth, and pressure
-wave velocity where a file gives it) are read from the spreadsheets of CPT
-records, which is where the results of seismic CPTs are found. A velocity
-column is found by its header in any sheet. It is taken as a measured profile
-when its readings are spaced like a seismic test's, every half metre or so. A
-column with a value on nearly every row of the CPT trace is an estimate from
-a correlation and is not taken; nor is the cone's push speed. The profiles
+wave velocity where a file gives it) are read from the spreadsheets of every
+record: the results of seismic CPTs are found in CPT records, and crosshole
+tests are filed as boreholes. A velocity column is found by its header in any
+sheet. A column with a value on nearly every row of a CPT trace is an
+estimate from a correlation and is not taken as a measured profile; nor is
+the cone's push speed. The profiles
 are in the tables `velocityprofile` and `velocitymeasurements`, with depths
 as the source gives them: the top and bottom of an interval, or one depth.
 `results/velocity/velocity_columns.csv` lists every velocity column that

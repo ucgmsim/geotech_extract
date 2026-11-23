@@ -24,7 +24,8 @@ Changes that alter what the package produces or how it is used.
 ### Added
 
 - Velocity profiles: `gex extract` (kind `velocity`) reads measured shear and
-  pressure wave velocity profiles from the spreadsheets of CPT records.
+  pressure wave velocity profiles from the spreadsheets of every record
+  (seismic CPTs, and crosshole tests filed as boreholes).
   `gex build-db` loads them into the new tables `velocityprofile` and
   `velocitymeasurements`. Estimates from CPT correlations and the cone's push
   speed are not taken as profiles. `results/velocity/velocity_columns.csv`
