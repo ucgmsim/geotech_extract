@@ -249,11 +249,25 @@ def remove_invalid_column_options(
                 continue
             valid_cols_for_this_param.append(col_option)
 
-        # A column of whole numbers that only go up is a row number, unless
-        # it is the only depth the sheet names: one make of logger writes its
-        # depths as a count of centimetres (1, 2, 3, ...).
-        if param_index == 0 and not valid_cols_for_this_param and counts:
-            valid_cols_for_this_param.append(counts[0])
+        # A column of whole numbers that never go down is a row number,
+        # unless it is the only depth the sheet names: many files write
+        # their depths as a count of centimetres (1, 2, 3, ...). A count goes
+        # up from row to row; a column that mostly stays put (all zeros) is
+        # not a depth.
+        if param_index == 0 and not valid_cols_for_this_param:
+            valid_cols_for_this_param.extend(
+                col_option
+                for col_option in counts[:1]
+                if np.mean(
+                    np.diff(
+                        sheet_extraction_result.extraction.data_df[
+                            col_option.matched_string
+                        ]
+                    )
+                    > 0
+                )
+                > 0.5
+            )
 
         valid_cols_for_all_params.append(valid_cols_for_this_param)
 

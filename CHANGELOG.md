@@ -53,7 +53,8 @@ Changes that alter what the package produces or how it is used.
 - A value that a CPT file uses to mean "no measurement" (one of
   `known_missing_value_placeholders`, such as -9999) is stored as an empty
   value. Before, it was stored as written, so it read as a measurement
-  (about one trace in twenty holds such values).
+  (about one sounding in five holds such a value, most often as the sleeve
+  friction of its first rows).
 - The day an investigation ended is stored in the new column
   `nzgdrecord.investigation_end_date`, and the pass that merges nearly
   identical records applies its date window (`fuzzy_pass.date_window_days`,
@@ -143,12 +144,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
-- CPT text files whose depth is a count of centimetres (1, 2, 3, ...) are
-  read: a column of whole numbers that only go up is taken as the depth when
-  the file names no other, and its unit is judged from its step. So are
-  semicolon-separated files that write their numbers with decimal commas.
-  One make of cone logger writes both; 232 soundings of the source data that
-  had no trace have one now.
+- CPT files whose depth is a count of centimetres (1, 2, 3, ...) are read:
+  a column of whole numbers that go up from row to row is taken as the depth
+  when the file names no other, and its unit is judged from its step.
+  Before, such a column was refused as a row number, even under a header
+  that says `Depth (cm)`: 47 of the 3,270 CPT records of the sample had no
+  trace for that reason. Semicolon-separated files that write their numbers
+  with decimal commas are read too.
 
 - An SPT that an AGS file gives only as blows by increment (`ISPT_INC1` to
   `ISPT_INC6`, without `ISPT_MAIN` or `ISPT_NVAL`) is read. The seating

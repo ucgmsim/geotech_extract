@@ -457,6 +457,25 @@ def test_a_depth_that_counts_centimetres_is_read(
     )
 
 
+def test_a_column_of_whole_numbers_that_do_not_count_is_not_a_depth(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    # The file's only "Depth" is zero on every row: nothing to place the
+    # readings by.
+    lines = []
+    for line in synthetic.counter_logger_file().splitlines():
+        count, _, rest = line.partition(",")
+        lines.append(f"0,{rest}" if count.isdigit() else line)
+
+    traces = extract(
+        one_record(tmp_path, "\n".join(lines) + "\n"), tmp_path / "out", defaults
+    )
+
+    assert traces == {}
+    failed = pd.read_parquet(tmp_path / "out" / "failed" / f"{MPA_RECORD}.parquet")
+    assert failed["category"].tolist() == ["missing_columns"]
+
+
 def test_a_comma_between_numbers_of_a_comma_separated_file_is_not_a_decimal_comma(
     defaults: CptParameters, tmp_path: Path
 ) -> None:
