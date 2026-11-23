@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from natsort import natsort_keygen
 
+from geotech_extract.dedup.velocity import has_velocity_tables
+
 if TYPE_CHECKING:
     from pandas import DataFrame
 
@@ -242,6 +244,16 @@ def write_metadata_summary(
             db,
         )
         print(f"    Loaded {len(merged_into_df)} merged-away nzgd_ids")
+
+        velocity_counts_df = pd.DataFrame(
+            columns=pd.Index(["nzgd_id", "wave_type", "n"])
+        )
+        if has_velocity_tables(db):
+            velocity_counts_df = pd.read_sql_query(
+                "SELECT nzgd_id, wave_type, COUNT(*) AS n FROM velocityprofile "
+                "GROUP BY nzgd_id, wave_type",
+                db,
+            )
     print("Data loading complete.\n")
 
     # Process both DataFrames
@@ -348,6 +360,16 @@ def write_metadata_summary(
         f"Marked {all_metadata_from_db_and_index['merged_into_nzgd_id'].notna().sum()} "
         "merged-away nzgd_ids with a pointer to their canonical."
     )
+
+    # How many measured shear and pressure wave velocity profiles each record has.
+    for wave_type, column in (("S", "vs_profile_count"), ("P", "vp_profile_count")):
+        counts = velocity_counts_df[velocity_counts_df["wave_type"] == wave_type]
+        all_metadata_from_db_and_index[column] = (
+            all_metadata_from_db_and_index["nzgd_id"]
+            .map(counts.set_index("nzgd_id")["n"])
+            .fillna(0)
+            .astype(int)
+        )
 
     all_metadata_from_db_and_index.to_csv(output_path, index=False)
 

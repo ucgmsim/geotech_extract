@@ -368,3 +368,34 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
         PDF_BOREHOLE,
         SEISMIC_ONLY,
     ]
+
+    _gex("dedup", workspace.root)
+
+    # The second CPT record is merged into the first, and its copy of the
+    # profile goes with it.
+    assert _column(layout.deduped_db, profiles) == [CPT, SEISMIC_ONLY]
+    assert _column(layout.deduped_db, "SELECT COUNT(*) FROM velocitymeasurements") == [
+        6
+    ]
+    assert _column(layout.main_db, profiles) == [CPT, CPT_COPY, SEISMIC_ONLY]
+    moved = pd.read_csv(layout.dedup_reports_dir / "velocity_profile_report.csv")
+    assert moved[["nzgd_id", "action", "new_nzgd_id"]].to_dict("records") == [
+        {
+            "nzgd_id": CPT_COPY,
+            "action": "duplicate of merged record's profile",
+            "new_nzgd_id": CPT,
+        }
+    ]
+
+    _gex("summary", workspace.root)
+
+    summary = pd.read_csv(layout.metadata_summary).set_index("nzgd_id")
+    assert summary["vs_profile_count"].to_dict() == {
+        CPT: 1,
+        CPT_COPY: 0,
+        AGS_BOREHOLE: 0,
+        PDF_BOREHOLE: 0,
+        NO_FILES: 0,
+        SEISMIC_ONLY: 1,
+    }
+    assert summary["vp_profile_count"].sum() == 0

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 
 from geotech_extract.dedup.data_types import QualityRejectEntry, TableConfig
 from geotech_extract.dedup.executor import delete_report
+from geotech_extract.dedup.velocity import record_has_velocity_profile
 
 
 def find_constant_column_reports(
@@ -164,8 +165,8 @@ def delete_emptied_records(
 
     Candidates are the records this run's filter touched (distinct nzgd_ids in
     ``quality_reject`` for this run and record type). A record is deleted only if
-    its report table now has zero rows for it AND its ``merged_into_nzgd_id`` is
-    NULL — never a merge tombstone. This runs before any merge pass, so no
+    its report table now has zero rows for it, it has no velocity profile, AND its
+    ``merged_into_nzgd_id`` is NULL — never a merge tombstone. This runs before any merge pass, so no
     ``merged_into`` pointers exist yet; the NULL check is belt-and-suspenders.
 
     Each deletion is its own SAVEPOINT (mirroring ``apply_quality_filter``) and is
@@ -188,6 +189,8 @@ def delete_emptied_records(
         ).fetchone()[0]
         if remaining != 0:
             continue
+        if record_has_velocity_profile(conn, nzgd_id):
+            continue  # the record still holds a velocity profile: not empty
         row = cur.execute(
             "SELECT merged_into_nzgd_id FROM nzgdrecord WHERE nzgd_id = ?",
             (nzgd_id,),

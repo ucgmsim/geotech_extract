@@ -43,6 +43,16 @@ from geotech_extract.dedup.schema import apply_dedup_schema
 from geotech_extract.dedup.supplemental_consolidation import (
     consolidate_within_record_supplemental,
 )
+from geotech_extract.dedup.velocity import (
+    REPORT_COLUMNS as VELOCITY_REPORT_COLUMNS,
+)
+from geotech_extract.dedup.velocity import (
+    REPORT_FILE_NAME as VELOCITY_REPORT_FILE_NAME,
+)
+from geotech_extract.dedup.velocity import (
+    consolidate_velocity_profiles,
+    has_velocity_tables,
+)
 from geotech_extract.dedup.verify import find_spt_format_orphans
 
 
@@ -255,6 +265,20 @@ def deduplicate(
 
         total_clusters += c0 + c1 + c2
         total_records += r0 + r1 + r2
+
+    # Velocity profiles belong to records, so they follow the merges above.
+    if has_velocity_tables(conn):
+        _echo("Velocity profiles: following merged records ...")
+        velocity_actions = consolidate_velocity_profiles(conn)
+        velocity_report_path = out_dir / VELOCITY_REPORT_FILE_NAME
+        with open(velocity_report_path, "w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(VELOCITY_REPORT_COLUMNS))
+            writer.writeheader()
+            writer.writerows(velocity_actions)
+        _echo(
+            f"Velocity profiles: {len(velocity_actions)} moved or removed; "
+            f"report at {velocity_report_path}."
+        )
 
     finished = datetime.now(UTC).isoformat()
     conn.execute(
