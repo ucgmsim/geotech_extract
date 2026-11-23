@@ -215,3 +215,43 @@ def test_a_text_file_with_another_table_after_its_trace_is_extracted(
     assert list((tmp_path / "out" / "failed").iterdir()) == []
     assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()
     assert traces[MPA_RECORD]["qc"].tolist() == synthetic.cone_resistances(1.0)
+
+
+def one_record(tmp_path: Path, text: str, suffix: str = ".csv") -> Inputs:
+    """Write one CPT record that holds one text file, and its index."""
+    source_dir = tmp_path / "source"
+    synthetic.write_record(source_dir, MPA_RECORD, text, suffix)
+    index_path = tmp_path / "index.csv"
+    synthetic.write_index(index_path, {MPA_RECORD: "SCP"})
+    return Inputs(index_path, source_dir)
+
+
+def test_a_text_file_with_a_row_of_units_under_its_names_is_extracted(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    inputs = one_record(tmp_path, synthetic.trace_with_a_row_of_units())
+
+    traces = extract(inputs, tmp_path / "out", defaults)
+
+    assert list((tmp_path / "out" / "failed").iterdir()) == []
+    assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()
+    assert traces[MPA_RECORD]["qc"].tolist() == synthetic.cone_resistances(1.0)
+    assert traces[MPA_RECORD]["u"].tolist() == [
+        row[3] for row in synthetic.trace_rows()
+    ]
+
+
+def test_a_right_aligned_text_file_is_extracted_with_its_own_columns(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    inputs = one_record(tmp_path, synthetic.right_aligned_trace(), ".txt")
+
+    traces = extract(inputs, tmp_path / "out", defaults)
+
+    assert list((tmp_path / "out" / "failed").iterdir()) == []
+    # Each value is under its own name, not under the name to its left.
+    assert traces[MPA_RECORD]["Depth"].tolist() == synthetic.depths()
+    assert traces[MPA_RECORD]["qc"].tolist() == synthetic.cone_resistances(1.0)
+    assert traces[MPA_RECORD]["fs"].tolist() == [
+        row[2] for row in synthetic.trace_rows()
+    ]

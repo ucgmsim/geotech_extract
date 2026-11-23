@@ -1,7 +1,9 @@
+import io
 import re
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -1263,6 +1265,87 @@ def load_excel_sheet(
     )
 
 
+def _header_of_delimited_file(
+    lines_and_cells: Sequence[Sequence[Any]],
+    header_row_indices: Sequence[int],
+) -> list[Any]:
+    """Make one header from the header rows of a delimited text file.
+
+    A file may give its names in one row and their units in the next. The
+    cells of one column are joined with a space, top row first, as the
+    header rows of a sheet are. (Joined with an underscore, ``u`` over
+    ``MPa`` was not found as the pore pressure.)
+
+    Parameters
+    ----------
+    lines_and_cells : Sequence[Sequence[Any]]
+        The cells of every line of the file; an empty cell is NaN.
+    header_row_indices : Sequence[int]
+        The indices of the header rows, in the order of the file.
+
+    Returns
+    -------
+    list[Any]
+        A cell for each cell of the last header row. A column that every
+        header row reaches has the words of its cells, top row first. A
+        column further right has the cell of the last header row.
+    """
+    rows = [lines_and_cells[index] for index in header_row_indices]
+    header = list(rows[-1])
+    if len(rows) == 1:
+        return header
+    for column in range(min(len(row) for row in rows)):
+        words = [str(row[column]) for row in rows if not pd.isna(row[column])]
+        header[column] = " ".join(words) if words else np.nan
+    return header
+
+
+def _header_of_whitespace_delimited_file(
+    raw_lines: Sequence[str],
+    header_row_indices: Sequence[int],
+) -> list[str]:
+    """Make one header from the header rows of a whitespace-delimited file.
+
+    In such a file a name and its unit stand in one column of characters,
+    not at one position in their rows: a row of units has none where a
+    column has no unit, and a file with right-aligned columns starts every
+    line with spaces. Counting the words of each row would put a unit under
+    the wrong name, or every name one column to the right of its values.
+
+    Parameters
+    ----------
+    raw_lines : Sequence[str]
+        The lines of the file as they are written.
+    header_row_indices : Sequence[int]
+        The indices of the header rows, in the order of the file.
+
+    Returns
+    -------
+    list[str]
+        A cell for each word of the header row that has the most words (the
+        first such row): that word, with the word of each other header row
+        that shares the most characters of its column, top row first.
+    """
+    words = {
+        index: [
+            (match.start(), match.end(), match.group())
+            for match in re.finditer(r"\S+", raw_lines[index])
+        ]
+        for index in header_row_indices
+    }
+    names_row = max(header_row_indices, key=lambda index: len(words[index]))
+    names = words[names_row]
+    cells: list[list[tuple[int, str]]] = [[(names_row, name)] for _, _, name in names]
+    for index in header_row_indices:
+        if index == names_row:
+            continue
+        for start, end, word in words[index]:
+            shared = [min(end, stop) - max(start, begin) for begin, stop, _ in names]
+            if shared and max(shared) > 0:
+                cells[shared.index(max(shared))].append((index, word))
+    return [" ".join(word for _, word in sorted(cell)) for cell in cells]
+
+
 def safe_load_csv_or_txt(
     file_path: Path,
     parameters: CptParameters,
@@ -1351,54 +1434,22 @@ def safe_load_csv_or_txt(
             file_path=file_path,
         )
 
-    if len(header_row_indices_in_csv_or_txt_file) == 1:
-        possible_col_names_with_info = search.search_line_for_all_needed_cells(
-            lines_and_cells_iterable[header_row_indices_in_csv_or_txt_file[0]],
-            parameters,
+    # The header rows become one header, written in place of the last of them.
+    if delimiter == r"\s+":
+        header_cells = _header_of_whitespace_delimited_file(
+            io.StringIO(content).readlines(),
+            header_row_indices_in_csv_or_txt_file,
         )
-
-    if len(header_row_indices_in_csv_or_txt_file) > 1:
-        # combine multiple header rows into a single header row
-        num_cols_in_header_rows = np.array(
-            [
-                len(lines_and_cells_iterable[header_row_indices_in_csv_or_txt_file[i]])
-                for i in range(len(header_row_indices_in_csv_or_txt_file))
-            ],
+    else:
+        header_cells = _header_of_delimited_file(
+            lines_and_cells_iterable,
+            header_row_indices_in_csv_or_txt_file,
         )
-
-        # Some header rows such as for CPT_59209 have two header rows with the
-        # parameter name in the first row and the unit in the second row. However, often
-        # a unit is not given for every parameter making it appear as though there are a
-        # different number of columns in the header rows. The first several columns
-        # typically correspond, and these are the ones we are interested in, so we only
-        # loop over the header columns up to the minimum number of columns in the header
-        # rows.
-
-        lines_and_cells_iterable_handled_multi_header_rows = (
-            lines_and_cells_iterable.copy()
-        )
-
-        for header_row_idx in header_row_indices_in_csv_or_txt_file[0:-1]:
-            for header_col_idx in range(np.min(num_cols_in_header_rows)):
-                ## Modify the lower header row to include the upper header row(s)
-                lines_and_cells_iterable_handled_multi_header_rows[
-                    header_row_indices_in_csv_or_txt_file[-1]
-                ][header_col_idx] = (
-                    f"{lines_and_cells_iterable[header_row_idx][header_col_idx]}_"
-                    f"{lines_and_cells_iterable[header_row_indices_in_csv_or_txt_file[-1]][header_col_idx]}"
-                )
-        # replace the original lines_and_cells_iterable with the modified one
-        lines_and_cells_iterable = lines_and_cells_iterable_handled_multi_header_rows
-
-        # To identify the column types, we need to pass the header row into
-        # search_line_for_all_needed_cells(). If there are multiple header rows,
-        # all information is copied into the last header row, so we can just pass
-        # the last header row into search_line_for_all_needed_cells() with index -1.
-        # If there is only one header row, we can also use just use index -1.
-        possible_col_names_with_info = search.search_line_for_all_needed_cells(
-            lines_and_cells_iterable[header_row_indices_in_csv_or_txt_file[-1]],
-            parameters,
-        )
+    lines_and_cells_iterable[header_row_indices_in_csv_or_txt_file[-1]] = header_cells
+    possible_col_names_with_info = search.search_line_for_all_needed_cells(
+        header_cells,
+        parameters,
+    )
 
     highest_safe_column_index = len(
         lines_and_cells_iterable[header_row_indices_in_csv_or_txt_file[-1]],
