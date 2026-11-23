@@ -28,6 +28,10 @@ Changes that alter what the package produces or how it is used.
   of kilometres apart on a single shared reading, and the boreholes of one
   site. The pairs that are not merged are listed in the new report
   `identical_boreholes_not_merged.csv`.
+- A value that a CPT file uses to mean "no measurement" (one of
+  `known_missing_value_placeholders`, such as -9999) is stored as an empty
+  value. Before, it was stored as written, so it read as a measurement
+  (about one trace in twenty holds such values).
 - The day an investigation ended is stored in the new column
   `nzgdrecord.investigation_end_date`, and the pass that merges nearly
   identical records applies its date window (`fuzzy_pass.date_window_days`,

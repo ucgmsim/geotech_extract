@@ -114,12 +114,12 @@ def test_worker_processes_use_the_placeholders_they_are_given(
     usual = extract(inputs, tmp_path / "usual", defaults)
     changed = extract(inputs, tmp_path / "changed", with_spike)
 
-    # A placeholder is not a measurement, so it stays as written when its
-    # column is converted from kPa to MPa. Nothing else changes.
+    # A placeholder is not a measurement, so it is stored as an empty value,
+    # not as the number that stood for "no measurement". Nothing else changes.
     assert usual[KPA_RECORD].loc[KPA_SPIKE_ROW, "qc"] == pytest.approx(
         synthetic.SPIKE / 1000
     )
-    assert changed[KPA_RECORD].loc[KPA_SPIKE_ROW, "qc"] == synthetic.SPIKE
+    assert pd.isna(changed[KPA_RECORD].loc[KPA_SPIKE_ROW, "qc"])
     pd.testing.assert_frame_equal(
         changed[KPA_RECORD].drop(index=KPA_SPIKE_ROW),
         usual[KPA_RECORD].drop(index=KPA_SPIKE_ROW),
@@ -136,7 +136,11 @@ def test_worker_processes_use_the_placeholders_they_are_given(
         [value / 1000 for value in written]
     )
     assert set(changed[MPA_RECORD]["inferred_unit_conversions"]) == {""}
-    assert changed[MPA_RECORD]["qc"].tolist() == written
+    stored = changed[MPA_RECORD]["qc"]
+    assert pd.isna(stored[MPA_SPIKE_ROW])
+    assert stored.drop(index=MPA_SPIKE_ROW).tolist() == [
+        value for row, value in enumerate(written) if row != MPA_SPIKE_ROW
+    ]
     unaffected = ["Depth", "fs", "u", "file_name", "explicit_unit_conversions"]
     pd.testing.assert_frame_equal(
         changed[MPA_RECORD][unaffected], usual[MPA_RECORD][unaffected]

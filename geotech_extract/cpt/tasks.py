@@ -370,8 +370,8 @@ def infer_unit_conversions_for_sheet(
         The SheetExtractionResult object containing the extraction results.
     parameters : CptParameters
         The CPT extraction parameters; their known missing value placeholders
-        are left out of the inference and left as they are, and their
-        thresholds for inferring wrong units are used.
+        are made empty values, and their thresholds for inferring wrong
+        units are used.
 
     Returns
     -------
@@ -392,13 +392,9 @@ def infer_unit_conversions_for_sheet(
         parameters.known_missing_value_placeholders,
     )
 
-    placeholder_mask = data_df.isin(
-        known_missing_value_placeholders,
-    )
-
-    # Save placeholder values so they can be restored after numeric operations.
-    original_placeholder_values = data_df[placeholder_mask]
-
+    # A placeholder stands for "no measurement": it becomes an empty value,
+    # here and in what is stored. (Left as written, a -9999 among cone
+    # resistances reads as a measurement.)
     converted_units_data_df = data_df.infer_objects(copy=False).replace(
         known_missing_value_placeholders,
         np.nan,
@@ -553,9 +549,6 @@ def infer_unit_conversions_for_sheet(
         inferred_unit_conversions.append(
             f"{list(constants.COLUMN_DESCRIPTIONS)[3]} was converted from kPa to MPa",
         )
-
-    # Restore original placeholder values in place
-    converted_units_data_df[placeholder_mask] = original_placeholder_values
 
     sheet_extraction.extraction.data_df = converted_units_data_df
     sheet_extraction.inferred_unit_conversions = "_AND_".join(
