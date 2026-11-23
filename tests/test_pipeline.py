@@ -55,6 +55,9 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
     assert layout.spt_ags_groundwater == (
         root / "results" / "spt" / "ags_groundwater_readings.csv"
     )
+    assert layout.spt_ags_increments == (
+        root / "results" / "spt" / "ags_spt_increments.csv"
+    )
     assert layout.velocity_columns == (
         root / "results" / "velocity" / "velocity_columns.csv"
     )
@@ -226,7 +229,11 @@ def test_a_borehole_run_that_stops_leaves_no_report_of_an_earlier_run(
         }
     ).to_csv(layout.record_index, index=False)
     (workspace.files_dir / "1").mkdir()
-    earlier_reports = (layout.spt_ags_log, layout.spt_ags_groundwater)
+    earlier_reports = (
+        layout.spt_ags_log,
+        layout.spt_ags_groundwater,
+        layout.spt_ags_increments,
+    )
     for report in earlier_reports:
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text("nzgd_id\n99\n")
@@ -239,7 +246,7 @@ def test_a_borehole_run_that_stops_leaves_no_report_of_an_earlier_run(
     with pytest.raises(RuntimeError, match="mining stopped"):
         pipeline.extract(workspace, config(), only=["spt"])
 
-    assert [report.exists() for report in earlier_reports] == [False, False]
+    assert [report.exists() for report in earlier_reports] == [False] * 3
 
 
 def test_extract_checks_its_parameters_before_doing_any_work(

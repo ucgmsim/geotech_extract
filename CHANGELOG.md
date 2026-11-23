@@ -106,6 +106,16 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- An SPT that an AGS file gives only as blows by increment (`ISPT_INC1` to
+  `ISPT_INC6`, without `ISPT_MAIN` or `ISPT_NVAL`) is read. The seating
+  drive is the first 150 mm of penetration (`ISPT_PEN1` and on; 75 mm an
+  increment where a test of six gives none) and the main drive the next
+  300 mm. The blows of the main drive are stored as `ISPT_MAIN` and, if it
+  went the whole 300 mm, as `ISPT_NVAL`; a test stopped in the seating drive
+  gets no number. Before, such a test had no count, and a file with no other
+  kind of test had no SPT rows at all. The new report
+  `results/spt/ags_spt_increments.csv` lists each test read this way.
+
 - More water readings are read from AGS borehole files: the start-of-shift
   and end-of-shift water depths (`PTIM_WAT1`, `PTIM_WAT2`) and the water
   depths read in an installed standpipe (`MOND_RDNG` of type `WDEP`, in

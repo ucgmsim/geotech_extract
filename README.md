@@ -62,6 +62,14 @@ borehole that was mined, with whether it was adopted or why it was not; its
 several readings and how far apart they are. One AGS file is mined for a
 record, the one named for it; `source_file` in the database says which, and
 a warning names each AGS file that was left out.
+An SPT that an AGS file gives only as the blows of each increment
+(`ISPT_INC1` to `ISPT_INC6`) is given the blows of its main drive
+(`ISPT_MAIN`): the seating drive is the first 150 mm of penetration and the
+main drive the next 300 mm. It is given an N value (`ISPT_NVAL`) only if the
+main drive went its whole 300 mm; the blows of a main drive that was stopped
+short are a count over less than that, and a test stopped in the seating
+drive gets no number. `results/spt/ags_spt_increments.csv` lists each such
+test with its increments and what it was given.
 Boreholes that have only PDF files get no depth. For the PDF logs, only the
 files with the record's current NZGD name (`Borehole_<ID>_Raw01.pdf`,
 `Borehole_<ID>_Rep01.pdf`) are mined, or all its PDF files if none has that

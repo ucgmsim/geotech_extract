@@ -65,6 +65,7 @@ def _mine(workspace: Path, parameters: BoreholeParameters) -> None:
         ags_log_path=workspace / "spt" / "ags_log.csv",
         ags_warnings_dir=workspace / "spt" / "ags_warnings",
         ags_groundwater_path=workspace / "spt" / "ags_groundwater_readings.csv",
+        ags_increments_path=workspace / "spt" / "ags_spt_increments.csv",
         parameters=parameters,
     )
 
@@ -309,3 +310,17 @@ def test_the_final_depth_in_the_index_bounds_the_parts_of_a_pdf_log(
         (1.0, 12),
         (2.0, 25),
     ]
+
+
+def test_a_run_reports_the_spts_it_read_from_their_increments(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    synthetic.write_increments_ags(
+        workspace / "source" / str(AGS_BOREHOLE) / "Borehole_7.ags"
+    )
+
+    _mine(workspace, default_parameters)
+
+    report = pd.read_csv(workspace / "spt" / "ags_spt_increments.csv")
+    assert report["nzgd_id"].tolist() == [AGS_BOREHOLE] * 3
+    assert report["depth_m"].tolist() == [1.5, 3.0, 4.5]

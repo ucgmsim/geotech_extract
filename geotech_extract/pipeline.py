@@ -179,6 +179,17 @@ class Layout:
         return self.workspace.results_dir / "spt" / "ags_groundwater_readings.csv"
 
     @property
+    def spt_ags_increments(self) -> Path:
+        """Where the report of SPTs read from their blows by increment is kept.
+
+        Returns
+        -------
+        Path
+            ``results/spt/ags_spt_increments.csv``.
+        """
+        return self.workspace.results_dir / "spt" / "ags_spt_increments.csv"
+
+    @property
     def velocity_columns(self) -> Path:
         """The report of the velocity columns found in records' spreadsheets.
 
@@ -595,9 +606,13 @@ def extract(
             database.unlink(missing_ok=True)
             create_database(database, index)
         _empty_folder(layout.spt_ags_warnings_dir)
-        # The two reports are written when mining ends, so those of an
-        # earlier run must not outlive a run that stops before then.
-        for report in (layout.spt_ags_log, layout.spt_ags_groundwater):
+        # The reports are written when mining ends, so those of an earlier
+        # run must not outlive a run that stops before then.
+        for report in (
+            layout.spt_ags_log,
+            layout.spt_ags_groundwater,
+            layout.spt_ags_increments,
+        ):
             report.unlink(missing_ok=True)
         mine_boreholes(
             layout.record_index,
@@ -607,6 +622,7 @@ def extract(
             layout.spt_ags_log,
             layout.spt_ags_warnings_dir,
             layout.spt_ags_groundwater,
+            layout.spt_ags_increments,
             borehole,
         )
 

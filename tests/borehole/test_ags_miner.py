@@ -495,3 +495,112 @@ def test_a_percentage_far_from_the_hammers_label_in_an_ags_file_is_not_its_effic
     )
 
     assert stored is None
+
+
+def _mine_increments(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    parameters: BoreholeParameters,
+    with_the_test_that_has_its_n: bool = True,
+) -> tuple[Path, Path]:
+    """Mine the file of SPTs by increment; return the database and the report."""
+    ags_file = synthetic.write_increments_ags(
+        tmp_path / "Borehole_7.ags", with_the_test_that_has_its_n
+    )
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+    db = create_database(tmp_path / "ags.db")
+    report = tmp_path / "logs" / "ags_spt_increments.csv"
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file)],
+        db,
+        index,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        parameters,
+        increments_path=report,
+    )
+    return db, report
+
+
+def test_an_spt_given_only_by_increment_gets_the_blows_of_its_main_drive(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    db, _ = _mine_increments(tmp_path, create_database, default_parameters)
+
+    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+        # Driven the whole 300 mm: 3 + 4 + 4 + 5 is the N value.
+        (RECORD, 1.5, 16, 16, None),
+        # Stopped after 225 mm: 52 blows, and no N value.
+        (RECORD, 3.0, 52, None, None),
+        # Stopped in the seating drive: only what the log reports.
+        (RECORD, 4.5, None, None, "N=50+ (8,50 for 70mm)"),
+        # A test that has its N value is left as the file gives it.
+        (RECORD, 6.0, None, 30, None),
+    ]
+
+
+def test_a_file_whose_spts_are_all_by_increment_is_mined(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    db, _ = _mine_increments(
+        tmp_path,
+        create_database,
+        default_parameters,
+        with_the_test_that_has_its_n=False,
+    )
+
+    assert [row[1:4] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
+        (1.5, 16, 16),
+        (3.0, 52, None),
+        (4.5, None, None),
+    ]
+
+
+def test_each_spt_read_from_its_increments_is_listed_in_a_report(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    _, report = _mine_increments(tmp_path, create_database, default_parameters)
+
+    rows = pd.read_csv(report, keep_default_na=False).to_dict("records")
+    assert rows == [
+        {
+            "nzgd_id": RECORD,
+            "AGS_file_name": "Borehole_7.ags",
+            "depth_m": 1.5,
+            "increment_blows": "2,2,3,4,4,5",
+            "increment_penetrations_mm": "75,75,75,75,75,75",
+            "main_drive_blows": "16",
+            "main_drive_penetration_mm": "300.0",
+            "n_value": "16",
+            "outcome": "N from a complete main drive",
+        },
+        {
+            "nzgd_id": RECORD,
+            "AGS_file_name": "Borehole_7.ags",
+            "depth_m": 3.0,
+            "increment_blows": "11,14,15,17,20",
+            "increment_penetrations_mm": "75,75,75,75,75",
+            "main_drive_blows": "52",
+            "main_drive_penetration_mm": "225.0",
+            "n_value": "",
+            "outcome": "main drive stopped short: its blows stored without N",
+        },
+        {
+            "nzgd_id": RECORD,
+            "AGS_file_name": "Borehole_7.ags",
+            "depth_m": 4.5,
+            "increment_blows": "8,50",
+            "increment_penetrations_mm": "75,70",
+            "main_drive_blows": "",
+            "main_drive_penetration_mm": "",
+            "n_value": "",
+            "outcome": "stopped before the main drive: nothing stored",
+        },
+    ]

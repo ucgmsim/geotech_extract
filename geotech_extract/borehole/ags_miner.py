@@ -50,7 +50,7 @@ import re
 import sqlite3
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import Annotated, Any
@@ -62,7 +62,7 @@ import tqdm
 import typer
 
 from geotech_extract import constants
-from geotech_extract.borehole import groundwater
+from geotech_extract.borehole import groundwater, increments
 from geotech_extract.borehole.ags_parser import load_ags_tables
 from geotech_extract.borehole.utils import (
     SPTReport,
@@ -298,11 +298,16 @@ class BoreholeProcessingResult:
     groundwater_rows : list[dict[str, Any]]
         One row per water reading of the record's borehole, with the columns
         of ``groundwater.REPORT_COLUMNS``.
+    increment_rows : list[dict[str, Any]]
+        One row per SPT of the record's borehole that was read from its
+        blows by increment, with the columns of
+        ``increments.REPORT_COLUMNS``.
     """
 
     report: SPTReport
     log_row: dict[str, Any]
     groundwater_rows: list[dict[str, Any]]
+    increment_rows: list[dict[str, Any]] = field(default_factory=list)
 
 
 LOG_COLUMNS = [
@@ -1150,10 +1155,12 @@ def process_borehole(
 
     # Initialize SPT table with empty DataFrame
     spt_table = pd.DataFrame(columns=desired_ispt_columns)
+    increment_rows: list[dict[str, Any]] = []
     # Try to extract SPT data if ISPT table exists
     if "ISPT" in tables:
         ispt_df = tables["ISPT"].iloc[2:].copy()
         ispt_df = _filter_by_investigation(ispt_df, investigation_id, diagnostics)
+        ispt_df, increment_rows = _with_counts_from_increments(ispt_df)
         ispt_df = ispt_df.reindex(columns=ispt_columns, fill_value=pd.NA)
 
         spt_table = ispt_df.rename(columns={"ISPT_TOP": "Depth"}).reindex(
@@ -1408,7 +1415,89 @@ def process_borehole(
             {"nzgd_id": borehole_id, "AGS_file_name": report.name, **row}
             for row in groundwater_level.rows
         ],
+        increment_rows=[
+            {"nzgd_id": borehole_id, "AGS_file_name": report.name, **row}
+            for row in increment_rows
+        ],
     )
+
+
+def _as_written(cells: Sequence[object]) -> str:
+    """Write the cells of a test's increments on one line.
+
+    Parameters
+    ----------
+    cells : Sequence[object]
+        The cells of the increments of one test, in order.
+
+    Returns
+    -------
+    str
+        The cells joined with commas, without the empty ones after the
+        last increment driven.
+    """
+    written = [
+        "" if pd.isna(cell) else str(cell).strip()  # ty: ignore[invalid-argument-type]
+        for cell in cells
+    ]
+    while written and not written[-1]:
+        written.pop()
+    return ",".join(written)
+
+
+def _with_counts_from_increments(
+    ispt_df: pd.DataFrame,
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    """Give the SPTs that have only their blows by increment their totals.
+
+    Parameters
+    ----------
+    ispt_df : pd.DataFrame
+        The SPT rows of one borehole, with the columns of the file.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, list[dict[str, Any]]]
+        The rows, where a test that has neither ``ISPT_MAIN`` nor
+        ``ISPT_NVAL`` but has increments (``ISPT_INC1`` to ``ISPT_INC6``)
+        has gained the blows of its main drive as ``ISPT_MAIN`` and, if the
+        main drive went its whole 300 mm, as ``ISPT_NVAL`` (see
+        :func:`geotech_extract.borehole.increments.read_drive`). Then a row
+        of the report for each such test, without the record and the file.
+    """
+    ispt_df = ispt_df.copy()
+    for total in ("ISPT_MAIN", "ISPT_NVAL"):
+        if total not in ispt_df.columns:
+            ispt_df[total] = ""
+    rows = []
+    for label, test in ispt_df.iterrows():
+        if any(
+            _row_value_or_none(test, total) is not None
+            for total in ("ISPT_MAIN", "ISPT_NVAL")
+        ):
+            continue
+        blows = [test.get(f"ISPT_INC{place}", "") for place in range(1, 7)]
+        penetrations = [test.get(f"ISPT_PEN{place}", "") for place in range(1, 7)]
+        drive = increments.read_drive(blows, penetrations)
+        if drive is None:
+            continue
+        if drive.main_blows is not None:
+            ispt_df.loc[label, "ISPT_MAIN"] = str(drive.main_blows)
+        if drive.n_value is not None:
+            ispt_df.loc[label, "ISPT_NVAL"] = str(drive.n_value)
+        depth = pd.to_numeric(test.get("ISPT_TOP"), errors="coerce")
+        rows.append(
+            {
+                "depth_m": None if pd.isna(depth) else float(depth),
+                "increment_blows": _as_written(blows),
+                "increment_penetrations_mm": _as_written(penetrations),
+                "main_drive_blows": drive.main_blows,
+                "main_drive_penetration_mm": drive.main_penetration_mm,
+                "n_value": drive.n_value,
+                "outcome": drive.outcome,
+            }
+        )
+    return ispt_df, rows
 
 
 RATIO_RE = re.compile(r"(\d{1,3}(\.\d+)?)\s*%")
@@ -1816,6 +1905,7 @@ def mine_borehole_log(
     warnings_dir: Path,
     groundwater_path: Path,
     parameters: BoreholeParameters,
+    increments_path: Path | None = None,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -1842,6 +1932,10 @@ def mine_borehole_log(
     parameters : BoreholeParameters
         The density keywords to look for and the bounds of an accepted
         groundwater level.
+    increments_path : Path or None
+        Path of the CSV report of the SPTs that were read from their blows
+        by increment: what each was given. Its parent folder is created.
+        None writes no such report.
 
     """
     # Ensure warnings directory exists
@@ -1886,6 +1980,18 @@ def mine_borehole_log(
     )
     groundwater_path.parent.mkdir(parents=True, exist_ok=True)
     groundwater_df.to_csv(groundwater_path, index=False)
+
+    if increments_path is not None:
+        increment_rows = sorted(
+            (row for result in results for row in result.increment_rows),
+            key=lambda row: (row["nzgd_id"], row["AGS_file_name"]),
+        )
+        # Whole numbers stay whole beside the empty cells of other rows.
+        increments_df = pd.DataFrame(
+            increment_rows, columns=pd.Index(increments.REPORT_COLUMNS), dtype=object
+        )
+        increments_path.parent.mkdir(parents=True, exist_ok=True)
+        increments_df.to_csv(increments_path, index=False)
 
     # Consolidate all warning files into a single file
     _consolidate_warning_files(warnings_dir)

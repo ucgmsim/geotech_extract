@@ -143,6 +143,55 @@ PDF_LOG_WITHOUT_HAMMER = tuple(
 )
 
 
+# An AGS4 file that logs BH01 with its SPTs by increment. Three tests have no
+# totals: one driven the whole way (2,2 then 3,4,4,5), one whose main drive
+# was stopped after 225 mm (11,14 then 15,17,20) and one stopped in the
+# seating drive (8, then 50 for 70 mm). The last has its N value, 30.
+_INCREMENTS_AGS_LINES = (
+    '"GROUP","ISPT"',
+    (
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL","ISPT_REP","ISPT_MAIN",'
+        '"ISPT_INC1","ISPT_INC2","ISPT_INC3","ISPT_INC4","ISPT_INC5","ISPT_INC6",'
+        '"ISPT_PEN1","ISPT_PEN2","ISPT_PEN3","ISPT_PEN4","ISPT_PEN5","ISPT_PEN6"'
+    ),
+    '"UNIT","","m","","","","","","","","","","mm","mm","mm","mm","mm","mm"',
+    (
+        '"TYPE","ID","2DP","0DP","X","0DP","0DP","0DP","0DP","0DP","0DP","0DP",'
+        '"0DP","0DP","0DP","0DP","0DP","0DP"'
+    ),
+    '"DATA","BH01","1.50","","","","2","2","3","4","4","5","75","75","75","75","75","75"',
+    '"DATA","BH01","3.00","","","","11","14","15","17","20","","75","75","75","75","75",""',
+    (
+        '"DATA","BH01","4.50","","N=50+ (8,50 for 70mm)","","8","50","","","","",'
+        '"75","70","","","",""'
+    ),
+    '"DATA","BH01","6.00","30","","","3","4","6","7","8","9","75","75","75","75","75","75"',
+    "",
+    '"GROUP","GEOL"',
+    '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+    '"UNIT","","m","m",""',
+    '"TYPE","ID","2DP","2DP","X"',
+    '"DATA","BH01","0.00","7.00","Dense sandy GRAVEL"',
+    "",
+)
+
+
+def write_increments_ags(path: Path, with_the_test_that_has_its_n: bool = True) -> Path:
+    """Write the AGS4 file that logs BH01 with its SPTs by increment.
+
+    Without ``with_the_test_that_has_its_n`` no test of the file has a
+    total: neither ``ISPT_NVAL`` nor ``ISPT_MAIN``.
+    """
+    lines = [
+        line
+        for line in _INCREMENTS_AGS_LINES
+        if with_the_test_that_has_its_n or '"6.00","30"' not in line
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("\r\n".join(lines).encode("ascii"))
+    return path
+
+
 def write_two_borehole_ags(path: Path) -> Path:
     """Write the AGS4 file that logs the boreholes BH01 and BH02."""
     path.parent.mkdir(parents=True, exist_ok=True)

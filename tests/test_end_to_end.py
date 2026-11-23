@@ -166,6 +166,8 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
     assert readings["depth_m"].tolist() == [2.5, 2.5]
     assert readings["adopted"].tolist() == [True, False]
     assert _column(layout.spt_ags_db, "SELECT extracted_gwl_m FROM sptreport") == [2.5]
+    # Its SPTs have their totals, so none was read from its increments.
+    assert pd.read_csv(layout.spt_ags_increments).empty
 
     _gex("build-db", workspace.root)
 

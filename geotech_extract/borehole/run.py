@@ -82,6 +82,7 @@ def mine_boreholes(
     ags_log_path: Path,
     ags_warnings_dir: Path,
     ags_groundwater_path: Path,
+    ags_increments_path: Path,
     parameters: BoreholeParameters,
 ) -> None:
     """Mine the AGS and PDF files of every borehole record in the index.
@@ -116,6 +117,10 @@ def mine_boreholes(
         Path of the CSV report of the water readings in the AGS files: every
         reading of each mined borehole and whether it was adopted as the
         borehole's groundwater depth. Its parent folder is created.
+    ags_increments_path : Path
+        Path of the CSV report of the SPTs in the AGS files that were read
+        from their blows by increment, with what each was given. Its parent
+        folder is created.
     parameters : BoreholeParameters
         The record types to mine, the density keywords to look for and the
         bounds of an accepted groundwater level.
@@ -158,6 +163,7 @@ def mine_boreholes(
         ags_warnings_dir,
         ags_groundwater_path,
         parameters,
+        ags_increments_path,
     )
     # The depth at which each borehole ends, where the index gives one: it
     # bounds the parts of a log that is split over several PDF files.
