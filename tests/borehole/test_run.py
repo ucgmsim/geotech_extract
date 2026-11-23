@@ -64,6 +64,7 @@ def _mine(workspace: Path, parameters: BoreholeParameters) -> None:
         pdf_db_path=workspace / "spt" / "pdf.db",
         ags_log_path=workspace / "spt" / "ags_log.csv",
         ags_warnings_dir=workspace / "spt" / "ags_warnings",
+        ags_groundwater_path=workspace / "spt" / "ags_groundwater_readings.csv",
         parameters=parameters,
     )
 
@@ -97,6 +98,9 @@ def test_the_borehole_records_of_the_index_are_mined(
         workspace / "spt" / "ags_warnings" / "all_spt_ags_extraction_status.csv"
     )
     assert list(status["nzgd_id"]) == [AGS_BOREHOLE]
+    readings = pd.read_csv(workspace / "spt" / "ags_groundwater_readings.csv")
+    assert list(readings["nzgd_id"]) == [AGS_BOREHOLE, AGS_BOREHOLE]
+    assert list(readings["adopted"]) == [True, False]
 
 
 def test_the_record_types_mined_are_the_ones_given(

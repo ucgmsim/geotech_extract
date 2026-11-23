@@ -45,6 +45,53 @@ _TWO_BOREHOLE_AGS_LINES = (
     "",
 )
 
+# An AGS4 file that logs the boreholes BH01 (10 m deep) and BH02 (12 m deep)
+# with the water readings of both. The two water groups come last.
+_WATER_AGS_LINES = (
+    '"GROUP","LOCA"',
+    '"HEADING","LOCA_ID","LOCA_FDEP"',
+    '"UNIT","","m"',
+    '"TYPE","ID","2DP"',
+    '"DATA","BH01","10.00"',
+    '"DATA","BH02","12.00"',
+    "",
+    '"GROUP","ISPT"',
+    (
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL","ISPT_REP","ISPT_MAIN",'
+        '"ISPT_ERAT","ISPT_WAT"'
+    ),
+    '"UNIT","","m","","","","%","m"',
+    '"TYPE","ID","2DP","0DP","X","0DP","0DP","2DP"',
+    '"DATA","BH01","1.50","12","2,3/3,3,3,3","12","72",""',
+    '"DATA","BH01","3.00","25","4,5/6,6,6,7","25","72","75.00"',
+    '"DATA","BH02","4.50","31","5,6/7,8,8,8","31","68",""',
+    "",
+    '"GROUP","GEOL"',
+    '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+    '"UNIT","","m","m",""',
+    '"TYPE","ID","2DP","2DP","X"',
+    '"DATA","BH01","0.00","2.00","Loose silty SAND"',
+    '"DATA","BH01","2.00","5.00","Very dense sandy GRAVEL"',
+    '"DATA","BH02","0.00","6.00","Stiff CLAY"',
+    "",
+    '"GROUP","WSTG"',
+    '"HEADING","LOCA_ID","WSTG_DPTH","WSTG_DTIM","WSTG_REM"',
+    '"UNIT","","m","yyyy-mm-ddThh:mm",""',
+    '"TYPE","ID","2DP","DT","X"',
+    '"DATA","BH01","3.20","2020-03-02T09:00","Waterlevel"',
+    '"DATA","BH01","0.00","",""',
+    '"DATA","BH02","0.80","2020-03-01T08:00",""',
+    "",
+    '"GROUP","PTIM"',
+    '"HEADING","LOCA_ID","PTIM_DTIM","PTIM_DPTH","PTIM_WAT","PTIM_REM"',
+    '"UNIT","","yyyy-mm-ddThh:mm","m","m",""',
+    '"TYPE","ID","DT","2DP","2DP","X"',
+    '"DATA","BH01","2020-03-01T17:00","6.00","4.10","End of shift"',
+    '"DATA","BH01","2020-03-02T08:00","6.00","dry",""',
+    '"DATA","BH01","3/03/2020 8:00:00 a.m.","10.00","2.60","Start of shift"',
+    "",
+)
+
 # The text of a one-page PDF borehole log, as (x, y, text) in PDF points with
 # the origin at the bottom left: a depth column, two SPT values, two soil
 # descriptions and the hammer efficiency.
@@ -65,6 +112,19 @@ def write_two_borehole_ags(path: Path) -> Path:
     """Write the AGS4 file that logs the boreholes BH01 and BH02."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes("\r\n".join(_TWO_BOREHOLE_AGS_LINES).encode("ascii"))
+    return path
+
+
+def write_water_ags(path: Path) -> Path:
+    """Write the AGS4 file that logs BH01 and BH02 with their water readings.
+
+    BH01 has two water strikes (3.20 m on 2 March 2020 and a zero), three
+    readings with its drilling progress (4.10 m on 1 March, "dry" on
+    2 March, 2.60 m on 3 March) and 75.00 m against one SPT. BH02 has one
+    water strike, 0.80 m.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("\r\n".join(_WATER_AGS_LINES).encode("ascii"))
     return path
 
 

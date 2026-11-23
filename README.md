@@ -48,6 +48,16 @@ an earlier workspace into the new one, or run
 `gex index my-workspace --new-location-assignments` to classify every record
 afresh. Without one or the other the command stops and says so.
 
+A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
+readings in its AGS file: water strikes, the water depths noted with the
+drilling progress and the water depths noted against SPTs. A reading is not
+used if it is zero, negative, not a number or deeper than the borehole. Of
+the others, the earliest dated reading is adopted, and the shallowest when
+none is dated. Every reading, with whether it was adopted or why it was not,
+is in `results/spt/ags_groundwater_readings.csv`; its `usable_readings` and
+`usable_spread_m` columns show which boreholes have several readings and how
+far apart they are. Boreholes that have only PDF files get no depth.
+
 Running a step again replaces what its earlier run left in the workspace. The
 databases are in `databases/`, the deduplication reports in `reports/dedup/`
 and the summary in `reports/`.

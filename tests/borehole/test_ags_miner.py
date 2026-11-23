@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 
@@ -9,7 +10,7 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from geotech_extract.borehole import ags_miner
+from geotech_extract.borehole import ags_miner, groundwater
 from geotech_extract.parameters import BoreholeParameters
 from tests.borehole import synthetic
 
@@ -99,8 +100,10 @@ def test_mining_an_ags_file_fills_the_database_and_writes_the_logs(
     log = tmp_path / "logs" / "ags_log.csv"
     warnings_dir = tmp_path / "ags_warnings"
 
+    readings = tmp_path / "logs" / "ags_groundwater_readings.csv"
+
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)], db, index, log, warnings_dir, default_parameters
+        [(RECORD, ags_file)], db, index, log, warnings_dir, readings, default_parameters
     )
 
     assert synthetic.rows(db, synthetic.SPT_REPORTS) == [
@@ -132,6 +135,11 @@ def test_mining_an_ags_file_fills_the_database_and_writes_the_logs(
             "warning_no_match": False,
         }
     ]
+    # The file gives 2.50 m against both of BH01's SPTs and no time.
+    written = pd.read_csv(readings, dtype=str, keep_default_na=False)
+    assert written["source"].tolist() == ["ISPT_WAT", "ISPT_WAT"]
+    assert written["adopted"].tolist() == ["True", "False"]
+    assert written["adoption_basis"].tolist() == ["shallowest, none dated", ""]
     assert [path.name for path in warnings_dir.iterdir()] == [
         "all_spt_ags_extraction_status.csv"
     ]
@@ -170,8 +178,166 @@ def test_worker_processes_use_the_parameters_they_are_given(
         index,
         tmp_path / "ags_log.csv",
         tmp_path / "ags_warnings",
+        tmp_path / "ags_groundwater_readings.csv",
         parameters,
     )
 
     assert synthetic.rows(db, "SELECT extracted_gwl_m FROM sptreport") == [(None,)]
     assert synthetic.rows(db, synthetic.DENSITY_LAYERS) == [(RECORD, 0.0, 2.0, "silty")]
+
+
+def test_the_groundwater_depth_is_the_earliest_usable_reading_of_the_borehole(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    ags_file = synthetic.write_water_ags(tmp_path / "Borehole_7.ags")
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+
+    result = ags_miner.process_borehole(RECORD, ags_file, index, default_parameters)
+
+    assert result.report.extracted_gwl == 4.1
+    assert [
+        (
+            row["source"],
+            row["depth_m"],
+            row["rejection_reason"],
+            row["adoption_basis"],
+        )
+        for row in result.groundwater_rows
+    ] == [
+        ("WSTG_DPTH", 3.2, None, None),
+        ("WSTG_DPTH", 0.0, "zero", None),
+        ("PTIM_WAT", 4.1, None, "earliest dated"),
+        ("PTIM_WAT", None, "not a number", None),
+        ("PTIM_WAT", 2.6, None, None),
+        ("ISPT_WAT", 75.0, "deeper than the borehole", None),
+    ]
+    for row in result.groundwater_rows:
+        assert list(row) == list(groundwater.REPORT_COLUMNS)
+        assert row["nzgd_id"] == RECORD
+        assert row["AGS_file_name"] == "Borehole_7.ags"
+        assert row["hole_depth_m"] == 10.0
+        assert row["usable_readings"] == 3
+        assert row["usable_spread_m"] == 1.5
+
+
+def test_another_boreholes_readings_are_not_used_and_do_not_change_the_log(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    ags_file = synthetic.write_water_ags(tmp_path / "Borehole_7.ags")
+    index = _index_naming(tmp_path / "index.csv", "BH02")
+
+    # The drilling progress group holds rows of BH01 only.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = ags_miner.process_borehole(RECORD, ags_file, index, default_parameters)
+
+    assert result.report.extracted_gwl == 0.8
+    assert [
+        (row["source"], row["raw_value"], row["adoption_basis"])
+        for row in result.groundwater_rows
+    ] == [("WSTG_DPTH", "0.80", "only usable reading")]
+    assert result.groundwater_rows[0]["hole_depth_m"] == 12.0
+    assert result.log_row["matched_LOCA_ID"] == "BH02"
+    assert result.log_row["warning_no_match"] is False
+    assert not [
+        warning for warning in caught if "empty DataFrame" in str(warning.message)
+    ]
+
+
+def test_mining_writes_every_reading_to_the_groundwater_report(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    other_record = 5
+    first_file = synthetic.write_water_ags(tmp_path / "7" / "Borehole_7.ags")
+    second_file = synthetic.write_water_ags(tmp_path / "5" / "Borehole_5.ags")
+    index = synthetic.write_index(
+        tmp_path / "index.csv",
+        [
+            {"nzgd_id": RECORD, "InvestigationId": "Site A [BH01]"},
+            {"nzgd_id": other_record, "InvestigationId": "Site A [BH02]"},
+        ],
+    )
+    db = create_database(tmp_path / "ags.db")
+    readings = tmp_path / "spt" / "ags_groundwater_readings.csv"
+
+    ags_miner.mine_borehole_log(
+        [(RECORD, first_file), (other_record, second_file)],
+        db,
+        index,
+        tmp_path / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        readings,
+        default_parameters,
+    )
+
+    assert synthetic.rows(
+        db, "SELECT spt_id, extracted_gwl_m FROM sptreport ORDER BY spt_id"
+    ) == [(other_record, 0.8), (RECORD, 4.1)]
+    written = pd.read_csv(readings, dtype=str, keep_default_na=False)
+    assert list(written.columns) == list(groundwater.REPORT_COLUMNS)
+    assert written["nzgd_id"].tolist() == ["5", "7", "7", "7", "7", "7", "7"]
+    assert written["raw_value"].tolist() == [
+        "0.80",
+        "3.20",
+        "0.00",
+        "4.10",
+        "dry",
+        "2.60",
+        "75.00",
+    ]
+    assert written["rejection_reason"].tolist() == [
+        "",
+        "",
+        "zero",
+        "",
+        "not a number",
+        "",
+        "deeper than the borehole",
+    ]
+    assert written.to_dict("records")[3] == {
+        "nzgd_id": "7",
+        "AGS_file_name": "Borehole_7.ags",
+        "source": "PTIM_WAT",
+        "raw_value": "4.10",
+        "raw_time": "2020-03-01T17:00",
+        "remark": "End of shift",
+        "depth_m": "4.1",
+        "time": "2020-03-01T17:00:00",
+        "hole_depth_m": "10.0",
+        "usable": "True",
+        "rejection_reason": "",
+        "adopted": "True",
+        "adoption_basis": "earliest dated",
+        "usable_readings": "3",
+        "usable_spread_m": "1.5",
+    }
+    assert written["time"].tolist()[5] == "2020-03-03T08:00:00"
+
+
+def test_a_run_without_readings_writes_a_report_with_only_its_header(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    ags_file = synthetic.write_water_ags(tmp_path / "Borehole_7.ags")
+    content = ags_file.read_bytes()
+    without_water = content[: content.index(b'"GROUP","WSTG"')]
+    ags_file.write_bytes(without_water.replace(b'"75.00"', b'""'))
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+    db = create_database(tmp_path / "ags.db")
+    readings = tmp_path / "ags_groundwater_readings.csv"
+
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file)],
+        db,
+        index,
+        tmp_path / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        readings,
+        default_parameters,
+    )
+
+    assert synthetic.rows(db, "SELECT extracted_gwl_m FROM sptreport") == [(None,)]
+    assert readings.read_text().splitlines() == [",".join(groundwater.REPORT_COLUMNS)]

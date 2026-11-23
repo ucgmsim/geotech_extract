@@ -52,6 +52,9 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
     assert layout.spt_pdf_db == root / "results" / "spt" / "pdf.db"
     assert layout.spt_ags_log == root / "results" / "spt" / "ags_log.csv"
     assert layout.spt_ags_warnings_dir == root / "results" / "spt" / "ags_warnings"
+    assert layout.spt_ags_groundwater == (
+        root / "results" / "spt" / "ags_groundwater_readings.csv"
+    )
     assert layout.main_db == root / "databases" / "main.db"
     assert layout.deduped_db == root / "databases" / "main_deduped.db"
     assert layout.dedup_reports_dir == root / "reports" / "dedup"
@@ -200,6 +203,37 @@ def test_extract_refuses_to_run_when_no_record_has_source_files(
     )
     assert not layout.cpt_trace_dir.exists()
     assert not layout.spt_ags_db.exists()
+
+
+def test_a_borehole_run_that_stops_leaves_no_report_of_an_earlier_run(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {
+            "nzgd_id": [1],
+            "region": ["Region A"],
+            "district": ["District A"],
+            "city": ["City A"],
+            "suburb": ["Suburb A"],
+        }
+    ).to_csv(layout.record_index, index=False)
+    (workspace.files_dir / "1").mkdir()
+    earlier_reports = (layout.spt_ags_log, layout.spt_ags_groundwater)
+    for report in earlier_reports:
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text("nzgd_id\n99\n")
+
+    def stop(*arguments: object) -> None:
+        raise RuntimeError("mining stopped")
+
+    monkeypatch.setattr("geotech_extract.borehole.run.mine_boreholes", stop)
+
+    with pytest.raises(RuntimeError, match="mining stopped"):
+        pipeline.extract(workspace, config(), only=["spt"])
+
+    assert [report.exists() for report in earlier_reports] == [False, False]
 
 
 def test_extract_checks_its_parameters_before_doing_any_work(

@@ -77,7 +77,7 @@ class SPTReport:
     """The hammer efficiency ratio."""
 
     extracted_gwl: float | None
-    """The extracted ground water level for the SPT (borehole) report."""
+    """The depth to groundwater (m) adopted for the borehole, if any."""
 
     extracted_diameter: float | None
     """The extracted borehole diameter (mm)."""

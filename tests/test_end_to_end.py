@@ -156,6 +156,12 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
     assert values["ground_water_level"].tolist() == [1.5, 1.5]
     assert _column(layout.spt_ags_db, "SELECT nzgd_id FROM sptreport") == [AGS_BOREHOLE]
     assert _column(layout.spt_pdf_db, "SELECT nzgd_id FROM sptreport") == [PDF_BOREHOLE]
+    # The AGS borehole's file gives 2.50 m against both of its SPTs.
+    readings = pd.read_csv(layout.spt_ags_groundwater)
+    assert readings["nzgd_id"].tolist() == [AGS_BOREHOLE, AGS_BOREHOLE]
+    assert readings["depth_m"].tolist() == [2.5, 2.5]
+    assert readings["adopted"].tolist() == [True, False]
+    assert _column(layout.spt_ags_db, "SELECT extracted_gwl_m FROM sptreport") == [2.5]
 
     _gex("build-db", workspace.root)
 

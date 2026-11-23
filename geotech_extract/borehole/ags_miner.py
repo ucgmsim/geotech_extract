@@ -62,6 +62,7 @@ import tqdm
 import typer
 
 from geotech_extract import constants
+from geotech_extract.borehole import groundwater
 from geotech_extract.borehole.ags_parser import load_ags_tables
 from geotech_extract.borehole.utils import SPTReport, extract_soil_report
 from geotech_extract.config import load_defaults
@@ -282,10 +283,22 @@ class LocaDiagnostics:
 
 @dataclass
 class BoreholeProcessingResult:
-    """Aggregates the extracted report and its diagnostic log row."""
+    """Aggregates the extracted report, its diagnostic log row and its water readings.
+
+    Attributes
+    ----------
+    report : SPTReport
+        What was mined from the file.
+    log_row : dict[str, Any]
+        The row of the location-ID matching log for the file.
+    groundwater_rows : list[dict[str, Any]]
+        One row per water reading of the record's borehole, with the columns
+        of ``groundwater.REPORT_COLUMNS``.
+    """
 
     report: SPTReport
     log_row: dict[str, Any]
+    groundwater_rows: list[dict[str, Any]]
 
 
 LOG_COLUMNS = [
@@ -1057,8 +1070,9 @@ def process_borehole(
     Returns
     -------
     BoreholeProcessingResult
-        Aggregated result containing the extracted SPT report and metadata
-        captured for LOCA_ID logging.
+        Aggregated result containing the extracted SPT report, metadata
+        captured for LOCA_ID logging, and every water reading of the
+        borehole with the decision made about it.
 
     """
     tables, headings = load_ags_tables(report)
@@ -1252,15 +1266,20 @@ def process_borehole(
         warnings.warn(f"No casing diameter data found in {report}")
 
     efficiency = _first_numeric_value(spt_table, "ISPT_ERAT", allow_zero=False)
-    groundwater_level = _first_numeric_value(spt_table, "ISPT_WAT")
 
-    # Validate groundwater_level against allowed bounds
-    if groundwater_level is not None:
-        if (
-            groundwater_level > parameters.max_allowed_gwl
-            or groundwater_level < parameters.min_allowed_gwl
-        ):
-            groundwater_level = None
+    # The water readings of the record's own borehole, and the one adopted as
+    # its groundwater depth. The rows are picked without the matching
+    # diagnostics, so reading a water group never changes the matching log.
+    named_loca_ids = [
+        loca_id for loca_id, _count in _collect_loca_ids_and_table_counts(tables)
+    ]
+    groundwater_level = groundwater.groundwater_level(
+        tables,
+        named_loca_ids,
+        diagnostics.matched_loca_id,
+        parameters.min_allowed_gwl,
+        parameters.max_allowed_gwl,
+    )
 
     # Try to extract efficiency from report text only if not already found
     if efficiency is None:
@@ -1322,7 +1341,7 @@ def process_borehole(
             borehole_id=borehole_id,
             nzgd_id=borehole_id,
             efficiency=efficiency,
-            extracted_gwl=groundwater_level,
+            extracted_gwl=groundwater_level.adopted_m,
             extracted_diameter=diameter,
             extracted_casing_diameter=casing_diameter,
             source_file=report,
@@ -1331,6 +1350,10 @@ def process_borehole(
             density_measurements=density_measurements,
         ),
         log_row=diagnostics.to_log_row(),
+        groundwater_rows=[
+            {"nzgd_id": borehole_id, "AGS_file_name": report.name, **row}
+            for row in groundwater_level.rows
+        ],
     )
 
 
@@ -1734,6 +1757,7 @@ def mine_borehole_log(
     index_path: Path,
     log_path: Path,
     warnings_dir: Path,
+    groundwater_path: Path,
     parameters: BoreholeParameters,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
@@ -1753,6 +1777,11 @@ def mine_borehole_log(
         mined file. Its parent folder is created.
     warnings_dir : Path
         The folder that receives the extraction status CSV. It is created.
+    groundwater_path : Path
+        Path of the CSV report of water readings to write: one row per
+        reading of each mined borehole, saying whether it was adopted as the
+        borehole's groundwater depth or why it was not. Its parent folder is
+        created.
     parameters : BoreholeParameters
         The density keywords to look for and the bounds of an accepted
         groundwater level.
@@ -1788,6 +1817,17 @@ def mine_borehole_log(
     log_df.sort_values(by=["nzgd_id", "AGS_file_name"], inplace=True, ignore_index=True)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_df.to_csv(log_path, index=False)
+
+    groundwater_df = pd.DataFrame(
+        [row for result in results for row in result.groundwater_rows],
+        columns=pd.Index(groundwater.REPORT_COLUMNS),
+    )
+    # A stable sort keeps the readings of a file in the order they were read.
+    groundwater_df.sort_values(
+        by=["nzgd_id", "AGS_file_name"], kind="stable", inplace=True, ignore_index=True
+    )
+    groundwater_path.parent.mkdir(parents=True, exist_ok=True)
+    groundwater_df.to_csv(groundwater_path, index=False)
 
     # Consolidate all warning files into a single file
     _consolidate_warning_files(warnings_dir)
