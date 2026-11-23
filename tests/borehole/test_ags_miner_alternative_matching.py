@@ -273,3 +273,45 @@ class TestStrategyOrder:
         loca_ids_with_counts = [("BH01", 1)]
         result = _find_matching_loca_from_investigation(loca_ids_with_counts, "")
         assert result is None
+
+
+class TestWholeNameMatching:
+    """A borehole is matched when the record's name gives its name in full."""
+
+    @pytest.mark.parametrize(
+        ("loca_ids", "investigation_id", "expected"),
+        [
+            # A name that is the start of another must not take its place.
+            (["BH-t1", "BH-t10"], "BH-t10", "BH-t10"),
+            (["BH314", "BH314A"], "Example Rail Link Stage 3B [BH314A]", "BH314A"),
+            (["BH1", "BH10"], "BH1", "BH1"),
+            (["BH1", "BH10"], "Site 4 (BH10)", "BH10"),
+            # The longest of the names given in full is the borehole.
+            (["BH1", "BH1-A"], "Stage 2 [BH1-A]", "BH1-A"),
+            # No name is given in full, so the rule for names like BH-t12
+            # decides, and not the name BH-t1 that BH-t12 begins with.
+            (["BH-t1", "BH-t10", "BH12", "BH2"], "BH-t12", "BH12"),
+            # A name found only inside a longer word is still the last resort.
+            (["45C", "55A", "67A"], "SAM-PLE-A Reconductoring [BH45C]", "45C"),
+            (["BH1", "BH2"], "PROJECTBH2X", "BH2"),
+        ],
+    )
+    def test_the_name_given_in_full_is_matched(
+        self, loca_ids: list[str], investigation_id: str, expected: str
+    ) -> None:
+        loca_ids_with_counts = [(loca_id, 2) for loca_id in loca_ids]
+
+        result = _find_matching_loca_from_investigation(
+            loca_ids_with_counts, investigation_id
+        )
+
+        assert result == expected
+
+    def test_the_borehole_in_more_tables_wins_among_equal_names(self) -> None:
+        loca_ids_with_counts = [("BH2", 2), ("BH1", 1)]
+
+        result = _find_matching_loca_from_investigation(
+            loca_ids_with_counts, "Site with BH1 and BH2"
+        )
+
+        assert result == "BH2"

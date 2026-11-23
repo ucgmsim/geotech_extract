@@ -569,12 +569,14 @@ def _find_matching_loca_from_investigation(
 ) -> str | None:
     """Find the best matching LOCA_ID by checking if it appears in InvestigationId.
 
-    This function works through LOCA_IDs sorted by the number of tables they appear in
-    (descending order), considering only ISPT and GEOL tables. For each LOCA_ID, it checks
-    if the LOCA_ID appears in the InvestigationId string. The first match is returned,
-    prioritizing LOCA_IDs that appear in more tables (ISPT and/or GEOL).
+    The LOCA_IDs come sorted by the number of tables they appear in (descending
+    order), considering only ISPT and GEOL tables. A LOCA_ID matches first when
+    the InvestigationId gives it in full, not touching a letter or a digit on
+    either side; the longest such LOCA_ID is returned, and of equally long ones
+    the one in more tables.
 
-    If simple substring matching fails, alternative strategies are tried as fallbacks:
+    If no LOCA_ID is given in full, alternative strategies are tried as fallbacks,
+    and last of all a LOCA_ID found anywhere in the InvestigationId:
     1. Context-based matching (e.g., "Town Hall" → "TH", "Michael Fowler" → "MF")
     2. Single prefix match (e.g., NZGD IDs 31205, 97660) - if only one LOCA_ID has
        a prefix that appears in InvestigationId, that one is selected
@@ -610,16 +612,22 @@ def _find_matching_loca_from_investigation(
 
     investigation_upper = investigation_id.upper()
 
-    # Strategy 1: Simple substring match (primary method)
-    # Work through LOCA_IDs in order (already sorted by table count descending)
-    # For each LOCA_ID, check if it appears as a substring in the InvestigationId
-    # Example: LOCA_ID "BH434" should be found in InvestigationId "Rail Project Stage 4 [BH434]"
-    for loca_id, _table_count in loca_ids_with_counts:
-        loca_upper = loca_id.upper()
-        # Check if LOCA_ID is contained within InvestigationId (not the other way around)
-        # This checks: is "BH434" in "Rail Project Stage 4 [BH434]"?
-        if loca_upper in investigation_upper:
-            return loca_id
+    # Strategy 1: a LOCA_ID that the InvestigationId gives in full, that is, not
+    # touching a letter or a digit on either side. "BH434" is given in full in
+    # "Rail Project Stage 4 [BH434]"; "BH-t1" is not given in full in "BH-t10" or
+    # "BH-t12", and "BH314" is not in "[BH314A]". Of several, the longest is the
+    # borehole ("BH1-A" before "BH1"); of equally long ones, the first in the
+    # order given (the one in more tables).
+    given_in_full = [
+        loca_id
+        for loca_id, _table_count in loca_ids_with_counts
+        if re.search(
+            rf"(?<![A-Z0-9]){re.escape(loca_id.upper())}(?![A-Z0-9])",
+            investigation_upper,
+        )
+    ]
+    if given_in_full:
+        return max(given_in_full, key=len)
 
     # Strategy 2: Single prefix match (fallback)
     match = _try_single_prefix_match(loca_ids_with_counts, investigation_id)
@@ -641,6 +649,13 @@ def _find_matching_loca_from_investigation(
     match = _try_bracket_pattern_match(loca_ids_with_counts, investigation_id)
     if match:
         return match
+
+    # Last resort: a LOCA_ID found anywhere in the InvestigationId, even inside a
+    # longer word ("45C" in "[BH45C]"). This was once the first strategy, where
+    # it gave a record named "BH-t10" the borehole "BH-t1".
+    for loca_id, _table_count in loca_ids_with_counts:
+        if loca_id.upper() in investigation_upper:
+            return loca_id
 
     return None
 

@@ -21,6 +21,13 @@ Changes that alter what the package produces or how it is used.
 - The per-record summary has two more columns, `vs_profile_count` and
   `vp_profile_count`.
 
+### Fixed
+
+- A borehole record whose AGS file logs several boreholes is matched to the
+  borehole its investigation name gives in full. Before, a borehole whose
+  name is the start of another's could be taken instead: a record named
+  `BH-t10` or `BH-t12` was given the data of `BH-t1`.
+
 ### Added
 
 - Velocity profiles: `gex extract` (kind `velocity`) reads measured shear and
