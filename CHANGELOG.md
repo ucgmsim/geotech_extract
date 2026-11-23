@@ -50,6 +50,14 @@ Changes that alter what the package produces or how it is used.
   `smaller_depth_step_size_implies_not_in_m` are replaced by
   `min_depth_step_m`, `max_depth_step_m`, `max_depth_m`,
   `usual_depth_step_m` and `min_distinct_depths`.
+- Deduplication no longer discards a CPT report because its pore pressure
+  holds one constant value (an unmeasured channel written as zeros): the
+  pore pressure of such a report is emptied and the report is kept (the new
+  setting `quality_filter.emptied_if_constant`; the report
+  `quality_filter_report.csv` lists it with the reason
+  `constant_column_emptied`). A constant depth, cone resistance or sleeve
+  friction still discards the report. In the sample this keeps 247 reports
+  of 205 records.
 - A value that a CPT file uses to mean "no measurement" (one of
   `known_missing_value_placeholders`, such as -9999) is stored as an empty
   value. Before, it was stored as written, so it read as a measurement

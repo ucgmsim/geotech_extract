@@ -134,7 +134,11 @@ log filed under two records, or one borehole's data extracted for two. CPT
 records with the same trace are merged wherever they are. Records
 close together whose traces are nearly the same are merged too, unless their
 investigations ended more than 90 days apart
-(`nzgdrecord.investigation_end_date`).
+(`nzgdrecord.investigation_end_date`). Before the merges, a CPT
+report whose depth, cone resistance or sleeve friction is one constant value
+is discarded as a broken extraction; a pore pressure that is one constant
+value was not measured, so it is emptied and its report kept
+(`reports/dedup/quality_filter_report.csv` lists both).
 
 Running a step again replaces what its earlier run left in the workspace. The
 databases are in `databases/`, the deduplication reports in `reports/dedup/`

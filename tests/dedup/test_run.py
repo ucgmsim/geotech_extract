@@ -244,6 +244,7 @@ def test_the_printed_lines_of_a_run(
         "[CPT] Quality filter: discarding constant-column reports ...",
         "[CPT] Quality filter: discarded 1 reports.",
         "[CPT] Quality filter: deleted 1 emptied records.",
+        "[CPT] Quality filter: emptied a constant column of 0 reports.",
         "[CPT] Pass 0: within-record consolidation ...",
         "[CPT] Pass 0: absorbed 0 rows across 0 clusters.",
         "[CPT] Pass 1: hash ...",

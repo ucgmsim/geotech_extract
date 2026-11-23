@@ -241,7 +241,11 @@ enabled_record_types = ["CPT"]
 [parameters.dedup.quality_filter]
 # Discard any report with a single constant value in one of these columns.
 enabled_record_types = ["CPT"]
-constant_columns = { CPT = ["depth_m", "qc_MPa", "fs_MPa", "u2_MPa"] }
+constant_columns = { CPT = ["depth_m", "qc_MPa", "fs_MPa"] }
+# A single constant value in one of these columns empties the column and
+# keeps the report: a pore pressure that reads one value all the way down
+# was not measured, and the rest of the sounding is good.
+emptied_if_constant = { CPT = ["u2_MPa"] }
 min_non_null_rows = 3
 
 [parameters.dedup.field_plausibility_ranges.nzgdrecord]

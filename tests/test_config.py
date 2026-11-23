@@ -336,7 +336,7 @@ some_column = [0.0, 1.0]
     bounds = parameters["supplemental"]["allowed_bounds"]
     assert bounds["max_allowed_tip_net_area_ratio"] == 1
     assert parameters["dedup"]["quality_filter"]["constant_columns"] == {
-        "CPT": ["depth_m", "qc_MPa", "fs_MPa", "u2_MPa"],
+        "CPT": ["depth_m", "qc_MPa", "fs_MPa"],
         "SPT": ["depth_m"],
     }
     ranges = parameters["dedup"]["field_plausibility_ranges"]

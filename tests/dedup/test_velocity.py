@@ -36,10 +36,11 @@ CREATE TABLE velocitymeasurements (
 READINGS = ((1.0, 150.0), (1.5, 180.0), (2.0, 210.0))
 OTHER_READINGS = ((1.0, 150.0), (1.5, 180.0), (2.0, 215.0))
 GOOD_TRACE = [(0.1, 1.0, 0.010, 0.05), (0.2, 1.1, 0.011, 0.06), (0.3, 1.2, 0.012, 0.07)]
+# A trace whose cone resistance never changes: the quality filter discards it.
 CONSTANT_TRACE = [
-    (0.1, 1.0, 0.010, 0.0),
-    (0.2, 1.1, 0.011, 0.0),
-    (0.3, 1.2, 0.012, 0.0),
+    (0.1, 2.0, 0.010, 0.05),
+    (0.2, 2.0, 0.011, 0.06),
+    (0.3, 2.0, 0.012, 0.07),
 ]
 
 

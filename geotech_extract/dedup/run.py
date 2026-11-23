@@ -29,6 +29,7 @@ from geotech_extract.dedup.pass2_fuzzy import generate_fuzzy_merge_plan
 from geotech_extract.dedup.quality_filter import (
     apply_quality_filter,
     delete_emptied_records,
+    empty_constant_columns,
     find_constant_column_reports,
 )
 from geotech_extract.dedup.reports import (
@@ -198,6 +199,23 @@ def deduplicate(
             n_emptied = delete_emptied_records(conn, run_id, cfg, failures=all_failures)
             _echo(
                 f"[{cfg.record_type}] Quality filter: deleted {n_emptied} emptied records."
+            )
+            # After the discards: a report that goes has no column to empty.
+            n_columns = empty_constant_columns(
+                conn,
+                find_constant_column_reports(
+                    conn,
+                    cfg,
+                    qf_cfg.get("emptied_if_constant", {}).get(cfg.record_type, []),
+                    qf_min_rows,
+                ),
+                run_id,
+                cfg,
+                failures=all_failures,
+            )
+            _echo(
+                f"[{cfg.record_type}] Quality filter: emptied a constant column "
+                f"of {n_columns} reports."
             )
         if cfg.record_type in within_enabled:
             _echo(f"[{cfg.record_type}] Pass 0: within-record consolidation ...")

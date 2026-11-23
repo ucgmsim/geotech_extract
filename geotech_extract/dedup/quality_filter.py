@@ -1,9 +1,11 @@
-"""Constant-column data-quality filter: discard CPT reports with a flat channel.
+"""Constant-column data-quality filter for CPT reports with a flat channel.
 
-A physically real CPT varies with depth in every channel. A measurement column
-that holds a single repeated value is a broken extraction or an unmeasured-channel
-placeholder, so the whole report is discarded. This runs before the dedup passes
-so a flat report cannot be chosen as canonical or pollute fuzzy matching.
+A physically real CPT varies with depth in every channel. A depth, a cone
+resistance or a sleeve friction that holds a single repeated value is a broken
+extraction, so the whole report is discarded. A pore pressure that holds a
+single repeated value was not measured (a cone without that sensor, written as
+zeros): the column is emptied and the report kept. This runs before the dedup
+passes so a flat report cannot be chosen as canonical or pollute fuzzy matching.
 """
 
 import json
@@ -153,6 +155,84 @@ def apply_quality_filter(
                 )
     conn.commit()
     return n_discarded
+
+
+def empty_constant_columns(
+    conn: sqlite3.Connection,
+    entries: list[QualityRejectEntry],
+    run_id: int,
+    table_cfg: TableConfig,
+    failures: list[dict] | None = None,
+) -> int:
+    """Empty the constant columns of each report in `entries`, and keep the report.
+
+    Each report is recorded in ``quality_reject`` with the reason
+    ``constant_column_emptied`` and the columns that were emptied with the
+    value each held.
+
+    Parameters
+    ----------
+    conn
+        Connection to the (deduped-target) DB.
+    entries
+        The reports with a constant value in a column that is to be emptied,
+        as :func:`find_constant_column_reports` gives them.
+    run_id
+        The deduplication run.
+    table_cfg
+        Table configuration for the record type.
+    failures
+        Gains a row for each report whose columns could not be emptied.
+
+    Returns
+    -------
+    int
+        The number of reports whose columns were emptied.
+    """
+    cur = conn.cursor()
+    n_emptied = 0
+    for entry in entries:
+        savepoint = f"quality_empty_{entry.report_id}"
+        cur.execute(f"SAVEPOINT {savepoint}")
+        try:
+            for column in entry.constant_columns:
+                cur.execute(
+                    f"UPDATE {table_cfg.measurement_table} SET {column} = NULL "
+                    f"WHERE {table_cfg.report_id_column} = ?",
+                    (entry.report_id,),
+                )
+            cur.execute(
+                "INSERT INTO quality_reject (run_id, record_type, nzgd_id, report_id, "
+                "reason, constant_columns_json, n_rows, rejected_at) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    run_id,
+                    entry.record_type,
+                    entry.nzgd_id,
+                    entry.report_id,
+                    "constant_column_emptied",
+                    json.dumps(entry.constant_columns),
+                    entry.n_rows,
+                    datetime.now(UTC).isoformat(),
+                ),
+            )
+            cur.execute(f"RELEASE SAVEPOINT {savepoint}")
+            n_emptied += 1
+        except Exception as exc:  # noqa: BLE001 — one bad report must not abort the rest
+            cur.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            cur.execute(f"RELEASE SAVEPOINT {savepoint}")
+            if failures is not None:
+                failures.append(
+                    {
+                        "cluster_id": None,
+                        "canonical_nzgd_id": entry.nzgd_id,
+                        "merged_nzgd_ids": [],
+                        "record_type": table_cfg.record_type,
+                        "error": f"quality-filter emptying of report_id={entry.report_id} failed: {exc!r}",
+                    }
+                )
+    conn.commit()
+    return n_emptied
 
 
 def delete_emptied_records(

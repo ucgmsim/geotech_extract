@@ -246,13 +246,13 @@ def test_emptied_record_deleted_in_full_pipeline(tmp_path: Path) -> None:
         1,
         [(0.1, 1.0, 0.010, 0.05), (0.2, 1.1, 0.011, 0.06), (0.3, 1.2, 0.012, 0.07)],
     )
-    # single-report record with a constant-u2 trace -> report discarded AND record deleted
+    # single-report record with a constant-qc trace -> report discarded AND record deleted
     add_cpt_record(conn, nzgd_id=2, lat=-41.0, lon=174.0)
     add_cpt_report(
         conn,
         20,
         2,
-        [(0.1, 1.0, 0.010, 0.0), (0.2, 1.1, 0.011, 0.0), (0.3, 1.2, 0.012, 0.0)],
+        [(0.1, 2.0, 0.010, 0.05), (0.2, 2.0, 0.011, 0.06), (0.3, 2.0, 0.012, 0.07)],
     )
     conn.commit()
     conn.close()
@@ -314,3 +314,84 @@ def test_emptied_record_deletion_is_fk_safe(fresh_db: sqlite3.Connection) -> Non
     assert fresh_db.execute("SELECT nzgd_id FROM quality_reject_record").fetchall() == [
         (1,)
     ]
+
+
+def test_a_pore_pressure_that_is_one_value_is_emptied_and_its_report_kept(
+    tmp_path: Path,
+) -> None:
+    # A pore pressure channel that reads zero all the way down was not
+    # measured. The cone resistance and the sleeve friction are good.
+    src = tmp_path / "source.db"
+    conn = _make_fresh_db(src)
+    add_cpt_record(conn, nzgd_id=1, lat=-41.0, lon=174.0)
+    add_cpt_record(conn, nzgd_id=2, lat=-43.0, lon=172.0)
+    add_cpt_report(
+        conn,
+        10,
+        1,
+        [(0.1, 1.0, 0.010, 0.0), (0.2, 1.1, 0.011, 0.0), (0.3, 1.2, 0.012, 0.0)],
+    )
+    add_cpt_report(
+        conn,
+        20,
+        2,
+        [(0.1, 2.0, 0.020, 0.05), (0.2, 2.1, 0.021, 0.06), (0.3, 2.2, 0.022, 0.07)],
+    )
+    conn.commit()
+    conn.close()
+
+    target = tmp_path / "deduped.db"
+    deduplicate(src, target, tmp_path, _SETTINGS, skip_spt=True)
+
+    out = sqlite3.connect(target)
+    try:
+        assert out.execute(
+            "SELECT cpt_id, depth_m, qc_MPa, fs_MPa, u2_MPa FROM cptmeasurements "
+            "ORDER BY cpt_id, depth_m"
+        ).fetchall() == [
+            (10, 0.1, 1.0, 0.010, None),
+            (10, 0.2, 1.1, 0.011, None),
+            (10, 0.3, 1.2, 0.012, None),
+            (20, 0.1, 2.0, 0.020, 0.05),
+            (20, 0.2, 2.1, 0.021, 0.06),
+            (20, 0.3, 2.2, 0.022, 0.07),
+        ]
+        assert out.execute(
+            "SELECT report_id, reason, constant_columns_json FROM quality_reject"
+        ).fetchall() == [(10, "constant_column_emptied", '{"u2_MPa": 0.0}')]
+        assert out.execute("SELECT nzgd_id FROM nzgdrecord ORDER BY 1").fetchall() == [
+            (1,),
+            (2,),
+        ]
+    finally:
+        out.close()
+
+
+def test_a_report_with_a_constant_cone_resistance_is_still_discarded(
+    tmp_path: Path,
+) -> None:
+    # A trace whose cone resistance never changes is a broken extraction,
+    # whatever its pore pressure.
+    src = tmp_path / "source.db"
+    conn = _make_fresh_db(src)
+    add_cpt_record(conn, nzgd_id=1)
+    add_cpt_report(
+        conn,
+        10,
+        1,
+        [(0.1, 2.0, 0.010, 0.0), (0.2, 2.0, 0.011, 0.0), (0.3, 2.0, 0.012, 0.0)],
+    )
+    conn.commit()
+    conn.close()
+
+    target = tmp_path / "deduped.db"
+    deduplicate(src, target, tmp_path, _SETTINGS, skip_spt=True)
+
+    out = sqlite3.connect(target)
+    try:
+        assert out.execute("SELECT COUNT(*) FROM cptreport").fetchone() == (0,)
+        assert out.execute(
+            "SELECT report_id, reason FROM quality_reject"
+        ).fetchall() == [(10, "constant_column")]
+    finally:
+        out.close()
