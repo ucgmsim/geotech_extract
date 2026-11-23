@@ -118,3 +118,81 @@ def test_the_record_types_mined_are_the_ones_given(
     assert synthetic.rows(workspace / "spt" / "pdf.db", synthetic.SPT_REPORTS) == [
         (OTHER_TYPE, OTHER_TYPE, 72.0, None, None, None, "log_8.pdf")
     ]
+
+
+def _mined_ags_files(workspace: Path) -> list[tuple[int, str]]:
+    return synthetic.rows(
+        workspace / "spt" / "ags.db",
+        "SELECT nzgd_id, source_file FROM sptreport ORDER BY nzgd_id",
+    )
+
+
+def test_a_stray_copy_of_another_records_file_is_not_mined(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    folder = workspace / "source" / str(AGS_BOREHOLE)
+    (folder / "Borehole_7.ags").rename(folder / "Borehole_7_AGS01.ags")
+    # The file of record 77, and a file of another record with other content.
+    synthetic.write_water_ags(folder / "Borehole_77_AGS01.ags")
+    synthetic.write_water_ags(folder / "Borehole_1_AGS01.ags")
+
+    _mine(workspace, default_parameters)
+
+    assert _mined_ags_files(workspace) == [(AGS_BOREHOLE, "Borehole_7_AGS01.ags")]
+    log = pd.read_csv(workspace / "spt" / "ags_log.csv")
+    assert list(log["AGS_file_name"]) == ["Borehole_7_AGS01.ags"]
+    # The record's own file gives 2.50 m of water; the strays would give 4.10 m.
+    assert synthetic.rows(
+        workspace / "spt" / "ags.db", "SELECT extracted_gwl_m FROM sptreport"
+    ) == [(2.5,)]
+
+
+def test_of_two_files_named_for_a_record_the_plainer_name_is_mined(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    folder = workspace / "source" / str(AGS_BOREHOLE)
+    (folder / "Borehole_7.ags").rename(folder / "Borehole_7_AGS01.ags")
+    synthetic.write_water_ags(folder / "Borehole_7_AGS01 (1).ags")
+
+    _mine(workspace, default_parameters)
+
+    assert _mined_ags_files(workspace) == [(AGS_BOREHOLE, "Borehole_7_AGS01.ags")]
+
+
+def test_a_record_whose_only_file_is_named_for_nothing_is_still_mined(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    folder = workspace / "source" / str(AGS_BOREHOLE)
+    (folder / "Borehole_7.ags").rename(folder / "site investigation.AGS")
+
+    _mine(workspace, default_parameters)
+
+    assert _mined_ags_files(workspace) == [(AGS_BOREHOLE, "site investigation.AGS")]
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (
+            ["Borehole_192165_AGS01.ags", "Borehole_192161_AGS01.ags"],
+            "Borehole_192161_AGS01.ags",
+        ),
+        (["b.ags", "a.ags"], "a.ags"),
+        # The ID inside a longer number is another record's ID.
+        (
+            ["Borehole_1921610_AGS01.ags", "Borehole_192161_AGS02.ags"],
+            "Borehole_192161_AGS02.ags",
+        ),
+        (["Borehole_1921610_AGS01.ags", "x.ags"], "x.ags"),
+        (["notes.txt", "log.pdf"], None),
+    ],
+)
+def test_the_ags_file_of_a_record_is_its_own_or_the_first(
+    tmp_path: Path, names: list[str], expected: str | None
+) -> None:
+    for name in names:
+        (tmp_path / name).write_text("")
+
+    chosen = run.ags_file_to_mine(192161, tmp_path)
+
+    assert (chosen.name if chosen else None) == expected

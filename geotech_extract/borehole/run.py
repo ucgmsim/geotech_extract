@@ -1,11 +1,41 @@
 """Run the borehole data extraction code."""
 
+import re
 from pathlib import Path
 
 import pandas as pd
 
 from geotech_extract.borehole import ags_miner, miner
 from geotech_extract.parameters import BoreholeParameters
+
+
+def ags_file_to_mine(record_id: int, record_dir: Path) -> Path | None:
+    """Choose the AGS file that is mined for a record.
+
+    A record's folder can hold a stray copy of another record's AGS file.
+    Mining both would put the rows of two boreholes under one report.
+
+    Parameters
+    ----------
+    record_id : int
+        The record's ID.
+    record_dir : Path
+        The folder of the record's source files.
+
+    Returns
+    -------
+    Path or None
+        Of the AGS files whose names hold the record's ID as a whole number,
+        or of all the record's AGS files if none does, the one with the
+        shortest name, and of equally short names the first by name. None if
+        the record has no AGS file.
+    """
+    files = [path for path in record_dir.glob("*") if path.suffix.lower() == ".ags"]
+    named_for_the_record = [
+        path for path in files if re.search(rf"(?<!\d){record_id}(?!\d)", path.name)
+    ]
+    candidates = named_for_the_record or files
+    return min(candidates, key=lambda path: (len(path.name), path.name), default=None)
 
 
 def mine_boreholes(
@@ -20,7 +50,9 @@ def mine_boreholes(
 ) -> None:
     """Mine the AGS and PDF files of every borehole record in the index.
 
-    The AGS files are mined into one database and the PDF files into another.
+    One AGS file is mined for a record (see :func:`ags_file_to_mine`) and
+    every PDF file. The AGS files are mined into one database and the PDF
+    files into another.
     Both databases must already exist and hold the support tables; this
     function does not create them.
 
@@ -67,8 +99,10 @@ def mine_boreholes(
         for f in available_files:
             if f.suffix.lower() == ".pdf":
                 pdf_files.append((nzgd_id, f))
-            elif f.suffix.lower() == ".ags":
-                ags_files.append((nzgd_id, f))
+
+        ags_file = ags_file_to_mine(nzgd_id, source_dir / str(nzgd_id))
+        if ags_file is not None:
+            ags_files.append((nzgd_id, ags_file))
 
     ags_miner.mine_borehole_log(
         ags_files,

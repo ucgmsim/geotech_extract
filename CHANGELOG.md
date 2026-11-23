@@ -27,6 +27,10 @@ Changes that alter what the package produces or how it is used.
   borehole its investigation name gives in full. Before, a borehole whose
   name is the start of another's could be taken instead: a record named
   `BH-t10` or `BH-t12` was given the data of `BH-t1`.
+- One AGS file is mined for a borehole record: the one named for the record.
+  Before, a stray copy of another record's file in the record's folder was
+  mined too, its rows went under the same report, and which file's values
+  were stored depended on the order of the folder.
 
 ### Added
 
