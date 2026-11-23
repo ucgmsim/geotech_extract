@@ -1839,13 +1839,14 @@ def mine_borehole_log(
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_df.to_csv(log_path, index=False)
 
-    groundwater_df = pd.DataFrame(
-        [row for result in results for row in result.groundwater_rows],
-        columns=pd.Index(groundwater.REPORT_COLUMNS),
+    # Python's sort is stable, so the readings of a file stay in the order
+    # they were read.
+    groundwater_rows = sorted(
+        (row for result in results for row in result.groundwater_rows),
+        key=lambda row: (row["nzgd_id"], row["AGS_file_name"]),
     )
-    # A stable sort keeps the readings of a file in the order they were read.
-    groundwater_df.sort_values(
-        by=["nzgd_id", "AGS_file_name"], kind="stable", inplace=True, ignore_index=True
+    groundwater_df = pd.DataFrame(
+        groundwater_rows, columns=pd.Index(groundwater.REPORT_COLUMNS)
     )
     groundwater_path.parent.mkdir(parents=True, exist_ok=True)
     groundwater_df.to_csv(groundwater_path, index=False)

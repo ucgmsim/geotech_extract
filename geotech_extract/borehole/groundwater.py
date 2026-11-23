@@ -11,7 +11,6 @@ No groundwater model takes part in the choice, so that the adopted depths
 can be compared with a model afterwards.
 """
 
-import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -41,14 +40,23 @@ REPORT_COLUMNS = (
 file a reading is from; :func:`choose_level` makes the rest."""
 
 # Where readings are found: the group, then its columns of the water depth,
-# of the time of the reading and of the remark. Readings keep this order.
-# The time is in the first of the listed sets of columns that is not empty:
-# older files give the date and the time of day in two columns.
+# of the time of the reading and of the remark, and last the kind of row
+# that counts (a column and the value it must hold), if only some rows do.
+# Readings keep this order. The time is in the first of the listed sets of
+# columns that is not empty: older files give the date and the time of day
+# in two columns.
+_PROGRESS_TIME = (("PTIM_DTIM",), ("PTIM_DATE", "PTIM_TIME"))
 _SOURCES = (
-    ("WSTG", "WSTG_DPTH", (("WSTG_DTIM",),), "WSTG_REM"),
-    ("PTIM", "PTIM_WAT", (("PTIM_DTIM",), ("PTIM_DATE", "PTIM_TIME")), "PTIM_REM"),
-    ("ISPT", "ISPT_WAT", (), None),
+    ("WSTG", "WSTG_DPTH", (("WSTG_DTIM",),), "WSTG_REM", None),
+    ("PTIM", "PTIM_WAT", _PROGRESS_TIME, "PTIM_REM", None),
+    # Some files note the water depth at the start and at the end of a shift.
+    ("PTIM", "PTIM_WAT1", _PROGRESS_TIME, "PTIM_REM", None),
+    ("PTIM", "PTIM_WAT2", _PROGRESS_TIME, "PTIM_REM", None),
+    ("ISPT", "ISPT_WAT", (), None, None),
+    # A reading of an installed standpipe; WDEP is the code for a water depth.
+    ("MOND", "MOND_RDNG", (("MOND_DTIM",),), "MOND_REM", ("MOND_TYPE", "WDEP")),
 )
+_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)")
 
 # The columns that show how deep a borehole went. Older files name the hole
 # in a HOLE group and the depth drilled in PTIM_DEP.
@@ -82,8 +90,8 @@ class Reading:
     Parameters
     ----------
     source : str
-        The column the depth is from: ``WSTG_DPTH``, ``PTIM_WAT`` or
-        ``ISPT_WAT``.
+        The column the depth is from: ``WSTG_DPTH``, ``PTIM_WAT``,
+        ``PTIM_WAT1``, ``PTIM_WAT2``, ``ISPT_WAT`` or ``MOND_RDNG``.
     raw_value : str
         The text of the depth cell, without surrounding spaces.
     raw_time : str
@@ -176,12 +184,8 @@ def _cell(value: Any) -> str:
 
 
 def _number(text: str) -> float | None:
-    """Return the finite number a text holds, or None."""
-    try:
-        value = float(text)
-    except ValueError:
-        return None
-    return value if math.isfinite(value) else None
+    """Return the number a text holds in plain decimal form, or None."""
+    return float(text) if _NUMBER.fullmatch(text.strip()) else None
 
 
 def own_rows(
@@ -248,21 +252,27 @@ def read_readings(
     Returns
     -------
     list[Reading]
-        Each non-empty cell of ``WSTG_DPTH``, then of ``PTIM_WAT``, then of
-        ``ISPT_WAT``, in the order of the file, for the rows that
-        :func:`own_rows` keeps. The time of a reading is the text of its
+        Each non-empty cell of ``WSTG_DPTH``, then of ``PTIM_WAT``,
+        ``PTIM_WAT1`` and ``PTIM_WAT2``, then of ``ISPT_WAT``, then of
+        ``MOND_RDNG`` in rows whose ``MOND_TYPE`` is ``WDEP`` (a water
+        depth read in a standpipe), in the order of the file, for the rows
+        that :func:`own_rows` keeps. The time of a reading is the text of its
         row's ``WSTG_DTIM`` or ``PTIM_DTIM``; where that is empty or absent
         in a drilling-progress row, its ``PTIM_DATE`` and ``PTIM_TIME``
         joined by a space.
     """
     readings = []
-    for group, depth_column, time_columns, remark_column in _SOURCES:
+    for group, depth_column, time_columns, remark_column, kind in _SOURCES:
         table = tables.get(group)
         if table is None or depth_column not in table:
+            continue
+        if kind is not None and kind[0] not in table:
             continue
         for row in own_rows(table, named_ids, matched_id).to_dict("records"):
             raw_value = _cell(row[depth_column])
             if not raw_value:
+                continue
+            if kind is not None and _cell(row[kind[0]]).upper() != kind[1]:
                 continue
             times = (
                 " ".join(filter(None, (_cell(row.get(name)) for name in names)))

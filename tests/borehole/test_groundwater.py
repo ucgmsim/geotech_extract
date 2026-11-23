@@ -393,3 +393,51 @@ def test_a_files_tables_give_its_level() -> None:
     ]
     assert {row["hole_depth_m"] for row in level.rows} == {10.45}
     assert list(level.rows[0]) == list(groundwater.REPORT_COLUMNS[2:])
+
+
+def test_other_progress_columns_and_monitoring_readings_are_read() -> None:
+    tables = {
+        "PTIM": table(
+            ["LOCA_ID", "PTIM_DTIM", "PTIM_WAT1", "PTIM_WAT2", "PTIM_WAT", "PTIM_REM"],
+            ("BH01", "2018-05-30T07:30", "GNE", "", "", "morning"),
+            ("BH01", "2018-05-30T16:45", "", "4.9", "", ""),
+        ),
+        "ISPT": table(["LOCA_ID", "ISPT_TOP", "ISPT_WAT"], ("BH01", "6.00", "5.20")),
+        "MOND": table(
+            ["LOCA_ID", "MOND_DTIM", "MOND_TYPE", "MOND_RDNG", "MOND_UNIT", "MOND_REM"],
+            ("BH01", "2018-06-19T09:57", "WDEP", "1.980", "m", "standpipe"),
+            ("BH01", "2018-06-19T09:57", "Piezometer", "2.1", "", ""),
+            ("BH01", "2018-06-19T10:00", "GPRS", "101.3", "kPa", ""),
+            ("BH02", "2018-06-19T10:05", "wdep ", "0.500", "m", ""),
+        ),
+    }
+
+    readings = groundwater.read_readings(tables, ["BH01", "BH02"], "BH01")
+
+    assert readings == [
+        Reading("PTIM_WAT1", "GNE", "2018-05-30T07:30", "morning"),
+        Reading("PTIM_WAT2", "4.9", "2018-05-30T16:45", ""),
+        Reading("ISPT_WAT", "5.20", "", ""),
+        Reading("MOND_RDNG", "1.980", "2018-06-19T09:57", "standpipe"),
+    ]
+    level = groundwater.groundwater_level(tables, ["BH01", "BH02"], "BH01", 0, 1000)
+    # The depth noted while drilling is earlier than the standpipe reading.
+    assert level.adopted_m == 4.9
+    assert decisions(level)[0] == (None, False, "not a number", False)
+    assert groundwater.read_readings(tables, ["BH01", "BH02"], "BH02") == [
+        Reading("MOND_RDNG", "0.500", "2018-06-19T10:05", "")
+    ]
+
+
+def test_a_monitoring_group_without_a_type_column_gives_no_readings() -> None:
+    tables = {"MOND": table(["LOCA_ID", "MOND_DTIM", "MOND_RDNG"], ("BH01", "", "2.1"))}
+
+    assert groundwater.read_readings(tables, ["BH01"], None) == []
+
+
+@pytest.mark.parametrize("raw_value", ["1_5", "1e2", "0x10", "1,5", "½"])
+def test_only_plain_decimal_text_is_a_number(raw_value: str) -> None:
+    level = choose(strike(raw_value), strike("3.20"))
+
+    assert decisions(level)[0] == (None, False, "not a number", False)
+    assert choose(strike(" +2.50 "), strike(".5")).adopted_m == 0.5

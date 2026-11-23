@@ -34,6 +34,12 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- More water readings are read from AGS borehole files: the start-of-shift
+  and end-of-shift water depths (`PTIM_WAT1`, `PTIM_WAT2`) and the water
+  depths read in an installed standpipe (`MOND_RDNG` of type `WDEP`). They
+  are in the readings report and take part in the choice of a borehole's
+  groundwater depth like the others.
+
 - Velocity profiles: `gex extract` (kind `velocity`) reads measured shear and
   pressure wave velocity profiles from the spreadsheets of every record
   (seismic CPTs, and crosshole and downhole tests filed as boreholes).

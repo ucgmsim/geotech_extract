@@ -50,7 +50,8 @@ afresh. Without one or the other the command stops and says so.
 
 A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the
-drilling progress and the water depths noted against SPTs. A reading is not
+drilling progress, the water depths noted against SPTs and the water depths
+read in an installed standpipe. A reading is not
 used if it is zero, negative, not a number, deeper than the borehole or
 outside the bounds `min_allowed_gwl` and `max_allowed_gwl`. Of the others,
 the earliest dated reading is adopted, and the shallowest when none is dated.
