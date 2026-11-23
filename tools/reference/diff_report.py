@@ -64,6 +64,8 @@ def _csv_lines(name: str, before: Path, after: Path) -> list[str]:
         return [f"{name}: columns differ: {headers}"]
     only_before = Counter(old) - Counter(new)
     only_after = Counter(new) - Counter(old)
+    if not only_before and not only_after:
+        return [f"{name}: the same lines in another order"]
     lines = [
         (
             f"{name}: {sum(only_before.values())} lines only before, "

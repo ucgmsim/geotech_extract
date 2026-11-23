@@ -145,3 +145,17 @@ def test_a_folder_name_with_url_characters_does_not_hide_a_difference(
         "after",
         "before",
     ]
+
+
+def test_a_csv_file_with_the_same_lines_in_another_order_is_said_to_be_so(
+    tmp_path: Path,
+) -> None:
+    before = write_run(tmp_path / "before")
+    after = write_run(tmp_path / "after")
+    (after / "results" / "spt" / "ags_log.csv").write_text(
+        "nzgd_id,matched\n2,BH07\n1,BH01\n"
+    )
+
+    assert diff_report(before, after) == [
+        "results/spt/ags_log.csv: the same lines in another order"
+    ]
