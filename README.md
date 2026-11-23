@@ -51,12 +51,16 @@ afresh. Without one or the other the command stops and says so.
 A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the
 drilling progress and the water depths noted against SPTs. A reading is not
-used if it is zero, negative, not a number or deeper than the borehole. Of
-the others, the earliest dated reading is adopted, and the shallowest when
-none is dated. Every reading, with whether it was adopted or why it was not,
-is in `results/spt/ags_groundwater_readings.csv`; its `usable_readings` and
-`usable_spread_m` columns show which boreholes have several readings and how
-far apart they are. Boreholes that have only PDF files get no depth.
+used if it is zero, negative, not a number, deeper than the borehole or
+outside the bounds `min_allowed_gwl` and `max_allowed_gwl`. Of the others,
+the earliest dated reading is adopted, and the shallowest when none is dated.
+`results/spt/ags_groundwater_readings.csv` lists every reading of each
+borehole that was mined, with whether it was adopted or why it was not; its
+`usable_readings` and `usable_spread_m` columns show which boreholes have
+several readings and how far apart they are. Where a record has more than one
+AGS file the report has rows for each of them, and `source_file` in the
+database says which file's depth was stored. Boreholes that have only PDF
+files get no depth.
 
 Running a step again replaces what its earlier run left in the workspace. The
 databases are in `databases/`, the deduplication reports in `reports/dedup/`

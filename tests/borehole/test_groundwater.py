@@ -45,6 +45,10 @@ def decisions(level: GroundwaterLevel) -> list[tuple[object, ...]]:
         ("7/09/2012 12:15:00 pm", datetime(2012, 9, 7, 12, 15)),
         ("28/09/2012", datetime(2012, 9, 28)),
         ("28/09/2012 17:45", datetime(2012, 9, 28, 17, 45)),
+        ("18/07/2024 1600", datetime(2024, 7, 18, 16)),
+        ("22/07/2024 0938", datetime(2024, 7, 22, 9, 38)),
+        ("13/12/2021 0000", datetime(2021, 12, 13)),
+        ("13/12/2021 093815", datetime(2021, 12, 13, 9, 38, 15)),
     ],
 )
 def test_times_are_read_in_the_forms_the_files_use(
@@ -64,6 +68,10 @@ def test_times_are_read_in_the_forms_the_files_use(
         "2012-13-01",
         "1/1/2012 25:00",
         "1/1/2012 13:00 pm",
+        "1/1/2012 2460",
+        "1900-01-01T00:00",
+        "01/01/1900",
+        "0201-08-07",
     ],
 )
 def test_text_that_is_not_a_time_is_undated(text: str) -> None:
@@ -159,6 +167,47 @@ def test_readings_come_from_strikes_then_progress_then_spt_rows() -> None:
     ]
 
 
+def test_an_older_file_gives_the_time_as_a_date_and_a_time_of_day() -> None:
+    tables = {
+        "PTIM": table(
+            ["HOLE_ID", "PTIM_DATE", "PTIM_TIME", "PTIM_DEP", "PTIM_WAT", "PTIM_REM"],
+            ("BH301", "18/07/2024", "1600", "", "2.1", ""),
+            ("BH301", "22/07/2024", "", "", "0.9", "morning"),
+            ("BH301", "", "", "", "1.4", ""),
+            ("BH302", "17/07/2024", "0800", "", "0.3", ""),
+        ),
+        "HOLE": table(["HOLE_ID", "HOLE_FDEP"], ("BH301", "30.5"), ("BH302", "40")),
+    }
+
+    assert groundwater.read_readings(tables, ["BH301", "BH302"], "BH301") == [
+        Reading("PTIM_WAT", "2.1", "18/07/2024 1600", ""),
+        Reading("PTIM_WAT", "0.9", "22/07/2024", "morning"),
+        Reading("PTIM_WAT", "1.4", "", ""),
+    ]
+    assert groundwater.borehole_depth(tables, ["BH301", "BH302"], "BH301") == 30.5
+    level = groundwater.groundwater_level(tables, ["BH301", "BH302"], "BH301", 0, 1000)
+    assert level.adopted_m == 2.1
+    assert level.rows[0]["adoption_basis"] == "earliest dated"
+    assert level.rows[0]["time"] == "2024-07-18T16:00:00"
+
+
+def test_a_newer_files_own_time_column_is_used_when_it_has_both_kinds() -> None:
+    tables = {
+        "PTIM": table(
+            ["LOCA_ID", "PTIM_DTIM", "PTIM_DATE", "PTIM_TIME", "PTIM_DPTH", "PTIM_DEP"]
+            + ["PTIM_WAT"],
+            ("BH01", "2020-03-01T17:00", "02/03/2020", "0800", "", "12.5", "4.10"),
+            ("BH01", "", "02/03/2020", "0800", "", "", "3.00"),
+        )
+    }
+
+    assert groundwater.read_readings(tables, ["BH01"], None) == [
+        Reading("PTIM_WAT", "4.10", "2020-03-01T17:00", ""),
+        Reading("PTIM_WAT", "3.00", "02/03/2020 0800", ""),
+    ]
+    assert groundwater.borehole_depth(tables, ["BH01"], None) == 12.5
+
+
 def test_groups_and_columns_a_file_lacks_give_no_readings() -> None:
     tables = {
         "WSTG": table(["LOCA_ID", "WSTG_REM"], ("BH01", "none seen")),
@@ -242,6 +291,21 @@ def test_a_dated_reading_is_adopted_over_a_shallower_undated_one() -> None:
 
     assert level.adopted_m == 2.9
     assert level.rows[1]["adoption_basis"] == "earliest dated"
+
+
+def test_a_placeholder_date_does_not_count_as_the_earliest_time() -> None:
+    level = choose(
+        strike("2.90", "1900-01-01T00:00"),
+        strike("1.80", "2020-03-02T09:00"),
+        strike("0.70", "2020-03-05T09:00"),
+    )
+
+    assert level.adopted_m == 1.8
+    assert [row["time"] for row in level.rows] == [
+        None,
+        "2020-03-02T09:00:00",
+        "2020-03-05T09:00:00",
+    ]
 
 
 def test_the_shallowest_reading_is_adopted_when_none_is_dated() -> None:

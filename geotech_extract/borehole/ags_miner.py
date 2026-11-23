@@ -1273,13 +1273,19 @@ def process_borehole(
     named_loca_ids = [
         loca_id for loca_id, _count in _collect_loca_ids_and_table_counts(tables)
     ]
-    groundwater_level = groundwater.groundwater_level(
-        tables,
-        named_loca_ids,
-        diagnostics.matched_loca_id,
-        parameters.min_allowed_gwl,
-        parameters.max_allowed_gwl,
-    )
+    try:
+        groundwater_level = groundwater.groundwater_level(
+            tables,
+            named_loca_ids,
+            diagnostics.matched_loca_id,
+            parameters.min_allowed_gwl,
+            parameters.max_allowed_gwl,
+        )
+    except Exception as e:
+        # A file keeps what else is mined from it when its water rows cannot
+        # be read; it gets no groundwater depth and no rows in the report.
+        warnings.warn(f"Could not read the water readings of {report}: {e}")
+        groundwater_level = groundwater.GroundwaterLevel(None, [])
 
     # Try to extract efficiency from report text only if not already found
     if efficiency is None:

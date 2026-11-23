@@ -128,3 +128,20 @@ def test_a_table_of_one_run_only_is_named(tmp_path: Path) -> None:
         "  readings: only after",
         "  sptmeasurements: columns differ: spt_id,depth -> spt_id,depth,remark",
     ]
+
+
+def test_a_folder_name_with_url_characters_does_not_hide_a_difference(
+    tmp_path: Path,
+) -> None:
+    before = write_run(tmp_path / "odd #1?" / "before")
+    after = write_run(tmp_path / "odd #1?" / "after", groundwater=4.1)
+
+    assert diff_report(before, after)[:2] == [
+        "results/spt/ags.db",
+        "  sptreport: 2 rows before, 2 after; 1 only before, 1 only after",
+    ]
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["odd #1?"]
+    assert sorted(path.name for path in (tmp_path / "odd #1?").iterdir()) == [
+        "after",
+        "before",
+    ]

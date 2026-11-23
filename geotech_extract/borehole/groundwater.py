@@ -42,27 +42,37 @@ file a reading is from; :func:`choose_level` makes the rest."""
 
 # Where readings are found: the group, then its columns of the water depth,
 # of the time of the reading and of the remark. Readings keep this order.
+# The time is in the first of the listed sets of columns that is not empty:
+# older files give the date and the time of day in two columns.
 _SOURCES = (
-    ("WSTG", "WSTG_DPTH", "WSTG_DTIM", "WSTG_REM"),
-    ("PTIM", "PTIM_WAT", "PTIM_DTIM", "PTIM_REM"),
-    ("ISPT", "ISPT_WAT", None, None),
+    ("WSTG", "WSTG_DPTH", (("WSTG_DTIM",),), "WSTG_REM"),
+    ("PTIM", "PTIM_WAT", (("PTIM_DTIM",), ("PTIM_DATE", "PTIM_TIME")), "PTIM_REM"),
+    ("ISPT", "ISPT_WAT", (), None),
 )
 
-# The columns that show how deep a borehole went.
+# The columns that show how deep a borehole went. Older files name the hole
+# in a HOLE group and the depth drilled in PTIM_DEP.
 _DEPTH_COLUMNS = (
     ("LOCA", "LOCA_FDEP"),
+    ("HOLE", "HOLE_FDEP"),
     ("HDPH", "HDPH_BASE"),
     ("GEOL", "GEOL_BASE"),
     ("ISPT", "ISPT_TOP"),
     ("PTIM", "PTIM_DPTH"),
+    ("PTIM", "PTIM_DEP"),
 )
 
-# A day-first date, alone or with a time of day that may carry "am" or "pm".
+# A day-first date, alone or with a time of day: "8:05", "8:05:30", either
+# with "am" or "pm", or the digits alone ("0805", "080530").
 _SLASH_DATE = re.compile(
     r"(\d{1,2})/(\d{1,2})/(\d{4})"
-    r"(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap])\.?m\.?)?)?",
+    r"(?:\s+(\d{1,2}):?(\d{2})(?::?(\d{2}))?(?:\s*([ap])\.?m\.?)?)?",
     re.IGNORECASE,
 )
+
+# The latest year taken as "no date": spreadsheets and databases write the
+# first day of 1900 for an empty date.
+_LAST_PLACEHOLDER_YEAR = 1900
 
 
 @dataclass(frozen=True)
@@ -111,8 +121,10 @@ def parse_time(text: str) -> datetime | None:
 
     Two forms are understood: ISO 8601 (a date, or a date and a time of
     day), and a day-first date written with slashes, alone or followed by a
-    time of day on the 24-hour clock or with ``am`` or ``pm``. A time zone
-    offset is dropped, so every time is taken as local.
+    time of day on the 24-hour clock (with or without colons) or with ``am``
+    or ``pm``. A time zone offset is dropped, so every time is taken as
+    local. A date in 1900 or earlier is what software writes for an empty
+    date, so it is not taken as a time.
 
     Parameters
     ----------
@@ -122,16 +134,25 @@ def parse_time(text: str) -> datetime | None:
     Returns
     -------
     datetime or None
-        The time, or None if the text is empty or is not a time in one of
-        the two forms.
+        The time, or None if the text is empty, is not a time in one of the
+        two forms, or is a placeholder date.
     """
-    text = text.strip()
-    if not text:
+    time = _iso_time(text.strip()) or _slash_time(text.strip())
+    if time is None or time.year <= _LAST_PLACEHOLDER_YEAR:
         return None
+    return time
+
+
+def _iso_time(text: str) -> datetime | None:
+    """Read an ISO 8601 date or date and time, dropping any offset."""
     try:
         return datetime.fromisoformat(text).replace(tzinfo=None)
     except ValueError:
-        pass
+        return None
+
+
+def _slash_time(text: str) -> datetime | None:
+    """Read a day-first date written with slashes, with or without a time."""
     match = _SLASH_DATE.fullmatch(text)
     if match is None:
         return None
@@ -229,24 +250,30 @@ def read_readings(
     list[Reading]
         Each non-empty cell of ``WSTG_DPTH``, then of ``PTIM_WAT``, then of
         ``ISPT_WAT``, in the order of the file, for the rows that
-        :func:`own_rows` keeps.
+        :func:`own_rows` keeps. The time of a reading is the text of its
+        row's ``WSTG_DTIM`` or ``PTIM_DTIM``; where that is empty or absent
+        in a drilling-progress row, its ``PTIM_DATE`` and ``PTIM_TIME``
+        joined by a space.
     """
     readings = []
-    for group, depth_column, time_column, remark_column in _SOURCES:
+    for group, depth_column, time_columns, remark_column in _SOURCES:
         table = tables.get(group)
         if table is None or depth_column not in table:
             continue
         for row in own_rows(table, named_ids, matched_id).to_dict("records"):
             raw_value = _cell(row[depth_column])
-            if raw_value:
-                readings.append(
-                    Reading(
-                        depth_column,
-                        raw_value,
-                        _cell(row.get(time_column)),
-                        _cell(row.get(remark_column)),
-                    )
+            if not raw_value:
+                continue
+            times = (
+                " ".join(filter(None, (_cell(row.get(name)) for name in names)))
+                for names in time_columns
+            )
+            raw_time = next(filter(None, times), "")
+            readings.append(
+                Reading(
+                    depth_column, raw_value, raw_time, _cell(row.get(remark_column))
                 )
+            )
     return readings
 
 
@@ -271,9 +298,10 @@ def borehole_depth(
     -------
     float or None
         The largest positive number, in metres, among the borehole's final
-        depth, the bases of its hole sections and soil layers, the tops of
-        its SPTs and the hole depths of its drilling progress. None if the
-        file holds none of these.
+        depth (``LOCA_FDEP``, or ``HOLE_FDEP`` in older files), the bases of
+        its hole sections and soil layers, the tops of its SPTs and the
+        hole depths of its drilling progress (``PTIM_DPTH``, or ``PTIM_DEP``
+        in older files). None if the file holds none of these.
     """
     depths = []
     for group, column in _DEPTH_COLUMNS:

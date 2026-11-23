@@ -150,7 +150,7 @@ def _database_lines(name: str, before: Path, after: Path) -> list[str]:
     try:
         for side, path in (("before", before), ("after", after)):
             connection.execute(
-                f"ATTACH DATABASE ? AS {side}", (f"file:{path}?mode=ro",)
+                f"ATTACH DATABASE ? AS {side}", (f"{path.resolve().as_uri()}?mode=ro",)
             )
         tables = {
             side: {

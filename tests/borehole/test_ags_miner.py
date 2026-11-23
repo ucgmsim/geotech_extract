@@ -341,3 +341,48 @@ def test_a_run_without_readings_writes_a_report_with_only_its_header(
 
     assert synthetic.rows(db, "SELECT extracted_gwl_m FROM sptreport") == [(None,)]
     assert readings.read_text().splitlines() == [",".join(groundwater.REPORT_COLUMNS)]
+
+
+def test_an_older_format_file_gives_its_earliest_dated_reading(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    ags_file = synthetic.write_old_format_ags(tmp_path / "Borehole_7.ags")
+    index = _index_naming(tmp_path / "index.csv", "BH301")
+
+    result = ags_miner.process_borehole(RECORD, ags_file, index, default_parameters)
+
+    assert list(result.report.spt_measurements["Depth"]) == ["1.50"]
+    assert result.report.extracted_gwl == 2.1
+    assert [
+        (row["raw_time"], row["time"], row["depth_m"], row["adoption_basis"])
+        for row in result.groundwater_rows
+    ] == [
+        ("18/07/2024 1600", "2024-07-18T16:00:00", 2.1, "earliest dated"),
+        ("19/07/2024 0945", "2024-07-19T09:45:00", 2.25, None),
+        ("22/07/2024 0938", "2024-07-22T09:38:00", 0.9, None),
+    ]
+    assert {row["hole_depth_m"] for row in result.groundwater_rows} == {30.5}
+
+
+def test_water_rows_that_cannot_be_read_do_not_cost_a_file_its_other_data(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ags_file = synthetic.write_water_ags(tmp_path / "Borehole_7.ags")
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+
+    def fail(*arguments: object) -> None:
+        raise ValueError("two location columns")
+
+    monkeypatch.setattr(groundwater, "groundwater_level", fail)
+
+    with pytest.warns(
+        UserWarning,
+        match=r"Could not read the water readings of .*Borehole_7\.ags: two location",
+    ):
+        result = ags_miner.process_borehole(RECORD, ags_file, index, default_parameters)
+
+    assert list(result.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
+    assert result.report.extracted_gwl is None
+    assert result.groundwater_rows == []

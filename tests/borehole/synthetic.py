@@ -92,6 +92,34 @@ _WATER_AGS_LINES = (
     "",
 )
 
+# A file in the older AGS format: groups and headings marked with asterisks,
+# the borehole named in HOLE_ID, and the date and the time of day of a
+# drilling-progress row in two columns.
+_OLD_FORMAT_AGS_LINES = (
+    '"**HOLE"',
+    '"*HOLE_ID","*HOLE_FDEP"',
+    '"<UNITS>","m"',
+    '"BH301","30.5"',
+    "",
+    '"**GEOL"',
+    '"*HOLE_ID","*GEOL_TOP","*GEOL_BASE","*GEOL_DESC"',
+    '"<UNITS>","m","m",""',
+    '"BH301","0.00","2.00","Loose silty SAND"',
+    "",
+    '"**ISPT"',
+    '"*HOLE_ID","*ISPT_TOP","*ISPT_NVAL","*ISPT_REP","*ISPT_MAIN"',
+    '"<UNITS>","m","","",""',
+    '"BH301","1.50","12","2,3/3,3,3,3","12"',
+    "",
+    '"**PTIM"',
+    '"*HOLE_ID","*PTIM_DATE","*PTIM_TIME","*PTIM_DEP","*PTIM_WAT","*PTIM_REM"',
+    '"<UNITS>","dd/mm/yyyy","hhmm","m","m",""',
+    '"BH301","18/07/2024","1600","","2.1",""',
+    '"BH301","19/07/2024","0945","","2.25",""',
+    '"BH301","22/07/2024","0938","","0.9",""',
+    "",
+)
+
 # The text of a one-page PDF borehole log, as (x, y, text) in PDF points with
 # the origin at the bottom left: a depth column, two SPT values, two soil
 # descriptions and the hammer efficiency.
@@ -125,6 +153,17 @@ def write_water_ags(path: Path) -> Path:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes("\r\n".join(_WATER_AGS_LINES).encode("ascii"))
+    return path
+
+
+def write_old_format_ags(path: Path) -> Path:
+    """Write an older-format AGS file that logs BH301, 30.5 m deep.
+
+    Its drilling progress has three water depths: 2.1 m on 18 July 2024,
+    2.25 m on 19 July and 0.9 m on 22 July.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("\r\n".join(_OLD_FORMAT_AGS_LINES).encode("ascii"))
     return path
 
 
