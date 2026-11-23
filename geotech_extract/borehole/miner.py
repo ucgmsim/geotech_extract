@@ -574,10 +574,12 @@ def _without_repeated_rows(report: SPTReport) -> SPTReport:
 def reports_to_store(reports: Iterable[SPTReport]) -> list[SPTReport]:
     """Choose the report to store for each borehole.
 
-    A borehole has one report in the database, and one file supplies it, so
-    that the report's source file is the source of all its rows. Storing
-    the rows of several files under one report doubles the readings when
-    the files are copies of one log, and mixes logs when they are not.
+    A borehole has one report in the database. Storing the rows of all its
+    files under it doubles the readings when the files are copies of one
+    log, and mixes logs when they are versions of one log or logs of
+    different boreholes. So one file supplies the report, and another file
+    adds to it only when it is a further part of the same log: a log may be
+    split over several files, each with its own range of depths.
 
     Parameters
     ----------
@@ -587,20 +589,159 @@ def reports_to_store(reports: Iterable[SPTReport]) -> list[SPTReport]:
     Returns
     -------
     list[SPTReport]
-        One report for each borehole, in the order of the borehole IDs: of
-        the borehole's reports, without their repeated rows, the one with
-        the most SPT readings, then the one with the most soil layers, then
-        the one whose file is first by name.
+        One report for each borehole, in the order of the borehole IDs. It
+        is the borehole's report with the most SPT readings, then with the
+        most soil layers, then with the first file name, each without its
+        repeated rows. The borehole's other reports are then taken in the
+        same order, and one is added to it if its depths lie above or below
+        those of every report taken so far. A report put together from several
+        files has their rows in the order of depth, the other values of its
+        first-chosen file, and all the file names as its source file.
     """
-    chosen: dict[int, SPTReport] = {}
-    for report in sorted(
-        map(_without_repeated_rows, reports),
-        key=lambda report: (report.borehole_id, report.source_file.name),
-    ):
-        best = chosen.get(report.borehole_id)
-        if best is None or _size(report) > _size(best):
-            chosen[report.borehole_id] = report
-    return list(chosen.values())
+    by_borehole: dict[int, list[SPTReport]] = {}
+    for report in map(_without_repeated_rows, reports):
+        by_borehole.setdefault(report.borehole_id, []).append(report)
+    return [
+        _one_report(by_borehole[borehole_id]) for borehole_id in sorted(by_borehole)
+    ]
+
+
+def _one_report(reports: list[SPTReport]) -> SPTReport:
+    """Make the one report of a borehole from the reports of its files.
+
+    Parameters
+    ----------
+    reports : list[SPTReport]
+        The reports of one borehole, one for each file, without repeated
+        rows. There is at least one.
+
+    Returns
+    -------
+    SPTReport
+        The largest report, with the reports that are further parts of the
+        same log added to it (see :func:`reports_to_store`): those whose
+        depths are apart from the depths of every part already taken.
+    """
+    largest_first = sorted(
+        reports,
+        key=lambda report: (
+            -len(report.spt_measurements),
+            -len(report.soil_measurements),
+            report.source_file.name,
+        ),
+    )
+    first = largest_first[0]
+    depths_of_first = _depth_range(first)
+    if depths_of_first is None:
+        return first
+    parts = [(depths_of_first, first)]
+    for report in largest_first[1:]:
+        depths = _depth_range(report)
+        if depths is not None and all(_apart(depths, taken) for taken, _ in parts):
+            parts.append((depths, report))
+    if len(parts) == 1:
+        return first
+    in_depth_order = [report for _depths, report in sorted(parts, key=lambda p: p[0])]
+    return _without_repeated_rows(_joined(first, in_depth_order))
+
+
+def _joined(first: SPTReport, in_depth_order: list[SPTReport]) -> SPTReport:
+    """Join the parts of a log into one report.
+
+    Parameters
+    ----------
+    first : SPTReport
+        The part whose other values (the hammer efficiency among them) the
+        report takes.
+    in_depth_order : list[SPTReport]
+        All the parts, ``first`` among them, in the order of their depths.
+
+    Returns
+    -------
+    SPTReport
+        A report with the rows of the parts in that order, and all their
+        file names as its source file.
+    """
+    return dataclasses.replace(
+        first,
+        # The name of a path made of several file names is all of them.
+        source_file=Path(
+            "; ".join(sorted(part.source_file.name for part in in_depth_order))
+        ),
+        spt_measurements=pd.concat(
+            [
+                part.spt_measurements
+                for part in in_depth_order
+                if not part.spt_measurements.empty
+            ],
+            ignore_index=True,
+        ),
+        soil_measurements=pd.concat(
+            [
+                part.soil_measurements
+                for part in in_depth_order
+                if not part.soil_measurements.empty
+            ],
+            ignore_index=True,
+        ),
+    )
+
+
+# The depth of a soil layer is read from its place on the page, so the last
+# layer of one page of a log and the first of the next can cross by a few
+# centimetres. Of all the pairs of files of one borehole in the source data,
+# the parts of split logs cross by 0.04 m at most; the next smallest overlap,
+# 0.93 m, is of two versions of a log.
+_PARTS_MAY_CROSS_BY_M = 0.1
+
+
+def _apart(depths: tuple[float, float], other: tuple[float, float]) -> bool:
+    """Say whether two ranges of depths belong to different parts of a log.
+
+    Parameters
+    ----------
+    depths : tuple[float, float]
+        The least and the greatest depth of one report.
+    other : tuple[float, float]
+        The least and the greatest depth of another.
+
+    Returns
+    -------
+    bool
+        True if one range lies above the other or below it, crossing it by
+        no more than a few centimetres. False if they overlap further, or
+        one lies within the other.
+    """
+    above = depths[0] < other[0] and depths[1] <= other[0] + _PARTS_MAY_CROSS_BY_M
+    below = depths[1] > other[1] and depths[0] >= other[1] - _PARTS_MAY_CROSS_BY_M
+    return above or below
+
+
+def _depth_range(report: SPTReport) -> tuple[float, float] | None:
+    """Find the range of depths a report covers.
+
+    Parameters
+    ----------
+    report : SPTReport
+        A report.
+
+    Returns
+    -------
+    tuple[float, float] or None
+        The least and the greatest of the depths of its SPT readings and of
+        the tops of its soil layers; None if it has no depth.
+    """
+    depths = [
+        float(depth)
+        for frame, column in (
+            (report.spt_measurements, "Depth"),
+            (report.soil_measurements, "top_depth"),
+        )
+        if column in frame
+        for depth in frame[column]
+        if pd.notna(depth)
+    ]
+    return (min(depths), max(depths)) if depths else None
 
 
 def _size(report: SPTReport) -> tuple[int, int]:

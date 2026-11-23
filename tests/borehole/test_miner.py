@@ -140,3 +140,112 @@ def test_the_other_files_of_a_borehole_are_mined_only_if_the_first_give_nothing(
         (RECORD + 1, 1.0, 12),
         (RECORD + 1, 2.0, 25),
     ]
+
+
+def test_a_log_split_over_two_files_is_put_together(
+    tmp_path: Path, create_database: Callable[[Path], Path]
+) -> None:
+    files = [
+        # The deeper page has the first name.
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Rep01.pdf", only=synthetic.PDF_DEEPER_PAGE
+            ),
+        ),
+        (RECORD, synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep02.pdf")),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log(files, db)
+
+    assert spt_rows(db) == [(1.0, 12), (2.0, 25), (8.0, 31), (9.0, 33)]
+    assert [row[-1] for row in synthetic.rows(db, synthetic.SOIL_LAYERS)] == [
+        "SAND",
+        "CLAY",
+        "GRAVEL",
+    ]
+    # The report names every file its rows are from, and takes the hammer
+    # efficiency that only the first page gives.
+    assert synthetic.rows(db, synthetic.SPT_REPORTS) == [
+        (
+            RECORD,
+            RECORD,
+            72.0,
+            None,
+            None,
+            None,
+            "Borehole_9_Rep01.pdf; Borehole_9_Rep02.pdf",
+        )
+    ]
+
+
+def test_two_versions_of_a_log_are_not_put_together(
+    tmp_path: Path, create_database: Callable[[Path], Path]
+) -> None:
+    # The second file gives the same tests a quarter of a metre deeper.
+    shifted = (
+        (72, 720, "Depth (m)"),
+        (72, 600, "1.25"),
+        (300, 600, "N = 12"),
+        (72, 500, "2.25"),
+        (300, 500, "N = 25"),
+        (72, 400, "3.25"),
+        (300, 400, "N = 30"),
+    )
+    files = [
+        (RECORD, synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep01.pdf")),
+        (
+            RECORD,
+            synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep02.pdf", only=shifted),
+        ),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log(files, db)
+
+    assert spt_rows(db) == [(1.25, 12), (2.25, 25), (3.25, 30)]
+    assert [row[-1] for row in synthetic.rows(db, synthetic.SPT_REPORTS)] == [
+        "Borehole_9_Rep02.pdf"
+    ]
+
+
+def test_a_part_between_two_others_is_put_in_its_place(
+    tmp_path: Path, create_database: Callable[[Path], Path]
+) -> None:
+    files = [
+        (RECORD, synthetic.write_pdf_log(tmp_path / "Borehole_9_Raw01.pdf")),
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Raw02.pdf", only=synthetic.PDF_MIDDLE_PAGE
+            ),
+        ),
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Raw03.pdf", only=synthetic.PDF_DEEPER_PAGE
+            ),
+        ),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log(files, db)
+
+    assert spt_rows(db) == [(1.0, 12), (2.0, 25), (5.0, 18), (8.0, 31), (9.0, 33)]
+    assert [row[-1] for row in synthetic.rows(db, synthetic.SPT_REPORTS)] == [
+        "Borehole_9_Raw01.pdf; Borehole_9_Raw02.pdf; Borehole_9_Raw03.pdf"
+    ]
+
+
+def test_parts_whose_depths_cross_by_a_few_centimetres_are_still_parts() -> None:
+    # The depth of a soil layer is read from its place on the page, so the
+    # last layer of one page can sit just below the first of the next.
+    assert miner._apart((0.14, 6.86), (6.82, 12.25))
+    assert miner._apart((6.82, 12.25), (0.14, 6.86))
+    assert miner._apart((1.0, 3.0), (3.0, 9.0))
+    # Two versions of a log, and a single depth inside another file's range.
+    assert not miner._apart((1.25, 13.75), (1.5, 15.5))
+    assert not miner._apart((9.9, 9.9), (0.09, 9.92))
+    assert not miner._apart((12.0, 12.0), (12.0, 12.0))
+    assert not miner._apart((0.23, 1.63), (0.7, 3.7))

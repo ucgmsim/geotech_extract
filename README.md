@@ -65,8 +65,10 @@ a warning names each AGS file that was left out.
 Boreholes that have only PDF files get no depth. For the PDF logs, only the
 files with the record's current NZGD name (`Borehole_<ID>_Raw01.pdf`,
 `Borehole_<ID>_Rep01.pdf`) are mined, or all its PDF files if none has that
-name, and the one with the most SPT readings supplies the record's report;
-the record's other PDF files are read only if those give nothing.
+name, and the one with the most SPT readings supplies the record's report.
+A file whose depths lie above or below those already taken is a further part
+of the same log and is added to the report. The record's other PDF files are
+read only if those give nothing.
 
 Measured velocity profiles (shear wave velocity against depth, and pressure
 wave velocity where a file gives it) are read from the spreadsheets of every

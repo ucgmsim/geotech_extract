@@ -39,7 +39,9 @@ Changes that alter what the package produces or how it is used.
   one report. Now only the PDF files with the record's current name are
   mined (all of them if none has it), one of them supplies the record's
   report (the one with the most SPT readings), and a reading that a log
-  prints twice is stored once. The record's other PDF files are mined only
+  prints twice is stored once. A log that is split over several files, each
+  with its own range of depths, is put together, and the report's source
+  file then names them all. The record's other PDF files are mined only
   if those give no reading and no soil layer. A stray log of another
   borehole under an earlier name no longer adds its readings.
 - A borehole record whose AGS file logs several boreholes is matched to the

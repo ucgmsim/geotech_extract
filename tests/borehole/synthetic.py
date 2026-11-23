@@ -168,6 +168,25 @@ def write_old_format_ags(path: Path) -> Path:
     return path
 
 
+# The text of the next page of that log when the log is split over two files:
+# SPT values 31 at 8.0 m and 33 at 9.0 m, and GRAVEL at 8.0 m.
+PDF_DEEPER_PAGE = (
+    (72, 720, "Depth (m)"),
+    (72, 600, "8.0"),
+    (300, 600, "N = 31"),
+    (450, 600, "Dense GRAVEL"),
+    (72, 500, "9.0"),
+    (300, 500, "N = 33"),
+    (72, 400, "10.0"),
+)
+# The text of a page between those two: one SPT value, 18 at 5.0 m.
+PDF_MIDDLE_PAGE = (
+    (72, 720, "Depth (m)"),
+    (72, 600, "4.0"),
+    (72, 500, "5.0"),
+    (300, 500, "N = 18"),
+    (72, 400, "6.0"),
+)
 # More text for the log: a third SPT value, at 3.0 m.
 PDF_THIRD_READING = ((300, 400, "N = 30"),)
 # More text for the log: the SPT value at 1.0 m printed a second time.
