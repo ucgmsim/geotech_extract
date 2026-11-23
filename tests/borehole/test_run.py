@@ -229,19 +229,11 @@ def test_the_pdf_files_of_a_record_are_those_with_its_current_name(
     for name in names:
         (folder / name).write_bytes(b"")
 
-    first, others = run.pdf_files_to_mine(7, folder)
+    files = run.pdf_files_to_mine(7, folder)
 
-    assert [path.name for path in first] == [
+    assert [path.name for path in files] == [
         "Borehole_7_REP02.PDF",
         "Borehole_7_Raw01.pdf",
-    ]
-    # The rest are kept for a record whose current files give nothing.
-    assert [path.name for path in others] == [
-        "BH01.pdf",
-        "Borehole_77_Raw01.pdf",
-        "Borehole_7_Rep01 (1).pdf",
-        "Borehole_TT7_Rep01.pdf",
-        "RC_7_1890.pdf",
     ]
 
 
@@ -253,11 +245,10 @@ def test_a_record_without_a_currently_named_pdf_has_all_its_pdfs_mined(
     for name in ("RC_7_1890.pdf", "BH01.PDF", "notes.txt"):
         (folder / name).write_bytes(b"")
 
-    first, others = run.pdf_files_to_mine(7, folder)
+    files = run.pdf_files_to_mine(7, folder)
 
-    assert [path.name for path in first] == ["BH01.PDF", "RC_7_1890.pdf"]
-    assert others == []
-    assert run.pdf_files_to_mine(8, tmp_path / "8") == ([], [])
+    assert [path.name for path in files] == ["BH01.PDF", "RC_7_1890.pdf"]
+    assert run.pdf_files_to_mine(8, tmp_path / "8") == []
 
 
 def test_an_earlier_named_log_beside_a_records_current_one_is_not_mined(
@@ -283,19 +274,37 @@ def test_an_earlier_named_log_beside_a_records_current_one_is_not_mined(
     ]
 
 
-def test_a_record_whose_current_pdf_gives_nothing_is_read_from_its_other_pdfs(
+def test_a_record_whose_current_pdf_gives_nothing_is_not_read_from_its_other_pdfs(
     workspace: Path, default_parameters: BoreholeParameters
 ) -> None:
-    # The record's current file cannot be read; `log_9.PDF` beside it can.
+    # The record's current file cannot be read. `log_9.PDF` beside it can,
+    # but where the current log of a record gives nothing its other PDF
+    # files are reports on a whole site, not earlier copies of the log.
     folder = workspace / "source" / str(PDF_BOREHOLE)
     (folder / "Borehole_9_Rep01.pdf").write_bytes(b"%PDF-1.4 not a document")
 
     _mine(workspace, default_parameters)
 
     pdf_db = workspace / "spt" / "pdf.db"
-    assert [row[-1] for row in synthetic.rows(pdf_db, synthetic.SPT_REPORTS)] == [
-        "log_9.PDF"
-    ]
+    assert synthetic.rows(pdf_db, synthetic.SPT_REPORTS) == []
+    assert synthetic.rows(pdf_db, synthetic.SPT_MEASUREMENTS) == []
+
+
+def test_the_final_depth_in_the_index_bounds_the_parts_of_a_pdf_log(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    index = pd.read_csv(workspace / "index.csv")
+    index["FinalDepth"] = [20.0, 20.0, 3.5, 20.0]
+    index.to_csv(workspace / "index.csv", index=False)
+    folder = workspace / "source" / str(PDF_BOREHOLE)
+    (folder / "log_9.PDF").rename(folder / "Borehole_9_Rep01.pdf")
+    synthetic.write_pdf_log(
+        folder / "Borehole_9_Rep02.pdf", only=synthetic.PDF_DEEPER_PAGE
+    )
+
+    _mine(workspace, default_parameters)
+
+    pdf_db = workspace / "spt" / "pdf.db"
     assert [row[1:3] for row in synthetic.rows(pdf_db, synthetic.SPT_MEASUREMENTS)] == [
         (1.0, 12),
         (2.0, 25),

@@ -205,6 +205,10 @@ PDF_PORE_PRESSURE_RATIO = (
 )
 # More text for the log: the hammer's efficiency as a drilling note gives it.
 PDF_ENERGY_RATIO = ((72, 300, "Auto Trip Hammer 393 used (energy ratio 85.4%)"),)
+# More text for the log: the soil description at 1.0 m printed a second time.
+PDF_REPEATED_SOIL = ((450, 610, "Loose SAND"),)
+# The text of a page that gives the hammer efficiency and nothing else.
+PDF_HAMMER_PAGE = ((72, 720, "Depth (m)"), (300, 720, "Hammer efficiency 87.5%"))
 # More text for the log: a third SPT value, at 3.0 m.
 PDF_THIRD_READING = ((300, 400, "N = 30"),)
 # More text for the log: the SPT value at 1.0 m printed a second time.

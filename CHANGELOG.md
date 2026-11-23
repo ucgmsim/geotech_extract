@@ -80,9 +80,14 @@ Changes that alter what the package produces or how it is used.
   report (the one with the most SPT readings), and a reading that a log
   prints twice is stored once. A log that is split over several files, each
   with its own range of depths, is put together, and the report's source
-  file then names them all. The record's other PDF files are mined only
-  if those give no reading and no soil layer. A stray log of another
-  borehole under an earlier name no longer adds its readings.
+  file then names them all (separated by `; `). A file whose depths start
+  below the depth at which the index says the borehole ends is not taken as
+  a part of its log. A report without a hammer efficiency takes that of
+  another part, or of a page of the record that gives nothing else. The
+  record's PDF files under earlier names are not mined: where the current
+  log gives nothing, they are reports on a whole site, not copies of the
+  log. A file that is left out although it holds readings or soil layers
+  that the stored report does not is named in a warning.
 - A borehole record whose AGS file logs several boreholes is matched to the
   borehole its investigation name gives in full. Before, a borehole whose
   name is the start of another's could be taken instead: a record named

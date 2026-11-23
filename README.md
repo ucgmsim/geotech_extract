@@ -67,8 +67,14 @@ files with the record's current NZGD name (`Borehole_<ID>_Raw01.pdf`,
 `Borehole_<ID>_Rep01.pdf`) are mined, or all its PDF files if none has that
 name, and the one with the most SPT readings supplies the record's report.
 A file whose depths lie above or below those already taken is a further part
-of the same log and is added to the report. The record's other PDF files are
-read only if those give nothing.
+of the same log and is added to the report, unless it starts below the depth
+at which the index says the borehole ends (`FinalDepth`); the report's
+`source_file` then names every file it is made of, separated by `; `. A
+file that is left out although it holds readings or soil layers the report
+does not is named in a warning. The record's PDF files under earlier names
+are not mined. A hammer efficiency is stored only where the text says the
+figure is the hammer's (an "energy ratio", a "hammer efficiency") and it
+lies within `hammer_efficiency_bounds_percent`.
 
 Measured velocity profiles (shear wave velocity against depth, and pressure
 wave velocity where a file gives it) are read from the spreadsheets of every

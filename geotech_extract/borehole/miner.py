@@ -52,7 +52,7 @@ import os
 import re
 import sqlite3
 import warnings
-from collections.abc import Generator, Iterable, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -600,7 +600,10 @@ def _without_repeated_rows(report: SPTReport) -> SPTReport:
     )
 
 
-def reports_to_store(reports: Iterable[SPTReport]) -> list[SPTReport]:
+def reports_to_store(
+    reports: Iterable[SPTReport],
+    final_depths: Mapping[int, float] | None = None,
+) -> list[SPTReport]:
     """Choose the report to store for each borehole.
 
     A borehole has one report in the database. Storing the rows of all its
@@ -614,6 +617,10 @@ def reports_to_store(reports: Iterable[SPTReport]) -> list[SPTReport]:
     ----------
     reports : Iterable[SPTReport]
         The reports mined, one for each file.
+    final_depths : Mapping[int, float] or None
+        The depth at which each borehole ends, in metres, by borehole ID,
+        for the boreholes that have one. A file whose depths start below
+        the end of its borehole is not a part of its log.
 
     Returns
     -------
@@ -623,19 +630,30 @@ def reports_to_store(reports: Iterable[SPTReport]) -> list[SPTReport]:
         most soil layers, then with the first file name, each without its
         repeated rows. The borehole's other reports are then taken in the
         same order, and one is added to it if its depths lie above or below
-        those of every report taken so far. A report put together from several
-        files has their rows in the order of depth, the other values of its
-        first-chosen file, and all the file names as its source file.
+        those of every report taken so far. A report put together from
+        several files has the rows of its parts, part after part in the
+        order of their depths, the other values of its first-chosen file,
+        and all the file names as its source file. A report without a
+        hammer efficiency takes that of another part, or of a file of the
+        borehole that gives nothing else. Each file left out that holds a
+        reading or a soil layer the report does not is named in a warning.
     """
     by_borehole: dict[int, list[SPTReport]] = {}
     for report in map(_without_repeated_rows, reports):
         by_borehole.setdefault(report.borehole_id, []).append(report)
     return [
-        _one_report(by_borehole[borehole_id]) for borehole_id in sorted(by_borehole)
+        _one_report(by_borehole[borehole_id], (final_depths or {}).get(borehole_id))
+        for borehole_id in sorted(by_borehole)
     ]
 
 
-def _one_report(reports: list[SPTReport]) -> SPTReport:
+# A part of a log may start this far below the depth at which the index
+# says its borehole ends: final depths are rounded, and the depth of a soil
+# layer is read from its place on the page.
+_PART_MAY_START_BELOW_THE_END_BY_M = 0.5
+
+
+def _one_report(reports: list[SPTReport], final_depth: float | None) -> SPTReport:
     """Make the one report of a borehole from the reports of its files.
 
     Parameters
@@ -643,15 +661,17 @@ def _one_report(reports: list[SPTReport]) -> SPTReport:
     reports : list[SPTReport]
         The reports of one borehole, one for each file, without repeated
         rows. There is at least one.
+    final_depth : float or None
+        The depth at which the borehole ends, in metres, if it is known.
 
     Returns
     -------
     SPTReport
         The largest report, with the reports that are further parts of the
         same log added to it (see :func:`reports_to_store`): those whose
-        depths are apart from the depths of every part already taken. If
-        the parts cannot be joined, the largest report alone, with a
-        warning.
+        depths are apart from the depths of every part already taken, and
+        do not start below the end of the borehole. If the parts cannot be
+        joined, the largest report alone, with a warning.
     """
     largest_first = sorted(
         reports,
@@ -663,26 +683,110 @@ def _one_report(reports: list[SPTReport]) -> SPTReport:
     )
     first = largest_first[0]
     depths_of_first = _depth_range(first)
-    if depths_of_first is None:
-        return first
-    parts = [(depths_of_first, first)]
-    for report in largest_first[1:]:
+    parts = [] if depths_of_first is None else [(depths_of_first, first)]
+    ends_at = (
+        final_depth + _PART_MAY_START_BELOW_THE_END_BY_M
+        if final_depth is not None and final_depth > 0
+        else float("inf")
+    )
+    for report in largest_first[1:] if parts else []:
         depths = _depth_range(report)
-        if depths is not None and all(_apart(depths, taken) for taken, _ in parts):
+        if (
+            depths is not None
+            and depths[0] <= ends_at
+            and all(_apart(depths, taken) for taken, _ in parts)
+        ):
             parts.append((depths, report))
-    if len(parts) == 1:
-        return first
-    in_depth_order = [report for _depths, report in sorted(parts, key=lambda p: p[0])]
-    try:
-        return _without_repeated_rows(_joined(first, in_depth_order))
-    except Exception as error:
-        # The reports are written only after every file has been mined, so a
-        # borehole that cannot be put together must not stop the others.
-        warnings.warn(
-            f"Could not put together the parts of the log of borehole "
-            f"{first.borehole_id}; its largest part is kept: {error}"
-        )
-        return first
+    stored, members = first, [first]
+    if len(parts) > 1:
+        in_depth_order = [
+            report for _depths, report in sorted(parts, key=lambda p: p[0])
+        ]
+        try:
+            stored = _without_repeated_rows(_joined(first, in_depth_order))
+            members = in_depth_order
+        except Exception as error:
+            # The reports are written only after every file has been mined,
+            # so a borehole that cannot be put together must not stop the
+            # others.
+            warnings.warn(
+                f"Could not put together the parts of the log of borehole "
+                f"{first.borehole_id}; its largest part is kept: {error}"
+            )
+    if pd.isna(stored.efficiency):
+        stored = _with_the_efficiency_of_another_file(stored, members, largest_first)
+    used = set(stored.source_file.name.split("; "))
+    for report in largest_first:
+        if report.source_file.name not in used and _rows(report) - _rows(stored):
+            warnings.warn(
+                f"PDF file not stored: {report.source_file.name} holds readings "
+                f"or soil layers that the report of borehole {first.borehole_id}, "
+                f"from {stored.source_file.name}, does not"
+            )
+    return stored
+
+
+def _with_the_efficiency_of_another_file(
+    stored: SPTReport, members: list[SPTReport], reports: list[SPTReport]
+) -> SPTReport:
+    """Give a report the hammer efficiency that another file of its borehole has.
+
+    Parameters
+    ----------
+    stored : SPTReport
+        The report of a borehole, without a hammer efficiency.
+    members : list[SPTReport]
+        The reports of the files it is put together from.
+    reports : list[SPTReport]
+        The reports of all the files of the borehole, the largest first.
+
+    Returns
+    -------
+    SPTReport
+        The report with the efficiency of the first of its parts that has
+        one; or else of the first file of the borehole that gives nothing
+        but an efficiency (a page of notes to the log), whose name is then
+        added to the source file. Unchanged if neither has one.
+    """
+    for member in members:
+        if pd.notna(member.efficiency):
+            return dataclasses.replace(stored, efficiency=member.efficiency)
+    for report in reports:
+        if pd.notna(report.efficiency) and not any(_size(report)):
+            names = {*stored.source_file.name.split("; "), report.source_file.name}
+            return dataclasses.replace(
+                stored,
+                efficiency=report.efficiency,
+                source_file=Path("; ".join(sorted(names))),
+            )
+    return stored
+
+
+def _rows(report: SPTReport) -> set[tuple[Any, ...]]:
+    """List what a report holds, to compare it with another report.
+
+    Parameters
+    ----------
+    report : SPTReport
+        A report.
+
+    Returns
+    -------
+    set[tuple[Any, ...]]
+        Its SPT readings, each as its depth and blow count, and its soil
+        layers, each as its top depth to the nearest 0.1 m and its soil
+        types: the depth of a layer is read from its place on the page, so
+        two copies of a log can differ in it by a little.
+    """
+    spt = report.spt_measurements
+    soil = report.soil_measurements
+    return {
+        ("spt", float(depth), float(blows))
+        for depth, blows in zip(spt.get("Depth", ()), spt.get("N", ()))
+    } | {
+        ("soil", round(float(top), 1), tuple(sorted(map(str, types))))
+        for top, types in zip(soil.get("top_depth", ()), soil.get("soil_types", ()))
+    }
 
 
 def _joined(first: SPTReport, in_depth_order: list[SPTReport]) -> SPTReport:
@@ -1011,7 +1115,7 @@ def mine_borehole_log(
     input_file_tuples: Sequence[tuple[int, Path]],
     output_path: Path,
     parameters: BoreholeParameters,
-    fallback_file_tuples: Sequence[tuple[int, Path]] = (),
+    final_depths: Mapping[int, float] | None = None,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -1026,32 +1130,15 @@ def mine_borehole_log(
     parameters : BoreholeParameters
         The borehole mining parameters; their hammer efficiency bounds are
         used.
-    fallback_file_tuples : Sequence[tuple[int, Path]], optional
-        More files, as tuples of borehole ID and path. Those of a borehole
-        are mined only if its files in ``input_file_tuples`` give no SPT
-        reading and no soil layer; one of them then supplies the borehole's
-        report if it gives any, or if the borehole would have no report.
+    final_depths : Mapping[int, float] or None
+        The depth at which each borehole ends, in metres, by borehole ID,
+        for the boreholes that have one (see :func:`reports_to_store`).
 
     """
     bounds = parameters.hammer_efficiency_bounds_percent
-    chosen = {
-        report.borehole_id: report
-        for report in reports_to_store(_mine_files(input_file_tuples, bounds))
-    }
-    with_rows = {
-        borehole_id for borehole_id, report in chosen.items() if any(_size(report))
-    }
-    spare = [
-        (borehole_id, path)
-        for borehole_id, path in fallback_file_tuples
-        if borehole_id not in with_rows
-    ]
-    for report in reports_to_store(_mine_files(spare, bounds)):
-        if any(_size(report)) or report.borehole_id not in chosen:
-            chosen[report.borehole_id] = report
-
+    reports = reports_to_store(_mine_files(input_file_tuples, bounds), final_depths)
     with sqlite3.connect(output_path) as db:
-        serialize_reports([chosen[borehole_id] for borehole_id in sorted(chosen)], db)
+        serialize_reports(reports, db)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """The PDF borehole miner on a synthetic one-page log."""
 
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 
@@ -115,45 +116,6 @@ def test_a_reading_printed_twice_in_a_log_is_stored_once(
     assert spt_rows(db) == [(1.0, 12), (2.0, 25)]
 
 
-def test_the_other_files_of_a_borehole_are_mined_only_if_the_first_give_nothing(
-    tmp_path: Path,
-    create_database: Callable[[Path], Path],
-    default_parameters: BoreholeParameters,
-) -> None:
-    # Record 9: its first-choice file has a page without any reading.
-    empty = synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep01.pdf", only=())
-    spare_of_9 = synthetic.write_pdf_log(
-        tmp_path / "BH9.pdf", synthetic.PDF_THIRD_READING
-    )
-    # Record 10: its first-choice file has the log, so its spare is left alone.
-    log_of_10 = synthetic.write_pdf_log(tmp_path / "Borehole_10_Rep01.pdf")
-    spare_of_10 = synthetic.write_pdf_log(
-        tmp_path / "BH10.pdf", synthetic.PDF_THIRD_READING
-    )
-    db = create_database(tmp_path / "pdf.db")
-
-    miner.mine_borehole_log(
-        [(RECORD, empty), (RECORD + 1, log_of_10)],
-        db,
-        default_parameters,
-        [(RECORD, spare_of_9), (RECORD + 1, spare_of_10)],
-    )
-
-    assert [
-        row[:2] + row[-1:] for row in synthetic.rows(db, synthetic.SPT_REPORTS)
-    ] == [
-        (RECORD, RECORD, "BH9.pdf"),
-        (RECORD + 1, RECORD + 1, "Borehole_10_Rep01.pdf"),
-    ]
-    assert [row[:3] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
-        (RECORD, 1.0, 12),
-        (RECORD, 2.0, 25),
-        (RECORD, 3.0, 30),
-        (RECORD + 1, 1.0, 12),
-        (RECORD + 1, 2.0, 25),
-    ]
-
-
 def test_a_log_split_over_two_files_is_put_together(
     tmp_path: Path,
     create_database: Callable[[Path], Path],
@@ -191,6 +153,222 @@ def test_a_log_split_over_two_files_is_put_together(
             None,
             "Borehole_9_Rep01.pdf; Borehole_9_Rep02.pdf",
         )
+    ]
+
+
+def _split_log(tmp_path: Path) -> list[tuple[int, Path]]:
+    """Write a log to 3 m and a page of readings at 8 m and 9 m, as two files."""
+    return [
+        (RECORD, synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep01.pdf")),
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Rep02.pdf", only=synthetic.PDF_DEEPER_PAGE
+            ),
+        ),
+    ]
+
+
+def test_a_file_that_starts_below_the_end_of_the_borehole_is_not_a_part_of_its_log(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # The index says the borehole ends at 3.5 m: the readings at 8 m and 9 m
+    # are from another document, such as a report on the whole site.
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log(_split_log(tmp_path), db, default_parameters, {RECORD: 3.5})
+
+    assert spt_rows(db) == [(1.0, 12), (2.0, 25)]
+    assert [row[-1] for row in synthetic.rows(db, synthetic.SPT_REPORTS)] == [
+        "Borehole_9_Rep01.pdf"
+    ]
+
+
+@pytest.mark.parametrize("final_depth", [9.0, 8.0, float("nan"), None])
+def test_a_part_within_the_depth_of_the_borehole_is_put_in(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+    final_depth: float | None,
+) -> None:
+    # A final depth half a metre short of the part still allows it, and a
+    # borehole without a final depth has its parts put together as before.
+    db = create_database(tmp_path / "pdf.db")
+    final_depths = {} if final_depth is None else {RECORD: final_depth - 0.5}
+
+    miner.mine_borehole_log(_split_log(tmp_path), db, default_parameters, final_depths)
+
+    assert spt_rows(db) == [(1.0, 12), (2.0, 25), (8.0, 31), (9.0, 33)]
+
+
+def test_a_joined_log_takes_the_hammer_efficiency_of_the_part_that_gives_it(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    files = [
+        # The larger part, which supplies the report, says nothing of the hammer.
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Rep01.pdf",
+                only=synthetic.PDF_LOG_WITHOUT_HAMMER,
+            ),
+        ),
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Rep02.pdf",
+                ((300, 720, "Hammer efficiency 87.5%"),),
+                only=synthetic.PDF_DEEPER_PAGE,
+            ),
+        ),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log(files, db, default_parameters)
+
+    assert spt_rows(db) == [(1.0, 12), (2.0, 25), (8.0, 31), (9.0, 33)]
+    assert efficiency(db) == 87.5
+
+
+def test_a_page_with_nothing_but_the_hammer_efficiency_gives_it_to_the_log(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    files = [
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Raw01.pdf",
+                only=synthetic.PDF_LOG_WITHOUT_HAMMER,
+            ),
+        ),
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Raw02.pdf", only=synthetic.PDF_HAMMER_PAGE
+            ),
+        ),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log(files, db, default_parameters)
+
+    assert spt_rows(db) == [(1.0, 12), (2.0, 25)]
+    assert synthetic.rows(db, synthetic.SPT_REPORTS) == [
+        (
+            RECORD,
+            RECORD,
+            87.5,
+            None,
+            None,
+            None,
+            "Borehole_9_Raw01.pdf; Borehole_9_Raw02.pdf",
+        )
+    ]
+
+
+def _warnings_about_files_not_stored(
+    files: list[tuple[int, Path]], db: Path, parameters: BoreholeParameters
+) -> list[str]:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        miner.mine_borehole_log(files, db, parameters)
+    return [
+        str(warning.message)
+        for warning in caught
+        if "not stored" in str(warning.message)
+    ]
+
+
+def test_a_file_left_out_with_readings_of_its_own_is_named_in_a_warning(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Another version of the log, or another borehole's: its readings are a
+    # quarter of a metre deeper, and it has one more, so it is the one stored.
+    other_log = (
+        (72, 720, "Depth (m)"),
+        (72, 600, "1.25"),
+        (300, 600, "N = 12"),
+        (72, 500, "2.25"),
+        (300, 500, "N = 25"),
+        (72, 400, "3.25"),
+        (300, 400, "N = 30"),
+    )
+    files = [
+        (RECORD, synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep01.pdf")),
+        (
+            RECORD,
+            synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep02.pdf", only=other_log),
+        ),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    messages = _warnings_about_files_not_stored(files, db, default_parameters)
+
+    assert messages == [
+        (
+            "PDF file not stored: Borehole_9_Rep01.pdf holds readings or soil "
+            "layers that the report of borehole 9, from Borehole_9_Rep02.pdf, "
+            "does not"
+        )
+    ]
+
+
+def test_a_file_whose_readings_are_all_in_the_report_is_left_out_without_a_warning(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    files = [
+        (RECORD, synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep01.pdf")),
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "Borehole_9_Rep02.pdf", synthetic.PDF_THIRD_READING
+            ),
+        ),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    assert _warnings_about_files_not_stored(files, db, default_parameters) == []
+
+
+def test_a_copy_of_the_log_is_left_out_without_a_warning(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    files = [
+        (RECORD, synthetic.write_pdf_log(tmp_path / name))
+        for name in ("Borehole_9_Rep01.pdf", "Borehole_9_Rep02.pdf")
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    assert _warnings_about_files_not_stored(files, db, default_parameters) == []
+
+
+def test_a_soil_layer_printed_twice_in_a_file_is_stored_once(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    pdf_file = synthetic.write_pdf_log(
+        tmp_path / "log.pdf", synthetic.PDF_REPEATED_SOIL
+    )
+    db = create_database(tmp_path / "pdf.db")
+
+    miner.mine_borehole_log([(RECORD, pdf_file)], db, default_parameters)
+
+    assert [row[-1] for row in synthetic.rows(db, synthetic.SOIL_LAYERS)] == [
+        "SAND",
+        "CLAY",
     ]
 
 
