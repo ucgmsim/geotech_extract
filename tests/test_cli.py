@@ -181,6 +181,11 @@ def ready_workspace(tmp_path: Path) -> Workspace:
             "extract",
             {"only": ["spt", "cpt-traces"], "workers": 3},
         ),
+        (
+            ["extract", "--only", "velocity"],
+            "extract",
+            {"only": ["velocity"], "workers": None},
+        ),
         (["build-db"], "build_database", {}),
         (
             ["dedup"],

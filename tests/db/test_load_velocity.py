@@ -1,0 +1,140 @@
+"""Loading the extracted velocity profiles into a database."""
+
+import contextlib
+import sqlite3
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from geotech_extract.db.create import create_database
+from geotech_extract.db.load_velocity import load_velocity
+from geotech_extract.parameters import VelocityParameters
+from geotech_extract.velocity import run
+from tests.velocity import synthetic
+
+PARAMETERS = VelocityParameters(0.1, (10.0, 5000.0), (100.0, 10000.0))
+PROFILES = "SELECT * FROM velocityprofile ORDER BY velocity_id"
+MEASUREMENTS = (
+    "SELECT velocity_id, top_depth_m, bottom_depth_m, depth_m, velocity_m_per_s, "
+    "lower_bound_m_per_s, upper_bound_m_per_s FROM velocitymeasurements "
+    "ORDER BY measurement_id"
+)
+
+
+def rows(database: Path, query: str) -> list[tuple]:
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        return connection.execute(query).fetchall()
+
+
+@pytest.fixture
+def extracted(tmp_path: Path) -> Path:
+    """Extract the profiles of three CPT records and make an empty database."""
+    index = pd.DataFrame(
+        {
+            "nzgd_id": [5, 9, 11],
+            "Type": ["SCP"] * 3,
+            "InvestigationId": ["Site 4", "sCPT2", "Site 6"],
+            "region": ["Region A"] * 3,
+            "district": ["District A"] * 3,
+            "city": ["City A"] * 3,
+            "suburb": ["Suburb A"] * 3,
+        }
+    )
+    index.to_csv(tmp_path / "index.csv", index=False)
+    files = tmp_path / "files"
+    synthetic.write_workbook(
+        files / "5" / "SCPT_5_Raw01.xlsx",
+        {
+            "CPT Data": synthetic.cpt_sheet_with_an_estimate(),
+            "Seismic": [
+                ["From (m)", "To (m)", "Vs (m/s)", "Vs lower (m/s)", "Vs upper (m/s)"],
+                [0, 1, 150, 140, 160],
+                [1, 2, 180, 170, None],
+            ],
+        },
+    )
+    synthetic.write_text(files / "5" / "SCPT_5_Raw02.csv", synthetic.SEISMIC)
+    synthetic.write_workbook(
+        files / "9" / "SCPT_9_Raw01.xlsx",
+        {
+            "SCPT-01": synthetic.seismic(101),
+            "SCPT-02": [
+                ["Depth", "Vs (m/s)", "Vp (m/s)"],
+                [1, 102, 1500],
+                [2, 180, 1600],
+            ],
+        },
+    )
+    synthetic.write_workbook(files / "11" / "S.xlsx", {"S": synthetic.SEISMIC})
+    run.extract_velocity_profiles(
+        tmp_path / "index.csv",
+        files,
+        tmp_path / "velocity_columns.csv",
+        tmp_path / "velocity_measurements.csv",
+        PARAMETERS,
+        2,
+    )
+    # Record 11 was extracted but is not in the index the database is built from.
+    index[index["nzgd_id"] != 11].to_csv(tmp_path / "index.csv", index=False)
+    create_database(tmp_path / "main.db", index)
+    return tmp_path
+
+
+def load(folder: Path) -> Path:
+    load_velocity(
+        folder / "main.db",
+        folder / "index.csv",
+        folder / "velocity_columns.csv",
+        folder / "velocity_measurements.csv",
+    )
+    return folder / "main.db"
+
+
+def test_the_accepted_profiles_of_indexed_records_are_loaded(extracted: Path) -> None:
+    database = load(extracted)
+
+    assert rows(database, PROFILES) == [
+        (1, 5, "S", "interval", "only", "SCPT_5_Raw01.xlsx", "Seismic", "Vs (m/s)"),
+        (2, 5, "S", "point", "only", "SCPT_5_Raw02.csv", None, "Vs (m/s)"),
+        (3, 9, "S", "point", "matched", "SCPT_9_Raw01.xlsx", "SCPT-02", "Vs (m/s)"),
+        (4, 9, "P", "point", "only", "SCPT_9_Raw01.xlsx", "SCPT-02", "Vp (m/s)"),
+    ]
+    assert rows(database, MEASUREMENTS) == [
+        (1, 0.0, 1.0, None, 150.0, 140.0, 160.0),
+        (1, 1.0, 2.0, None, 180.0, 170.0, None),
+        (2, None, None, 1.0, 150.0, None, None),
+        (2, None, None, 1.5, 180.0, None, None),
+        (2, None, None, 2.0, 210.0, None, None),
+        (3, None, None, 1.0, 102.0, None, None),
+        (3, None, None, 2.0, 180.0, None, None),
+        (4, None, None, 1.0, 1500.0, None, None),
+        (4, None, None, 2.0, 1600.0, None, None),
+    ]
+
+
+def test_loading_again_replaces_what_was_loaded(extracted: Path) -> None:
+    database = load(extracted)
+    report = pd.read_csv(extracted / "velocity_columns.csv")
+    report[report["nzgd_id"] == 9].to_csv(
+        extracted / "velocity_columns.csv", index=False
+    )
+
+    load(extracted)
+
+    assert [row[:2] for row in rows(database, PROFILES)] == [(1, 9), (2, 9)]
+    assert {row[0] for row in rows(database, MEASUREMENTS)} == {1, 2}
+    assert len(rows(database, MEASUREMENTS)) == 4
+
+
+def test_a_run_that_found_nothing_loads_nothing(extracted: Path) -> None:
+    for name, columns in (
+        ("velocity_columns.csv", run.COLUMN_REPORT_COLUMNS),
+        ("velocity_measurements.csv", run.MEASUREMENT_COLUMNS),
+    ):
+        (extracted / name).write_text(",".join(columns) + "\n")
+
+    database = load(extracted)
+
+    assert rows(database, PROFILES) == []
+    assert rows(database, MEASUREMENTS) == []

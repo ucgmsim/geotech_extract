@@ -47,6 +47,8 @@ TABLES = [
     "suburb",
     "terminationreason",
     "type",
+    "velocitymeasurements",
+    "velocityprofile",
     "vstovs30correlation",
 ]
 

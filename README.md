@@ -18,7 +18,7 @@ choosing, outside the package.
 ```bash
 gex init my-workspace       # create the directory and a starter config.toml
 gex index my-workspace      # build the record index from the source's catalog
-gex extract my-workspace    # CPT traces, CPT supplemental values, borehole data
+gex extract my-workspace    # CPT traces and values, borehole data, velocity profiles
 gex build-db my-workspace   # assemble the SQLite database
 gex dedup my-workspace      # write a deduplicated copy, with its reports
 gex summary my-workspace    # one row per record, as CSV

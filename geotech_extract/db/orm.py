@@ -527,3 +527,66 @@ def initialize_db():
                 SPTVs30Estimates,
             ],
         )
+
+
+class VelocityProfile(BaseModel):
+    """Represents a measured wave velocity profile of a record.
+
+    One profile is the velocity of one wave from one column of one sheet of
+    a source file.
+    """
+
+    velocity_id = IntegerField(primary_key=True)
+    """int: The unique identifier for the velocity profile."""
+
+    nzgd_id = ForeignKeyField(NZGDRecord, backref="velocity_profiles")
+    """NZGDRecord: The record the profile belongs to."""
+
+    wave_type = TextField()
+    """str: ``S`` for a shear wave, ``P`` for a pressure wave."""
+
+    depth_kind = TextField()
+    """str: ``interval`` if each measurement has a top and a bottom depth,
+    ``point`` if it has the one depth the source gives."""
+
+    sounding_match = TextField()
+    """str: ``only`` if the source file holds one profile of this wave,
+    ``matched`` if its sheet was picked from several by the record's name,
+    ``unmatched`` if the file holds several and none could be picked."""
+
+    source_file = TextField()
+    """str: The name of the file the profile was read from."""
+
+    source_sheet = TextField(null=True)
+    """str: The sheet the profile was read from; NULL for a text file."""
+
+    source_column = TextField()
+    """str: The header of the velocity column the profile was read from."""
+
+
+class VelocityMeasurements(BaseModel):
+    """Represents one velocity reading of a velocity profile."""
+
+    measurement_id = IntegerField(primary_key=True)
+    """int: The unique identifier for the measurement."""
+
+    velocity_id = ForeignKeyField(VelocityProfile, backref="measurements")
+    """VelocityProfile: The profile the measurement belongs to."""
+
+    top_depth_m = FloatField(null=True)
+    """float: The top of the measurement's interval, in an interval profile."""
+
+    bottom_depth_m = FloatField(null=True)
+    """float: The bottom of the measurement's interval, in an interval profile."""
+
+    depth_m = FloatField(null=True)
+    """float: The depth the source gives, in a point profile."""
+
+    velocity_m_per_s = FloatField()
+    """float: The wave velocity in metres per second."""
+
+    lower_bound_m_per_s = FloatField(null=True)
+    """float: The lower bound the source gives for the velocity, if any."""
+
+    upper_bound_m_per_s = FloatField(null=True)
+    """float: The upper bound the source gives for the velocity, if any."""

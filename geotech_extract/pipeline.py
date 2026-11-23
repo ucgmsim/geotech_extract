@@ -21,7 +21,7 @@ from geotech_extract.workspace import Workspace
 
 _LOG = logging.getLogger(__name__)
 
-EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt")
+EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt", "velocity")
 _MODEL_KEYS = (
     "westerhoff_2018_gwl",
     "nlm_2025_gwd",
@@ -177,6 +177,28 @@ class Layout:
             ``results/spt/ags_groundwater_readings.csv``.
         """
         return self.workspace.results_dir / "spt" / "ags_groundwater_readings.csv"
+
+    @property
+    def velocity_columns(self) -> Path:
+        """The report of the velocity columns found in CPT spreadsheets.
+
+        Returns
+        -------
+        Path
+            ``results/velocity/velocity_columns.csv``.
+        """
+        return self.workspace.results_dir / "velocity" / "velocity_columns.csv"
+
+    @property
+    def velocity_measurements(self) -> Path:
+        """The readings of the measured velocity profiles.
+
+        Returns
+        -------
+        Path
+            ``results/velocity/velocity_measurements.csv``.
+        """
+        return self.workspace.results_dir / "velocity" / "velocity_measurements.csv"
 
     @property
     def main_db(self) -> Path:
@@ -523,6 +545,7 @@ def extract(
     cpt = parameters.cpt_parameters(config.parameters)
     supplemental = parameters.supplemental_parameters(config.parameters)
     borehole = parameters.borehole_parameters(config.parameters)
+    velocity = parameters.velocity_parameters(config.parameters)
     _require(layout.record_index, "the record index", "gex index")
     _require_source_files(layout.record_index, source_dir)
     worker_option = {} if workers is None else {"workers": workers}
@@ -587,6 +610,22 @@ def extract(
             borehole,
         )
 
+    if "velocity" in wanted:
+        from geotech_extract.velocity.run import extract_velocity_profiles
+
+        # Both files are written when the search ends, so those of an
+        # earlier run must not outlive a run that stops before then.
+        for output in (layout.velocity_columns, layout.velocity_measurements):
+            output.unlink(missing_ok=True)
+        extract_velocity_profiles(
+            layout.record_index,
+            source_dir,
+            layout.velocity_columns,
+            layout.velocity_measurements,
+            velocity,
+            **worker_option,
+        )
+
 
 def build_database(workspace: Workspace, config: RunConfig) -> None:
     """Assemble the main database from the extraction results.
@@ -614,6 +653,8 @@ def build_database(workspace: Workspace, config: RunConfig) -> None:
     _require(layout.supplemental_values, "the CPT supplemental values", "gex extract")
     _require(layout.spt_ags_db, "the borehole data mined from AGS files", "gex extract")
     _require(layout.spt_pdf_db, "the borehole data mined from PDF files", "gex extract")
+    _require(layout.velocity_columns, "the report of velocity columns", "gex extract")
+    _require(layout.velocity_measurements, "the velocity readings", "gex extract")
 
     import pandas as pd
 
@@ -621,6 +662,7 @@ def build_database(workspace: Workspace, config: RunConfig) -> None:
     from geotech_extract.db.load_cpt import load_cpt
     from geotech_extract.db.load_records import load_records
     from geotech_extract.db.load_spt import load_spt
+    from geotech_extract.db.load_velocity import load_velocity
 
     index = pd.read_csv(layout.record_index)
     layout.main_db.parent.mkdir(parents=True, exist_ok=True)
@@ -633,6 +675,12 @@ def build_database(workspace: Workspace, config: RunConfig) -> None:
             layout.supplemental_values,
         )
         load_spt(database, layout.spt_ags_db, layout.spt_pdf_db)
+        load_velocity(
+            database,
+            layout.record_index,
+            layout.velocity_columns,
+            layout.velocity_measurements,
+        )
         load_records(database, layout.record_index)
 
 

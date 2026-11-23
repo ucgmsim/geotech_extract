@@ -89,13 +89,17 @@ def serialize_record_metadata(
 
 
 def load_records(db_path: Path, index_path: Path) -> None:
-    """Write a record row for every record that has a CPT or an SPT report.
+    """Write a record row for every record that has a report or a profile.
+
+    A record has a row if it has a CPT report, an SPT report or a velocity
+    profile. Velocity profiles come from CPT records, so a record that has
+    only a profile is given the CPT type.
 
     Parameters
     ----------
     db_path : Path
-        The database to load into. Its CPT and SPT reports must already be
-        loaded.
+        The database to load into. Its CPT and SPT reports and its velocity
+        profiles must already be loaded.
     index_path : Path
         The record index, which holds each record's location, model values
         and dates.
@@ -103,9 +107,12 @@ def load_records(db_path: Path, index_path: Path) -> None:
     with sqlite3.connect(db_path) as db:
         sptreport_df = pd.read_sql_query("SELECT * FROM sptreport", db)
         cpt_report_df = pd.read_sql_query("SELECT * FROM cptreport", db)
+        velocity_df = pd.read_sql_query("SELECT nzgd_id FROM velocityprofile", db)
 
     spt_ids = set(sptreport_df["nzgd_id"].unique().tolist())
-    cpt_ids = set(cpt_report_df["nzgd_id"].unique().tolist())
+    cpt_ids = set(cpt_report_df["nzgd_id"].unique().tolist()) | set(
+        velocity_df["nzgd_id"].unique().tolist()
+    )
     nzgd_ids_in_db = spt_ids.union(cpt_ids)
 
     metadata_df = pd.read_csv(index_path, low_memory=False)

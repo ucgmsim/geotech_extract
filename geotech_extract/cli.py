@@ -153,6 +153,7 @@ class ExtractKind(enum.StrEnum):
     cpt_traces = "cpt-traces"
     cpt_supplemental = "cpt-supplemental"
     spt = "spt"
+    velocity = "velocity"
 
 
 WorkspaceArgument = Annotated[
@@ -218,8 +219,8 @@ def index(
 
 
 @app.command(
-    help="Extract CPT traces, CPT supplemental values and borehole data "
-    "from the source files."
+    help="Extract CPT traces, CPT supplemental values, borehole data and "
+    "velocity profiles from the source files."
 )
 def extract(
     workspace: WorkspaceArgument,

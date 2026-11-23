@@ -55,6 +55,12 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
     assert layout.spt_ags_groundwater == (
         root / "results" / "spt" / "ags_groundwater_readings.csv"
     )
+    assert layout.velocity_columns == (
+        root / "results" / "velocity" / "velocity_columns.csv"
+    )
+    assert layout.velocity_measurements == (
+        root / "results" / "velocity" / "velocity_measurements.csv"
+    )
     assert layout.main_db == root / "databases" / "main.db"
     assert layout.deduped_db == root / "databases" / "main_deduped.db"
     assert layout.dedup_reports_dir == root / "reports" / "dedup"
@@ -255,6 +261,16 @@ def test_build_database_names_the_first_missing_input(workspace: Workspace) -> N
     layout.record_index.parent.mkdir(parents=True, exist_ok=True)
     layout.record_index.write_bytes(b"")
     with pytest.raises(PipelineError, match="the CPT traces not found.*gex extract"):
+        pipeline.build_database(workspace, config())
+
+    for made in (layout.cpt_trace_dir, layout.spt_ags_db.parent):
+        made.mkdir(parents=True)
+    for output in (layout.supplemental_values, layout.spt_ags_db, layout.spt_pdf_db):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"")
+    with pytest.raises(
+        PipelineError, match="the report of velocity columns not found.*gex extract"
+    ):
         pipeline.build_database(workspace, config())
 
 

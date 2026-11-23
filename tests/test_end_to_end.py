@@ -17,6 +17,7 @@ from geotech_extract.workspace import Workspace
 from tests.borehole import synthetic as borehole_files
 from tests.context.synthetic import INSIDE, OUTSIDE, write_boundaries, write_raster
 from tests.cpt import synthetic as cpt_files
+from tests.velocity import synthetic as velocity_files
 
 # The pools of the lifted code fork worker processes, which Python warns about
 # in a process with several threads, as the test process is.
@@ -24,19 +25,22 @@ pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
 )
 
-CPT, CPT_COPY, AGS_BOREHOLE, PDF_BOREHOLE, NO_FILES = 1, 2, 3, 4, 5
+CPT, CPT_COPY, AGS_BOREHOLE, PDF_BOREHOLE, NO_FILES, SEISMIC_ONLY = 1, 2, 3, 4, 5, 6
 RECORDS = {
     CPT: ("SCP", "Cone Penetration Test", "CPT 1", INSIDE),
     CPT_COPY: ("SCP", "Cone Penetration Test", "CPT 2", INSIDE),
     AGS_BOREHOLE: ("BH", "Rotary Cored borehole", "Site A [BH01]", INSIDE),
     PDF_BOREHOLE: ("BH", "Wash boring", "Site B", OUTSIDE),
     NO_FILES: ("SCP", "Cone Penetration Test", "CPT 5", (None, None)),
+    # A seismic CPT whose files, in the test that gives it any, hold a
+    # velocity profile and no CPT trace.
+    SEISMIC_ONLY: ("SCP", "Cone Penetration Test", "sCPT 6", INSIDE),
 }
 runner = CliRunner()
 
 
 def _write_catalog(path: Path) -> None:
-    """Write the data source's catalog of the five records."""
+    """Write the data source's catalog of the records."""
     catalog = pd.DataFrame({"Id": list(RECORDS)})
     for column in build.RAW_CATALOG_COLUMNS:
         if column != "nzgd_id":
@@ -326,3 +330,41 @@ def test_a_failed_deduplication_keeps_the_previous_database_and_reports(
     assert (layout.dedup_reports_dir / "dedup_report.csv").read_bytes() == report
     assert _names(workspace.databases_dir) == ["main.db", "main_deduped.db"]
     assert _names(workspace.reports_dir) == ["dedup"]
+
+
+def test_velocity_profiles_go_from_source_files_to_the_databases(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    # The two CPT records that hold the same trace also hold the same seismic
+    # sheet, and a third CPT record has nothing but a seismic sheet.
+    for record_id in (CPT, CPT_COPY, SEISMIC_ONLY):
+        velocity_files.write_workbook(
+            workspace.files_dir / str(record_id) / f"SCPT_{record_id}_Raw02.xlsx",
+            {"Seismic Data": velocity_files.SEISMIC},
+        )
+
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root, "--only", "velocity", "--workers", 2)
+
+    report = pd.read_csv(layout.velocity_columns)
+    assert report["nzgd_id"].tolist() == [CPT, CPT_COPY, SEISMIC_ONLY]
+    assert report["decision"].tolist() == ["accepted"] * 3
+    readings = pd.read_csv(layout.velocity_measurements)
+    assert readings["velocity_m_per_s"].tolist() == [150, 180, 210] * 3
+    assert not layout.cpt_trace_dir.exists()
+
+    _gex("extract", workspace.root, "--workers", 2)
+    _gex("build-db", workspace.root)
+
+    profiles = "SELECT nzgd_id FROM velocityprofile ORDER BY velocity_id"
+    assert _column(layout.main_db, profiles) == [CPT, CPT_COPY, SEISMIC_ONLY]
+    assert _column(layout.main_db, "SELECT COUNT(*) FROM velocitymeasurements") == [9]
+    # A record with a velocity profile and no CPT trace still has a record row.
+    assert _column(layout.main_db, "SELECT nzgd_id FROM nzgdrecord ORDER BY 1") == [
+        CPT,
+        CPT_COPY,
+        AGS_BOREHOLE,
+        PDF_BOREHOLE,
+        SEISMIC_ONLY,
+    ]

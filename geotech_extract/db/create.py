@@ -55,6 +55,8 @@ def initialize_database_at_path(db_path: Path):
                     orm.CPTMeasurements,
                     orm.CPTVs30Estimates,
                     orm.SPTVs30Estimates,
+                    orm.VelocityProfile,
+                    orm.VelocityMeasurements,
                 ]
             )
     finally:
