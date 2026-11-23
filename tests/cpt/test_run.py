@@ -308,6 +308,34 @@ def _assert_is_the_synthetic_trace(trace: pd.DataFrame) -> None:
     assert trace["u"].tolist() == pytest.approx([row[3] for row in rows])
 
 
+def test_an_ags_file_of_one_sounding_is_extracted(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    inputs = one_record(tmp_path, synthetic.cpt_ags(), ".ags")
+
+    traces = extract(inputs, tmp_path / "out", defaults)
+
+    assert list((tmp_path / "out" / "failed").iterdir()) == []
+    _assert_is_the_synthetic_trace(traces[MPA_RECORD])
+
+
+def test_an_ags_file_of_several_soundings_is_not_read_as_one_trace(
+    defaults: CptParameters, tmp_path: Path
+) -> None:
+    # A project's file attached to each of its records: nothing in it says
+    # which sounding is the record's.
+    inputs = one_record(tmp_path, synthetic.cpt_ags(("CPT01", "CPT02")), ".ags")
+
+    traces = extract(inputs, tmp_path / "out", defaults)
+
+    assert traces == {}
+    failed = pd.read_parquet(tmp_path / "out" / "failed" / f"{MPA_RECORD}.parquet")
+    assert failed["category"].tolist() == ["ags_several_soundings"]
+    assert failed["details"].tolist() == [
+        "the SCPT table holds the rows of 2 soundings (CPT01, CPT02)"
+    ]
+
+
 def _with_a_count_of_every_second_centimetre(text: str, delimiter: str) -> str:
     """Double the count in the first column: the synthetic trace is 2 cm a row."""
     lines = []

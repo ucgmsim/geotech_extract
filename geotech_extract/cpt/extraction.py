@@ -298,6 +298,32 @@ def extract_ags(
                 ),
             ]
 
+    ## A project's file can hold the soundings of every record of the project.
+    ## Read as one trace, the rows of several soundings are a mixture, and
+    ## nothing in the file says which sounding is the record's.
+    location_column = next(
+        (name for name in ("LOCA_ID", "HOLE_ID") if name in tables["SCPT"].columns),
+        None,
+    )
+    if location_column is not None:
+        locations = sorted(
+            {str(location) for location in tables["SCPT"][location_column].iloc[2:]}
+        )
+        if len(locations) > 1:
+            return [
+                data_structures.SheetExtractionResult(
+                    extraction=tasks.make_error_summary_df(
+                        file_path=file_path,
+                        error_category="ags_several_soundings",
+                        error_details=(
+                            f"the SCPT table holds the rows of {len(locations)} "
+                            f"soundings ({', '.join(locations[:6])})"
+                        ),
+                    ),
+                    file_path=file_path,
+                ),
+            ]
+
     ## The first two data rows contain units and the number of decimal places
     ## For example:
     #     Depth      qc      fs    u

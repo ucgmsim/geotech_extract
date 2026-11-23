@@ -141,6 +141,25 @@ def counter_logger_file(delimiter: str = ",", decimal: str = ".") -> str:
     return "\n".join(lines) + "\n"
 
 
+def cpt_ags(locations: Sequence[str] = ("CPT01",)) -> str:
+    """Build the text of an AGS4 file whose SCPT table holds one trace a location.
+
+    Each location has the rows of ``trace_rows``, in MPa.
+    """
+    lines = [
+        '"GROUP","SCPT"',
+        '"HEADING","LOCA_ID","SCPG_TESN","SCPT_DPTH","SCPT_RES","SCPT_FRES","SCPT_PWP2"',
+        '"UNIT","","","m","MPa","MPa","MPa"',
+        '"TYPE","ID","X","2DP","3DP","4DP","4DP"',
+    ]
+    for location in locations:
+        lines += [
+            f'"DATA","{location}","1","{depth}","{qc}","{fs}","{u}"'
+            for depth, qc, fs, u, _time in trace_rows()
+        ]
+    return "\r\n".join([*lines, ""])
+
+
 def write_record(
     source_dir: Path, record_id: int, text: str, suffix: str = ".csv"
 ) -> Path:

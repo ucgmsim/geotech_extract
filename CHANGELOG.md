@@ -56,6 +56,11 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A CPT AGS file whose `SCPT` table holds the rows of several soundings is
+  no longer read as one trace (the failure `ags_several_soundings`). Such a
+  file is a project's, attached to each of its records; its rows were
+  stored together as the trace of every one of them. 37 files of the source
+  data.
 - A hammer efficiency is stored only if it lies within
   `hammer_efficiency_bounds_percent` (a new borehole parameter, 20 to 150
   per cent by default). A PDF log could give a figure of a few per cent,
