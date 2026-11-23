@@ -441,3 +441,40 @@ def test_only_plain_decimal_text_is_a_number(raw_value: str) -> None:
 
     assert decisions(level)[0] == (None, False, "not a number", False)
     assert choose(strike(" +2.50 "), strike(".5")).adopted_m == 0.5
+
+
+def standpipe(depth: str, time: str = "") -> Reading:
+    return Reading("MOND_RDNG", depth, time, "")
+
+
+def test_a_standpipe_reading_is_adopted_only_when_drilling_gave_none() -> None:
+    # A standpipe reading dated before the hole was drilled is a slip in the
+    # source; it must not displace what was seen during drilling.
+    level = choose(
+        strike("1.77", "2014-08-27T08:30"), standpipe("1.010", "2014-08-19T09:45")
+    )
+
+    assert level.adopted_m == 1.77
+    assert [(row["adopted"], row["adoption_basis"]) for row in level.rows] == [
+        (True, "only reading made during drilling"),
+        (False, None),
+    ]
+    assert {row["usable_readings"] for row in level.rows} == {2}
+
+    several = choose(
+        strike("3.42", "2014-08-26T07:30"),
+        strike("2.57", "2014-08-27T08:10"),
+        standpipe("0.520", "2014-08-19T11:35"),
+    )
+    assert several.adopted_m == 3.42
+    assert several.rows[0]["adoption_basis"] == "earliest dated"
+
+
+def test_standpipe_readings_alone_follow_the_same_rule() -> None:
+    level = choose(standpipe("3.99", "2019-05-09"), standpipe("4.2", "2019-04-11"))
+
+    assert level.adopted_m == 4.2
+    assert level.rows[1]["adoption_basis"] == "earliest dated"
+    assert choose(standpipe("0.65")).rows[0]["adoption_basis"] == "only usable reading"
+    # A reading from drilling that cannot be used does not stand in the way.
+    assert choose(strike("dry"), standpipe("0.65")).adopted_m == 0.65

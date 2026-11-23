@@ -54,7 +54,8 @@ drilling progress, the water depths noted against SPTs and the water depths
 read in an installed standpipe. A reading is not
 used if it is zero, negative, not a number, deeper than the borehole or
 outside the bounds `min_allowed_gwl` and `max_allowed_gwl`. Of the others,
-the earliest dated reading is adopted, and the shallowest when none is dated.
+the earliest dated reading is adopted, and the shallowest when none is dated;
+a standpipe reading is adopted only when drilling left no usable reading.
 `results/spt/ags_groundwater_readings.csv` lists every reading of each
 borehole that was mined, with whether it was adopted or why it was not; its
 `usable_readings` and `usable_spread_m` columns show which boreholes have

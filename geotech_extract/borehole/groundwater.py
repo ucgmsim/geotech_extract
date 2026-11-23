@@ -56,6 +56,8 @@ _SOURCES = (
     # A reading of an installed standpipe; WDEP is the code for a water depth.
     ("MOND", "MOND_RDNG", (("MOND_DTIM",),), "MOND_REM", ("MOND_TYPE", "WDEP")),
 )
+# The sources that are readings of a standpipe installed after drilling.
+_STANDPIPE_SOURCES = frozenset({"MOND_RDNG"})
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)")
 
 # The columns that show how deep a borehole went. Older files name the hole
@@ -356,10 +358,13 @@ def choose_level(
     A reading is usable unless, in this order, it is not a number, is
     negative, is zero (which files use as a placeholder), is outside the
     allowed bounds or is deeper than the borehole. Among the usable readings
-    the earliest one that has a time is adopted, the shallowest of those
-    that share that time. If none has a time, the shallowest is adopted.
-    The first reading drilled is the least disturbed by casing, drilling
-    fluid and deeper drilling.
+    made during drilling, the earliest one that has a time is adopted, the
+    shallowest of those that share that time. If none has a time, the
+    shallowest is adopted. The first reading drilled is the least disturbed
+    by casing, drilling fluid and deeper drilling. The readings of a
+    standpipe are considered, by the same rule, only when drilling left no
+    usable reading: a standpipe is read later, and the files date some
+    standpipe readings before the hole was drilled.
 
     Parameters
     ----------
@@ -408,15 +413,24 @@ def choose_level(
     if not usable:
         return GroundwaterLevel(None, rows)
 
-    dated = [row for row in usable if row["time"] is not None]
-    if len(usable) == 1:
-        adopted, basis = usable[0], "only usable reading"
+    # A standpipe is read after drilling, so its readings are considered only
+    # when drilling left no usable reading.
+    during_drilling = [row for row in usable if row["source"] not in _STANDPIPE_SOURCES]
+    candidates = during_drilling or usable
+    dated = [row for row in candidates if row["time"] is not None]
+    if len(candidates) == 1:
+        adopted = candidates[0]
+        basis = (
+            "only usable reading"
+            if len(usable) == 1
+            else "only reading made during drilling"
+        )
     elif dated:
         # Times in one format and of one length sort as text.
         adopted = min(dated, key=lambda row: (row["time"], row["depth_m"]))
         basis = "earliest dated"
     else:
-        adopted = min(usable, key=lambda row: row["depth_m"])
+        adopted = min(candidates, key=lambda row: row["depth_m"])
         basis = "shallowest, none dated"
     adopted["adopted"] = True
     adopted["adoption_basis"] = basis
