@@ -62,6 +62,24 @@ AGS file the report has rows for each of them, and `source_file` in the
 database says which file's depth was stored. Boreholes that have only PDF
 files get no depth.
 
+Measured velocity profiles (shear wave velocity against depth, and pressure
+wave velocity where a file gives it) are read from the spreadsheets of CPT
+records, which is where the results of seismic CPTs are found. A velocity
+column is found by its header in any sheet. It is taken as a measured profile
+when its readings are spaced like a seismic test's, every half metre or so. A
+column with a value on nearly every row of the CPT trace is an estimate from
+a correlation and is not taken; nor is the cone's push speed. The profiles
+are in the tables `velocityprofile` and `velocitymeasurements`, with depths
+as the source gives them: the top and bottom of an interval, or one depth.
+`results/velocity/velocity_columns.csv` lists every velocity column that
+holds a value, with the decision made about it. Where a workbook has a
+profile sheet for each of several soundings, a record gets the sheet whose
+name agrees with its investigation name; if none can be picked, all are kept
+and marked `unmatched`. In the deduplicated database a profile follows its
+record through merges, and
+`reports/dedup/velocity_profile_report.csv` lists each profile that was moved
+or removed. Velocities given only in PDF reports are not read.
+
 Running a step again replaces what its earlier run left in the workspace. The
 databases are in `databases/`, the deduplication reports in `reports/dedup/`
 and the summary in `reports/`.

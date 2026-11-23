@@ -113,6 +113,44 @@ def test_the_accepted_profiles_of_indexed_records_are_loaded(extracted: Path) ->
     ]
 
 
+def test_a_velocity_is_stored_exactly_as_the_source_gives_it(tmp_path: Path) -> None:
+    # A value such as an average of three readings, which a fast reader of
+    # decimal text gets wrong in its last digit.
+    exact = [113.66666666666667, 121.66666666666667, 180.33333333333334]
+    index = pd.DataFrame(
+        {
+            "nzgd_id": [5],
+            "Type": ["SCP"],
+            "region": ["Region A"],
+            "district": ["District A"],
+            "city": ["City A"],
+            "suburb": ["Suburb A"],
+        }
+    )
+    index.to_csv(tmp_path / "index.csv", index=False)
+    # Text keeps every digit; a workbook written by the test helper would not.
+    synthetic.write_text(
+        tmp_path / "files" / "5" / "SCPT_5_Raw01.csv",
+        [["Depth (m)", "Vs (m/s)"], *zip([1 / 3, 2 / 3, 1.0], exact, strict=True)],
+    )
+    run.extract_velocity_profiles(
+        tmp_path / "index.csv",
+        tmp_path / "files",
+        tmp_path / "velocity_columns.csv",
+        tmp_path / "velocity_measurements.csv",
+        PARAMETERS,
+        1,
+    )
+    create_database(tmp_path / "main.db", index)
+
+    database = load(tmp_path)
+
+    stored = rows(
+        database, "SELECT depth_m, velocity_m_per_s FROM velocitymeasurements"
+    )
+    assert stored == list(zip([1 / 3, 2 / 3, 1.0], exact, strict=True))
+
+
 def test_loading_again_replaces_what_was_loaded(extracted: Path) -> None:
     database = load(extracted)
     report = pd.read_csv(extracted / "velocity_columns.csv")

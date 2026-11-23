@@ -32,13 +32,13 @@ _LONGEST_HEADER_CELL = 60
 
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
 _S_WAVE = re.compile(
-    r"(?<![a-z])v\s?s(?![a-z0-9])|shear[\s_-]*wave|(?<![a-z])s[\s-]?wave"
-    r"|(?<![a-z])swv(?![a-z])",
+    r"(?<![a-z0-9])v\s?s(?![a-z0-9])|shear[\s_-]*wave|(?<![a-z])s[\s-]?wave"
+    r"|(?<![a-z0-9])swv(?![a-z])",
     re.IGNORECASE,
 )
 _P_WAVE = re.compile(
-    r"(?<![a-z])v\s?p(?![a-z0-9])|(?<![a-z])p[\s-]?wave"
-    r"|compression(al)?[\s_-]*wave|(?<![a-z])pwv(?![a-z])",
+    r"(?<![a-z0-9])v\s?p(?![a-z0-9])|(?<![a-z])p[\s-]?wave"
+    r"|compression(al)?[\s_-]*wave|(?<![a-z0-9])pwv(?![a-z])",
     re.IGNORECASE,
 )
 # A header that names a wave but is not its velocity in metres per second:

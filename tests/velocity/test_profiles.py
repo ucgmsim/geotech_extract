@@ -186,6 +186,8 @@ def test_the_ways_a_pressure_wave_column_is_named(header: str) -> None:
         "Shear wave arrival time (ms)",
         "Vp/Vs ratio",
         "Velocity",
+        "1000vs Silicon",
+        "100Vp",
     ],
 )
 def test_a_column_that_is_not_a_wave_velocity_is_left_alone(header: str) -> None:

@@ -53,12 +53,13 @@ def load_velocity(
         The readings of the accepted profiles that the extraction wrote.
     """
     index = pd.read_csv(index_path, usecols=["nzgd_id"])
-    report = pd.read_csv(columns_path)
+    # The exact reader, so that a velocity is stored as the source gives it.
+    report = pd.read_csv(columns_path, float_precision="round_trip")
     profiles = report[
         (report["decision"] == "accepted") & report["nzgd_id"].isin(index["nzgd_id"])
     ].copy()
     profiles["velocity_id"] = range(1, len(profiles) + 1)
-    measurements = pd.read_csv(measurements_path)
+    measurements = pd.read_csv(measurements_path, float_precision="round_trip")
     # A text file has no sheet name, and a missing value never matches itself.
     for frame in (profiles, measurements):
         frame["sheet_name"] = frame["sheet_name"].fillna("")

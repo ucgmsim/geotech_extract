@@ -16,9 +16,21 @@ Changes that alter what the package produces or how it is used.
   depth for very few boreholes.
 - `gex index` stops in a workspace that has no `location_assignments.csv.gz`
   unless it is run with `--new-location-assignments`.
+- `gex build-db` needs the outputs of the velocity extraction, and a CPT
+  record that has a velocity profile and no CPT trace now has a record row.
+- The per-record summary has two more columns, `vs_profile_count` and
+  `vp_profile_count`.
 
 ### Added
 
+- Velocity profiles: `gex extract` (kind `velocity`) reads measured shear and
+  pressure wave velocity profiles from the spreadsheets of CPT records.
+  `gex build-db` loads them into the new tables `velocityprofile` and
+  `velocitymeasurements`. Estimates from CPT correlations and the cone's push
+  speed are not taken as profiles. `results/velocity/velocity_columns.csv`
+  lists every velocity column found with the decision made about it, and
+  `reports/dedup/velocity_profile_report.csv` every profile that
+  deduplication moved or removed.
 - `results/spt/ags_groundwater_readings.csv`: every water reading of each
   borehole mined from an AGS file, with whether it was adopted or why it was
   not.
