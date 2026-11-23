@@ -10,6 +10,7 @@ from geotech_extract.cpt import (
     data_structures,
     errors,
     info,
+    search,
     validation,
 )
 from geotech_extract.parameters import CptParameters
@@ -225,20 +226,16 @@ def remove_invalid_column_options(
         sheet_extraction_result.extraction.data_df,
     )
 
-    already_seen_col_names = []
     for param_index, col_options_for_this_param in enumerate(col_options_per_param):
         valid_cols_for_this_param = []
         counts = []
 
         for col_option in col_options_for_this_param:
             # Check that the column has the minimum number of data points and
-            # is not like an index like [0, 1, 2, 3...] and
-            # has not been seen before, so all column names are unique
-
+            # is not like an index like [0, 1, 2, 3...]
             if (
                 data_type_count.num_numerical_values_per_col[col_option.matched_string]
                 <= parameters.min_num_data_points_per_column
-                or col_option.matched_string in already_seen_col_names
             ):
                 continue
             if info.array_is_like_an_index(
@@ -247,16 +244,17 @@ def remove_invalid_column_options(
                 counts.append(col_option)
                 continue
             valid_cols_for_this_param.append(col_option)
-            already_seen_col_names.append(col_option.matched_string)
 
         # A column of whole numbers that only go up is a row number, unless
         # it is the only depth the sheet names: one make of logger writes its
         # depths as a count of centimetres (1, 2, 3, ...).
         if param_index == 0 and not valid_cols_for_this_param and counts:
             valid_cols_for_this_param.append(counts[0])
-            already_seen_col_names.append(counts[0].matched_string)
 
         valid_cols_for_all_params.append(valid_cols_for_this_param)
+
+    # A column goes to one parameter only, so that all column names are unique
+    valid_cols_for_all_params = search.allot_columns(valid_cols_for_all_params)
 
     # If no valid columns are found for a parameter, its corresponding
     # entry in valid_cols_for_all_params is set to an empty list.
