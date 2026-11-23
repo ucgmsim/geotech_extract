@@ -11,6 +11,26 @@ type Rows = Sequence[Sequence[object]]
 SEISMIC = (("Depth (m)", "Vs (m/s)"), (1, 150), (1.5, 180), (2, 210))
 
 
+# A crosshole test as its workbook gives it: what the paths cross is said in
+# the comment of one sheet, and the velocities are on another.
+CROSSHOLE_COMMENT = "S to R1: Across improvements; S to R2: Between improvements."
+CROSSHOLE: Mapping[str, Rows] = {
+    "Investigation": (
+        ("TABULATED CROSS-HOLE VELOCITY DATA",),
+        ("XHole ID Code:", "AVD-TCR01-XH02"),
+        ("Comments:", CROSSHOLE_COMMENT),
+        ("Operator:", "A university"),
+    ),
+    "Profile": (
+        ("Depth", "S-R1 p-wave", "S-R1 s-wave"),
+        ("(m)", "(m/s)", "(m/s)"),
+        (0.2, 1500, 120),
+        (0.4, 1520, 125),
+        (0.6, 1540, 130),
+    ),
+}
+
+
 def seismic(first_velocity: float) -> Rows:
     """Return a seismic sheet whose first reading has the given velocity."""
     return (SEISMIC[0], (1, first_velocity), *SEISMIC[2:])

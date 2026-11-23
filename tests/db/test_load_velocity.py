@@ -2,6 +2,7 @@
 
 import contextlib
 import sqlite3
+from collections.abc import Mapping
 from pathlib import Path
 
 import pandas as pd
@@ -15,7 +16,11 @@ from geotech_extract.velocity import run
 from tests.velocity import synthetic
 
 PARAMETERS = VelocityParameters(0.1, (10.0, 5000.0), (100.0, 10000.0))
-PROFILES = "SELECT * FROM velocityprofile ORDER BY velocity_id"
+PROFILES = (
+    "SELECT velocity_id, nzgd_id, wave_type, depth_kind, sounding_match, "
+    "source_file, source_sheet, source_column FROM velocityprofile "
+    "ORDER BY velocity_id"
+)
 MEASUREMENTS = (
     "SELECT velocity_id, top_depth_m, bottom_depth_m, depth_m, velocity_m_per_s, "
     "lower_bound_m_per_s, upper_bound_m_per_s FROM velocitymeasurements "
@@ -101,6 +106,9 @@ def test_the_accepted_profiles_of_indexed_records_are_loaded(extracted: Path) ->
         (3, 9, "S", "point", "matched", "SCPT_9_Raw01.xlsx", "SCPT-02", "Vs (m/s)"),
         (4, 9, "P", "point", "matched", "SCPT_9_Raw01.xlsx", "SCPT-02", "Vp (m/s)"),
     ]
+    assert rows(database, "SELECT DISTINCT source_note FROM velocityprofile") == [
+        (None,)
+    ]
     assert rows(database, MEASUREMENTS) == [
         (1, 0.0, 1.0, None, 150.0, 140.0, 160.0),
         (1, 1.0, 2.0, None, 180.0, 170.0, None),
@@ -152,7 +160,7 @@ def test_a_velocity_is_stored_exactly_as_the_source_gives_it(tmp_path: Path) -> 
     assert stored == list(zip([1 / 3, 2 / 3, 1.0], exact, strict=True))
 
 
-def one_record(folder: Path, sheets: dict) -> Path:
+def one_record(folder: Path, sheets: Mapping[str, synthetic.Rows]) -> Path:
     """Extract one record's workbook and make an empty database beside it."""
     index = pd.DataFrame(
         {
@@ -291,6 +299,33 @@ def test_an_index_whose_ids_read_as_decimals_still_matches_its_profiles(
     database = load(tmp_path)
 
     assert rows(database, "SELECT nzgd_id FROM velocityprofile") == [(5,)]
+
+
+def test_a_profile_carries_the_comment_of_its_workbook(tmp_path: Path) -> None:
+    one_record(tmp_path, synthetic.CROSSHOLE)
+
+    database = load(tmp_path)
+
+    assert rows(
+        database, "SELECT wave_type, source_column, source_note FROM velocityprofile"
+    ) == [
+        ("P", "S-R1 p-wave | (m/s)", synthetic.CROSSHOLE_COMMENT),
+        ("S", "S-R1 s-wave | (m/s)", synthetic.CROSSHOLE_COMMENT),
+    ]
+
+
+def test_a_report_written_before_comments_were_read_still_loads(
+    tmp_path: Path,
+) -> None:
+    one_record(tmp_path, synthetic.CROSSHOLE)
+    report = pd.read_csv(tmp_path / "velocity_columns.csv", dtype=str)
+    report.drop(columns="source_note").to_csv(
+        tmp_path / "velocity_columns.csv", index=False
+    )
+
+    database = load(tmp_path)
+
+    assert rows(database, "SELECT source_note FROM velocityprofile") == [(None,)] * 2
 
 
 def test_loading_again_replaces_what_was_loaded(extracted: Path) -> None:

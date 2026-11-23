@@ -59,6 +59,7 @@ def test_a_records_measured_profile_is_extracted_and_its_estimate_is_not(
         "decision": "rejected",
         "reason": "a value on nearly every CPT row: an estimate",
         "sounding_match": None,
+        "source_note": None,
     }
     assert report[1]["sheet_name"] == "Seismic Data"
     assert report[1]["column_number"] == 2
@@ -427,3 +428,41 @@ def test_a_run_that_finds_nothing_writes_files_with_only_their_headers(
 
     assert columns.read_text().splitlines() == [",".join(run.COLUMN_REPORT_COLUMNS)]
     assert measurements.read_text().splitlines() == [",".join(run.MEASUREMENT_COLUMNS)]
+
+
+def test_every_column_of_a_workbook_carries_the_workbooks_comment(
+    tmp_path: Path,
+) -> None:
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(record_dir / "VsVp_5_Raw01.xlsx", synthetic.CROSSHOLE)
+    # The comment of one file is not another file's.
+    synthetic.write_text(record_dir / "VsVp_5_Raw02.csv", synthetic.SEISMIC)
+
+    report, _ = run.record_profiles(record_dir, "AVD-TCR01-XH02", PARAMETERS)
+
+    assert [
+        (row["file_name"], row["header"], row["source_note"]) for row in report
+    ] == [
+        ("VsVp_5_Raw01.xlsx", "S-R1 p-wave | (m/s)", synthetic.CROSSHOLE_COMMENT),
+        ("VsVp_5_Raw01.xlsx", "S-R1 s-wave | (m/s)", synthetic.CROSSHOLE_COMMENT),
+        ("VsVp_5_Raw02.csv", "Vs (m/s)", None),
+    ]
+
+
+def test_the_first_sheet_with_a_comment_gives_the_workbooks_comment(
+    tmp_path: Path,
+) -> None:
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(
+        record_dir / "VsVp_5_Raw01.xlsx",
+        {
+            "SETUP": [["Comments:"], ["Operator:", "A university"]],
+            "Notes": [["Comments:", "Unimproved ground."]],
+            "Later": [["Comments:", "not this one"]],
+            "Profile": synthetic.SEISMIC,
+        },
+    )
+
+    report, _ = run.record_profiles(record_dir, None, PARAMETERS)
+
+    assert [row["source_note"] for row in report] == ["Unimproved ground."]

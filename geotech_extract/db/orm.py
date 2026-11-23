@@ -564,6 +564,12 @@ class VelocityProfile(BaseModel):
     source_column = TextField()
     """str: The header of the velocity column the profile was read from."""
 
+    source_note = TextField(null=True)
+    """str: The comment the source file gives about its test, word for word
+    (the text beside ``Comments:`` in a workbook): for a crosshole test, what
+    the paths between its boreholes cross, such as improved ground. NULL if
+    the file gives none."""
+
 
 class VelocityMeasurements(BaseModel):
     """Represents one velocity reading of a velocity profile."""

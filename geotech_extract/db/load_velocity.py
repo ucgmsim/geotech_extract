@@ -113,6 +113,8 @@ def load_velocity(
             row.file_name,
             row.sheet_name or None,  # a text file has no sheet
             row.header,
+            # A report written before comments were read has no such column.
+            getattr(row, "source_note", "") or None,
         )
         for row in profiles.itertuples(index=False)
     ]
@@ -127,8 +129,8 @@ def load_velocity(
         db.execute("DELETE FROM velocityprofile")
         db.executemany(
             "INSERT INTO velocityprofile (velocity_id, nzgd_id, wave_type, "
-            "depth_kind, sounding_match, source_file, source_sheet, source_column) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "depth_kind, sounding_match, source_file, source_sheet, source_column, "
+            "source_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             profile_rows,
         )
         db.executemany(

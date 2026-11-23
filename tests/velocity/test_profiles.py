@@ -5,7 +5,12 @@ from collections.abc import Sequence
 import pytest
 
 from geotech_extract.parameters import VelocityParameters
-from geotech_extract.velocity.profiles import Reading, VelocityColumn, velocity_columns
+from geotech_extract.velocity.profiles import (
+    Reading,
+    VelocityColumn,
+    comment,
+    velocity_columns,
+)
 
 PARAMETERS = VelocityParameters(
     min_reading_spacing_m=0.1,
@@ -699,3 +704,39 @@ def test_widely_spaced_readings_beside_averaged_cone_values_are_measurements() -
 
     assert column.median_spacing_m == 0.5
     assert column.accepted
+
+
+def test_the_comment_of_a_sheet_is_the_text_beside_its_comments_label() -> None:
+    grid = [
+        ["TABULATED CROSS-HOLE VELOCITY DATA", NAN, NAN],
+        ["Project:", "Ground Improvement Trials", NAN],
+        ["Comments:", NAN, "S to R1: Across improvements;\n S to R2:  Between."],
+        ["comment:", "a later one"],
+    ]
+
+    assert comment(grid) == "S to R1: Across improvements; S to R2: Between."
+
+
+@pytest.mark.parametrize(
+    "label", ["Comments:", "Comment:", " comments : ", "COMMENTS:"]
+)
+def test_the_comments_label_may_be_written_several_ways(label: str) -> None:
+    assert comment([[NAN, label, "Unimproved ground."]]) == "Unimproved ground."
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [
+        [],
+        # Nothing beside the label.
+        [["Comments:", NAN, NAN], ["Remarks:", "below it"]],
+        # A column header of a CPT sheet, not a label: it has no colon.
+        [["Depth (m)", "Remarks", "Inclination (deg)"], ["Comments", "Vs (m/s)"]],
+        # A number beside the label is not a comment.
+        [["Comments:", 12.5]],
+        # Text that only holds the word.
+        [["See comments: below", "not this"]],
+    ],
+)
+def test_a_sheet_without_a_comment_has_none(grid: list[list[object]]) -> None:
+    assert comment(grid) is None

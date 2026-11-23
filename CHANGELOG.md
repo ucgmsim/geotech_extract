@@ -28,7 +28,10 @@ Changes that alter what the package produces or how it is used.
   (seismic CPTs, and crosshole and downhole tests filed as boreholes).
   `gex build-db` loads them into the new tables `velocityprofile` and
   `velocitymeasurements`. Estimates from CPT correlations and the cone's push
-  speed are not taken as profiles. `results/velocity/velocity_columns.csv`
+  speed are not taken as profiles. Each profile carries the comment its
+  workbook gives about its test (`source_note`), which for a crosshole test
+  says whether its paths cross improved ground.
+  `results/velocity/velocity_columns.csv`
   lists every velocity column found with the decision made about it, and
   `reports/dedup/velocity_profile_report.csv` every profile that
   deduplication moved or removed.

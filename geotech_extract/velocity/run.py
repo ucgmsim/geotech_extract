@@ -14,7 +14,11 @@ from tqdm import tqdm
 
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.velocity import sheets
-from geotech_extract.velocity.profiles import VelocityColumn, velocity_columns
+from geotech_extract.velocity.profiles import (
+    VelocityColumn,
+    comment,
+    velocity_columns,
+)
 
 COLUMN_REPORT_COLUMNS = (
     "nzgd_id",
@@ -37,6 +41,7 @@ COLUMN_REPORT_COLUMNS = (
     "decision",
     "reason",
     "sounding_match",
+    "source_note",
 )
 """The columns of the report of velocity columns, in order."""
 
@@ -192,7 +197,8 @@ def record_profiles(
     tuple[list[dict[str, Any]], list[dict[str, Any]]]
         The rows of the column report (``COLUMN_REPORT_COLUMNS``): one for
         each velocity column that holds a value, and one for each file that
-        could not be read. Then the readings of the accepted profiles
+        could not be read. Each column's row carries the comment its file
+        gives about its test (``source_note``), if it gives one. Then the readings of the accepted profiles
         (``MEASUREMENT_COLUMNS``). Files are taken in the order of their
         names.
     """
@@ -209,6 +215,8 @@ def record_profiles(
         except sheets.UnreadableFileError as error:
             report.append(row | {"decision": "unreadable file", "reason": str(error)})
             continue
+        # What the file says about its test: the first comment of its sheets.
+        row["source_note"] = next(filter(None, map(comment, grids.values())), None)
         found = [
             (sheet_name, column)
             for sheet_name, grid in grids.items()

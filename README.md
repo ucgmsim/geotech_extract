@@ -81,6 +81,11 @@ taken. Each profile says how sure its ownership is: `matched` when its
 sheet's name agrees with the record's investigation name, `only` when the
 name says nothing and no other sheet of the file has a profile, and
 `unmatched` when the name says nothing and other sheets have profiles too.
+Each profile also carries, word for word, the comment its workbook gives
+about its test (`source_note`). For a crosshole test it says what the paths
+between the boreholes cross: many of these tests were ground improvement
+trials, and a velocity measured across or between improvements is not a
+velocity of natural ground.
 In the deduplicated database a profile follows its
 record through merges, and
 `reports/dedup/velocity_profile_report.csv` lists each profile that was moved

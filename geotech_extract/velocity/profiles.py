@@ -26,6 +26,9 @@ type Grid = Sequence[Sequence[Any]]
 
 # How far down a sheet a header may be.
 _HEADER_SEARCH_ROWS = 100
+# The label of a sheet's comment line. The colon is part of it: "Comments"
+# and "Remarks" without one are column headers in the sheets of CPTs.
+_COMMENT_LABEL = re.compile(r"\s*comments?\s*:\s*", re.IGNORECASE)
 # A header is a text cell and the text cells stacked directly under it, as in
 # "vs" over "velocity" over "[m/s]": at most this many cells in all.
 _HEADER_STACK_ROWS = 4
@@ -574,6 +577,42 @@ def _bound_column(
                 owners.append(other)
         if owners[:1] == [column]:
             return bound
+    return None
+
+
+def comment(grid: Grid) -> str | None:
+    """Return the comment a sheet gives about its test.
+
+    The block of details at the top of a sheet may hold a line labelled
+    ``Comments:`` with the comment in a cell to its right. The workbooks of
+    crosshole tests say there what the paths between their boreholes cross
+    (``S to R1: Across improvements; S to R2: Between improvements.``),
+    which decides what a velocity measured along them is a velocity of.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+
+    Returns
+    -------
+    str or None
+        The words, with single spaces, of the first cell that holds words to
+        the right of a cell that reads ``Comments:`` or ``Comment:``, among
+        the first rows of the sheet. None if no such line has words beside
+        its label.
+    """
+    for row in grid[:_HEADER_SEARCH_ROWS]:
+        for index, cell in enumerate(row):
+            if not (isinstance(cell, str) and _COMMENT_LABEL.fullmatch(cell)):
+                continue
+            for beside in row[index + 1 :]:
+                if (
+                    isinstance(beside, str)
+                    and _text(beside)
+                    and _number(beside) is None
+                ):
+                    return _text(beside)
     return None
 
 
