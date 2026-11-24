@@ -74,7 +74,7 @@ with `new`; set `GEX_NEW_LABEL` to compare with a `new-<suffix>` run instead.
 ## After the port: checking a change in behaviour
 
 The proof that the ported code matches the old code ends at the local tag
-`phase-1a-equivalent`; the `new` runs were made from that commit. A later
+`phase-one-a-equivalent`; the `new` runs were made from that commit. A later
 change that is meant to alter the outputs (a defect fix, a new capability)
 cannot pass the test above. It is checked by running the changed code under
 a `new-<suffix>` label and reading what differs from the `new` runs:
