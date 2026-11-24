@@ -6,6 +6,7 @@ saved with a spreadsheet extension.
 """
 
 import csv
+import os
 from pathlib import Path
 from typing import Any
 
@@ -134,7 +135,16 @@ def read_grids(path: Path) -> dict[str, list[list[Any]]]:
         return _read_text(path, data)
     engine = "openpyxl" if data.startswith(_ZIP_START) else "xlrd"
     try:
-        frames = pd.read_excel(path, sheet_name=None, header=None, engine=engine)
+        with open(os.devnull, "w", encoding="utf-8") as nowhere:
+            # The reader of old workbooks prints what it finds odd in a file.
+            options: dict[str, Any] = {"logfile": nowhere} if engine == "xlrd" else {}
+            frames = pd.read_excel(
+                path,
+                sheet_name=None,
+                header=None,
+                engine=engine,
+                engine_kwargs=options,
+            )
     except Exception as error:
         # The libraries raise many kinds of error for a damaged workbook.
         message = f"{path.name}: {type(error).__name__}: {error}"

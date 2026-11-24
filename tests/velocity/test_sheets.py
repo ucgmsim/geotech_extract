@@ -105,8 +105,13 @@ def test_a_workbook_stream_without_its_container_is_a_workbook(
     path.write_bytes(start + b"\x00\x04\x00\x01chater")
     engines = []
 
-    def read_excel(*_args: object, engine: str, **_kwargs: object) -> dict:
+    def read_excel(*_args: object, engine: str, **kwargs: object) -> dict:
         engines.append(engine)
+        # The reader of old workbooks writes its warnings to the output
+        # unless it is given somewhere else to write them.
+        options = kwargs["engine_kwargs"]
+        assert isinstance(options, dict)
+        assert "logfile" in options
         return {}
 
     monkeypatch.setattr(sheets.pd, "read_excel", read_excel)
