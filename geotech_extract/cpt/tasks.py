@@ -451,10 +451,8 @@ def infer_unit_conversions_for_sheet(
     max_fs = np.nanmax(
         converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[2]],
     )
-    # A sounding without a pore pressure has an empty column: nothing to judge.
-    pore_pressures = converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[3]]
-    max_abs_u = (
-        np.nanmax(np.abs(pore_pressures)) if pore_pressures.notna().any() else 0.0
+    max_abs_u = np.nanmax(
+        np.abs(converted_units_data_df[list(constants.COLUMN_DESCRIPTIONS)[3]]),
     )
 
     if (

@@ -49,7 +49,7 @@ substrings = ["fs", "sleeve", "friction", "local"]
 
 [parameters.cpt.search_patterns.u]
 characters = ["u", "mpa"]
-substrings = ["u2", "u ", "pore", "water", "dynamic", "pwp"]
+substrings = ["u2", "u ", "pore", "water", "dynamic"]
 
 # Records whose files are known to be unusable, by record name. These belong
 # to one data source and will move to that source's profile.

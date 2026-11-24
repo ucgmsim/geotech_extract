@@ -1,7 +1,6 @@
 """The CPT trace extraction, run on synthetic records in worker processes."""
 
 import dataclasses
-from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -307,97 +306,6 @@ def _assert_is_the_synthetic_trace(trace: pd.DataFrame) -> None:
     assert trace["qc"].tolist() == pytest.approx([row[1] for row in rows])
     assert trace["fs"].tolist() == pytest.approx([row[2] for row in rows])
     assert trace["u"].tolist() == pytest.approx([row[3] for row in rows])
-
-
-def _one_sheet(tmp_path: Path, rows: Sequence[Sequence[object]]) -> Inputs:
-    """Write one CPT record that holds one spreadsheet of the given rows."""
-    source_dir = tmp_path / "source"
-    synthetic.write_rows_as_xlsx(source_dir, MPA_RECORD, rows)
-    index_path = tmp_path / "index.csv"
-    synthetic.write_index(index_path, {MPA_RECORD: "SCP"})
-    return Inputs(index_path, source_dir)
-
-
-def test_a_sounding_without_a_pore_pressure_column_is_stored_without_one(
-    defaults: CptParameters, tmp_path: Path
-) -> None:
-    # A cone without a pore pressure sensor. The inclination is the column
-    # with the most negative values, which is how a pore pressure column
-    # used to be picked when no name was one.
-    header = [
-        "Test length[1] m",
-        "Cone resistance[2] MPa",
-        "Local friction[3] MPa",
-        "Speed[131] cm/s",
-        "Inclination X[9] Degrees",
-    ]
-    rows = [
-        [depth, qc, fs, 2.0, inclination]
-        for (depth, qc, fs, _u, _time), inclination in zip(
-            synthetic.trace_rows(), synthetic.inclinations(), strict=True
-        )
-    ]
-
-    traces = extract(_one_sheet(tmp_path, [header, *rows]), tmp_path / "out", defaults)
-
-    assert list((tmp_path / "out" / "failed").iterdir()) == []
-    trace = traces[MPA_RECORD]
-    assert trace["Depth"].tolist() == pytest.approx(synthetic.depths())
-    assert trace["qc"].tolist() == pytest.approx(synthetic.cone_resistances(1.0))
-    assert trace["fs"].tolist() == pytest.approx(
-        [row[2] for row in synthetic.trace_rows()]
-    )
-    assert trace["u"].isna().all()
-
-
-def test_a_text_file_without_a_pore_pressure_column_is_stored_without_one(
-    defaults: CptParameters, tmp_path: Path
-) -> None:
-    lines = ["Depth (m),qc (MPa),fs (MPa),Time (s)"]
-    lines += [
-        f"{depth},{qc},{fs},{time}"
-        for depth, qc, fs, _u, time in synthetic.trace_rows()
-    ]
-
-    traces = extract(
-        one_record(tmp_path, "\n".join(lines) + "\n"), tmp_path / "out", defaults
-    )
-
-    assert list((tmp_path / "out" / "failed").iterdir()) == []
-    assert traces[MPA_RECORD]["qc"].tolist() == synthetic.cone_resistances(1.0)
-    assert traces[MPA_RECORD]["u"].isna().all()
-
-
-def test_a_pore_pressure_named_in_one_header_row_is_taken_by_its_name(
-    defaults: CptParameters, tmp_path: Path
-) -> None:
-    # The row above the names is a sentence spread over the cells; joined to
-    # the names it would put "depth" over the pore pressure, a word that
-    # rules a column out as the pore pressure.
-    sentence = ["Time", "at", "penetration", "depth", 13.0, 58.0]
-    names = [
-        "Depth",
-        "Channel 1 qc",
-        "Channel 2 fs",
-        "Channel 3 u2",
-        "Channel 4 Incl.X",
-        "Channel 5 T",
-    ]
-    rows = [
-        [depth, qc, fs, u, inclination, -25.0]
-        for (depth, qc, fs, u, _time), inclination in zip(
-            synthetic.trace_rows(), synthetic.inclinations(), strict=True
-        )
-    ]
-
-    traces = extract(
-        _one_sheet(tmp_path, [sentence, names, *rows]), tmp_path / "out", defaults
-    )
-
-    assert list((tmp_path / "out" / "failed").iterdir()) == []
-    assert traces[MPA_RECORD]["u"].tolist() == pytest.approx(
-        [row[3] for row in synthetic.trace_rows()]
-    )
 
 
 def test_an_ags_file_of_one_sounding_is_extracted(

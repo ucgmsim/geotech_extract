@@ -761,7 +761,7 @@ def score_column_assignment(
     depth_col_idx: int,
     qc_col_idx: int,
     fs_col_idx: int,
-    u_col_idx: int | None,
+    u_col_idx: int,
     parameters: CptParameters,
 ) -> float:
     """Score a proposed column assignment based on data magnitude characteristics.
@@ -783,10 +783,8 @@ def score_column_assignment(
         Proposed column index for cone resistance (qc).
     fs_col_idx : int
         Proposed column index for sleeve friction (fs).
-    u_col_idx : int | None
-        Proposed column index for pore pressure (u); None if the header
-        names no pore pressure. An assignment with a pore pressure column
-        scores higher than the same one without.
+    u_col_idx : int
+        Proposed column index for pore pressure (u).
     parameters : CptParameters
         The CPT extraction parameters; their column data validation thresholds
         and minimum number of data points per column are used.
@@ -803,10 +801,8 @@ def score_column_assignment(
     max_neg_fs = parameters.column_data_validation["max_negative_fraction_for_fs"]
 
     # Column uniqueness check
-    col_indices = [depth_col_idx, qc_col_idx, fs_col_idx]
-    if u_col_idx is not None:
-        col_indices.append(u_col_idx)
-    if len(set(col_indices)) != len(col_indices):
+    col_indices = [depth_col_idx, qc_col_idx, fs_col_idx, u_col_idx]
+    if len(set(col_indices)) != 4:
         return -20.0
 
     # Extract numerical values for each proposed column
@@ -827,11 +823,10 @@ def score_column_assignment(
     depth_vals = get_numeric_values(depth_col_idx)
     qc_vals = get_numeric_values(qc_col_idx)
     fs_vals = get_numeric_values(fs_col_idx)
-    u_vals = None if u_col_idx is None else get_numeric_values(u_col_idx)
-    all_vals = [depth_vals, qc_vals, fs_vals, *([] if u_vals is None else [u_vals])]
+    u_vals = get_numeric_values(u_col_idx)
 
     # Need sufficient data for scoring
-    if any(len(v) < min_rows for v in all_vals):
+    if any(len(v) < min_rows for v in [depth_vals, qc_vals, fs_vals, u_vals]):
         return 0.0
 
     score = 0.0
@@ -847,20 +842,24 @@ def score_column_assignment(
     if all(v >= 0 for v in depth_vals):
         score += 3.0
 
-    # 3. A named pore pressure column (+2); u2 should have the most negative
-    # minimum value (+5)
-    if u_vals is not None:
-        score += 2.0
-        if min(u_vals) <= min(min(depth_vals), min(qc_vals), min(fs_vals)):
-            score += 5.0
+    # 3. u2 should have the most negative minimum value (+5)
+    min_depth = min(depth_vals)
+    min_qc = min(qc_vals)
+    min_fs = min(fs_vals)
+    min_u = min(u_vals)
+    if min_u <= min(min_depth, min_qc, min_fs):
+        score += 5.0
 
     # 4. fs should have few negative values (+3)
     neg_fs_count = sum(1 for v in fs_vals if v < 0)
     if neg_fs_count / len(fs_vals) < max_neg_fs:
         score += 3.0
 
-    # 5. All the columns have sufficient data (+3)
-    if all(len(v) >= parameters.min_num_data_points_per_column for v in all_vals):
+    # 5. All 4 columns have sufficient data (+3)
+    if all(
+        len(v) >= parameters.min_num_data_points_per_column
+        for v in [depth_vals, qc_vals, fs_vals, u_vals]
+    ):
         score += 3.0
 
     return score
@@ -954,11 +953,8 @@ def find_best_header_combination(
                 0
             ].col_index_in_line
 
-        # A depth that no name gives is looked for in the data. A pore
-        # pressure is not: the column with the most negative values of a
-        # sounding without a pore pressure sensor is its inclination, or a
-        # temperature.
-        missing_params = [p for p in param_names if p not in col_indices and p != "u"]
+        # If a parameter is missing, try to infer from data
+        missing_params = [p for p in param_names if p not in col_indices]
         assigned_col_indices = set(col_indices.values())
 
         for missing_param in missing_params:
@@ -1011,8 +1007,8 @@ def find_best_header_combination(
                     ),
                 )
 
-        # Check that every parameter but the pore pressure is now assigned
-        if any(p not in col_indices for p in ("depth", "qc", "fs")):
+        # Check that all 4 parameters are now assigned
+        if len(col_indices) != 4:
             continue
 
         # Score this assignment
@@ -1021,7 +1017,7 @@ def find_best_header_combination(
             col_indices["depth"],
             col_indices["qc"],
             col_indices["fs"],
-            col_indices.get("u"),
+            col_indices["u"],
             parameters,
         )
 
@@ -1060,10 +1056,6 @@ def _build_clean_col_info(
     """
     clean_results = []
     for param_idx, param_name in enumerate(param_names):
-        if param_name not in col_indices:
-            # A header that names no pore pressure.
-            clean_results.append([])
-            continue
         winning_col_idx = col_indices[param_name]
         # Find the search result that matches the winning column index
         matching_result = None
