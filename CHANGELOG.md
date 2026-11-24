@@ -29,7 +29,8 @@ Changes that alter what the package produces or how it is used.
   - More units are read from a header (ft, bar, kg/cm2, MN/m2, kN/m2, ...),
     also from a row of units under the names.
   - The unit of the sleeve friction is judged by its ratio to the cone
-    resistance and that of the pore pressure by the water column and the
+    resistance (and by what a sleeve can measure) and that of the pore
+    pressure by the water column and the
     cone resistance, in place of limits on their size (the new parameters
     `unit_judgement`). One wild value no longer divides a column by 1000 (7
     columns, among them pore pressures of 0.09 MPa stored as 0.00009), and
@@ -38,16 +39,22 @@ Changes that alter what the package produces or how it is used.
     kept and marked as in doubt.
   - Rows are stored in order of depth: 131 traces, most from AGS files
     whose depths are sorted as text, were stored in the order of the file.
-    Rows without any reading are left out (they were stored where the
-    readings were placeholders) and rows with a single reading are kept
-    (they were dropped). A row that repeats another is stored once (sheets
-    filled to their last row with zeros), and a row above the ground is
-    left out. Where a table holds two pushes, one under the other, the
-    longer is the trace; before, both were stored as one.
+    A row is stored if it has a cone resistance or a sleeve friction: rows
+    of placeholders were stored, and rows with one of the two and nothing
+    else were dropped. A row that repeats another is stored once, rows of
+    zeros that fill a sheet under its table are left out, and so are rows
+    at negative depths among positive ones. Where a table holds a few
+    soundings at the same depths, one under the other, the longest is the
+    trace, and a table of many soundings in no order gives none; before,
+    they were stored as one. The same holds for several tests of one
+    location in an AGS file.
   - A table whose depths have been rounded until many rows share each (AGS
     files whose depths were divided by 100) gives no trace.
   - One make of logger writes every row as pairs of a name and its value
-    (`D, 0.01, QC, 5.8, FS, 1, ...`); such files are read.
+    (`D, 0.01, QC, 5.8, FS, 1, ...`); such files are read, with the units
+    that logger writes (MPa for the cone resistance, kPa for the others).
+  - Where a sheet holds a table and, beside it, part of it again under a
+    header of its own, the longer table is read.
   - A table goes on after a row of words or a header written again inside
     it, and after rows emptied in place, if its depths go on; before, it
     ended there.
@@ -59,13 +66,13 @@ Changes that alter what the package produces or how it is used.
   - Over the 55,894 CPT records of the source, against the extraction
     before: 1,201 records that had no trace have one (52,497 in all) and
     one loses its trace (its sleeve friction holds placeholders only). Of
-    the 87,803 traces of either, 81,918 are the same but for the order of
-    rows, rows without readings and repeated rows; 2,408 are new; 219 are
+    the 87,822 traces of either, 81,921 are the same but for the order of
+    rows, rows without readings and repeated rows; 2,427 are new; 222 are
     gone (83 sheets of derived parameters that were read as soundings, 126
-    AGS tables with rounded depths, 10 others). Among the rest: 1,045 take
+    AGS tables with rounded depths, 13 others). Among the rest: 1,045 take
     another depth column or a first depth of zero, 721 no longer hold
     another channel as their pore pressure, 352 hold another sleeve
-    friction column, 87 pore pressures and 6 cone resistances are no longer
+    friction column, 86 pore pressures and 6 cone resistances are no longer
     divided by 1000 for one wild value, and 11 text files whose every
     column stood one place to the left are read rightly.
 - The new report `results/cpt_sheets.csv` has a row for every sheet of the

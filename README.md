@@ -79,17 +79,19 @@ Then, stated or not, the values are checked against what holds for any
 soil: the unit of the depths is judged from the step between them (a cone
 records every centimetre or two); a cone resistance that is mostly above
 100 is in kPa; a sleeve friction whose usual ratio to the cone resistance is
-above a quarter is in kPa; a pore pressure that is above the water column
+above a quarter, or that is beyond what a sleeve can measure, is in kPa; a
+pore pressure that is above the water column
 and the cone resistance in more than a quarter of its readings is in kPa. A
 single wild value decides nothing. Each trace says what was converted
 (`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
 says where a header's unit was overruled or a pore pressure's unit is in
 doubt. A value that a file uses to mean "no measurement" (such as -9999) is
-stored as an empty value. A row without any reading, a row that repeats
-another and a row above the ground (a negative depth among positive ones)
-are left out. Where a table holds two pushes, one under the other, the
-longer is the trace. A table whose depths have been rounded until many rows
-share each gives no trace.
+stored as an empty value. A row is stored if it has a cone resistance or a
+sleeve friction; a row that repeats another, rows of zeros under a table and
+rows at negative depths among positive ones are left out. Where a table
+holds a few soundings at the same depths, one under the other, the longest
+is the trace; a table of many soundings in no order, and one whose depths
+have been rounded until many rows share each, give no trace.
 
 A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the
