@@ -24,6 +24,7 @@ COLUMN_OF = {"depth": "Depth", "qc": "qc", "fs": "fs", "u": "u"}
 
 NEGATIVE_DEPTHS = "depths were written negative"
 STARTS_AGAIN = "the depths start again: the table holds more than one sounding"
+SAME_DEPTH = "the depths do not change from row to row"
 
 # Rows out of order are put in order of depth: files written from a database
 # have their depths sorted as text (0.2, 10, 12, 2, ...) or in no order. If
@@ -200,7 +201,8 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     -------
     Trace or str
         The trace; or why there is none: too little is left of the table
-        once the placeholders are taken out, or its depths start again.
+        once the placeholders are taken out, its depths do not change, or
+        they start again.
     """
     placeholders = {
         float(value) for value in parameters.known_missing_value_placeholders
@@ -242,6 +244,12 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     measured = [COLUMN_OF[quantity] for quantity in _MEASURED]
     data[measured] = data[measured].where(~data[measured].isin(placeholders))
     data = data[data[measured].notna().any(axis=1)].reset_index(drop=True)
+    # Readings can be placed only by depths that change.
+    different = data["Depth"].nunique()
+    if different == 1:
+        return SAME_DEPTH
+    if different <= parameters.min_num_data_points_per_column:
+        return f"the table holds only {different} depths"
     for quantity, words in _WORDS.items():
         held = data[COLUMN_OF[quantity]].count()
         if held <= parameters.min_num_data_points_per_column:
