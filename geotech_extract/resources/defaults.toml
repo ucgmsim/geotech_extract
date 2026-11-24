@@ -144,11 +144,43 @@ max_plausible_qc_mpa = 500
 max_plausible_fs_mpa = 5
 max_plausible_u_mpa = 10
 
+
+# How the unit of a column of pressures is judged from what holds for any
+# soil, where its header states none, or one that its values cannot be in.
+# Values are taken to be in megapascals; if the relation below fails they are
+# taken to be in kilopascals. A single wild value decides nothing.
+[parameters.cpt.unit_judgement]
+# A column with fewer readings than this that can be judged is left as it is.
+min_rows = 10
+# Cone resistance: in kilopascals if more than the first share of it is above
+# the first limit, or more than the second share above what a cone can
+# measure.
+qc_kpa_threshold = 100.0
+max_share_above_qc_kpa_threshold = 0.75
+max_plausible_qc_mpa = 150.0
+max_share_above_plausible_qc = 0.05
+# Sleeve friction: the friction ratio (sleeve friction over cone resistance)
+# of a soil is at most about a tenth. In kilopascals if the median ratio,
+# where the cone resistance is above the limit below, is above this.
+max_friction_ratio = 0.25
+min_qc_for_friction_ratio_mpa = 0.1
+# Pore pressure: at most the water column to the surface, a margin, and an
+# excess that goes with the cone resistance in soft ground:
+#   depth * water_mpa_per_m + margin + per_qc * min(qc, qc_cap).
+# In kilopascals if more than this share of the readings is above that.
+water_mpa_per_m = 0.0098
+pore_pressure_margin_mpa = 0.3
+pore_pressure_per_qc = 1.5
+pore_pressure_qc_cap_mpa = 2.0
+max_share_above_pore_pressure_bound = 0.25
+# With a smaller share above it than that, but more than this, the pore
+# pressure is stored as it is and the report says that its unit is in doubt.
+share_above_pore_pressure_bound_in_doubt = 0.05
+
 # ---------------------------------------------------------------------------
 # CPT supplemental values (groundwater level, pre-drill depth, tip net area
 # ratio, termination reason)
 # ---------------------------------------------------------------------------
-
 [parameters.supplemental]
 # Groundwater levels that source files use to mean "no water encountered".
 gwl_no_water_sentinels = [-30, -60, -100]

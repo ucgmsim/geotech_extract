@@ -212,3 +212,105 @@ def test_a_table_whose_depths_start_again_is_not_one_trace() -> None:
     assert trace.read_trace(grid, table, PARAMETERS) == (
         "the depths start again: the table holds more than one sounding"
     )
+
+
+def _soft_ground(rows: int = 60) -> list[list[Any]]:
+    """A sounding in soft clay below the water table, in metres and megapascals."""
+    return [
+        [
+            round(0.1 * row, 2),
+            round(0.3 + 0.01 * row, 4),
+            round(0.002 + 0.00005 * row, 6),
+            round(0.0098 * 0.1 * row + 0.05, 5),
+        ]
+        for row in range(1, rows + 1)
+    ]
+
+
+def _in_kilopascals(rows: list[list[Any]], *columns: int) -> list[list[Any]]:
+    return [
+        [value * 1000 if place in columns else value for place, value in enumerate(row)]
+        for row in rows
+    ]
+
+
+def test_a_small_sleeve_friction_in_kilopascals_is_known_by_the_friction_ratio() -> (
+    None
+):
+    # 2 to 5 kPa: too small for its size to say that it is not in megapascals,
+    # but it would be many times the cone resistance.
+    grid = [["Depth", "qc", "fs", "u2"], *_in_kilopascals(_soft_ground(), 2, 3)]
+
+    made = _trace(grid)
+
+    assert made.data.to_numpy() == pytest.approx(np.array(_soft_ground()))
+    assert made.judged == (
+        "fs was converted from kPa to MPa_AND_u was converted from kPa to MPa"
+    )
+
+
+def test_one_wild_value_does_not_change_the_unit_of_a_column() -> None:
+    rows = _soft_ground()
+    rows[10][1] = 9000.0
+    rows[20][2] = 35.4
+    rows[30][3] = 6666.19
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.judged == ""
+    assert made.data.to_numpy().tolist() == rows
+
+
+def test_values_that_cannot_be_in_the_unit_of_their_header_are_converted() -> None:
+    # An AGS file that states megapascals over kilopascals.
+    grid = [
+        ["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"],
+        *_in_kilopascals(_soft_ground(), 2, 3),
+    ]
+
+    made = _trace(grid)
+
+    assert made.data.to_numpy() == pytest.approx(np.array(_soft_ground()))
+    assert made.judged == (
+        "fs was converted from kPa to MPa_AND_u was converted from kPa to MPa"
+    )
+    too_large = "but its values are a thousand times too large for that"
+    assert made.notes == (
+        f"the header gives the sleeve friction in mpa, {too_large}",
+        f"the header gives the pore pressure in mpa, {too_large}",
+    )
+
+
+def test_a_pore_pressure_near_zero_is_left_as_it_is() -> None:
+    # Above the water table nothing says in which unit a pore pressure is.
+    rows = [[row[0], row[1], row[2], 0.0005] for row in _soft_ground()]
+
+    made = _trace([["Depth", "qc", "fs", "u2"], *rows])
+
+    assert made.judged == ""
+
+
+def test_a_column_with_too_few_readings_to_judge_is_left_as_it_is() -> None:
+    rows = _in_kilopascals(_soft_ground(8), 2, 3)
+
+    made = _trace([["Depth", "qc", "fs", "u2"], *rows])
+
+    assert made.judged == ""
+
+
+def test_a_pore_pressure_too_large_in_some_readings_is_kept_and_put_in_doubt() -> None:
+    # Too few readings are impossible for the unit to be judged another, but
+    # more than a pore pressure in megapascals should have.
+    rows = _soft_ground()
+    for row in rows[:6]:
+        row[3] = 4.0
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.judged == ""
+    assert made.data["u"].tolist() == [row[3] for row in rows]
+    (note,) = made.notes
+    assert note == (
+        "the pore pressure is above what the water column and the cone resistance "
+        "allow in 10% of its readings: its unit is in doubt"
+    )

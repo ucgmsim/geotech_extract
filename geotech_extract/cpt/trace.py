@@ -1,15 +1,16 @@
 """Make the trace of a sounding from its table.
 
 The cells of the table's columns become numbers in metres and megapascals.
-A unit that the header states is applied; the size of the values then says
-whether they are in the unit they are taken to be in, as before the tables
-were read by their names.
+A unit that the header states is applied. Relations that hold for any soil
+then say whether the values are in the unit they are taken to be in: the
+step between the depths, the size of the cone resistance, the friction ratio
+and the pore pressure a water column can give.
 """
 
 import math
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -32,6 +33,7 @@ _MOST_DEPTHS_MET_AGAIN = 0.1
 
 _MEASURED = ("qc", "fs", "u")
 _WORDS = {"qc": "cone resistance", "fs": "sleeve friction"}
+_ALL_WORDS = {**_WORDS, "u": "pore pressure"}
 # How a unit is written in the notes of a trace.
 _WRITTEN = {
     "mpa": "MPa",
@@ -97,6 +99,89 @@ def _scaled(values: pd.Series, factor: float) -> pd.Series:
     return values * factor
 
 
+def _is_in_kilopascals(
+    quantity: str, data: pd.DataFrame, rules: Mapping[str, Any]
+) -> bool:
+    """Judge whether a column taken to be in megapascals is in kilopascals.
+
+    The judgement rests on what holds for any soil, and on the whole column:
+    a single wild value decides nothing.
+
+    Parameters
+    ----------
+    quantity : str
+        ``qc``, ``fs`` or ``u``.
+    data : pd.DataFrame
+        The trace, its depths in metres. To judge the sleeve friction and
+        the pore pressure, its cone resistance must be in megapascals.
+    rules : Mapping[str, Any]
+        The thresholds (``parameters.cpt.unit_judgement``).
+
+    Returns
+    -------
+    bool
+        For the cone resistance: True if most of it is above what a cone
+        resistance in megapascals can be, or more than a few of its readings
+        above what a cone can measure. For the sleeve friction: True if its median
+        ratio to the cone resistance is above what a friction ratio can be.
+        For the pore pressure: True if more than a share of its readings is
+        above the water column to the surface, a margin and an excess that
+        goes with the cone resistance. False where too few readings can be
+        judged.
+    """
+    qc = data["qc"].to_numpy()
+    values = data[COLUMN_OF[quantity]].to_numpy()
+    if quantity == "qc":
+        held = values[np.isfinite(values)]
+        if len(held) < rules["min_rows"]:
+            return False
+        above = np.mean(held > rules["qc_kpa_threshold"])
+        beyond = np.mean(held > rules["max_plausible_qc_mpa"])
+        return bool(
+            above > rules["max_share_above_qc_kpa_threshold"]
+            or beyond > rules["max_share_above_plausible_qc"]
+        )
+    if quantity == "fs":
+        use = (qc > rules["min_qc_for_friction_ratio_mpa"]) & (values > 0)
+        if use.sum() < rules["min_rows"]:
+            return False
+        return bool(np.median(values[use] / qc[use]) > rules["max_friction_ratio"])
+    share = _share_above_the_pore_pressure_bound(data, rules)
+    return share is not None and share > rules["max_share_above_pore_pressure_bound"]
+
+
+def _share_above_the_pore_pressure_bound(
+    data: pd.DataFrame, rules: Mapping[str, Any]
+) -> float | None:
+    """Say how much of a pore pressure is more than a pore pressure can be.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        The trace, in metres and megapascals.
+    rules : Mapping[str, Any]
+        The thresholds (``parameters.cpt.unit_judgement``).
+
+    Returns
+    -------
+    float or None
+        The share of the readings above the water column to the surface, a
+        margin and an excess that goes with the cone resistance; None where
+        too few readings can be judged.
+    """
+    depth, qc, u = (data[name].to_numpy() for name in ("Depth", "qc", "u"))
+    use = np.isfinite(u) & (qc > 0)
+    if use.sum() < rules["min_rows"]:
+        return None
+    bound = (
+        depth[use] * rules["water_mpa_per_m"]
+        + rules["pore_pressure_margin_mpa"]
+        + rules["pore_pressure_per_qc"]
+        * np.minimum(qc[use], rules["pore_pressure_qc_cap_mpa"])
+    )
+    return float(np.mean(np.abs(u[use]) > bound))
+
+
 def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | str:
     """Make the trace of a table.
 
@@ -108,8 +193,8 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         The table of the sounding found in it.
     parameters : CptParameters
         The parameters; their placeholders for a missing value, their fewest
-        numbers a column must hold and their thresholds for judging units
-        are used.
+        numbers a column must hold and their thresholds for judging the
+        depth scale and the units of the pressures are used.
 
     Returns
     -------
@@ -174,21 +259,27 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     for quantity in _MEASURED:
         if quantity not in table.columns:
             continue
+        if not _is_in_kilopascals(quantity, data, parameters.unit_judgement):
+            continue
         name = COLUMN_OF[quantity]
-        sizes = data[name].abs() if quantity == "u" else data[name]
-        above = (
-            100.0 * np.sum(sizes > thresholds[f"{quantity}_kpa_threshold"]) / len(sizes)
-        )
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)
-            largest = np.nanmax(sizes.to_numpy())
-        if (
-            above > thresholds["percent_exceeding_threshold"]
-            or largest > thresholds[f"max_plausible_{quantity}_mpa"]
-        ):
-            data[name] = data[name] / 1000.0
-            factors[quantity] *= 0.001
-            judged.append(f"{name} was converted from kPa to MPa")
+        column = table.columns[quantity]
+        if column.unit is not None:
+            notes.append(
+                f"the header gives the {_ALL_WORDS[quantity]} in {column.unit}, but "
+                "its values are a thousand times too large for that"
+            )
+        data[name] = data[name] / 1000.0
+        factors[quantity] *= 0.001
+        judged.append(f"{name} was converted from kPa to MPa")
+
+    if "u" in table.columns:
+        doubtful = _share_above_the_pore_pressure_bound(data, parameters.unit_judgement)
+        in_doubt = parameters.unit_judgement["share_above_pore_pressure_bound_in_doubt"]
+        if doubtful is not None and doubtful > in_doubt:
+            notes.append(
+                "the pore pressure is above what the water column and the cone "
+                f"resistance allow in {doubtful:.0%} of its readings: its unit is in doubt"
+            )
 
     depths = data["Depth"].to_numpy()
     steps_back = int((np.diff(depths) < 0).sum())

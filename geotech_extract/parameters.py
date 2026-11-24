@@ -23,6 +23,7 @@ _CPT_KEYS = (
     "infer_wrong_units_thresholds",
     "take_unlisted_column_name_combinations",
     "column_name_combinations",
+    "unit_judgement",
 )
 _SUPPLEMENTAL_KEYS = ("gwl_no_water_sentinels", "allowed_bounds")
 _BOUND_KEYS = (
@@ -59,6 +60,9 @@ class CptParameters:
     take_unlisted_column_name_combinations : bool
         Whether a table is taken whose header names its columns with known
         names in a combination that is not listed.
+    unit_judgement : Mapping[str, Any]
+        Thresholds used to judge the unit of a column of pressures from the
+        relations between the columns.
     column_name_combinations : tuple[tuple[str, str, str, str], ...]
         The names of the columns for the depth, the cone resistance, the
         sleeve friction and the pore pressure that stand together in one
@@ -84,6 +88,7 @@ class CptParameters:
     """
 
     take_unlisted_column_name_combinations: bool
+    unit_judgement: Mapping[str, Any]
     column_name_combinations: tuple[tuple[str, str, str, str], ...]
     search_patterns: Mapping[str, Mapping[str, Sequence[str]]]
     avoid_columns_containing_if_possible: tuple[str, ...]
@@ -281,6 +286,7 @@ def cpt_parameters(parameters: Mapping[str, Any]) -> CptParameters:
         take_unlisted_column_name_combinations=bool(
             table["take_unlisted_column_name_combinations"]
         ),
+        unit_judgement=table["unit_judgement"],
         column_name_combinations=_combinations(table["column_name_combinations"]),
         search_patterns=table["search_patterns"],
         avoid_columns_containing_if_possible=tuple(
