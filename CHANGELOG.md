@@ -60,9 +60,9 @@ Changes that alter what the package produces or how it is used.
     before: 1,201 records that had no trace have one (52,497 in all) and
     one loses its trace (its sleeve friction holds placeholders only). Of
     the 87,803 traces of either, 81,918 are the same but for the order of
-    rows, rows without readings and repeated rows; 2,408 are new; 158 are
-    gone (83 sheets of derived parameters that were read as soundings, 71
-    AGS tables with rounded depths, 4 others). Among the rest: 1,045 take
+    rows, rows without readings and repeated rows; 2,408 are new; 219 are
+    gone (83 sheets of derived parameters that were read as soundings, 126
+    AGS tables with rounded depths, 10 others). Among the rest: 1,045 take
     another depth column or a first depth of zero, 721 no longer hold
     another channel as their pore pressure, 352 hold another sleeve
     friction column, 87 pore pressures and 6 cone resistances are no longer
