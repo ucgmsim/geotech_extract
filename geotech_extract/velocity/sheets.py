@@ -138,7 +138,8 @@ def read_grids(path: Path) -> dict[str, list[list[Any]]]:
         with open(os.devnull, "w", encoding="utf-8") as nowhere:
             # The reader of old workbooks prints what it finds odd in a file.
             options: dict[str, Any] = {"logfile": nowhere} if engine == "xlrd" else {}
-            frames = pd.read_excel(
+            # pandas takes engine_kwargs but leaves it out of its overloads.
+            frames = pd.read_excel(  # ty: ignore[no-matching-overload]
                 path,
                 sheet_name=None,
                 header=None,
