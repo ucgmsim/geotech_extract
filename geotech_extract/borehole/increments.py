@@ -39,6 +39,10 @@ _TOLERANCE_MM = 1.0
 # Blow counts that are the penetration of an increment, in millimetres: a
 # test is stopped at 50 blows or so, and never has 75 in every increment.
 _PENETRATIONS_NOT_BLOWS = (75.0, 150.0)
+# A test is stopped at about 50 blows. Where a test gives no penetrations to
+# say how far an increment went, more blows than that in one increment are
+# not blows (75, 75, 75, 25: penetrations in the columns of the blows).
+_MOST_BLOWS_IN_AN_INCREMENT = 50.0
 
 
 @dataclass(frozen=True)
@@ -138,6 +142,8 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
         return _not_read("blows and penetrations are in each other's place")
     went = lengths[:driven] + [None] * (driven - len(lengths[:driven]))
     if driven == 6 and all(length is None for length in went):
+        if max(given) > _MOST_BLOWS_IN_AN_INCREMENT:
+            return _not_read("more than 50 blows in an increment")
         went = [_USUAL_INCREMENT_MM] * driven
     known = [length for length in went if length is not None]
     if len(known) < driven:

@@ -604,3 +604,39 @@ def test_each_spt_read_from_its_increments_is_listed_in_a_report(
             "outcome": "stopped before the main drive: nothing stored",
         },
     ]
+
+
+def test_tests_with_only_their_reported_result_are_still_stored(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # A file whose SPT table has no column for the totals, and no increments.
+    lines = (
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_REP"',
+        '"UNIT","","m",""',
+        '"TYPE","ID","2DP","X"',
+        '"DATA","BH01","1.50","N=R"',
+        '"DATA","BH01","3.00","50 for 75mm"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+    db = create_database(tmp_path / "ags.db")
+
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file)],
+        db,
+        index,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        default_parameters,
+    )
+
+    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+        (RECORD, 1.5, None, None, "N=R"),
+        (RECORD, 3.0, None, None, "50 for 75mm"),
+    ]

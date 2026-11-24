@@ -1466,9 +1466,6 @@ def _with_counts_from_increments(
         of the report for each such test, without the record and the file.
     """
     ispt_df = ispt_df.copy()
-    for total in ("ISPT_MAIN", "ISPT_NVAL"):
-        if total not in ispt_df.columns:
-            ispt_df[total] = ""
     rows = []
     for label, test in ispt_df.iterrows():
         if any(
@@ -1481,10 +1478,18 @@ def _with_counts_from_increments(
         drive = increments.read_drive(blows, penetrations)
         if drive is None:
             continue
-        if drive.main_blows is not None:
-            ispt_df.loc[label, "ISPT_MAIN"] = str(drive.main_blows)
-        if drive.n_value is not None:
-            ispt_df.loc[label, "ISPT_NVAL"] = str(drive.n_value)
+        # A total the file has no column for gets one only when a test is
+        # given it, empty for the others as a column the file lacks is: a
+        # table that this function gives nothing is left as it was.
+        for total, value in (
+            ("ISPT_MAIN", drive.main_blows),
+            ("ISPT_NVAL", drive.n_value),
+        ):
+            if value is None:
+                continue
+            if total not in ispt_df.columns:
+                ispt_df[total] = pd.NA
+            ispt_df.loc[label, total] = str(value)
         depth = pd.to_numeric(test.get("ISPT_TOP"), errors="coerce")
         rows.append(
             {

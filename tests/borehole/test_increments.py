@@ -118,3 +118,28 @@ def test_a_test_that_cannot_be_read_says_why(
 @pytest.mark.parametrize("empty", ["", None, float("nan")])
 def test_a_test_without_increments_is_not_one(empty: object) -> None:
     assert increments.read_drive([empty] * 6, [empty] * 6) is None
+
+
+@pytest.mark.parametrize(
+    "blows",
+    [
+        # Penetrations in the columns of the blows: 75, 75, 75 and a last 25.
+        _six("75", "75", "75", "25", "0", "0"),
+        _six("2", "3", "4", "60", "5", "6"),
+    ],
+)
+def test_more_blows_in_an_increment_than_a_test_allows_are_not_blows(
+    blows: list[object],
+) -> None:
+    # A test is stopped at about 50 blows. Without penetrations to say
+    # otherwise, a larger number in one increment is not a count of blows.
+    assert increments.read_drive(blows, _six()) == Drive(
+        None, None, None, "not read: more than 50 blows in an increment"
+    )
+
+
+def test_many_blows_over_a_short_penetration_are_blows() -> None:
+    # A refusal: 60 blows for 20 mm, with its penetration given.
+    drive = increments.read_drive(_six("10", "12", "60"), _six("75", "75", "20"))
+
+    assert drive == Drive(60, 20.0, None, increments.SHORT)

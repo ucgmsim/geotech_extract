@@ -372,6 +372,33 @@ def test_a_soil_layer_printed_twice_in_a_file_is_stored_once(
     ]
 
 
+def test_a_borehole_whose_reports_cannot_be_compared_keeps_its_largest(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The reports are written only after every file is mined: a fault in
+    # choosing among the files of one borehole must not cost the others.
+    def fail(depths: object, other: object) -> bool:
+        raise ValueError("depths that cannot be compared")
+
+    monkeypatch.setattr(miner, "_apart", fail)
+    files = [
+        *_split_log(tmp_path),
+        (RECORD + 1, synthetic.write_pdf_log(tmp_path / "Borehole_10_Rep01.pdf")),
+    ]
+    db = create_database(tmp_path / "pdf.db")
+
+    with pytest.warns(UserWarning, match="borehole 9.*its largest report is kept"):
+        miner.mine_borehole_log(files, db, default_parameters)
+
+    assert [row[:2] for row in synthetic.rows(db, synthetic.SPT_REPORTS)] == [
+        (RECORD, RECORD),
+        (RECORD + 1, RECORD + 1),
+    ]
+
+
 def test_two_versions_of_a_log_are_not_put_together(
     tmp_path: Path,
     create_database: Callable[[Path], Path],

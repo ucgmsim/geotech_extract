@@ -40,7 +40,9 @@ Changes that alter what the package produces or how it is used.
   rows are out of order had its depths multiplied by a "guessed scaling
   factor" (51 traces of the source data are stored ten times too shallow).
   The step is now taken between the distinct depths in order, so the order
-  of the rows does not matter. The parameters `cm_threshold`,
+  of the rows does not matter. Depths that were divided by 100 because
+  their header says centimetres, although they were in metres, are
+  multiplied by 100 again, as before. The parameters `cm_threshold`,
   `mm_threshold`, `typical_depth_step_size_m` and
   `smaller_depth_step_size_implies_not_in_m` are replaced by
   `min_depth_step_m`, `max_depth_step_m`, `max_depth_m`,

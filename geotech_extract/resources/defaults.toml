@@ -71,8 +71,10 @@ max_negative_fraction_for_fs = 0.2
 # cone records every centimetre or two, whatever the length of the sounding.
 # Depths are in metres if the median step between the distinct depths is
 # within these limits and the deepest is no more than max_depth_m. If not,
-# they are taken to be in centimetres or in millimetres, whichever makes
-# them so; of the two, the one that brings the step nearest the usual step.
+# they are taken to be in centimetres or in millimetres, or to be metres
+# that were divided by 100 on the word of a header that says centimetres,
+# whichever makes them so; of several, the one that brings the step nearest
+# the usual step.
 min_depth_step_m = 0.004
 max_depth_step_m = 0.3
 max_depth_m = 150.0

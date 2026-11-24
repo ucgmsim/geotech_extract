@@ -639,12 +639,48 @@ def reports_to_store(
         reading or a soil layer the report does not is named in a warning.
     """
     by_borehole: dict[int, list[SPTReport]] = {}
-    for report in map(_without_repeated_rows, reports):
+    for report in reports:
         by_borehole.setdefault(report.borehole_id, []).append(report)
     return [
-        _one_report(by_borehole[borehole_id], (final_depths or {}).get(borehole_id))
+        _one_report_whatever_happens(
+            by_borehole[borehole_id], (final_depths or {}).get(borehole_id)
+        )
         for borehole_id in sorted(by_borehole)
     ]
+
+
+def _one_report_whatever_happens(
+    reports: list[SPTReport], final_depth: float | None
+) -> SPTReport:
+    """Make the one report of a borehole, and never fail.
+
+    The reports are written only after every file has been mined (over an
+    hour for the whole source), so a fault in choosing among the files of
+    one borehole must not stop the others.
+
+    Parameters
+    ----------
+    reports : list[SPTReport]
+        The reports of one borehole, one for each file. There is at least
+        one.
+    final_depth : float or None
+        The depth at which the borehole ends, in metres, if it is known.
+
+    Returns
+    -------
+    SPTReport
+        What :func:`_one_report` gives; if that fails, the report with the
+        most SPT readings as it was mined, with a warning.
+    """
+    try:
+        return _one_report(list(map(_without_repeated_rows, reports)), final_depth)
+    except Exception as error:
+        largest = max(reports, key=lambda report: len(report.spt_measurements))
+        warnings.warn(
+            f"Could not choose among the PDF files of borehole "
+            f"{largest.borehole_id}; its largest report is kept: {error}"
+        )
+        return largest
 
 
 # A part of a log may start this far below the depth at which the index
@@ -783,9 +819,11 @@ def _rows(report: SPTReport) -> set[tuple[Any, ...]]:
     return {
         ("spt", float(depth), float(blows))
         for depth, blows in zip(spt.get("Depth", ()), spt.get("N", ()))
+        if pd.notna(depth) and pd.notna(blows)
     } | {
         ("soil", round(float(top), 1), tuple(sorted(map(str, types))))
         for top, types in zip(soil.get("top_depth", ()), soil.get("soil_types", ()))
+        if pd.notna(top)
     }
 
 
