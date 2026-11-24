@@ -67,12 +67,6 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
-- A CPT column whose name matches two parameters goes to the one whose
-  first choice it is. Before, each parameter in turn kept every column it
-  found, so a `Sleeve_Friction_Resistance` was kept by the cone resistance
-  as a spare ("resistance") and the sleeve friction was read from the next
-  name it knew, the friction ratio. 4 of the 3,666 sheets of the sample
-  stored a friction ratio or a friction angle as the sleeve friction.
 - A CPT AGS file whose `SCPT` table holds the rows of several soundings is
   no longer read as one trace (the failure `ags_several_soundings`). Such a
   file is a project's, attached to each of its records; its rows were

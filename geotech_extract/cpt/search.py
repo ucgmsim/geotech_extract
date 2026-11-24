@@ -1,5 +1,3 @@
-from collections.abc import Sequence
-
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
@@ -179,69 +177,35 @@ def remove_repeated_finds_of_same_column_per_param(
     return filtered_results
 
 
-def allot_columns(
-    candidates: Sequence[Sequence[data_structures.SearchForColResults]],
-) -> list[list[data_structures.SearchForColResults]]:
-    """Give each column to one parameter.
-
-    The names of several parameters can match one column: "resistance" is
-    in "Cone resistance" and in "Sleeve friction resistance". If each
-    parameter in turn kept every column it found, the cone resistance would
-    keep the sleeve friction as a spare, and the sleeve friction would be
-    left with its second choice (the friction ratio).
-
-    Parameters
-    ----------
-    candidates : Sequence[Sequence[data_structures.SearchForColResults]]
-        The columns found for each parameter (depth, qc, fs, u), each list
-        in the order of the columns.
-
-    Returns
-    -------
-    list[list[data_structures.SearchForColResults]]
-        The columns each parameter keeps. A parameter's first choice is its
-        first column that is not the first choice of an earlier parameter.
-        Every other column goes to the first parameter that found it,
-        after that parameter's first choice.
-    """
-    first_choices: list[data_structures.SearchForColResults | None] = []
-    taken: set[str] = set()
-    for options in candidates:
-        first = next(
-            (option for option in options if option.matched_string not in taken), None
-        )
-        first_choices.append(first)
-        if first is not None:
-            taken.add(first.matched_string)
-    allotted = []
-    for options, first in zip(candidates, first_choices, strict=True):
-        kept = [] if first is None else [first]
-        for option in options:
-            if option.matched_string not in taken:
-                kept.append(option)
-                taken.add(option.matched_string)
-        allotted.append(kept)
-    return allotted
-
-
 def remove_repeated_column_finds_across_all_params(
     search_results: list[list[data_structures.SearchForColResults]]
     | data_structures.AllCPTColsSearchResults,
 ) -> data_structures.AllCPTColsSearchResults:
     """Remove repeated finds of the same column across all parameters.
 
+    This function takes a list of SearchForColResults and removes any repeated finds
+    of the same column across all parameters, keeping only the first occurrence.
+
     Parameters
     ----------
     search_results : list[data_structures.SearchForColResults]
-        The columns found for each parameter.
+        The list of search results to filter.
 
     Returns
     -------
-    data_structures.AllCPTColsSearchResults
-        The columns each parameter keeps (see :func:`allot_columns`).
+    list[data_structures.SearchForColResults]
+        A filtered list with repeated finds removed.
 
     """
-    unique_col_names = allot_columns(list(search_results))
+    identified_column_names = set()
+    unique_col_names = []
+    for col_info_for_param in search_results:
+        unique_col_names_for_param = []
+        for col_info in col_info_for_param:
+            if col_info.matched_string not in identified_column_names:
+                unique_col_names_for_param.append(col_info)
+                identified_column_names.add(col_info.matched_string)
+        unique_col_names.append(unique_col_names_for_param)
 
     return data_structures.AllCPTColsSearchResults(
         col1_search_result=unique_col_names[0],
