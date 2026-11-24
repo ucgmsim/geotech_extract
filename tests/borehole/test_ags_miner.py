@@ -3,7 +3,7 @@
 import dataclasses
 import json
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -574,36 +574,415 @@ def test_each_spt_read_from_its_increments_is_listed_in_a_report(
             "nzgd_id": RECORD,
             "AGS_file_name": "Borehole_7.ags",
             "depth_m": 1.5,
+            "reason": "the file gives no totals",
+            "ISPT_MAIN_in_file": "",
+            "ISPT_NVAL_in_file": "",
             "increment_blows": "2,2,3,4,4,5",
             "increment_penetrations_mm": "75,75,75,75,75,75",
             "main_drive_blows": "16",
             "main_drive_penetration_mm": "300.0",
             "n_value": "16",
-            "outcome": "N from a complete main drive",
+            "outcome": "complete main drive: its blows are the N value",
         },
         {
             "nzgd_id": RECORD,
             "AGS_file_name": "Borehole_7.ags",
             "depth_m": 3.0,
+            "reason": "the file gives no totals",
+            "ISPT_MAIN_in_file": "",
+            "ISPT_NVAL_in_file": "",
             "increment_blows": "11,14,15,17,20",
             "increment_penetrations_mm": "75,75,75,75,75",
             "main_drive_blows": "52",
             "main_drive_penetration_mm": "225.0",
             "n_value": "",
-            "outcome": "main drive stopped short: its blows stored without N",
+            "outcome": "main drive stopped short: its blows are not an N value",
         },
         {
             "nzgd_id": RECORD,
             "AGS_file_name": "Borehole_7.ags",
             "depth_m": 4.5,
+            "reason": "the file gives no totals",
+            "ISPT_MAIN_in_file": "",
+            "ISPT_NVAL_in_file": "",
             "increment_blows": "8,50",
             "increment_penetrations_mm": "75,70",
             "main_drive_blows": "",
             "main_drive_penetration_mm": "",
             "n_value": "",
-            "outcome": "stopped before the main drive: nothing stored",
+            "outcome": "stopped before the main drive: no blows of one",
         },
     ]
+
+
+_SIX_OF_75 = ("75",) * 6
+
+
+def _mine_spts(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    parameters: BoreholeParameters,
+    tests: Sequence[Sequence[str]],
+) -> tuple[Path, Path]:
+    """Mine a file that logs BH01 with the given SPTs; return the database and the report."""
+    ags_file = synthetic.write_spt_ags(tmp_path / "Borehole_7.ags", tests)
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+    db = create_database(tmp_path / "ags.db")
+    report = tmp_path / "logs" / "ags_spt_increments.csv"
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file)],
+        db,
+        index,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        parameters,
+        increments_path=report,
+    )
+    return db, report
+
+
+# A borehole whose file gives the number of increments driven as its totals:
+# 2 of seating and 4 of the main drive, 3 where the main drive was stopped in
+# its third, none where the test was stopped in the seating drive.
+_TOTALS_THAT_COUNT_INCREMENTS = [
+    ("1.50", "2", "4", "", "", "1", "1", "2", "2", "1", "2", *_SIX_OF_75),
+    ("3.00", "2", "4", "", "", "3", "6", "7", "12", "8", "7", *_SIX_OF_75),
+    # Stopped 35 mm into the third increment of the main drive.
+    (
+        "4.50",
+        "2",
+        "3",
+        "",
+        "",
+        *("10", "15", "20", "21", "9", ""),
+        *("75", "75", "75", "75", "35", ""),
+    ),
+    # The file gives this test its N value: a refusal, written as 50.
+    (
+        "6.00",
+        "2",
+        "4",
+        "50",
+        "N=50+",
+        *("5", "12", "11", "18", "20", "12"),
+        *("75", "75", "75", "75", "75", "45"),
+    ),
+    # Stopped in the seating drive.
+    (
+        "7.50",
+        "2",
+        "0",
+        "50",
+        "",
+        "25",
+        "50",
+        "",
+        "",
+        "",
+        "",
+        "75",
+        "65",
+        "",
+        "",
+        "",
+        "",
+    ),
+    # Four blows in four increments: the same number either way.
+    ("9.00", "2", "4", "", "", "1", "1", "1", "1", "1", "1", *_SIX_OF_75),
+]
+
+
+def test_totals_that_count_increments_are_replaced_by_the_blows_of_the_increments(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    db, _ = _mine_spts(
+        tmp_path, create_database, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS
+    )
+
+    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+        (RECORD, 1.5, 7, 7, None),
+        (RECORD, 3.0, 34, 34, None),
+        # A main drive of 185 mm: its blows, and no N value.
+        (RECORD, 4.5, 50, None, None),
+        # The N value the file gives is kept beside the blows of 270 mm.
+        (RECORD, 6.0, 61, 50, "N=50+"),
+        # No main drive: no blows of one, not the 0 of the file.
+        (RECORD, 7.5, None, 50, None),
+        (RECORD, 9.0, 4, 4, None),
+    ]
+
+
+def test_each_total_that_was_not_taken_is_listed_in_the_report(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    _, report = _mine_spts(
+        tmp_path, create_database, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS
+    )
+
+    rows = pd.read_csv(report, keep_default_na=False, dtype=str)
+    assert set(rows["reason"]) == {"ISPT_MAIN of the file counts increments, not blows"}
+    columns = [
+        "depth_m",
+        "ISPT_MAIN_in_file",
+        "ISPT_NVAL_in_file",
+        "main_drive_blows",
+        "n_value",
+        "outcome",
+    ]
+    whole = "complete main drive: its blows are the N value"
+    short = "main drive stopped short: its blows are not an N value"
+    assert rows[columns].to_numpy().tolist() == [
+        ["1.5", "4", "", "7", "7", whole],
+        ["3.0", "4", "", "34", "34", whole],
+        ["4.5", "3", "", "50", "", short],
+        # The N value of the file is what is stored for this test.
+        ["6.0", "4", "50", "61", "", short],
+        ["7.5", "0", "50", "", "", "stopped before the main drive: no blows of one"],
+        ["9.0", "4", "", "4", "4", whole],
+    ]
+
+
+def test_a_total_of_half_the_main_drive_is_replaced_by_the_blows_of_both_halves(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Blows by 150 mm in the first, third and fifth columns; the file gives
+    # the blows of the third alone as the blows of the main drive.
+    db, report = _mine_spts(
+        tmp_path,
+        create_database,
+        default_parameters,
+        [
+            ("1.50", "4", "6", "16", "N=16", "4", "", "6", "", "10", "", *_SIX_OF_75),
+            (
+                "3.00",
+                "20",
+                "16",
+                "31",
+                "N=31",
+                "20",
+                "",
+                "16",
+                "",
+                "15",
+                "",
+                *_SIX_OF_75,
+            ),
+            # The second half went 100 mm: the file writes the refusal as 50.
+            (
+                "4.50",
+                "13",
+                "32",
+                "50",
+                "",
+                *("13", "", "32", "", "18", ""),
+                *("75", "75", "75", "75", "100", ""),
+            ),
+            # Stopped in the first half: its blows are the blows of the drive.
+            (
+                "6.00",
+                "29",
+                "50",
+                "50",
+                "",
+                *("29", "", "50", "", "", ""),
+                *("75", "75", "110", "", "", ""),
+            ),
+        ],
+    )
+
+    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+        (RECORD, 1.5, 16, 16, "N=16"),
+        (RECORD, 3.0, 31, 31, "N=31"),
+        (RECORD, 4.5, 50, 50, None),
+        (RECORD, 6.0, 50, 50, None),
+    ]
+    rows = pd.read_csv(report, keep_default_na=False, dtype=str)
+    assert rows[
+        ["depth_m", "reason", "ISPT_MAIN_in_file", "main_drive_blows"]
+    ].to_numpy().tolist() == [
+        ["1.5", "ISPT_MAIN of the file is the blows of half the main drive", "6", "16"],
+        [
+            "3.0",
+            "ISPT_MAIN of the file is the blows of half the main drive",
+            "16",
+            "31",
+        ],
+        [
+            "4.5",
+            "ISPT_MAIN of the file is the blows of half the main drive",
+            "32",
+            "50",
+        ],
+    ]
+
+
+def test_a_half_total_without_an_n_value_gets_the_one_of_the_increments(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    db, _ = _mine_spts(
+        tmp_path,
+        create_database,
+        default_parameters,
+        [
+            ("12.00", "9", "14", "", "", "9", "", "14", "", "18", "", *_SIX_OF_75),
+            # No penetrations: three figures are of 150 mm each.
+            ("13.50", "5", "7", "16", "", "5", "", "7", "", "9", "", *[""] * 6),
+        ],
+    )
+
+    assert [row[1:4] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
+        (12.0, 32, 32),
+        (13.5, 16, 16),
+    ]
+
+
+def test_totals_that_are_lengths_are_replaced_by_the_blows_of_the_increments(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # The lengths of the two drives in millimetres as their blows.
+    db, report = _mine_spts(
+        tmp_path,
+        create_database,
+        default_parameters,
+        [
+            ("1.50", "150", "300", "6", "", "1", "1", "1", "2", "1", "2", *_SIX_OF_75),
+            (
+                "3.00",
+                "150",
+                "300",
+                "43",
+                "",
+                "7",
+                "10",
+                "9",
+                "10",
+                "11",
+                "13",
+                *_SIX_OF_75,
+            ),
+            # The main drive was stopped after 130 mm.
+            (
+                "4.50",
+                "150",
+                "130",
+                "50",
+                "",
+                *("15", "18", "21", "29", "", ""),
+                *("75", "75", "75", "55", "", ""),
+            ),
+            # A test without increments: its total is still a length.
+            ("6.00", "150", "75", "14", "", *[""] * 6, "75", "75", "75", "", "", ""),
+        ],
+    )
+
+    assert [row[1:4] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
+        (1.5, 6, 6),
+        (3.0, 43, 43),
+        (4.5, 50, 50),
+        (6.0, None, 14),
+    ]
+    rows = pd.read_csv(report, keep_default_na=False, dtype=str)
+    assert set(rows["reason"]) == {"ISPT_MAIN of the file is a length, not blows"}
+    assert rows[["depth_m", "ISPT_MAIN_in_file", "outcome"]].to_numpy().tolist()[
+        -1
+    ] == [
+        "6.0",
+        "75",
+        "not read: the test has no increments",
+    ]
+
+
+def test_each_test_is_read_from_its_own_increments_whatever_the_labels_of_the_rows() -> (
+    None
+):
+    # Two rows under one label, as a table put together from several has.
+    tests = pd.DataFrame(
+        {
+            "ISPT_TOP": ["1.50", "3.00", "4.50"],
+            "ISPT_MAIN": ["", "", ""],
+            "ISPT_NVAL": ["", "", ""],
+            **{
+                f"ISPT_INC{place}": list(blows)
+                for place, blows in enumerate(
+                    zip(
+                        ("1", "1", "2", "2", "1", "2"),
+                        ("3", "6", "7", "12", "8", "7"),
+                        ("2", "2", "3", "4", "4", "5"),
+                        strict=True,
+                    ),
+                    start=1,
+                )
+            },
+            **{f"ISPT_PEN{place}": ["75"] * 3 for place in range(1, 7)},
+        },
+        index=pd.Index([0, 0, 1]),
+    )
+
+    read, rows = ags_miner._with_counts_from_increments(tests)
+
+    assert read["ISPT_MAIN"].tolist() == ["7", "34", "16"]
+    assert [row["main_drive_blows"] for row in rows] == [7, 34, 16]
+
+
+def test_totals_are_kept_where_it_is_the_increments_that_are_wrong(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # A file whose fourth increment is a copy of its third, while its totals
+    # and its reported results are right.
+    db, report = _mine_spts(
+        tmp_path,
+        create_database,
+        default_parameters,
+        [
+            (
+                "1.50",
+                "8",
+                "20",
+                "20",
+                "3, 5, 5, 6, 5, 4   N=20",
+                *("3", "5", "5", "5", "5", "4"),
+                *_SIX_OF_75,
+            ),
+            (
+                "3.00",
+                "4",
+                "14",
+                "14",
+                "2, 2, 2, 3, 4, 5   N=14",
+                *("2", "2", "2", "2", "4", "5"),
+                *_SIX_OF_75,
+            ),
+            (
+                "4.50",
+                "5",
+                "22",
+                "22",
+                "2, 3, 5, 6, 6, 5   N=22",
+                *("2", "3", "5", "5", "6", "5"),
+                *_SIX_OF_75,
+            ),
+        ],
+    )
+
+    assert [row[1:4] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
+        (1.5, 20, 20),
+        (3.0, 14, 14),
+        (4.5, 22, 22),
+    ]
+    assert pd.read_csv(report).empty
 
 
 def test_tests_with_only_their_reported_result_are_still_stored(

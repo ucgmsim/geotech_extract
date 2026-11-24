@@ -126,6 +126,31 @@ main drive went its whole 300 mm; the blows of a main drive that was stopped
 short are a count over less than that, and a test stopped in the seating
 drive gets no number. `results/spt/ags_spt_increments.csv` lists each such
 test with its increments and what it was given.
+Blows given by 150 mm in the first, third and fifth of those columns, with
+the others empty, are read too.
+Some AGS files give totals that are not blows, as their own increments
+show, and `ISPT_MAIN` is then taken from the increments instead:
+
+- Totals that count increments. Where every `ISPT_MAIN` of a borehole is no
+  more than 6 and every `ISPT_SEAT` no more than 2, and in at least half of
+  the tests whose increments give the blows of the main drive (and in at
+  least two) `ISPT_MAIN` is not those blows but the number of increments
+  given (2 of seating and 4 of the main drive, whatever the blows), each
+  `ISPT_MAIN` of the borehole is replaced by the blows of its increments.
+- Totals that are lengths. Where the `ISPT_SEAT` of every test of a
+  borehole is 150, the totals are the lengths of the drives in millimetres,
+  and each `ISPT_MAIN` is replaced likewise.
+- Half of the main drive. Where a test gives its blows by 150 mm and
+  `ISPT_MAIN` is the blows of the first half of the main drive alone, it is
+  replaced by the blows of both halves.
+
+A replaced total is left empty where the increments cannot be read. An
+`ISPT_NVAL` that the file gives is kept as it is; one it does not give is
+filled as above. The report lists these tests too, with why each was read
+from its increments (`reason`), the totals of the file (`ISPT_MAIN_in_file`,
+`ISPT_NVAL_in_file`) and what the increments give. Totals that differ from
+their increments in any other way are stored as the file gives them: there
+are files whose increments are wrong and whose totals are right.
 Boreholes that have only PDF files get no depth. For the PDF logs, only the
 files with the record's current NZGD name (`Borehole_<ID>_Raw01.pdf`,
 `Borehole_<ID>_Rep01.pdf`) are mined, or all its PDF files if none has that

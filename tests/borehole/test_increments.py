@@ -59,6 +59,44 @@ def _six(*values: object) -> list[object]:
             Drive(None, None, None, increments.NO_MAIN_DRIVE),
         ),
         (_six("31"), _six("150"), Drive(None, None, None, increments.NO_MAIN_DRIVE)),
+        # Blows by 150 mm in the first, third and fifth columns, each over
+        # the penetrations of its own column and the next.
+        (
+            ["4", "", "6", "", "10", ""],
+            _six(*["75"] * 6),
+            Drive(16, 300.0, 16, increments.COMPLETE),
+        ),
+        (
+            ["10", "", "16", "", "11", ""],
+            ["150", "", "150", "", "150", ""],
+            Drive(27, 300.0, 27, increments.COMPLETE),
+        ),
+        # The second half of the main drive went 100 mm.
+        (
+            ["13", "", "32", "", "18", ""],
+            _six("75", "75", "75", "75", "100"),
+            Drive(50, 250.0, None, increments.SHORT),
+        ),
+        # Three figures without their penetrations are of 150 mm each.
+        (
+            ["5", "", "7", "", "9", ""],
+            _six(),
+            Drive(16, 300.0, 16, increments.COMPLETE),
+        ),
+        # Penetrations in the first and third columns are those of the
+        # figures in them: a fourth column filled for an increment that was
+        # not driven adds nothing to the third.
+        (
+            _six("33", "", "50"),
+            _six("150", "", "125", "150"),
+            Drive(50, 125.0, None, increments.SHORT),
+        ),
+        # Stopped in the first half of the main drive.
+        (
+            _six("29", "", "50"),
+            _six("75", "75", "110"),
+            Drive(50, 110.0, None, increments.SHORT),
+        ),
     ],
 )
 def test_a_test_is_read_from_its_increments(
@@ -86,6 +124,15 @@ def test_a_test_is_read_from_its_increments(
         # Fewer than six increments, and nothing says how far each went.
         (_six("7", "12", "15", "19", "16"), _six(), "penetrations are not given"),
         (_six("4", "2", "10"), _six(), "penetrations are not given"),
+        # The seating and the first half of the main drive, in the first and
+        # third columns, and nothing to say how far the half went.
+        (_six("5", "", "7"), _six(), "penetrations are not given"),
+        # A gap that is not the gap of blows by 150 mm.
+        (
+            ["5", "", "11", "14", "12", "23"],
+            _six(*["75"] * 6),
+            "increments are missing before the last",
+        ),
         (
             _six("7", "12", "15", "19"),
             _six("75", "75"),
@@ -143,3 +190,152 @@ def test_many_blows_over_a_short_penetration_are_blows() -> None:
     drive = increments.read_drive(_six("10", "12", "60"), _six("75", "75", "20"))
 
     assert drive == Drive(60, 20.0, None, increments.SHORT)
+
+
+def _test(seat: str, main: str, *blows: str) -> increments.Totals:
+    """A test of a borehole: its two totals, its blows and penetrations of 75 mm."""
+    return seat, main, _six(*blows), _six(*["75"] * len(blows))
+
+
+def test_totals_that_are_numbers_of_increments_are_not_blows() -> None:
+    # Two increments of seating and four of the main drive, whatever the
+    # blows; three where the main drive was stopped in its last increment.
+    tests = [
+        _test("2", "4", "1", "1", "2", "2", "1", "2"),
+        _test("2", "4", "3", "6", "7", "12", "8", "7"),
+        _test("2", "3", "8", "10", "16", "18", "16"),
+        _test("2", "4", "1", "1", "1", "1", "1", "1"),
+    ]
+
+    assert increments.counts_increments(tests)
+
+
+def test_a_total_of_every_increment_of_a_test_is_not_blows() -> None:
+    # No seating total, and 6 for the main drive: the increments of the test.
+    tests = [
+        _test("", "6", "3", "4", "4", "7", "10", "11"),
+        _test("", "6", "6", "8", "4", "5", "5", "4"),
+        _test("", "6", "0", "0", "0", "0", "0", "0"),
+    ]
+
+    assert increments.counts_increments(tests)
+
+
+@pytest.mark.parametrize(
+    "tests",
+    [
+        # Soft ground: few blows, and they are the blows of the increments.
+        [
+            _test("2", "4", "1", "1", "1", "1", "1", "1"),
+            _test("1", "3", "1", "0", "1", "1", "0", "1"),
+            _test("2", "2", "1", "1", "0", "1", "0", "1"),
+        ],
+        # One test whose total is not the sum of its increments: a slip.
+        [
+            _test("2", "4", "1", "1", "1", "1", "1", "2"),
+            _test("1", "3", "1", "0", "1", "1", "0", "1"),
+            _test("2", "2", "1", "1", "0", "1", "0", "1"),
+        ],
+        # Totals that differ from the increments in two tests of five.
+        [
+            _test("2", "4", "1", "1", "1", "1", "1", "2"),
+            _test("2", "4", "1", "1", "2", "1", "1", "2"),
+            _test("1", "3", "1", "0", "1", "1", "0", "1"),
+            _test("2", "2", "1", "1", "0", "1", "0", "1"),
+            _test("2", "4", "1", "1", "1", "1", "1", "1"),
+        ],
+        # Totals too large to be numbers of increments: the increments are
+        # wrong here (the fourth a copy of the third), not the totals.
+        [
+            _test("8", "20", "3", "5", "5", "5", "5", "4"),
+            _test("4", "14", "2", "2", "2", "2", "4", "5"),
+            _test("5", "22", "2", "3", "5", "5", "6", "5"),
+        ],
+        # Soft ground whose increments are wrong: small totals that differ
+        # from the increments, and are not the number of them either.
+        [
+            _test("2", "3", "1", "1", "1", "1", "1", "1"),
+            _test("1", "2", "1", "0", "1", "1", "1", "0"),
+            _test("2", "5", "1", "1", "1", "1", "1", "1"),
+        ],
+        # Soft ground by 150 mm, where the total is the first half of the
+        # main drive: another fault, and the borehole's other totals stand.
+        [
+            ("1", "2", ["1", "", "2", "", "3", ""], _six(*["75"] * 6)),
+            ("2", "2", ["2", "", "2", "", "1", ""], _six(*["75"] * 6)),
+            ("2", "4", ["2", "", "4", "", "2", ""], _six(*["75"] * 6)),
+        ],
+        # A seating total too large to be a number of increments.
+        [
+            _test("3", "4", "1", "2", "2", "2", "1", "2"),
+            _test("3", "4", "2", "1", "3", "1", "1", "2"),
+        ],
+        # Totals that are not numbers, and a borehole without totals.
+        [
+            _test("2", "R", "1", "2", "2", "2", "1", "2"),
+            _test("2", "4", "2", "1", "3", "1", "1", "2"),
+            _test("2", "4", "2", "1", "3", "3", "1", "2"),
+        ],
+        [
+            _test("", "", "1", "2", "2", "2", "1", "2"),
+            _test("", "", "2", "1", "3", "1", "1", "2"),
+        ],
+        [],
+    ],
+)
+def test_totals_that_may_be_blows_are_left(tests: list[increments.Totals]) -> None:
+    assert not increments.counts_increments(tests)
+
+
+def test_a_total_that_is_the_first_half_of_the_main_drive_is_told() -> None:
+    by_150_mm = ["4", "", "6", "", "10", ""]
+
+    assert increments.is_half_of_the_main_drive("6", by_150_mm)
+    # The blows of both halves are the total.
+    assert not increments.is_half_of_the_main_drive("16", by_150_mm)
+    assert not increments.is_half_of_the_main_drive("", by_150_mm)
+    assert not increments.is_half_of_the_main_drive("R", by_150_mm)
+
+
+@pytest.mark.parametrize(
+    ("main", "blows"),
+    [
+        # The second half had no blows: the first half is the total.
+        ("6", ["4", "", "6", "", "0", ""]),
+        # The main drive was stopped in its first half.
+        ("50", _six("29", "", "50")),
+        # Blows in columns side by side are not the blows by 150 mm that
+        # these files give: a total that differs from them is left.
+        ("3", _six("2", "2", "3", "4", "4", "5")),
+        ("7", _six("2", "3", "7", "9")),
+        ("7", _six("5", "7", "9")),
+        ("8", _six("8", "50")),
+        ("8", _six()),
+        ("8", ["many", "", "8", "", "4", ""]),
+    ],
+)
+def test_a_total_that_is_not_the_first_half_of_two_is_left(
+    main: object, blows: list[object]
+) -> None:
+    assert not increments.is_half_of_the_main_drive(main, blows)
+
+
+def test_seating_totals_of_150_are_lengths() -> None:
+    # The length of the seating drive in millimetres, in every test.
+    assert increments.are_lengths(["150", "150", "150"])
+    assert increments.are_lengths(["150"])
+
+
+@pytest.mark.parametrize(
+    "seats",
+    [
+        # Blows; one test of 150 among blows (a slip); no seating totals.
+        ["4", "12", "9"],
+        ["150", "12", "9"],
+        ["150", "", "150"],
+        ["", ""],
+        [],
+    ],
+)
+def test_seating_totals_that_may_be_blows_are_not_lengths(seats: list[object]) -> None:
+    assert not increments.are_lengths(seats)

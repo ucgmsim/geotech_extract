@@ -238,6 +238,30 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- An `ISPT_MAIN` of an AGS file that is not the blows of the main drive is
+  replaced by the blows that the file gives by increment (`ISPT_INC1` to
+  `ISPT_INC6`). Three kinds of file give such totals, 89 of the 6,639
+  borehole AGS files of the source data (1,082 tests):
+  - 39 give the number of increments driven: `ISPT_SEAT` is 2 and
+    `ISPT_MAIN` 4 in every test, whatever the blows (6 in two files). 24 of
+    them give no `ISPT_NVAL` either, so the 4 was the only count stored.
+  - 2 give the lengths of the drives in millimetres (150 and 300).
+  - 48 give the blows by 150 mm, and as `ISPT_MAIN` the blows of the first
+    half of the main drive alone; their `ISPT_NVAL` is right.
+
+  The PDF logs of the same boreholes bear the increments out: of the 630
+  tests of the first and third kinds that have a PDF test at their depth,
+  611 have the blows of the increments there and one the total of the
+  file. An `ISPT_NVAL` that the file gives is kept, and a total that is
+  replaced is left empty where the increments cannot be read (9 tests).
+  Totals that differ from their increments in any other way are stored as
+  the file gives them, since 8 files have wrong increments and right
+  totals. Blows given by 150 mm in the first, third and fifth columns are
+  now read, so 37 more tests without totals get the blows of their main
+  drive (two records had no SPT rows before).
+  `results/spt/ags_spt_increments.csv` gains the columns `reason`,
+  `ISPT_MAIN_in_file` and `ISPT_NVAL_in_file`, and its `outcome` now says
+  what the increments show rather than what is stored.
 - A workbook of the 1990s formats written without its container (a bare
   stream, as some sounding software writes `.xls` files) is read as a
   workbook by the search for velocity profiles. It was read as text and gave

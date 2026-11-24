@@ -195,6 +195,34 @@ def write_increments_ags(path: Path, with_the_test_that_has_its_n: bool = True) 
     return path
 
 
+def write_spt_ags(path: Path, tests: Sequence[Sequence[str]]) -> Path:
+    """Write an AGS4 file that logs BH01 with the given SPTs.
+
+    Each test is its depth, ``ISPT_SEAT``, ``ISPT_MAIN``, ``ISPT_NVAL`` and
+    ``ISPT_REP``, then its six ``ISPT_INC`` and its six ``ISPT_PEN``.
+    """
+    columns = (
+        "ISPT_TOP",
+        "ISPT_SEAT",
+        "ISPT_MAIN",
+        "ISPT_NVAL",
+        "ISPT_REP",
+        *(f"ISPT_INC{place}" for place in range(1, 7)),
+        *(f"ISPT_PEN{place}" for place in range(1, 7)),
+    )
+    lines = [
+        '"GROUP","ISPT"',
+        ",".join(f'"{cell}"' for cell in ("HEADING", "LOCA_ID", *columns)),
+        ",".join(f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * 16)),
+        ",".join(f'"{cell}"' for cell in ("TYPE", "ID", "2DP", *["X"] * 16)),
+        *(",".join(f'"{cell}"' for cell in ("DATA", "BH01", *test)) for test in tests),
+        "",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("\r\n".join(lines).encode("ascii"))
+    return path
+
+
 def write_two_borehole_ags(path: Path) -> Path:
     """Write the AGS4 file that logs the boreholes BH01 and BH02."""
     path.parent.mkdir(parents=True, exist_ok=True)

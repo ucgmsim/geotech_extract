@@ -1448,7 +1448,7 @@ def _as_written(cells: Sequence[object]) -> str:
 def _with_counts_from_increments(
     ispt_df: pd.DataFrame,
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
-    """Give the SPTs that have only their blows by increment their totals.
+    """Give the SPTs of a borehole the totals that their increments give.
 
     Parameters
     ----------
@@ -1462,38 +1462,78 @@ def _with_counts_from_increments(
         ``ISPT_NVAL`` but has increments (``ISPT_INC1`` to ``ISPT_INC6``)
         has gained the blows of its main drive as ``ISPT_MAIN`` and, if the
         main drive went its whole 300 mm, as ``ISPT_NVAL`` (see
-        :func:`geotech_extract.borehole.increments.read_drive`). Then a row
-        of the report for each such test, without the record and the file.
+        :func:`geotech_extract.borehole.increments.read_drive`). An
+        ``ISPT_MAIN`` that is not the blows of the main drive, as the
+        increments show, is replaced by them, and emptied where they cannot
+        be read: in a borehole whose totals count increments or are lengths
+        (see :func:`geotech_extract.borehole.increments.counts_increments`
+        and :func:`geotech_extract.borehole.increments.are_lengths`), and
+        in a test whose total is the first half of its main drive (see
+        :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
+        An ``ISPT_NVAL`` that the file gives is kept. Then a row of the
+        report for each such test, without the record and the file.
     """
     ispt_df = ispt_df.copy()
+    # The rows are gone through by their place: two rows can have one label.
+    tests = [test for _label, test in ispt_df.iterrows()]
+    cells = [
+        (
+            [test.get(f"ISPT_INC{place}", "") for place in range(1, 7)],
+            [test.get(f"ISPT_PEN{place}", "") for place in range(1, 7)],
+        )
+        for test in tests
+    ]
+    of_the_borehole = None
+    if increments.counts_increments(
+        [
+            (test.get("ISPT_SEAT", ""), test.get("ISPT_MAIN", ""), blows, penetrations)
+            for test, (blows, penetrations) in zip(tests, cells, strict=True)
+        ]
+    ):
+        of_the_borehole = increments.MAIN_COUNTS_INCREMENTS
+    elif increments.are_lengths([test.get("ISPT_SEAT", "") for test in tests]):
+        of_the_borehole = increments.MAIN_IS_A_LENGTH
     rows = []
-    for label, test in ispt_df.iterrows():
-        if any(
-            _row_value_or_none(test, total) is not None
-            for total in ("ISPT_MAIN", "ISPT_NVAL")
-        ):
+    for at, (test, (blows, penetrations)) in enumerate(zip(tests, cells, strict=True)):
+        main_in_file = _row_value_or_none(test, "ISPT_MAIN")
+        nval_in_file = _row_value_or_none(test, "ISPT_NVAL")
+        if main_in_file is not None and of_the_borehole is not None:
+            reason = of_the_borehole
+        elif increments.is_half_of_the_main_drive(main_in_file, blows):
+            reason = increments.MAIN_IS_HALF
+        elif main_in_file is None and nval_in_file is None:
+            reason = increments.NO_TOTALS
+        else:
             continue
-        blows = [test.get(f"ISPT_INC{place}", "") for place in range(1, 7)]
-        penetrations = [test.get(f"ISPT_PEN{place}", "") for place in range(1, 7)]
         drive = increments.read_drive(blows, penetrations)
-        if drive is None:
+        if drive is None and reason == increments.NO_TOTALS:
             continue
-        # A total the file has no column for gets one only when a test is
-        # given it, empty for the others as a column the file lacks is: a
-        # table that this function gives nothing is left as it was.
-        for total, value in (
-            ("ISPT_MAIN", drive.main_blows),
-            ("ISPT_NVAL", drive.n_value),
-        ):
+        if drive is None:
+            drive = increments.Drive(None, None, None, increments.NO_INCREMENTS)
+        # A total that is not the blows of the main drive is not stored,
+        # whether or not the increments give them. A total the file has no
+        # column for gets one only when a test is given it, empty for the
+        # others as a column the file lacks is: a table that this function
+        # gives nothing is left as it was.
+        totals = {
+            "ISPT_MAIN": drive.main_blows,
+            "ISPT_NVAL": drive.n_value if nval_in_file is None else None,
+        }
+        if reason != increments.NO_TOTALS and drive.main_blows is None:
+            ispt_df.iloc[at, ispt_df.columns.get_loc("ISPT_MAIN")] = ""
+        for total, value in totals.items():
             if value is None:
                 continue
             if total not in ispt_df.columns:
                 ispt_df[total] = pd.NA
-            ispt_df.loc[label, total] = str(value)
+            ispt_df.iloc[at, ispt_df.columns.get_loc(total)] = str(value)
         depth = pd.to_numeric(test.get("ISPT_TOP"), errors="coerce")
         rows.append(
             {
                 "depth_m": None if pd.isna(depth) else float(depth),
+                "reason": reason,
+                "ISPT_MAIN_in_file": main_in_file,
+                "ISPT_NVAL_in_file": nval_in_file,
                 "increment_blows": _as_written(blows),
                 "increment_penetrations_mm": _as_written(penetrations),
                 "main_drive_blows": drive.main_blows,

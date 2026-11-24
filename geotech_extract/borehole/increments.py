@@ -6,22 +6,42 @@ penetration (``ISPT_INC1`` to ``ISPT_INC6``, with the penetrations in
 ``ISPT_NVAL``. The sampler is first driven 150 mm to seat it, and then 300 mm:
 the main drive, whose blows are the N value. Most logs count in increments of
 75 mm (two of seating, four of the main drive), some in increments of 150 mm.
+
+Some files give totals that are not blows, as their own increments show:
+the number of increments driven (2 of seating and 4 of the main drive,
+whatever the blows), the length of each drive in millimetres, or the blows
+of the first half of the main drive alone. :func:`counts_increments`,
+:func:`are_lengths` and :func:`is_half_of_the_main_drive` tell these.
 """
 
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-# What became of a test that has blows by increment.
-COMPLETE = "N from a complete main drive"
-SHORT = "main drive stopped short: its blows stored without N"
-NO_MAIN_DRIVE = "stopped before the main drive: nothing stored"
+# What a test's blows by increment say.
+COMPLETE = "complete main drive: its blows are the N value"
+SHORT = "main drive stopped short: its blows are not an N value"
+NO_MAIN_DRIVE = "stopped before the main drive: no blows of one"
+NO_INCREMENTS = "not read: the test has no increments"
+
+# Why a test was read from its increments.
+NO_TOTALS = "the file gives no totals"
+MAIN_COUNTS_INCREMENTS = "ISPT_MAIN of the file counts increments, not blows"
+MAIN_IS_A_LENGTH = "ISPT_MAIN of the file is a length, not blows"
+MAIN_IS_HALF = "ISPT_MAIN of the file is the blows of half the main drive"
+
+# A test of a borehole as its file gives it: ``ISPT_SEAT``, ``ISPT_MAIN``,
+# the blows of its increments and their penetrations.
+type Totals = tuple[object, object, Sequence[object], Sequence[object]]
 
 # The columns of the report of the tests read from their increments.
 REPORT_COLUMNS = (
     "nzgd_id",
     "AGS_file_name",
     "depth_m",
+    "reason",
+    "ISPT_MAIN_in_file",
+    "ISPT_NVAL_in_file",
     "increment_blows",
     "increment_penetrations_mm",
     "main_drive_blows",
@@ -34,6 +54,8 @@ _SEATING_DRIVE_MM = 150.0
 _MAIN_DRIVE_MM = 300.0
 # The penetration of an increment where a test of six increments gives none.
 _USUAL_INCREMENT_MM = 75.0
+# The length of the seating drive as some files write it in ``ISPT_SEAT``.
+_SEATING_DRIVE_AS_A_TOTAL = 150.0
 # Penetrations are written to the millimetre.
 _TOLERANCE_MM = 1.0
 # Blow counts that are the penetration of an increment, in millimetres: a
@@ -43,6 +65,15 @@ _PENETRATIONS_NOT_BLOWS = (75.0, 150.0)
 # say how far an increment went, more blows than that in one increment are
 # not blows (75, 75, 75, 25: penetrations in the columns of the blows).
 _MOST_BLOWS_IN_AN_INCREMENT = 50.0
+# A test has six increments at most, two of them of the seating drive: totals
+# that count increments are no larger.
+_INCREMENTS_OF_A_TEST = 6.0
+_INCREMENTS_OF_THE_SEATING_DRIVE = 2.0
+# A borehole's totals count increments if they are the number of increments
+# given, and not the blows of the main drive, in this share of its tests, and
+# in this many.
+_SHARE_OF_TESTS_THAT_DIFFER = 0.5
+_FEWEST_TESTS_THAT_DIFFER = 2
 
 
 @dataclass(frozen=True)
@@ -61,7 +92,8 @@ class Drive:
         300 mm, else None.
     outcome : str
         ``COMPLETE``, ``SHORT``, ``NO_MAIN_DRIVE``, or ``not read:`` and
-        the reason.
+        the reason (``NO_INCREMENTS`` for a test without increments whose
+        total is not blows).
     """
 
     main_blows: int | None
@@ -107,7 +139,12 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
     """Read a test from its blows by increment.
 
     The seating drive is the first 150 mm of penetration and the main drive
-    the next 300 mm, so the increments may be of 75 mm or of 150 mm.
+    the next 300 mm, so the increments may be of 75 mm or of 150 mm. Some
+    files give blows by 150 mm in the first, third and fifth columns and
+    leave the others empty. Their penetrations are by 75 mm in all six
+    columns, each figure then going over its own column and the next, or by
+    150 mm in the columns of the figures; where there are none, three
+    figures are taken to have gone 150 mm each.
 
     Parameters
     ----------
@@ -117,7 +154,8 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
     penetrations : Sequence[object]
         The penetration of each increment in millimetres (``ISPT_PEN1`` and
         on). A test of six increments that gives none is taken to have
-        gone 75 mm in each.
+        gone 75 mm in each, and one of three figures by 150 mm (see above)
+        150 mm in each.
 
     Returns
     -------
@@ -132,6 +170,19 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
         return None
     if counts is None or lengths is None:
         return _not_read("a value is not a number")
+    usual_increment_mm, increments_of_a_test = _USUAL_INCREMENT_MM, 6
+    if _is_by_150_mm_in_every_other_column(counts):
+        # Penetrations by 75 mm in all six columns belong to the figures
+        # two by two. Where the second column is empty they are by 150 mm
+        # in the columns of the figures, and a neighbouring column filled
+        # for an increment that was not driven is no part of a figure.
+        by_75_mm = lengths[1] is not None
+        lengths = [
+            (length or 0) + (after or 0) if by_75_mm and after is not None else length
+            for length, after in zip(lengths[::2], lengths[1::2], strict=True)
+        ]
+        counts = counts[::2]
+        usual_increment_mm, increments_of_a_test = 2 * _USUAL_INCREMENT_MM, 3
     driven = next(
         (place for place, count in enumerate(counts) if count is None), len(counts)
     )
@@ -141,10 +192,10 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
     if driven >= 2 and all(count in _PENETRATIONS_NOT_BLOWS for count in given):
         return _not_read("blows and penetrations are in each other's place")
     went = lengths[:driven] + [None] * (driven - len(lengths[:driven]))
-    if driven == 6 and all(length is None for length in went):
+    if driven == increments_of_a_test and all(length is None for length in went):
         if max(given) > _MOST_BLOWS_IN_AN_INCREMENT:
             return _not_read("more than 50 blows in an increment")
-        went = [_USUAL_INCREMENT_MM] * driven
+        went = [usual_increment_mm] * driven
     known = [length for length in went if length is not None]
     if len(known) < driven:
         return _not_read("penetrations are not given")
@@ -166,3 +217,140 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
     if abs(main_penetration - _MAIN_DRIVE_MM) <= _TOLERANCE_MM:
         return Drive(main_blows, main_penetration, main_blows, COMPLETE)
     return Drive(main_blows, main_penetration, None, SHORT)
+
+
+def _is_by_150_mm_in_every_other_column(counts: Sequence[float | None]) -> bool:
+    """Tell blows given by 150 mm in the first, third and fifth columns.
+
+    Parameters
+    ----------
+    counts : Sequence[float | None]
+        The blows of a test's six columns, None where a column is empty.
+
+    Returns
+    -------
+    bool
+        Whether the second, fourth and sixth columns are empty and the
+        first and third are not: a seating drive and at least the first
+        half of a main drive, each in one figure.
+    """
+    return (
+        len(counts) == 6
+        and all(count is None for count in counts[1::2])
+        and counts[0] is not None
+        and counts[2] is not None
+    )
+
+
+def _number(cell: object) -> float | None:
+    """Read a total; None if the cell is empty or not a number."""
+    numbers = _numbers([cell])
+    return None if numbers is None else numbers[0]
+
+
+def counts_increments(tests: Sequence[Totals]) -> bool:
+    """Tell a borehole whose totals count increments, not blows.
+
+    Some files give 2 as the blows of every seating drive and 4 as the
+    blows of every main drive (3 or fewer where it was stopped short), or 6
+    for the whole test: the number of increments driven. Their blows are in
+    the increments.
+
+    Parameters
+    ----------
+    tests : Sequence[Totals]
+        For each test of the borehole its ``ISPT_SEAT``, its ``ISPT_MAIN``,
+        the blows of its increments and their penetrations.
+
+    Returns
+    -------
+    bool
+        Whether every total of the borehole could be a number of increments
+        (no ``ISPT_MAIN`` above 6, no ``ISPT_SEAT`` above 2, none that is
+        not a number), and in at least half of the tests whose increments
+        give the blows of the main drive, and in at least two,
+        ``ISPT_MAIN`` is not those blows but the number of increments given
+        (all of them, or all but the two of the seating drive). One total
+        that differs from its increments is a slip; larger totals that
+        differ are left, as there are files whose increments are wrong and
+        whose totals are right; a total that is the first half of the main
+        drive is another fault (see :func:`is_half_of_the_main_drive`).
+    """
+    count_increments = with_blows = 0
+    for seat, main, blows, penetrations in tests:
+        if _numbers([seat, main]) is None:
+            return False
+        seat_total, main_total = _number(seat), _number(main)
+        if (seat_total or 0) > _INCREMENTS_OF_THE_SEATING_DRIVE:
+            return False
+        if main_total is None:
+            continue
+        if main_total > _INCREMENTS_OF_A_TEST:
+            return False
+        drive = read_drive(blows, penetrations)
+        if drive is None or drive.main_blows is None:
+            continue
+        with_blows += 1
+        given = sum(count is not None for count in _numbers(blows) or ())
+        count_increments += (
+            main_total != drive.main_blows
+            and main_total in (given, given - _INCREMENTS_OF_THE_SEATING_DRIVE)
+            and not is_half_of_the_main_drive(main, blows)
+        )
+    return (
+        count_increments >= _FEWEST_TESTS_THAT_DIFFER
+        and count_increments >= _SHARE_OF_TESTS_THAT_DIFFER * with_blows
+    )
+
+
+def are_lengths(seats: Sequence[object]) -> bool:
+    """Tell a borehole whose totals are lengths in millimetres, not blows.
+
+    Some files give the length of the seating drive (150) as its blows and
+    the length of the main drive (300, less where it was stopped short) as
+    the blows of the main drive.
+
+    Parameters
+    ----------
+    seats : Sequence[object]
+        The ``ISPT_SEAT`` of each test of the borehole.
+
+    Returns
+    -------
+    bool
+        Whether the borehole has tests and the ``ISPT_SEAT`` of every one
+        is 150: no seating drive takes 150 blows, as a test is stopped at
+        about 50, and one such figure among blows is a slip.
+    """
+    return bool(seats) and all(
+        _number(seat) == _SEATING_DRIVE_AS_A_TOTAL for seat in seats
+    )
+
+
+def is_half_of_the_main_drive(main: object, blows: Sequence[object]) -> bool:
+    """Tell a total that is the blows of the first half of the main drive.
+
+    Files that give the blows by 150 mm in the first, third and fifth
+    columns give ``ISPT_MAIN`` as the blows of the first 150 mm of the main
+    drive, without those of the second.
+
+    Parameters
+    ----------
+    main : object
+        The test's ``ISPT_MAIN``, as the file gives it.
+    blows : Sequence[object]
+        The blows of the test's increments (``ISPT_INC1`` and on).
+
+    Returns
+    -------
+    bool
+        Whether the blows are given by 150 mm in every other column, the
+        second half of the main drive has blows, and the total is the
+        blows of the first half. A total that differs from blows given in
+        columns side by side is left: it may be the increments that are
+        wrong.
+    """
+    counts, total = _numbers(blows), _number(main)
+    if counts is None or not _is_by_150_mm_in_every_other_column(counts):
+        return False
+    return total == counts[2] and bool(counts[4])
