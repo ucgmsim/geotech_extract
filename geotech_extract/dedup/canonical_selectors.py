@@ -15,6 +15,8 @@ class ClusterRow:
     measurement_row_count: int
     metadata_non_null_count: int  # non-NULL fields in cptreport/sptreport metadata
     depth_span: float  # max_depth - min_depth of the trace; 0.0 if no finite depth
+    # Channels of the trace (qc, fs, u2) that hold a value.
+    channels_with_data: int = 0
 
 
 CanonicalSelector = Callable[[Sequence[ClusterRow], TableConfig], int]
@@ -24,6 +26,13 @@ def default_within_record_canonical(
     cluster_rows: Sequence[ClusterRow],
     table_cfg: TableConfig,
 ) -> int:
-    """v2 default: prefer has_data rows; among them the widest depth span; tiebreaker smallest report_id."""
+    """Prefer rows with data; then the most channels, the widest depth span, the smallest id.
+
+    The channels come first so that a copy of a sounding with its pore
+    pressure is kept over a copy whose pore pressure is empty.
+    """
     candidates = [r for r in cluster_rows if r.has_data] or list(cluster_rows)
-    return min(candidates, key=lambda r: (-r.depth_span, r.report_id)).report_id
+    return min(
+        candidates,
+        key=lambda r: (-r.channels_with_data, -r.depth_span, r.report_id),
+    ).report_id

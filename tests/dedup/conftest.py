@@ -187,7 +187,7 @@ def add_cpt_report(
     conn: sqlite3.Connection,
     cpt_id: int,
     nzgd_id: int,
-    trace: list[tuple[float, float, float, float]],
+    trace: Sequence[tuple[float, float | None, float | None, float | None]],
     source_file: str = "synthetic.xls",
 ) -> None:
     conn.execute(

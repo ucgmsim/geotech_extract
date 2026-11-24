@@ -62,6 +62,29 @@ def trace_depth_extent(arr: np.ndarray) -> tuple[float, float]:
     return float(finite.min()), float(finite.max())
 
 
+def channels_with_data(arr: np.ndarray) -> int:
+    """Count the channels of a trace that hold a value.
+
+    Two copies of a sounding are compared on the channels both hold, so a
+    copy whose pore pressure is empty matches one that has it. The copy to
+    keep is the one with more channels.
+
+    Parameters
+    ----------
+    arr : np.ndarray
+        A trace as ``load_traces`` gives it: depth in column 0, then one
+        column for each channel.
+
+    Returns
+    -------
+    int
+        The number of columns after the first with a finite value.
+    """
+    if arr.shape[0] == 0:
+        return 0
+    return int(np.isfinite(arr[:, 1:]).any(axis=0).sum())
+
+
 def trace_score(a: np.ndarray, b: np.ndarray, step: float) -> float:
     """Aligned normalised-RMSE sum across non-depth channels.
 

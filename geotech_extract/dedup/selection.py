@@ -92,7 +92,7 @@ def select_canonical(
     cluster_nzgd_ids: Iterable[int],
     matched_pairs: Iterable[tuple[int, int, int, int]],
     table_cfg: TableConfig,
-    completeness: dict[int, float] | None = None,
+    completeness: dict[int, tuple[int, float]] | None = None,
 ) -> int:
     """Pick the canonical nzgd_id from a cluster of nzgd_ids per the spec rule.
 
@@ -108,8 +108,10 @@ def select_canonical(
     table_cfg
         Per-record-type table configuration.
     completeness
-        Optional `{nzgd_id: depth-coverage}` map. When provided, coverage is the
-        primary sort key so the most-complete trace survives; ties fall through
+        Optional `{nzgd_id: (channels with data, depth-coverage)}` map. When
+        provided, the channels and then the coverage are the first sort keys,
+        so the most-complete trace survives (one with its pore pressure over
+        one without); ties fall through
         to the original rule (most unique measurement rows, then most non-null
         metadata, then smallest nzgd_id). When None, the ranking is unchanged.
 
@@ -125,8 +127,11 @@ def select_canonical(
         matched_ids = _matched_report_ids_for_nzgd(nz, pairs)
         unique_rows = _unique_measurement_row_count(conn, nz, matched_ids, table_cfg)
         meta_count = _non_null_metadata_count(conn, nz)
-        cov = completeness.get(nz, 0.0) if completeness is not None else 0.0
-        # Sort key: maximise coverage, then unique_rows, then meta_count; minimise nzgd_id
-        scored.append((-cov, -unique_rows, -meta_count, nz))
+        channels, cov = (
+            completeness.get(nz, (0, 0.0)) if completeness is not None else (0, 0.0)
+        )
+        # Sort key: maximise the channels with data, then coverage, then
+        # unique_rows, then meta_count; minimise nzgd_id
+        scored.append((-channels, -cov, -unique_rows, -meta_count, nz))
     scored.sort()
-    return scored[0][3]
+    return scored[0][-1]

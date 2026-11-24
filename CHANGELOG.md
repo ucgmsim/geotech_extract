@@ -67,6 +67,11 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- Of two copies of a sounding, deduplication keeps the one with more
+  measured channels. Two copies are compared on the channels both hold, so
+  a copy whose pore pressure is empty matches one that has it; the copy
+  kept was then the one with the wider depth range or the smaller ID, and
+  the pore pressure could be lost.
 - A CPT AGS file whose `SCPT` table holds the rows of several soundings is
   no longer read as one trace (the failure `ags_several_soundings`). Such a
   file is a project's, attached to each of its records; its rows were

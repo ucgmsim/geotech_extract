@@ -30,6 +30,7 @@ from geotech_extract.dedup.fingerprint import compute_trace_hash
 from geotech_extract.dedup.plausibility import is_useful_value
 from geotech_extract.dedup.trace_compare import (
     best_trace_score,
+    channels_with_data,
     load_traces,
     trace_depth_extent,
 )
@@ -407,6 +408,9 @@ def generate_within_record_consolidation_plan(
                         conn, rid, table_cfg
                     ),
                     depth_span=span_by_id[rid],
+                    channels_with_data=(
+                        channels_with_data(traces[rid]) if rid in traces else 0
+                    ),
                 )
                 for rid in cluster_report_ids
             ]

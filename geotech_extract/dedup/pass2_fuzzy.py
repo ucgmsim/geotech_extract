@@ -24,6 +24,9 @@ from geotech_extract.dedup.trace_compare import (
     best_trace_score as _best_trace_score,
 )
 from geotech_extract.dedup.trace_compare import (
+    channels_with_data as _channels_with_data,
+)
+from geotech_extract.dedup.trace_compare import (
     load_traces as _load_traces,
 )
 from geotech_extract.dedup.trace_compare import (
@@ -57,14 +60,23 @@ def _load_active_records(
     ]
 
 
-def _record_completeness(traces: dict[int, np.ndarray]) -> float:
-    """Widest depth span (max - min extent) across a record's traces; 0.0 if none finite."""
+def _record_completeness(traces: dict[int, np.ndarray]) -> tuple[int, float]:
+    """Say how complete the traces of a record are.
+
+    Returns
+    -------
+    tuple[int, float]
+        The most channels with a value in any one trace, then the widest
+        depth span (max - min extent) across the traces; 0 and 0.0 if none
+        is finite.
+    """
     best = 0.0
     for arr in traces.values():
         lo, hi = _trace_depth_extent(arr)
         if math.isfinite(lo) and math.isfinite(hi):
             best = max(best, hi - lo)
-    return best
+    channels = max((_channels_with_data(arr) for arr in traces.values()), default=0)
+    return channels, best
 
 
 def _predicate(features: dict, thresholds: dict) -> bool:
