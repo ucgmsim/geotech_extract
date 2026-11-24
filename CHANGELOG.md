@@ -82,17 +82,18 @@ Changes that alter what the package produces or how it is used.
     container, text files with doubled line endings and files split partly
     by tabs and partly by spaces are read.
   - Over the 55,894 CPT records of the source, against the extraction
-    before: 1,201 records that had no trace have one (52,497 in all) and
+    before: 1,262 records that had no trace have one (52,558 in all) and
     one loses its trace (its sleeve friction holds placeholders only). Of
-    the 87,822 traces of either, 81,921 are the same but for the order of
-    rows, rows without readings and repeated rows; 2,427 are new; 222 are
-    gone (83 sheets of derived parameters that were read as soundings, 126
-    AGS tables with rounded depths, 13 others). Among the rest: 1,045 take
-    another depth column or a first depth of zero, 721 no longer hold
-    another channel as their pore pressure, 352 hold another sleeve
-    friction column, 86 pore pressures and 6 cone resistances are no longer
-    divided by 1000 for one wild value, and 11 text files whose every
-    column stood one place to the left are read rightly.
+    the 87,721 traces of either, 27,749 were of AGS files that are no
+    longer read; 54,780 are the same but for the order of rows, rows
+    without readings and repeated rows; 2,326 are new; 98 are gone (87
+    sheets without a header of names, 83 of them sheets of derived
+    parameters that were read as soundings, and 11 others). Among the rest:
+    1,045 take another depth column or a first depth of zero, 721 no longer
+    hold another channel as their pore pressure, 352 hold another sleeve
+    friction column, 55 pore pressures and one cone resistance are no
+    longer divided by 1000 for one wild value, and 11 text files whose
+    every column stood one place to the left are read rightly.
 - The new report `results/cpt_sheets.csv` has a row for every sheet of the
   CPT records: how its trace was read (header rows, the column, the header
   and the unit of each quantity, the factor applied) or why it gave none.
