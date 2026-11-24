@@ -173,7 +173,8 @@ def _migrate_widen_audit_check_supplemental(conn: sqlite3.Connection) -> None:
 def apply_dedup_schema(conn: sqlite3.Connection) -> None:
     """Apply dedup-specific schema additions to a deduped target DB.
 
-    Adds `nzgdrecord.merged_into_nzgd_id`, creates the `dedup_run`,
+    Adds `nzgdrecord.merged_into_nzgd_id` (and `investigation_end_date` to a
+    database built before it was stored), creates the `dedup_run`,
     `dedup_audit`, `quality_reject`, and `quality_reject_record` tables, and
     creates supporting indexes. Idempotent: if a second invocation runs against
     an already-migrated DB, the ALTER TABLE will fail with "duplicate column";
@@ -186,6 +187,13 @@ def apply_dedup_schema(conn: sqlite3.Connection) -> None:
     cur = conn.cursor()
     try:
         cur.execute(_ADD_MERGED_INTO_COLUMN)
+    except sqlite3.OperationalError as e:
+        if "duplicate column" not in str(e).lower():
+            raise
+    # A database built before the end date of the investigation was stored
+    # gets the column, empty: a missing date says nothing to the date window.
+    try:
+        cur.execute("ALTER TABLE nzgdrecord ADD COLUMN investigation_end_date TEXT")
     except sqlite3.OperationalError as e:
         if "duplicate column" not in str(e).lower():
             raise

@@ -211,7 +211,7 @@ def add_spt_report(
     conn: sqlite3.Connection,
     spt_id: int,
     nzgd_id: int,
-    trace: Sequence[tuple[float, int | None, int | None, int | None]],
+    trace: Sequence[tuple[float, int | None, int | None, int | str | None]],
     source_file: str = "synthetic.ags",
 ) -> None:
     conn.execute(

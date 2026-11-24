@@ -39,15 +39,13 @@ def why_not_the_same_borehole(
     distance_m: float,
     name: str | None,
     other_name: str | None,
-    n_readings: int,
     rules: Mapping[str, Any],
 ) -> str | None:
-    """Say why two borehole records with the same SPT readings are not one borehole.
+    """Say why two borehole records cannot be one borehole, whatever they hold.
 
-    The same readings are not enough: one reading (a refusal at the same
-    depth) is shared by chance, the boreholes of one site can come out of
-    the extraction with the same readings, and a log can be filed a second
-    time under coordinates far away.
+    The same readings are not enough: the boreholes of one site can come
+    out of the extraction with the same readings, and a log can be filed a
+    second time under coordinates far away.
 
     Parameters
     ----------
@@ -57,19 +55,14 @@ def why_not_the_same_borehole(
         The investigation name of one record.
     other_name : str or None
         The investigation name of the other record.
-    n_readings : int
-        The number of readings (rows with a blow count) they share.
     rules : Mapping[str, Any]
-        The ``same_borehole`` settings: ``min_readings`` and
-        ``max_distance_m``.
+        The ``same_borehole`` settings; ``max_distance_m`` is used.
 
     Returns
     -------
     str or None
-        The reason, or None if the two records are taken as one borehole.
+        The reason, or None if nothing says they are two boreholes.
     """
-    if n_readings < rules["min_readings"]:
-        return f"fewer than {rules['min_readings']} readings"
     if distance_m > rules["max_distance_m"]:
         return f"farther apart than {rules['max_distance_m']:g} m"
     if sounding_relation(name, other_name) == "conflicts":
@@ -78,8 +71,20 @@ def why_not_the_same_borehole(
 
 
 def _n_readings(rows: list[tuple]) -> int:
-    """Count the distinct rows of a trace that hold a value beside the depth."""
-    return len({row for row in rows if any(value is not None for value in row[1:])})
+    """Count the distinct rows of a trace that hold a number beside the depth.
+
+    A reported result in words ("N=R") is not a reading: two logs that share
+    nothing but such words are not shown to be one log.
+    """
+    return len(
+        {
+            row
+            for row in rows
+            if any(
+                value is not None and not isinstance(value, str) for value in row[1:]
+            )
+        }
+    )
 
 
 def _compute_report_hashes(
@@ -164,9 +169,12 @@ def _pairs_of_one_borehole(
     Returns
     -------
     list[tuple[int, int, int, int, str]]
-        The pairs to merge. A group of records joined by such pairs is left
-        out as a whole if two of its records must not be merged: a record
-        that could be either of two different boreholes is neither.
+        The pairs to merge. Two records are merged if nothing says they are
+        two boreholes (see :func:`why_not_the_same_borehole`) and one of the
+        traces they share has ``min_readings`` readings or more. A group of
+        records joined by such merges is left out as a whole if any two of
+        its records are two boreholes, whether or not those two share a
+        trace: a record that could be either of two boreholes is neither.
     """
     place_and_name = {
         nzgd_id: (latitude, longitude, name)
@@ -175,47 +183,67 @@ def _pairs_of_one_borehole(
             "FROM nzgdrecord"
         )
     }
-    reason_of: dict[tuple[int, int, int, int, str], str | None] = {}
-    rows: dict[tuple[int, int, int, int, str], dict[str, Any]] = {}
-    for pair in pairs:
-        nz_a, rep_a, nz_b, rep_b, _ = pair
-        lat_a, lon_a, name_a = place_and_name[nz_a]
-        lat_b, lon_b, name_b = place_and_name[nz_b]
-        distance_m = haversine_m(lat_a, lon_a, lat_b, lon_b)
-        reason_of[pair] = why_not_the_same_borehole(
-            distance_m, name_a, name_b, n_readings[rep_a], rules
+
+    def distance_m(nz_a: int, nz_b: int) -> float:
+        return haversine_m(*place_and_name[nz_a][:2], *place_and_name[nz_b][:2])
+
+    def two_boreholes(nz_a: int, nz_b: int) -> str | None:
+        return why_not_the_same_borehole(
+            distance_m(nz_a, nz_b),
+            place_and_name[nz_a][2],
+            place_and_name[nz_b][2],
+            rules,
         )
-        rows[pair] = {
-            "record_type": table_cfg.record_type,
-            "nzgd_id_a": nz_a,
-            "nzgd_id_b": nz_b,
-            "report_id_a": rep_a,
-            "report_id_b": rep_b,
-            "investigation_name_a": name_a,
-            "investigation_name_b": name_b,
-            "distance_m": round(distance_m, 1),
-            "n_readings": n_readings[rep_a],
-        }
+
+    most_readings: dict[tuple[int, int], int] = defaultdict(int)
+    for nz_a, rep_a, nz_b, _rep_b, _ in pairs:
+        records = (min(nz_a, nz_b), max(nz_a, nz_b))
+        most_readings[records] = max(most_readings[records], n_readings[rep_a])
+    reason_of = {
+        records: two_boreholes(*records)
+        or (
+            None
+            if readings >= rules["min_readings"]
+            else f"fewer than {rules['min_readings']} readings"
+        )
+        for records, readings in most_readings.items()
+    }
 
     group_of = connected_components_from_edges(
-        (pair[0], pair[2]) for pair in pairs if reason_of[pair] is None
+        records for records, reason in reason_of.items() if reason is None
     )
+    members: dict[int, list[int]] = defaultdict(list)
+    for nzgd_id, group in group_of.items():
+        members[group].append(nzgd_id)
     groups_left_alone = {
-        group_of[pair[0]]
-        for pair in pairs
-        if reason_of[pair] is not None
-        and pair[0] in group_of
-        and group_of[pair[0]] == group_of.get(pair[2])
+        group
+        for group, nzgd_ids in members.items()
+        if any(two_boreholes(nz_a, nz_b) for nz_a, nz_b in combinations(nzgd_ids, 2))
     }
+
     kept = []
     for pair in pairs:
-        reason = reason_of[pair]
-        if reason is None and group_of[pair[0]] in groups_left_alone:
+        nz_a, rep_a, nz_b, rep_b, _ = pair
+        reason = reason_of[(min(nz_a, nz_b), max(nz_a, nz_b))]
+        if reason is None and group_of[nz_a] in groups_left_alone:
             reason = _IN_A_GROUP_NOT_MERGED
         if reason is None:
             kept.append(pair)
-        else:
-            not_merged.append({**rows[pair], "reason": reason})
+            continue
+        not_merged.append(
+            {
+                "record_type": table_cfg.record_type,
+                "nzgd_id_a": nz_a,
+                "nzgd_id_b": nz_b,
+                "report_id_a": rep_a,
+                "report_id_b": rep_b,
+                "investigation_name_a": place_and_name[nz_a][2],
+                "investigation_name_b": place_and_name[nz_b][2],
+                "distance_m": round(distance_m(nz_a, nz_b), 1),
+                "n_readings": n_readings[rep_a],
+                "reason": reason,
+            }
+        )
     return kept
 
 

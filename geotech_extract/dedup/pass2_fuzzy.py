@@ -29,6 +29,7 @@ from geotech_extract.dedup.trace_compare import (
 from geotech_extract.dedup.trace_compare import (
     trace_depth_extent as _trace_depth_extent,
 )
+from geotech_extract.sounding_names import sounding_relation
 
 
 def _load_active_records(
@@ -217,6 +218,14 @@ def generate_fuzzy_merge_plan(
         }
 
         predicate_matched = _predicate(features, thresholds) and best_pair is not None
+        # Two boreholes of one site have names that are alike (BH-01, BH-02)
+        # and can have readings that are alike: names of different
+        # boreholes keep them apart here as in the exact pass.
+        if (
+            table_cfg.record_type == "BH"
+            and sounding_relation(rec_a["name"], rec_b["name"]) == "conflicts"
+        ):
+            predicate_matched = False
         if predicate_matched:
             edges.append((nz_a, nz_b))
             key = (min(nz_a, nz_b), max(nz_a, nz_b))

@@ -186,3 +186,104 @@ def test_a_database_without_reports_has_nothing_to_merge(
     add_bh_record(fresh_db, 1)
 
     assert _plan(fresh_db) == ([], [])
+
+
+def test_a_one_reading_report_does_not_keep_duplicates_of_a_long_log_apart(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    # The same borehole filed twice, each time with its log (three readings)
+    # and a second report that holds one reading.
+    add_bh_record(fresh_db, 1, lat=-43.0, investigation_name="BH04")
+    add_bh_record(fresh_db, 2, lat=_NEARBY, investigation_name="BH04")
+    for spt_id, record in ((100, 1), (200, 2)):
+        add_spt_report(fresh_db, spt_id, record, _READINGS)
+        add_spt_report(fresh_db, spt_id + 1, record, [(14.0, 50, None, None)])
+
+    merges, not_merged = _plan(fresh_db)
+
+    assert len(merges) == 1
+    assert not_merged == []
+
+
+def test_boreholes_that_must_stay_apart_are_not_merged_through_a_third(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    # Record 2 shares one log with BH04 and another with BH05, which share
+    # none with each other.
+    other_readings = [(2.0, 7, None, None), (4.0, 9, None, None), (6.0, 30, None, None)]
+    add_bh_record(fresh_db, 1, lat=-43.0, investigation_name="BH04")
+    add_bh_record(fresh_db, 2, lat=-43.0)
+    add_bh_record(fresh_db, 3, lat=-43.0, investigation_name="BH05")
+    add_spt_report(fresh_db, 100, 1, _READINGS)
+    add_spt_report(fresh_db, 200, 2, _READINGS)
+    add_spt_report(fresh_db, 201, 2, other_readings)
+    add_spt_report(fresh_db, 300, 3, other_readings)
+
+    merges, not_merged = _plan(fresh_db)
+
+    assert merges == []
+    assert {
+        (row["nzgd_id_a"], row["nzgd_id_b"]): row["reason"] for row in not_merged
+    } == {
+        (1, 2): "in a group with boreholes that are not merged",
+        (2, 3): "in a group with boreholes that are not merged",
+    }
+
+
+def test_a_reported_result_without_a_blow_count_is_not_a_reading(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    refusals = [(1.5, None, None, "N=R"), (3.0, None, None, "N=R")]
+    add_bh_record(fresh_db, 1, lat=-43.0)
+    add_bh_record(fresh_db, 2, lat=_NEARBY)
+    add_spt_report(fresh_db, 100, 1, refusals)
+    add_spt_report(fresh_db, 200, 2, refusals)
+
+    merges, not_merged = _plan(fresh_db)
+
+    assert merges == []
+    assert [row["n_readings"] for row in not_merged] == [0]
+
+
+def test_the_near_identical_pass_does_not_merge_boreholes_named_apart(
+    tmp_path: Path,
+) -> None:
+    # Two boreholes of one job, 5 m apart, with the same readings: the exact
+    # pass leaves them, and the pass for nearly identical records must too,
+    # although their names are alike.
+    source, target = tmp_path / "source.db", tmp_path / "deduped.db"
+    write_source_db(source)
+    conn = sqlite3.connect(source)
+    add_bh_record(conn, 8, lat=-45.0, investigation_name="10465-BH-01")
+    add_bh_record(conn, 9, lat=-44.99995, investigation_name="10465-BH-02")
+    add_spt_report(conn, 800, 8, _READINGS)
+    add_spt_report(conn, 900, 9, _READINGS)
+    conn.commit()
+    conn.close()
+
+    deduplicate(source, target, tmp_path, _SETTINGS)
+
+    deduped = sqlite3.connect(target)
+    merged = deduped.execute(
+        "SELECT nzgd_id FROM nzgdrecord WHERE merged_into_nzgd_id IS NOT NULL "
+        "AND nzgd_id IN (8, 9)"
+    ).fetchall()
+    deduped.close()
+    assert merged == []
+
+
+def test_a_database_built_before_the_end_date_column_is_still_deduplicated(
+    tmp_path: Path,
+) -> None:
+    source, target = tmp_path / "source.db", tmp_path / "deduped.db"
+    write_source_db(source)
+    conn = sqlite3.connect(source)
+    conn.execute("ALTER TABLE nzgdrecord DROP COLUMN investigation_end_date")
+    conn.commit()
+    conn.close()
+
+    deduplicate(source, target, tmp_path, _SETTINGS)
+
+    deduped = sqlite3.connect(target)
+    assert deduped.execute("SELECT COUNT(*) FROM dedup_audit").fetchone()[0] > 0
+    deduped.close()

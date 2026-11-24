@@ -27,7 +27,9 @@ Changes that alter what the package produces or how it is used.
   same readings alone were enough, which merged unrelated boreholes hundreds
   of kilometres apart on a single shared reading, and the boreholes of one
   site. The pairs that are not merged are listed in the new report
-  `identical_boreholes_not_merged.csv`.
+  `identical_boreholes_not_merged.csv`. The pass that merges nearly
+  identical records keeps boreholes with the names of different boreholes
+  apart too.
 - A CPT sheet that names its depth, cone resistance and sleeve friction but
   no pore pressure is stored as a trace with an empty pore pressure (a cone
   without a pore pressure sensor). Before, the pore pressure of a
