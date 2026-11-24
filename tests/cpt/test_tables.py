@@ -1,0 +1,502 @@
+"""Finding the table of a sounding in the cells of a sheet."""
+
+import dataclasses
+from typing import Any
+
+import pytest
+
+from geotech_extract.config import load_defaults
+from geotech_extract.cpt import tables
+from geotech_extract.parameters import cpt_parameters
+
+RULES = tables.Rules.of(cpt_parameters(load_defaults()["parameters"]))
+ROWS = 12
+
+
+def _data(columns: int, rows: int = ROWS) -> list[list[Any]]:
+    """Rows of numbers: a depth that goes up, then a different value a column."""
+    return [
+        [
+            round(0.02 * row, 2),
+            *(round(row + 0.1 * column, 1) for column in range(1, columns)),
+        ]
+        for row in range(1, rows + 1)
+    ]
+
+
+def _table(grid: tables.Grid, rules: tables.Rules = RULES) -> tables.Table:
+    found = tables.find_table(grid, rules)
+    assert isinstance(found, tables.Table), found
+    return found
+
+
+def _no_table(grid: tables.Grid, rules: tables.Rules = RULES) -> tables.NoTable:
+    found = tables.find_table(grid, rules)
+    assert isinstance(found, tables.NoTable), found
+    return found
+
+
+def _places(table: tables.Table) -> dict[str, int]:
+    return {quantity: column.index for quantity, column in table.columns.items()}
+
+
+def test_the_names_stand_directly_above_the_data() -> None:
+    grid = [
+        ["Project:", "A road", None, None],
+        [None, None, None, None],
+        ["Depth (m)", "qc (MPa)", "fs (kPa)", "u2 (kPa)"],
+        *_data(4),
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 2
+    assert table.data_rows == tuple(range(3, 3 + ROWS))
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+    assert [table.columns[q].factor for q in ("depth", "qc", "fs", "u")] == [
+        1.0,
+        1.0,
+        0.001,
+        0.001,
+    ]
+    assert table.listed
+    assert table.columns["fs"].header == "fs (kPa)"
+
+
+def test_units_may_stand_in_a_row_under_the_names() -> None:
+    grid = [
+        ["Depth", "Cone", "Friction", "Pore 2", "SlopeOmni"],
+        ["m", "MPa", "kPa", "MPa", "Deg"],
+        *_data(5),
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows[0] == 2
+    assert [table.columns[q].unit for q in ("depth", "qc", "fs", "u")] == [
+        "m",
+        "mpa",
+        "kpa",
+        "mpa",
+    ]
+
+
+def test_a_blank_row_may_stand_between_the_header_and_the_data() -> None:
+    grid = [
+        ["Depth", "qc", "fs", "u2", "I"],
+        ["[m]", "[MPa]", "[MPa]", "[MPa]", "[°]"],
+        ["", "", "", "", ""],
+        *_data(5),
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows[0] == 3
+    assert table.columns["u"].unit == "mpa"
+
+
+def test_a_logger_sheet_with_its_units_one_cell_to_the_right() -> None:
+    # The names stand in two rows; the row of units also names the quantities
+    # and is one cell to the right of the columns. Notes above hold the names.
+    grid = [
+        ["Zero", "qc", "fs", "u2", "after", "the", "test", None, None, None],
+        ["Depth", "of", "the", "water", None, None, None, None, None, None],
+        [None] * 10,
+        ["Operator", "GDSNZ", None, None, None, None, None, None, None, None],
+        [
+            "Depth",
+            "Channel 1",
+            "Channel 2",
+            "Channel 3",
+            "Channel 4",
+            "Channel 5",
+            "Channel 6",
+            None,
+            None,
+            "Speed",
+        ],
+        [None, "qc", "fs", "u2", "Incl.X", "Incl.Y", "T", None, None, None],
+        [
+            "m",
+            "(Meter)",
+            "qc (MN/m²)",
+            "fs (kN/m²)",
+            "u2 (kN/m²)",
+            "° (Ix)",
+            "° (Iy)",
+            "° (°C)",
+            "()",
+            "Cm/s",
+        ],
+        *[[*row, "Disabled", 0] for row in _data(8)],
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 5
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+    assert [table.columns[q].unit for q in ("depth", "qc", "fs", "u")] == [
+        "m",
+        "mn/m2",
+        "kn/m2",
+        "kn/m2",
+    ]
+    assert table.header_rows == (4, 5, 6)
+
+
+def test_names_beyond_a_blank_row_are_not_part_of_the_header() -> None:
+    grid = [
+        ["fs", "qc", "Depth", None],
+        [None, None, None, None],
+        ["Depth", "qc", "fs", "u2"],
+        *_data(4),
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 2
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+
+
+def test_of_two_depths_the_listed_combination_says_which() -> None:
+    grid = [
+        ["Site", "Example Resource Recovery Park", None, None, None, None, None],
+        [None] * 7,
+        [
+            "Penetration Length (m)",
+            "Penetration Depth (m)",
+            "qc (MPa)",
+            "fs (MPa)",
+            "u (MPa)",
+            "fs (kPa)",
+            "Rf (%)",
+        ],
+        *_data(7),
+    ]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 1, "qc": 2, "fs": 3, "u": 4}
+    assert table.listed
+
+
+def test_a_column_is_taken_by_its_whole_name() -> None:
+    grid = [
+        [
+            "PointID",
+            "Depth",
+            "Cone_Resistance",
+            "Filtered_Cone_Resistance",
+            "Friction_Ratio",
+            "Friction_Angle_1",
+            "Sleeve_Friction_Resistance",
+            "Porewater_Pressure_1",
+            "Porewater_Pressure_2",
+        ],
+        *[["BH1", *row[:6], None, row[6]] for row in _data(7)],
+    ]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 1, "qc": 2, "fs": 6, "u": 8}
+
+
+def test_a_table_without_a_pore_pressure_is_a_table() -> None:
+    grid = [["Depth (m)", "qc (MPa)", "fs (MPa)", "Incl. X", "Incl. Y"], *_data(5)]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2}
+    assert table.listed
+
+
+def test_a_pore_pressure_column_without_numbers_is_left_out_with_a_note() -> None:
+    grid = [
+        ["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"],
+        *[[*row[:3], None] for row in _data(4)],
+    ]
+
+    table = _table(grid)
+
+    assert "u" not in table.columns
+    assert table.notes == ("the column 'u2 (MPa)' holds too few numbers",)
+
+
+def test_readings_set_at_the_depth_of_the_sleeve_are_taken_first() -> None:
+    # One make of logger writes each reading twice: as logged, and "clean",
+    # with the sleeve friction moved to the depth at which the sleeve was.
+    grid = [
+        [
+            "Depth (m)",
+            "qc Clean (MPa)",
+            "fs Clean (MPa)",
+            "u2 Clean (MPa)",
+            "Remarks",
+            "qc (MPa)",
+            "fs (MPa)",
+            "u2 (MPa)",
+        ],
+        *[[*row[:4], None, *row[4:]] for row in _data(7)],
+    ]
+
+    assert _places(_table(grid)) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+
+
+def test_a_normalised_pore_pressure_named_u2_is_not_the_measurement() -> None:
+    # An interpretation program writes the measured pore pressure as "u" and,
+    # among its results, a normalised one as "U2".
+    grid = [
+        ["No", "Depth (m)", "qc (MPa)", "fs (kPa)", "u (kPa)", "qt (MPa)", "Bq", "U2"],
+        *[[place, *row] for place, row in enumerate(_data(7))],
+    ]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 1, "qc": 2, "fs": 3, "u": 4}
+    assert table.listed
+
+
+def test_a_depth_named_top() -> None:
+    grid = [
+        ["POINT_ID", "ITEM", "TOP", "qc", "qcClean", "fs", "fsClean", "u2", "u2Clean"],
+        *[["CPT01", 1, *row] for row in _data(7)],
+    ]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 2, "qc": 4, "fs": 6, "u": 8}
+    assert table.listed
+
+
+def test_cleaned_readings_are_taken_where_they_are_all_there_is() -> None:
+    grid = [
+        ["Depth (m)", "qc Clean (MPa)", "fs Clean (MPa)", "u2 Clean (MPa)"],
+        *_data(4),
+    ]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+    assert table.listed
+
+
+def test_names_not_seen_together_are_taken_and_flagged() -> None:
+    grid = [["H [m]", "Cone (MPa)", "fs [MPa]", "pwp"], *_data(4)]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+    assert not table.listed
+    assert "this combination of names has not been seen before" in table.notes
+
+
+def test_names_not_seen_together_can_be_refused() -> None:
+    grid = [["H [m]", "Cone (MPa)", "fs [MPa]", "pwp"], *_data(4)]
+    strict = dataclasses.replace(RULES, take_unlisted=False)
+
+    refused = _no_table(grid, strict)
+
+    assert refused.reason == (
+        "the names 'h', 'cone', 'fs', 'pwp' have not been seen together in a header"
+    )
+
+
+def test_a_pore_pressure_new_to_the_other_names_is_taken_and_flagged() -> None:
+    # "depth, qc, fs" is listed without a pore pressure, but this header has one.
+    grid = [["Depth", "qc", "fs", "Pore pressure"], *_data(4)]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+    assert not table.listed
+
+
+@pytest.mark.parametrize(
+    ("header", "reason"),
+    [
+        (
+            ["Test no", "Depth(m)", "Blows", "Torque(Nm)"],
+            "no row names two of the depth, the cone resistance and the sleeve friction",
+        ),
+        (
+            ["Depth [cm]", "Time [s]", "U2 [kPa]", "qc [MPa]"],
+            "the header names no sleeve friction",
+        ),
+        (
+            ["Tip qcn (atm)", "qc", "fs", "Ic"],
+            "the header names no depth",
+        ),
+    ],
+)
+def test_a_sheet_that_is_not_a_sounding(header: list[object], reason: str) -> None:
+    refused = _no_table([header, *_data(4)])
+
+    assert refused.reason == reason
+    assert refused.header == tuple(header)
+
+
+def test_a_sheet_of_numbers_without_names() -> None:
+    refused = _no_table(_data(4))
+
+    assert refused.reason == (
+        "no row names two of the depth, the cone resistance and the sleeve friction"
+    )
+    assert refused.header == ()
+
+
+def test_a_header_without_numbers_under_it() -> None:
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        ["m", "MPa", "MPa", "MPa"],
+        ["no data", None, None, None],
+    ]
+
+    assert _no_table(grid).reason == "no rows of numbers under the header"
+
+
+def test_a_named_column_must_hold_numbers() -> None:
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        *[
+            [row[0], row[1] if place < 3 else None, row[2], row[3]]
+            for place, row in enumerate(_data(4))
+        ],
+    ]
+
+    assert (
+        _no_table(grid).reason
+        == "the column of the cone resistance holds too few numbers"
+    )
+
+
+def test_the_data_end_at_a_blank_row_and_what_follows_is_counted() -> None:
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        *_data(4),
+        [None, None, None, None],
+        [1.0, 2.0, 3.0, 4.0],
+        [2.0, 2.0, 3.0, 4.0],
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows == tuple(range(1, 1 + ROWS))
+    assert table.notes == (
+        "2 rows of numbers below the end of the table were not taken",
+    )
+
+
+def test_the_data_end_where_the_depth_holds_words() -> None:
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        *_data(4),
+        ["Dissipation test", None, None, None],
+        [1.0, 2.0, 3.0, 4.0],
+    ]
+
+    assert _table(grid).data_rows == tuple(range(1, 1 + ROWS))
+
+
+def test_a_row_without_a_depth_is_passed_over() -> None:
+    data = _data(4)
+    grid = [
+        ["Depth", "qc", "fs", "u2", "Remarks"],
+        *data[:5],
+        [None, None, None, None, "rod change"],
+        *data[5:],
+    ]
+
+    assert _table(grid).data_rows == (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13)
+
+
+def test_numbers_written_as_text_are_numbers() -> None:
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        *[[str(cell) for cell in row] for row in _data(4)],
+    ]
+
+    assert len(_table(grid).data_rows) == ROWS
+
+
+def test_the_second_header_of_a_sheet_is_tried_if_the_first_has_no_data() -> None:
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        ["Summary of the columns", None, None, None],
+        [None, None, None, None],
+        ["Remarks", "Depth (m)", "qc (MPa)", "fs (MPa)"],
+        *[[None, *row[:3]] for row in _data(4)],
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 3
+    assert _places(table) == {"depth": 1, "qc": 2, "fs": 3}
+
+
+@pytest.mark.parametrize(
+    ("cell", "value"),
+    [
+        (1, 1.0),
+        (0.25, 0.25),
+        (" 1.5 ", 1.5),
+        ("-0.002", -0.002),
+        ("1e-3", 0.001),
+        ("", None),
+        ("nan", None),
+        ("inf", None),
+        (float("nan"), None),
+        (None, None),
+        (True, None),
+        ("1,5", None),
+        ("Disabled", None),
+    ],
+)
+def test_what_is_a_number(cell: object, value: float | None) -> None:
+    assert tables.number(cell) == value
+
+
+def test_the_table_goes_on_after_a_row_of_words_inside_it() -> None:
+    # A row of averages written into the data: the depths go on after it.
+    data = _data(4, rows=30)
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        *data[:25],
+        ["AVERAGE", 16.8, None, None],
+        *data[25:],
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows == (*range(1, 26), *range(27, 32))
+    assert table.notes == ("the table goes on after 1 break",)
+
+
+def test_the_table_goes_on_after_its_header_is_written_again() -> None:
+    # A sheet laid out for printing: every page starts with the header.
+    data = _data(4, rows=30)
+    header = [["Depth", "qc", "fs", "u2"], ["m", "MPa", "MPa", "MPa"]]
+    grid = [*header, *data[:15], [None] * 4, *header, *data[15:]]
+
+    table = _table(grid)
+
+    assert table.data_rows == (*range(2, 17), *range(20, 35))
+    assert table.columns["qc"].unit == "mpa"
+
+
+def test_a_table_does_not_go_on_into_one_whose_depths_start_again() -> None:
+    data = _data(4, rows=30)
+    grid = [["Depth", "qc", "fs", "u2"], *data, ["Test 2", None, None, None], *data]
+
+    table = _table(grid)
+
+    assert table.data_rows == tuple(range(1, 31))
+    assert table.notes == (
+        "30 rows of numbers below the end of the table were not taken",
+    )
+
+
+def test_a_table_does_not_go_on_after_a_long_break() -> None:
+    data = _data(4, rows=30)
+    grid = [["Depth", "qc", "fs", "u2"], *data[:15], *([[None] * 4] * 8), *data[15:]]
+
+    assert _table(grid).data_rows == tuple(range(1, 16))

@@ -16,6 +16,15 @@ SUFFIXES = frozenset({".xls", ".xlsx", ".xlsm", ".csv", ".txt"})
 
 _ZIP_START = b"PK\x03\x04"
 _OLE_START = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+# The stream of an old workbook (BIFF2 to BIFF8) written without the container
+# that usually holds it: the record that begins a workbook, and its length.
+_BARE_STREAM_STARTS = (
+    b"\x09\x00\x04\x00",
+    b"\x09\x02\x06\x00",
+    b"\x09\x04\x06\x00",
+    b"\x09\x08\x08\x00",
+    b"\x09\x08\x10\x00",
+)
 _DELIMITERS = (",", ";", "\t", "|")
 # How much of a text file is looked at to choose its delimiter.
 _DELIMITER_SAMPLE_CHARACTERS = 20_000
@@ -77,6 +86,24 @@ def _read_text(path: Path, data: bytes) -> dict[str, list[list[Any]]]:
         raise UnreadableFileError(message) from error
 
 
+def is_workbook(data: bytes) -> bool:
+    """Say whether the content of a file is a workbook.
+
+    Parameters
+    ----------
+    data : bytes
+        The content of a file, or its first bytes.
+
+    Returns
+    -------
+    bool
+        True if it starts as a workbook does, in the newer format, the
+        older, or the older without its container; a file with the
+        extension of a workbook is often delimited text.
+    """
+    return data.startswith((_ZIP_START, _OLE_START, *_BARE_STREAM_STARTS))
+
+
 def read_grids(path: Path) -> dict[str, list[list[Any]]]:
     """Read the cells of every sheet of a file.
 
@@ -103,12 +130,9 @@ def read_grids(path: Path) -> dict[str, list[list[Any]]]:
         data = path.read_bytes()
     except OSError as error:
         raise UnreadableFileError(f"{path.name}: {error}") from error
-    if data.startswith(_ZIP_START):
-        engine = "openpyxl"
-    elif data.startswith(_OLE_START):
-        engine = "xlrd"
-    else:
+    if not is_workbook(data):
         return _read_text(path, data)
+    engine = "openpyxl" if data.startswith(_ZIP_START) else "xlrd"
     try:
         frames = pd.read_excel(path, sheet_name=None, header=None, engine=engine)
     except Exception as error:

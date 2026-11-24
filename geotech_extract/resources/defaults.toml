@@ -8,6 +8,58 @@
 [parameters.cpt]
 # A column whose name contains one of these is chosen only when there is no
 # alternative.
+# The names of the columns of a CPT table, as the names that stand together
+# in one header: depth, cone resistance, sleeve friction and pore pressure
+# (empty for a cone without a pore pressure sensor). A header cell is
+# lower-cased, its underscores become spaces, and its unit ("[MPa]", "(kPa)",
+# "in MPa"), a column number in brackets and a symbol in brackets ("(qc)")
+# are taken off; what is left must be exactly a name. Of two combinations
+# that a header holds, the one listed first is taken. Every combination here
+# has been seen in source files. The pore pressure stored is the one at the
+# cone's shoulder (u2): names for another place (u1, u3) are not listed.
+# What to do with a table whose header names the depth, the cone resistance
+# and the sleeve friction with names from the list below, but not in a
+# combination that is listed. true: the table is taken, and the report of
+# the sheets says that its combination has not been seen before. false: the
+# table is not taken, and the report says why.
+take_unlisted_column_name_combinations = true
+
+column_name_combinations = [
+  # One make of logger writes each reading twice: as logged, and "clean",
+  # with the sleeve friction set at the depth at which the sleeve was. The
+  # clean readings are the ones to take where a table has both.
+  ["depth", "qc clean", "fs clean", "u2 clean"],
+  ["depth", "qcclean", "fsclean", "u2clean"],
+  ["top", "qcclean", "fsclean", "u2clean"],
+  # "u" before "u2": a table that has both is the output of an
+  # interpretation program, whose "U2" is a normalised pore pressure.
+  ["depth", "qc", "fs", "u"],
+  ["depth", "qc", "fs", "u2"],
+  ["depth", "qc", "fs", "pwp"],
+  # A depth before a length along the rods, which is not corrected for the
+  # inclination of the cone.
+  ["penetration depth", "qc", "fs", "u"],
+  ["h", "qc", "fs", "u2"],
+  ["top", "qc", "fs", "u2"],
+  ["depth", "cone resistance", "sleeve friction", "dynamic pore pressure"],
+  ["depth", "uncorrected cone resistance", "sleeve friction", "dynamic pore pressure"],
+  ["depth", "cone resistance", "local friction", "pore pressure"],
+  ["test depth", "cone resistance", "local friction", "pore pressure"],
+  ["test length", "cone resistance", "local friction", "pore pressure u2"],
+  ["test length", "measured cone resistance", "local friction", "pore pressure u2"],
+  ["test length", "cone resistance", "local friction", "pore pressure"],
+  ["depth", "cone", "friction", "pore 2"],
+  ["depth", "cone", "friction", "pore2"],
+  ["depth", "cone resistance", "sleeve friction resistance", "porewater pressure 2"],
+  ["depth", "tip pressure", "friction sleeve", "pore pressure"],
+  ["depth", "tip stress unc", "sleeve stress", "pore pressure"],
+  ["depth", "cone resistance", "friction resistance", "pore presure"],
+  # Without a pore pressure.
+  ["depth", "qc", "fs", ""],
+  ["h", "qc", "fs", ""],
+  ["depth", "cone resistance", "local friction", ""],
+  ["test length", "cone resistance", "local friction", ""],
+]
 avoid_columns_containing_if_possible = ["clean"]
 min_num_data_points_per_column = 3
 min_numerical_surplus_per_row = 3

@@ -69,6 +69,10 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A workbook of the 1990s formats written without its container (a bare
+  stream, as some sounding software writes `.xls` files) is read as a
+  workbook by the search for velocity profiles. It was read as text and gave
+  nothing.
 - Of two copies of a sounding, deduplication keeps the one with more
   measured channels. Two copies are compared on the channels both hold, so
   a copy whose pore pressure is empty matches one that has it; the copy

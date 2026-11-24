@@ -1,0 +1,596 @@
+"""Find the table of a sounding in the cells of a sheet.
+
+A sheet is a grid of cells: a worksheet, a text file, or the table of one
+sounding in an AGS file. The table of a sounding is found by its header: a
+row whose cells are exactly the names of the depth, the cone resistance and
+the sleeve friction (see :mod:`geotech_extract.cpt.names`). Which column is
+which is decided by those names alone; the numbers decide only where the
+table begins and ends and whether a named column holds anything.
+"""
+
+import math
+import numbers
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Self
+
+import numpy as np
+
+from geotech_extract.cpt import names
+from geotech_extract.cpt.names import HeaderCell
+from geotech_extract.parameters import CptParameters
+
+Grid = Sequence[Sequence[Any]]
+"""The cells of a sheet, row by row. The rows need not be of one length."""
+
+NO_NAMES = "no row names two of the depth, the cone resistance and the sleeve friction"
+NO_DATA = "no rows of numbers under the header"
+UNLISTED = "this combination of names has not been seen before"
+
+_REQUIRED = ("depth", "qc", "fs")
+_WORDS = {
+    "depth": "depth",
+    "qc": "cone resistance",
+    "fs": "sleeve friction",
+    "u": "pore pressure",
+}
+# A header may name a column in a row above its names row: "Depth" over an
+# empty cell of the row that holds "qc", "fs" and "u2".
+_ROWS_ABOVE = 2
+# Between the names and the data there may be rows of units and blank rows.
+_ROWS_BETWEEN = 4
+# A table goes on after a break of at most this many rows that are not data
+# (a row of averages, a blank row and the header written again for a new
+# page), if its depths go on within this many of their usual steps.
+_ROWS_OF_A_BREAK = 6
+_STEPS_OVER_A_BREAK = 10
+
+
+@dataclass(frozen=True)
+class Rules:
+    """What decides whether a sheet holds the table of a sounding.
+
+    Attributes
+    ----------
+    names : names.Lexicon
+        The names of the columns, each with its quantity.
+    combinations : tuple[tuple[str, str, str, str], ...]
+        The names that have been seen together in a header, for the depth,
+        the cone resistance, the sleeve friction and the pore pressure (or
+        an empty text), in order of preference.
+    take_unlisted : bool
+        Whether a table is taken whose names are not a listed combination.
+    min_numbers : int
+        A column must hold more numbers than this to be taken.
+    """
+
+    names: names.Lexicon
+    combinations: tuple[tuple[str, str, str, str], ...]
+    take_unlisted: bool
+    min_numbers: int
+
+    @classmethod
+    def of(cls, parameters: CptParameters) -> Self:
+        """Take the rules from the parameters of the CPT extraction.
+
+        Parameters
+        ----------
+        parameters : CptParameters
+            The parameters.
+
+        Returns
+        -------
+        Self
+            The rules.
+        """
+        combinations = tuple(
+            (
+                names.as_listed(depth),
+                names.as_listed(qc),
+                names.as_listed(fs),
+                names.as_listed(u),
+            )
+            for depth, qc, fs, u in parameters.column_name_combinations
+        )
+        return cls(
+            names=names.lexicon(combinations),
+            combinations=combinations,
+            take_unlisted=parameters.take_unlisted_column_name_combinations,
+            min_numbers=parameters.min_num_data_points_per_column,
+        )
+
+
+@dataclass(frozen=True)
+class Column:
+    """A column of a table and what its header says of it.
+
+    Attributes
+    ----------
+    quantity : str
+        ``depth``, ``qc``, ``fs`` or ``u``.
+    index : int
+        The place of the column in the grid, from 0.
+    name : str
+        The name it was known by, as it is listed.
+    header : str
+        The cell that names it, as written.
+    unit : str or None
+        The unit stated for it, in the cell that names it or in a row of
+        units; None if none is stated.
+    factor : float or None
+        What brings a value in that unit to metres or megapascals.
+    """
+
+    quantity: str
+    index: int
+    name: str
+    header: str
+    unit: str | None
+    factor: float | None
+
+
+@dataclass(frozen=True)
+class Table:
+    """The table of a sounding.
+
+    Attributes
+    ----------
+    names_row : int
+        The row of the grid that names the columns, from 0.
+    header_rows : tuple[int, ...]
+        The rows that the names and the units were read from.
+    data_rows : tuple[int, ...]
+        The rows that hold a depth, in the order of the grid.
+    columns : Mapping[str, Column]
+        The column of the depth, the cone resistance and the sleeve
+        friction, and of the pore pressure if the table has one.
+    listed : bool
+        Whether the names of the columns are a listed combination.
+    notes : tuple[str, ...]
+        What else the report of the sheets should say of the table.
+    """
+
+    names_row: int
+    header_rows: tuple[int, ...]
+    data_rows: tuple[int, ...]
+    columns: Mapping[str, Column]
+    listed: bool
+    notes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NoTable:
+    """Why a sheet gives no table of a sounding.
+
+    Attributes
+    ----------
+    reason : str
+        Why.
+    names_row : int or None
+        The row that came nearest to a header, if any names a quantity.
+    header : tuple[Any, ...]
+        The cells of that row that hold something, as written.
+    """
+
+    reason: str
+    names_row: int | None
+    header: tuple[Any, ...]
+
+
+def number(cell: object) -> float | None:
+    """Read a cell as a number.
+
+    Parameters
+    ----------
+    cell : object
+        A cell of a grid.
+
+    Returns
+    -------
+    float or None
+        The number the cell holds, as a number or as text; None if it holds
+        none, or one that is not finite.
+    """
+    if isinstance(cell, bool):
+        return None
+    if isinstance(cell, numbers.Real):
+        value = float(cell)
+    elif isinstance(cell, str):
+        try:
+            value = float(cell)
+        except ValueError:
+            return None
+    else:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _holds_something(cell: object) -> bool:
+    """Say whether a cell is not empty.
+
+    Parameters
+    ----------
+    cell : object
+        A cell of a grid.
+
+    Returns
+    -------
+    bool
+        False for None, a missing number and text of white space only.
+    """
+    if cell is None:
+        return False
+    if isinstance(cell, str):
+        return bool(cell.strip())
+    return not (isinstance(cell, float) and math.isnan(cell))
+
+
+def _cell(row: Sequence[Any], index: int) -> object:
+    """Give a cell of a row that may be shorter than the table.
+
+    Parameters
+    ----------
+    row : Sequence[Any]
+        A row of a grid.
+    index : int
+        A column.
+
+    Returns
+    -------
+    object
+        The cell, or None beyond the end of the row.
+    """
+    return row[index] if index < len(row) else None
+
+
+def _written(row: Sequence[Any]) -> tuple[Any, ...]:
+    """Give the cells of a row that hold something.
+
+    Parameters
+    ----------
+    row : Sequence[Any]
+        A row of a grid.
+
+    Returns
+    -------
+    tuple[Any, ...]
+        Those cells, as written.
+    """
+    return tuple(cell for cell in row if _holds_something(cell))
+
+
+def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
+    """Find the table of a sounding in a sheet.
+
+    The header is a row that names two or more of the depth, the cone
+    resistance and the sleeve friction, with the rows that stand directly
+    above and below it. Each such row of the sheet is tried from the top, and
+    the first that has a table under it is taken.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    rules : Rules
+        The names of the columns and what to do with them.
+
+    Returns
+    -------
+    Table or NoTable
+        The table, or why the sheet gives none: the reason of the first
+        header tried, if the sheet has one.
+    """
+    read: dict[str, HeaderCell] = {}
+    parsed: dict[int, list[HeaderCell]] = {}
+    candidates: list[int] = []
+    for index, row in enumerate(grid):
+        if not any(isinstance(cell, str) and cell.strip() for cell in row):
+            continue
+        cells = []
+        for cell in row:
+            key = cell if isinstance(cell, str) else ""
+            if key not in read:
+                read[key] = names.read_cell(key, rules.names)
+            cells.append(read[key])
+        parsed[index] = cells
+        if len(_quantities(cells) & set(_REQUIRED)) >= 2:
+            candidates.append(index)
+
+    headers = set(candidates)
+    first_failure: NoTable | None = None
+    tried: set[int] = set()
+    for index in candidates:
+        if index in tried:
+            continue
+        last = index
+        while last + 1 in headers:
+            last += 1
+        tried.update(range(index, last + 1))
+        # Of rows of names that stand together, the one that names the most
+        # is the names row, and the upper one if they name as many.
+        names_row = max(
+            range(index, last + 1),
+            key=lambda row: (len(_quantities(parsed[row])), -row),
+        )
+        found = _table_under(grid, parsed, names_row, last, headers, rules)
+        if isinstance(found, Table):
+            return found
+        first_failure = first_failure or found
+    if first_failure is not None:
+        return first_failure
+    nearest = max(
+        (row for row, cells in parsed.items() if _quantities(cells)),
+        key=lambda row: (len(_quantities(parsed[row])), -row),
+        default=None,
+    )
+    header = () if nearest is None else _written(grid[nearest])
+    return NoTable(NO_NAMES, nearest, header)
+
+
+def _quantities(cells: Sequence[HeaderCell]) -> set[str]:
+    """Give the quantities that the cells of a row name.
+
+    Parameters
+    ----------
+    cells : Sequence[HeaderCell]
+        The cells of a row, as read.
+
+    Returns
+    -------
+    set[str]
+        The quantities.
+    """
+    return {cell.quantity for cell in cells if cell.quantity is not None}
+
+
+def _table_under(
+    grid: Grid,
+    parsed: Mapping[int, Sequence[HeaderCell]],
+    names_row: int,
+    last_header_row: int,
+    headers: set[int],
+    rules: Rules,
+) -> Table | NoTable:
+    """Read the table under a row of names.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    parsed : Mapping[int, Sequence[HeaderCell]]
+        What the cells of each row that holds text say.
+    names_row : int
+        The row of names.
+    last_header_row : int
+        The last of the rows of names that stand together with it.
+    headers : set[int]
+        Every row of the sheet that could be a row of names.
+    rules : Rules
+        The names of the columns and what to do with them.
+
+    Returns
+    -------
+    Table or NoTable
+        The table, or why there is none under this row.
+    """
+    cells = parsed[names_row]
+    refusal_header = _written(grid[names_row])
+    named = {index: cell for index, cell in enumerate(cells) if cell.quantity}
+    header_rows = [names_row]
+    for above in range(names_row - 1, names_row - 1 - _ROWS_ABOVE, -1):
+        if above < 0 or above not in parsed:
+            break
+        gave = False
+        for index, cell in enumerate(parsed[above]):
+            taken = index in named or (index < len(cells) and cells[index].text)
+            if (
+                cell.quantity
+                and not taken
+                and cell.quantity not in _quantities(list(named.values()))
+            ):
+                named[index] = cell
+                gave = True
+        if gave:
+            header_rows.append(above)
+
+    missing = [q for q in _REQUIRED if q not in _quantities(list(named.values()))]
+    if missing:
+        reason = "the header names no " + " and no ".join(_WORDS[q] for q in missing)
+        return NoTable(reason, names_row, refusal_header)
+    depth_columns = [index for index, cell in named.items() if cell.quantity == "depth"]
+
+    def holds_a_depth(row: Sequence[Any]) -> bool:
+        return any(number(_cell(row, index)) is not None for index in depth_columns)
+
+    unit_of_column: dict[int, HeaderCell] = {}
+    unit_of_quantity: dict[str, HeaderCell] = {}
+    first = None
+    for below in range(names_row + 1, min(len(grid), names_row + 2 + _ROWS_BETWEEN)):
+        if holds_a_depth(grid[below]):
+            first = below
+            break
+        if below in headers and below > last_header_row:
+            break
+        gave = False
+        for index, cell in enumerate(parsed.get(below, ())):
+            if cell.unit is None:
+                continue
+            gave = True
+            if cell.quantity is None:
+                unit_of_column.setdefault(index, cell)
+            else:
+                # A cell that names a quantity and a unit says the unit of
+                # that quantity, in whichever column the names row has it.
+                unit_of_quantity.setdefault(cell.quantity, cell)
+        if gave:
+            header_rows.append(below)
+    if first is None:
+        return NoTable(NO_DATA, names_row, refusal_header)
+
+    def depth_in(row: Sequence[Any]) -> float | None:
+        found = (number(_cell(row, index)) for index in depth_columns)
+        return next((depth for depth in found if depth is not None), None)
+
+    data_rows: list[int] = []
+    steps: list[float] = []
+    last: float | None = None
+    breaks = 0
+    left_below = 0
+    # How many rows that are not data have passed since the table ended;
+    # None while the table goes on, and for good once it cannot go on.
+    since_the_end: int | None = None
+    over = False
+    for index in range(first, len(grid)):
+        row = grid[index]
+        depth = depth_in(row)
+        if depth is None:
+            if since_the_end is not None:
+                since_the_end += 1
+            elif not _written(row) or any(
+                _holds_something(_cell(row, column)) for column in depth_columns
+            ):
+                # The table ends at a blank row and where its depth holds words.
+                since_the_end = 1
+            continue
+        if since_the_end is not None:
+            # A row of words or a header written again may stand inside a
+            # table: the table goes on if the depths go on where they were.
+            reach = (
+                max(_STEPS_OVER_A_BREAK * float(np.median(steps)), 0.25) if steps else 0
+            )
+            goes_on = (
+                not over
+                and last is not None
+                and since_the_end <= _ROWS_OF_A_BREAK
+                and 0 <= depth - last <= reach
+            )
+            if not goes_on:
+                over = True
+                left_below += 1
+                continue
+            since_the_end = None
+            breaks += 1
+        if last is not None and depth > last:
+            steps.append(depth - last)
+        last = depth
+        data_rows.append(index)
+
+    def column(index: int, cell: HeaderCell) -> Column:
+        stated = cell if cell.unit else unit_of_quantity.get(cell.quantity or "")
+        if stated is None:
+            below_it = unit_of_column.get(index)
+            if (
+                below_it is not None
+                and names.kind_of(below_it.unit) == names.KIND_OF[cell.quantity or ""]
+            ):
+                stated = below_it
+        return Column(
+            cell.quantity or "",
+            index,
+            cell.name or "",
+            cell.text,
+            None if stated is None else stated.unit,
+            None if stated is None else stated.factor,
+        )
+
+    usable: list[Column] = []
+    empty: list[HeaderCell] = []
+    for index, cell in sorted(named.items()):
+        held = sum(number(_cell(grid[row], index)) is not None for row in data_rows)
+        if held > rules.min_numbers:
+            usable.append(column(index, cell))
+        else:
+            empty.append(cell)
+
+    chosen = _listed_columns(usable, rules)
+    listed = chosen is not None
+    if chosen is None:
+        chosen = _columns_one_by_one(usable, rules)
+        missing = [q for q in _REQUIRED if q not in chosen]
+        if missing:
+            reason = f"the column of the {_WORDS[missing[0]]} holds too few numbers"
+            return NoTable(reason, names_row, refusal_header)
+        if not rules.take_unlisted:
+            together = ", ".join(repr(column.name) for column in chosen.values())
+            reason = f"the names {together} have not been seen together in a header"
+            return NoTable(reason, names_row, refusal_header)
+    notes = [
+        f"the column {cell.text!r} holds too few numbers"
+        for cell in empty
+        if cell.quantity not in chosen
+    ]
+    if not listed:
+        notes.append(UNLISTED)
+    if breaks:
+        notes.append(f"the table goes on after {breaks} break{'s' * (breaks > 1)}")
+    if left_below:
+        notes.append(
+            f"{left_below} rows of numbers below the end of the table were not taken"
+        )
+    return Table(
+        names_row,
+        tuple(sorted(header_rows)),
+        tuple(data_rows),
+        chosen,
+        listed,
+        tuple(notes),
+    )
+
+
+def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column] | None:
+    """Choose the columns of the first listed combination that the table holds.
+
+    Parameters
+    ----------
+    usable : Sequence[Column]
+        The named columns that hold numbers, from the left.
+    rules : Rules
+        The combinations of names.
+
+    Returns
+    -------
+    dict[str, Column] or None
+        The column of each quantity, by the first listed combination whose
+        names all have a column: of several columns with one name, the
+        leftmost. A combination without a pore pressure fits only a table
+        that has no column of a pore pressure. None if no combination fits.
+    """
+    by_name: dict[str, Column] = {}
+    for column in usable:
+        by_name.setdefault(column.name, column)
+    has_a_pore_pressure = any(column.quantity == "u" for column in usable)
+    for combination in rules.combinations:
+        wanted = [name for name in combination if name]
+        if not all(name in by_name for name in wanted):
+            continue
+        if not combination[3] and has_a_pore_pressure:
+            continue
+        return {by_name[name].quantity: by_name[name] for name in wanted}
+    return None
+
+
+def _columns_one_by_one(usable: Sequence[Column], rules: Rules) -> dict[str, Column]:
+    """Choose a column for each quantity where no listed combination fits.
+
+    Parameters
+    ----------
+    usable : Sequence[Column]
+        The named columns that hold numbers.
+    rules : Rules
+        The combinations of names, whose order is the order of preference.
+
+    Returns
+    -------
+    dict[str, Column]
+        For each quantity that has a column, the one whose name comes first
+        in the combinations, and of those the leftmost; in the order depth,
+        cone resistance, sleeve friction, pore pressure.
+    """
+    place: dict[str, int] = {}
+    for combination in rules.combinations:
+        for name in combination:
+            place.setdefault(name, len(place))
+    best: dict[str, Column] = {}
+    for column in sorted(usable, key=lambda c: (place[c.name], c.index)):
+        best.setdefault(column.quantity, column)
+    return {q: best[q] for q in names.QUANTITIES if q in best}

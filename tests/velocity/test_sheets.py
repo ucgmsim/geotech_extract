@@ -84,3 +84,37 @@ def test_text_that_cannot_be_split_into_cells_says_so(tmp_path: Path) -> None:
 
     with pytest.raises(sheets.UnreadableFileError, match=r"long\.txt: Error: field"):
         sheets.read_grids(path)
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        b"\x09\x00\x04\x00",
+        b"\x09\x02\x06\x00",
+        b"\x09\x04\x06\x00",
+        b"\x09\x08\x08\x00",
+        b"\x09\x08\x10\x00",
+    ],
+)
+def test_a_workbook_stream_without_its_container_is_a_workbook(
+    start: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Sounding software of the 1990s writes the stream of an old workbook
+    # (BIFF2 to BIFF8) bare; the files are named ".xls" and are not text.
+    path = tmp_path / "CPT_1_Raw01.xls"
+    path.write_bytes(start + b"\x00\x04\x00\x01chater")
+    engines = []
+
+    def read_excel(*_args: object, engine: str, **_kwargs: object) -> dict:
+        engines.append(engine)
+        return {}
+
+    monkeypatch.setattr(sheets.pd, "read_excel", read_excel)
+
+    assert sheets.is_workbook(path.read_bytes())
+    assert sheets.read_grids(path) == {}
+    assert engines == ["xlrd"]
+
+
+def test_text_that_starts_with_a_tab_is_not_a_workbook() -> None:
+    assert not sheets.is_workbook(b"\x09Depth\x09qc\x09fs")

@@ -21,6 +21,8 @@ _CPT_KEYS = (
     "known_special_cases",
     "column_data_validation",
     "infer_wrong_units_thresholds",
+    "take_unlisted_column_name_combinations",
+    "column_name_combinations",
 )
 _SUPPLEMENTAL_KEYS = ("gwl_no_water_sentinels", "allowed_bounds")
 _BOUND_KEYS = (
@@ -54,6 +56,14 @@ class CptParameters:
 
     Parameters
     ----------
+    take_unlisted_column_name_combinations : bool
+        Whether a table is taken whose header names its columns with known
+        names in a combination that is not listed.
+    column_name_combinations : tuple[tuple[str, str, str, str], ...]
+        The names of the columns for the depth, the cone resistance, the
+        sleeve friction and the pore pressure that stand together in one
+        header, in order of preference; the last is empty for a table
+        without a pore pressure.
     search_patterns : Mapping[str, Mapping[str, Sequence[str]]]
         For each of ``depth``, ``qc``, ``fs`` and ``u``, the ``characters``
         and ``substrings`` that identify that column's header.
@@ -73,6 +83,8 @@ class CptParameters:
         Thresholds used to infer that a column is not in its expected unit.
     """
 
+    take_unlisted_column_name_combinations: bool
+    column_name_combinations: tuple[tuple[str, str, str, str], ...]
     search_patterns: Mapping[str, Mapping[str, Sequence[str]]]
     avoid_columns_containing_if_possible: tuple[str, ...]
     min_num_data_points_per_column: int
@@ -205,6 +217,47 @@ def _checked_table(
     return table
 
 
+def _combinations(listed: object) -> tuple[tuple[str, str, str, str], ...]:
+    """Check the combinations of column names.
+
+    Parameters
+    ----------
+    listed : object
+        The value of ``parameters.cpt.column_name_combinations``.
+
+    Returns
+    -------
+    tuple[tuple[str, str, str, str], ...]
+        The combinations, each as four names.
+
+    Raises
+    ------
+    ConfigError
+        If the value is not a list of lists of four texts, or a combination
+        has no name for the depth, the cone resistance or the sleeve
+        friction.
+    """
+    key = "parameters.cpt.column_name_combinations"
+    if not isinstance(listed, list):
+        raise ConfigError(f"{key} must be a list of lists of four names")
+    combinations = []
+    for combination in listed:
+        if (
+            not isinstance(combination, list)
+            or len(combination) != 4
+            or not all(isinstance(name, str) for name in combination)
+            or not all(name.strip() for name in combination[:3])
+        ):
+            message = (
+                f"{key}: {combination!r} is not four names (depth, cone "
+                "resistance, sleeve friction, and a pore pressure or an empty text)"
+            )
+            raise ConfigError(message)
+        depth, qc, fs, u = combination
+        combinations.append((depth, qc, fs, u))
+    return tuple(combinations)
+
+
 def cpt_parameters(parameters: Mapping[str, Any]) -> CptParameters:
     """Build the CPT trace extraction parameters.
 
@@ -225,6 +278,10 @@ def cpt_parameters(parameters: Mapping[str, Any]) -> CptParameters:
     """
     table = _checked_table(parameters, "cpt", "parameters.cpt", _CPT_KEYS)
     return CptParameters(
+        take_unlisted_column_name_combinations=bool(
+            table["take_unlisted_column_name_combinations"]
+        ),
+        column_name_combinations=_combinations(table["column_name_combinations"]),
         search_patterns=table["search_patterns"],
         avoid_columns_containing_if_possible=tuple(
             table["avoid_columns_containing_if_possible"]

@@ -23,6 +23,14 @@ def test_cpt_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
         "h ",
     ]
     assert cpt.avoid_columns_containing_if_possible == ("clean",)
+    assert cpt.take_unlisted_column_name_combinations is True
+    assert cpt.column_name_combinations[0] == (
+        "depth",
+        "qc clean",
+        "fs clean",
+        "u2 clean",
+    )
+    assert ("depth", "qc", "fs", "") in cpt.column_name_combinations
     assert cpt.min_num_data_points_per_column == 3
     assert cpt.min_numerical_surplus_per_row == 3
     assert cpt.known_missing_value_placeholders[:2] == (9999, -8.888)
@@ -191,3 +199,22 @@ def test_velocity_bounds_must_be_a_smaller_then_a_larger_number(
         match=r"parameters\.velocity\.s_wave_bounds_m_per_s must be a smaller then",
     ):
         parameters.velocity_parameters(defaults)
+
+
+@pytest.mark.parametrize(
+    "combinations",
+    [
+        "depth, qc, fs",
+        [["depth", "qc", "fs"]],
+        [["depth", "qc", "", "u2"]],
+        [["depth", "qc", "fs", 2]],
+    ],
+)
+def test_combinations_of_column_names_that_are_not_four_names_are_refused(
+    combinations: object,
+) -> None:
+    table = dict(load_defaults()["parameters"])
+    table["cpt"] = {**table["cpt"], "column_name_combinations": combinations}
+
+    with pytest.raises(ConfigError, match=r"parameters\.cpt\.column_name_combinations"):
+        parameters.cpt_parameters(table)

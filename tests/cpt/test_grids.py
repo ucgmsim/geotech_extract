@@ -1,0 +1,216 @@
+"""Reading the files of a CPT record as grids of cells."""
+
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+from geotech_extract.cpt import grids
+from tests.cpt import synthetic
+
+
+def _write(path: Path, text: str, encoding: str = "utf-8") -> Path:
+    path.write_bytes(text.encode(encoding))
+    return path
+
+
+def test_a_delimited_text_file_is_one_sheet(tmp_path: Path) -> None:
+    text = synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0))
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.csv", text))
+
+    assert sheet.name == "0"
+    assert sheet.grid[0] == ["Depth (m)", "qc (MPa)", "fs (MPa)", "u (MPa)", "Time (s)"]
+    assert len(sheet.grid) == 1 + synthetic.ROWS
+
+
+def test_decimal_commas_are_read_as_decimal_points(tmp_path: Path) -> None:
+    text = "Depth;qc;fs;u2\n" + "".join(
+        f"0,{row:02d};1,{row};0,0{row};-0,00{row}\n" for row in range(1, 10)
+    )
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.txt", text))
+
+    assert sheet.grid[1] == ["0.01", "1.1", "0.01", "-0.001"]
+
+
+def test_a_decimal_comma_is_not_read_into_a_file_with_decimal_points(
+    tmp_path: Path,
+) -> None:
+    text = "Depth;qc;fs;note\n" + "".join(
+        f"0.{row:02d};1.{row};0.0{row};3,5\n" for row in range(1, 10)
+    )
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.txt", text))
+
+    assert sheet.grid[1] == ["0.01", "1.1", "0.01", "3,5"]
+
+
+def test_columns_of_white_space_are_split_where_the_values_stand(
+    tmp_path: Path,
+) -> None:
+    (sheet,) = grids.read_sheets(
+        _write(tmp_path / "CPT_1_Raw01.txt", synthetic.right_aligned_trace())
+    )
+
+    names_row = sheet.grid.index(["depth", "qc", "fs", "u", "t"])
+    assert sheet.grid[names_row + 1] == ["(m)", "(MPa)", "(MPa)", "(MPa)", "(s)"]
+    assert len(sheet.grid[names_row + 2]) == 5
+
+
+def test_names_stand_over_their_values_when_the_first_column_has_none(
+    tmp_path: Path,
+) -> None:
+    text = synthetic.right_aligned_trace(unnamed_first_column="row number")
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.txt", text))
+
+    assert ["", "depth", "qc", "fs", "u"] in sheet.grid
+    assert ["", "(m)", "(MPa)", "(MPa)", "(MPa)"] in sheet.grid
+
+
+def test_a_line_of_units_without_one_for_the_depth(tmp_path: Path) -> None:
+    lines = [
+        "Project: A road of some length",
+        "",
+        "   Depth      qc      fs      u2       I",
+        "           [MPa]   [MPa]   [MPa]     [°]",
+        "",
+        *[
+            f"{0.01 * row:8.2f}{1.0 + row:8.2f}{0.01 * row:8.3f}{-0.002:8.3f}{1.1:8.1f}"
+            for row in range(1, 12)
+        ],
+    ]
+
+    (sheet,) = grids.read_sheets(
+        _write(tmp_path / "CPT_1_Raw01.txt", "\n".join(lines), "cp1252")
+    )
+
+    assert sheet.grid[2] == ["Depth", "qc", "fs", "u2", "I"]
+    assert sheet.grid[3] == ["", "[MPa]", "[MPa]", "[MPa]", "[°]"]
+    assert sheet.grid[4] == []
+    assert sheet.grid[5] == ["0.01", "2.00", "0.010", "-0.002", "1.1"]
+
+
+def test_a_workbook_gives_a_sheet_for_each_worksheet(tmp_path: Path) -> None:
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "CPT-01"
+    first.append(["Depth (m)", "qc (MPa)"])
+    first.append([0.01, 1.5])
+    workbook.create_sheet("Notes").append(["Nothing here"])
+    path = tmp_path / "CPT_1_Raw01.xlsx"
+    workbook.save(path)
+
+    first_sheet, second_sheet = grids.read_sheets(path)
+
+    # The name is written as the supplemental values write it.
+    assert (first_sheet.name, second_sheet.name) == ("CPT_01", "Notes")
+    assert first_sheet.grid == [["Depth (m)", "qc (MPa)"], [0.01, 1.5]]
+
+
+def test_text_in_a_file_named_as_a_workbook_is_read_as_text(tmp_path: Path) -> None:
+    text = synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0))
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.xls", text))
+
+    assert sheet.grid[0][0] == "Depth (m)"
+
+
+def test_an_ags_file_gives_the_table_of_its_sounding(tmp_path: Path) -> None:
+    (sheet,) = grids.read_sheets(
+        _write(tmp_path / "CPT_1_AGS01.ags", synthetic.cpt_ags())
+    )
+
+    depth, qc, fs, u, _time = synthetic.trace_rows()[0]
+    assert sheet.name == "0"
+    assert sheet.grid[0] == ["Depth", "qc", "fs", "u2"]
+    assert sheet.grid[1] == ["m", "MPa", "MPa", "MPa"]
+    assert sheet.grid[2] == [str(depth), str(qc), str(fs), str(u)]
+    assert len(sheet.grid) == 2 + len(synthetic.trace_rows())
+
+
+def test_an_ags_file_without_a_pore_pressure_gives_three_columns(
+    tmp_path: Path,
+) -> None:
+    text = synthetic.cpt_ags().replace(',"SCPT_PWP2"', ',"SCPT_COND"')
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_AGS01.ags", text))
+
+    assert sheet.grid[0] == ["Depth", "qc", "fs"]
+
+
+@pytest.mark.parametrize(
+    ("text", "category", "details"),
+    [
+        (
+            synthetic.cpt_ags(("CPT01", "CPT02")),
+            "ags_several_soundings",
+            "the SCPT table holds the rows of 2 soundings (CPT01, CPT02)",
+        ),
+        (
+            synthetic.cpt_ags().replace("SCPT_FRES", "SCPT_FRIC"),
+            "ags_missing_columns",
+            "AGS file is missing SCPT_FRES",
+        ),
+        (
+            synthetic.cpt_ags().replace('"GROUP","SCPT"', '"GROUP","SCPG"'),
+            "ags_missing_table",
+            "AGS file is missing the required SCPT table",
+        ),
+    ],
+)
+def test_an_ags_file_that_gives_no_table(
+    tmp_path: Path, text: str, category: str, details: str
+) -> None:
+    with pytest.raises(grids.NotReadError) as raised:
+        grids.read_sheets(_write(tmp_path / "CPT_1_AGS01.ags", text))
+
+    assert (raised.value.category, raised.value.details) == (category, details)
+
+
+def test_a_broken_workbook_is_not_read(tmp_path: Path) -> None:
+    path = tmp_path / "CPT_1_Raw01.xlsx"
+    path.write_bytes(b"PK\x03\x04 not a workbook")
+
+    with pytest.raises(grids.NotReadError) as raised:
+        grids.read_sheets(path)
+
+    assert raised.value.category == "unreadable_file"
+
+
+def test_the_delimiter_is_the_one_that_gives_the_most_rows_of_numbers(
+    tmp_path: Path,
+) -> None:
+    # A tab-delimited table under a preamble that is full of commas.
+    lines = ["Site: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"] * 3
+    lines += ["Depth\tqc\tfs\tu2"]
+    lines += [f"0.{row:02d}\t1.{row}\t0.0{row}\t0.001" for row in range(1, 10)]
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.txt", "\n".join(lines)))
+
+    assert sheet.grid[3] == ["Depth", "qc", "fs", "u2"]
+    assert sheet.grid[4] == ["0.01", "1.1", "0.01", "0.001"]
+
+
+def test_doubled_line_endings_are_not_blank_lines(tmp_path: Path) -> None:
+    text = synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0))
+    path = tmp_path / "CPT_1_Raw01.csv"
+    path.write_bytes(text.replace("\n", "\r\r\n").encode())
+
+    (sheet,) = grids.read_sheets(path)
+
+    assert len(sheet.grid) == 1 + synthetic.ROWS
+    assert sheet.grid[1][0] == str(synthetic.depths()[0])
+
+
+def test_a_file_split_by_tabs_and_by_spaces_is_split_on_both(tmp_path: Path) -> None:
+    # The depth and the cone resistance are set apart by spaces, the rest by tabs.
+    lines = ["Depth     qc\tfs\tu2", "[MPa]\t[MPa]\t[MPa]"]
+    lines += [f"0.{row:02d}      1.{row:02d}\t0.0{row}\t0.001" for row in range(1, 10)]
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.txt", "\n".join(lines)))
+
+    assert sheet.grid[0] == ["Depth", "qc", "fs", "u2"]
+    assert sheet.grid[2] == ["0.01", "1.01", "0.01", "0.001"]
