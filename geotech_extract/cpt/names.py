@@ -147,7 +147,8 @@ def _unit(text: str) -> tuple[str, str, float] | None:
         The unit without spaces, its kind and its factor; None if the text
         is not a unit that is read.
     """
-    unit = text.replace(" ", "").replace("²", "2").replace("^", "").strip(_EDGES)
+    unit = text.replace(" ", "").replace("²", "2").replace("^", "")
+    unit = unit.strip(_EDGES + "()[]")
     known = _UNITS.get(unit)
     return None if known is None else (unit, *known)
 
@@ -209,7 +210,8 @@ def read_cell(cell: object, names: Lexicon) -> HeaderCell:
     stated = _IN_A_UNIT.search(rest)
     if stated is not None and (found := _unit(stated.group(1))) is not None:
         unit, rest = found, rest[: stated.start()]
-    rest = " ".join(rest.split()).strip(_EDGES)
+    # A bracket left over is a slip of the hand ("(m)    (", "MPa)").
+    rest = " ".join(rest.split()).strip(_EDGES + "()[]")
     *before, last = rest.split(" ")
     if unit is None and (found := _unit(last)) is not None:
         # The unit as a last word ("Cone resistance kg/cm2"), or alone.

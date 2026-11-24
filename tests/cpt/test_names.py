@@ -127,6 +127,9 @@ def test_a_cell_that_is_not_exactly_a_name_names_nothing(cell: str) -> None:
         ("[kPa]", "kpa", 0.001),
         ("kN/m^2", "kn/m2", 0.001),
         ("bar", "bar", 0.1),
+        # A bracket left over.
+        ("MPa)", "mpa", 1.0),
+        ("(m)    (", "m", 1.0),
     ],
 )
 def test_a_cell_may_hold_only_a_unit(cell: str, unit: str, factor: float) -> None:

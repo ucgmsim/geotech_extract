@@ -307,15 +307,17 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
             last += 1
         tried.update(range(index, last + 1))
         # Of rows of names that stand together, the one that names the most
-        # is the names row, and the upper one if they name as many.
-        names_row = max(
+        # is the names row, and the upper one if they name as many. If no
+        # table stands under it, the others are tried.
+        in_order = sorted(
             range(index, last + 1),
-            key=lambda row: (len(_quantities(parsed[row])), -row),
+            key=lambda row: (-len(_quantities(parsed[row])), row),
         )
-        found = _table_under(grid, parsed, names_row, last, headers, rules)
-        if isinstance(found, Table):
-            return found
-        first_failure = first_failure or found
+        for names_row in in_order:
+            found = _table_under(grid, parsed, names_row, last, headers, rules)
+            if isinstance(found, Table):
+                return found
+            first_failure = first_failure or found
     if first_failure is not None:
         return first_failure
     nearest = max(
@@ -392,13 +394,6 @@ def _table_under(
                 gave = True
         if gave:
             header_rows.append(above)
-
-    # A name that goes on in the row below ("Friction" over "ratio") is
-    # another name: the column is not what the upper cell alone says.
-    for index, cell in enumerate(parsed.get(names_row + 1, ())):
-        words = cell.text and number(cell.text) is None
-        if index in named and words and cell.unit is None and cell.quantity is None:
-            del named[index]
 
     missing = [q for q in _REQUIRED if q not in _quantities(list(named.values()))]
     if missing:

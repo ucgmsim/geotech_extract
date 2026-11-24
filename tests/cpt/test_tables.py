@@ -599,14 +599,58 @@ def test_the_names_of_two_tables_side_by_side_are_not_mixed() -> None:
     assert _places(_table(grid)) == {"depth": 5, "qc": 6, "fs": 7, "u": 8}
 
 
-def test_a_name_that_goes_on_in_the_row_below_is_another_name() -> None:
+def test_a_second_row_of_longer_names_does_not_take_the_names_away() -> None:
+    # A row of short names over a row that says them again at length.
     grid = [
-        ["Depth", "Cone", "Friction", "Friction", "Pore"],
-        ["(m)", "(MPa)", "ratio", "(MPa)", "(MPa)"],
+        ["CPT", "Depth", "qc", "fs", "pwp"],
+        [
+            "TEST ID",
+            "DEPTH",
+            "CONE RESISTANCE VALUE",
+            "SLEEVE RESISTANCE",
+            "U2 PORE PRESSURE",
+        ],
+        *[["BUR-01", *row] for row in _data(4)],
+    ]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 1, "qc": 2, "fs": 3, "u": 4}
+    assert table.data_rows[0] == 2
+
+
+def test_units_with_nothing_or_a_stray_bracket_in_them_take_no_name_away() -> None:
+    grid = [
+        ["depth", "qc", "fs", "u", "Rf"],
+        ["(m)    (", "MPa)", "(MPa)", "[]", None],
         *_data(5),
     ]
 
-    assert _places(_table(grid)) == {"depth": 0, "qc": 1, "fs": 3, "u": 4}
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+    assert [table.columns[q].unit for q in ("depth", "qc", "fs", "u")] == [
+        "m",
+        "mpa",
+        "mpa",
+        None,
+    ]
+
+
+def test_rows_of_pairs_beside_a_header_do_not_hide_the_table_under_it() -> None:
+    # The rows of a logger pasted to the right of a sheet's own preamble: each
+    # holds names (D, QC, FS, U) and looks like a header.
+    pairs = ["D", 0.4, "QC", 2.9, "FS", 3.4, "U", 0.8]
+    grid = [
+        *[[f"Line {row}:", "text", None, None, *pairs] for row in range(6)],
+        ["Depth (m)", "qc (MPa)", "fs (MPa)", "u (MPa)"],
+        *_data(4),
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 6
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
 
 
 def test_a_table_may_stand_a_few_rows_under_its_header() -> None:
