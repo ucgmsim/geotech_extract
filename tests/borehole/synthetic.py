@@ -123,17 +123,20 @@ _OLD_FORMAT_AGS_LINES = (
 
 # The text of a one-page PDF borehole log, as (x, y, text) in PDF points with
 # the origin at the bottom left: a depth column, two SPT values, two soil
-# descriptions and the hammer efficiency.
+# descriptions and the hammer efficiency. The log is drawn at 100 points to
+# the metre. The middle of a depth label stands on its depth, and the top of
+# the text of a test or of a description on its own: half the height of the
+# type, 6 points, below the baseline of a label of the same depth.
 _PDF_LOG_TEXTS = (
     (72, 720, "Depth (m)"),
     (300, 720, "Hammer efficiency 72%"),
     (72, 600, "1.0"),
-    (300, 600, "N = 12"),
-    (450, 600, "Loose SAND"),
+    (300, 594, "N = 12"),
+    (450, 594, "Loose SAND"),
     (72, 500, "2.0"),
-    (300, 500, "N = 25"),
+    (300, 494, "N = 25"),
     (72, 400, "3.0"),
-    (450, 400, "Stiff CLAY"),
+    (450, 394, "Stiff CLAY"),
 )
 
 
@@ -228,10 +231,10 @@ def write_old_format_ags(path: Path) -> Path:
 PDF_DEEPER_PAGE = (
     (72, 720, "Depth (m)"),
     (72, 600, "8.0"),
-    (300, 600, "N = 31"),
-    (450, 600, "Dense GRAVEL"),
+    (300, 594, "N = 31"),
+    (450, 594, "Dense GRAVEL"),
     (72, 500, "9.0"),
-    (300, 500, "N = 33"),
+    (300, 494, "N = 33"),
     (72, 400, "10.0"),
 )
 # The text of a page between those two: one SPT value, 18 at 5.0 m.
@@ -239,7 +242,7 @@ PDF_MIDDLE_PAGE = (
     (72, 720, "Depth (m)"),
     (72, 600, "4.0"),
     (72, 500, "5.0"),
-    (300, 500, "N = 18"),
+    (300, 494, "N = 18"),
     (72, 400, "6.0"),
 )
 # More text for the log: another ratio and its percentage, near the foot of
@@ -255,42 +258,77 @@ PDF_PORE_PRESSURE_RATIO = (
 # More text for the log: the hammer's efficiency as a drilling note gives it.
 PDF_ENERGY_RATIO = ((72, 300, "Auto Trip Hammer 393 used (energy ratio 85.4%)"),)
 # More text for the log: the soil description at 1.0 m printed a second time.
-PDF_REPEATED_SOIL = ((450, 610, "Loose SAND"),)
+PDF_REPEATED_SOIL = ((450, 604, "Loose SAND"),)
 # The text of a page that gives the hammer efficiency and nothing else.
 PDF_HAMMER_PAGE = ((72, 720, "Depth (m)"), (300, 720, "Hammer efficiency 87.5%"))
+# The page of another borehole's log in the same file: SPT values 40 at
+# 1.0 m, 41 at 2.0 m and 42 at 3.0 m, and CLAY at 2.0 m, under its name.
+PDF_OTHER_BOREHOLE_PAGE = (
+    (72, 720, "Depth (m)"),
+    (300, 740, "Borehole BH2"),
+    (72, 600, "1.0"),
+    (300, 594, "N = 40"),
+    (72, 500, "2.0"),
+    (300, 494, "N = 41"),
+    (450, 494, "Soft CLAY"),
+    (72, 400, "3.0"),
+    (300, 394, "N = 42"),
+)
+# More text for the log: the name of its borehole.
+PDF_BOREHOLE_NAME = ((300, 740, "Borehole BH1"),)
+# A page whose descriptions are a list, each with the depths of its layer.
+PDF_LISTED_DESCRIPTIONS = (
+    (72, 720, "Depth (m)"),
+    (72, 600, "1.0"),
+    (72, 500, "2.0"),
+    (72, 400, "3.0"),
+    (350, 650, "0.20m - 1.60m Loose SAND"),
+    (350, 636, "1.60m - 2.90m Stiff CLAY"),
+)
 # More text for the log: a third SPT value, at 3.0 m.
-PDF_THIRD_READING = ((300, 400, "N = 30"),)
+PDF_THIRD_READING = ((300, 394, "N = 30"),)
 # More text for the log: the SPT value at 1.0 m printed a second time.
-PDF_REPEATED_READING = ((380, 600, "N = 12"),)
+PDF_REPEATED_READING = ((380, 594, "N = 12"),)
 
 
 def write_pdf_log(
     path: Path,
     more_texts: Sequence[tuple[int, int, str]] = (),
     only: Sequence[tuple[int, int, str]] | None = None,
+    more_pages: Sequence[Sequence[tuple[int, int, str]]] = (),
 ) -> Path:
-    """Write a one-page PDF borehole log with selectable text.
+    """Write a PDF borehole log with selectable text.
 
     The log has SPT values 12 at 1.0 m and 25 at 2.0 m, SAND at 1.0 m and
     CLAY at 3.0 m; ``more_texts`` adds text as (x, y, text) in PDF points,
-    and ``only`` replaces the log's own text.
+    ``only`` replaces the log's own text, and each of ``more_pages`` is the
+    text of a further page.
     """
     escaped = str.maketrans({"(": r"\(", ")": r"\)"})
-    texts = (*(_PDF_LOG_TEXTS if only is None else only), *more_texts)
-    content = "".join(
-        f"BT /F1 12 Tf {x} {y} Td ({text.translate(escaped)}) Tj ET\n"
-        for x, y, text in texts
-    ).encode("ascii")
-    objects = (
+    pages = [(*(_PDF_LOG_TEXTS if only is None else only), *more_texts), *more_pages]
+    contents = [
+        "".join(
+            f"BT /F1 12 Tf {x} {y} Td ({text.translate(escaped)}) Tj ET\n"
+            for x, y, text in texts
+        ).encode("ascii")
+        for texts in pages
+    ]
+    # Objects 1 to 3 are the catalog, the page tree and the font; each page
+    # is then a page object followed by its content.
+    kids = b" ".join(b"%d 0 R" % (4 + 2 * number) for number in range(len(pages)))
+    objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
-            b" /Resources << /Font << /F1 5 0 R >> >> >>"
-        ),
-        b"<< /Length %d >>\nstream\n%bendstream" % (len(content), content),
+        b"<< /Type /Pages /Kids [%b] /Count %d >>" % (kids, len(pages)),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    )
+    ]
+    for number, content in enumerate(contents):
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R"
+            b" /Resources << /Font << /F1 3 0 R >> >> >>" % (5 + 2 * number)
+        )
+        objects.append(
+            b"<< /Length %d >>\nstream\n%bendstream" % (len(content), content)
+        )
     pdf = bytearray(b"%PDF-1.4\n")
     offsets = []
     for number, body in enumerate(objects, start=1):

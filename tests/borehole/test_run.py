@@ -66,6 +66,7 @@ def _mine(workspace: Path, parameters: BoreholeParameters) -> None:
         ags_warnings_dir=workspace / "spt" / "ags_warnings",
         ags_groundwater_path=workspace / "spt" / "ags_groundwater_readings.csv",
         ags_increments_path=workspace / "spt" / "ags_spt_increments.csv",
+        pdf_pages_path=workspace / "spt" / "pdf_pages.csv",
         parameters=parameters,
     )
 

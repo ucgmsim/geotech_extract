@@ -202,6 +202,17 @@ class Layout:
         return self.workspace.results_dir / "spt" / "ags_spt_increments.csv"
 
     @property
+    def spt_pdf_pages(self) -> Path:
+        """Where the report of the pages of the PDF borehole logs is kept.
+
+        Returns
+        -------
+        Path
+            ``results/spt/pdf_pages.csv``.
+        """
+        return self.workspace.results_dir / "spt" / "pdf_pages.csv"
+
+    @property
     def velocity_columns(self) -> Path:
         """The report of the velocity columns found in records' spreadsheets.
 
@@ -625,6 +636,7 @@ def extract(
             layout.spt_ags_log,
             layout.spt_ags_groundwater,
             layout.spt_ags_increments,
+            layout.spt_pdf_pages,
         ):
             report.unlink(missing_ok=True)
         mine_boreholes(
@@ -636,6 +648,7 @@ def extract(
             layout.spt_ags_warnings_dir,
             layout.spt_ags_groundwater,
             layout.spt_ags_increments,
+            layout.spt_pdf_pages,
             borehole,
         )
 

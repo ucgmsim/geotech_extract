@@ -83,6 +83,7 @@ def mine_boreholes(
     ags_warnings_dir: Path,
     ags_groundwater_path: Path,
     ags_increments_path: Path,
+    pdf_pages_path: Path,
     parameters: BoreholeParameters,
 ) -> None:
     """Mine the AGS and PDF files of every borehole record in the index.
@@ -90,8 +91,8 @@ def mine_boreholes(
     One AGS file is mined for a record (see :func:`ags_file_to_mine`) and
     the PDF files that have the record's current name (see
     :func:`pdf_files_to_mine`); one of those supplies the record's PDF
-    report. Each AGS file that is left out is named in a warning. The AGS files are mined into one database and the PDF
-    files into another.
+    report. Each AGS file that is left out is named in a warning. The AGS
+    files are mined into one database and the PDF files into another.
     Both databases must already exist and hold the support tables; this
     function does not create them.
 
@@ -121,6 +122,11 @@ def mine_boreholes(
         Path of the CSV report of the SPTs in the AGS files that were read
         from their blows by increment, with what each was given. Its parent
         folder is created.
+    pdf_pages_path : Path
+        Path of the CSV report of the pages of the PDF files: the depth
+        scale of each page, the log it belongs to and whether it was read
+        (see :func:`geotech_extract.borehole.miner.write_pages_report`). Its
+        parent folder is created.
     parameters : BoreholeParameters
         The record types to mine, the density keywords to look for and the
         bounds of an accepted groundwater level.
@@ -177,4 +183,19 @@ def mine_boreholes(
         if "FinalDepth" in nzgd_index_df
         else {}
     )
-    miner.mine_borehole_log(pdf_files, pdf_db_path, parameters, final_depths)
+    # The name of each borehole, where the index gives one: it tells the
+    # record's log from the others in a PDF file that holds several.
+    names = (
+        {
+            nzgd_id: str(name)
+            for nzgd_id, name in zip(
+                nzgd_index_df["nzgd_id"], nzgd_index_df["InvestigationId"]
+            )
+            if pd.notna(name)
+        }
+        if "InvestigationId" in nzgd_index_df
+        else {}
+    )
+    miner.mine_borehole_log(
+        pdf_files, pdf_db_path, parameters, final_depths, names, pdf_pages_path
+    )

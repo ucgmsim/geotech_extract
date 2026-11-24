@@ -6,6 +6,68 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- The reading of PDF borehole logs is reworked. The depth of a row of a PDF
+  log is where the row stands on its page, and the miner before placed
+  every row at the middle of its block of text, through one line fitted to
+  every number under the first "Depth" heading of the file. Measured on the
+  6,542 boreholes that have an AGS file beside their PDF log (56,877 tests,
+  79,694 layers), it found 80% of the tests but gave the depth of only 31%
+  within 0.03 m of the AGS depth (half lay 0.25 m too deep), and the top of
+  a layer within 0.05 m for 8%. Now 87% of the tests are found and 80% are
+  within 0.03 m, and 56% of the layer tops are within 0.05 m (82% within
+  0.15 m, before 51%). What changes, with figures for the 37,269 borehole
+  records that have a PDF file:
+  - The depth scale of a page is taken from the numbers that lie on one
+    straight line down the page, and a number off the line takes no part;
+    each page has its own scale. A stray figure among the labels no longer
+    moves every depth, and a column that counts from another datum is not
+    taken for the depths.
+  - A row that stands outside the scale of its page, or under the line
+    that tells the end of the borehole (a heading, a key, a footer), is
+    left out. Reports with a soil layer above the ground: 176 before, none
+    now. Reports with a row more than 1 m below the depth at which the
+    record says the borehole ends: 511 before, 78 now; such rows are kept,
+    since that depth can be wrong, and the new report counts them.
+  - More forms of a blow count are read: `N>=50` (before, no refusal
+    written so was read), `N*=8`, a count after a figure (`6/7N=22`) and
+    one with a small letter (`n = 6`). 121,671 SPT rows are stored,
+    111,267 before.
+  - An SPT is stored at the top of the test where it was stored at the
+    place of its count rounded to 0.25 m: at the depth the log prints with
+    the result (2,192 reports, 333 of them for some of their tests), or
+    moved with the other tests of its log onto whole half metres where at
+    least 80% of them then stand on one (6,799 reports), or as read off
+    the page to 0.05 m (3,160 reports). The text of a test begins with its
+    blows, also where they are set up the page above the count (1,131
+    records, whose tests were stored 0.5 to 0.75 m too deep). Of the tests
+    of records that keep their counts, 49,524 are now 0.25 m shallower,
+    12,372 shallower by 0.5 m or more, and 20,256 as before.
+  - A soil layer is stored where its description begins, where it was
+    stored at the middle of the description. A description that begins
+    with the depths of its layer is stored at them, with its bottom (2,401
+    layers of 390 reports; before, the descriptions of such a list were one
+    layer at the place of the list).
+  - A file that holds the logs of several boreholes gives the record's own:
+    the log with the record's `InvestigationId` on a page (194 reports) or
+    the only one that fits its `FinalDepth` (82). Before, the rows of every
+    log of the file were stored together. A plot or a table of counts
+    without a soil description does not stand against a log. Where the
+    logs are different and neither tells which is the record's, the file
+    gives nothing (72 files).
+  - 16,764 records have a PDF report, 15,922 before: 998 gain one (logs in
+    which the miner before found no depth column or no row, and 77 that it
+    gave up for an SPT it had put below 70 m or above the ground) and 156
+    lose theirs: 86 whose few numbers on a line are not taken for a depth
+    scale (most of them tables of depths and soils of water wells, which
+    were read as drawings and stored at wrong depths), 45 for several
+    different logs in the file, 21 whose rows all stand outside the scale
+    of their page, 4 without a scale.
+  - New report `results/spt/pdf_pages.csv`: for every page with a depth
+    scale of every PDF file mined, the labels of the scale, the log the
+    page belongs to, whether it was read, what it gave, and how the depths
+    of the tests were found; a file that gives nothing or cannot be read
+    has a row that says why. Such a file is no longer reported as a
+    failure.
 - The extraction of CPT traces is rewritten. It reads every kind of file as
   a grid of cells and finds the table of a sounding by the exact names of
   its columns, where the extraction before found a column by fragments of

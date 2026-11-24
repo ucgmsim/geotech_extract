@@ -136,7 +136,67 @@ at which the index says the borehole ends (`FinalDepth`); the report's
 `source_file` then names every file it is made of, separated by `; `. A
 file that is left out although it holds readings or soil layers the report
 does not is named in a warning. The record's PDF files under earlier names
-are not mined. A hammer efficiency is stored only where the text says the
+are not mined.
+
+A PDF log is a drawing: the depth of a test or of a layer is where it stands
+on its page. Each page is read against its own depth scale: the numbers
+that lie on one straight line down the page, column by column, with a
+number that is off the line of its column left out. A scale of five labels
+or more, or of three or more at even steps, stands by itself. Fewer labels
+can be a chance, so they count only if the page before or after is drawn at
+the same scale, or if the page has a `Depth` heading, no number of the
+column is off the line and no row then falls below the end of the borehole.
+A page without a scale gives nothing. An SPT result or a soil description
+that stands further beyond the labels of its page than the labels are apart
+(a heading, a key, a footer) is left out, and so is one that stands under
+the line that tells the end of the borehole (`EOH @ 15.70 m`). A soil
+description is placed where its text begins. A description that begins with
+the depths of its layer (`0.65m - 0.90m Sandy GRAVEL`) is placed by them,
+and the bottom of its layer is stored too.
+
+An SPT result is a blow count: `N = 14`, `N>50`, `N>=50`, `N*=8`, `n = 6`,
+and the same with `Nc`, `S` or `Sc`. Its depth is the top of the test,
+found in this order:
+
+1. the depth the log prints with the result (`N = 13 (S) 1.40m`,
+   `Depth: 1.00m`, `SPT at 3.0m`), if it is within a metre of where the
+   test stands;
+2. for a test without one, in a log that prints the depth of at least half
+   its tests: where the text of the test begins, less the distance that
+   the printed depths lie from their tests;
+3. where the text of the test begins, moved by one distance for all the
+   tests of the log so that they stand on whole half metres, if three or
+   more of them and at least 80% then do (a template sets the text a fixed
+   distance from the test, and three boreholes in four are tested at 1.5,
+   3.0, 4.5 m and so on);
+4. where the text of the test begins, as read off the page, to 0.05 m.
+
+The text of a test begins with its blows where they stand above its count,
+also where they are set up the page beside the drive.
+
+Pages are put into logs by their labels: a page goes on with the log of the
+page before it if its labels begin in the lower half of that page's or
+deeper, and begins another log if they start again. A file that holds
+several logs gives one of them: the log with the name of the record's
+borehole (`InvestigationId`, also without the number of a job before it) on
+one of its pages, or else the only log that fits the depth of the borehole
+(`FinalDepth`), or else the largest if the others are copies of it. Counts
+against depth without a soil description (a plot, a table of results) do
+not stand against a log that has descriptions. If the logs are different
+and neither the name nor the depth tells which is the record's, the file
+gives nothing, since the largest log may be another borehole's.
+
+`results/spt/pdf_pages.csv` has a row for each page with a depth scale of
+each PDF file that was mined: the labels of the scale, the log the page
+belongs to, whether it was read (`taken`), how many results and
+descriptions it gave, how many stand outside its scale or under the end of
+the borehole (`left_out`), how many stand more than a metre below the
+`FinalDepth` of the record (`below_the_end`; these are kept, since that
+depth can be wrong), and in `note` which log was taken and how the depths
+of the tests were found. A file that gives nothing, or that cannot be
+read, has one row that says why.
+
+A hammer efficiency is stored only where the text says the
 figure is the hammer's (an "energy ratio", a "hammer efficiency") and it
 lies within `hammer_efficiency_bounds_percent`.
 
