@@ -6,8 +6,6 @@
 # ---------------------------------------------------------------------------
 
 [parameters.cpt]
-# A column whose name contains one of these is chosen only when there is no
-# alternative.
 # The names of the columns of a CPT table, as the names that stand together
 # in one header: depth, cone resistance, sleeve friction and pore pressure
 # (empty for a cone without a pore pressure sensor). A header cell is
@@ -17,6 +15,8 @@
 # that a header holds, the one listed first is taken. Every combination here
 # has been seen in source files. The pore pressure stored is the one at the
 # cone's shoulder (u2): names for another place (u1, u3) are not listed.
+# The list itself follows the setting below.
+#
 # What to do with a table whose header names the depth, the cone resistance
 # and the sleeve friction with names from the list below, but not in a
 # combination that is listed. false: the table is not taken, and the report
