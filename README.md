@@ -48,8 +48,17 @@ an earlier workspace into the new one, or run
 `gex index my-workspace --new-location-assignments` to classify every record
 afresh. Without one or the other the command stops and says so.
 
-A CPT trace is read from every sheet of a CPT record's workbooks, text files
-and AGS files that holds the table of a sounding. A table is known by its
+A CPT trace is read from every sheet of a CPT record's workbooks and text
+files (a logger's own `.cpt` file among them) that holds the table of a
+sounding. An AGS file is read only where none of those gives a trace. NZGD
+made most of the AGS files of its CPT records itself, by digitising the
+other files of the record, and says so in them; such a copy can hold rounded
+depths, a pore pressure of zero where the file it was made of has one, or a
+value of that file's preamble among the readings. A trace that is from an
+AGS file says so in `source_note` (in `results/cpt_sheets.csv` and in the
+`cptreport` table of the database): whether NZGD made the file, and whether
+the record holds no other file of readings, in which case the readings may
+have been read off the plot of a report. A table is known by its
 header: a column is taken as the depth, the cone resistance, the sleeve
 friction or the pore pressure only if its header, with the unit taken off,
 is exactly one of the names listed for it (`qc`, `cone resistance`, `local
@@ -71,7 +80,9 @@ and depth range, the header rows, the column and the header taken for each
 quantity, the unit stated and the factor applied, and notes; or why the sheet
 gave no trace, with the cells of the row that came nearest to a header. A
 sheet that should have given a trace and did not is found there, and a name
-that is missing from the list can be added to the parameters.
+that is missing from the list can be added to the parameters. An AGS file
+that was not read, because another file of the record gave a trace, has a
+row that says so (`not used`).
 
 CPT traces are stored in metres and MPa, in order of depth. A unit that the
 header states (m, cm, mm, ft; MPa, kPa, bar, kg/cm2 and others) is applied.

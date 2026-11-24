@@ -53,6 +53,24 @@ Changes that alter what the package produces or how it is used.
   - One make of logger writes every row as pairs of a name and its value
     (`D, 0.01, QC, 5.8, FS, 1, ...`); such files are read, with the units
     that logger writes (MPa for the cone resistance, kPa for the others).
+    So are that logger's own files (`.cpt`, and text files of the same
+    form), which write a row as `D=0.02,QC=1.58,FS=2.1,U=0.5,...`: 188
+    files, 61 of them in records that had no trace.
+  - An AGS file is read only where no workbook and no text file of the
+    record gives a trace. NZGD made 24,224 of the 31,256 AGS files of the
+    CPT records itself, by digitising the other files of the record, and
+    says so in them. Read beside the file they were made of, 2,091 such
+    copies hold a pore pressure of zero in every row where the file has
+    one, ten hold a sleeve friction and a pore pressure divided by 1000
+    twice, some hold rounded depths, and five hold a number of the file's
+    preamble as their first cone resistance. Before, the file and its copy
+    were both stored as traces of the record; now 27,914 AGS files that gave
+    a trace are not read. 2,985 records have their trace from an AGS file,
+    because nothing else in them gives one: 2,707 from a file that NZGD did
+    not make, 278 from one that it made. Of those 278, 143 are in records
+    with no other file of readings; a quarter of their readings lie on
+    straight lines between their neighbours, as readings taken off the plot
+    of a report do, and all but one have no pore pressure.
   - Where a sheet holds a table and, beside it, part of it again under a
     header of its own, the longer table is read.
   - A table goes on after a row of words or a header written again inside
@@ -78,6 +96,13 @@ Changes that alter what the package produces or how it is used.
 - The new report `results/cpt_sheets.csv` has a row for every sheet of the
   CPT records: how its trace was read (header rows, the column, the header
   and the unit of each quantity, the factor applied) or why it gave none.
+  An AGS file that was not read has a row with the outcome `not used`.
+- A CPT trace that is from an AGS file says so in the new column
+  `cptreport.source_note` of the database (empty for a trace of a workbook
+  or a text file), which the report of the sheets and the trace files have
+  too: `from an AGS file`, or from one that NZGD made by digitising what it
+  hosts, with a further remark where the record holds no other file of
+  readings.
 - The failures of the CPT extraction (`results/failed_cpt_trace`) have the
   categories `no_table` (the sheet has no header that names a depth, a cone
   resistance and a sleeve friction) and `no_trace` in place of

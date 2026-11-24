@@ -11,6 +11,26 @@ from geotech_extract import constants
 from geotech_extract.db import cpt_ids
 
 
+def source_note_of(trace: pd.DataFrame) -> str | None:
+    """Give the note of where a trace is from.
+
+    Parameters
+    ----------
+    trace : pd.DataFrame
+        The rows of one trace, as the trace extraction wrote them.
+
+    Returns
+    -------
+    str or None
+        The note of a trace of an AGS file; None for a trace of a workbook
+        or a text file, which has none, and for a trace of an earlier
+        extraction, which did not write one.
+    """
+    if "source_note" not in trace.columns or trace.empty:
+        return None
+    return trace["source_note"].iloc[0] or None
+
+
 def serialize_cpt_reports(
     extracted_cpt_dir: Path,
     cpt_id_df: pd.DataFrame,
@@ -43,6 +63,7 @@ def serialize_cpt_reports(
         has_cpt_data = 0
         did_explicit_unit_conversion = 0
         did_inferred_unit_conversion = 0
+        source_note = None
 
         # Retrieve values from the cpt_id index file
         if pd.notna(cpt_id_df_row["termination_reason"]):
@@ -74,6 +95,7 @@ def serialize_cpt_reports(
                 max_depth = cpt_data_df_for_sheet["Depth"].max()
                 min_depth = cpt_data_df_for_sheet["Depth"].min()
                 has_cpt_data = 1
+                source_note = source_note_of(cpt_data_df_for_sheet)
 
                 explicit_unit_conversions = cpt_data_df_for_sheet[
                     "explicit_unit_conversions"
@@ -101,9 +123,10 @@ def serialize_cpt_reports(
             INSERT OR REPLACE INTO cptreport (
                 cpt_id, nzgd_id, max_depth_m, min_depth_m, extracted_gwl_m, gwl_method_id,
                 tip_net_area_ratio, predrill_depth_m, termination_reason_id, has_cpt_data,
-                did_explicit_unit_conversion, did_inferred_unit_conversion, source_file
+                did_explicit_unit_conversion, did_inferred_unit_conversion, source_file,
+                source_note
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 cpt_id_df_row["cpt_id"],
@@ -119,6 +142,7 @@ def serialize_cpt_reports(
                 did_explicit_unit_conversion,
                 did_inferred_unit_conversion,
                 f"{source_file_name}_sheet_{source_sheet_name}",
+                source_note,
             ),
         )
 

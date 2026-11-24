@@ -22,12 +22,33 @@ from geotech_extract.cpt.tables import number
 from geotech_extract.velocity import sheets
 
 WORKBOOK_SUFFIXES = frozenset({".xls", ".xlsx", ".xlsm"})
-TEXT_SUFFIXES = frozenset({".csv", ".txt"})
+# A logger's own file (".cpt") is text too.
+TEXT_SUFFIXES = frozenset({".csv", ".txt", ".cpt"})
 AGS_SUFFIXES = frozenset({".ags"})
 
 PAIRS = (
     "the rows hold each name beside its value: read as a table under a row of the names"
 )
+NAMED_VALUES = (
+    "the rows hold each value with its name (D=0.02): read as a table under a row "
+    "of the names"
+)
+
+# Where a sheet is from, if it is from an AGS file. NZGD made most of the AGS
+# files of its records itself, of the other files of the record, and says so
+# in them.
+FROM_AGS = "an AGS file"
+DIGITISED = (
+    "an AGS file that NZGD made by digitising what it hosts: it may not be "
+    "complete, or prepared by the original provider"
+)
+_SAYS_IT_IS_DIGITISED = re.compile(
+    r"digitisation\s+of\s+(?:the\s+)?information\s+hosted\s+on\s+the\s+"
+    r"New\s+Zealand\s+Geotechnical\s+Database",
+    re.IGNORECASE,
+)
+# A value written with its name, as that logger's own file writes it.
+_NAMED_VALUE = re.compile(r"^\s*([A-Za-z]+)\s*=\s*(\S+)\s*$")
 
 # Rows of pairs are a table if a row holds this many pairs and this many rows
 # hold the same names.
@@ -103,11 +124,15 @@ class Sheet:
         Its cells, row by row.
     notes : tuple[str, ...]
         What the report of the sheets should say of how the grid was made.
+    source : str
+        ``FROM_AGS`` or ``DIGITISED`` for the sheet of an AGS file; empty
+        for a sheet of a workbook or of a text file.
     """
 
     name: str
     grid: list[list[Any]]
     notes: tuple[str, ...] = ()
+    source: str = ""
 
 
 def read_sheets(path: Path) -> list[Sheet]:
@@ -133,7 +158,9 @@ def read_sheets(path: Path) -> list[Sheet]:
         the table of one sounding.
     """
     if path.suffix.lower() in AGS_SUFFIXES:
-        return [Sheet(ONLY_SHEET, _ags_grid(path))]
+        grid = _ags_grid(path)
+        said = _SAYS_IT_IS_DIGITISED.search(path.read_bytes().decode("latin-1"))
+        return [Sheet(ONLY_SHEET, grid, source=DIGITISED if said else FROM_AGS)]
     try:
         data = path.read_bytes()
     except OSError as error:
@@ -167,15 +194,45 @@ def _sheet(name: str, grid: list[list[Any]]) -> Sheet:
     -------
     Sheet
         The sheet. Where the rows of the grid hold each name beside its
-        value, the sheet has a row of the names and the values under them.
+        value, or each value with its name, the sheet has a row of the names
+        and the values under them.
     """
     table = _table_of_pairs(grid)
-    if table is None:
-        return Sheet(name, grid)
-    return Sheet(name, table, (PAIRS,))
+    if table is not None:
+        return Sheet(name, table, (PAIRS,))
+    table = _table_of_pairs(grid, [_names_apart(row) for row in grid])
+    if table is not None:
+        return Sheet(name, table, (NAMED_VALUES,))
+    return Sheet(name, grid)
 
 
-def _table_of_pairs(grid: list[list[Any]]) -> list[list[Any]] | None:
+def _names_apart(row: list[Any]) -> list[Any]:
+    """Put the names of a row of named values in cells of their own.
+
+    Parameters
+    ----------
+    row : list[Any]
+        The cells of a row.
+
+    Returns
+    -------
+    list[Any]
+        For each cell from the first that holds a value with its name
+        (``QC=1.58``), the name and then the value, up to the first cell
+        that holds anything else.
+    """
+    apart: list[Any] = []
+    for cell in row:
+        found = _NAMED_VALUE.match(cell) if isinstance(cell, str) else None
+        if found is None:
+            break
+        apart += [found.group(1), found.group(2)]
+    return apart
+
+
+def _table_of_pairs(
+    grid: list[list[Any]], apart: list[list[Any]] | None = None
+) -> list[list[Any]] | None:
     """Make a table of rows that hold each name beside its value.
 
     One make of logger writes a row as ``D, 0.01, QC, 5.8, FS, 1, U, -2.1``:
@@ -185,6 +242,10 @@ def _table_of_pairs(grid: list[list[Any]]) -> list[list[Any]] | None:
     ----------
     grid : list[list[Any]]
         The cells of a sheet.
+    apart : list[list[Any]], optional
+        The rows of the grid with each name and its value in cells of their
+        own, where the grid holds them in one cell; the grid itself if not
+        given.
 
     Returns
     -------
@@ -207,7 +268,8 @@ def _table_of_pairs(grid: list[list[Any]]) -> list[list[Any]] | None:
             found.append(label)
         return tuple(found)
 
-    names_by_row = [names_of(row) for row in grid]
+    pairs = grid if apart is None else apart
+    names_by_row = [names_of(row) for row in pairs]
     counted = Counter(names for names in names_by_row if len(names) >= _FEWEST_PAIRS)
     if not counted:
         return None
@@ -220,7 +282,7 @@ def _table_of_pairs(grid: list[list[Any]]) -> list[list[Any]] | None:
     ]
     table: list[list[Any]] = []
     headed = False
-    for row, found in zip(grid, names_by_row, strict=True):
+    for row, of_pairs, found in zip(grid, pairs, names_by_row, strict=True):
         # A row with more pairs than the others is a row of the table too.
         if found[: len(names)] != names:
             table.append(row)
@@ -228,7 +290,7 @@ def _table_of_pairs(grid: list[list[Any]]) -> list[list[Any]] | None:
         if not headed:
             table.append(header)
             headed = True
-        table.append([row[2 * place + 1] for place in range(len(names))])
+        table.append([of_pairs[2 * place + 1] for place in range(len(names))])
     return table
 
 

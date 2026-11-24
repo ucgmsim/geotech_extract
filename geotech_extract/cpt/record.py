@@ -1,10 +1,14 @@
 """Extract the traces of one CPT record.
 
-Every sheet of every data file of the record is read as a grid, the table of
-a sounding is looked for in it, and its trace is made. What became of each
-sheet goes to the report of the sheets: which rows were the header, which
-column was taken for which quantity and on what name, the units, or why the
-sheet gave no trace.
+Every sheet of every workbook and text file of the record is read as a grid,
+the table of a sounding is looked for in it, and its trace is made. An AGS
+file is read only where none of those gives a trace: NZGD made most of the
+AGS files itself, of the other files of the record, and such a copy may hold
+rounded depths, or a pore pressure of zero where the file it was made of has
+one. What became of each sheet goes to the report of the sheets: which rows
+were the header, which column was taken for which quantity and on what name,
+the units, where a trace of an AGS file is from, or why the sheet gave no
+trace.
 """
 
 from dataclasses import dataclass
@@ -20,6 +24,7 @@ from geotech_extract.parameters import CptParameters
 
 TRACE = "trace"
 NO_TRACE = "no trace"
+NOT_USED = "not used"
 
 REPORT_COLUMNS = (
     "nzgd_id",
@@ -42,13 +47,27 @@ REPORT_COLUMNS = (
     "stated_conversions",
     "judged_conversions",
     "notes",
+    "source_note",
     "header",
 )
 """The columns of the report of the sheets."""
 
 _NO_FILES = ("no_files", "no files in the record directory")
-_NO_DATA_FILES = ("no_data_files", "no data files (may contain pdf and cpt)")
+_NO_DATA_FILES = (
+    "no_data_files",
+    "no data files (the record may hold reports as PDF files)",
+)
 _SHEET_SUFFIXES = grids.WORKBOOK_SUFFIXES | grids.TEXT_SUFFIXES
+_AGS_NOT_NEEDED = (
+    "another file of the record gives a trace: an AGS file is read only where none does"
+)
+# NZGD digitised some records that hold no file of readings: the readings of
+# such an AGS file lie on straight lines between points, as those read off
+# the plot of a report do.
+_NO_OTHER_FILE = (
+    "the record holds no other file of readings, so that these may have been "
+    "read off a plot"
+)
 
 
 @dataclass(frozen=True)
@@ -160,6 +179,7 @@ def _read_sheet(
     sheet: grids.Sheet,
     rules: tables.Rules,
     parameters: CptParameters,
+    only_file_of_readings: bool,
 ) -> SheetResult:
     """Look for the trace of a sounding in a sheet.
 
@@ -175,6 +195,8 @@ def _read_sheet(
         The names of the columns and what to do with them.
     parameters : CptParameters
         The parameters of the extraction.
+    only_file_of_readings : bool
+        Whether the record holds no workbook and no text file.
 
     Returns
     -------
@@ -191,11 +213,16 @@ def _read_sheet(
     if isinstance(made, str):
         return _failure(record_name, file_name, sheet.name, "no_trace", made, header)
     # The rows of an AGS file's table are not rows of the file, nor are
-    # those of a table made of rows of pairs.
+    # those of a table made of rows that hold the names.
     of_pairs = grids.PAIRS in sheet.notes
     of_the_file = (
-        Path(file_name).suffix.lower() not in grids.AGS_SUFFIXES and not of_pairs
+        Path(file_name).suffix.lower() not in grids.AGS_SUFFIXES
+        and not of_pairs
+        and grids.NAMED_VALUES not in sheet.notes
     )
+    source_note = f"from {sheet.source}" if sheet.source else ""
+    if sheet.source == grids.DIGITISED and only_file_of_readings:
+        source_note = f"{source_note}; {_NO_OTHER_FILE}"
     row = _report_row(record_name, file_name, sheet.name)
     row.update(
         outcome=TRACE,
@@ -214,6 +241,7 @@ def _read_sheet(
         stated_conversions=made.stated,
         judged_conversions=made.judged,
         notes="; ".join((*sheet.notes, *table.notes, *made.notes)),
+        source_note=source_note,
         header=_cells(header),
     )
     for quantity, column in table.columns.items():
@@ -243,55 +271,90 @@ def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult
         What became of each sheet: those of the workbooks and text files
         first, then those of the AGS files, the files of each kind in the
         order of their names. A file that cannot be read, or a record
-        without a data file, gives one result that says so.
+        without a data file, gives one result that says so. Where a
+        workbook or a text file gives a trace, an AGS file is not read, and
+        its result says so.
     """
     record_name = record_dir.name
     files = natsorted(path for path in record_dir.glob("*") if path.is_file())
-    data_files = [
-        *(path for path in files if path.suffix.lower() in _SHEET_SUFFIXES),
-        *(path for path in files if path.suffix.lower() in grids.AGS_SUFFIXES),
-    ]
-    if not data_files:
+    sheet_files = [path for path in files if path.suffix.lower() in _SHEET_SUFFIXES]
+    ags_files = [path for path in files if path.suffix.lower() in grids.AGS_SUFFIXES]
+    if not sheet_files and not ags_files:
         category, details = _NO_DATA_FILES if files else _NO_FILES
         return [_failure(record_name, None, None, category, details)]
 
     rules = tables.Rules.of(parameters)
-    results = []
-    for path in data_files:
-        # Files are named for their record: "CPT_123_Raw01.xls" is of "CPT_123".
-        named_for = "_".join(path.name.split("_")[:2])
-        if named_for in parameters.known_special_cases:
-            category, _, details = parameters.known_special_cases[named_for].partition(
-                "-"
-            )
-            results.append(
-                _failure(
-                    record_name,
-                    path.name,
-                    grids.ONLY_SHEET,
-                    category.strip(),
-                    details.strip(),
-                )
-            )
-            continue
-        try:
-            sheets = grids.read_sheets(path)
-        except grids.NotReadError as error:
-            results.append(
-                _failure(
-                    record_name,
-                    path.name,
-                    grids.ONLY_SHEET,
-                    error.category,
-                    error.details,
-                )
-            )
-            continue
+    results: list[SheetResult] = []
+    for path in sheet_files:
+        results.extend(_read_file(record_name, path, rules, parameters, False))
+    if any(result.made is not None for result in results):
+        for path in ags_files:
+            row = _report_row(record_name, path.name, grids.ONLY_SHEET)
+            row.update(outcome=NOT_USED, reason=_AGS_NOT_NEEDED)
+            results.append(SheetResult(path.name, grids.ONLY_SHEET, None, "", row))
+        return results
+    for path in ags_files:
         results.extend(
-            _read_sheet(record_name, path.name, sheet, rules, parameters)
-            for sheet in sheets
+            _read_file(record_name, path, rules, parameters, not sheet_files)
         )
     return results
+
+
+def _read_file(
+    record_name: str,
+    path: Path,
+    rules: tables.Rules,
+    parameters: CptParameters,
+    only_file_of_readings: bool,
+) -> list[SheetResult]:
+    """Read every sheet of a data file of a record.
+
+    Parameters
+    ----------
+    record_name : str
+        The name of the record's folder.
+    path : Path
+        A workbook, a text file or an AGS file.
+    rules : tables.Rules
+        The names of the columns and what to do with them.
+    parameters : CptParameters
+        The parameters of the extraction.
+    only_file_of_readings : bool
+        Whether the record holds no workbook and no text file.
+
+    Returns
+    -------
+    list[SheetResult]
+        What became of each sheet of the file; one result that says why,
+        if the file is known to be unusable or cannot be read.
+    """
+    # Files are named for their record: "CPT_123_Raw01.xls" is of "CPT_123".
+    named_for = "_".join(path.name.split("_")[:2])
+    if named_for in parameters.known_special_cases:
+        category, _, details = parameters.known_special_cases[named_for].partition("-")
+        return [
+            _failure(
+                record_name,
+                path.name,
+                grids.ONLY_SHEET,
+                category.strip(),
+                details.strip(),
+            )
+        ]
+    try:
+        sheets = grids.read_sheets(path)
+    except grids.NotReadError as error:
+        return [
+            _failure(
+                record_name, path.name, grids.ONLY_SHEET, error.category, error.details
+            )
+        ]
+    return [
+        _read_sheet(
+            record_name, path.name, sheet, rules, parameters, only_file_of_readings
+        )
+        for sheet in sheets
+    ]
 
 
 def process_one_record(
@@ -310,11 +373,13 @@ def process_one_record(
         The parameters of the extraction.
     trace_dir : Path
         The folder for the record's traces: one file named after the record,
-        if it has a trace, with the rows of every trace and the file and
-        the sheet each is from.
+        if it has a trace, with the rows of every trace, the file and the
+        sheet each is from and, for a trace of an AGS file, a note of where
+        that file is from.
     failed_dir : Path
         The folder for what gave no trace: one file named after the record,
-        if any of its sheets gave none.
+        if any of its sheets gave none. An AGS file that was not needed is
+        not among them.
 
     Returns
     -------
@@ -330,6 +395,8 @@ def process_one_record(
     traces = []
     failures = []
     for result in results:
+        if result.report["outcome"] == NOT_USED:
+            continue
         if result.made is None:
             failures.append(
                 {
@@ -348,6 +415,7 @@ def process_one_record(
                 sheet_name=result.sheet_name,
                 explicit_unit_conversions=result.made.stated,
                 inferred_unit_conversions=result.made.judged,
+                source_note=result.report["source_note"],
                 investigation_number=len(traces),
             )
         )

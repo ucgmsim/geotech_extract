@@ -384,3 +384,92 @@ def test_each_of_several_tests_of_an_ags_file_is_put_in_order_of_depth(
     in_order = [f"{2.0 * row:.2f}" for row in range(1, 9)]
     assert [row[0] for row in sheet.grid[2:]] == [*in_order, *in_order]
     assert [row[1] for row in sheet.grid[2:]] == ["2.5"] * 8 + ["3.5"] * 8
+
+
+def _logger_file(rows: int = 12) -> str:
+    """Build the text of the logger's own file: every value stands with its name."""
+    lines = ["$", "HA=1,HB=3,HC=CPTLOG-2.00,HD=24/09/2014,HG=", "RN=,CA=0,CB=0", "#"]
+    lines += [
+        f"D={0.02 * row:.3f},QC={1.5 + row:.4f},FS={4.3 + row:.1f},"
+        f"U={-1.6 - row:.1f},TA=1.49,B=17,%328544{row:04d}"
+        for row in range(rows)
+    ]
+    # The first row of readings holds more than the others.
+    lines[4] += ",NA=7.11,NB=128,NC=265"
+    return "\r\n".join([*lines, "15:End of test", ""])
+
+
+def test_values_written_with_their_names_are_read_as_a_table(tmp_path: Path) -> None:
+    # The logger's own file writes a row as D=0.020,QC=2.5000,FS=5.3,U=-2.6,...
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.cpt", _logger_file()))
+
+    assert sheet.grid[1][:3] == ["HA=1", "HB=3", "HC=CPTLOG-2.00"]
+    assert sheet.grid[4] == ["D (m)", "QC (MPa)", "FS (kPa)", "U (kPa)", "TA", "B"]
+    assert sheet.grid[5] == ["0.000", "1.5000", "4.3", "-1.6", "1.49", "17"]
+    assert sheet.grid[16] == ["0.220", "12.5000", "15.3", "-12.6", "1.49", "17"]
+    assert sheet.grid[17] == ["15:End of test"]
+    assert sheet.notes == (
+        (
+            "the rows hold each value with its name (D=0.02): read as a table under "
+            "a row of the names"
+        ),
+    )
+
+
+def test_a_few_values_written_with_their_names_do_not_make_a_table(
+    tmp_path: Path,
+) -> None:
+    text = "Depth,qc,fs,u2\n" + "".join(
+        f"0.{row:02d},1.{row},0.0{row},x={row}\n" for row in range(1, 10)
+    )
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.csv", text))
+
+    assert sheet.grid[1] == ["0.01", "1.1", "0.01", "x=1"]
+    assert sheet.notes == ()
+
+
+_DISCLAIMERS = (
+    synthetic.DISCLAIMER,
+    (
+        "Original reference: REC 20. This data is a digitisation of information "
+        "hosted on the New Zealand  Geotechnical Database."
+    ),
+    (
+        "This AGS4 data is a digitisation of the information hosted on the New "
+        "Zealand Geotechnical Database (NZGD) held in graphical logs and\\or raw "
+        "files format, and may not be complete"
+    ),
+)
+
+
+@pytest.mark.parametrize("disclaimer", _DISCLAIMERS)
+def test_an_ags_file_that_nzgd_made_by_digitising_says_so(
+    tmp_path: Path, disclaimer: str
+) -> None:
+    path = _write(tmp_path / "CPT_1_AGS01.ags", synthetic.cpt_ags(remark=disclaimer))
+
+    (sheet,) = grids.read_sheets(path)
+
+    assert sheet.source == grids.DIGITISED
+    assert sheet.grid[0] == ["Depth", "qc", "fs", "u2"]
+
+
+def test_the_source_of_a_sheet_is_given_for_an_ags_file_only(tmp_path: Path) -> None:
+    remark = "Data released under the terms of use of the database"
+    (provided,) = grids.read_sheets(
+        _write(tmp_path / "CPT_1_AGS01.ags", synthetic.cpt_ags(remark=remark))
+    )
+    (text,) = grids.read_sheets(
+        _write(
+            tmp_path / "CPT_1_Raw01.csv",
+            synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0)),
+        )
+    )
+
+    assert (provided.source, text.source) == (grids.FROM_AGS, "")
+    assert grids.FROM_AGS == "an AGS file"
+    assert grids.DIGITISED == (
+        "an AGS file that NZGD made by digitising what it hosts: it may not be "
+        "complete, or prepared by the original provider"
+    )

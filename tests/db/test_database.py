@@ -14,7 +14,7 @@ import pytest
 
 from geotech_extract.db import cpt_ids, orm
 from geotech_extract.db.create import create_database
-from geotech_extract.db.load_cpt import load_cpt
+from geotech_extract.db.load_cpt import load_cpt, source_note_of
 from geotech_extract.db.load_records import load_records
 from geotech_extract.db.load_spt import load_spt
 
@@ -96,6 +96,7 @@ def _write_trace(
     depths: list[float],
     explicit: str = "",
     inferred: str = "",
+    source_note: str = "",
 ) -> None:
     """Write one record's extracted trace as the trace extraction does."""
     count = len(depths)
@@ -109,6 +110,7 @@ def _write_trace(
             "sheet_name": sheet_name,
             "explicit_unit_conversions": explicit,
             "inferred_unit_conversions": inferred,
+            "source_note": source_note,
             "investigation_number": 0,
         }
     ).to_parquet(path)
@@ -186,6 +188,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> Results:
         "Sheet1",
         [1.0, 2.5],
         inferred="u was converted from kPa to MPa",
+        source_note="from an AGS file",
     )
     # A record with results but no row in the index.
     _write_trace(made.traces / "99.parquet", "CPT_99.csv", "0", [0.5])
@@ -344,10 +347,25 @@ def test_values_of_a_sheet_with_a_hyphen_in_its_name_join_its_trace(
 
 def test_load_cpt_writes_the_reports_of_records_in_the_index(loaded_db: Path) -> None:
     assert _rows(loaded_db, "SELECT * FROM cptreport ORDER BY cpt_id") == [
-        (1, 11, 0.3, 0.1, 1.5, 6, 0.8, 0.5, 1, 1, 1, 0, "CPT_11.csv_sheet_0"),
-        (2, 12, 2.5, 1.0, None, None, None, None, None, 1, 0, 1, "CPT_12.xls_sheet_Sheet1"),
-        (3, 13, None, None, 2.0, None, None, None, 2, 0, 0, 0, "CPT_13.xls_sheet_Data"),
+        (1, 11, 0.3, 0.1, 1.5, 6, 0.8, 0.5, 1, 1, 1, 0, "CPT_11.csv_sheet_0", None),
+        (2, 12, 2.5, 1.0, None, None, None, None, None, 1, 0, 1, "CPT_12.xls_sheet_Sheet1", "from an AGS file"),
+        (3, 13, None, None, 2.0, None, None, None, 2, 0, 0, 0, "CPT_13.xls_sheet_Data", None),
     ]  # fmt: skip
+
+
+def test_the_note_of_where_a_trace_is_from_is_empty_for_most(tmp_path: Path) -> None:
+    _write_trace(tmp_path / "1.parquet", "CPT_1.csv", "0", [0.1, 0.2])
+    _write_trace(
+        tmp_path / "2.parquet", "CPT_2.ags", "0", [0.1], source_note="from an AGS file"
+    )
+    of_a_text_file = pd.read_parquet(tmp_path / "1.parquet")
+    of_an_ags_file = pd.read_parquet(tmp_path / "2.parquet")
+    # The trace files of an earlier extraction have no such column.
+    of_an_earlier_extraction = of_a_text_file.drop(columns="source_note")
+
+    assert source_note_of(of_a_text_file) is None
+    assert source_note_of(of_an_earlier_extraction) is None
+    assert source_note_of(of_an_ags_file) == "from an AGS file"
 
 
 def test_load_cpt_writes_the_measurements_of_each_trace(loaded_db: Path) -> None:

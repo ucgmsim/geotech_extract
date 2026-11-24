@@ -19,6 +19,7 @@ STANDARD_COLUMNS = [
     "sheet_name",
     "explicit_unit_conversions",
     "inferred_unit_conversions",
+    "source_note",
     "investigation_number",
 ]
 KPA_RECORD, MPA_RECORD, BOREHOLE_RECORD = 1, 2, 3

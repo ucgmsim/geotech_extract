@@ -141,12 +141,32 @@ def counter_logger_file(delimiter: str = ",", decimal: str = ".") -> str:
     return "\n".join(lines) + "\n"
 
 
-def cpt_ags(locations: Sequence[str] = ("CPT01",)) -> str:
+DISCLAIMER = (
+    "This data is a digitisation of information hosted on the New Zealand "
+    "Geotechnical Database. The data may not be complete, or prepared, or "
+    "uploaded by the original provider. Users should refer to the original "
+    "files for all relevant information."
+)
+"""What NZGD writes in an AGS file that it made of a record's other files."""
+
+
+def cpt_ags(locations: Sequence[str] = ("CPT01",), remark: str | None = None) -> str:
     """Build the text of an AGS4 file whose SCPT table holds one trace a location.
 
-    Each location has the rows of ``trace_rows``, in MPa.
+    Each location has the rows of ``trace_rows``, in MPa. The remark, if
+    given, is that of the file's TRAN group.
     """
-    lines = [
+    lines = []
+    if remark is not None:
+        lines += [
+            '"GROUP","TRAN"',
+            '"HEADING","TRAN_ISNO","TRAN_PROD","TRAN_REM"',
+            '"UNIT","","",""',
+            '"TYPE","X","X","X"',
+            f'"DATA","1","A Driller Ltd","{remark}"',
+            "",
+        ]
+    lines += [
         '"GROUP","SCPT"',
         '"HEADING","LOCA_ID","SCPG_TESN","SCPT_DPTH","SCPT_RES","SCPT_FRES","SCPT_PWP2"',
         '"UNIT","","","m","MPa","MPa","MPa"',

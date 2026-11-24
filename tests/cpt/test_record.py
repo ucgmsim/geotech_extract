@@ -24,11 +24,18 @@ def _process(
     )
 
 
-def test_every_data_file_of_a_record_gives_its_trace(tmp_path: Path) -> None:
+NOT_A_SOUNDING = "Test no,Depth(m),Blows\n" + "".join(
+    f"1,{0.1 * row:.1f},{row}\n" for row in range(1, 30)
+)
+
+
+def test_every_workbook_and_text_file_of_a_record_gives_its_trace(
+    tmp_path: Path,
+) -> None:
     folder = synthetic.write_record(
         tmp_path / "source", 7, synthetic.trace_csv("qc (MPa)", QC)
     )
-    (folder / "CPT_7_AGS01.ags").write_text(synthetic.cpt_ags())
+    (folder / "CPT_7_Raw02.txt").write_text(synthetic.trace_csv("qc (MPa)", QC))
     (folder / "CPT_7_Rep01.pdf").write_bytes(b"%PDF")
 
     report = _process(folder, tmp_path)
@@ -43,18 +50,141 @@ def test_every_data_file_of_a_record_gives_its_trace(tmp_path: Path) -> None:
         "sheet_name",
         "explicit_unit_conversions",
         "inferred_unit_conversions",
+        "source_note",
         "investigation_number",
     ]
-    # Spreadsheets and text first, then AGS, each in the order of its name.
+    # The files in the order of their names.
     assert traces.groupby("investigation_number")["file_name"].first().tolist() == [
         "CPT_7_Raw01.csv",
-        "CPT_7_AGS01.ags",
+        "CPT_7_Raw02.txt",
     ]
     assert traces["sheet_name"].unique().tolist() == ["0"]
     assert len(traces) == 2 * synthetic.ROWS
     assert traces["qc"].tolist()[: synthetic.ROWS] == QC
+    # A trace of a workbook or a text file needs no word on where it is from.
+    assert traces["source_note"].unique().tolist() == [""]
     assert not (tmp_path / "failed" / "7.parquet").exists()
-    assert [row["outcome"] for row in report] == ["trace", "trace"]
+    assert [(row["outcome"], row["source_note"]) for row in report] == [
+        ("trace", ""),
+        ("trace", ""),
+    ]
+
+
+def test_an_ags_file_is_not_used_where_another_file_gives_a_trace(
+    tmp_path: Path,
+) -> None:
+    folder = synthetic.write_record(
+        tmp_path / "source", 7, synthetic.trace_csv("qc (MPa)", QC)
+    )
+    (folder / "CPT_7_AGS01.ags").write_text(
+        synthetic.cpt_ags(remark=synthetic.DISCLAIMER)
+    )
+
+    text_row, ags_row = _process(folder, tmp_path)
+
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert traces["file_name"].unique().tolist() == ["CPT_7_Raw01.csv"]
+    assert len(traces) == synthetic.ROWS
+    assert text_row["outcome"] == "trace"
+    assert (ags_row["file_name"], ags_row["outcome"], ags_row["reason"]) == (
+        "CPT_7_AGS01.ags",
+        "not used",
+        (
+            "another file of the record gives a trace: an AGS file is read only "
+            "where none does"
+        ),
+    )
+    # A file that was not needed is not one that failed.
+    assert not (tmp_path / "failed" / "7.parquet").exists()
+
+
+def test_an_ags_file_gives_the_trace_where_no_other_file_does(tmp_path: Path) -> None:
+    folder = synthetic.write_record(tmp_path / "source", 7, NOT_A_SOUNDING)
+    (folder / "CPT_7_AGS01.ags").write_text(synthetic.cpt_ags(remark="Final"))
+
+    text_row, ags_row = _process(folder, tmp_path)
+
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert traces["file_name"].unique().tolist() == ["CPT_7_AGS01.ags"]
+    assert traces["source_note"].unique().tolist() == ["from an AGS file"]
+    assert traces["investigation_number"].unique().tolist() == [0]
+    assert (text_row["outcome"], ags_row["outcome"]) == ("no trace", "trace")
+    assert ags_row["source_note"] == "from an AGS file"
+    failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
+    assert failed["file_name"].tolist() == ["CPT_7_Raw01.csv"]
+
+
+def test_a_trace_of_an_ags_file_that_nzgd_digitised_is_marked(tmp_path: Path) -> None:
+    beside_a_file = synthetic.write_record(tmp_path / "source", 7, NOT_A_SOUNDING)
+    alone = tmp_path / "source" / "8"
+    alone.mkdir()
+    (alone / "CPT_8_Rep01.pdf").write_bytes(b"%PDF")
+    for folder in (beside_a_file, alone):
+        (folder / f"CPT_{folder.name}_AGS01.ags").write_text(
+            synthetic.cpt_ags(remark=synthetic.DISCLAIMER)
+        )
+
+    _, of_a_file = _process(beside_a_file, tmp_path)
+    (of_a_plot,) = _process(alone, tmp_path)
+
+    digitised = (
+        "from an AGS file that NZGD made by digitising what it hosts: it may not "
+        "be complete, or prepared by the original provider"
+    )
+    assert of_a_file["source_note"] == digitised
+    # With no file of readings in the record, the readings may be those of a
+    # plot in a report.
+    assert of_a_plot["source_note"] == (
+        f"{digitised}; the record holds no other file of readings, so that "
+        "these may have been read off a plot"
+    )
+    traces = pd.read_parquet(tmp_path / "trace" / "8.parquet")
+    assert traces["source_note"].unique().tolist() == [of_a_plot["source_note"]]
+
+
+def test_an_ags_file_that_gives_no_trace_is_reported_where_it_is_read(
+    tmp_path: Path,
+) -> None:
+    folder = synthetic.write_record(tmp_path / "source", 7, NOT_A_SOUNDING)
+    (folder / "CPT_7_AGS01.ags").write_text(synthetic.cpt_ags(("CPT01", "CPT02")))
+
+    report = _process(folder, tmp_path)
+
+    failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
+    assert failed["category"].tolist() == ["no_table", "ags_several_soundings"]
+    assert [row["outcome"] for row in report] == ["no trace", "no trace"]
+    assert not (tmp_path / "trace" / "7.parquet").exists()
+
+
+def test_the_own_file_of_a_logger_gives_its_trace(tmp_path: Path) -> None:
+    lines = ["$", "HA=1,HB=3,HC=CPTLOG-2.00,HD=24/09/2014,HG=", "#"]
+    lines += [
+        f"D={0.02 * row:.3f},QC={1.5 + row:.4f},FS={4.3 + row:.1f},"
+        f"U={-1.6 - row:.1f},TA=1.49,B=17,%328544{row:04d}"
+        for row in range(30)
+    ]
+    folder = synthetic.write_record(
+        tmp_path / "source", 7, "\r\n".join([*lines, "15:End of test", ""]), ".cpt"
+    )
+
+    (row,) = _process(folder, tmp_path)
+
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert traces["file_name"].unique().tolist() == ["CPT_7_Raw01.cpt"]
+    assert traces["Depth"].tolist()[:3] == [0.0, 0.02, 0.04]
+    assert traces["qc"].tolist()[:2] == [1.5, 2.5]
+    # The logger writes the sleeve friction and the pore pressure in kPa.
+    assert traces["fs"].tolist()[:2] == pytest.approx([0.0043, 0.0053])
+    assert traces["u"].tolist()[:2] == pytest.approx([-0.0016, -0.0026])
+    assert row["outcome"] == "trace"
+    # Each value stands in the cell of its name: the columns are the file's.
+    assert (row["header_rows"], row["first_data_row"]) == ("", "")
+    assert (
+        row["depth_column"],
+        row["qc_column"],
+        row["fs_column"],
+        row["u_column"],
+    ) == (1, 2, 3, 4)
 
 
 def test_the_report_says_how_a_sheet_was_read(tmp_path: Path) -> None:
@@ -165,13 +295,13 @@ def test_a_record_without_a_data_file(tmp_path: Path) -> None:
         {
             "record_name": "7",
             "category": "no_data_files",
-            "details": "no data files (may contain pdf and cpt)",
+            "details": "no data files (the record may hold reports as PDF files)",
         }
     ]
     assert not (tmp_path / "trace" / "7.parquet").exists()
     assert (row["outcome"], row["reason"]) == (
         "no trace",
-        "no data files (may contain pdf and cpt)",
+        "no data files (the record may hold reports as PDF files)",
     )
 
 
@@ -185,9 +315,9 @@ def test_a_file_that_cannot_be_read_does_not_stop_the_others(tmp_path: Path) -> 
     report = _process(folder, tmp_path)
 
     failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
-    assert failed["category"].tolist() == ["unreadable_file", "ags_several_soundings"]
-    assert failed["failed_extraction_index"].tolist() == [0, 1]
-    assert [row["outcome"] for row in report] == ["trace", "no trace", "no trace"]
+    assert failed["category"].tolist() == ["unreadable_file"]
+    assert failed["failed_extraction_index"].tolist() == [0]
+    assert [row["outcome"] for row in report] == ["trace", "no trace", "not used"]
 
 
 def test_a_record_known_to_be_unusable_is_left_alone(tmp_path: Path) -> None:
@@ -247,9 +377,12 @@ def test_the_report_gives_the_header_of_a_trace_too(tmp_path: Path) -> None:
     folder = synthetic.write_record(
         tmp_path / "source", 7, synthetic.trace_csv("qc (MPa)", QC)
     )
-    (folder / "CPT_7_AGS01.ags").write_text(synthetic.cpt_ags())
+    of_ags = tmp_path / "source" / "8"
+    of_ags.mkdir()
+    (of_ags / "CPT_8_AGS01.ags").write_text(synthetic.cpt_ags())
 
-    text_row, ags_row = _process(folder, tmp_path)
+    (text_row,) = _process(folder, tmp_path)
+    (ags_row,) = _process(of_ags, tmp_path)
 
     # Every cell of the names row, so that a column that was not taken shows.
     assert text_row["header"] == "Depth (m) | qc (MPa) | fs (MPa) | u (MPa) | Time (s)"

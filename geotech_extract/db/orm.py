@@ -387,6 +387,10 @@ class CPTReport(BaseModel):
     source_file = TextField()
     """str: The source file of the extracted data."""
 
+    source_note = TextField(null=True)
+    """str: Where the source file is from, if it is an AGS file: most of
+    those NZGD made itself by digitising the other files of the record."""
+
     class Meta:
         indexes = (
             # (column, ,), (boolean for is unique, ,), ...
