@@ -60,9 +60,9 @@ column_name_combinations = [
   ["depth", "cone resistance", "local friction", ""],
   ["test length", "cone resistance", "local friction", ""],
 ]
-avoid_columns_containing_if_possible = ["clean"]
+# A column of a table must hold more numbers than this to be taken, and a
+# table more depths.
 min_num_data_points_per_column = 3
-min_numerical_surplus_per_row = 3
 # Values that source files use to mean "no measurement".
 known_missing_value_placeholders = [
   9999,
@@ -109,16 +109,7 @@ substrings = ["u2", "u ", "pore", "water", "dynamic"]
 CPT_59414 = "corrupt_file - all data in first column"
 CPT_73271 = "corrupt_file - data columns are not recognized"
 
-[parameters.cpt.column_data_validation]
-# Minimum number of data rows needed for magnitude-based scoring.
-min_data_rows_for_scoring = 10
-# Fraction of successive depth differences that must be positive.
-depth_monotonicity_threshold = 0.9
-# Sleeve friction may have at most this fraction of negative values (small
-# negatives come from measurement uncertainty).
-max_negative_fraction_for_fs = 0.2
-
-[parameters.cpt.infer_wrong_units_thresholds]
+[parameters.cpt.depth_scale]
 # The unit of a sounding's depths is judged from the step between them: a
 # cone records every centimetre or two, whatever the length of the sounding.
 # Depths are in metres if the median step between the distinct depths is
@@ -133,17 +124,6 @@ max_depth_m = 150.0
 usual_depth_step_m = 0.014
 # The step is judged from at least this many distinct depths.
 min_distinct_depths = 10
-# Values consistently above these are taken to be in kPa.
-qc_kpa_threshold = 100
-fs_kpa_threshold = 10
-u_kpa_threshold = 5
-# "Consistently" means more than this percentage of the data points.
-percent_exceeding_threshold = 75.0
-# Values above these are certainly in kPa, not MPa.
-max_plausible_qc_mpa = 500
-max_plausible_fs_mpa = 5
-max_plausible_u_mpa = 10
-
 
 # How the unit of a column of pressures is judged from what holds for any
 # soil, where its header states none, or one that its values cannot be in.

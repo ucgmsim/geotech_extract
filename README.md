@@ -48,14 +48,42 @@ an earlier workspace into the new one, or run
 `gex index my-workspace --new-location-assignments` to classify every record
 afresh. Without one or the other the command stops and says so.
 
-CPT traces are stored in metres and MPa. A column whose header gives another
-unit (cm, kPa) is converted, and so is one whose values are those of another
-unit: the unit of the depths is judged from the step between them (a cone
-records every centimetre or two), and cone resistance, sleeve friction and
-pore pressure are taken to be in kPa when their values are too large for
-MPa. Each trace says what was converted (`explicit_unit_conversions`,
-`inferred_unit_conversions`). A value that a file uses to mean "no
-measurement" (such as -9999) is stored as an empty value.
+A CPT trace is read from every sheet of a CPT record's workbooks, text files
+and AGS files that holds the table of a sounding. A table is known by its
+header: a column is taken as the depth, the cone resistance, the sleeve
+friction or the pore pressure only if its header, with the unit taken off,
+is exactly one of the names listed for it (`qc`, `cone resistance`, `local
+friction`, ...). A name is never looked for inside other words, and no
+column is chosen by its values, so a friction ratio is not taken for a
+sleeve friction nor an inclination for a pore pressure. The names are listed
+as the combinations that have been seen together in a header
+(`column_name_combinations`); a table whose names are known but not in a
+listed combination is taken and marked in the report, or refused if
+`take_unlisted_column_name_combinations` is false. A table must name its
+depth, cone resistance and sleeve friction; one without a pore pressure is
+stored with the pore pressure empty. The pore pressure stored is the one
+measured at the cone's shoulder (u2).
+
+`results/cpt_sheets.csv` has a row for every sheet read: the trace's rows
+and depth range, the header rows, the column and the header taken for each
+quantity, the unit stated and the factor applied, and notes; or why the sheet
+gave no trace, with the cells of the row that came nearest to a header. A
+sheet that should have given a trace and did not is found there, and a name
+that is missing from the list can be added to the parameters.
+
+CPT traces are stored in metres and MPa, in order of depth. A unit that the
+header states (m, cm, mm, ft; MPa, kPa, bar, kg/cm2 and others) is applied.
+Then, stated or not, the values are checked against what holds for any
+soil: the unit of the depths is judged from the step between them (a cone
+records every centimetre or two); a cone resistance that is mostly above
+100 is in kPa; a sleeve friction whose usual ratio to the cone resistance is
+above a quarter is in kPa; a pore pressure that is above the water column
+and the cone resistance in more than a quarter of its readings is in kPa. A
+single wild value decides nothing. Each trace says what was converted
+(`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
+says where a header's unit was overruled or a pore pressure's unit is in
+doubt. A value that a file uses to mean "no measurement" (such as -9999) is
+stored as an empty value, and a row without any reading is left out.
 
 A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the

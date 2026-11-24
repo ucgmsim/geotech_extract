@@ -258,7 +258,7 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
             )
 
     judged: list[str] = []
-    thresholds = parameters.infer_wrong_units_thresholds
+    thresholds = parameters.depth_scale
     factor = depth_scale.depth_factor(data["Depth"], thresholds)
     if factor != 1.0:
         data["Depth"] = data["Depth"] * factor

@@ -8,7 +8,7 @@ from geotech_extract.config import load_defaults
 from geotech_extract.cpt import depth_scale
 from geotech_extract.parameters import cpt_parameters
 
-_THRESHOLDS = cpt_parameters(load_defaults()["parameters"]).infer_wrong_units_thresholds
+_THRESHOLDS = cpt_parameters(load_defaults()["parameters"]).depth_scale
 
 
 def _every(step: float, to: float) -> list[float]:

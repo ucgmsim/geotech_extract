@@ -202,8 +202,8 @@ def test_deep_merge_does_not_mutate_inputs() -> None:
             "parameters.dedup.fuzy_pass",
         ),
         (
-            "[parameters.cpt.infer_wrong_units_thresholds]\ncm_treshold = 50",
-            "parameters.cpt.infer_wrong_units_thresholds.cm_treshold",
+            "[parameters.cpt.depth_scale]\ncm_treshold = 50",
+            "parameters.cpt.depth_scale.cm_treshold",
         ),
         (
             "[parameters.cpt.search_patterns.depht]\ncharacters = ['m']",

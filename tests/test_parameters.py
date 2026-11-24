@@ -22,7 +22,6 @@ def test_cpt_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
         "top",
         "h ",
     ]
-    assert cpt.avoid_columns_containing_if_possible == ("clean",)
     assert cpt.take_unlisted_column_name_combinations is True
     assert cpt.column_name_combinations[0] == (
         "depth",
@@ -32,19 +31,17 @@ def test_cpt_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
     )
     assert ("depth", "qc", "fs", "") in cpt.column_name_combinations
     assert cpt.min_num_data_points_per_column == 3
-    assert cpt.min_numerical_surplus_per_row == 3
     assert cpt.known_missing_value_placeholders[:2] == (9999, -8.888)
     assert len(cpt.known_missing_value_placeholders) == 19
     assert cpt.known_special_cases["CPT_59414"].startswith("corrupt_file")
-    assert cpt.column_data_validation["min_data_rows_for_scoring"] == 10
-    assert cpt.infer_wrong_units_thresholds["qc_kpa_threshold"] == 100
-    assert cpt.infer_wrong_units_thresholds["max_depth_step_m"] == 0.3
+    assert cpt.depth_scale["max_depth_step_m"] == 0.3
+    assert cpt.unit_judgement["max_friction_ratio"] == 0.25
 
 
 def test_integer_defaults_stay_integers(defaults: dict) -> None:
     cpt = parameters.cpt_parameters(defaults)
 
-    assert type(cpt.infer_wrong_units_thresholds["min_distinct_depths"]) is int
+    assert type(cpt.depth_scale["min_distinct_depths"]) is int
     assert type(cpt.known_missing_value_placeholders[0]) is int
     assert type(cpt.known_missing_value_placeholders[1]) is float
 

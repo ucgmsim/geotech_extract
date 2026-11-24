@@ -94,6 +94,18 @@ class Layout:
         return self.workspace.results_dir / "failed_cpt_trace"
 
     @property
+    def cpt_sheets(self) -> Path:
+        """The report of the sheets of the CPT records.
+
+        Returns
+        -------
+        Path
+            ``results/cpt_sheets.csv``: a row for each sheet read, which
+            says how its trace was read or why it gave none.
+        """
+        return self.workspace.results_dir / "cpt_sheets.csv"
+
+    @property
     def supplemental_candidates(self) -> Path:
         """Every candidate CPT supplemental value found in the source files.
 
@@ -573,6 +585,7 @@ def extract(
             source_dir,
             layout.cpt_trace_dir,
             layout.failed_cpt_trace_dir,
+            layout.cpt_sheets,
             cpt,
             **worker_option,
         )

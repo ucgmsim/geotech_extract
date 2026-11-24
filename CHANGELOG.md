@@ -6,6 +6,62 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- The extraction of CPT traces is rewritten. It reads every kind of file as
+  a grid of cells and finds the table of a sounding by the exact names of
+  its columns, where the extraction before found a column by fragments of
+  names and by its values. What changes in the traces (figures for the
+  3,270 CPT records of the reference sample, 5,350 traces):
+  - A column is taken only if its header, with the unit taken off, is
+    exactly a name listed in the new parameter `column_name_combinations`,
+    which holds the names that have been seen together in a header. Names
+    that are known but not listed together are taken and marked in the
+    report, or refused with `take_unlisted_column_name_combinations =
+    false`. 16 traces no longer hold a friction ratio as their sleeve
+    friction, and one no longer holds a depth as its cone resistance.
+  - A table without a pore pressure column is stored with its pore pressure
+    empty. Before, the pore pressure was taken from the column with the
+    most negative values, the cone's inclination in such a file (38
+    traces), or the file gave no trace (about 60).
+  - Where a table has a depth and a length along the rods, the depth is
+    taken (40 traces); where it has readings as logged and "clean" readings
+    (the sleeve friction set at the depth of the sleeve), the clean ones.
+  - More units are read from a header (ft, bar, kg/cm2, MN/m2, kN/m2, ...),
+    also from a row of units under the names.
+  - The unit of the sleeve friction is judged by its ratio to the cone
+    resistance and that of the pore pressure by the water column and the
+    cone resistance, in place of limits on their size (the new parameters
+    `unit_judgement`). One wild value no longer divides a column by 1000 (7
+    columns, among them pore pressures of 0.09 MPa stored as 0.00009), and
+    a pore pressure in kPa under a header that says MPa is found where the
+    limits missed it. A pore pressure that is too large in some readings is
+    kept and marked as in doubt.
+  - Rows are stored in order of depth: 131 traces, most from AGS files
+    whose depths are sorted as text, were stored in the order of the file.
+    Rows without any reading are left out (they were stored where the
+    readings were placeholders) and rows with a single reading are kept
+    (they were dropped).
+  - A table goes on after a row of words or a header written again inside
+    it, if its depths go on; before, it ended there.
+  - A placeholder written in the unit of its column (-9999 MPa as -9999000
+    in a column of kPa) is stored as empty.
+  - Workbooks named `.xlsm`, workbooks of the 1990s written without their
+    container, text files with doubled line endings and files split partly
+    by tabs and partly by spaces are read.
+  - 58 records that had no trace have one, and one loses its trace (its
+    sleeve friction holds placeholders only). 5,113 traces are the same as
+    before but for the order of rows and rows without readings.
+- The new report `results/cpt_sheets.csv` has a row for every sheet of the
+  CPT records: how its trace was read (header rows, the column, the header
+  and the unit of each quantity, the factor applied) or why it gave none.
+- The failures of the CPT extraction (`results/failed_cpt_trace`) have the
+  categories `no_table` (the sheet has no header that names a depth, a cone
+  resistance and a sleeve friction) and `no_trace` in place of
+  `missing_columns`, `no_numeric_data` and others; `details` says why.
+- The CPT parameters `avoid_columns_containing_if_possible`,
+  `min_numerical_surplus_per_row` and `column_data_validation` and the kPa
+  limits of `infer_wrong_units_thresholds` are gone; what is left of that
+  table is now `parameters.cpt.depth_scale`. `search_patterns` is used only
+  by the search for supplemental values.
 - A borehole's groundwater depth (`sptreport.extracted_gwl_m`) is now read
   from the water strikes (`WSTG_DPTH`) and the drilling-progress water depths
   (`PTIM_WAT`) of its AGS file as well as from `ISPT_WAT`, using only the rows

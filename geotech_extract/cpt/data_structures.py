@@ -8,27 +8,6 @@ from typing import NamedTuple
 import pandas as pd
 
 
-class FilePathList(NamedTuple):
-    """Named tuple to store file paths organized by file type.
-
-    Attributes
-    ----------
-    spreadsheet : list[Path]
-        List of paths to spreadsheet files (.xls, .xlsx, .csv, .txt).
-    ags : list[Path]
-        List of paths to AGS format files.
-    pdf : list[Path]
-        List of paths to PDF files.
-    other : list[Path]
-        List of paths to other file types.
-
-    """
-
-    spreadsheets: list[Path]
-    ags: list[Path]
-    nondata: list[Path]
-
-
 class SearchForColResults(NamedTuple):
     """Named tuple to store search results.
 
@@ -105,38 +84,6 @@ class AllCPTColsSearchResults(NamedTuple):
         for result in self.all_search_results:
             mapping[result.col_index_in_line] = result.matched_string
         return mapping
-
-
-@dataclass
-class ExtractedDataAndColInfo:
-    """Stores the extracted columns and associated information."""
-
-    data_df: pd.DataFrame
-    col_info: AllCPTColsSearchResults
-
-
-@dataclass
-class SheetExtractionResult:
-    """Dataclass to store the outcome of an extraction attempt from one sheet.
-
-    Attributes
-    ----------
-    extraction : ExtractedDataAndColInfo | pd.DataFrame
-        If the extraction was successful, this will be an ExtractedDataAndColInfo object
-        If the extraction failed, this will be a DataFrame summarizing the failure.
-    file_path: Path | NoneType
-        Path to the file being processed.
-    sheet_name: str, default="0"
-        Name of the sheet being processed. CSV and TXT files cannot have multiple
-        sheets so their sheet name is always "0". Excel files can have multiple sheets.
-
-    """
-
-    extraction: ExtractedDataAndColInfo | pd.DataFrame
-    file_path: Path = Path()
-    sheet_name: str = "0"
-    explicit_unit_conversions: str | None = None
-    inferred_unit_conversions: str | None = None
 
 
 @dataclass

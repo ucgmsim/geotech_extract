@@ -14,13 +14,10 @@ from geotech_extract.config import ConfigError
 
 _CPT_KEYS = (
     "search_patterns",
-    "avoid_columns_containing_if_possible",
     "min_num_data_points_per_column",
-    "min_numerical_surplus_per_row",
     "known_missing_value_placeholders",
     "known_special_cases",
-    "column_data_validation",
-    "infer_wrong_units_thresholds",
+    "depth_scale",
     "take_unlisted_column_name_combinations",
     "column_name_combinations",
     "unit_judgement",
@@ -70,34 +67,28 @@ class CptParameters:
         without a pore pressure.
     search_patterns : Mapping[str, Mapping[str, Sequence[str]]]
         For each of ``depth``, ``qc``, ``fs`` and ``u``, the ``characters``
-        and ``substrings`` that identify that column's header.
-    avoid_columns_containing_if_possible : tuple[str, ...]
-        Text that marks a column to choose only when there is no alternative.
+        and ``substrings`` by which the search for supplemental values finds
+        the header of a sheet's table. The traces are not read by these.
     min_num_data_points_per_column : int
-        The fewest numeric values a column must hold to be usable.
-    min_numerical_surplus_per_row : int
-        How many more numeric than text cells a row needs to count as data.
+        A column must hold more numbers than this to be taken, and a table
+        more depths.
     known_missing_value_placeholders : tuple[float, ...]
         Values that source files use to mean "no measurement".
     known_special_cases : Mapping[str, str]
         Record names whose files are known to be unusable, with the reason.
-    column_data_validation : Mapping[str, Any]
-        Thresholds used when scoring which column holds which quantity.
-    infer_wrong_units_thresholds : Mapping[str, Any]
-        Thresholds used to infer that a column is not in its expected unit.
+    depth_scale : Mapping[str, Any]
+        Thresholds used to judge the unit of a sounding's depths from the
+        step between them.
     """
 
     take_unlisted_column_name_combinations: bool
     unit_judgement: Mapping[str, Any]
     column_name_combinations: tuple[tuple[str, str, str, str], ...]
     search_patterns: Mapping[str, Mapping[str, Sequence[str]]]
-    avoid_columns_containing_if_possible: tuple[str, ...]
     min_num_data_points_per_column: int
-    min_numerical_surplus_per_row: int
     known_missing_value_placeholders: tuple[float, ...]
     known_special_cases: Mapping[str, str]
-    column_data_validation: Mapping[str, Any]
-    infer_wrong_units_thresholds: Mapping[str, Any]
+    depth_scale: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -289,17 +280,12 @@ def cpt_parameters(parameters: Mapping[str, Any]) -> CptParameters:
         unit_judgement=table["unit_judgement"],
         column_name_combinations=_combinations(table["column_name_combinations"]),
         search_patterns=table["search_patterns"],
-        avoid_columns_containing_if_possible=tuple(
-            table["avoid_columns_containing_if_possible"]
-        ),
         min_num_data_points_per_column=table["min_num_data_points_per_column"],
-        min_numerical_surplus_per_row=table["min_numerical_surplus_per_row"],
         known_missing_value_placeholders=tuple(
             table["known_missing_value_placeholders"]
         ),
         known_special_cases=table["known_special_cases"],
-        column_data_validation=table["column_data_validation"],
-        infer_wrong_units_thresholds=table["infer_wrong_units_thresholds"],
+        depth_scale=table["depth_scale"],
     )
 
 
