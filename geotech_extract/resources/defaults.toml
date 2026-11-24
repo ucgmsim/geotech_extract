@@ -172,14 +172,17 @@ max_share_above_plausible_qc = 0.05
 # if its ratio is above max_friction_ratio, where the cone resistance is
 # above the limit below it. If more than the first share of the readings are
 # too large, the column is in kilopascals, provided those readings then make
-# a friction ratio (their ratio as read is least_friction_ratio_of_kpa or
-# more); if not, it is left as it is and the report says that its unit is
-# in doubt, as it does if more than the second share are too large.
+# a friction ratio (the median of their ratios as read is
+# least_friction_ratio_of_kpa or more) or the column is too large in itself;
+# if not, it is left as it is and the report says that its unit is in doubt,
+# as it does if more than the second share are too large.
 max_friction_ratio = 0.25
 min_qc_for_friction_ratio_mpa = 0.1
 max_share_above_friction_ratio = 0.2
 share_above_friction_ratio_in_doubt = 0.05
 least_friction_ratio_of_kpa = 1.0
+# ... or the column's 95th percentile is above what a sleeve can measure.
+max_plausible_fs_mpa = 5.0
 # Pore pressure: at most the water column to the surface, a margin, and an
 # excess that goes with the cone resistance in soft ground:
 #   depth * water_mpa_per_m + margin + per_qc * min(qc, qc_cap).

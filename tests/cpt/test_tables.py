@@ -663,3 +663,61 @@ def test_a_table_may_stand_a_few_rows_under_its_header() -> None:
     ]
 
     assert _table(grid).data_rows[0] == 6
+
+
+def test_of_two_headers_that_stand_together_the_one_with_the_longer_table_is_taken() -> (
+    None
+):
+    # A sheet that holds a sounding in full on the left, under a header in two
+    # rows, and its first page again on the right, under a header one row up.
+    full, page = _data(4, rows=40), _data(4, rows=15)
+    blank = [None] * 4
+    grid = [
+        [
+            *blank,
+            None,
+            "Depth (m)",
+            "Cone (MPa)",
+            "Cone + Sleeve",
+            "Local Friction (kPa)",
+        ],
+        ["Depth", "Cone", "Cone +Sleeve", "Local friction", None, *page[0]],
+        ["(m)", "(MPa)", "(MPa)", "(kPa)", None, *page[1]],
+        *[
+            [*row, None, *(page[place + 2] if place + 2 < len(page) else blank)]
+            for place, row in enumerate(full)
+        ],
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 1
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 3}
+    assert len(table.data_rows) == 40
+
+
+def test_a_column_that_does_not_change_is_not_the_depth() -> None:
+    # A column named like a depth between the depth and the readings.
+    grid = [
+        ["Depth (m)", "D", "qc", "fs", "u"],
+        *[[row[0], 20.0, *row[1:]] for row in _data(4)],
+    ]
+
+    assert _places(_table(grid)) == {"depth": 0, "qc": 2, "fs": 3, "u": 4}
+
+
+def test_a_table_does_not_go_on_into_numbers_that_only_nearly_follow() -> None:
+    # After 40 rows of notes the next numbers begin a little further than
+    # 41 steps on: they are another table.
+    data = _data(4, rows=30)
+    after = [
+        [round(0.60 + 0.02 * 43 + 0.02 * row, 2), 1.0, 2.0, 3.0] for row in range(10)
+    ]
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        *data,
+        *([["note", None, None, None]] * 40),
+        *after,
+    ]
+
+    assert _table(grid).data_rows == tuple(range(1, 31))

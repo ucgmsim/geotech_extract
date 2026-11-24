@@ -7,6 +7,7 @@ of tables (:mod:`geotech_extract.cpt.tables`) then serves them all.
 """
 
 import csv
+import math
 import re
 from collections import Counter
 from collections.abc import Iterable
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from python_ags4 import AGS4
 
 from geotech_extract.cpt.tables import number
@@ -31,6 +33,12 @@ PAIRS = (
 # hold the same names.
 _FEWEST_PAIRS = 3
 _FEWEST_ROWS_OF_PAIRS = 10
+# The names of that logger are codes of a letter or two (D, QC, FS, U, TA).
+_LONGEST_NAME_OF_A_PAIR = 3
+# The units in which that logger writes the values of a trace: none stands
+# in its files, and a small pore pressure in kilopascals cannot be told
+# from one in megapascals.
+_UNITS_OF_THE_PAIRS = {"D": "m", "QC": "MPa", "FS": "kPa", "U": "kPa"}
 # Decimal commas are read as such if the numbers written with one are this
 # many times those written with a decimal point: a file writes its numbers
 # one way, but a preamble may hold a coordinate written the other.
@@ -61,6 +69,7 @@ _AGS_COLUMNS = (
 _AGS_REQUIRED = ("SCPT_DPTH", "SCPT_RES", "SCPT_FRES")
 _AGS_ROWS_BEFORE_THE_DATA = 2
 _AGS_LOCATION_COLUMNS = ("LOCA_ID", "HOLE_ID")
+_AGS_TEST_COLUMN = "SCPG_TESN"
 
 
 class NotReadError(Exception):
@@ -181,18 +190,21 @@ def _table_of_pairs(grid: list[list[Any]]) -> list[list[Any]] | None:
     -------
     list[list[Any]] or None
         The grid with a row of the names put in above the first such row,
-        and each such row made the row of its values; None if the grid has
-        too few such rows of the same names.
+        each with the unit that logger writes it in, and each such row made
+        the row of its values; None if the grid has too few such rows of
+        the same names.
     """
 
     def names_of(row: list[Any]) -> tuple[str, ...]:
         found = []
         for place in range(0, len(row) - 1, 2):
             label, value = row[place], row[place + 1]
-            is_a_label = isinstance(label, str) and label.strip().isalpha()
-            if not is_a_label or number(value) is None:
+            if not isinstance(label, str) or number(value) is None:
                 break
-            found.append(label.strip())
+            label = label.strip()
+            if not label.isalpha() or len(label) > _LONGEST_NAME_OF_A_PAIR:
+                break
+            found.append(label)
         return tuple(found)
 
     names_by_row = [names_of(row) for row in grid]
@@ -202,15 +214,22 @@ def _table_of_pairs(grid: list[list[Any]]) -> list[list[Any]] | None:
     names, rows = counted.most_common(1)[0]
     if rows < _FEWEST_ROWS_OF_PAIRS:
         return None
+    header = [
+        f"{name} ({_UNITS_OF_THE_PAIRS[name]})" if name in _UNITS_OF_THE_PAIRS else name
+        for name in names
+    ]
     table: list[list[Any]] = []
+    headed = False
     for row, found in zip(grid, names_by_row, strict=True):
-        if found != names:
+        # A row with more pairs than the others is a row of the table too.
+        if found[: len(names)] != names:
             table.append(row)
             continue
-        if names is not None and not any(r is names for r in table):
-            table.append(names)  # the row of names, once, above the first
+        if not headed:
+            table.append(header)
+            headed = True
         table.append([row[2 * place + 1] for place in range(len(names))])
-    return [list(row) if row is names else row for row in table]
+    return table
 
 
 def _rows_and_numbers_of_a_table(grid: list[list[Any]]) -> tuple[int, int]:
@@ -289,7 +308,8 @@ def _split_on_white_space(lines: list[str]) -> list[list[str]]:
     """Split lines whose columns are set apart by spaces.
 
     The columns are found on the lines of the table, where every column has
-    a value. The words of any other line are put in the column they stand
+    a value. A line with as many words as the table has columns has a word
+    for each. The words of any other line are put in the column they stand
     over: a line of names or of units may lack a word for a column, and the
     values may have a column that the names do not.
 
@@ -354,7 +374,9 @@ def _split_on_white_space(lines: list[str]) -> list[list[str]]:
     for line in words:
         if not line:
             grid.append([])
-        elif len(line) == width and of_the_table(line):
+        elif len(line) == width:
+            # A word for every column: a line of the table, or a line of
+            # names that need not stand over their columns.
             grid.append([word for _, _, word in line])
         else:
             cells = [""] * width
@@ -463,6 +485,17 @@ def _ags_grid(path: Path) -> list[list[Any]]:
                 f"soundings ({', '.join(locations[:6])})"
             )
             raise NotReadError("ags_several_soundings", details)
+    if _AGS_TEST_COLUMN in rows.columns:
+        # Several tests of one location stand one after the other, so that
+        # they are told apart as soundings.
+        tests = list(dict.fromkeys(rows[_AGS_TEST_COLUMN]))
+        if len(tests) > 1:
+            # Within a test the rows are put in order of depth: a file
+            # sorted as text would make several parts of each test.
+            place = rows[_AGS_TEST_COLUMN].map(tests.index).to_numpy()
+            depths = [number(depth) for depth in rows["SCPT_DPTH"]]
+            deep = [math.inf if depth is None else depth for depth in depths]
+            rows = rows.iloc[np.lexsort((deep, place))]
     columns = [(ags, name) for ags, name in _AGS_COLUMNS if ags in table.columns]
     taken = [ags for ags, _ in columns]
     return [

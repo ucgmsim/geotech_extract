@@ -114,19 +114,6 @@ def test_depths_written_negative_are_made_positive() -> None:
     assert "depths were written negative" in made.notes
 
 
-def test_rows_without_a_measurement_are_left_out() -> None:
-    rows = _rows()
-    rows[3] = [rows[3][0], None, None, None]
-    rows[4] = [rows[4][0], "n/a", None, rows[4][3]]
-
-    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
-
-    assert len(made.data) == ROWS - 1
-    assert made.data["Depth"].tolist()[3] == rows[4][0]
-    assert math.isnan(made.data["qc"][3])
-    assert made.data.index.tolist() == list(range(ROWS - 1))
-
-
 def test_a_table_that_holds_only_placeholders_gives_no_trace() -> None:
     rows = [[row[0], -9999, row[2], row[3]] for row in _rows()]
     grid = [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows]
@@ -223,30 +210,115 @@ def test_of_two_pushes_in_one_table_the_longer_is_the_trace() -> None:
     )
 
 
-def test_two_pushes_at_depths_that_do_not_meet_are_not_put_together() -> None:
-    # The second push stands at the depths between those of the first.
-    second = [[round(row[0] - 0.01, 2), 2.0, row[2], row[3]] for row in _rows()[:20]]
+def test_one_sounding_written_in_two_halves_is_put_together() -> None:
+    # A sheet that lists the even centimetres and then the odd ones.
+    rows = [
+        [round(0.01 * row, 2), 1.0 + 0.01 * row, 0.01, 0.001 * row]
+        for row in range(1, 121)
+    ]
+    written = [*rows[1::2], *rows[0::2]]
 
-    made = _trace(
-        [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *_rows(), *second]
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *written])
+
+    assert made.data.to_numpy().tolist() == rows
+    assert made.notes == ("the rows were not in order of depth (1 steps back)",)
+
+
+def test_many_soundings_in_one_table_in_no_order_are_not_a_trace() -> None:
+    # Six soundings one under the other: too many parts to choose one from.
+    grid = [
+        ["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"],
+        *[row for push in range(6) for row in _rows(qc=1.0 + push)],
+    ]
+    table = tables.find_table(grid, RULES)
+    assert isinstance(table, tables.Table)
+
+    assert trace.read_trace(grid, table, PARAMETERS) == (
+        "the depths start again and again: the table holds several soundings"
     )
 
-    assert made.data.to_numpy().tolist() == _rows()
-    assert made.notes == (
-        (
-            "the table holds 2 soundings, one under the other: the longest is taken "
-            "(30 of 50 rows)"
-        ),
-    )
+
+def test_a_push_that_goes_on_under_a_pre_drilled_hole_is_one_sounding() -> None:
+    # The sounding is pushed to 0.2 m; then, through a hole drilled deeper, the
+    # logger runs from the top again with placeholders for the cone and the
+    # sleeve until the cone meets the ground at 0.4 m.
+    rows = _rows()
+    upper = rows[:10]
+    in_the_hole = [[row[0], -9999, -9999, 0.001] for row in rows[:20]]
+    lower = rows[20:]
+    grid = [
+        ["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"],
+        *upper,
+        *in_the_hole,
+        *lower,
+    ]
+
+    made = _trace(grid)
+
+    # Both pushes, and no row that has neither cone resistance nor sleeve friction.
+    assert made.data.to_numpy().tolist() == [*upper, *lower]
+    assert made.notes == ()
 
 
-def test_rows_logged_above_the_ground_are_left_out() -> None:
+def test_rows_at_negative_depths_among_positive_ones_are_left_out() -> None:
     above = [[round(-0.1 + 0.02 * row, 2), 0.0, 0.0, 0.0] for row in range(5)]
 
     made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *above, *_rows()])
 
     assert made.data.to_numpy().tolist() == _rows()
-    assert made.notes == ("5 rows above the ground (negative depths) were left out",)
+    assert made.notes == ("5 rows at negative depths were left out",)
+
+
+def test_rows_of_zeros_under_a_table_are_left_out() -> None:
+    # A sheet filled to its last row with rows of zeros.
+    padding = [[0.0, 0.0, 0.0, 0.0] for _ in range(50)]
+
+    made = _trace(
+        [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *_rows(), *padding]
+    )
+
+    assert made.data.to_numpy().tolist() == _rows()
+    assert made.notes == ("50 rows of zeros under the table were left out",)
+
+
+def test_a_row_written_twice_is_stored_once() -> None:
+    rows = _rows()
+    twice = [*rows[:12], rows[11], *rows[12:]]
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *twice])
+
+    assert made.data.to_numpy().tolist() == rows
+    assert made.notes == ("1 rows that repeat another row were left out",)
+
+
+def test_a_row_needs_a_cone_resistance_or_a_sleeve_friction() -> None:
+    rows = _rows()
+    rows[3] = [rows[3][0], None, None, None]
+    rows[4] = [rows[4][0], "n/a", None, rows[4][3]]
+    rows[5] = [rows[5][0], rows[5][1], None, None]
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    # A row with a pore pressure alone is not a reading of the ground.
+    assert len(made.data) == ROWS - 2
+    assert made.data["Depth"].tolist()[3] == rows[5][0]
+    assert math.isnan(made.data["fs"][3])
+    assert made.data.index.tolist() == list(range(ROWS - 2))
+
+
+def test_a_step_too_fine_for_metres_does_not_change_depths_that_are_said_to_be_metres() -> (
+    None
+):
+    # Two millimetres a row: finer than a cone records, but nothing is undone
+    # by multiplying them.
+    rows = [
+        [round(0.002 * row, 3), 1.0 + 0.01 * row, 0.01, 0.001] for row in range(1, 61)
+    ]
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.data["Depth"].tolist() == [row[0] for row in rows]
+    assert made.judged == ""
 
 
 def test_a_depth_a_hair_below_zero_is_zero() -> None:
@@ -257,18 +329,6 @@ def test_a_depth_a_hair_below_zero_is_zero() -> None:
 
     assert made.data["Depth"].tolist() == [0.0, *(row[0] for row in _rows())]
     assert made.notes == ()
-
-
-def test_rows_that_repeat_another_are_stored_once() -> None:
-    # A sheet filled to its last row with rows of zeros.
-    padding = [[0.0, 0.0, 0.0, 0.0] for _ in range(50)]
-
-    made = _trace(
-        [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *_rows(), *padding]
-    )
-
-    assert made.data.to_numpy().tolist() == [[0.0, 0.0, 0.0, 0.0], *_rows()]
-    assert made.notes[0] == "49 rows that repeat another row were left out"
 
 
 def test_depths_rounded_until_many_rows_share_each_are_not_a_trace() -> None:
@@ -461,3 +521,22 @@ def test_a_sleeve_friction_too_large_for_one_unit_and_too_small_for_the_other() 
             "megapascals, and too small to be in kilopascals: its unit is in doubt"
         ),
     )
+
+
+def test_a_sleeve_friction_in_kilopascals_that_is_small_in_soft_ground_and_large_in_stiff() -> (
+    None
+):
+    # Next to nothing over the soft half, so that the readings too large for
+    # megapascals are, by their median, barely as large as the cone
+    # resistance; in the stiff half they are ten times it.
+    rows = []
+    for row in range(1, 101):
+        soft = row <= 55
+        qc = 0.8 if soft else 12.0
+        fs_kpa = (0.3 if row <= 12 else 0.75) if soft else 120.0
+        rows.append([round(0.02 * row, 2), qc, fs_kpa, 0.001])
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs", "u2 (MPa)"], *rows])
+
+    assert made.judged == "fs was converted from kPa to MPa"
+    assert made.data["fs"].max() == pytest.approx(0.12)

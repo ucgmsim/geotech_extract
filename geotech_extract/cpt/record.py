@@ -190,8 +190,12 @@ def _read_sheet(
     made = trace.read_trace(sheet.grid, table, parameters)
     if isinstance(made, str):
         return _failure(record_name, file_name, sheet.name, "no_trace", made, header)
-    # The rows of an AGS file's table are not rows of the file.
-    of_the_file = Path(file_name).suffix.lower() not in grids.AGS_SUFFIXES
+    # The rows of an AGS file's table are not rows of the file, nor are
+    # those of a table made of rows of pairs.
+    of_pairs = grids.PAIRS in sheet.notes
+    of_the_file = (
+        Path(file_name).suffix.lower() not in grids.AGS_SUFFIXES and not of_pairs
+    )
     row = _report_row(record_name, file_name, sheet.name)
     row.update(
         outcome=TRACE,
@@ -213,7 +217,10 @@ def _read_sheet(
         header=_cells(header),
     )
     for quantity, column in table.columns.items():
-        row[f"{quantity}_column"] = column.index + 1
+        # In a row of pairs the value stands after its name.
+        row[f"{quantity}_column"] = (
+            2 * column.index + 2 if of_pairs else column.index + 1
+        )
         row[f"{quantity}_header"] = column.header
         row[f"{quantity}_unit_stated"] = column.unit or ""
         row[f"{quantity}_factor"] = made.factors[quantity]

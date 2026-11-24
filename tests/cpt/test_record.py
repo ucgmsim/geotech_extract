@@ -278,3 +278,24 @@ def test_a_record_that_cannot_be_read_does_not_stop_the_run(
     )
     failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
     assert failed["category"].tolist() == ["error"]
+
+
+def test_the_report_gives_no_row_numbers_for_rows_of_pairs(tmp_path: Path) -> None:
+    lines = [
+        f"D,{0.01 * row:.2f},QC,{1.5 + row},FS,{4.3 + row},U,{-1.6 - row}"
+        for row in range(1, 31)
+    ]
+    folder = synthetic.write_record(tmp_path / "source", 7, "\n".join(lines))
+
+    (row,) = _process(folder, tmp_path)
+
+    assert row["outcome"] == "trace"
+    # The table was made of the rows; its rows and columns are not the file's.
+    assert (row["header_rows"], row["first_data_row"]) == ("", "")
+    assert (
+        row["depth_column"],
+        row["qc_column"],
+        row["fs_column"],
+        row["u_column"],
+    ) == (2, 4, 6, 8)
+    assert (row["fs_unit_stated"], row["u_unit_stated"]) == ("kpa", "kpa")

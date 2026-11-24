@@ -26,6 +26,7 @@ Grid = Sequence[Sequence[Any]]
 NO_NAMES = "no row names two of the depth, the cone resistance and the sleeve friction"
 NO_DATA = "no rows of numbers under the header"
 UNLISTED = "this combination of names has not been seen before"
+SAME_DEPTH = "the depths do not change from row to row"
 
 _REQUIRED = ("depth", "qc", "fs")
 _WORDS = {
@@ -44,6 +45,9 @@ _ROWS_BETWEEN = 6
 # page), if its depths go on within this many of their usual steps.
 _ROWS_OF_A_BREAK = 6
 _STEPS_OVER_A_BREAK = 10
+# After a longer break the depths must go on by a step for each row of the
+# break, to within this many steps.
+_A_STEP_OR_SO = 1.01
 
 
 @dataclass(frozen=True)
@@ -306,18 +310,24 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
         while last + 1 in headers:
             last += 1
         tried.update(range(index, last + 1))
-        # Of rows of names that stand together, the one that names the most
-        # is the names row, and the upper one if they name as many. If no
-        # table stands under it, the others are tried.
+        # Rows of names that stand together are each tried as the names
+        # row. The one with the longest table under it is the header: a
+        # sheet may hold part of its table again beside it, under a header
+        # of its own. Of headers with as long a table, the one that names
+        # the most, and the upper one if they name as many.
         in_order = sorted(
             range(index, last + 1),
             key=lambda row: (-len(_quantities(parsed[row])), row),
         )
+        best: Table | None = None
         for names_row in in_order:
             found = _table_under(grid, parsed, names_row, last, headers, rules)
-            if isinstance(found, Table):
-                return found
-            first_failure = first_failure or found
+            if isinstance(found, NoTable):
+                first_failure = first_failure or found
+            elif best is None or len(found.data_rows) > len(best.data_rows):
+                best = found
+        if best is not None:
+            return best
     if first_failure is not None:
         return first_failure
     nearest = max(
@@ -465,9 +475,7 @@ def _table_under(
             stood_for = (since_the_end + 1) * step
             goes_on = not over and (
                 (since_the_end <= _ROWS_OF_A_BREAK and 0 <= gap <= reach)
-                or (
-                    step > 0 and abs(gap - stood_for) <= max(2 * step, 0.05 * stood_for)
-                )
+                or (step > 0 and abs(gap - stood_for) <= _A_STEP_OR_SO * step)
             )
             if not goes_on:
                 over = True
@@ -500,12 +508,18 @@ def _table_under(
 
     usable: list[Column] = []
     empty: list[HeaderCell] = []
+    unchanging = False
     for index, cell in sorted(named.items()):
-        held = sum(number(_cell(grid[row], index)) is not None for row in data_rows)
-        if held > rules.min_numbers:
+        held = [number(_cell(grid[row], index)) for row in data_rows]
+        numbers_held = [value for value in held if value is not None]
+        # A depth is a column that changes: one that holds the same number
+        # on every row is something else with a name like a depth's.
+        enough = len(set(numbers_held) if cell.quantity == "depth" else numbers_held)
+        if enough > rules.min_numbers:
             usable.append(column(index, cell))
         else:
             empty.append(cell)
+            unchanging = unchanging or len(numbers_held) > rules.min_numbers
 
     chosen = _listed_columns(usable, rules)
     listed = chosen is not None
@@ -514,6 +528,8 @@ def _table_under(
         missing = [q for q in _REQUIRED if q not in chosen]
         if missing:
             reason = f"the column of the {_WORDS[missing[0]]} holds too few numbers"
+            if missing[0] == "depth" and unchanging:
+                reason = SAME_DEPTH
             return NoTable(reason, names_row, refusal_header)
         if not rules.take_unlisted:
             together = ", ".join(repr(column.name) for column in chosen.values())

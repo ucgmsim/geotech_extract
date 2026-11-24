@@ -258,7 +258,8 @@ def test_rows_that_hold_each_name_beside_its_value_are_read_as_a_table(
 
     (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.csv", "\n".join(lines)))
 
-    assert sheet.grid[3] == ["D", "QC", "FS", "U", "TA", "O"]
+    # The logger's units stand with the names: metres, MPa and kPa.
+    assert sheet.grid[3] == ["D (m)", "QC (MPa)", "FS (kPa)", "U (kPa)", "TA", "O"]
     assert sheet.grid[4] == ["0.00", "1.5", "4.3", "-1.6", "0.89", "28.5"]
     assert len(sheet.grid) == 3 + 1 + 12
     assert sheet.notes == (
@@ -293,3 +294,93 @@ def test_an_ags_table_without_rows_gives_no_table(tmp_path: Path) -> None:
         "ags_without_rows",
         "unreadable_file",
     }
+
+
+def test_a_row_of_pairs_with_more_pairs_than_the_others_is_a_row_of_the_table(
+    tmp_path: Path,
+) -> None:
+    lines = [
+        f"D,{0.01 * row:.2f},QC,{1.5 + row},FS,4.3,U,-1.6,TA,0.89" for row in range(12)
+    ]
+    lines[5] = lines[5] + ",B,3,M,7"
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.csv", "\n".join(lines)))
+
+    assert len(sheet.grid) == 1 + 12
+    assert sheet.grid[6] == ["0.05", "6.5", "4.3", "-1.6", "0.89"]
+
+
+def test_rows_of_words_and_numbers_that_are_not_a_logger_s_are_left_as_they_are(
+    tmp_path: Path,
+) -> None:
+    lines = [
+        f"Layer,{row},Thickness,{0.5 * row},Density,{17 + row},Rating,{row}"
+        for row in range(12)
+    ]
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.csv", "\n".join(lines)))
+
+    assert sheet.grid[0][0] == "Layer"
+    assert sheet.notes == ()
+
+
+def test_the_tests_of_an_ags_file_stand_one_after_the_other(tmp_path: Path) -> None:
+    # Two tests of one location, their rows sorted by depth: every depth twice.
+    lines = [
+        '"GROUP","SCPT"',
+        '"HEADING","LOCA_ID","SCPG_TESN","SCPT_DPTH","SCPT_RES","SCPT_FRES","SCPT_PWP2"',
+        '"UNIT","","","m","MPa","MPa","MPa"',
+        '"TYPE","ID","X","2DP","3DP","4DP","4DP"',
+    ]
+    for row in range(1, 13):
+        for test in ("2", "3"):
+            lines.append(
+                f'"DATA","CPT01","{test}","{0.02 * row:.2f}","{row}.{test}","0.01","0.001"'
+            )
+
+    (sheet,) = grids.read_sheets(
+        _write(tmp_path / "CPT_1_AGS01.ags", "\r\n".join([*lines, ""]))
+    )
+
+    assert [row[1] for row in sheet.grid[2:]] == [
+        *(f"{row}.2" for row in range(1, 13)),
+        *(f"{row}.3" for row in range(1, 13)),
+    ]
+
+
+def test_a_header_with_a_word_for_every_column_is_read_in_order(tmp_path: Path) -> None:
+    # A compact header over wide columns: its words do not stand over them.
+    lines = ["Depth qc fs u2"]
+    lines += [
+        f"{0.01 * row:14.2f}{1.0 + row:14.2f}{0.01 * row:14.3f}{-0.002:14.3f}"
+        for row in range(1, 12)
+    ]
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.txt", "\n".join(lines)))
+
+    assert sheet.grid[0] == ["Depth", "qc", "fs", "u2"]
+
+
+def test_each_of_several_tests_of_an_ags_file_is_put_in_order_of_depth(
+    tmp_path: Path,
+) -> None:
+    # Two tests whose rows the file sorts by depth as text: 10.00 before 2.00.
+    lines = [
+        '"GROUP","SCPT"',
+        '"HEADING","LOCA_ID","SCPG_TESN","SCPT_DPTH","SCPT_RES","SCPT_FRES","SCPT_PWP2"',
+        '"UNIT","","","m","MPa","MPa","MPa"',
+        '"TYPE","ID","X","2DP","3DP","4DP","4DP"',
+    ]
+    depths = sorted((f"{2.0 * row:.2f}" for row in range(1, 9)), key=str)
+    assert depths[0] == "10.00"
+    for depth in depths:
+        for test in ("2", "3"):
+            lines.append(f'"DATA","CPT01","{test}","{depth}","{test}.5","0.01","0.001"')
+
+    (sheet,) = grids.read_sheets(
+        _write(tmp_path / "CPT_1_AGS01.ags", "\r\n".join([*lines, ""]))
+    )
+
+    in_order = [f"{2.0 * row:.2f}" for row in range(1, 9)]
+    assert [row[0] for row in sheet.grid[2:]] == [*in_order, *in_order]
+    assert [row[1] for row in sheet.grid[2:]] == ["2.5"] * 8 + ["3.5"] * 8

@@ -16,28 +16,27 @@ import numpy as np
 import pandas as pd
 
 from geotech_extract.cpt import depth_scale
-from geotech_extract.cpt.tables import Grid, Table, number
+from geotech_extract.cpt.tables import SAME_DEPTH, Grid, Table, number
 from geotech_extract.parameters import CptParameters
 
 COLUMN_OF = {"depth": "Depth", "qc": "qc", "fs": "fs", "u": "u"}
 """The column of a trace that holds each quantity."""
 
 NEGATIVE_DEPTHS = "depths were written negative"
-SAME_DEPTH = "the depths do not change from row to row"
+STARTS_AGAIN = "the depths start again and again: the table holds several soundings"
+NO_READINGS = "no row holds a cone resistance or a sleeve friction"
 
 # A depth this little below zero is the surface.
 _A_HAIR = 0.005
-# A table of at most this many parts whose depths each go down from the top
-# may hold several soundings; of more parts, it is one sounding out of order.
-_MOST_SOUNDINGS_IN_A_TABLE = 5
-# The parts are soundings of their own if, put in order of depth together,
-# more than this share of the rows stand at a depth another part had, or
-# the step between the depths falls below this share of the step of a part.
+# The parts of a table are soundings of their own if, put in order of depth
+# together, more than this share of the rows stand at a depth that another
+# part had. Of at most this many such soundings the longest is taken; a
+# table of more is not read.
 _MOST_DEPTHS_MET_AGAIN = 0.1
-_CLOSER_STEP = 0.6
+_MOST_SOUNDINGS_IN_A_TABLE = 5
 # Depths that are met by more rows than this each, on average, have been
 # rounded: a sounding logged by time has two to four rows a depth.
-_MOST_ROWS_A_DEPTH = 10
+_MOST_ROWS_A_DEPTH = 6
 
 _MEASURED = ("qc", "fs", "u")
 _WORDS = {"qc": "cone resistance", "fs": "sleeve friction"}
@@ -208,15 +207,20 @@ def _in_megapascals(
 
     # Sleeve friction: by its ratio to the cone resistance. Where much of it
     # is too large for megapascals, it is in kilopascals if those readings
-    # would then be a friction ratio; if they would be too small for one, the
-    # column is something else and is left as it is.
+    # would then be a friction ratio, or if the column is beyond what any
+    # sleeve can measure; if neither, the column is something else and is
+    # left as it is.
     share = _too_large_for_megapascals("fs", data, rules)
     if share is not None and share > rules["max_share_above_friction_ratio"]:
         qc, fs = data["qc"].to_numpy(), data["fs"].to_numpy()
         use = np.isfinite(fs) & (qc > rules["min_qc_for_friction_ratio_mpa"])
         ratios = fs[use] / qc[use]
         ratios = ratios[ratios > rules["max_friction_ratio"]]
-        if np.median(ratios) >= rules["least_friction_ratio_of_kpa"]:
+        in_megapascals = fs[np.isfinite(fs)]
+        if (
+            np.median(ratios) >= rules["least_friction_ratio_of_kpa"]
+            or np.percentile(in_megapascals, 95) > rules["max_plausible_fs_mpa"]
+        ):
             convert("fs")
         else:
             notes.append(
@@ -247,13 +251,8 @@ def _in_megapascals(
     return data, judged, notes, factors
 
 
-def _one_sounding_in_order(data: pd.DataFrame) -> tuple[pd.DataFrame, str | None]:
-    """Put the rows of a trace in order of depth.
-
-    Files written from a database have their depths sorted as text (0.2, 10,
-    12, 2, ...) or in no order; some sheets are written deepest first. Those
-    are put in order. A table of a few parts whose depths each go down from
-    the top is another thing: several pushes, one under the other.
+def _without_rows_of_zeros_under_it(data: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """Leave out the rows of zeros that fill a sheet under its table.
 
     Parameters
     ----------
@@ -262,37 +261,60 @@ def _one_sounding_in_order(data: pd.DataFrame) -> tuple[pd.DataFrame, str | None
 
     Returns
     -------
-    tuple[pd.DataFrame, str | None]
+    tuple[pd.DataFrame, int]
+        The rows without those at the end of the table that stand at depth
+        zero with no reading but zero, and how many those were. A table
+        that begins with such rows keeps them: nothing stands above them.
+    """
+    of_zeros = (data["Depth"] == 0) & (data[["qc", "fs", "u"]].fillna(0) == 0).all(
+        axis=1
+    )
+    below = len(data)
+    while below > 0 and of_zeros.iloc[below - 1]:
+        below -= 1
+    if below == 0:
+        return data, 0
+    return data.iloc[:below], len(data) - below
+
+
+def _one_sounding_in_order(
+    data: pd.DataFrame,
+) -> tuple[pd.DataFrame | None, str | None]:
+    """Put the rows of a trace in order of depth.
+
+    Files written from a database have their depths sorted as text (0.2, 10,
+    12, 2, ...) or in no order; some sheets are written deepest first, or in
+    two halves. Those are put in order. A table whose parts meet the same
+    depths again is another thing: several soundings, one under the other.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        The rows of a table, in its order.
+
+    Returns
+    -------
+    tuple[pd.DataFrame | None, str | None]
         The rows in order of depth, rows of one depth in the order of the
-        table; or, of a table that holds several soundings, the rows of the
-        longest. With a note if the rows were not in order.
+        table, with a note if they were not in order. Of a table of a few
+        soundings, the rows of the longest, with a note. Of a table of many
+        soundings in no order, None and why.
     """
     depths = data["Depth"].to_numpy()
     back = np.flatnonzero(np.diff(depths) < 0)
     if len(back) == 0:
         return data, None
     ordered = data.sort_values("Depth", kind="stable").reset_index(drop=True)
-    in_order = f"the rows were not in order of depth ({len(back)} steps back)"
-    runs = np.split(np.arange(len(depths)), back + 1)
-    if len(runs) > _MOST_SOUNDINGS_IN_A_TABLE:
-        return ordered, in_order
     # Parts of one sounding fit together: put in order, no depth is met
-    # twice and the step is that of each part. Parts that are soundings of
-    # their own meet the same depths again, or stand between each other's.
-    sorted_depths = ordered["Depth"].to_numpy()
-    met_again = int((np.diff(sorted_depths) == 0).sum()) - int(
+    # twice. Soundings of their own meet the same depths again.
+    met_again = int((np.diff(ordered["Depth"].to_numpy()) == 0).sum()) - int(
         (np.diff(depths) == 0).sum()
     )
-    in_parts = np.concatenate([np.diff(depths[run]) for run in runs])
-    in_parts, together = in_parts[in_parts > 0], np.diff(sorted_depths)
-    together = together[together > 0]
-    closer = (
-        len(in_parts) > 0
-        and len(together) > 0
-        and np.median(together) < _CLOSER_STEP * np.median(in_parts)
-    )
-    if met_again <= _MOST_DEPTHS_MET_AGAIN * len(depths) and not closer:
-        return ordered, in_order
+    if met_again <= _MOST_DEPTHS_MET_AGAIN * len(depths):
+        return ordered, f"the rows were not in order of depth ({len(back)} steps back)"
+    runs = np.split(np.arange(len(depths)), back + 1)
+    if len(runs) > _MOST_SOUNDINGS_IN_A_TABLE:
+        return None, STARTS_AGAIN
     longest = max(runs, key=len)
     note = (
         f"the table holds {len(runs)} soundings, one under the other: the longest "
@@ -342,8 +364,8 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     notes: list[str] = []
     factors = {quantity: 1.0 for quantity in table.columns}
 
-    # Depths written negative are depths; a few negative ones before the
-    # others are readings taken above the ground.
+    # Depths written negative are depths. A few negative ones among the
+    # others are not: readings above the ground, or a zero set late.
     negative = data["Depth"] < 0
     if negative.sum() > (data["Depth"] != 0).sum() / 2:
         data["Depth"] = data["Depth"].abs()
@@ -353,9 +375,7 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         above = data["Depth"] < 0
         if above.any():
             data = data[~above].reset_index(drop=True)
-            notes.append(
-                f"{int(above.sum())} rows above the ground (negative depths) were left out"
-            )
+            notes.append(f"{int(above.sum())} rows at negative depths were left out")
 
     stated: list[str] = []
     for quantity in _MEASURED:
@@ -372,15 +392,25 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     # -9999000 in a column of kilopascals.
     measured = [COLUMN_OF[quantity] for quantity in _MEASURED]
     data[measured] = data[measured].where(~data[measured].isin(placeholders))
-    data = data[data[measured].notna().any(axis=1)]
-    # A sheet filled to its last row with one row says that row once.
-    repeats = data.duplicated()
-    if repeats.any():
-        data = data[~repeats]
-        notes.append(f"{int(repeats.sum())} rows that repeat another row were left out")
-    data, note = _one_sounding_in_order(data.reset_index(drop=True))
+    # A row is a reading of the ground if it has a cone resistance or a
+    # sleeve friction: a pore pressure alone is logged in a pre-drilled hole.
+    data = data[data[["qc", "fs"]].notna().any(axis=1)].reset_index(drop=True)
+    if data.empty:
+        return NO_READINGS
+    data, zeros = _without_rows_of_zeros_under_it(data)
+    if zeros:
+        notes.append(f"{zeros} rows of zeros under the table were left out")
+    in_order, note = _one_sounding_in_order(data)
+    if in_order is None:
+        return note or STARTS_AGAIN
+    data = in_order
     if note is not None:
         notes.append(note)
+    # A row written twice says its reading once.
+    repeats = data.duplicated()
+    if repeats.any():
+        data = data[~repeats].reset_index(drop=True)
+        notes.append(f"{int(repeats.sum())} rows that repeat another row were left out")
 
     # The depths: the unit their header states, then what their step says,
     # stated or not (a count of centimetres stands under headers that say
@@ -402,7 +432,8 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     else:
         data["Depth"] = as_stated
         factors["depth"] = 1.0 if stated_factor is None else stated_factor
-        if scale != 1.0 and (stated_factor is not None or scale < 1.0):
+        # Depths are multiplied only to undo what a header made of them.
+        if scale < 1.0:
             data["Depth"] = _scaled(as_stated, scale)
             factors["depth"] *= scale
             judged.append(f"Depth {depth_scale.NOTES[scale]}")
