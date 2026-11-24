@@ -56,9 +56,18 @@ Changes that alter what the package produces or how it is used.
   - Workbooks named `.xlsm`, workbooks of the 1990s written without their
     container, text files with doubled line endings and files split partly
     by tabs and partly by spaces are read.
-  - 58 records that had no trace have one, and one loses its trace (its
-    sleeve friction holds placeholders only). 5,113 traces are the same as
-    before but for the order of rows and rows without readings.
+  - Over the 55,894 CPT records of the source, against the extraction
+    before: 1,201 records that had no trace have one (52,497 in all) and
+    one loses its trace (its sleeve friction holds placeholders only). Of
+    the 87,803 traces of either, 81,918 are the same but for the order of
+    rows, rows without readings and repeated rows; 2,408 are new; 158 are
+    gone (83 sheets of derived parameters that were read as soundings, 71
+    AGS tables with rounded depths, 4 others). Among the rest: 1,045 take
+    another depth column or a first depth of zero, 721 no longer hold
+    another channel as their pore pressure, 352 hold another sleeve
+    friction column, 87 pore pressures and 6 cone resistances are no longer
+    divided by 1000 for one wild value, and 11 text files whose every
+    column stood one place to the left are read rightly.
 - The new report `results/cpt_sheets.csv` has a row for every sheet of the
   CPT records: how its trace was read (header rows, the column, the header
   and the unit of each quantity, the factor applied) or why it gave none.
