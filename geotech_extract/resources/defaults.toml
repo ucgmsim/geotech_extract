@@ -86,6 +86,7 @@ column_name_combinations = [
   ["depth", "cone", "friction", ""],
   # A mechanical cone, read from its gauges every 0.2 m.
   ["depth", "cone", "local friction", ""],
+  ["depth", "resist", "frict", ""],
 ]
 # A column of a table must hold more numbers than this to be taken, and a
 # table more depths.

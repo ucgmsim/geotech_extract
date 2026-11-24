@@ -365,6 +365,7 @@ def test_a_pore_pressure_new_to_the_other_names_makes_the_combination_new() -> N
         ),
         (["D", "QC", "FS", "U", "TA", "O"], {"depth": 0, "qc": 1, "fs": 2, "u": 3}),
         (["depth", "Qc", "Sleeve", "ratio"], {"depth": 0, "qc": 1, "fs": 2}),
+        (["Depth", "Resist", "Frict"], {"depth": 0, "qc": 1, "fs": 2}),
     ],
 )
 def test_combinations_found_in_the_source_are_listed(
