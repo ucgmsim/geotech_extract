@@ -9,6 +9,7 @@ of tables (:mod:`geotech_extract.cpt.tables`) then serves them all.
 import csv
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,19 @@ from geotech_extract.velocity import sheets
 WORKBOOK_SUFFIXES = frozenset({".xls", ".xlsx", ".xlsm"})
 TEXT_SUFFIXES = frozenset({".csv", ".txt"})
 AGS_SUFFIXES = frozenset({".ags"})
+
+PAIRS = (
+    "the rows hold each name beside its value: read as a table under a row of the names"
+)
+
+# Rows of pairs are a table if a row holds this many pairs and this many rows
+# hold the same names.
+_FEWEST_PAIRS = 3
+_FEWEST_ROWS_OF_PAIRS = 10
+# Decimal commas are read as such if the numbers written with one are this
+# many times those written with a decimal point: a file writes its numbers
+# one way, but a preamble may hold a coordinate written the other.
+_COMMAS_TO_POINTS = 10
 
 # The name given to the one sheet of a text file and of an AGS file. The
 # supplemental values of a sounding are joined to its trace on this name.
@@ -45,6 +59,7 @@ _AGS_COLUMNS = (
     ("SCPT_PWP2", "u2"),
 )
 _AGS_REQUIRED = ("SCPT_DPTH", "SCPT_RES", "SCPT_FRES")
+_AGS_ROWS_BEFORE_THE_DATA = 2
 _AGS_LOCATION_COLUMNS = ("LOCA_ID", "HOLE_ID")
 
 
@@ -77,10 +92,13 @@ class Sheet:
         ``ONLY_SHEET`` for a text file and an AGS file.
     grid : list[list[Any]]
         Its cells, row by row.
+    notes : tuple[str, ...]
+        What the report of the sheets should say of how the grid was made.
     """
 
     name: str
     grid: list[list[Any]]
+    notes: tuple[str, ...] = ()
 
 
 def read_sheets(path: Path) -> list[Sheet]:
@@ -112,12 +130,87 @@ def read_sheets(path: Path) -> list[Sheet]:
     except OSError as error:
         raise NotReadError("unreadable_file", str(error)) from error
     if not sheets.is_workbook(data):
-        return [Sheet(ONLY_SHEET, text_grid(data))]
+        try:
+            return [_sheet(ONLY_SHEET, text_grid(data))]
+        except csv.Error as error:
+            raise NotReadError("unreadable_file", f"{path.name}: {error}") from error
     try:
         grids = sheets.read_grids(path)
     except sheets.UnreadableFileError as error:
         raise NotReadError("unreadable_file", str(error)) from error
-    return [Sheet(name.replace("-", "_"), grid) for name, grid in grids.items()]
+    return [
+        _sheet(name.replace("-", "_"), _with_decimal_points(grid))
+        for name, grid in grids.items()
+    ]
+
+
+def _sheet(name: str, grid: list[list[Any]]) -> Sheet:
+    """Make a sheet of a grid, as a table if its rows are pairs.
+
+    Parameters
+    ----------
+    name : str
+        The name of the sheet.
+    grid : list[list[Any]]
+        Its cells.
+
+    Returns
+    -------
+    Sheet
+        The sheet. Where the rows of the grid hold each name beside its
+        value, the sheet has a row of the names and the values under them.
+    """
+    table = _table_of_pairs(grid)
+    if table is None:
+        return Sheet(name, grid)
+    return Sheet(name, table, (PAIRS,))
+
+
+def _table_of_pairs(grid: list[list[Any]]) -> list[list[Any]] | None:
+    """Make a table of rows that hold each name beside its value.
+
+    One make of logger writes a row as ``D, 0.01, QC, 5.8, FS, 1, U, -2.1``:
+    the names are not above the columns but in every row.
+
+    Parameters
+    ----------
+    grid : list[list[Any]]
+        The cells of a sheet.
+
+    Returns
+    -------
+    list[list[Any]] or None
+        The grid with a row of the names put in above the first such row,
+        and each such row made the row of its values; None if the grid has
+        too few such rows of the same names.
+    """
+
+    def names_of(row: list[Any]) -> tuple[str, ...]:
+        found = []
+        for place in range(0, len(row) - 1, 2):
+            label, value = row[place], row[place + 1]
+            is_a_label = isinstance(label, str) and label.strip().isalpha()
+            if not is_a_label or number(value) is None:
+                break
+            found.append(label.strip())
+        return tuple(found)
+
+    names_by_row = [names_of(row) for row in grid]
+    counted = Counter(names for names in names_by_row if len(names) >= _FEWEST_PAIRS)
+    if not counted:
+        return None
+    names, rows = counted.most_common(1)[0]
+    if rows < _FEWEST_ROWS_OF_PAIRS:
+        return None
+    table: list[list[Any]] = []
+    for row, found in zip(grid, names_by_row, strict=True):
+        if found != names:
+            table.append(row)
+            continue
+        if names is not None and not any(r is names for r in table):
+            table.append(names)  # the row of names, once, above the first
+        table.append([row[2 * place + 1] for place in range(len(names))])
+    return [list(row) if row is names else row for row in table]
 
 
 def _rows_and_numbers_of_a_table(grid: list[list[Any]]) -> tuple[int, int]:
@@ -139,28 +232,55 @@ def _rows_and_numbers_of_a_table(grid: list[list[Any]]) -> tuple[int, int]:
     return len(counts), sum(counts)
 
 
-def _with_decimal_points(grid: list[list[str]]) -> list[list[str]]:
+def _decimal_commas_are_the_rule(cells: Iterable[Any]) -> bool:
+    """Say whether a file writes its numbers with decimal commas.
+
+    Parameters
+    ----------
+    cells : Iterable[Any]
+        The cells or the words of a file.
+
+    Returns
+    -------
+    bool
+        True if numbers with a decimal comma are many times those with a
+        decimal point.
+    """
+    commas = points = 0
+    for cell in cells:
+        if not isinstance(cell, str):
+            continue
+        if _DECIMAL_COMMA.match(cell):
+            commas += 1
+        elif _DECIMAL_POINT.match(cell):
+            points += 1
+    return commas > 0 and commas >= _COMMAS_TO_POINTS * points
+
+
+def _with_decimal_points(grid: list[list[Any]]) -> list[list[Any]]:
     """Write the decimal commas of a grid as decimal points.
 
     Parameters
     ----------
-    grid : list[list[str]]
-        A grid of text cells.
+    grid : list[list[Any]]
+        The cells of a sheet.
 
     Returns
     -------
-    list[list[str]]
-        The grid, with the comma of each cell that is a number with a
-        decimal comma made a point; unchanged if any cell is a number with a
-        decimal point, since a file writes its numbers one way.
+    list[list[Any]]
+        The grid, with the comma of each text cell that is a number with a
+        decimal comma made a point; unchanged unless the grid writes its
+        numbers with decimal commas.
     """
-    cells = [cell for row in grid for cell in row]
-    if not any(_DECIMAL_COMMA.match(cell) for cell in cells):
-        return grid
-    if any(_DECIMAL_POINT.match(cell) for cell in cells):
+    if not _decimal_commas_are_the_rule(cell for row in grid for cell in row):
         return grid
     return [
-        [cell.replace(",", ".") if _DECIMAL_COMMA.match(cell) else cell for cell in row]
+        [
+            cell.replace(",", ".")
+            if isinstance(cell, str) and _DECIMAL_COMMA.match(cell)
+            else cell
+            for cell in row
+        ]
         for row in grid
     ]
 
@@ -169,8 +289,7 @@ def _split_on_white_space(lines: list[str]) -> list[list[str]]:
     """Split lines whose columns are set apart by spaces.
 
     The columns are found on the lines of the table, where every column has
-    a value. A line with as many words as the table has columns has a word
-    for each. The words of any other line are put in the column they stand
+    a value. The words of any other line are put in the column they stand
     over: a line of names or of units may lack a word for a column, and the
     values may have a column that the names do not.
 
@@ -194,10 +313,7 @@ def _split_on_white_space(lines: list[str]) -> list[list[str]]:
         ]
         for line in lines
     ]
-    plain = [[word for _, _, word in line] for line in words]
-    if any(_DECIMAL_COMMA.match(word) for line in plain for word in line) and not any(
-        _DECIMAL_POINT.match(word) for line in plain for word in line
-    ):
+    if _decimal_commas_are_the_rule(word for line in words for _, _, word in line):
         words = [
             [
                 (
@@ -238,8 +354,7 @@ def _split_on_white_space(lines: list[str]) -> list[list[str]]:
     for line in words:
         if not line:
             grid.append([])
-        elif len(line) == width:
-            # A word for every column: a line of the table, or of names.
+        elif len(line) == width and of_the_table(line):
             grid.append([word for _, _, word in line])
         else:
             cells = [""] * width
@@ -333,7 +448,10 @@ def _ags_grid(path: Path) -> list[list[Any]]:
             details = f"AGS file is missing {required}"
             raise NotReadError("ags_missing_columns", details)
     # The first two rows of a table are its units and its types.
-    rows = table.iloc[2:]
+    if len(table) < _AGS_ROWS_BEFORE_THE_DATA:
+        details = "the SCPT table of the AGS file has no rows"
+        raise NotReadError("ags_without_rows", details)
+    rows = table.iloc[_AGS_ROWS_BEFORE_THE_DATA:]
     location_column = next(
         (name for name in _AGS_LOCATION_COLUMNS if name in table.columns), None
     )

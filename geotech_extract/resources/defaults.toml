@@ -19,46 +19,73 @@
 # cone's shoulder (u2): names for another place (u1, u3) are not listed.
 # What to do with a table whose header names the depth, the cone resistance
 # and the sleeve friction with names from the list below, but not in a
-# combination that is listed. true: the table is taken, and the report of
-# the sheets says that its combination has not been seen before. false: the
-# table is not taken, and the report says why.
-take_unlisted_column_name_combinations = true
+# combination that is listed. false: the table is not taken, and the report
+# of the sheets (results/cpt_sheets.csv) says so and gives the names, so
+# that a combination that is right can be added below. true: the table is
+# taken, and the report says that its combination has not been seen before.
+# A combination that is not listed is sometimes the mark of a sheet whose
+# columns are mislabelled.
+take_unlisted_column_name_combinations = false
 
 column_name_combinations = [
   # One make of logger writes each reading twice: as logged, and "clean",
   # with the sleeve friction set at the depth at which the sleeve was. The
   # clean readings are the ones to take where a table has both.
   ["depth", "qc clean", "fs clean", "u2 clean"],
+  ["depth", "qc clean", "fs clean", "u2"],
   ["depth", "qcclean", "fsclean", "u2clean"],
+  ["depth", "qcclean", "fsclean", "uclean"],
+  ["depth", "qcclean", "fsclean", "u"],
   ["top", "qcclean", "fsclean", "u2clean"],
   # "u" before "u2": a table that has both is the output of an
   # interpretation program, whose "U2" is a normalised pore pressure.
   ["depth", "qc", "fs", "u"],
   ["depth", "qc", "fs", "u2"],
+  ["depth", "qc", "fs", "u2 clean"],
   ["depth", "qc", "fs", "pwp"],
   # A depth before a length along the rods, which is not corrected for the
   # inclination of the cone.
   ["penetration depth", "qc", "fs", "u"],
+  ["corrected depth", "qc", "fs", "u"],
   ["h", "qc", "fs", "u2"],
+  ["d", "qc", "fs", "u2"],
+  ["d", "qc", "fs", "u"],
   ["top", "qc", "fs", "u2"],
   ["depth", "cone resistance", "sleeve friction", "dynamic pore pressure"],
   ["depth", "uncorrected cone resistance", "sleeve friction", "dynamic pore pressure"],
+  ["depth", "cone resistance", "sleeve friction", "pore pressure"],
   ["depth", "cone resistance", "local friction", "pore pressure"],
   ["test depth", "cone resistance", "local friction", "pore pressure"],
   ["test length", "cone resistance", "local friction", "pore pressure u2"],
   ["test length", "measured cone resistance", "local friction", "pore pressure u2"],
   ["test length", "cone resistance", "local friction", "pore pressure"],
+  ["depth", "tip resistance", "local friction", "pore shoulder"],
   ["depth", "cone", "friction", "pore 2"],
   ["depth", "cone", "friction", "pore2"],
+  ["depth", "cone", "friction", "pore"],
   ["depth", "cone resistance", "sleeve friction resistance", "porewater pressure 2"],
+  ["depth", "cone resistance", "friction resistance", "shoulder porewater pressure"],
+  ["depth", "cone resistance", "friction resistance", "pore presure"],
   ["depth", "tip pressure", "friction sleeve", "pore pressure"],
   ["depth", "tip stress unc", "sleeve stress", "pore pressure"],
-  ["depth", "cone resistance", "friction resistance", "pore presure"],
+  # One file each: letters typed over the name of the depth, and the name
+  # of the sounding written after every name.
+  ["w", "qcclean", "fsclean", "u2clean"],
+  ["r", "cone resistance", "sleeve friction", "dynamic pore pressure"],
+  ["cf", "cone resistance", "sleeve friction", "dynamic pore pressure"],
+  ["depth", "cone cpt6", "friction cpt6", "pore 2 cpt6"],
   # Without a pore pressure.
   ["depth", "qc", "fs", ""],
+  ["penetration depth", "qc", "fs", ""],
   ["h", "qc", "fs", ""],
+  ["depth", "qc", "sleeve", ""],
+  ["depth", "cone resistance", "sleeve friction", ""],
   ["depth", "cone resistance", "local friction", ""],
+  ["depth", "cone resistance", "friction resistance", ""],
   ["test length", "cone resistance", "local friction", ""],
+  ["depth", "cone", "friction", ""],
+  # A mechanical cone, read from its gauges every 0.2 m.
+  ["depth", "cone", "local friction", ""],
 ]
 # A column of a table must hold more numbers than this to be taken, and a
 # table more depths.
@@ -140,10 +167,18 @@ max_share_above_qc_kpa_threshold = 0.75
 max_plausible_qc_mpa = 150.0
 max_share_above_plausible_qc = 0.05
 # Sleeve friction: the friction ratio (sleeve friction over cone resistance)
-# of a soil is at most about a tenth. In kilopascals if the median ratio,
-# where the cone resistance is above the limit below, is above this.
+# of a soil is at most about a tenth. A reading is too large for megapascals
+# if its ratio is above max_friction_ratio, where the cone resistance is
+# above the limit below it. If more than the first share of the readings are
+# too large, the column is in kilopascals, provided those readings then make
+# a friction ratio (their ratio as read is least_friction_ratio_of_kpa or
+# more); if not, it is left as it is and the report says that its unit is
+# in doubt, as it does if more than the second share are too large.
 max_friction_ratio = 0.25
 min_qc_for_friction_ratio_mpa = 0.1
+max_share_above_friction_ratio = 0.2
+share_above_friction_ratio_in_doubt = 0.05
+least_friction_ratio_of_kpa = 1.0
 # Pore pressure: at most the water column to the surface, a margin, and an
 # excess that goes with the cone resistance in soft ground:
 #   depth * water_mpa_per_m + margin + per_qc * min(qc, qc_cap).

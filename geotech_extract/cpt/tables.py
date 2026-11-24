@@ -38,7 +38,7 @@ _WORDS = {
 # empty cell of the row that holds "qc", "fs" and "u2".
 _ROWS_ABOVE = 2
 # Between the names and the data there may be rows of units and blank rows.
-_ROWS_BETWEEN = 4
+_ROWS_BETWEEN = 6
 # A table goes on after a break of at most this many rows that are not data
 # (a row of averages, a blank row and the header written again for a new
 # page), if its depths go on within this many of their usual steps.
@@ -243,7 +243,7 @@ def _cell(row: Sequence[Any], index: int) -> object:
     return row[index] if index < len(row) else None
 
 
-def _written(row: Sequence[Any]) -> tuple[Any, ...]:
+def written(row: Sequence[Any]) -> tuple[Any, ...]:
     """Give the cells of a row that hold something.
 
     Parameters
@@ -323,7 +323,7 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
         key=lambda row: (len(_quantities(parsed[row])), -row),
         default=None,
     )
-    header = () if nearest is None else _written(grid[nearest])
+    header = () if nearest is None else written(grid[nearest])
     return NoTable(NO_NAMES, nearest, header)
 
 
@@ -374,7 +374,7 @@ def _table_under(
         The table, or why there is none under this row.
     """
     cells = parsed[names_row]
-    refusal_header = _written(grid[names_row])
+    refusal_header = written(grid[names_row])
     named = {index: cell for index, cell in enumerate(cells) if cell.quantity}
     header_rows = [names_row]
     for above in range(names_row - 1, names_row - 1 - _ROWS_ABOVE, -1):
@@ -392,6 +392,13 @@ def _table_under(
                 gave = True
         if gave:
             header_rows.append(above)
+
+    # A name that goes on in the row below ("Friction" over "ratio") is
+    # another name: the column is not what the upper cell alone says.
+    for index, cell in enumerate(parsed.get(names_row + 1, ())):
+        words = cell.text and number(cell.text) is None
+        if index in named and words and cell.unit is None and cell.quantity is None:
+            del named[index]
 
     missing = [q for q in _REQUIRED if q not in _quantities(list(named.values()))]
     if missing:
@@ -446,7 +453,7 @@ def _table_under(
         if depth is None:
             if since_the_end is not None:
                 since_the_end += 1
-            elif not _written(row) or any(
+            elif not written(row) or any(
                 _holds_something(_cell(row, column)) for column in depth_columns
             ):
                 # The table ends at a blank row and where its depth holds words.
@@ -455,14 +462,17 @@ def _table_under(
         if since_the_end is not None:
             # A row of words or a header written again may stand inside a
             # table: the table goes on if the depths go on where they were.
-            reach = (
-                max(_STEPS_OVER_A_BREAK * float(np.median(steps)), 0.25) if steps else 0
-            )
-            goes_on = (
-                not over
-                and last is not None
-                and since_the_end <= _ROWS_OF_A_BREAK
-                and 0 <= depth - last <= reach
+            step = float(np.median(steps)) if steps else 0.0
+            gap = depth - last if last is not None else -1.0
+            reach = max(_STEPS_OVER_A_BREAK * step, 0.25) if steps else 0.0
+            # Rows emptied in place stand for the depths they held: the
+            # depths go on by one step for each of them.
+            stood_for = (since_the_end + 1) * step
+            goes_on = not over and (
+                (since_the_end <= _ROWS_OF_A_BREAK and 0 <= gap <= reach)
+                or (
+                    step > 0 and abs(gap - stood_for) <= max(2 * step, 0.05 * stood_for)
+                )
             )
             if not goes_on:
                 over = True
@@ -553,17 +563,26 @@ def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column]
         The column of each quantity, by the first listed combination whose
         names all have a column: of several columns with one name, the
         leftmost. A combination without a pore pressure fits only a table
-        that has no column of a pore pressure. None if no combination fits.
+        that has no column of a pore pressure, and a combination fits only
+        if its depth is the depth nearest its cone resistance. None if no
+        combination fits.
     """
     by_name: dict[str, Column] = {}
     for column in usable:
         by_name.setdefault(column.name, column)
     has_a_pore_pressure = any(column.quantity == "u" for column in usable)
+    depths = [column for column in usable if column.quantity == "depth"]
     for combination in rules.combinations:
         wanted = [name for name in combination if name]
         if not all(name in by_name for name in wanted):
             continue
         if not combination[3] and has_a_pore_pressure:
+            continue
+        # Where two tables stand side by side, the depth of a table is the
+        # one nearest its cone resistance.
+        depth, qc = by_name[combination[0]], by_name[combination[1]]
+        nearest = min(depths, key=lambda c: (abs(c.index - qc.index), c.index))
+        if nearest is not depth:
             continue
         return {by_name[name].quantity: by_name[name] for name in wanted}
     return None

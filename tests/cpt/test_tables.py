@@ -10,6 +10,8 @@ from geotech_extract.cpt import tables
 from geotech_extract.parameters import cpt_parameters
 
 RULES = tables.Rules.of(cpt_parameters(load_defaults()["parameters"]))
+# The same, but a table whose names are not a listed combination is taken.
+TAKING = dataclasses.replace(RULES, take_unlisted=True)
 ROWS = 12
 
 
@@ -280,35 +282,98 @@ def test_cleaned_readings_are_taken_where_they_are_all_there_is() -> None:
     assert table.listed
 
 
-def test_names_not_seen_together_are_taken_and_flagged() -> None:
+def test_names_not_seen_together_are_refused() -> None:
     grid = [["H [m]", "Cone (MPa)", "fs [MPa]", "pwp"], *_data(4)]
 
-    table = _table(grid)
+    refused = _no_table(grid)
+
+    assert refused.reason == (
+        "the names 'h', 'cone', 'fs', 'pwp' have not been seen together in a header"
+    )
+    assert refused.header == tuple(grid[0])
+
+
+def test_names_not_seen_together_can_be_taken_and_are_then_flagged() -> None:
+    grid = [["H [m]", "Cone (MPa)", "fs [MPa]", "pwp"], *_data(4)]
+
+    table = _table(grid, TAKING)
 
     assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
     assert not table.listed
     assert "this combination of names has not been seen before" in table.notes
 
 
-def test_names_not_seen_together_can_be_refused() -> None:
-    grid = [["H [m]", "Cone (MPa)", "fs [MPa]", "pwp"], *_data(4)]
-    strict = dataclasses.replace(RULES, take_unlisted=False)
+def test_a_pore_pressure_new_to_the_other_names_makes_the_combination_new() -> None:
+    # "depth, qc, sleeve" is listed without a pore pressure, but this header
+    # has one: the table is not read as the one that is listed.
+    grid = [["Depth", "qc", "Sleeve", "Pore pressure"], *_data(4)]
 
-    refused = _no_table(grid, strict)
-
-    assert refused.reason == (
-        "the names 'h', 'cone', 'fs', 'pwp' have not been seen together in a header"
+    assert _no_table(grid).reason == (
+        "the names 'depth', 'qc', 'sleeve', 'pore pressure' have not been seen "
+        "together in a header"
     )
+    assert _places(_table(grid, TAKING)) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
 
 
-def test_a_pore_pressure_new_to_the_other_names_is_taken_and_flagged() -> None:
-    # "depth, qc, fs" is listed without a pore pressure, but this header has one.
-    grid = [["Depth", "qc", "fs", "Pore pressure"], *_data(4)]
+@pytest.mark.parametrize(
+    ("header", "places"),
+    [
+        # Clean readings whose pore pressure has no clean column of its own.
+        (
+            [
+                "Depth (m)",
+                "qc Clean",
+                "fs Clean",
+                "Rf",
+                "qc (MPa)",
+                "fs (MPa)",
+                "u2 (MPa)",
+            ],
+            {"depth": 0, "qc": 1, "fs": 2, "u": 6},
+        ),
+        (
+            ["Depth", "qcClean", "fsClean", "uClean"],
+            {"depth": 0, "qc": 1, "fs": 2, "u": 3},
+        ),
+        (
+            ["Rec", "Depth", "Time", "Cone", "Friction", "SlopeOmni", "Pore"],
+            {"depth": 1, "qc": 3, "fs": 4, "u": 6},
+        ),
+        (
+            [
+                "Depth",
+                "Cone resistance (qc)",
+                "Friction resistance (fs)",
+                "Shoulder porewater pressure (u2)",
+                "Face porewater pressure (u1)",
+            ],
+            {"depth": 0, "qc": 1, "fs": 2, "u": 3},
+        ),
+        (
+            ["Depth", "Tip resistance", "Local friction", "Pore shoulder", "Speed"],
+            {"depth": 0, "qc": 1, "fs": 2, "u": 3},
+        ),
+        (
+            [
+                "Penetration Length (m)",
+                "Corrected Depth (m)",
+                "qc (MPa)",
+                "fs (kPa)",
+                "u (kPa)",
+            ],
+            {"depth": 1, "qc": 2, "fs": 3, "u": 4},
+        ),
+        (["D", "QC", "FS", "U", "TA", "O"], {"depth": 0, "qc": 1, "fs": 2, "u": 3}),
+        (["depth", "Qc", "Sleeve", "ratio"], {"depth": 0, "qc": 1, "fs": 2}),
+    ],
+)
+def test_combinations_found_in_the_source_are_listed(
+    header: list[object], places: dict[str, int]
+) -> None:
+    table = _table([header, *_data(len(header))])
 
-    table = _table(grid)
-
-    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
-    assert not table.listed
+    assert _places(table) == places
+    assert table.listed
 
 
 @pytest.mark.parametrize(
@@ -500,3 +565,56 @@ def test_a_table_does_not_go_on_after_a_long_break() -> None:
     grid = [["Depth", "qc", "fs", "u2"], *data[:15], *([[None] * 4] * 8), *data[15:]]
 
     assert _table(grid).data_rows == tuple(range(1, 16))
+
+
+def test_blank_rows_that_stand_for_depths_do_not_end_the_table() -> None:
+    # Rows emptied in place: the depths go on as if the rows were there.
+    data = _data(4, rows=60)
+    grid = [["Depth", "qc", "fs", "u2"], *data[:20], *([[None] * 4] * 15), *data[35:]]
+
+    table = _table(grid)
+
+    assert table.data_rows == (*range(1, 21), *range(36, 61))
+    assert table.notes == ("the table goes on after 1 break",)
+
+
+def test_the_names_of_two_tables_side_by_side_are_not_mixed() -> None:
+    left, right = _data(4), [[10 * cell for cell in row] for row in _data(4)]
+    grid = [
+        [
+            "Depth",
+            "Cone",
+            "Friction",
+            "Pore 2",
+            None,
+            "H [m]",
+            "qc [MPa]",
+            "fs [MPa]",
+            "u2 [MPa]",
+        ],
+        *[[*a, None, *b] for a, b in zip(left, right, strict=True)],
+    ]
+
+    # Not the depth of the left table with the readings of the right one.
+    assert _places(_table(grid)) == {"depth": 5, "qc": 6, "fs": 7, "u": 8}
+
+
+def test_a_name_that_goes_on_in_the_row_below_is_another_name() -> None:
+    grid = [
+        ["Depth", "Cone", "Friction", "Friction", "Pore"],
+        ["(m)", "(MPa)", "ratio", "(MPa)", "(MPa)"],
+        *_data(5),
+    ]
+
+    assert _places(_table(grid)) == {"depth": 0, "qc": 1, "fs": 3, "u": 4}
+
+
+def test_a_table_may_stand_a_few_rows_under_its_header() -> None:
+    grid = [
+        ["Depth", "qc", "fs", "u2"],
+        ["m", "MPa", "MPa", "MPa"],
+        *([["zero", None, None, None]] * 4),
+        *_data(4),
+    ]
+
+    assert _table(grid).data_rows[0] == 6

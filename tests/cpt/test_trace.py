@@ -204,14 +204,127 @@ def test_rows_of_one_depth_keep_their_order() -> None:
     assert made.notes == ()
 
 
-def test_a_table_whose_depths_start_again_is_not_one_trace() -> None:
-    grid = [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *_rows(), *_rows(qc=2.0)]
+def test_of_two_pushes_in_one_table_the_longer_is_the_trace() -> None:
+    # A first push that was given up, then the sounding: one under the other.
+    grid = [
+        ["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"],
+        *_rows()[:10],
+        *_rows(qc=2.0),
+    ]
+
+    made = _trace(grid)
+
+    assert made.data.to_numpy().tolist() == _rows(qc=2.0)
+    assert made.notes == (
+        (
+            "the table holds 2 soundings, one under the other: the longest is taken "
+            "(30 of 40 rows)"
+        ),
+    )
+
+
+def test_two_pushes_at_depths_that_do_not_meet_are_not_put_together() -> None:
+    # The second push stands at the depths between those of the first.
+    second = [[round(row[0] - 0.01, 2), 2.0, row[2], row[3]] for row in _rows()[:20]]
+
+    made = _trace(
+        [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *_rows(), *second]
+    )
+
+    assert made.data.to_numpy().tolist() == _rows()
+    assert made.notes == (
+        (
+            "the table holds 2 soundings, one under the other: the longest is taken "
+            "(30 of 50 rows)"
+        ),
+    )
+
+
+def test_rows_logged_above_the_ground_are_left_out() -> None:
+    above = [[round(-0.1 + 0.02 * row, 2), 0.0, 0.0, 0.0] for row in range(5)]
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *above, *_rows()])
+
+    assert made.data.to_numpy().tolist() == _rows()
+    assert made.notes == ("5 rows above the ground (negative depths) were left out",)
+
+
+def test_a_depth_a_hair_below_zero_is_zero() -> None:
+    rows = _rows()
+    rows.insert(0, [-0.0001, 0.5, 0.005, 0.001])
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.data["Depth"].tolist() == [0.0, *(row[0] for row in _rows())]
+    assert made.notes == ()
+
+
+def test_rows_that_repeat_another_are_stored_once() -> None:
+    # A sheet filled to its last row with rows of zeros.
+    padding = [[0.0, 0.0, 0.0, 0.0] for _ in range(50)]
+
+    made = _trace(
+        [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *_rows(), *padding]
+    )
+
+    assert made.data.to_numpy().tolist() == [[0.0, 0.0, 0.0, 0.0], *_rows()]
+    assert made.notes[0] == "49 rows that repeat another row were left out"
+
+
+def test_depths_rounded_until_many_rows_share_each_are_not_a_trace() -> None:
+    # Depths divided by 100 and rounded: 200 rows at 5 depths.
+    rows = [
+        [
+            round(0.01 * (row // 40), 2),
+            1.0 + 0.01 * row,
+            0.01 + 0.0001 * row,
+            0.001 * row,
+        ]
+        for row in range(200)
+    ]
+    grid = [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows]
     table = tables.find_table(grid, RULES)
     assert isinstance(table, tables.Table)
 
     assert trace.read_trace(grid, table, PARAMETERS) == (
-        "the depths start again: the table holds more than one sounding"
+        "the depths repeat: 200 rows at 5 depths"
     )
+
+
+def test_metres_under_a_header_that_says_millimetres() -> None:
+    made = _trace([["Depth mm", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *_rows()])
+
+    assert made.data["Depth"].tolist() == [row[0] for row in _rows()]
+    assert made.stated == "Depth mm was converted from mm to m"
+    assert made.judged == (
+        "Depth was multiplied by 1000: its step is that of depths already in metres"
+    )
+    assert made.factors["depth"] == 1.0
+
+
+def test_metres_under_a_header_that_says_centimetres_are_stored_as_written() -> None:
+    made = _trace([["Depth (cm)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *_rows()])
+
+    # Not divided by 100 and multiplied by 100 again, which changes them.
+    assert made.data["Depth"].tolist() == [row[0] for row in _rows()]
+
+
+def test_a_count_of_centimetres_under_a_header_that_says_metres() -> None:
+    # The header says metres; the depths count centimetres: 1, 2, 3, ...
+    rows = [[float(row), *reading[1:]] for row, reading in enumerate(_rows(), start=1)]
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.data["Depth"].tolist() == [round(0.01 * row[0], 2) for row in rows]
+    assert made.judged == "Depth was converted from cm to m"
+
+
+def test_judged_depths_are_the_decimal_numbers_a_reader_expects() -> None:
+    rows = [[1983 + row, *reading[1:]] for row, reading in enumerate(_rows())]
+
+    made = _trace([["Depth", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.data["Depth"].tolist()[0] == 19.83
 
 
 def _soft_ground(rows: int = 60) -> list[list[Any]]:
@@ -313,4 +426,38 @@ def test_a_pore_pressure_too_large_in_some_readings_is_kept_and_put_in_doubt() -
     assert note == (
         "the pore pressure is above what the water column and the cone resistance "
         "allow in 10% of its readings: its unit is in doubt"
+    )
+
+
+def test_a_sleeve_friction_in_kilopascals_that_reads_nothing_for_half_the_sounding() -> (
+    None
+):
+    # In soft ground the sleeve reads next to nothing: more than half of the
+    # column is too small to say anything of its unit.
+    rows = _in_kilopascals(_soft_ground(), 2)
+    for row in rows[:32]:
+        row[2] = 0.05
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.judged == "fs was converted from kPa to MPa"
+    assert made.data["fs"].tolist()[32:] == pytest.approx(
+        [row[2] for row in _soft_ground()[32:]]
+    )
+
+
+def test_a_sleeve_friction_too_large_for_one_unit_and_too_small_for_the_other() -> None:
+    # A hand-made sheet of a mechanical cone, whose column named for the
+    # sleeve friction holds the difference of two gauge readings.
+    rows = [[0.2 * row, 3.0 + 0.1 * row, 1.0 + 0.02 * row] for row in range(1, 31)]
+
+    made = _trace([["Depth (m)", "Cone (MPa)", "Local friction (MPa)"], *rows])
+
+    assert made.judged == ""
+    assert made.data["fs"].tolist() == [row[2] for row in rows]
+    assert made.notes == (
+        (
+            "the sleeve friction is too large beside the cone resistance to be in "
+            "megapascals, and too small to be in kilopascals: its unit is in doubt"
+        ),
     )

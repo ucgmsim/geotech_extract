@@ -13,11 +13,12 @@ Changes that alter what the package produces or how it is used.
   3,270 CPT records of the reference sample, 5,350 traces):
   - A column is taken only if its header, with the unit taken off, is
     exactly a name listed in the new parameter `column_name_combinations`,
-    which holds the names that have been seen together in a header. Names
-    that are known but not listed together are taken and marked in the
-    report, or refused with `take_unlisted_column_name_combinations =
-    false`. 16 traces no longer hold a friction ratio as their sleeve
-    friction, and one no longer holds a depth as its cone resistance.
+    which holds the names that have been seen together in a header. A
+    table whose names are known but not listed together is not taken, and
+    the report gives its names; `take_unlisted_column_name_combinations =
+    true` takes such tables and marks them. 16 traces no longer hold a
+    friction ratio as their sleeve friction, and one no longer holds a
+    depth as its cone resistance.
   - A table without a pore pressure column is stored with its pore pressure
     empty. Before, the pore pressure was taken from the column with the
     most negative values, the cone's inclination in such a file (38
@@ -39,9 +40,17 @@ Changes that alter what the package produces or how it is used.
     whose depths are sorted as text, were stored in the order of the file.
     Rows without any reading are left out (they were stored where the
     readings were placeholders) and rows with a single reading are kept
-    (they were dropped).
+    (they were dropped). A row that repeats another is stored once (sheets
+    filled to their last row with zeros), and a row above the ground is
+    left out. Where a table holds two pushes, one under the other, the
+    longer is the trace; before, both were stored as one.
+  - A table whose depths have been rounded until many rows share each (AGS
+    files whose depths were divided by 100) gives no trace.
+  - One make of logger writes every row as pairs of a name and its value
+    (`D, 0.01, QC, 5.8, FS, 1, ...`); such files are read.
   - A table goes on after a row of words or a header written again inside
-    it, if its depths go on; before, it ended there.
+    it, and after rows emptied in place, if its depths go on; before, it
+    ended there.
   - A placeholder written in the unit of its column (-9999 MPa as -9999000
     in a column of kPa) is stored as empty.
   - Workbooks named `.xlsm`, workbooks of the 1990s written without their

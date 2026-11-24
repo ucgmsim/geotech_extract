@@ -214,3 +214,82 @@ def test_a_file_split_by_tabs_and_by_spaces_is_split_on_both(tmp_path: Path) -> 
 
     assert sheet.grid[0] == ["Depth", "qc", "fs", "u2"]
     assert sheet.grid[2] == ["0.01", "1.01", "0.01", "0.001"]
+
+
+def test_one_number_with_a_decimal_point_does_not_keep_decimal_commas(
+    tmp_path: Path,
+) -> None:
+    # A preamble with one number written the other way, as in a coordinate.
+    lines = ["Hydrostatic Line:;1.8", "Depth;qc;fs;u2"]
+    lines += [f"0,{row:02d};1,{row};0,0{row};-0,00{row}" for row in range(1, 31)]
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.csv", "\n".join(lines)))
+
+    assert sheet.grid[2] == ["0.01", "1.1", "0.01", "-0.001"]
+    assert sheet.grid[0] == ["Hydrostatic Line:", "1.8"]
+
+
+def test_decimal_commas_in_the_text_cells_of_a_workbook_are_read(
+    tmp_path: Path,
+) -> None:
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["Depth", "qc", "fs", "u2"])
+    for row in range(1, 13):
+        sheet.append([f"0,{row:02d}", f"1,{row}", f"0,0{row:02d}", 3])
+    path = tmp_path / "CPT_1_Raw01.xlsx"
+    workbook.save(path)
+
+    (read,) = grids.read_sheets(path)
+
+    assert read.grid[1] == ["0.01", "1.1", "0.001", 3]
+
+
+def test_rows_that_hold_each_name_beside_its_value_are_read_as_a_table(
+    tmp_path: Path,
+) -> None:
+    # One make of logger writes every row as pairs: D, 0.01, QC, 5.8, ...
+    lines = ["$", "HA,1,HB,2,HC,CPTLOG-2.00", "#"]
+    lines += [
+        f"D,{0.01 * row:.2f},QC,{1.5 + row},FS,{4.3 + row},U,{-1.6 - row},TA,0.89,O,28.5"
+        for row in range(12)
+    ]
+
+    (sheet,) = grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.csv", "\n".join(lines)))
+
+    assert sheet.grid[3] == ["D", "QC", "FS", "U", "TA", "O"]
+    assert sheet.grid[4] == ["0.00", "1.5", "4.3", "-1.6", "0.89", "28.5"]
+    assert len(sheet.grid) == 3 + 1 + 12
+    assert sheet.notes == (
+        (
+            "the rows hold each name beside its value: read as a table under a row "
+            "of the names"
+        ),
+    )
+
+
+def test_a_cell_too_long_to_be_read_makes_the_file_unreadable(tmp_path: Path) -> None:
+    text = "Depth,qc,fs,u2\n" + '0.01,1,2,"' + "x" * 140_000 + '"\n'
+
+    with pytest.raises(grids.NotReadError) as raised:
+        grids.read_sheets(_write(tmp_path / "CPT_1_Raw01.csv", text))
+
+    assert raised.value.category == "unreadable_file"
+
+
+def test_an_ags_table_without_rows_gives_no_table(tmp_path: Path) -> None:
+    lines = [
+        '"GROUP","SCPT"',
+        '"HEADING","LOCA_ID","SCPT_DPTH","SCPT_RES","SCPT_FRES","SCPT_PWP2"',
+        "",
+    ]
+
+    with pytest.raises(grids.NotReadError) as raised:
+        grids.read_sheets(_write(tmp_path / "CPT_1_AGS01.ags", "\r\n".join(lines)))
+
+    assert raised.value.category in {
+        "no_ags_data_tables",
+        "ags_without_rows",
+        "unreadable_file",
+    }

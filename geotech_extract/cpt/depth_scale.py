@@ -15,12 +15,13 @@ import numpy.typing as npt
 import pandas as pd
 
 # What multiplies the depths to give metres, with what the trace's note says.
-# The last undoes a division by 100 of depths that were in metres already,
-# made because their header said centimetres.
+# The last two undo a division by 100 or by 1000 of depths that were in
+# metres already, made because their header said centimetres or millimetres.
 NOTES = {
     0.01: "was converted from cm to m",
     0.001: "was converted from mm to m",
     100.0: "was multiplied by 100: its step is that of depths already in metres",
+    1000.0: "was multiplied by 1000: its step is that of depths already in metres",
 }
 
 

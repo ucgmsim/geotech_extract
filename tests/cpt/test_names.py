@@ -110,7 +110,7 @@ def test_a_cell_names_a_quantity_and_may_state_its_unit(
         "L [m]",
         # Known words that are in no combination of names seen in a header.
         "Penetration Length (m)",
-        "Sleeve",
+        "Soil Friction (kPa)",
     ],
 )
 def test_a_cell_that_is_not_exactly_a_name_names_nothing(cell: str) -> None:

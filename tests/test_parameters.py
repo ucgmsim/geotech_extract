@@ -22,7 +22,7 @@ def test_cpt_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
         "top",
         "h ",
     ]
-    assert cpt.take_unlisted_column_name_combinations is True
+    assert cpt.take_unlisted_column_name_combinations is False
     assert cpt.column_name_combinations[0] == (
         "depth",
         "qc clean",

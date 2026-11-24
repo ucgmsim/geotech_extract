@@ -58,8 +58,10 @@ column is chosen by its values, so a friction ratio is not taken for a
 sleeve friction nor an inclination for a pore pressure. The names are listed
 as the combinations that have been seen together in a header
 (`column_name_combinations`); a table whose names are known but not in a
-listed combination is taken and marked in the report, or refused if
-`take_unlisted_column_name_combinations` is false. A table must name its
+listed combination is not taken, and the report gives its names so that a
+combination that is right can be added to the list
+(`take_unlisted_column_name_combinations = true` takes such tables and marks
+them in the report). A table must name its
 depth, cone resistance and sleeve friction; one without a pore pressure is
 stored with the pore pressure empty. The pore pressure stored is the one
 measured at the cone's shoulder (u2).
@@ -83,7 +85,11 @@ single wild value decides nothing. Each trace says what was converted
 (`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
 says where a header's unit was overruled or a pore pressure's unit is in
 doubt. A value that a file uses to mean "no measurement" (such as -9999) is
-stored as an empty value, and a row without any reading is left out.
+stored as an empty value. A row without any reading, a row that repeats
+another and a row above the ground (a negative depth among positive ones)
+are left out. Where a table holds two pushes, one under the other, the
+longer is the trace. A table whose depths have been rounded until many rows
+share each gives no trace.
 
 A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the

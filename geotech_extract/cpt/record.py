@@ -102,6 +102,23 @@ def _report_row(
     return row
 
 
+def _cells(row: tuple[Any, ...]) -> str:
+    """Write the cells of a row for the report.
+
+    Parameters
+    ----------
+    row : tuple[Any, ...]
+        The cells of a row that hold something.
+
+    Returns
+    -------
+    str
+        The cells, each with its white space made single spaces, with bars
+        between them.
+    """
+    return " | ".join(" ".join(str(cell).split()) for cell in row)
+
+
 def _failure(
     record_name: str,
     file_name: str | None,
@@ -133,11 +150,7 @@ def _failure(
         The result, with its row of the report.
     """
     row = _report_row(record_name, file_name, sheet_name)
-    row.update(
-        outcome=NO_TRACE,
-        reason=details,
-        header=" | ".join(" ".join(str(cell).split()) for cell in header),
-    )
+    row.update(outcome=NO_TRACE, reason=details, header=_cells(header))
     return SheetResult(file_name, sheet_name, None, category, row)
 
 
@@ -173,24 +186,31 @@ def _read_sheet(
         return _failure(
             record_name, file_name, sheet.name, "no_table", table.reason, table.header
         )
+    header = tables.written(sheet.grid[table.names_row])
     made = trace.read_trace(sheet.grid, table, parameters)
     if isinstance(made, str):
-        header = tuple(sheet.grid[table.names_row])
         return _failure(record_name, file_name, sheet.name, "no_trace", made, header)
+    # The rows of an AGS file's table are not rows of the file.
+    of_the_file = Path(file_name).suffix.lower() not in grids.AGS_SUFFIXES
     row = _report_row(record_name, file_name, sheet.name)
     row.update(
         outcome=TRACE,
         combination=" | ".join(column.name for column in table.columns.values()),
         combination_listed=table.listed,
         # Rows and columns are counted from 1, as a spreadsheet shows them.
-        header_rows=";".join(str(index + 1) for index in table.header_rows),
-        first_data_row=table.data_rows[0] + 1,
+        header_rows=(
+            ";".join(str(index + 1) for index in table.header_rows)
+            if of_the_file
+            else ""
+        ),
+        first_data_row=table.data_rows[0] + 1 if of_the_file else "",
         rows=len(made.data),
         depth_from_m=float(made.data["Depth"].min()),
         depth_to_m=float(made.data["Depth"].max()),
         stated_conversions=made.stated,
         judged_conversions=made.judged,
-        notes="; ".join((*table.notes, *made.notes)),
+        notes="; ".join((*sheet.notes, *table.notes, *made.notes)),
+        header=_cells(header),
     )
     for quantity, column in table.columns.items():
         row[f"{quantity}_column"] = column.index + 1
@@ -294,7 +314,12 @@ def process_one_record(
     list[dict[str, Any]]
         The rows of the report of the sheets for this record.
     """
-    results = read_record(record_dir, parameters)
+    try:
+        results = read_record(record_dir, parameters)
+    except Exception as error:  # noqa: BLE001 — one record must not stop the rest
+        # A file that no one foresaw is reported as what gave no trace.
+        details = f"{type(error).__name__}: {error}"
+        results = [_failure(record_dir.name, None, None, "error", details)]
     traces = []
     failures = []
     for result in results:
