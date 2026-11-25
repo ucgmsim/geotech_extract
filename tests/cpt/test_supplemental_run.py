@@ -3,6 +3,7 @@
 import csv
 from pathlib import Path
 
+import openpyxl
 import pandas as pd
 import pytest
 
@@ -309,3 +310,34 @@ def test_a_file_that_cannot_be_read_is_passed_over(
     assert [row["file_name"] for row in rows if row["nzgd_id"] == "1"] == [
         "CPT_1_Raw01.csv"
     ]
+
+
+def test_the_workbook_of_a_dilatometer_test_is_not_read(tmp_path: Path) -> None:
+    # 251353, SCP_251353_388474.xlsx: a CPT record that also holds the
+    # workbook of a dilatometer test, laid out as that of the sounding. The
+    # hole that collapsed is the dilatometer's.
+    folder = tmp_path / "7"
+    folder.mkdir()
+    told = [
+        ["Hole Depth (m)", "Termination Reason", "Remarks Office", "Remarks Field"],
+        [4.6, None, "Field water measurement: Hole collapse, depth: 0.3 m", None],
+    ]
+    for name, readings in (
+        ("SCP_7_1.xlsx", ("CPT Data", ["Depth (m)", "qc (MPa)", "fs (MPa)"])),
+        ("SCP_7_2.xlsx", ("DMT Data", ["Depth (m)", "P0 (kPa)", "P1 (kPa)"])),
+    ):
+        workbook = openpyxl.Workbook()
+        workbook.active.title = readings[0]
+        workbook.active.append(readings[1])
+        workbook.active.append([0.2, 1.5, 0.02])
+        sheet = workbook.create_sheet("Test Information")
+        for row in told:
+            sheet.append(row)
+        workbook.save(folder / name)
+
+    read = supplemental_run.read_record(folder, {})
+
+    assert [(row[1], row[2], row[3]) for row in read["findings"]] == [
+        ("SCP_7_1.xlsx", "Test Information", supplemental.COLLAPSE_DEPTH)
+    ]
+    assert read["unread"] == []

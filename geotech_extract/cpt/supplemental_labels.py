@@ -737,6 +737,10 @@ SEVERAL_PUSHES = re.compile(r"\b(?:initial|first|second|1st|2nd) (?:cpt )?push\b
 A_SOUNDING = re.compile(r"\bs?cptu?\d*[a-z]?\b")
 # The names of the sheets of another kind of test.
 SHEET_OF_ANOTHER_TEST = re.compile(r"dpsh|dpr[_ ]|scala|\bdcp")
+# The names of the sheets of a dilatometer test. Its workbook is laid out as
+# that of a sounding, with sheets of the same names for the test and its
+# place: no sheet of the workbook tells of the sounding.
+SHEET_OF_A_DILATOMETER = re.compile(r"^s?dmt")
 # The names of the sheets that hold what an analysis was given: its
 # groundwater level is an input, not a reading.
 SHEET_OF_AN_ANALYSIS = re.compile(r"analysis|parameter|\binput\b|\bcalcs?\b")

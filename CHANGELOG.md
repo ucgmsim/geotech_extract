@@ -405,6 +405,13 @@ Changes that alter what the package produces or how it is used.
   in all 9 sheets of the source data that hold a level beside it (4.54 m
   in a hole of 4.54 m whose remark says "No water at EOH").
 
+- The workbook of a dilatometer test in a CPT record is not read for the
+  values beside the trace. It is known by a sheet whose name starts with
+  `DMT` or `SDMT`; its other sheets have the names of those of a sounding
+  (`Test Information`), and what they tell is of the dilatometer's hole.
+  One record of the source data (251353) held the depth at which that
+  hole collapsed, 0.3 m, beside a sounding of 9.98 m.
+
 - A record that NZGD lists with latitude and longitude 0 is placed by its
   northing and easting. NZGD lists the records made since its relaunch of
   November 2024 that way (22,275 of 220,458 on 25 November 2026), with

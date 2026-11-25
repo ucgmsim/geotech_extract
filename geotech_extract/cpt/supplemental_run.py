@@ -260,7 +260,8 @@ def read_record(
         ``record``: the row of ``RECORD_COLUMNS`` of the record; ``unread``:
         for each cell that was not understood the record, the file with its
         sheet, the label and the text. A file that cannot be read gives
-        nothing: the CPT stage reports it.
+        nothing: the CPT stage reports it. Nor does the workbook of another
+        kind of test (a dilatometer's).
     """
     record_id = record_dir.name
     values: list[list[Any]] = []
@@ -276,6 +277,8 @@ def read_record(
             continue
         except Exception as error:  # noqa: BLE001 - one file must not stop the rest
             _LOG.warning("%s was not read: %s: %s", path, type(error).__name__, error)
+            continue
+        if supplemental.of_another_test(sheet.name for sheet in sheets):
             continue
         of_file = of_files.setdefault(path.name, [])
         for sheet in sheets:

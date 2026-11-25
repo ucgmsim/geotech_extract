@@ -16,7 +16,14 @@ findings of its files by a stated rule (:func:`choose`).
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -315,6 +322,27 @@ def read_sheet(
     if analysis is None:
         analysis = labels.SHEET_OF_AN_ANALYSIS.search(name) is not None
     return _Reader(sheet.grid, trace_ends, analysis).read()
+
+
+def of_another_test(sheet_names: Iterable[str]) -> bool:
+    """Say whether a workbook is that of another kind of test.
+
+    Parameters
+    ----------
+    sheet_names : Iterable[str]
+        The names of the sheets of a workbook of a CPT record.
+
+    Returns
+    -------
+    bool
+        True if a sheet is named as one of a dilatometer test: the other
+        sheets of such a workbook have the names of those of a sounding, and
+        what they tell (a hole that collapsed, a level) is of the dilatometer.
+    """
+    return any(
+        labels.SHEET_OF_A_DILATOMETER.search(name.strip().lower())
+        for name in sheet_names
+    )
 
 
 def read_grid(
