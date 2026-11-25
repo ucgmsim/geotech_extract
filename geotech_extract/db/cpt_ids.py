@@ -1,9 +1,105 @@
+"""Number the CPT reports: one for each sheet that gave a trace or a value."""
+
 import multiprocessing as mp
 from pathlib import Path
 
 import pandas as pd
 from natsort import index_natsorted, natsorted
 from tqdm import tqdm
+
+from geotech_extract.cpt import supplemental_labels as labels
+
+VALUE_COLUMNS = (
+    "nzgd_id",
+    "file_name",
+    "sheet_name",
+    "termination_reason",
+    "ground_water_level",
+    "gwl_method",
+    "tip_net_area_ratio",
+    "predrill_depth",
+    "assumed_ground_water_level",
+    "assumed_gwl_method",
+    "collapse_depth",
+    "termination_reason_as_written",
+)
+"""The columns of the file of the values beside the trace of each sheet."""
+
+_NAMES_OF = {
+    "gwl_method": labels.LEVEL_KINDS,
+    "assumed_gwl_method": labels.ASSUMED_KINDS,
+    "termination_reason": labels.REASONS,
+}
+"""For each column of the file that holds a name, the names it may hold."""
+
+
+class EarlierVersionError(ValueError):
+    """Raised for a file of values that an earlier version of gex wrote."""
+
+
+def read_supplemental_values(path: Path) -> pd.DataFrame:
+    """Read the file of the values beside the trace of each sheet.
+
+    Parameters
+    ----------
+    path : Path
+        The CSV file that the extraction of the values wrote.
+
+    Returns
+    -------
+    pd.DataFrame
+        Its rows, with the names of the files and of the sheets as text: a
+        file whose sheets are all numbered has no column of numbers.
+
+    Raises
+    ------
+    EarlierVersionError
+        If the file lacks a column of ``VALUE_COLUMNS``, or holds the name
+        of a kind of level or of a class of reason that this version does
+        not write in that column (a dipped level, an assumed level as the
+        groundwater level). The message names the file and the command that
+        writes it anew.
+    """
+    values = pd.read_csv(path, dtype={"file_name": str, "sheet_name": str})
+    absent = [column for column in VALUE_COLUMNS if column not in values.columns]
+    if absent:
+        raise EarlierVersionError(
+            _of_an_earlier_version(path, f"it has no column {', '.join(absent)}")
+        )
+    for column, names in _NAMES_OF.items():
+        held = values[column].dropna().astype(str).unique()
+        foreign = sorted(name for name in held if name not in names)
+        if foreign:
+            listed = ", ".join(repr(name) for name in foreign)
+            raise EarlierVersionError(
+                _of_an_earlier_version(
+                    path,
+                    f"its column {column} holds {listed}, which this version "
+                    "does not write there",
+                )
+            )
+    return values
+
+
+def _of_an_earlier_version(path: Path, why: str) -> str:
+    """Say that a file of values is of an earlier version, and what to run.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+    why : str
+        What shows that this version did not write it.
+
+    Returns
+    -------
+    str
+        The message of the error.
+    """
+    return (
+        f"{path} was written by an earlier version of gex ({why}). Run `gex "
+        "extract --only cpt-supplemental` again, then `gex build-db`."
+    )
 
 
 def extracted_cpt_trace_summary_for_file(file_path: str) -> pd.DataFrame:
@@ -101,7 +197,16 @@ def assign(trace_dir: Path, supplemental_values_path: Path) -> pd.DataFrame:
     -------
     pd.DataFrame
         DataFrame with assigned CPT IDs and merged supplemental values.
+
+    Raises
+    ------
+    EarlierVersionError
+        If the file of supplemental values was written by an earlier
+        version of gex. It is read before anything else is done.
     """
+    extracted_supplemental_values_df = read_supplemental_values(
+        supplemental_values_path
+    )
 
     print(
         "Assigning CPT IDs Part 1 of 2: summarizing extraction source keys "
@@ -126,19 +231,13 @@ def assign(trace_dir: Path, supplemental_values_path: Path) -> pd.DataFrame:
         ["nzgd_id_AND_filename_AND_sheetname", "nzgd_id"]
     ]
 
-    extracted_supplemental_values_df = pd.read_csv(
-        supplemental_values_path,
-    )
-
     # The trace extraction writes a hyphen in a sheet's name as an underscore
-    # ("CPT-01" as "CPT_01"). The values of a sheet keep the name the workbook
-    # has, so it is written the same way here, or the values of such a sheet
-    # would never meet its trace. A column of whole numbers has no hyphen.
-    supplemental_sheet_names = extracted_supplemental_values_df["sheet_name"]
-    if not pd.api.types.is_numeric_dtype(supplemental_sheet_names):
-        supplemental_sheet_names = supplemental_sheet_names.str.replace(
-            "-", "_", regex=False
-        )
+    # ("CPT-01" as "CPT_01"). A file of values that keeps the name the
+    # workbook has is written the same way here, or the values of such a
+    # sheet would never meet its trace.
+    supplemental_sheet_names = extracted_supplemental_values_df[
+        "sheet_name"
+    ].str.replace("-", "_", regex=False)
     extracted_supplemental_values_df.loc[:, "nzgd_id_AND_filename_AND_sheetname"] = (
         extracted_supplemental_values_df["nzgd_id"].astype(str)
         + "_AND_"
@@ -248,6 +347,10 @@ def assign(trace_dir: Path, supplemental_values_path: Path) -> pd.DataFrame:
             "gwl_method",
             "tip_net_area_ratio",
             "predrill_depth",
+            "assumed_ground_water_level",
+            "assumed_gwl_method",
+            "collapse_depth",
+            "termination_reason_as_written",
             "nzgd_id_AND_filename_AND_sheetname",
             "nzgd_id_extracted",
             "nzgd_id_single_values",

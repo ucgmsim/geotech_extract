@@ -114,23 +114,6 @@ known_missing_value_placeholders = [
   -7.752,
 ]
 
-# Text that identifies the header of each column.
-[parameters.cpt.search_patterns.depth]
-characters = ["m", "w", "h", "r", "cf"]
-substrings = ["depth", "length", "top", "h "]
-
-[parameters.cpt.search_patterns.qc]
-characters = ["q", "mpa"]
-substrings = ["qc", "q_c", "cone", "resistance", "res", "tip"]
-
-[parameters.cpt.search_patterns.fs]
-characters = ["mpa"]
-substrings = ["fs", "sleeve", "friction", "local"]
-
-[parameters.cpt.search_patterns.u]
-characters = ["u", "mpa"]
-substrings = ["u2", "u ", "pore", "water", "dynamic"]
-
 # Records whose files are known to be unusable, by record name. These belong
 # to one data source and will move to that source's profile.
 [parameters.cpt.known_special_cases]
@@ -195,22 +178,6 @@ max_share_above_pore_pressure_bound = 0.25
 # With a smaller share above it than that, but more than this, the pore
 # pressure is stored as it is and the report says that its unit is in doubt.
 share_above_pore_pressure_bound_in_doubt = 0.05
-
-# ---------------------------------------------------------------------------
-# CPT supplemental values (groundwater level, pre-drill depth, tip net area
-# ratio, termination reason)
-# ---------------------------------------------------------------------------
-[parameters.supplemental]
-# Groundwater levels that source files use to mean "no water encountered".
-gwl_no_water_sentinels = [-30, -60, -100]
-
-[parameters.supplemental.allowed_bounds]
-max_allowed_gwl = 1000
-min_allowed_gwl = 0
-max_allowed_predrill_depth = 50
-min_allowed_predrill_depth = 0
-max_allowed_tip_net_area_ratio = 1.0
-min_allowed_tip_net_area_ratio = 0.2
 
 # ---------------------------------------------------------------------------
 # Borehole and SPT mining
@@ -331,11 +298,6 @@ quality_filter_report_filename = "quality_filter_report.csv"
 quality_reject_record_report_filename = "quality_reject_record_report.csv"
 not_merged_report_filename = "identical_boreholes_not_merged.csv"
 
-[parameters.dedup.within_record_supplemental.small_spread_threshold]
-predrill_depth_m = 0.5
-extracted_gwl_m = 0.5
-tip_net_area_ratio = 0.05
-
 [parameters.dedup.within_record]
 canonical_selector = "geotech_extract.dedup.canonical_selectors.default_within_record_canonical"
 # Record types that run the within-record pass. SPT is left out because every
@@ -361,11 +323,6 @@ model_vs30_stddev_foster_2019_ln = [0.0, 10.0]
 model_gwl_westerhoff_2018_m = [0.0, 100.0]
 model_gwl_nlm_2025_m = [0.0, 100.0]
 model_gwl_nlm_2025_stddev_m = [0.0, 100.0]
-
-[parameters.dedup.field_plausibility_ranges.cptreport]
-extracted_gwl_m = [0.01, 50.0]
-tip_net_area_ratio = [0.5, 1.0]
-predrill_depth_m = [0.0, 30.0]
 
 [parameters.dedup.field_plausibility_ranges.sptreport]
 extracted_gwl_m = [0.01, 50.0]

@@ -58,6 +58,8 @@ def serialize_cpt_reports(
         # Initialize variables to None
         termination_reason_id = None
         gwl_method_id = None
+        assumed_gwl_method_id = None
+        termination_reason_as_written = None
         max_depth = None
         min_depth = None
         has_cpt_data = 0
@@ -74,6 +76,18 @@ def serialize_cpt_reports(
         if pd.notna(cpt_id_df_row["gwl_method"]):
             gwl_method_id = constants.GROUND_WATER_LEVEL_METHOD_TO_ID[
                 cpt_id_df_row["gwl_method"]
+            ]
+
+        # An assumed or estimated level has its own column and its own
+        # method: it is never the groundwater level of the report.
+        if pd.notna(cpt_id_df_row["assumed_gwl_method"]):
+            assumed_gwl_method_id = constants.GROUND_WATER_LEVEL_METHOD_TO_ID[
+                cpt_id_df_row["assumed_gwl_method"]
+            ]
+
+        if pd.notna(cpt_id_df_row["termination_reason_as_written"]):
+            termination_reason_as_written = cpt_id_df_row[
+                "termination_reason_as_written"
             ]
 
         _, source_file_name, source_sheet_name = cpt_id_df_row[
@@ -124,9 +138,10 @@ def serialize_cpt_reports(
                 cpt_id, nzgd_id, max_depth_m, min_depth_m, extracted_gwl_m, gwl_method_id,
                 tip_net_area_ratio, predrill_depth_m, termination_reason_id, has_cpt_data,
                 did_explicit_unit_conversion, did_inferred_unit_conversion, source_file,
-                source_note
+                source_note, assumed_gwl_m, assumed_gwl_method_id, collapse_depth_m,
+                termination_reason_as_written
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 cpt_id_df_row["cpt_id"],
@@ -143,6 +158,10 @@ def serialize_cpt_reports(
                 did_inferred_unit_conversion,
                 f"{source_file_name}_sheet_{source_sheet_name}",
                 source_note,
+                cpt_id_df_row["assumed_ground_water_level"],
+                assumed_gwl_method_id,
+                cpt_id_df_row["collapse_depth"],
+                termination_reason_as_written,
             ),
         )
 

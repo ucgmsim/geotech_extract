@@ -104,6 +104,139 @@ holds a few soundings at the same depths, one under the other, the longest
 is the trace; a table of many soundings in no order, and one whose depths
 have been rounded until many rows share each, give no trace.
 
+Beside its trace, a CPT file states the groundwater level, the depth that
+was predrilled, the area ratio of the cone and why the sounding ended. These
+values are read from every sheet of the workbooks and text files of a CPT
+record (not from its AGS files), by label and layout. A value is taken only
+where it stands with a label that is listed for its quantity (`water
+level`, `SWL`, `predrill depth`, `cone area ratio`, `termination reason`,
+...) and is the whole of its cell, apart from its case and a closing colon,
+and in the place that goes with a label: the next filled cell to its right,
+the cell under it, or after it in its own cell (`Predrill: 1.2 m`). Free
+text is read only under a label of remarks (`comments`, `remarks`, `notes`,
+...). There a number is a groundwater level only where it follows a word
+for the water directly, or with a joining word between (`SWL 1.3 m`, `GWL
+dipped at 2.1 m`, `water level @ 0.9 m`), in the same sentence, and the
+sentence does not say that no level was got (`not measured`, `unable to
+dip`); a collapse depth, a predrill depth and the reason the sounding ended
+are read from listed wordings in the same way (`hole collapsed at 1.8 m`,
+`predrilled to 0.5 m`, `effective refusal, tip`). The labels and the
+wordings are the tables of `geotech_extract/cpt/supplemental_labels.py`. A
+cell that holds a word of these values and is not understood (a label that
+is not listed, a value that makes no sense under its label) is not guessed
+at: it is reported, so that what the tables lack can be added to them. A
+sheet named for another test (a DPSH, a Scala penetrometer) is not read,
+and in a sheet named for an analysis or its parameters the groundwater
+level is not read: it is what the analysis was given.
+
+Every value found says what kind of figure it is. A groundwater level is
+one of:
+
+- `measured`: the sheet says the level was dipped or measured in the hole
+  (a label such as `dipped GWL`, a cell of origin that says `measured`, the
+  words of a remark);
+- `derived`: the level stands under a label that says it was derived
+  (`derived GWL`), as from the pore pressures;
+- `stated`: the level stands under a plain label (`water level`, `GWL`),
+  with no word on where it is from;
+- `estimated` or `assumed`: the investigator's own figure, under a label or
+  an origin that says so (`assumed GWL`, an origin of `Estimated below`),
+  and the level a logging program was given for the line of hydrostatic
+  pressure it draws (`hydrostatic line`).
+
+A cell of origin is read by the words in it, and belongs to the level that
+stands in the same place from its own label: beside the levels of two
+pushes stand two origins. An origin of `unknown` leaves the level `stated`;
+a level whose origin is not understood is refused.
+
+Where a sheet gives no level, the finding says why: `not given` (the field
+is empty, or says `not measured`, or holds what a logging program left in
+it), `not encountered` (the hole was dry to the depth dipped, or had
+collapsed) or `refused` (a value that cannot be what its label says). A
+value is refused, and so not stored, where:
+
+- it is deeper than 100 m (a level, a predrill or a collapse depth);
+- the next cell of its row holds another number that differs (the values
+  of two soundings or two pushes side by side), or the rows under its label
+  hold the differing values of several soundings;
+- it is a level under `Waterlevel:` of a logger's text file that is not
+  less than 95% of the end of a trace of the same file (at the end, just
+  above it, or deeper than the sounding): that field often holds the depth
+  of the test (about one level in seven there lies at the end of its
+  sounding or within 5% above it, against fewer than one in a hundred
+  under the other common labels);
+- it is a predrill depth of more than 5 m that is not less than 95% of the
+  end of the deepest trace of the same file: a sounding starts at its
+  predrill. A predrill of 5 m or less is read whatever the trace, since a
+  sounding may refuse at the base of the hole that was predrilled; where
+  it reaches 95% of that end its finding says so in its note;
+- it is a negative number under a label whose sheets do not write depths
+  as heights, or an area ratio outside 0.3 to 1.
+
+A logging program's field holds 0, or 30, 60 or 100 m, until something is
+entered: under such a label a 0 and a level or a predrill of exactly 30,
+60 or 100 m are `not given`; any other number that was typed is read. A
+level of 0 is kept only where the cell of origin says it was measured or
+words say that the water stands at the surface; a 0 under a label that
+says `dipped` or `measured`, and a 0 in a remark, are `not given`. Under
+the labels whose sheets write a depth as a height (`water level`, `assumed
+GWL`, `predrill`), a negative number is a depth below the ground. In a
+remark a dash before a number is not a sign. The depth at which a hole had
+collapsed is not a groundwater level; it is kept as a value of its own.
+
+A predrill depth is read in metres, or in centimetres where its label or
+the header of the sheet's depths says so; `nil` or `none` is a predrill of
+0. An area ratio is read if it lies between 0.3 and 1. The reason a
+sounding ended is kept as it is written, and classed: `target depth`, `tip
+resistance`, `total load or thrust`, `sleeve friction`, `inclination`,
+`anchor or reaction`, `rods`, `refusal` (a refusal whose limit is not
+named), `other`, and `target depth not reached` (a `No` beside `Target
+Depth`, or words that say the target was not reached and not why). The
+cause is taken from the sentence that says the sounding ended, where one
+does. Where a log tells of several pushes, the entry of the last push is
+the reason; a remark that tells of a pause, or of a sounding taken up
+again down the same hole, gives none.
+
+One value of each is chosen for a sheet from its findings, and for a record
+from the findings of all its files, by the same rule. The groundwater level
+is chosen only among measured, derived and stated levels, in that order; an
+estimated or assumed level is never taken for it, and is chosen apart as
+the assumed groundwater level (estimated before assumed), so that a record
+can hold both. A reason under a label of its own is taken before one in a
+remark, and either before `target depth not reached`; an area ratio that a
+sheet states by name before the factor of a logging program; a predrill
+depth that is not 0 before a 0, and no 0 at all where another number of
+the record was refused (a 0 beside a refused `-6.0m` is not the whole
+story). Among findings that rank alike, those of the files the trace was
+read from are taken, then the value that most files agree on, then the
+first.
+
+`gex extract` (kind `cpt-supplemental`, which needs the `cpt_sheets.csv` of
+the same workspace) writes four files in `results/supplemental_values/`:
+
+- `cpt_supplemental_values.csv`: for each file and sheet that gives a
+  value, the values chosen among its findings. The database is built from
+  this file.
+- `supplemental_findings.csv`: every finding, with its file, sheet, row and
+  column, its kind, the label it stands with, the cell as written, and a
+  note where a rule was applied (`was converted from cm to m`, `0 is what
+  the field holds before anything is entered`).
+- `supplemental_values.csv`: one row for each CPT record with the value
+  chosen for it of each quantity, its kind, the file it is from, the cell
+  as written and how many distinct values its files hold.
+- `supplemental_unread.csv`: the cells that hold a word of these values and
+  were not read, with numbers written as `#`, counted by records and with
+  examples.
+
+In the database a CPT report (`cptreport`) holds the values of its file and
+sheet: `extracted_gwl_m` with its kind in `gwl_method_id` (never an
+assumed or estimated level); `assumed_gwl_m` with its kind in
+`assumed_gwl_method_id`; `collapse_depth_m`; `predrill_depth_m`;
+`tip_net_area_ratio`; and the class of the reason in `termination_reason_id`
+with its words in `termination_reason_as_written`. The kinds are the rows
+of `cptgroundwaterlevelmethod` (`measured`, `derived`, `stated`,
+`estimated`, `assumed`) and the classes those of `terminationreason`.
+
 A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the
 drilling progress, the water depths noted against SPTs and the water depths
@@ -281,6 +414,31 @@ report whose depth, cone resistance or sleeve friction is one constant value
 is discarded as a broken extraction; a pore pressure that is one constant
 value was not measured, so it is emptied and its report kept
 (`reports/dedup/quality_filter_report.csv` lists both).
+Where the reports of one sounding are joined (the sheets of one file, or
+files whose traces match), the values read beside the trace are chosen
+among them as they are chosen among the findings of a record: by kind, then
+the report that holds the trace, then the value most reports hold; the
+report that is kept takes the chosen value, also in place of its own. Where
+a record keeps several reports, an empty cell of one is filled from the
+others only if they agree on the value; where they state different values
+nothing is filled, and `reports/dedup/supplemental_consolidation_report.csv`
+lists the disagreement with the cells that were filled. An assumed or
+estimated level stays in its own column throughout. The summary gives each
+record the value chosen among its reports.
+
+These values are written and stored differently from earlier versions
+(the kind `stated`, the columns of the assumed level, the collapse depth
+and the reason as written), and what an earlier version wrote is refused
+with a message that says what to run. `gex build-db` stops on a
+`cpt_supplemental_values.csv` written by an earlier version: run `gex
+extract --only cpt-supplemental` again. `gex dedup` and `gex summary` stop
+on a database built by an earlier version (its table of the kinds of
+groundwater level has no `stated`, or its CPT reports lack the new
+columns): run `gex extract --only cpt-supplemental` and `gex build-db`
+again. A `config.toml` that still sets `parameters.supplemental`,
+`parameters.cpt.search_patterns`, or a range for one of these columns
+under `parameters.dedup.field_plausibility_ranges.cptreport`, is refused:
+delete the setting.
 
 Running a step again replaces what its earlier run left in the workspace. The
 databases are in `databases/`, the deduplication reports in `reports/dedup/`

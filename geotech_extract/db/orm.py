@@ -123,7 +123,7 @@ class SPTToVs30HammerType(BaseModel):
 
 
 class TerminationReason(BaseModel):
-    """Represents termination reasons for CPT tests in the database."""
+    """Represents the classes of the reason a CPT sounding ended."""
 
     id = IntegerField(primary_key=True)
     """int: The unique identifier for the termination reason."""
@@ -133,7 +133,7 @@ class TerminationReason(BaseModel):
 
 
 class CPTGroundWaterLevelMethod(BaseModel):
-    """Represents the method for determining the ground water level."""
+    """Represents the kinds of a groundwater level beside a CPT trace."""
 
     id = IntegerField(primary_key=True)
     """int: The unique identifier for the ground water level method."""
@@ -354,13 +354,16 @@ class CPTReport(BaseModel):
     """"float: The minimum depth of the CPT report"""
 
     extracted_gwl_m = FloatField(null=True)
-    """float: The extracted ground water level for the CPT report."""
+    """float: The groundwater level of the CPT report, in metres below the
+    ground: a level that was measured, derived or stated, never one that was
+    assumed or estimated."""
 
     gwl_method_id = ForeignKeyField(
         CPTGroundWaterLevelMethod,
         null=True,
     )
-    """int: The foreign key referencing the ground water level method."""
+    """int: The foreign key referencing the kind of ``extracted_gwl_m``:
+    measured, derived or stated."""
 
     tip_net_area_ratio = FloatField(null=True)
     """float: The tip net area ratio of the CPT."""
@@ -390,6 +393,25 @@ class CPTReport(BaseModel):
     source_note = TextField(null=True)
     """str: Where the source file is from, if it is an AGS file: most of
     those NZGD made itself by digitising the other files of the record."""
+
+    assumed_gwl_m = FloatField(null=True)
+    """float: The groundwater level that the investigators assumed or
+    estimated, in metres below the ground. It is never in
+    ``extracted_gwl_m``."""
+
+    assumed_gwl_method_id = ForeignKeyField(
+        CPTGroundWaterLevelMethod,
+        null=True,
+        backref="assumed_cpt_reports",
+    )
+    """int: The foreign key referencing whether ``assumed_gwl_m`` was
+    assumed or estimated."""
+
+    collapse_depth_m = FloatField(null=True)
+    """float: The depth at which the hole was found collapsed, in metres."""
+
+    termination_reason_as_written = TextField(null=True)
+    """str: The reason the sounding ended, as the source file words it."""
 
     class Meta:
         indexes = (

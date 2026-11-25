@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.db import cpt_ids, orm
 from geotech_extract.db.create import create_database
 from geotech_extract.db.load_cpt import load_cpt, source_note_of
@@ -63,6 +64,13 @@ class Results:
     main_db: Path
     ags_db: Path
     pdf_db: Path
+
+
+_VALUES_HEADER = (
+    "nzgd_id,file_name,sheet_name,termination_reason,ground_water_level,"
+    "gwl_method,tip_net_area_ratio,predrill_depth,assumed_ground_water_level,"
+    "assumed_gwl_method,collapse_depth,termination_reason_as_written\n"
+)
 
 
 def _index() -> pd.DataFrame:
@@ -195,11 +203,10 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> Results:
 
     made.supplemental_values.parent.mkdir()
     made.supplemental_values.write_text(
-        "nzgd_id,file_name,sheet_name,termination_reason,ground_water_level,"
-        "gwl_method,tip_net_area_ratio,predrill_depth\n"
-        "11,CPT_11.csv,0,refusal,1.5,measured,0.8,0.5\n"
-        "13,CPT_13.xls,Data,target_depth,2.0,,,\n"
-        "99,CPT_99.csv,0,,3.0,,,\n"
+        _VALUES_HEADER
+        + "11,CPT_11.csv,0,tip resistance,1.5,measured,0.8,0.5,,,,Tip refusal.\n"
+        "13,CPT_13.xls,Data,target depth,,,,,2.0,assumed,1.3,Target Depth\n"
+        "99,CPT_99.csv,0,,3.0,stated,,,,,,\n"
     )
 
     index = pd.read_csv(made.index)
@@ -246,18 +253,34 @@ def test_create_database_fills_the_support_tables(tmp_path: Path) -> None:
     create_database(db_path, _index())
 
     assert _rows(db_path, "SELECT * FROM type ORDER BY id") == [(1, "CPT"), (2, "BH")]
-    assert _rows(db_path, "SELECT * FROM terminationreason ORDER BY id") == [
+    # The classes of the reason and the kinds of level that the reading of
+    # the values beside a trace gives.
+    reasons = _rows(db_path, "SELECT * FROM terminationreason ORDER BY id")
+    assert reasons == [
         (1, "refusal"),
-        (2, "target_depth"),
+        (2, "target depth"),
+        (3, "tip resistance"),
+        (4, "total load or thrust"),
+        (5, "sleeve friction"),
+        (6, "inclination"),
+        (7, "anchor or reaction"),
+        (8, "rods"),
+        (9, "other"),
+        (10, "target depth not reached"),
     ]
-    assert _rows(db_path, "SELECT * FROM cptgroundwaterlevelmethod ORDER BY id") == [
+    assert {name for _, name in reasons} == set(labels.REASONS)
+    methods = _rows(db_path, "SELECT * FROM cptgroundwaterlevelmethod ORDER BY id")
+    assert methods == [
         (1, "assumed"),
-        (2, "collapsed"),
         (3, "derived"),
-        (4, "dipper"),
         (5, "estimated"),
         (6, "measured"),
+        (7, "stated"),
     ]
+    assert {name for _, name in methods} == {
+        *labels.LEVEL_KINDS,
+        *labels.ASSUMED_KINDS,
+    }
     assert _rows(db_path, "SELECT * FROM spttovs30hammertype ORDER BY id") == [
         (1, "Auto"),
         (2, "Safety"),
@@ -316,8 +339,18 @@ def test_assign_numbers_every_sheet_with_a_trace_or_values(results: Results) -> 
         "13_AND_CPT_13.xls_AND_Data",
         "99_AND_CPT_99.csv_AND_0",
     ]
-    assert assigned["termination_reason"].tolist()[0] == "refusal"
-    assert assigned["ground_water_level"].tolist()[2:] == [2.0, 3.0]
+    assert assigned["termination_reason"].tolist()[0] == "tip resistance"
+    assert assigned["ground_water_level"].tolist()[3] == 3.0
+    of_the_third = assigned.iloc[2]
+    assert pd.isna(of_the_third["ground_water_level"])
+    assert of_the_third[
+        [
+            "assumed_ground_water_level",
+            "assumed_gwl_method",
+            "collapse_depth",
+            "termination_reason_as_written",
+        ]
+    ].tolist() == [2.0, "assumed", 1.3, "Target Depth"]
 
 
 def test_values_of_a_sheet_with_a_hyphen_in_its_name_join_its_trace(
@@ -330,9 +363,8 @@ def test_values_of_a_sheet_with_a_hyphen_in_its_name_join_its_trace(
     _write_trace(traces / "14.parquet", "CPT-14.xlsx", "CPT_01", [0.1, 0.2])
     values = tmp_path / "values.csv"
     values.write_text(
-        "nzgd_id,file_name,sheet_name,termination_reason,ground_water_level,"
-        "gwl_method,tip_net_area_ratio,predrill_depth\n"
-        "14,CPT-14.xlsx,CPT-01,refusal,1.5,measured,0.8,0.5\n"
+        _VALUES_HEADER
+        + "14,CPT-14.xlsx,CPT-01,refusal,1.5,measured,0.8,0.5,,,,Refusal\n"
     )
 
     assigned = cpt_ids.assign(traces, values)
@@ -345,12 +377,128 @@ def test_values_of_a_sheet_with_a_hyphen_in_its_name_join_its_trace(
     assert assigned["ground_water_level"].tolist() == [1.5]
 
 
+_AGAIN = "Run `gex extract --only cpt-supplemental` again, then `gex build-db`."
+
+
+def test_a_values_file_of_an_earlier_version_is_refused_with_what_to_run(
+    results: Results, tmp_path: Path
+) -> None:
+    # As the search that guessed at the values wrote it: without the columns
+    # of the assumed level, the collapse depth and the reason as written.
+    values = tmp_path / "values.csv"
+    values.write_text(
+        "nzgd_id,file_name,sheet_name,termination_reason,ground_water_level,"
+        "gwl_method,tip_net_area_ratio,predrill_depth\n"
+        "12,CPT_12.xls,Sheet1,target_depth,1.5,dipper,0.8,0.5\n"
+    )
+
+    with pytest.raises(ValueError, match="earlier version") as raised:
+        cpt_ids.assign(results.traces, values)
+
+    assert isinstance(raised.value, cpt_ids.EarlierVersionError)
+    assert str(raised.value) == (
+        f"{values} was written by an earlier version of gex (it has no column "
+        "assumed_ground_water_level, assumed_gwl_method, collapse_depth, "
+        f"termination_reason_as_written). {_AGAIN}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "why"),
+    [
+        (
+            "12,CPT_12.xls,Sheet1,,1.5,dipper,,,,,,\n13,CPT_13.xls,Data,,2,collapsed,,,,,,",
+            "its column gwl_method holds 'collapsed', 'dipper'",
+        ),
+        # An assumed level was the groundwater level then. Now it has columns
+        # of its own, and is never loaded as the groundwater level.
+        (
+            "12,CPT_12.xls,Sheet1,,1.5,assumed,,,,,,",
+            "its column gwl_method holds 'assumed'",
+        ),
+        (
+            "12,CPT_12.xls,Sheet1,,,,,,2.0,measured,,",
+            "its column assumed_gwl_method holds 'measured'",
+        ),
+        (
+            "12,CPT_12.xls,Sheet1,target_depth,,,,,,,,Target Depth",
+            "its column termination_reason holds 'target_depth'",
+        ),
+    ],
+)
+def test_a_values_file_with_the_names_of_an_earlier_version_is_refused(
+    results: Results, tmp_path: Path, rows: str, why: str
+) -> None:
+    values = tmp_path / "values.csv"
+    values.write_text(_VALUES_HEADER + rows + "\n")
+
+    with pytest.raises(ValueError, match="earlier version") as raised:
+        cpt_ids.assign(results.traces, values)
+
+    assert isinstance(raised.value, cpt_ids.EarlierVersionError)
+    assert str(raised.value) == (
+        f"{values} was written by an earlier version of gex ({why}, which this "
+        f"version does not write there). {_AGAIN}"
+    )
+
+
+def test_values_whose_sheets_are_all_numbered_join_their_traces(
+    tmp_path: Path,
+) -> None:
+    # A source of text files only: every sheet is "0", and the column of the
+    # sheets must not be read as a column of numbers.
+    traces = tmp_path / "traces"
+    traces.mkdir()
+    _write_trace(traces / "15.parquet", "CPT_15.csv", "0", [0.1, 0.2])
+    values = tmp_path / "values.csv"
+    values.write_text(_VALUES_HEADER + "15,CPT_15.csv,0,,1.5,measured,,0.5,,,,\n")
+
+    assigned = cpt_ids.assign(traces, values)
+
+    assert assigned["nzgd_id_AND_filename_AND_sheetname"].tolist() == [
+        "15_AND_CPT_15.csv_AND_0"
+    ]
+    assert assigned["cpt_id"].tolist() == [1]
+    assert assigned["predrill_depth"].tolist() == [0.5]
+
+
+def test_the_values_file_is_read_with_the_columns_the_extraction_writes(
+    results: Results,
+) -> None:
+    from geotech_extract.cpt import supplemental_run
+
+    assert cpt_ids.VALUE_COLUMNS == supplemental_run.VALUE_COLUMNS
+    assert _VALUES_HEADER == ",".join(cpt_ids.VALUE_COLUMNS) + "\n"
+    read = cpt_ids.read_supplemental_values(results.supplemental_values)
+    assert tuple(read.columns) == cpt_ids.VALUE_COLUMNS
+    assert read["nzgd_id"].tolist() == [11, 13, 99]
+
+
 def test_load_cpt_writes_the_reports_of_records_in_the_index(loaded_db: Path) -> None:
+    # After the note of the source: the assumed level and its method, the
+    # collapse depth and the reason as written.
     assert _rows(loaded_db, "SELECT * FROM cptreport ORDER BY cpt_id") == [
-        (1, 11, 0.3, 0.1, 1.5, 6, 0.8, 0.5, 1, 1, 1, 0, "CPT_11.csv_sheet_0", None),
-        (2, 12, 2.5, 1.0, None, None, None, None, None, 1, 0, 1, "CPT_12.xls_sheet_Sheet1", "from an AGS file"),
-        (3, 13, None, None, 2.0, None, None, None, 2, 0, 0, 0, "CPT_13.xls_sheet_Data", None),
+        (1, 11, 0.3, 0.1, 1.5, 6, 0.8, 0.5, 3, 1, 1, 0, "CPT_11.csv_sheet_0", None, None, None, None, "Tip refusal."),
+        (2, 12, 2.5, 1.0, None, None, None, None, None, 1, 0, 1, "CPT_12.xls_sheet_Sheet1", "from an AGS file", None, None, None, None),
+        (3, 13, None, None, None, None, None, None, 2, 0, 0, 0, "CPT_13.xls_sheet_Data", None, 2.0, 1, 1.3, "Target Depth"),
     ]  # fmt: skip
+
+
+def test_an_assumed_level_is_never_loaded_as_the_groundwater_level(
+    loaded_db: Path,
+) -> None:
+    query = (
+        "SELECT r.extracted_gwl_m, m.value, r.assumed_gwl_m, a.value FROM cptreport r "
+        "LEFT JOIN cptgroundwaterlevelmethod m ON r.gwl_method_id = m.id "
+        "LEFT JOIN cptgroundwaterlevelmethod a ON r.assumed_gwl_method_id = a.id "
+        "ORDER BY r.cpt_id"
+    )
+
+    assert _rows(loaded_db, query) == [
+        (1.5, "measured", None, None),
+        (None, None, None, None),
+        (None, None, 2.0, "assumed"),
+    ]
 
 
 def test_the_note_of_where_a_trace_is_from_is_empty_for_most(tmp_path: Path) -> None:

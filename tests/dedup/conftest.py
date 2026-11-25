@@ -43,7 +43,12 @@ CREATE TABLE cptreport (
     has_cpt_data INTEGER NOT NULL DEFAULT 1,
     did_explicit_unit_conversion INTEGER,
     did_inferred_unit_conversion INTEGER,
-    source_file TEXT NOT NULL DEFAULT 'synthetic.xls'
+    source_file TEXT NOT NULL DEFAULT 'synthetic.xls',
+    source_note TEXT,
+    assumed_gwl_m REAL,
+    assumed_gwl_method_id INTEGER,
+    collapse_depth_m REAL,
+    termination_reason_as_written TEXT
 );
 
 CREATE TABLE cptmeasurements (
@@ -128,11 +133,49 @@ CREATE INDEX soilmeasurementsoiltype_soil_measurement_id ON soilmeasurementsoilt
 """
 
 
+# The kinds of level and the classes of reason, with the numbers a built
+# database gives them. Every dedup fixture has these tables, as every built
+# database has: a database without a stated level among its kinds is one of
+# an earlier version, which the deduplication and the summary refuse.
+SUPPLEMENTAL_LOOKUPS_SQL = """
+CREATE TABLE cptgroundwaterlevelmethod (id INTEGER PRIMARY KEY, value TEXT);
+INSERT INTO cptgroundwaterlevelmethod VALUES
+    (1, 'assumed'), (3, 'derived'), (5, 'estimated'), (6, 'measured'), (7, 'stated');
+CREATE TABLE terminationreason (id INTEGER PRIMARY KEY, value TEXT);
+INSERT INTO terminationreason VALUES
+    (1, 'refusal'), (2, 'target depth'), (3, 'tip resistance'),
+    (4, 'total load or thrust'), (5, 'sleeve friction'), (6, 'inclination'),
+    (7, 'anchor or reaction'), (8, 'rods'), (9, 'other'),
+    (10, 'target depth not reached');
+"""
+ASSUMED, DERIVED, ESTIMATED, MEASURED, STATED = 1, 3, 5, 6, 7
+REFUSAL, TARGET_DEPTH, TIP_RESISTANCE, TARGET_NOT_REACHED = 1, 2, 3, 10
+
+
 def _make_fresh_db(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(_FULL_SCHEMA_SQL)
+    conn.executescript(SUPPLEMENTAL_LOOKUPS_SQL)
     return conn
+
+
+# What turns a fresh database into one built before the values beside a trace
+# were read by their labels: no stated level among its kinds, two kinds that
+# are no longer given, two classes of reason, and none of the columns of the
+# assumed level, the collapse depth and the reason as written.
+EARLIER_VERSION_SQL = """
+ALTER TABLE cptreport DROP COLUMN assumed_gwl_m;
+ALTER TABLE cptreport DROP COLUMN assumed_gwl_method_id;
+ALTER TABLE cptreport DROP COLUMN collapse_depth_m;
+ALTER TABLE cptreport DROP COLUMN termination_reason_as_written;
+DELETE FROM cptgroundwaterlevelmethod;
+INSERT INTO cptgroundwaterlevelmethod VALUES
+    (1, 'assumed'), (2, 'collapsed'), (3, 'derived'), (4, 'dipper'),
+    (5, 'estimated'), (6, 'measured');
+DELETE FROM terminationreason;
+INSERT INTO terminationreason VALUES (1, 'refusal'), (2, 'target_depth');
+"""
 
 
 def add_cpt_record(

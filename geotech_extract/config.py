@@ -22,6 +22,26 @@ _OPEN_PARAMETER_TABLES = (
     "parameters.dedup.quality_filter.constant_columns",
     "parameters.dedup.field_plausibility_ranges",
 )
+# The keys that such a table does not take. The values beside a CPT trace
+# (groundwater level, assumed level, collapse depth, cone area ratio,
+# predrill depth, termination reason) are chosen among the reports by the
+# rule of their reader and no longer judged by a range: a range for one of
+# their columns would be read by nothing, so it is refused like any
+# parameter that does not exist.
+CLOSED_PARAMETERS = tuple(
+    f"parameters.dedup.field_plausibility_ranges.cptreport.{column}"
+    for column in (
+        "extracted_gwl_m",
+        "gwl_method_id",
+        "assumed_gwl_m",
+        "assumed_gwl_method_id",
+        "collapse_depth_m",
+        "tip_net_area_ratio",
+        "predrill_depth_m",
+        "termination_reason_id",
+        "termination_reason_as_written",
+    )
+)
 _SECRET_NAMES = frozenset({"key", "auth", "authorization"})
 _SECRET_SUFFIXES = (
     "_key",
@@ -283,6 +303,7 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
     An override must replace a parameter that exists, with a value of the
     same kind. Only the tables named in ``_OPEN_PARAMETER_TABLES`` take new
     keys, and a new entry there must look like the entries already present.
+    The keys named in ``CLOSED_PARAMETERS`` are taken by no table.
 
     Parameters
     ----------
@@ -310,6 +331,8 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
         for table in _OPEN_PARAMETER_TABLES
     )
     for key, child in value.items():
+        if f"{dotted}.{key}" in CLOSED_PARAMETERS:
+            return f"{dotted}.{key} is not a known parameter"
         if key in default:
             pattern = default[key]
         elif takes_new_keys and default:

@@ -206,8 +206,40 @@ def test_deep_merge_does_not_mutate_inputs() -> None:
             "parameters.cpt.depth_scale.cm_treshold",
         ),
         (
-            "[parameters.cpt.search_patterns.depht]\ncharacters = ['m']",
-            "parameters.cpt.search_patterns.depht",
+            "[parameters.cpt.unit_judgement]\nmax_friction_ration = 0.25",
+            "parameters.cpt.unit_judgement.max_friction_ration",
+        ),
+        # The settings of the search that guessed at the values beside a
+        # trace went with it.
+        (
+            "[parameters.supplemental]\ngwl_no_water_sentinels = [-30]",
+            "parameters.supplemental",
+        ),
+        (
+            "[parameters.cpt.search_patterns.depth]\ncharacters = ['m']",
+            "parameters.cpt.search_patterns",
+        ),
+        # So did the ranges by which the deduplication judged them. Their
+        # table takes ranges for other columns, and none for theirs.
+        *(
+            (
+                f"[parameters.dedup.field_plausibility_ranges.cptreport]\n{column} = {plausible}",
+                f"parameters.dedup.field_plausibility_ranges.cptreport.{column}",
+            )
+            for column, plausible in (
+                ("extracted_gwl_m", "[0.01, 50.0]"),
+                ("tip_net_area_ratio", "[0.5, 1.0]"),
+                ("predrill_depth_m", "[0.0, 30.0]"),
+                ("assumed_gwl_m", "[0.01, 50.0]"),
+                ("collapse_depth_m", "[0.0, 30.0]"),
+            )
+        ),
+        (
+            (
+                "[parameters.dedup.field_plausibility_ranges]\n"
+                "cptreport = { max_depth_m = [0, 200], predrill_depth_m = [0, 30] }"
+            ),
+            "parameters.dedup.field_plausibility_ranges.cptreport.predrill_depth_m",
         ),
     ],
 )
@@ -238,14 +270,8 @@ def test_an_override_of_a_parameter_that_does_not_exist_is_refused(
             "parameters.cpt.min_num_data_points_per_column must be a whole number",
         ),
         (
-            (
-                "[parameters.supplemental.allowed_bounds]\n"
-                'max_allowed_tip_net_area_ratio = "1.0"'
-            ),
-            (
-                "parameters.supplemental.allowed_bounds.max_allowed_tip_net_area_ratio"
-                " must be a number"
-            ),
+            '[parameters.cpt.unit_judgement]\nmax_friction_ratio = "0.25"',
+            "parameters.cpt.unit_judgement.max_friction_ratio must be a number",
         ),
         (
             "[parameters.dedup.output]\nreport_filename = 3",
@@ -260,21 +286,21 @@ def test_an_override_of_a_parameter_that_does_not_exist_is_refused(
             "parameters.borehole.record_types must be a list of text",
         ),
         (
-            "[parameters.supplemental]\ngwl_no_water_sentinels = [-30, '-60']",
-            "parameters.supplemental.gwl_no_water_sentinels must be a list of numbers",
+            "[parameters.cpt]\nknown_missing_value_placeholders = [9999, '-8.888']",
+            "parameters.cpt.known_missing_value_placeholders must be a list of numbers",
         ),
         (
-            "[parameters.cpt]\nsearch_patterns = 3",
-            "parameters.cpt.search_patterns must be a table",
+            "[parameters.cpt]\ndepth_scale = 3",
+            "parameters.cpt.depth_scale must be a table",
         ),
         (
             "[parameters.cpt.known_special_cases]\nCPT_1 = 3",
             "parameters.cpt.known_special_cases.CPT_1 must be text",
         ),
         (
-            "[parameters.dedup.field_plausibility_ranges.cptreport]\nnew_column = 'wide'",
+            "[parameters.dedup.field_plausibility_ranges.sptreport]\nnew_column = 'wide'",
             (
-                "parameters.dedup.field_plausibility_ranges.cptreport.new_column"
+                "parameters.dedup.field_plausibility_ranges.sptreport.new_column"
                 " must be a list"
             ),
         ),
@@ -307,20 +333,20 @@ known_missing_value_placeholders = []
 [parameters.cpt.known_special_cases]
 CPT_1 = "corrupt_file - unreadable"
 
-[parameters.supplemental]
-gwl_no_water_sentinels = [-30.5, -60]
-
-[parameters.supplemental.allowed_bounds]
-max_allowed_tip_net_area_ratio = 1
+[parameters.cpt.unit_judgement]
+max_friction_ratio = 1
 
 [parameters.dedup.quality_filter.constant_columns]
 SPT = ["depth_m"]
 
-[parameters.dedup.field_plausibility_ranges.cptreport]
+[parameters.dedup.field_plausibility_ranges.sptreport]
 new_column = [0, 1.5]
 
 [parameters.dedup.field_plausibility_ranges.another_table]
 some_column = [0.0, 1.0]
+
+[parameters.dedup.field_plausibility_ranges.cptreport]
+max_depth_m = [0.0, 200.0]
 """
     defaults = load_defaults()["parameters"]
 
@@ -332,14 +358,14 @@ some_column = [0.0, 1.0]
         **defaults["cpt"]["known_special_cases"],
         "CPT_1": "corrupt_file - unreadable",
     }
-    assert parameters["supplemental"]["gwl_no_water_sentinels"] == [-30.5, -60]
-    bounds = parameters["supplemental"]["allowed_bounds"]
-    assert bounds["max_allowed_tip_net_area_ratio"] == 1
+    assert parameters["cpt"]["unit_judgement"]["max_friction_ratio"] == 1
     assert parameters["dedup"]["quality_filter"]["constant_columns"] == {
         "CPT": ["depth_m", "qc_MPa", "fs_MPa"],
         "SPT": ["depth_m"],
     }
     ranges = parameters["dedup"]["field_plausibility_ranges"]
-    assert ranges["cptreport"]["new_column"] == [0, 1.5]
+    assert ranges["sptreport"]["new_column"] == [0, 1.5]
     assert ranges["another_table"] == {"some_column": [0.0, 1.0]}
+    # A column of a CPT report that is not a value beside its trace.
+    assert ranges["cptreport"] == {"max_depth_m": [0.0, 200.0]}
     assert parameters["borehole"] == defaults["borehole"]

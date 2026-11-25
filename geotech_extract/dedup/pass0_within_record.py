@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 from tqdm import tqdm
 
-from geotech_extract.dedup import executor
+from geotech_extract.dedup import executor, supplemental_choice
 from geotech_extract.dedup.canonical_selectors import (
     CanonicalSelector,
     ClusterRow,
@@ -483,7 +483,12 @@ def apply_within_record_consolidation_plan(
     table_cfg : TableConfig
         The tables of the record type being consolidated.
     settings : Mapping[str, Any]
-        The deduplication settings, for the plausibility ranges.
+        The deduplication settings, for the plausibility ranges. The values
+        beside a CPT trace (groundwater level, assumed level, collapse
+        depth, area ratio, predrill depth, termination reason) are not
+        judged by a range: the canonical report takes the value that
+        ``supplemental_choice.choose_among`` chooses among the reports of
+        the cluster, each with its method or its words.
     failures : list[dict] or None
         If given, a dict describing each cluster that failed is appended.
 
@@ -497,6 +502,16 @@ def apply_within_record_consolidation_plan(
         return 0, 0
 
     metadata_cols = _metadata_columns_for(table_cfg)
+    # The values beside a CPT trace are not enriched column by column: they
+    # are chosen among the reports of the cluster as their reader chooses.
+    chosen_cols: tuple[str, ...] = ()
+    names = supplemental_choice.Names({}, {})
+    if table_cfg.record_type == "CPT":
+        chosen_cols = supplemental_choice.columns_in(conn, table_cfg.report_table)
+        names = supplemental_choice.names_in(conn)
+    read_cols = [*metadata_cols, *(c for c in chosen_cols if c not in metadata_cols)]
+    if chosen_cols:
+        read_cols.append("has_cpt_data")
     n_clusters_ok = 0
     n_records_absorbed = 0
     cur = conn.cursor()
@@ -511,7 +526,7 @@ def apply_within_record_consolidation_plan(
             ]
             placeholders = ",".join("?" * len(all_ids))
             cur.execute(
-                f"SELECT {table_cfg.report_id_column}, {', '.join(metadata_cols)} "
+                f"SELECT {table_cfg.report_id_column}, {', '.join(read_cols)} "
                 f"FROM {table_cfg.report_table} "
                 f"WHERE {table_cfg.report_id_column} IN ({placeholders})",
                 all_ids,
@@ -519,7 +534,7 @@ def apply_within_record_consolidation_plan(
             rows_by_id: dict[int, dict] = {}
             for row in cur.fetchall():
                 rid = row[0]
-                rows_by_id[rid] = dict(zip(metadata_cols, row[1:]))
+                rows_by_id[rid] = dict(zip(read_cols, row[1:]))
 
             canon_vals = rows_by_id[consolidation.canonical_report_id]
 
@@ -528,7 +543,7 @@ def apply_within_record_consolidation_plan(
             copied: dict[str, dict] = {}
             conflicts: dict[str, list[dict]] = {}
             for col in metadata_cols:
-                if col == "source_file":
+                if col == "source_file" or col in chosen_cols:
                     # Always keep canonical's source_file
                     continue
                 if is_useful_value(
@@ -555,6 +570,30 @@ def apply_within_record_consolidation_plan(
                         {"value": v, "source_report_id": rid}
                         for v, rid in useful_candidates
                     ]
+
+            if chosen_cols:
+                reports = [
+                    {"_id": rid, **rows_by_id[rid]} for rid in sorted(rows_by_id)
+                ]
+                for value_col, choice in supplemental_choice.choose_among(
+                    reports, names
+                ).items():
+                    changed = {
+                        col: value
+                        for col, value in choice.values.items()
+                        if col in chosen_cols and canon_vals[col] != value
+                    }
+                    if changed:
+                        updates.update(changed)
+                        copied[value_col] = {
+                            "value": choice.values[value_col],
+                            "source_report_id": choice.source_id,
+                        }
+                    if choice.distinct > 1:
+                        conflicts[value_col] = [
+                            {"value": value, "source_report_id": rid}
+                            for value, rid in choice.candidates
+                        ]
 
             # UPDATE canonical with enriched metadata (if any)
             if updates:

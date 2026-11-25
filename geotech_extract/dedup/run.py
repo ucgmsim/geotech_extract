@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from geotech_extract.dedup import supplemental_choice
 from geotech_extract.dedup.data_types import CPT_TABLE_CONFIG, SPT_TABLE_CONFIG
 from geotech_extract.dedup.executor import apply_merge_plan
 from geotech_extract.dedup.pass0_within_record import (
@@ -118,6 +119,11 @@ def deduplicate(
     ``report_dir``. A read-only post-run check confirms no cross-record SPT merge
     dropped the only copy of an AGS/PDF format. The source DB is never modified.
 
+    A database built before the values beside a CPT trace were read by their
+    labels is refused before it is copied, whichever record types are
+    skipped: its kinds of groundwater level are not those by which the values
+    are chosen, and the summary refuses its deduplicated copy all the same.
+
     Parameters
     ----------
     source : Path
@@ -141,11 +147,16 @@ def deduplicate(
     ------
     DedupError
         If ``target`` already exists.
+    supplemental_choice.EarlierDatabaseError
+        If ``source`` was built by an earlier version of gex
+        (``supplemental_choice.refuse_earlier_version``). Nothing is copied
+        and nothing is written.
     """
     if target.exists():
         raise DedupError(
             f"Target {target} already exists; refusing to overwrite. Delete it and rerun."
         )
+    supplemental_choice.refuse_earlier_version(source)
     _echo(f"Copying {source} → {target} ...")
     shutil.copyfile(source, target)
 
@@ -266,7 +277,8 @@ def deduplicate(
         )
         _echo(f"[{cfg.record_type}] Pass 2: merged {r2} records across {c2} clusters.")
 
-        if cfg.record_type in within_enabled:
+        # The values beside a trace are those of CPT reports.
+        if cfg.record_type == "CPT" and cfg.record_type in within_enabled:
             _echo(f"[{cfg.record_type}] Supplemental consolidation ...")
             supp_records, supp_cells = consolidate_within_record_supplemental(
                 conn, cfg, run_id, settings, failures=all_failures

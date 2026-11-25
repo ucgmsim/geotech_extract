@@ -12,6 +12,11 @@ from geotech_extract.dedup.schema import apply_dedup_schema
 from geotech_extract.dedup.summary import write_metadata_summary
 from geotech_extract.parameters import dedup_parameters
 from tests.dedup.conftest import (
+    ASSUMED,
+    MEASURED,
+    REFUSAL,
+    STATED,
+    TIP_RESISTANCE,
     _make_fresh_db,
     add_bh_record,
     add_cpt_record,
@@ -26,14 +31,10 @@ CREATE TABLE region (id INTEGER PRIMARY KEY, value TEXT);
 CREATE TABLE district (id INTEGER PRIMARY KEY, value TEXT);
 CREATE TABLE city (id INTEGER PRIMARY KEY, value TEXT);
 CREATE TABLE suburb (id INTEGER PRIMARY KEY, value TEXT);
-CREATE TABLE terminationreason (id INTEGER PRIMARY KEY, value TEXT);
-CREATE TABLE cptgroundwaterlevelmethod (id INTEGER PRIMARY KEY, value TEXT);
 INSERT INTO region VALUES (0, 'unclassified'), (1, 'Region_One');
 INSERT INTO district VALUES (0, 'unclassified'), (1, 'District_One');
 INSERT INTO city VALUES (0, 'unclassified'), (1, 'City_One');
 INSERT INTO suburb VALUES (0, 'unclassified'), (1, 'Suburb_One');
-INSERT INTO terminationreason VALUES (1, 'Refusal');
-INSERT INTO cptgroundwaterlevelmethod VALUES (1, 'Measured');
 """
 
 _TRACE = [(0.1, 1.0, 0.010, 0.05), (0.2, 1.1, 0.011, 0.06), (0.3, 1.2, 0.012, 0.07)]
@@ -76,8 +77,10 @@ def _write_deduped_db(path: Path) -> None:
     add_cpt_report(conn, 10, 1, _TRACE, source_file="a.xls_sheet_Data")
     add_cpt_report(conn, 11, 1, _TRACE, source_file="b.csv_sheet_0")
     conn.execute(
-        "UPDATE cptreport SET extracted_gwl_m = 1.5, gwl_method_id = 1, "
-        "termination_reason_id = 1 WHERE cpt_id = 10"
+        "UPDATE cptreport SET extracted_gwl_m = 1.5, gwl_method_id = ?, "
+        "termination_reason_id = ?, termination_reason_as_written = 'Refusal' "
+        "WHERE cpt_id = 10",
+        (MEASURED, REFUSAL),
     )
     conn.execute("UPDATE cptreport SET tip_net_area_ratio = 0.8 WHERE cpt_id = 11")
     add_cpt_record(conn, 2)
@@ -113,9 +116,12 @@ def test_summary_has_one_row_per_index_record(
     # Record 1: one row from its two reports, each supplying what the other lacks.
     cpt = summary.loc[1]
     assert cpt["extracted_gwl_m"] == 1.5
-    assert cpt["gwl_method"] == "Measured"
-    assert cpt["cpt_termination_reason"] == "Refusal"
+    assert cpt["gwl_method"] == "measured"
+    assert cpt["cpt_termination_reason"] == "refusal"
+    assert cpt["cpt_termination_reason_as_written"] == "Refusal"
     assert cpt["cpt_tip_net_area_ratio"] == 0.8
+    assert pd.isna(cpt["cpt_assumed_gwl_m"])
+    assert pd.isna(cpt["cpt_collapse_depth_m"])
     assert cpt["max_depth_m"] == 0.3
     assert cpt["has_extracted_cpt_trace"] == 1
     assert pd.isna(cpt["has_extracted_spt_trace"])
@@ -158,6 +164,50 @@ def test_summary_has_one_row_per_index_record(
     )
     assert f"Metadata summary saved to:\n{output}\n" in printed
     assert printed.endswith("Metadata summary: 5 rows\n\n")
+
+
+def test_the_summary_of_a_record_holds_the_values_its_reader_would_choose(
+    tmp_path: Path,
+) -> None:
+    """Two reports of one record differ: the summary does not take the first it meets."""
+    deduped = tmp_path / "main_deduped.db"
+    index = tmp_path / "index.csv"
+    output = tmp_path / "summary.csv"
+    conn = _make_fresh_db(deduped)
+    conn.executescript(_LOOKUP_TABLES_SQL)
+    apply_dedup_schema(conn)
+    add_cpt_record(conn, 1)
+    add_cpt_report(conn, 10, 1, _TRACE, source_file="a.xls_sheet_Data")
+    add_cpt_report(conn, 11, 1, _TRACE, source_file="b.csv_sheet_0")
+    # The first report has more filled in, and only a stated level.
+    conn.execute(
+        "UPDATE cptreport SET extracted_gwl_m = 1.5, gwl_method_id = ?, "
+        "predrill_depth_m = 0, tip_net_area_ratio = 0.8, assumed_gwl_m = 2.0, "
+        "assumed_gwl_method_id = ?, collapse_depth_m = 1.7 WHERE cpt_id = 10",
+        (STATED, ASSUMED),
+    )
+    conn.execute(
+        "UPDATE cptreport SET extracted_gwl_m = 1.4, gwl_method_id = ?, "
+        "predrill_depth_m = 0.8, termination_reason_id = ?, "
+        "termination_reason_as_written = 'Tip refusal.' WHERE cpt_id = 11",
+        (MEASURED, TIP_RESISTANCE),
+    )
+    conn.commit()
+    conn.close()
+    _write_index(index, [1])
+
+    write_metadata_summary(deduped, index, output)
+
+    cpt = pd.read_csv(output).set_index("nzgd_id").loc[1]
+    # The measured level with its method, not the stated one of the fuller row.
+    assert (cpt["extracted_gwl_m"], cpt["gwl_method"]) == (1.4, "measured")
+    # The assumed level stays in its own columns.
+    assert (cpt["cpt_assumed_gwl_m"], cpt["cpt_assumed_gwl_method"]) == (2.0, "assumed")
+    assert cpt["cpt_collapse_depth_m"] == 1.7
+    assert cpt["cpt_predrill_depth_m"] == 0.8
+    assert cpt["cpt_tip_net_area_ratio"] == 0.8
+    assert cpt["cpt_termination_reason"] == "tip resistance"
+    assert cpt["cpt_termination_reason_as_written"] == "Tip refusal."
 
 
 def test_summary_of_a_database_the_dedup_run_wrote(tmp_path: Path) -> None:

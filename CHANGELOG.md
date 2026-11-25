@@ -6,6 +6,135 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- The values beside a CPT trace (the groundwater level, the predrill depth,
+  the area ratio of the cone and the reason the sounding ended) are read by
+  label and layout, in place of the search for words. The search looked for
+  a word such as "water" or "predrill" anywhere in a sheet, took a number
+  near it and judged the candidates by their size. The reader takes a value
+  only where it stands with a label that is listed for it, in the place
+  that goes with the label, and says of each value what kind of figure it
+  is; a cell it does not understand is reported, not guessed at. What
+  changes, counted in sheets of the 55,894 CPT records against the last run
+  of the search over them:
+  - Groundwater level: 15,617 sheets hold one, 27,187 before; 15,210 hold
+    the same level and 93 another (82 of them give a dipped level and a
+    derived one, and now hold the dipped one). 11,884 no longer hold one:
+    7,175 held a 0 (what a logging program leaves in its field, or a 0
+    that no cell of origin says was measured); 2,016 the depth at which
+    the hole had collapsed; 2,025 a level that their sheet calls estimated
+    (2,001) or assumed (24), which is now stored as that; 312 a number
+    beside words that say no water was met; 186 the depth of the test,
+    written in the level's field of a logger's text file (it lies at the
+    end of a trace of the same file, within 5% above it, or below it);
+    123 a number from other text or under a label that is not read, such
+    as the water table given to an analysis; 29 a number where the sheet
+    gives no level (a field left at
+    0 or at 30, 60 or 100 m, `n/a`); and 18 a value that is refused
+    (the differing values of several soundings in rows or side by side 9,
+    a negative depth 4, an origin that is not understood 3, more than
+    100 m 2). 314 sheets gain a level, 145 of them from a remark.
+  - An assumed or estimated level is no longer stored as the groundwater
+    level. It has columns of its own, `cptreport.assumed_gwl_m` and
+    `assumed_gwl_method_id`; `extracted_gwl_m` holds only levels that were
+    measured, derived or stated, and `gwl_method_id` says which. 9,604
+    sheets hold an assumed or estimated level; the search stored 8,367
+    such levels as groundwater levels. 7,529 are the same. 838 are gone:
+    677 were a 0, which is not read; 119 were a number from other text
+    (most from the sentence, printed on some sheets, that a level is
+    "measured after testing, or estimated in the office"); 32 stand beside
+    words that say no water was met; 10 were the depth of a collapse.
+    2,075 are new: 2,002 estimated levels, which a cell of origin calls
+    estimated and which were stored before without a method, and 73
+    assumed ones (48 the level a logging program was given for its line of
+    hydrostatic pressure, 24 that a cell of origin calls assumed, 1 other).
+  - The depth at which a hole had collapsed is stored in the new column
+    `cptreport.collapse_depth_m` (3,083 sheets).
+  - Predrill depth: 44,310 sheets, 38,023 before; 37,723 the same and 28
+    another. 6,559 gain one, 6,101 of them under the labels of one logging
+    program (`prehole depth`), read in centimetres where the sheet says
+    so. 272 lose theirs: 142 stand with the differing depths of several
+    soundings (123 in rows under one label, 19 side by side); 96 were a
+    number from other text (44 of them the depth of the test); 23 are of
+    more than 5 m and reach the end of the trace of their file; 11 were
+    `n/a`, a default of a program or a negative depth.
+  - Area ratio: 22,623 sheets, 22,407 before; 22,255 the same. 135 held the
+    area ratio of the sleeve and now hold the cone's, and 233 gain one, 231
+    of them from the factor a logging program states. 17 lose theirs (12
+    in rows of several soundings, 5 a number from other text).
+  - Reason the sounding ended: 20,360 sheets, 12,934 before. The reason is
+    stored as it is written (the new column
+    `cptreport.termination_reason_as_written`) and in one of ten classes,
+    where there were two (`refusal`, `target_depth`): `target depth`, `tip
+    resistance`, `total load or thrust`, `sleeve friction`, `inclination`,
+    `anchor or reaction`, `rods`, `refusal` (the limit is not named),
+    `other` and `target depth not reached`. 12,384 sheets say the same as
+    before in terms of the two classes, and 7,542 gain a reason. 258 sheets
+    that were stored as refusals are now `target depth`, most of them for a
+    `Yes` beside `Target Depth`; 159 with a `No` beside it were stored as
+    refusals and are now `target depth not reached`; 17 others change
+    class. 116 lose theirs: the word was found in a text that does not say
+    why the sounding ended.
+  - The rows of `cptgroundwaterlevelmethod` are now `assumed` (1),
+    `derived` (3), `estimated` (5), `measured` (6) and `stated` (7). The
+    methods `collapsed` (2) and `dipper` (4) are no longer given: a level
+    that was dipped is `measured`, and the depth of a collapse is not a
+    level. `stated` is a level under a plain label; before, most levels
+    had no method. `terminationreason` holds the ten classes; `refusal`
+    keeps the number 1 and `target depth` (before `target_depth`) the
+    number 2.
+  - A value is refused, and reported with the reason, where it cannot be
+    what its label says: more than 100 m deep; one of two differing values
+    side by side or in rows; a level under `Waterlevel:` of a logger's
+    text file that is not less than 95% of the end of a trace of its file
+    (that field often holds the depth of the test); a predrill of more
+    than 5 m that is not less than 95% of the end of the deepest trace of
+    its file; a level whose cell of origin is not understood. A predrill
+    of 5 m or less is read whatever the trace, with a note where it
+    reaches 95% of that end.
+  - One value of each kind is chosen for a sheet, and for a record, by a
+    stated rule: by the kind of the value, then from the files the trace
+    was read from, then the value most files agree on. Records with a
+    value: groundwater level 15,482 (26,825 before, assumed levels not
+    counted), assumed or estimated level 9,544 (8,343), collapse depth
+    3,071 (none), predrill depth 38,028 (34,500), area ratio 20,980
+    (20,756), reason 19,962 (12,645).
+  - `results/supplemental_values/` holds three new reports beside
+    `cpt_supplemental_values.csv`: `supplemental_findings.csv` (every
+    finding, with its kind, its label and the cell as written),
+    `supplemental_values.csv` (the values chosen for each record) and
+    `supplemental_unread.csv` (the cells that hold a word of these values
+    and were not read). `all_potential_cpt_supplemental_values.csv` is no
+    longer written. `cpt_supplemental_values.csv` has a row only for a
+    sheet that gives a value, and four more columns; a sheet that gives
+    neither a trace nor a value has no CPT report in the database.
+  - `gex extract --only cpt-supplemental` needs the `cpt_sheets.csv` that
+    the CPT stage wrote in the same workspace.
+  - Outputs and settings of an earlier version are refused, with a message
+    that says what to do. `gex build-db` stops on a
+    `cpt_supplemental_values.csv` written by an earlier version: run `gex
+    extract --only cpt-supplemental` again. `gex dedup` and `gex summary`
+    stop on a database built by an earlier version (its table of the kinds
+    of groundwater level has no `stated`, or its CPT reports lack the new
+    columns): run `gex extract --only cpt-supplemental` and `gex build-db`
+    again. A `config.toml` that sets
+    `parameters.supplemental` (the sentinels and the allowed bounds),
+    `parameters.cpt.search_patterns`, or a range for one of these columns
+    under `parameters.dedup.field_plausibility_ranges.cptreport`, is
+    refused: delete the setting. The setting
+    `dedup.within_record_supplemental.small_spread_threshold` is gone too.
+  - Deduplication chooses these values among the reports of one sounding
+    by the same rule, and the report it keeps takes the chosen value. Where
+    a record keeps several reports, an empty cell is filled from the
+    others only if they agree; values that differ are listed in
+    `supplemental_consolidation_report.csv` and nothing is filled. Before,
+    a report kept its own value if it lay within a range held to be
+    plausible, and an empty cell was filled with the value most reports of
+    its record held if their values lay close together. An assumed level
+    stays in its own column.
+  - The per-record summary gives each record the values so chosen among
+    its reports, and has four more columns: `cpt_assumed_gwl_m`,
+    `cpt_assumed_gwl_method`, `cpt_collapse_depth_m` and
+    `cpt_termination_reason_as_written`.
 - The reading of PDF borehole logs is reworked. The depth of a row of a PDF
   log is where the row stands on its page, and the miner before placed
   every row at the middle of its block of text, through one line fitted to
@@ -173,8 +302,7 @@ Changes that alter what the package produces or how it is used.
 - The CPT parameters `avoid_columns_containing_if_possible`,
   `min_numerical_surplus_per_row` and `column_data_validation` and the kPa
   limits of `infer_wrong_units_thresholds` are gone; what is left of that
-  table is now `parameters.cpt.depth_scale`. `search_patterns` is used only
-  by the search for supplemental values.
+  table is now `parameters.cpt.depth_scale`.
 - A borehole's groundwater depth (`sptreport.extracted_gwl_m`) is now read
   from the water strikes (`WSTG_DPTH`) and the drilling-progress water depths
   (`PTIM_WAT`) of its AGS file as well as from `ISPT_WAT`, using only the rows

@@ -1,5 +1,6 @@
 """End-to-end integration scenarios for the dedup pipeline."""
 
+import csv
 import json
 import math
 import sqlite3
@@ -19,6 +20,11 @@ from geotech_extract.dedup.schema import apply_dedup_schema
 from geotech_extract.dedup.trace_compare import trace_depth_extent
 from geotech_extract.parameters import dedup_parameters
 from tests.dedup.conftest import (
+    ASSUMED,
+    MEASURED,
+    STATED,
+    TARGET_DEPTH,
+    TIP_RESISTANCE,
     add_bh_record,
     add_cpt_record,
     add_cpt_report,
@@ -508,30 +514,91 @@ def test_pass0_typical_multi_sheet_collapse(fresh_db: sqlite3.Connection) -> Non
     assert {a["absorbed_report_id"] for a in absorbed} == {11533, 11535, 11536, 11537}
 
 
-def test_pass0_sentinel_aware_enrichment(fresh_db: sqlite3.Connection) -> None:
-    """Canonical has gwl=0 (sentinel); absorbed has gwl=5.2 (real). Canonical gets updated."""
+def _sheets_of_one_file(conn: sqlite3.Connection) -> None:
+    """Give a record the sheet of its trace (10) and a header sheet of the same file (11)."""
     trace = [(0.1, 1.0, 0.01, 0.0), (0.2, 1.1, 0.011, 0.0)]
-    add_cpt_record(fresh_db, nzgd_id=1, lat=-41.0, lon=174.0)
+    add_cpt_record(conn, nzgd_id=1, lat=-41.0, lon=174.0)
     add_cpt_report(
-        fresh_db, cpt_id=10, nzgd_id=1, trace=trace, source_file="A.xlsx_sheet_Data"
+        conn, cpt_id=10, nzgd_id=1, trace=trace, source_file="A.xlsx_sheet_Data"
     )
     add_cpt_report(
-        fresh_db, cpt_id=11, nzgd_id=1, trace=[], source_file="A.xlsx_sheet_Header"
+        conn, cpt_id=11, nzgd_id=1, trace=[], source_file="A.xlsx_sheet_Header"
     )
-    fresh_db.execute("UPDATE cptreport SET extracted_gwl_m = 0 WHERE cpt_id = 10")
-    fresh_db.execute("UPDATE cptreport SET extracted_gwl_m = 5.2 WHERE cpt_id = 11")
+    conn.execute("UPDATE cptreport SET has_cpt_data = 0 WHERE cpt_id = 11")
 
-    n_clusters, n_records = _run_pass0(fresh_db, CPT_TABLE_CONFIG)
-    assert (n_clusters, n_records) == (1, 1)
-    gwl = fresh_db.execute(
-        "SELECT extracted_gwl_m FROM cptreport WHERE cpt_id = 10"
-    ).fetchone()[0]
-    assert gwl == 5.2
-    copied = fresh_db.execute(
-        "SELECT metadata_copied_json FROM dedup_audit"
-    ).fetchone()[0]
-    assert copied is not None
-    assert "extracted_gwl_m" in json.loads(copied)
+
+def test_pass0_takes_the_level_of_the_better_kind_with_its_method(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    """The sheet of the trace states a level; the header sheet holds a measured one."""
+    _sheets_of_one_file(fresh_db)
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m = 1.5, gwl_method_id = ? WHERE cpt_id = 10",
+        (STATED,),
+    )
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m = 1.4, gwl_method_id = ? WHERE cpt_id = 11",
+        (MEASURED,),
+    )
+
+    assert _run_pass0(fresh_db, CPT_TABLE_CONFIG) == (1, 1)
+
+    assert fresh_db.execute(
+        "SELECT extracted_gwl_m, gwl_method_id FROM cptreport WHERE cpt_id = 10"
+    ).fetchone() == (1.4, MEASURED)
+    copied, conflicts = fresh_db.execute(
+        "SELECT metadata_copied_json, metadata_conflicts_json FROM dedup_audit"
+    ).fetchone()
+    assert json.loads(copied)["extracted_gwl_m"] == {
+        "value": 1.4,
+        "source_report_id": 11,
+    }
+    assert {entry["value"] for entry in json.loads(conflicts)["extracted_gwl_m"]} == {
+        1.4,
+        1.5,
+    }
+
+
+def test_pass0_keeps_a_measured_level_of_zero(fresh_db: sqlite3.Connection) -> None:
+    """A level of 0 is in the database only where a sheet says it was measured."""
+    _sheets_of_one_file(fresh_db)
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m = 0, gwl_method_id = ? WHERE cpt_id = 10",
+        (MEASURED,),
+    )
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m = 5.2, gwl_method_id = ? WHERE cpt_id = 11",
+        (STATED,),
+    )
+
+    _run_pass0(fresh_db, CPT_TABLE_CONFIG)
+
+    assert fresh_db.execute(
+        "SELECT extracted_gwl_m, gwl_method_id FROM cptreport WHERE cpt_id = 10"
+    ).fetchone() == (0.0, MEASURED)
+    copied = fresh_db.execute("SELECT metadata_copied_json FROM dedup_audit").fetchone()
+    assert copied[0] is None
+
+
+def test_pass0_never_takes_an_assumed_level_for_the_groundwater_level(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    """What the header sheet holds goes to the report of the trace, each in its own column."""
+    _sheets_of_one_file(fresh_db)
+    fresh_db.execute(
+        "UPDATE cptreport SET assumed_gwl_m = 2.0, assumed_gwl_method_id = ?, "
+        "collapse_depth_m = 1.7, termination_reason_id = ?, "
+        "termination_reason_as_written = 'Tip refusal.' WHERE cpt_id = 11",
+        (ASSUMED, TIP_RESISTANCE),
+    )
+
+    _run_pass0(fresh_db, CPT_TABLE_CONFIG)
+
+    assert fresh_db.execute(
+        "SELECT extracted_gwl_m, gwl_method_id, assumed_gwl_m, assumed_gwl_method_id, "
+        "collapse_depth_m, termination_reason_id, termination_reason_as_written "
+        "FROM cptreport"
+    ).fetchall() == [(None, None, 2.0, ASSUMED, 1.7, TIP_RESISTANCE, "Tip refusal.")]
 
 
 def test_pass0_plausibility_conflict_records_all(fresh_db: sqlite3.Connection) -> None:
@@ -1024,22 +1091,6 @@ def test_pass0_singleton_independent_stem_not_absorbed_into_matching_pair(
     assert remaining == [10, 20]  # B.ags's row (20) survives
 
 
-def test_select_value_mode_wins() -> None:
-    from geotech_extract.dedup.supplemental_consolidation import select_value
-
-    # 0.8 appears twice, 0.75 once -> mode 0.8
-    assert select_value([(0.8, 10), (0.8, 11), (0.75, 12)]) == 0.8
-
-
-def test_select_value_tiebreak_decimals_then_cpt_id() -> None:
-    from geotech_extract.dedup.supplemental_consolidation import select_value
-
-    # tie on count (1 each); 0.75 has more decimals than 0.8 -> 0.75
-    assert select_value([(0.8, 10), (0.75, 11)]) == 0.75
-    # tie on count AND decimals -> smallest cpt_id wins (1.3 @ id 5)
-    assert select_value([(1.2, 7), (1.3, 5)]) == 1.3
-
-
 def _run_supp_consolidation(
     conn: sqlite3.Connection, cfg: TableConfig
 ) -> tuple[int, int]:
@@ -1051,8 +1102,13 @@ def _run_supp_consolidation(
     return consolidate_within_record_supplemental(conn, cfg, run_id, _SETTINGS)
 
 
-def test_supp_cross_cluster_fill(fresh_db: sqlite3.Connection) -> None:
-    """record-3 shape: .ags trace row NULL, .xls sibling has predrill+GWL -> .ags filled."""
+def test_supp_fills_a_sibling_but_never_its_groundwater_level_with_an_assumed_one(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    # The shape of record 3: the .ags report of the trace holds nothing, its
+    # .xls sibling a predrill depth and a level that the database names
+    # assumed. No reader writes an assumed level into the column of
+    # groundwater levels; where one stands there, it is not carried on.
     trace = [(0.1, 1.0, 0.01, 0.0), (0.2, 1.1, 0.011, 0.0)]
     add_cpt_record(fresh_db, nzgd_id=3)
     add_cpt_report(
@@ -1070,15 +1126,22 @@ def test_supp_cross_cluster_fill(fresh_db: sqlite3.Connection) -> None:
         source_file="CPT_3_AGS01.xls_sheet_TabulatedData",
     )
     fresh_db.execute(
-        "UPDATE cptreport SET predrill_depth_m=0.8, extracted_gwl_m=1.3, gwl_method_id=1 WHERE cpt_id=16"
+        "UPDATE cptreport SET predrill_depth_m=0.8, extracted_gwl_m=1.3, "
+        "gwl_method_id=? WHERE cpt_id=16",
+        (ASSUMED,),
     )
 
-    records, cells = _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG)
-    assert records == 1
-    row = fresh_db.execute(
-        "SELECT predrill_depth_m, extracted_gwl_m, gwl_method_id FROM cptreport WHERE cpt_id=13"
+    assert _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG) == (1, 1)
+
+    assert fresh_db.execute(
+        "SELECT cpt_id, predrill_depth_m, extracted_gwl_m, gwl_method_id "
+        "FROM cptreport ORDER BY cpt_id"
+    ).fetchall() == [(13, 0.8, None, None), (16, 0.8, 1.3, ASSUMED)]
+    copied, conflicts = fresh_db.execute(
+        "SELECT metadata_copied_json, metadata_conflicts_json FROM dedup_audit"
     ).fetchone()
-    assert row == (0.8, 1.3, 1)
+    assert list(json.loads(copied)) == ["predrill_depth_m"]
+    assert conflicts is None
 
 
 def test_supp_gwl_zero_preserved_when_only_value(fresh_db: sqlite3.Connection) -> None:
@@ -1103,8 +1166,10 @@ def test_supp_gwl_zero_preserved_when_only_value(fresh_db: sqlite3.Connection) -
     assert vals == [0.0, 0.0]
 
 
-def test_supp_gwl_zero_overridden_by_positive(fresh_db: sqlite3.Connection) -> None:
-    """A positive in-range sibling overrides a non-useful 0."""
+def test_supp_a_level_that_a_report_holds_is_never_replaced(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    """A measured level of 0 stays beside the stated level of another report."""
     trace = [(0.1, 1.0, 0.01, 0.0)]
     add_cpt_record(fresh_db, nzgd_id=6)
     add_cpt_report(
@@ -1113,60 +1178,222 @@ def test_supp_gwl_zero_overridden_by_positive(fresh_db: sqlite3.Connection) -> N
     add_cpt_report(
         fresh_db, cpt_id=2, nzgd_id=6, trace=trace, source_file="a.xls_sheet_Data"
     )
-    fresh_db.execute("UPDATE cptreport SET extracted_gwl_m=0 WHERE cpt_id=1")
-    fresh_db.execute("UPDATE cptreport SET extracted_gwl_m=1.5 WHERE cpt_id=2")
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m=0, gwl_method_id=? WHERE cpt_id=1",
+        (MEASURED,),
+    )
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m=1.5, gwl_method_id=? WHERE cpt_id=2",
+        (STATED,),
+    )
 
     _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG)
-    vals = [
-        r[0]
-        for r in fresh_db.execute(
-            "SELECT extracted_gwl_m FROM cptreport ORDER BY cpt_id"
+
+    assert fresh_db.execute(
+        "SELECT extracted_gwl_m, gwl_method_id FROM cptreport ORDER BY cpt_id"
+    ).fetchall() == [(0.0, MEASURED), (1.5, STATED)]
+
+
+def _three_reports_of_one_record(conn: sqlite3.Connection, nzgd_id: int) -> None:
+    """Give a record three reports (1, 2, 3) of three files, each with the trace."""
+    add_cpt_record(conn, nzgd_id=nzgd_id)
+    for cpt_id, source_file in (
+        (1, "a.ags_sheet_0"),
+        (2, "a.xls_sheet_Data"),
+        (3, "a.txt_sheet_0"),
+    ):
+        add_cpt_report(
+            conn,
+            cpt_id=cpt_id,
+            nzgd_id=nzgd_id,
+            trace=[(0.1, 1.0, 0.01, 0.0)],
+            source_file=source_file,
         )
+
+
+def test_supp_fills_a_level_the_reports_agree_on_with_the_method_of_the_better_kind(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    _three_reports_of_one_record(fresh_db, nzgd_id=6)
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m=1.4, gwl_method_id=? WHERE cpt_id=2",
+        (STATED,),
+    )
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m=1.4, gwl_method_id=? WHERE cpt_id=3",
+        (MEASURED,),
+    )
+
+    assert _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG) == (1, 1)
+
+    assert fresh_db.execute(
+        "SELECT extracted_gwl_m, gwl_method_id FROM cptreport ORDER BY cpt_id"
+    ).fetchall() == [(1.4, MEASURED), (1.4, STATED), (1.4, MEASURED)]
+    copied, conflicts = fresh_db.execute(
+        "SELECT metadata_copied_json, metadata_conflicts_json FROM dedup_audit"
+    ).fetchone()
+    assert json.loads(copied) == {
+        "extracted_gwl_m": {
+            "value": 1.4,
+            "source_report_id": 3,
+            "target_report_ids": [1],
+        }
+    }
+    assert conflicts is None
+
+
+def test_supp_fills_no_level_where_the_reports_state_different_levels(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    # A stated and a measured level that differ: the report without a level
+    # is not given the measured one. The reason, which one report states,
+    # is filled into the others with its words.
+    _three_reports_of_one_record(fresh_db, nzgd_id=6)
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m=1.5, gwl_method_id=? WHERE cpt_id=2",
+        (STATED,),
+    )
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m=1.4, gwl_method_id=?, "
+        "termination_reason_id=?, termination_reason_as_written='Tip refusal.' "
+        "WHERE cpt_id=3",
+        (MEASURED, TIP_RESISTANCE),
+    )
+
+    assert _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG) == (1, 2)
+
+    assert fresh_db.execute(
+        "SELECT extracted_gwl_m, gwl_method_id, termination_reason_id, "
+        "termination_reason_as_written FROM cptreport ORDER BY cpt_id"
+    ).fetchall() == [
+        (None, None, TIP_RESISTANCE, "Tip refusal."),
+        (1.5, STATED, TIP_RESISTANCE, "Tip refusal."),
+        (1.4, MEASURED, TIP_RESISTANCE, "Tip refusal."),
     ]
-    assert vals == [1.5, 1.5]
+    copied, conflicts = fresh_db.execute(
+        "SELECT metadata_copied_json, metadata_conflicts_json FROM dedup_audit"
+    ).fetchone()
+    assert list(json.loads(copied)) == ["termination_reason_id"]
+    assert json.loads(conflicts) == {"extracted_gwl_m": {"values": [1.4, 1.5]}}
 
 
-def test_supp_small_spread_conflict_selector(fresh_db: sqlite3.Connection) -> None:
-    """0.75 vs 0.80 predrill (spread 0.05): NULL canonical filled with selected 0.75; sibling keeps 0.80."""
+def test_supp_fills_a_reason_of_one_class_with_the_words_of_one_report(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    _three_reports_of_one_record(fresh_db, nzgd_id=6)
+    fresh_db.execute(
+        "UPDATE cptreport SET termination_reason_id=?, "
+        "termination_reason_as_written='Refusal on tip' WHERE cpt_id=2",
+        (TIP_RESISTANCE,),
+    )
+    fresh_db.execute(
+        "UPDATE cptreport SET termination_reason_id=?, "
+        "termination_reason_as_written='Tip refusal.' WHERE cpt_id=3",
+        (TIP_RESISTANCE,),
+    )
+
+    assert _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG) == (1, 1)
+
+    # The class is one, so that the words of the first report go with it.
+    assert fresh_db.execute(
+        "SELECT termination_reason_id, termination_reason_as_written "
+        "FROM cptreport ORDER BY cpt_id"
+    ).fetchall() == [
+        (TIP_RESISTANCE, "Refusal on tip"),
+        (TIP_RESISTANCE, "Refusal on tip"),
+        (TIP_RESISTANCE, "Tip refusal."),
+    ]
+    assert fresh_db.execute(
+        "SELECT metadata_conflicts_json FROM dedup_audit"
+    ).fetchone() == (None,)
+
+
+def test_supp_fills_no_reason_where_the_reports_give_different_classes(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    _three_reports_of_one_record(fresh_db, nzgd_id=6)
+    fresh_db.execute(
+        "UPDATE cptreport SET termination_reason_id=?, "
+        "termination_reason_as_written='Target depth' WHERE cpt_id=2",
+        (TARGET_DEPTH,),
+    )
+    fresh_db.execute(
+        "UPDATE cptreport SET termination_reason_id=?, "
+        "termination_reason_as_written='Tip refusal.' WHERE cpt_id=3",
+        (TIP_RESISTANCE,),
+    )
+
+    assert _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG) == (0, 0)
+
+    assert fresh_db.execute(
+        "SELECT termination_reason_id, termination_reason_as_written "
+        "FROM cptreport ORDER BY cpt_id"
+    ).fetchall() == [
+        (None, None),
+        (TARGET_DEPTH, "Target depth"),
+        (TIP_RESISTANCE, "Tip refusal."),
+    ]
+    copied, conflicts = fresh_db.execute(
+        "SELECT metadata_copied_json, metadata_conflicts_json FROM dedup_audit"
+    ).fetchone()
+    assert copied is None
+    assert json.loads(conflicts) == {
+        "termination_reason_id": {"values": [TARGET_DEPTH, TIP_RESISTANCE]}
+    }
+
+
+def test_supp_an_assumed_level_fills_only_the_column_of_assumed_levels(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    """The assumed level of one report is never the groundwater level of another."""
     trace = [(0.1, 1.0, 0.01, 0.0)]
-    add_cpt_record(fresh_db, nzgd_id=7)
+    add_cpt_record(fresh_db, nzgd_id=6)
     add_cpt_report(
-        fresh_db, cpt_id=1, nzgd_id=7, trace=trace, source_file="a.ags_sheet_0"
+        fresh_db, cpt_id=1, nzgd_id=6, trace=trace, source_file="a.txt_sheet_0"
     )
     add_cpt_report(
-        fresh_db, cpt_id=2, nzgd_id=7, trace=trace, source_file="a.xls_sheet_Data"
+        fresh_db, cpt_id=2, nzgd_id=6, trace=trace, source_file="a.xls_sheet_Data"
     )
-    add_cpt_report(
-        fresh_db, cpt_id=3, nzgd_id=7, trace=trace, source_file="a.txt_sheet_0"
+    fresh_db.execute(
+        "UPDATE cptreport SET assumed_gwl_m=2.0, assumed_gwl_method_id=?, "
+        "collapse_depth_m=1.7 WHERE cpt_id=2",
+        (ASSUMED,),
     )
+
+    records, cells = _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG)
+
+    assert (records, cells) == (1, 2)
+    assert fresh_db.execute(
+        "SELECT extracted_gwl_m, gwl_method_id, assumed_gwl_m, assumed_gwl_method_id, "
+        "collapse_depth_m FROM cptreport WHERE cpt_id=1"
+    ).fetchone() == (None, None, 2.0, ASSUMED, 1.7)
+
+
+def test_supp_fills_no_predrill_depth_where_two_reports_differ_by_little(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    _three_reports_of_one_record(fresh_db, nzgd_id=7)
     fresh_db.execute("UPDATE cptreport SET predrill_depth_m=0.75 WHERE cpt_id=2")
     fresh_db.execute("UPDATE cptreport SET predrill_depth_m=0.80 WHERE cpt_id=3")
 
-    _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG)
+    assert _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG) == (0, 0)
+
     vals = {
         r[0]: r[1]
         for r in fresh_db.execute("SELECT cpt_id, predrill_depth_m FROM cptreport")
     }
-    assert vals == {1: 0.75, 2: 0.75, 3: 0.80}
+    assert vals == {1: None, 2: 0.75, 3: 0.80}
 
 
-def test_supp_large_spread_conflict_skipped(fresh_db: sqlite3.Connection) -> None:
-    """1.5 vs 22.0 GWL (spread 20.5 > 0.5): nothing changes; canonical stays NULL; conflict logged."""
-    trace = [(0.1, 1.0, 0.01, 0.0)]
-    add_cpt_record(fresh_db, nzgd_id=8)
-    add_cpt_report(
-        fresh_db, cpt_id=1, nzgd_id=8, trace=trace, source_file="a.ags_sheet_0"
-    )
-    add_cpt_report(
-        fresh_db, cpt_id=2, nzgd_id=8, trace=trace, source_file="a.xls_sheet_Data"
-    )
-    add_cpt_report(
-        fresh_db, cpt_id=3, nzgd_id=8, trace=trace, source_file="a.txt_sheet_0"
-    )
+def test_supp_values_that_differ_fill_nothing_and_are_reported(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    _three_reports_of_one_record(fresh_db, nzgd_id=8)
     fresh_db.execute("UPDATE cptreport SET extracted_gwl_m=1.5 WHERE cpt_id=2")
     fresh_db.execute("UPDATE cptreport SET extracted_gwl_m=22.0 WHERE cpt_id=3")
 
-    _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG)
+    assert _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG) == (0, 0)
+
     vals = [
         r[0]
         for r in fresh_db.execute(
@@ -1174,10 +1401,28 @@ def test_supp_large_spread_conflict_skipped(fresh_db: sqlite3.Connection) -> Non
         )
     ]
     assert vals == [None, 1.5, 22.0]
-    conflicts = fresh_db.execute(
-        "SELECT metadata_conflicts_json FROM dedup_audit WHERE canonical_nzgd_id=8"
-    ).fetchone()[0]
-    assert conflicts is not None and "extracted_gwl_m" in json.loads(conflicts)
+    copied, conflicts = fresh_db.execute(
+        "SELECT metadata_copied_json, metadata_conflicts_json FROM dedup_audit "
+        "WHERE canonical_nzgd_id=8"
+    ).fetchone()
+    assert copied is None
+    assert json.loads(conflicts) == {"extracted_gwl_m": {"values": [1.5, 22.0]}}
+
+
+def test_supp_reports_values_that_differ_also_where_no_report_is_empty(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    _three_reports_of_one_record(fresh_db, nzgd_id=8)
+    fresh_db.execute("UPDATE cptreport SET tip_net_area_ratio=0.8")
+    fresh_db.execute("UPDATE cptreport SET tip_net_area_ratio=0.75 WHERE cpt_id=3")
+
+    assert _run_supp_consolidation(fresh_db, CPT_TABLE_CONFIG) == (0, 0)
+
+    assert fresh_db.execute(
+        "SELECT metadata_copied_json, metadata_conflicts_json FROM dedup_audit"
+    ).fetchall() == [
+        (None, json.dumps({"tip_net_area_ratio": {"values": [0.75, 0.8]}}))
+    ]
 
 
 def test_supp_idempotent(fresh_db: sqlite3.Connection) -> None:
@@ -1200,34 +1445,59 @@ def test_supplemental_consolidation_report(
     fresh_db: sqlite3.Connection, tmp_path: Path
 ) -> None:
     from geotech_extract.dedup.reports import write_supplemental_consolidation_report
-
-    trace = [(0.1, 1.0, 0.01, 0.0)]
-    add_cpt_record(fresh_db, nzgd_id=8)
-    add_cpt_report(
-        fresh_db, cpt_id=1, nzgd_id=8, trace=trace, source_file="a.ags_sheet_0"
-    )
-    add_cpt_report(
-        fresh_db, cpt_id=2, nzgd_id=8, trace=trace, source_file="a.xls_sheet_Data"
-    )
-    add_cpt_report(
-        fresh_db, cpt_id=3, nzgd_id=8, trace=trace, source_file="a.txt_sheet_0"
-    )
-    fresh_db.execute("UPDATE cptreport SET extracted_gwl_m=1.5 WHERE cpt_id=2")
-    fresh_db.execute("UPDATE cptreport SET extracted_gwl_m=22.0 WHERE cpt_id=3")
-    run_id = _start_run(fresh_db)
     from geotech_extract.dedup.supplemental_consolidation import (
         consolidate_within_record_supplemental,
     )
 
+    # The reports differ on the level, and one of them states a predrill depth.
+    _three_reports_of_one_record(fresh_db, nzgd_id=8)
+    fresh_db.execute("UPDATE cptreport SET extracted_gwl_m=1.5 WHERE cpt_id=2")
+    fresh_db.execute(
+        "UPDATE cptreport SET extracted_gwl_m=22.0, predrill_depth_m=0.8 WHERE cpt_id=3"
+    )
+    run_id = _start_run(fresh_db)
     consolidate_within_record_supplemental(
         fresh_db, CPT_TABLE_CONFIG, run_id, _SETTINGS
     )
 
     out = tmp_path / "supp.csv"
     write_supplemental_consolidation_report(fresh_db, run_id, out)
-    text = out.read_text()
-    assert "nzgd_id" in text and "conflict_fields" in text
-    assert "extracted_gwl_m" in text  # the skipped conflict is reported
+
+    with out.open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [list(row) for row in rows] == [
+        [
+            "nzgd_id",
+            "filled_fields",
+            "conflict_fields",
+            "conflict_detail",
+            "consolidated_at",
+        ]
+    ]
+    assert rows[0]["nzgd_id"] == "8"
+    assert rows[0]["filled_fields"] == "predrill_depth_m"
+    assert rows[0]["conflict_fields"] == "extracted_gwl_m"
+    assert json.loads(rows[0]["conflict_detail"]) == {
+        "extracted_gwl_m": {"values": [1.5, 22.0]}
+    }
+
+
+def test_the_supplemental_consolidation_leaves_borehole_reports_alone(
+    fresh_db: sqlite3.Connection,
+) -> None:
+    add_bh_record(fresh_db, nzgd_id=4)
+    add_spt_report(fresh_db, spt_id=100, nzgd_id=4, trace=[(1.0, 5, 5, 5)])
+    add_spt_report(
+        fresh_db, spt_id=101, nzgd_id=4, trace=[(2.0, 7, 7, 7)], source_file="b.pdf"
+    )
+    fresh_db.execute("UPDATE sptreport SET extracted_gwl_m = 1.3 WHERE spt_id = 100")
+
+    assert _run_supp_consolidation(fresh_db, SPT_TABLE_CONFIG) == (0, 0)
+
+    assert fresh_db.execute(
+        "SELECT spt_id, extracted_gwl_m FROM sptreport ORDER BY spt_id"
+    ).fetchall() == [(100, 1.3), (101, None)]
+    assert fresh_db.execute("SELECT COUNT(*) FROM dedup_audit").fetchone()[0] == 0
 
 
 def test_trace_depth_extent() -> None:

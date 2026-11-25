@@ -270,6 +270,24 @@ def test_the_printed_lines_of_a_run(
     ]
 
 
+def test_a_run_with_boreholes_in_the_within_record_pass_finishes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "source.db"
+    target = tmp_path / "deduped.db"
+    write_source_db(source)
+    settings = _changed("within_record", "enabled_record_types", value=["CPT", "BH"])
+
+    deduplicate(source, target, tmp_path, settings)
+
+    printed = capsys.readouterr().out
+    assert "[BH] Pass 0: absorbed 0 rows across 0 clusters.\n" in printed
+    # The values beside a trace are those of CPT reports: a borehole has none.
+    assert "[CPT] Supplemental consolidation ...\n" in printed
+    assert "[BH] Supplemental consolidation" not in printed
+    assert _query(target, "SELECT spt_id FROM sptreport") == [(100,)]
+
+
 def test_code_version_asks_git_in_the_repository_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -3,7 +3,14 @@
 Reads the deduped DB so the summary reflects dedup/consolidation: cross-record
 duplicates have been merged and degenerate reports removed. For an nzgd_id with
 several reports, metadata from each is combined into a single row (the first
-valid value found is used).
+valid value found is used). The values beside a CPT trace (groundwater level,
+assumed level, collapse depth, area ratio, predrill depth, termination reason)
+are not taken from the first report that holds one: they are chosen among the
+reports of the record as their reader chooses among the files of a record
+(``supplemental_choice.choose_among``), each with its method or its words.
+A database built before those values were read by their labels is refused
+(``supplemental_choice.refuse_earlier_version``): its kinds of level are not
+those by which the values are chosen.
 
 A cross-record merge leaves the merged nzgd_id as a *tombstone* in ``nzgdrecord``
 (``merged_into_nzgd_id`` set, no cptreport/sptreport rows). That nzgd_id is still in
@@ -24,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from natsort import natsort_keygen
 
+from geotech_extract.dedup import supplemental_choice
 from geotech_extract.dedup.velocity import has_velocity_tables
 
 if TYPE_CHECKING:
@@ -114,6 +122,76 @@ def fill_reference_row_per_nzgd_id(
         return df.iloc[0:0].copy()  # Return empty DataFrame with same structure
 
 
+# For each column of a CPT report that holds a value beside the trace, the
+# column of the summary that holds it: a method and a reason by name.
+_SUMMARY_COLUMN_OF = {
+    "extracted_gwl_m": "extracted_gwl_m",
+    "gwl_method_id": "gwl_method",
+    "assumed_gwl_m": "assumed_gwl_m",
+    "assumed_gwl_method_id": "assumed_gwl_method",
+    "collapse_depth_m": "collapse_depth_m",
+    "tip_net_area_ratio": "tip_net_area_ratio",
+    "predrill_depth_m": "predrill_depth_m",
+    "termination_reason_id": "termination_reason",
+    "termination_reason_as_written": "termination_reason_as_written",
+}
+
+
+def give_each_record_its_chosen_values(df: "DataFrame") -> "DataFrame":
+    """Give every CPT report of a record the values chosen for the record.
+
+    Parameters
+    ----------
+    df : DataFrame
+        The CPT reports of the deduplicated database, one row each, with the
+        columns of ``_SUMMARY_COLUMN_OF``, ``cpt_id``, ``nzgd_id`` and
+        ``has_cpt_data``.
+
+    Returns
+    -------
+    DataFrame
+        The reports, with each value beside the trace of a record that has
+        several reports set, in all of them, to the value
+        ``supplemental_choice.choose_among`` chooses among them: a level
+        with its method, a reason with its words. The row that later
+        stands for the record then holds the record's values, whichever
+        report it is.
+    """
+    df = df.copy()
+    present = {
+        column: summary_column
+        for column, summary_column in _SUMMARY_COLUMN_OF.items()
+        if summary_column in df.columns
+    }
+    # The frame holds the names themselves where a report holds a number.
+    kinds = {
+        name: name
+        for column in ("gwl_method", "assumed_gwl_method", "termination_reason")
+        if column in df.columns
+        for name in df[column].dropna().unique()
+    }
+    names = supplemental_choice.Names(kinds, kinds)
+    several = df["nzgd_id"].duplicated(keep=False)
+    for _nzgd_id, group in df[several].sort_values("cpt_id").groupby("nzgd_id"):
+        reports = [
+            {
+                "_id": row["cpt_id"],
+                "has_cpt_data": row["has_cpt_data"],
+                **{
+                    column: None
+                    if pd.isna(row[summary_column])
+                    else row[summary_column]
+                    for column, summary_column in present.items()
+                },
+            }
+            for _, row in group.iterrows()
+        ]
+        for choice in supplemental_choice.choose_among(reports, names).values():
+            for column, value in choice.values.items():
+                df.loc[group.index, present[column]] = value
+    return df
+
+
 def write_metadata_summary(
     deduped_db_path: Path, index_path: Path, output_path: Path
 ) -> None:
@@ -136,11 +214,15 @@ def write_metadata_summary(
     ------
     FileNotFoundError
         If the deduplicated database does not exist.
+    supplemental_choice.EarlierDatabaseError
+        If the deduplicated database was built by an earlier version of gex
+        (``supplemental_choice.refuse_earlier_version``). Nothing is written.
     """
     if not deduped_db_path.exists():
         raise FileNotFoundError(
             f"Deduped DB not found: {deduped_db_path}. Run deduplicate.py first."
         )
+    supplemental_choice.refuse_earlier_version(deduped_db_path, deduplicated=True)
 
     nzgd_index_df = pd.read_csv(index_path, low_memory=False)
     nzgd_index_df = nzgd_index_df.rename(
@@ -170,6 +252,10 @@ def write_metadata_summary(
             cr.min_depth_m,
             cr.extracted_gwl_m,
             gwl.value AS gwl_method,
+            cr.assumed_gwl_m,
+            cr.collapse_depth_m,
+            cr.termination_reason_as_written,
+            agwl.value AS assumed_gwl_method,
             cr.tip_net_area_ratio,
             cr.predrill_depth_m,
             cr.source_file,
@@ -199,10 +285,15 @@ def write_metadata_summary(
         LEFT JOIN suburb s ON nz.suburb_id = s.id
         LEFT JOIN terminationreason tr ON cr.termination_reason_id = tr.id
         LEFT JOIN cptgroundwaterlevelmethod gwl ON cr.gwl_method_id = gwl.id
+        LEFT JOIN cptgroundwaterlevelmethod agwl
+            ON cr.assumed_gwl_method_id = agwl.id
         """,
             db,
         )
         print(f"    Loaded {len(cpt_metadata_summary_df)} CPT metadata rows")
+        cpt_metadata_summary_df = give_each_record_its_chosen_values(
+            cpt_metadata_summary_df
+        )
 
         print("  Loading SPT metadata summary...")
         spt_metadata_summary_df = pd.read_sql_query(
@@ -291,6 +382,10 @@ def write_metadata_summary(
             "tip_net_area_ratio": "cpt_tip_net_area_ratio",
             "predrill_depth_m": "cpt_predrill_depth_m",
             "termination_reason": "cpt_termination_reason",
+            "termination_reason_as_written": "cpt_termination_reason_as_written",
+            "assumed_gwl_m": "cpt_assumed_gwl_m",
+            "assumed_gwl_method": "cpt_assumed_gwl_method",
+            "collapse_depth_m": "cpt_collapse_depth_m",
             "efficiency": "spt_efficiency",
             "region_name": "region",
             "district_name": "district",

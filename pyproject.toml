@@ -72,7 +72,7 @@ pep621_dev_dependency_groups = ["test"]
 
 [tool.deptry.per_rule_ignores]
 # Used through pandas as the parquet and Excel engines, never imported directly.
-DEP002 = ["pyarrow", "openpyxl"]
+DEP002 = ["pyarrow", "openpyxl", "xlrd"]
 # Imported by the development-only reference tooling in tools/.
 DEP004 = ["yaml"]
 
@@ -105,7 +105,6 @@ known-first-party = ["geotech_extract"]
 # does not yet meet. These lists may only shrink.
 "geotech_extract/borehole/**.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
 "geotech_extract/cpt/**.py" = ["E722", "RUF015", "SIM102"]
-"geotech_extract/cpt/supplemental_search.py" = ["PERF402"]
 "geotech_extract/db/**.py" = ["N815"]
 "geotech_extract/dedup/**.py" = ["ANN001", "B023", "BLE001", "FURB192", "RUF059", "RUF100", "SIM103"]
 "tests/context/test_build.py" = ["ANN001"]
@@ -132,16 +131,9 @@ omit = [
   "geotech_extract/borehole/ags_parser.py",
   "geotech_extract/borehole/miner.py",
   "geotech_extract/cpt/conditioning.py",
-  "geotech_extract/cpt/data_structures.py",
-  "geotech_extract/cpt/errors.py",
   "geotech_extract/cpt/extraction.py",
-  "geotech_extract/cpt/info.py",
   "geotech_extract/cpt/output.py",
-  "geotech_extract/cpt/search.py",
   "geotech_extract/cpt/select_columns.py",
-  "geotech_extract/cpt/supplemental_filter.py",
-  "geotech_extract/cpt/supplemental_search.py",
-  "geotech_extract/cpt/tasks.py",
   "geotech_extract/cpt/validation.py",
   "geotech_extract/db/cpt_ids.py",
   "geotech_extract/dedup/executor.py",

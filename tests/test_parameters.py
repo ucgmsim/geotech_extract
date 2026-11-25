@@ -16,12 +16,6 @@ def defaults() -> dict:
 def test_cpt_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
     cpt = parameters.cpt_parameters(defaults)
 
-    assert cpt.search_patterns["depth"]["substrings"] == [
-        "depth",
-        "length",
-        "top",
-        "h ",
-    ]
     assert cpt.take_unlisted_column_name_combinations is False
     assert cpt.column_name_combinations[0] == (
         "depth",
@@ -46,17 +40,16 @@ def test_integer_defaults_stay_integers(defaults: dict) -> None:
     assert type(cpt.known_missing_value_placeholders[1]) is float
 
 
-def test_supplemental_parameters_come_from_the_packaged_defaults(
+def test_the_values_beside_a_trace_are_read_without_parameters(
     defaults: dict,
 ) -> None:
-    supplemental = parameters.supplemental_parameters(defaults)
-
-    assert supplemental.gwl_no_water_sentinels == frozenset({-30.0, -60.0, -100.0})
-    assert (supplemental.min_allowed_gwl, supplemental.max_allowed_gwl) == (0, 1000)
-    assert supplemental.min_allowed_predrill_depth == 0
-    assert supplemental.max_allowed_predrill_depth == 50
-    assert supplemental.min_allowed_tip_net_area_ratio == 0.2
-    assert supplemental.max_allowed_tip_net_area_ratio == 1.0
+    # They are read by exact labels, which are tables of the code; the
+    # patterns, the sentinels and the bounds of the search that guessed at
+    # them went with it.
+    assert "supplemental" not in defaults
+    assert "search_patterns" not in defaults["cpt"]
+    assert not hasattr(parameters, "supplemental_parameters")
+    assert not hasattr(parameters.cpt_parameters(defaults), "search_patterns")
 
 
 def test_borehole_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
@@ -79,7 +72,6 @@ def test_dedup_parameters_are_the_dedup_table_itself(defaults: dict) -> None:
         "fuzzy_pass",
         "calibration",
         "output",
-        "within_record_supplemental",
         "within_record",
         "quality_filter",
         "field_plausibility_ranges",
@@ -88,10 +80,32 @@ def test_dedup_parameters_are_the_dedup_table_itself(defaults: dict) -> None:
 
 
 @pytest.mark.parametrize(
+    "column", ["extracted_gwl_m", "tip_net_area_ratio", "predrill_depth_m"]
+)
+def test_a_range_for_a_value_beside_a_cpt_trace_is_not_a_dedup_parameter(
+    defaults: dict, column: str
+) -> None:
+    # The deduplication judged these by a range before their reader said of
+    # what kind each is. A range for one of them would be read by nothing.
+    ranges = defaults["dedup"]["field_plausibility_ranges"]
+    ranges["cptreport"] = {"max_depth_m": [0.0, 200.0]}
+    assert parameters.dedup_parameters(defaults) is defaults["dedup"]
+
+    ranges["cptreport"][column] = [0.0, 50.0]
+
+    with pytest.raises(ConfigError) as raised:
+        parameters.dedup_parameters(defaults)
+
+    assert str(raised.value) == (
+        f"parameters.dedup.field_plausibility_ranges.cptreport.{column} "
+        "is not a known parameter"
+    )
+
+
+@pytest.mark.parametrize(
     ("builder", "table", "key"),
     [
-        (parameters.cpt_parameters, "cpt", "search_patterns"),
-        (parameters.supplemental_parameters, "supplemental", "gwl_no_water_sentinels"),
+        (parameters.cpt_parameters, "cpt", "depth_scale"),
         (parameters.borehole_parameters, "borehole", "record_types"),
         (parameters.velocity_parameters, "velocity", "min_reading_spacing_m"),
     ],
@@ -109,7 +123,6 @@ def test_a_missing_parameter_is_named(
     ("builder", "table"),
     [
         (parameters.cpt_parameters, "cpt"),
-        (parameters.supplemental_parameters, "supplemental"),
         (parameters.borehole_parameters, "borehole"),
         (parameters.velocity_parameters, "velocity"),
     ],
@@ -125,21 +138,10 @@ def test_an_unknown_parameter_is_named(
         builder(defaults)
 
 
-def test_a_missing_bound_is_named_with_its_full_path(defaults: dict) -> None:
-    del defaults["supplemental"]["allowed_bounds"]["max_allowed_gwl"]
-
-    with pytest.raises(
-        ConfigError,
-        match=r"parameters\.supplemental\.allowed_bounds\.max_allowed_gwl is missing",
-    ):
-        parameters.supplemental_parameters(defaults)
-
-
 @pytest.mark.parametrize(
     ("builder", "table"),
     [
         (parameters.cpt_parameters, "cpt"),
-        (parameters.supplemental_parameters, "supplemental"),
         (parameters.borehole_parameters, "borehole"),
         (parameters.dedup_parameters, "dedup"),
     ],
@@ -162,7 +164,6 @@ def test_a_missing_parameter_group_is_refused() -> None:
     "builder",
     [
         parameters.cpt_parameters,
-        parameters.supplemental_parameters,
         parameters.borehole_parameters,
     ],
 )

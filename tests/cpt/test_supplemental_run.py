@@ -1,0 +1,311 @@
+"""Reading the values beside the trace of every CPT record, in worker processes."""
+
+import csv
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from geotech_extract.cpt import supplemental, supplemental_run
+from geotech_extract.cpt import supplemental_labels as labels
+from tests.cpt import synthetic
+
+HEADER_RECORD, ASSUMED_RECORD, BOREHOLE_RECORD, TWO_FILE_RECORD = 1, 2, 3, 4
+
+
+def _read(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="", encoding="utf-8") as stream:
+        return list(csv.DictReader(stream))
+
+
+@pytest.fixture
+def source(tmp_path: Path) -> Path:
+    """Write three CPT records and a borehole record, with their index.
+
+    The first states a level, a predrill, an area ratio and a reason in the
+    lines above its trace. The second gives an assumed level and a collapse.
+    The fourth has two files that state different levels.
+    """
+    source_dir = tmp_path / "source"
+    qc = synthetic.cone_resistances(1.0)
+    synthetic.write_record(
+        source_dir,
+        HEADER_RECORD,
+        synthetic.trace_csv(
+            "qc (MPa)",
+            qc,
+            preamble=[
+                "Water level,-1.2",
+                "Predrill,0.5",
+                "Alpha Factor,0.81",
+                "Remarks,Refusal (AF)",
+                "Groundwater at:,7",
+            ],
+        ),
+    )
+    synthetic.write_record(
+        source_dir,
+        ASSUMED_RECORD,
+        synthetic.trace_csv(
+            "qc (MPa)",
+            qc,
+            preamble=["Assumed GWL:,2", "SWL,collapsed at 1.7 m", "Water level,0"],
+        ),
+    )
+    synthetic.write_record(
+        source_dir,
+        BOREHOLE_RECORD,
+        synthetic.trace_csv("qc (MPa)", qc, preamble=["Predrill,0.9"]),
+    )
+    folder = synthetic.write_record(
+        source_dir,
+        TWO_FILE_RECORD,
+        synthetic.trace_csv("qc (MPa)", qc, preamble=["GWL,1.5", "Groundwater at:,7"]),
+    )
+    (folder / "CPT_4_Raw02.csv").write_text("GWL,1.8\nPredrill,0\n")
+    (folder / "CPT_4_Rpt01.pdf").write_bytes(b"%PDF-1.4 not read")
+    synthetic.write_index(
+        tmp_path / "index.csv",
+        {
+            HEADER_RECORD: "SCP",
+            ASSUMED_RECORD: "SCP",
+            BOREHOLE_RECORD: "BH",
+            TWO_FILE_RECORD: "SCP",
+        },
+    )
+    return source_dir
+
+
+def _run(
+    source: Path, out: Path, trace_rows: list[tuple[int, str, str, float]]
+) -> None:
+    """Read the values with two workers, given the sheets that gave a trace."""
+    sheets = out / "cpt_sheets.csv"
+    out.mkdir()
+    pd.DataFrame(
+        trace_rows or [(0, "", "", 0.0)],
+        columns=pd.Index(["nzgd_id", "file_name", "outcome", "depth_to_m"]),
+    ).to_csv(sheets, index=False)
+    supplemental_run.extract_supplemental_values(
+        index_path=source.parent / "index.csv",
+        source_dir=source,
+        sheets_path=sheets,
+        values_path=out / "values" / "cpt_supplemental_values.csv",
+        findings_path=out / "values" / "supplemental_findings.csv",
+        record_values_path=out / "values" / "supplemental_values.csv",
+        unread_path=out / "values" / "supplemental_unread.csv",
+        workers=2,
+    )
+
+
+def test_the_values_of_each_sheet_are_written_with_the_columns_the_database_takes(
+    source: Path, tmp_path: Path
+) -> None:
+    _run(source, tmp_path / "out", [])
+
+    rows = _read(tmp_path / "out" / "values" / "cpt_supplemental_values.csv")
+
+    assert list(rows[0]) == list(supplemental_run.VALUE_COLUMNS)
+    assert list(supplemental_run.VALUE_COLUMNS[:8]) == [
+        "nzgd_id",
+        "file_name",
+        "sheet_name",
+        "termination_reason",
+        "ground_water_level",
+        "gwl_method",
+        "tip_net_area_ratio",
+        "predrill_depth",
+    ]
+    # A row for each sheet of a CPT record that gives a value, in the order
+    # of the records and of their files.
+    assert [(row["nzgd_id"], row["file_name"]) for row in rows] == [
+        ("1", "CPT_1_Raw01.csv"),
+        ("2", "CPT_2_Raw01.csv"),
+        ("4", "CPT_4_Raw01.csv"),
+        ("4", "CPT_4_Raw02.csv"),
+    ]
+    assert rows[0] == {
+        "nzgd_id": "1",
+        "file_name": "CPT_1_Raw01.csv",
+        "sheet_name": "0",
+        "termination_reason": labels.ANCHOR_OR_REACTION,
+        "ground_water_level": "1.2",
+        "gwl_method": labels.STATED,
+        "tip_net_area_ratio": "0.81",
+        "predrill_depth": "0.5",
+        "assumed_ground_water_level": "",
+        "assumed_gwl_method": "",
+        "collapse_depth": "",
+        "termination_reason_as_written": "Refusal (AF)",
+    }
+
+
+def test_one_record_is_read_into_its_rows_and_its_unread_cells(source: Path) -> None:
+    # The work of one worker process, done here in this process.
+    record_id = str(TWO_FILE_RECORD)
+    read = supplemental_run.read_record(source / record_id, {"CPT_4_Raw02.csv": [0.8]})
+
+    assert sorted(read) == ["findings", "record", "unread", "values"]
+    assert [row[:3] for row in read["values"]] == [
+        [record_id, "CPT_4_Raw01.csv", "0"],
+        [record_id, "CPT_4_Raw02.csv", "0"],
+    ]
+    assert all(
+        len(row) == len(supplemental_run.VALUE_COLUMNS) for row in read["values"]
+    )
+    assert all(
+        len(row) == len(supplemental_run.FINDING_COLUMNS) for row in read["findings"]
+    )
+    record = dict(zip(supplemental_run.RECORD_COLUMNS, read["record"], strict=True))
+    # Two stated levels: the one of the file the trace was read from.
+    assert record["nzgd_id"] == record_id
+    assert record["groundwater_level"] == 1.8
+    assert record["groundwater_level_kind"] == labels.STATED
+    assert record["groundwater_level_distinct"] == 2
+    assert record["groundwater_level_file"] == "CPT_4_Raw02.csv"
+    assert record["predrill_depth"] == 0.0
+    assert record["termination_reason_kind"] == ""
+    assert read["unread"] == [(record_id, "CPT_4_Raw01.csv[0]", "", "Groundwater at:")]
+
+
+def test_a_value_that_is_the_depth_of_the_test_is_refused_by_the_trace_of_its_file(
+    tmp_path: Path,
+) -> None:
+    # The level of the logger equals the end of the trace of its file, and
+    # the predrill of the other file lies beyond the end of its trace.
+    source = tmp_path / "source"
+    qc = synthetic.cone_resistances(1.0)
+    end = synthetic.depths()[-1]
+    folder = synthetic.write_record(
+        source, 7, synthetic.trace_csv("qc (MPa)", qc, preamble=[f"Waterlevel:,-{end}"])
+    )
+    (folder / "CPT_7_Raw02.csv").write_text("Predrill,12.5\nWater level,-1.1\n")
+    synthetic.write_index(tmp_path / "index.csv", {7: "SCP"})
+
+    _run(
+        source,
+        tmp_path / "out",
+        [(7, "CPT_7_Raw01.csv", "trace", end), (7, "CPT_7_Raw02.csv", "trace", 9.4)],
+    )
+
+    findings = _read(tmp_path / "out" / "values" / "supplemental_findings.csv")
+    assert [
+        (row["file_name"], row["quantity"], row["value"], row["kind"])
+        for row in findings
+    ] == [
+        ("CPT_7_Raw01.csv", "groundwater_level", "", labels.REFUSED),
+        ("CPT_7_Raw02.csv", "predrill_depth", "", labels.REFUSED),
+        ("CPT_7_Raw02.csv", "groundwater_level", "1.1", labels.STATED),
+    ]
+    assert "95% of the end of a trace of its file" in findings[0]["note"]
+    (record,) = _read(tmp_path / "out" / "values" / "supplemental_values.csv")
+    assert (record["groundwater_level"], record["predrill_depth"]) == ("1.1", "")
+
+
+def test_an_assumed_level_and_a_collapse_depth_have_columns_of_their_own(
+    source: Path, tmp_path: Path
+) -> None:
+    _run(source, tmp_path / "out", [])
+
+    rows = _read(tmp_path / "out" / "values" / "cpt_supplemental_values.csv")
+
+    assumed = next(row for row in rows if row["nzgd_id"] == str(ASSUMED_RECORD))
+    assert (assumed["ground_water_level"], assumed["gwl_method"]) == ("", "")
+    assert (assumed["assumed_ground_water_level"], assumed["assumed_gwl_method"]) == (
+        "2.0",
+        labels.ASSUMED,
+    )
+    assert assumed["collapse_depth"] == "1.7"
+
+
+def test_every_finding_is_reported_with_its_place(source: Path, tmp_path: Path) -> None:
+    _run(source, tmp_path / "out", [])
+
+    findings = _read(tmp_path / "out" / "values" / "supplemental_findings.csv")
+
+    assert list(findings[0]) == list(supplemental_run.FINDING_COLUMNS)
+    of_the_second = [
+        (row["quantity"], row["value"], row["kind"], row["label"], row["row"])
+        for row in findings
+        if row["nzgd_id"] == str(ASSUMED_RECORD)
+    ]
+    assert of_the_second == [
+        (supplemental.GROUNDWATER_LEVEL, "2.0", labels.ASSUMED, "Assumed GWL:", "0"),
+        (supplemental.COLLAPSE_DEPTH, "1.7", labels.STATED, "SWL", "1"),
+        (supplemental.GROUNDWATER_LEVEL, "", labels.NOT_GIVEN, "SWL", "1"),
+        (supplemental.GROUNDWATER_LEVEL, "", labels.NOT_GIVEN, "Water level", "2"),
+    ]
+    assert {row["nzgd_id"] for row in findings} == {"1", "2", "4"}
+
+
+def test_the_values_of_a_record_are_chosen_from_all_its_files(
+    source: Path, tmp_path: Path
+) -> None:
+    _run(source, tmp_path / "out", [(TWO_FILE_RECORD, "CPT_4_Raw02.csv", "trace", 0.8)])
+
+    records = _read(tmp_path / "out" / "values" / "supplemental_values.csv")
+
+    assert list(records[0]) == list(supplemental_run.RECORD_COLUMNS)
+    # A row for each CPT record that has files, whether or not it gives a value.
+    assert [row["nzgd_id"] for row in records] == ["1", "2", "4"]
+    two_files = records[2]
+    # The level of the file that gave the trace is taken; both are counted.
+    assert (
+        two_files["groundwater_level"],
+        two_files["groundwater_level_kind"],
+        two_files["groundwater_level_distinct"],
+        two_files["groundwater_level_file"],
+    ) == ("1.8", labels.STATED, "2", "CPT_4_Raw02.csv")
+    assert two_files["predrill_depth"] == "0.0"
+    assumed = records[1]
+    assert assumed["groundwater_level"] == ""
+    assert assumed["groundwater_level_kind"] == labels.NOT_GIVEN
+    assert assumed["assumed_groundwater_level"] == "2.0"
+    assert assumed["collapse_depth"] == "1.7"
+
+
+def test_a_sheet_that_is_no_trace_of_the_run_does_not_decide_the_choice(
+    source: Path, tmp_path: Path
+) -> None:
+    # The sheet of the second file gave no trace: its outcome says so.
+    _run(
+        source,
+        tmp_path / "out",
+        [(TWO_FILE_RECORD, "CPT_4_Raw02.csv", "no_table", 0.0)],
+    )
+
+    records = _read(tmp_path / "out" / "values" / "supplemental_values.csv")
+
+    assert records[2]["groundwater_level"] == "1.5"
+
+
+def test_cells_that_were_not_understood_are_counted_with_example_records(
+    source: Path, tmp_path: Path
+) -> None:
+    _run(source, tmp_path / "out", [])
+
+    unread = _read(tmp_path / "out" / "values" / "supplemental_unread.csv")
+
+    assert list(unread[0]) == list(supplemental_run.UNREAD_COLUMNS)
+    assert unread == [
+        {
+            "records": "2",
+            "cells": "2",
+            "under_label": "",
+            "text": "groundwater at:",
+            "examples": "1:CPT_1_Raw01.csv[0] 4:CPT_4_Raw01.csv[0]",
+        }
+    ]
+
+
+def test_a_file_that_cannot_be_read_is_passed_over(
+    source: Path, tmp_path: Path
+) -> None:
+    (source / str(HEADER_RECORD) / "CPT_1_Raw02.xlsx").write_bytes(b"PK\x03\x04 broken")
+
+    _run(source, tmp_path / "out", [])
+
+    rows = _read(tmp_path / "out" / "values" / "cpt_supplemental_values.csv")
+    assert [row["file_name"] for row in rows if row["nzgd_id"] == "1"] == [
+        "CPT_1_Raw01.csv"
+    ]

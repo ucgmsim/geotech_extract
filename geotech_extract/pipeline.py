@@ -106,34 +106,65 @@ class Layout:
         return self.workspace.results_dir / "cpt_sheets.csv"
 
     @property
-    def supplemental_candidates(self) -> Path:
-        """Every candidate CPT supplemental value found in the source files.
+    def supplemental_dir(self) -> Path:
+        """The folder of the values beside the CPT traces, and their reports.
 
         Returns
         -------
         Path
-            ``results/supplemental_values/all_potential_cpt_supplemental_values.csv``.
+            ``results/supplemental_values``.
         """
-        return (
-            self.workspace.results_dir
-            / "supplemental_values"
-            / "all_potential_cpt_supplemental_values.csv"
-        )
+        return self.workspace.results_dir / "supplemental_values"
 
     @property
     def supplemental_values(self) -> Path:
-        """The supplemental values chosen for each CPT.
+        """The values beside the trace of each sheet, which the database takes.
 
         Returns
         -------
         Path
-            ``results/supplemental_values/cpt_supplemental_values.csv``.
+            ``results/supplemental_values/cpt_supplemental_values.csv``: a
+            row for each sheet of a CPT record that gives a value.
         """
-        return (
-            self.workspace.results_dir
-            / "supplemental_values"
-            / "cpt_supplemental_values.csv"
-        )
+        return self.supplemental_dir / "cpt_supplemental_values.csv"
+
+    @property
+    def supplemental_findings(self) -> Path:
+        """The report of every value found beside the CPT traces.
+
+        Returns
+        -------
+        Path
+            ``results/supplemental_values/supplemental_findings.csv``: a row
+            for each finding, with its file, sheet, cell, label and kind.
+        """
+        return self.supplemental_dir / "supplemental_findings.csv"
+
+    @property
+    def supplemental_record_values(self) -> Path:
+        """The values chosen for each CPT record from all its files.
+
+        Returns
+        -------
+        Path
+            ``results/supplemental_values/supplemental_values.csv``: a row
+            for each record, with the kind of each value and the count of
+            distinct values its files hold.
+        """
+        return self.supplemental_dir / "supplemental_values.csv"
+
+    @property
+    def supplemental_unread(self) -> Path:
+        """The report of cells that may hold a value and were not understood.
+
+        Returns
+        -------
+        Path
+            ``results/supplemental_values/supplemental_unread.csv``: the
+            cells with a word of the values under no known label, counted,
+            with example records.
+        """
+        return self.supplemental_dir / "supplemental_unread.csv"
 
     @property
     def spt_ags_db(self) -> Path:
@@ -564,8 +595,9 @@ def extract(
     ConfigError
         If a parameter the extraction needs is missing or unknown.
     PipelineError
-        If there is no record index, or no record of the index has a folder
-        of source files.
+        If there is no record index, no record of the index has a folder of
+        source files, or the supplemental values are asked for and the CPT
+        traces of the workspace have not been extracted.
     """
     wanted = set(only or EXTRACT_KINDS)
     unknown = sorted(wanted - set(EXTRACT_KINDS))
@@ -577,7 +609,6 @@ def extract(
     layout = Layout(workspace)
     source_dir = source_files_dir(workspace, config)
     cpt = parameters.cpt_parameters(config.parameters)
-    supplemental = parameters.supplemental_parameters(config.parameters)
     borehole = parameters.borehole_parameters(config.parameters)
     velocity = parameters.velocity_parameters(config.parameters)
     _require(layout.record_index, "the record index", "gex index")
@@ -602,18 +633,25 @@ def extract(
         )
 
     if "cpt-supplemental" in wanted:
-        from geotech_extract.cpt.supplemental_filter import filter_supplemental_values
-        from geotech_extract.cpt.supplemental_search import search_supplemental_values
+        from geotech_extract.cpt.supplemental_run import extract_supplemental_values
 
-        search_supplemental_values(
+        # The choice among the files of a record takes the files its trace
+        # was read from, which the CPT stage of this run reports.
+        _require(
+            layout.cpt_sheets,
+            "the report of the CPT sheets",
+            "gex extract --only cpt-traces",
+        )
+        _empty_folder(layout.supplemental_dir)
+        extract_supplemental_values(
             layout.record_index,
             source_dir,
-            layout.supplemental_candidates,
-            cpt,
+            layout.cpt_sheets,
+            layout.supplemental_values,
+            layout.supplemental_findings,
+            layout.supplemental_record_values,
+            layout.supplemental_unread,
             **worker_option,
-        )
-        filter_supplemental_values(
-            layout.supplemental_candidates, layout.supplemental_values, supplemental
         )
 
     if "spt" in wanted:
@@ -687,7 +725,9 @@ def build_database(workspace: Workspace, config: RunConfig) -> None:
     Raises
     ------
     PipelineError
-        If an extraction result the database needs is missing.
+        If an extraction result the database needs is missing, or the CPT
+        supplemental values were written by an earlier version of gex. The
+        database is not begun.
     """
     layout = Layout(workspace)
     _require(layout.record_index, "the record index", "gex index")
@@ -700,11 +740,19 @@ def build_database(workspace: Workspace, config: RunConfig) -> None:
 
     import pandas as pd
 
+    from geotech_extract.db.cpt_ids import EarlierVersionError, read_supplemental_values
     from geotech_extract.db.create import create_database
     from geotech_extract.db.load_cpt import load_cpt
     from geotech_extract.db.load_records import load_records
     from geotech_extract.db.load_spt import load_spt
     from geotech_extract.db.load_velocity import load_velocity
+
+    # A workspace extracted by an earlier version is told so here, and not
+    # by a missing column once the traces have been read.
+    try:
+        read_supplemental_values(layout.supplemental_values)
+    except EarlierVersionError as error:
+        raise PipelineError(str(error)) from error
 
     index = pd.read_csv(layout.record_index)
     layout.main_db.parent.mkdir(parents=True, exist_ok=True)
@@ -758,7 +806,9 @@ def deduplicate(
     ConfigError
         If the deduplication parameters are missing.
     PipelineError
-        If there is no main database, or the deduplication fails.
+        If there is no main database, the main database was built by an
+        earlier version of gex (no copy of it is begun), or the
+        deduplication fails.
     """
     layout = Layout(workspace)
     settings = parameters.dedup_parameters(config.parameters)
@@ -766,6 +816,7 @@ def deduplicate(
 
     from geotech_extract.dedup.run import DedupError
     from geotech_extract.dedup.run import deduplicate as run_dedup
+    from geotech_extract.dedup.supplemental_choice import EarlierDatabaseError
 
     # The reports are written to a folder of their own, which takes its
     # place with the database, so the two always come from the same run.
@@ -785,7 +836,7 @@ def deduplicate(
             )
         _empty_folder(reports)
         new_reports.rename(reports)
-    except DedupError as error:
+    except (DedupError, EarlierDatabaseError) as error:
         raise PipelineError(str(error)) from error
     finally:
         _empty_folder(new_reports)
@@ -810,15 +861,21 @@ def summarise(workspace: Workspace, config: RunConfig) -> None:
     Raises
     ------
     PipelineError
-        If there is no deduplicated database or no record index.
+        If there is no deduplicated database or no record index, or the
+        deduplicated database was built by an earlier version of gex (no
+        summary is written).
     """
     layout = Layout(workspace)
     _require(layout.record_index, "the record index", "gex index")
     _require(layout.deduped_db, "the deduplicated database", "gex dedup")
 
     from geotech_extract.dedup.summary import write_metadata_summary
+    from geotech_extract.dedup.supplemental_choice import EarlierDatabaseError
 
     workspace.reports_dir.mkdir(parents=True, exist_ok=True)
-    write_metadata_summary(
-        layout.deduped_db, layout.record_index, layout.metadata_summary
-    )
+    try:
+        write_metadata_summary(
+            layout.deduped_db, layout.record_index, layout.metadata_summary
+        )
+    except EarlierDatabaseError as error:
+        raise PipelineError(str(error)) from error

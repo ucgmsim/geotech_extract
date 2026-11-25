@@ -88,13 +88,19 @@ def workspace(tmp_path: Path) -> Workspace:
         )
     )
 
-    # Two CPT records hold the same trace, and state a water level above it.
+    # Two CPT records hold the same trace, and state above it a water level,
+    # the level the investigator assumed and why the sounding ended.
     for record_id in (CPT, CPT_COPY):
         cpt_files.write_xlsx_record(
             target.files_dir,
             record_id,
             cpt_files.cone_resistances(1.0),
-            preamble=[["Project", "Synthetic site"], ["Water level (m)", 1.5]],
+            preamble=[
+                ["Project", "Synthetic site"],
+                ["Water level (m)", 1.5],
+                ["Assumed GWL", 2.0],
+                ["Termination Reason", "Target Depth reached"],
+            ],
         )
     borehole_files.write_two_borehole_ags(
         target.files_dir / str(AGS_BOREHOLE) / "Borehole_3.ags"
@@ -158,6 +164,21 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
     values = pd.read_csv(layout.supplemental_values)
     assert values["nzgd_id"].tolist() == [CPT, CPT_COPY]
     assert values["ground_water_level"].tolist() == [1.5, 1.5]
+    assert values["gwl_method"].tolist() == ["stated"] * 2
+    assert values["assumed_ground_water_level"].tolist() == [2.0, 2.0]
+    # Beside the values of each sheet: every finding, the values chosen for
+    # each record, and the cells under a label that were not read.
+    findings = pd.read_csv(layout.supplemental_findings)
+    of_one_record = findings[findings["nzgd_id"] == CPT]
+    assert sorted(zip(of_one_record["quantity"], of_one_record["kind"])) == [
+        ("groundwater_level", "assumed"),
+        ("groundwater_level", "stated"),
+        ("termination_reason", "target depth"),
+    ]
+    of_records = pd.read_csv(layout.supplemental_record_values).set_index("nzgd_id")
+    assert of_records["groundwater_level"].to_dict() == {CPT: 1.5, CPT_COPY: 1.5}
+    assert of_records["termination_reason_kind"].tolist() == ["target depth"] * 2
+    assert pd.read_csv(layout.supplemental_unread).empty
     assert _column(layout.spt_ags_db, "SELECT nzgd_id FROM sptreport") == [AGS_BOREHOLE]
     assert _column(layout.spt_pdf_db, "SELECT nzgd_id FROM sptreport") == [PDF_BOREHOLE]
     # The AGS borehole's file gives 2.50 m against both of its SPTs.
@@ -180,6 +201,22 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
         PDF_BOREHOLE,
     ]
     assert _column(layout.main_db, "SELECT extracted_gwl_m FROM cptreport") == [1.5] * 2
+    # The assumed level is kept apart from the level, each with its kind.
+    assert _column(layout.main_db, "SELECT assumed_gwl_m FROM cptreport") == [2.0] * 2
+    kinds = "SELECT m.value FROM cptreport r JOIN cptgroundwaterlevelmethod m ON m.id = r.{}"
+    assert _column(layout.main_db, kinds.format("gwl_method_id")) == ["stated"] * 2
+    assert _column(layout.main_db, kinds.format("assumed_gwl_method_id")) == [
+        "assumed",
+        "assumed",
+    ]
+    assert (
+        _column(
+            layout.main_db,
+            "SELECT t.value || ': ' || r.termination_reason_as_written FROM cptreport r "
+            "JOIN terminationreason t ON t.id = r.termination_reason_id",
+        )
+        == ["target depth: Target Depth reached"] * 2
+    )
     assert _column(layout.main_db, "SELECT COUNT(*) FROM cptmeasurements") == [
         2 * cpt_files.ROWS
     ]
@@ -196,6 +233,15 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
     summary = pd.read_csv(layout.metadata_summary).set_index("nzgd_id")
     assert summary.index.tolist() == list(RECORDS)
     assert summary["merged_into_nzgd_id"].dropna().to_dict() == {CPT_COPY: CPT}
+    of_the_sounding = summary.loc[CPT]
+    assert of_the_sounding["extracted_gwl_m"] == 1.5
+    assert of_the_sounding["gwl_method"] == "stated"
+    assert of_the_sounding["cpt_assumed_gwl_m"] == 2.0
+    assert of_the_sounding["cpt_assumed_gwl_method"] == "assumed"
+    assert of_the_sounding["cpt_termination_reason"] == "target depth"
+    assert of_the_sounding["cpt_termination_reason_as_written"] == (
+        "Target Depth reached"
+    )
 
 
 def test_every_step_can_be_run_again_in_the_same_workspace(

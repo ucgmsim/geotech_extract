@@ -6,14 +6,13 @@ group of them and returns an object that is passed explicitly to the code
 that needs it, including to worker processes.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from geotech_extract.config import ConfigError
+from geotech_extract.config import CLOSED_PARAMETERS, ConfigError
 
 _CPT_KEYS = (
-    "search_patterns",
     "min_num_data_points_per_column",
     "known_missing_value_placeholders",
     "known_special_cases",
@@ -21,15 +20,6 @@ _CPT_KEYS = (
     "take_unlisted_column_name_combinations",
     "column_name_combinations",
     "unit_judgement",
-)
-_SUPPLEMENTAL_KEYS = ("gwl_no_water_sentinels", "allowed_bounds")
-_BOUND_KEYS = (
-    "min_allowed_gwl",
-    "max_allowed_gwl",
-    "min_allowed_predrill_depth",
-    "max_allowed_predrill_depth",
-    "min_allowed_tip_net_area_ratio",
-    "max_allowed_tip_net_area_ratio",
 )
 _BOREHOLE_KEYS = (
     "record_types",
@@ -65,10 +55,6 @@ class CptParameters:
         sleeve friction and the pore pressure that stand together in one
         header, in order of preference; the last is empty for a table
         without a pore pressure.
-    search_patterns : Mapping[str, Mapping[str, Sequence[str]]]
-        For each of ``depth``, ``qc``, ``fs`` and ``u``, the ``characters``
-        and ``substrings`` by which the search for supplemental values finds
-        the header of a sheet's table. The traces are not read by these.
     min_num_data_points_per_column : int
         A column must hold more numbers than this to be taken, and a table
         more depths.
@@ -84,43 +70,10 @@ class CptParameters:
     take_unlisted_column_name_combinations: bool
     unit_judgement: Mapping[str, Any]
     column_name_combinations: tuple[tuple[str, str, str, str], ...]
-    search_patterns: Mapping[str, Mapping[str, Sequence[str]]]
     min_num_data_points_per_column: int
     known_missing_value_placeholders: tuple[float, ...]
     known_special_cases: Mapping[str, str]
     depth_scale: Mapping[str, Any]
-
-
-@dataclass(frozen=True)
-class SupplementalParameters:
-    """Parameters for choosing each CPT's supplemental values.
-
-    Parameters
-    ----------
-    gwl_no_water_sentinels : frozenset[float]
-        Groundwater levels that source files use to mean "no water
-        encountered".
-    min_allowed_gwl : float
-        The smallest groundwater level, in metres, accepted as a real value.
-    max_allowed_gwl : float
-        The largest groundwater level, in metres, accepted as a real value.
-    min_allowed_predrill_depth : float
-        The smallest pre-drill depth, in metres, accepted as a real value.
-    max_allowed_predrill_depth : float
-        The largest pre-drill depth, in metres, accepted as a real value.
-    min_allowed_tip_net_area_ratio : float
-        The smallest tip net area ratio accepted as a real value.
-    max_allowed_tip_net_area_ratio : float
-        The largest tip net area ratio accepted as a real value.
-    """
-
-    gwl_no_water_sentinels: frozenset[float]
-    min_allowed_gwl: float
-    max_allowed_gwl: float
-    min_allowed_predrill_depth: float
-    max_allowed_predrill_depth: float
-    min_allowed_tip_net_area_ratio: float
-    max_allowed_tip_net_area_ratio: float
 
 
 @dataclass(frozen=True)
@@ -279,45 +232,12 @@ def cpt_parameters(parameters: Mapping[str, Any]) -> CptParameters:
         ),
         unit_judgement=table["unit_judgement"],
         column_name_combinations=_combinations(table["column_name_combinations"]),
-        search_patterns=table["search_patterns"],
         min_num_data_points_per_column=table["min_num_data_points_per_column"],
         known_missing_value_placeholders=tuple(
             table["known_missing_value_placeholders"]
         ),
         known_special_cases=table["known_special_cases"],
         depth_scale=table["depth_scale"],
-    )
-
-
-def supplemental_parameters(parameters: Mapping[str, Any]) -> SupplementalParameters:
-    """Build the parameters for choosing CPT supplemental values.
-
-    Parameters
-    ----------
-    parameters : Mapping[str, Any]
-        A run configuration's ``parameters``.
-
-    Returns
-    -------
-    SupplementalParameters
-        The values of its ``supplemental`` table.
-
-    Raises
-    ------
-    ConfigError
-        If the ``supplemental`` table or its ``allowed_bounds`` table is
-        absent, or has a missing or an unknown key.
-    """
-    path = "parameters.supplemental"
-    table = _checked_table(parameters, "supplemental", path, _SUPPLEMENTAL_KEYS)
-    bounds = _checked_table(
-        table, "allowed_bounds", f"{path}.allowed_bounds", _BOUND_KEYS
-    )
-    return SupplementalParameters(
-        gwl_no_water_sentinels=frozenset(
-            float(value) for value in table["gwl_no_water_sentinels"]
-        ),
-        **{key: bounds[key] for key in _BOUND_KEYS},
     )
 
 
@@ -430,6 +350,36 @@ def dedup_parameters(parameters: Mapping[str, Any]) -> Mapping[str, Any]:
     Raises
     ------
     ConfigError
-        If the ``dedup`` table is absent or is not a table.
+        If the ``dedup`` table is absent or is not a table, or gives a
+        plausibility range for a value beside a CPT trace
+        (``config.CLOSED_PARAMETERS``): those are not judged by a range.
     """
-    return _checked_table(parameters, "dedup", "parameters.dedup", None)
+    table = _checked_table(parameters, "dedup", "parameters.dedup", None)
+    for dotted in CLOSED_PARAMETERS:
+        if _is_set(parameters, dotted.removeprefix("parameters.")):
+            raise ConfigError(f"{dotted} is not a known parameter")
+    return table
+
+
+def _is_set(parameters: Mapping[str, Any], dotted: str) -> bool:
+    """Say whether the parameters hold a key.
+
+    Parameters
+    ----------
+    parameters : Mapping[str, Any]
+        A run configuration's ``parameters``.
+    dotted : str
+        The dotted name of the key within them.
+
+    Returns
+    -------
+    bool
+        True if every table on the way to the key is there and holds the
+        next part of the name.
+    """
+    table: Any = parameters
+    for part in dotted.split("."):
+        if not isinstance(table, Mapping) or part not in table:
+            return False
+        table = table[part]
+    return True
