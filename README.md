@@ -144,6 +144,18 @@ show, and `ISPT_MAIN` is then taken from the increments instead:
   `ISPT_MAIN` is the blows of the first half of the main drive alone, it is
   replaced by the blows of both halves.
 
+An `ISPT_MAIN` of 0 is not stored for a test that was refused. Many files
+give 0 there, though no main drive was driven: the ground stopped the
+sampler in the seating drive, which is the opposite of the 0 of a sampler
+that sank. A refusal is told by the other cells of the test: the file gives
+an `ISPT_NVAL` of 50 or more; or it gives none, and either its reported
+result (`ISPT_REP`) is 50 or more (`N=50+`) or its increments show at least
+ten blows and no main drive. Such a test is stored without an `ISPT_MAIN`,
+and without any number if the file gives no `ISPT_NVAL`; its `ISPT_REP` is
+kept. A 0 is kept where the increments show a main drive that took no blows,
+where the file gives a lower `ISPT_NVAL`, and where nothing in the row
+tells.
+
 A replaced total is left empty where the increments cannot be read. An
 `ISPT_NVAL` that the file gives is kept as it is; one it does not give is
 filled as above. The report lists these tests too, with why each was read

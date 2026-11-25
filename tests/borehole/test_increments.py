@@ -339,3 +339,93 @@ def test_seating_totals_of_150_are_lengths() -> None:
 )
 def test_seating_totals_that_may_be_blows_are_not_lengths(seats: list[object]) -> None:
     assert not increments.are_lengths(seats)
+
+
+_ALL_75 = ["75"] * 6
+
+
+@pytest.mark.parametrize(
+    ("n_value", "reported", "blows", "penetrations"),
+    [
+        # 20 blows took the sampler 70 mm, and it went no further.
+        ("", "", _six("20"), ["70", "", "0", "0", "", ""]),
+        # The seating drive took 50 blows, and nothing was driven after it.
+        ("", "", ["20", "30", "0", "0", "0", "0"], ["75", "75", "0", "0", "0", "0"]),
+        # Ten blows that did not move the sampler stop a test.
+        ("", "", _six("10"), _six("0")),
+        # The file gives the N value of a refusal beside the 0 ...
+        ("50", "", ["35", "0", "0", "0", "0", "0"], ["50", "0", "0", "0", "0", "0"]),
+        # ... where the increments cannot be read ...
+        ("50", "", _six("8", "42"), ["", "", "", "", "150", ""]),
+        # ... where they show no blows at all ...
+        ("51", "", ["0", "0", "0", "0", "0", "0"], ["51", "0", "0", "0", "0", "0"]),
+        # ... where the test has no increments ...
+        ("51", "", _six(), _six()),
+        # ... and where they show that it was the main drive that was
+        # stopped: its blows are not 0.
+        ("50", "", _six("5", "6", "50"), _six("75", "75", "40")),
+        # The N value is written as text.
+        ("60+", "", _six(), _six()),
+        # Only the reported result says it: no blows were written down.
+        ("", "(/0mm) N* = 50+", _six(), ["0", "", "0", "0", "", ""]),
+        ("", "50 for 75mm  N=50+", _six("25", "25"), _six()),
+        ("", "50+", _six(), _six()),
+    ],
+)
+def test_a_zero_for_a_test_that_was_refused_is_told(
+    n_value: str, reported: str, blows: list[object], penetrations: list[object]
+) -> None:
+    assert increments.is_zero_for_a_refusal("0", n_value, reported, blows, penetrations)
+
+
+@pytest.mark.parametrize(
+    ("n_value", "reported", "blows", "penetrations"),
+    [
+        # A main drive that took no blows: the sampler sank.
+        ("0", "", ["1", "0", "0", "0", "0", "0"], _ALL_75),
+        ("", "", ["0", "0", "0", "0", "0", "0"], _ALL_75),
+        # The increments show such a main drive, whatever the file says
+        # beside it.
+        ("50", "", ["0", "0", "0", "0", "0", "0"], _ALL_75),
+        ("", "N=50+", ["0", "0", "0", "0", "0", "0"], _ALL_75),
+        # The file gives the N value of soft ground: the sampler sank 450 mm
+        # under one blow, written with blows and penetrations in each
+        # other's place.
+        ("0", "", ["450", "0", "0", "0", "0", "0"], ["1", "0", "0", "0", "0", "0"]),
+        ("1", "", ["75", "375", "0", "0", "0", "0"], ["1", "1", "0", "0", "0", "0"]),
+        # The same cells without an N value: more than 50 blows in an
+        # increment are not blows.
+        ("", "", ["450", "0", "0", "0", "0", "0"], ["1", "0", "0", "0", "0", "0"]),
+        ("", "", ["75", "375", "0", "0", "0", "0"], ["1", "1", "0", "0", "0", "0"]),
+        # Three blows do not stop a test: the penetrations of this file are
+        # a copy of its blows.
+        ("", "", ["1", "2", "0", "0", "0", "0"], ["1", "2", "0", "0", "0", "0"]),
+        ("", "", _six("9"), _six("40")),
+        # An N value under 50 is not that of a refusal.
+        ("49", "", _six("26"), _six("60")),
+        # Many blows, but nothing says how far they took the sampler.
+        ("", "", _six("25", "25"), _six()),
+        # Nothing but zeros.
+        ("", "", ["0"] * 6, ["0"] * 6),
+        # Neither increments, nor an N value, nor a reported result to tell
+        # by.
+        ("", "", _six(), ["0", "", "0", "0", "", ""]),
+        # A 50 in the reported result that is not "50 or more".
+        ("", "[ISPT_REP],50)", _six(), _six()),
+        ("", "N = 30+", _six(), _six()),
+        ("", "50+3 blows", _six(), _six()),
+    ],
+)
+def test_a_zero_that_may_be_the_blows_of_a_main_drive_is_left(
+    n_value: str, reported: str, blows: list[object], penetrations: list[object]
+) -> None:
+    assert not increments.is_zero_for_a_refusal(
+        "0", n_value, reported, blows, penetrations
+    )
+
+
+@pytest.mark.parametrize("main", ["12", "", None])
+def test_a_total_that_is_not_zero_is_not_the_zero_of_a_refusal(main: object) -> None:
+    assert not increments.is_zero_for_a_refusal(
+        main, "50", "N=50+", _six("26"), _six("60")
+    )

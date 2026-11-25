@@ -11,10 +11,15 @@ Some files give totals that are not blows, as their own increments show:
 the number of increments driven (2 of seating and 4 of the main drive,
 whatever the blows), the length of each drive in millimetres, or the blows
 of the first half of the main drive alone. :func:`counts_increments`,
-:func:`are_lengths` and :func:`is_half_of_the_main_drive` tell these.
+:func:`are_lengths` and :func:`is_half_of_the_main_drive` tell these. Many
+more give 0 as the blows of the main drive of a test that was refused: the
+ground stopped the sampler, nearly always in the seating drive, so that no
+main drive was driven. :func:`is_zero_for_a_refusal` tells those from the 0
+of a sampler that sank.
 """
 
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -29,6 +34,7 @@ NO_TOTALS = "the file gives no totals"
 MAIN_COUNTS_INCREMENTS = "ISPT_MAIN of the file counts increments, not blows"
 MAIN_IS_A_LENGTH = "ISPT_MAIN of the file is a length, not blows"
 MAIN_IS_HALF = "ISPT_MAIN of the file is the blows of half the main drive"
+MAIN_IS_ZERO_FOR_A_REFUSAL = "ISPT_MAIN of the file is 0 for a test that was refused"
 
 # A test of a borehole as its file gives it: ``ISPT_SEAT``, ``ISPT_MAIN``,
 # the blows of its increments and their penetrations.
@@ -74,6 +80,17 @@ _INCREMENTS_OF_THE_SEATING_DRIVE = 2.0
 # in this many.
 _SHARE_OF_TESTS_THAT_DIFFER = 0.5
 _FEWEST_TESTS_THAT_DIFFER = 2
+# A test is stopped at about 50 blows, and its N value is then written as 50
+# or a little more: an N value from here on is that of a refusal.
+_N_VALUE_OF_A_REFUSAL = 50.0
+# A test is not given up for fewer blows than this: a seating drive that
+# ends after fewer, with no main drive, is cells that are wrong (penetrations
+# that are a copy of the blows), not a refusal.
+_FEWEST_BLOWS_THAT_STOP_A_TEST = 10.0
+# How a file writes "so many or more" as the result of a refusal: the figure
+# and a plus, alone ("50+", "60+") or after an equals sign ("N=50+",
+# "N* = 50+", "Nc = 50+"). A plus before another figure is a sum.
+_OR_MORE = re.compile(r"(?:^|=)\s*(\d+)\s*\+(?!\s*\d)")
 
 
 @dataclass(frozen=True)
@@ -354,3 +371,70 @@ def is_half_of_the_main_drive(main: object, blows: Sequence[object]) -> bool:
     if counts is None or not _is_by_150_mm_in_every_other_column(counts):
         return False
     return total == counts[2] and bool(counts[4])
+
+
+def _says_a_refusal(cell: object) -> bool:
+    """Tell a cell that gives the result of a test as 50 or more ("N=50+")."""
+    return any(
+        float(figure) >= _N_VALUE_OF_A_REFUSAL
+        for figure in _OR_MORE.findall(str(cell).strip())
+    )
+
+
+def is_zero_for_a_refusal(
+    main: object,
+    n_value: object,
+    reported: object,
+    blows: Sequence[object],
+    penetrations: Sequence[object],
+) -> bool:
+    """Tell a total of 0 that stands for the main drive of a refusal.
+
+    A test is refused where the ground stops the sampler, nearly always in
+    the seating drive, so that no main drive is driven. Many files give the
+    ``ISPT_MAIN`` of such a test as 0. That is not the 0 of a sampler that
+    sank through its main drive without a blow, which is very soft ground.
+
+    Parameters
+    ----------
+    main : object
+        The test's ``ISPT_MAIN``, as the file gives it.
+    n_value : object
+        The test's ``ISPT_NVAL``, as the file gives it.
+    reported : object
+        The test's reported result (``ISPT_REP``), as the file gives it.
+    blows : Sequence[object]
+        The blows of the test's increments (``ISPT_INC1`` and on).
+    penetrations : Sequence[object]
+        Their penetrations in millimetres (``ISPT_PEN1`` and on).
+
+    Returns
+    -------
+    bool
+        Whether the total is 0, the increments do not show a main drive
+        that took no blows, and the file says that the test was refused.
+        It says so by an N value of 50 or more; where it gives no N value,
+        by a reported result of 50 or more (``N=50+``), or by increments
+        that show no main drive and at least ten blows, none of more than
+        50 in an increment. Where the file gives a lower N value the 0 is
+        left: such rows have blows and penetrations in each other's place,
+        and their increments cannot be trusted to show a refusal. A 0 that
+        nothing in the row tells about is left too.
+    """
+    if _number(main) != 0:
+        return False
+    drive = read_drive(blows, penetrations)
+    if drive is not None and drive.main_blows == 0:
+        return False
+    given = _number(n_value)
+    if given is not None:
+        return given >= _N_VALUE_OF_A_REFUSAL
+    if _says_a_refusal(n_value) or _says_a_refusal(reported):
+        return True
+    if drive is None or drive.outcome != NO_MAIN_DRIVE:
+        return False
+    counts = [count or 0 for count in _numbers(blows) or ()]
+    return (
+        sum(counts) >= _FEWEST_BLOWS_THAT_STOP_A_TEST
+        and max(counts) <= _MOST_BLOWS_IN_AN_INCREMENT
+    )

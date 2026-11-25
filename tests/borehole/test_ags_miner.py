@@ -903,6 +903,158 @@ def test_totals_that_are_lengths_are_replaced_by_the_blows_of_the_increments(
     ]
 
 
+def test_a_zero_for_a_test_that_was_refused_is_not_stored(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    db, report = _mine_spts(
+        tmp_path,
+        create_database,
+        default_parameters,
+        [
+            (
+                "1.50",
+                "5",
+                "16",
+                "16",
+                "N=16",
+                "2",
+                "3",
+                "3",
+                "4",
+                "4",
+                "5",
+                *_SIX_OF_75,
+            ),
+            # The sampler sank: a main drive that took no blows.
+            ("3.00", "1", "0", "0", "N=0", "1", "0", "0", "0", "0", "0", *_SIX_OF_75),
+            # Stopped 60 mm into the seating drive; the file gives no N value.
+            (
+                "4.50",
+                "",
+                "0",
+                "",
+                "26/60mm N=50+",
+                *("26", "", "", "", "", ""),
+                *("60", "", "", "", "", ""),
+            ),
+            # The seating drive took 50 blows; the file gives the N value of
+            # a refusal.
+            (
+                "6.00",
+                "50",
+                "0",
+                "50",
+                "",
+                *("20", "30", "0", "0", "0", "0"),
+                *("75", "75", "0", "0", "0", "0"),
+            ),
+            # No blows were written down: only the reported result tells.
+            (
+                "7.50",
+                "",
+                "0",
+                "",
+                "(/0mm) N* = 50+",
+                *[""] * 6,
+                "0",
+                "",
+                "0",
+                "0",
+                "",
+                "",
+            ),
+        ],
+    )
+
+    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+        (RECORD, 1.5, 16, 16, "N=16"),
+        # The blows of a main drive that was driven: none.
+        (RECORD, 3.0, 0, 0, "N=0"),
+        # No main drive: no blows of one, not the 0 of the file.
+        (RECORD, 4.5, None, None, "26/60mm N=50+"),
+        (RECORD, 6.0, None, 50, None),
+        (RECORD, 7.5, None, None, "(/0mm) N* = 50+"),
+    ]
+    rows = pd.read_csv(report, keep_default_na=False, dtype=str)
+    columns = [
+        "depth_m",
+        "reason",
+        "ISPT_MAIN_in_file",
+        "ISPT_NVAL_in_file",
+        "main_drive_blows",
+        "n_value",
+        "outcome",
+    ]
+    reason = "ISPT_MAIN of the file is 0 for a test that was refused"
+    stopped = "stopped before the main drive: no blows of one"
+    assert rows[columns].to_numpy().tolist() == [
+        ["4.5", reason, "0", "", "", "", stopped],
+        ["6.0", reason, "0", "50", "", "", stopped],
+        ["7.5", reason, "0", "", "", "", "not read: the test has no increments"],
+    ]
+
+
+def test_a_borehole_whose_every_test_was_refused_keeps_its_tests(
+    tmp_path: Path,
+    create_database: Callable[[Path], Path],
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Two tests in rock, both stopped in the seating drive. The file gives
+    # 0 for each main drive and no N value: no number is left to store.
+    db, report = _mine_spts(
+        tmp_path,
+        create_database,
+        default_parameters,
+        [
+            (
+                "6.50",
+                "",
+                "0",
+                "",
+                "(50/90mm) N* = 50+",
+                *("50", "", "", "", "", ""),
+                *("90", "", "", "", "", ""),
+            ),
+            (
+                "8.00",
+                "",
+                "0",
+                "",
+                "(26/0mm) N* = 50+",
+                *("26", "", "", "", "", ""),
+                *("0", "", "", "", "", ""),
+            ),
+        ],
+    )
+
+    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+        (RECORD, 6.5, None, None, "(50/90mm) N* = 50+"),
+        (RECORD, 8.0, None, None, "(26/0mm) N* = 50+"),
+    ]
+    assert len(pd.read_csv(report)) == 2
+
+
+def test_a_zero_of_a_refusal_is_emptied_in_a_file_without_n_values() -> None:
+    tests = pd.DataFrame(
+        {
+            "ISPT_TOP": ["6.50"],
+            "ISPT_MAIN": ["0"],
+            "ISPT_INC1": ["26"],
+            "ISPT_PEN1": ["60"],
+        }
+    )
+
+    read, rows = ags_miner._with_counts_from_increments(tests)
+
+    assert read["ISPT_MAIN"].tolist() == [""]
+    assert "ISPT_NVAL" not in read.columns
+    assert [row["reason"] for row in rows] == [
+        "ISPT_MAIN of the file is 0 for a test that was refused"
+    ]
+
+
 def test_each_test_is_read_from_its_own_increments_whatever_the_labels_of_the_rows() -> (
     None
 ):

@@ -1166,8 +1166,17 @@ def process_borehole(
         spt_table = ispt_df.rename(columns={"ISPT_TOP": "Depth"}).reindex(
             columns=desired_ispt_columns, fill_value=pd.NA
         )
-        # If all N values are empty, create empty DataFrame with NaN values
-        if spt_table["ISPT_MAIN"].eq("").all() and spt_table["ISPT_NVAL"].eq("").all():
+        # A table whose tests give no totals holds no SPT results. Tests
+        # whose totals were not taken (the 0 of a test that was refused) are
+        # still tests of the borehole, and are stored without a number.
+        totals_not_taken = any(
+            row["ISPT_MAIN_in_file"] is not None for row in increment_rows
+        )
+        if (
+            spt_table["ISPT_MAIN"].eq("").all()
+            and spt_table["ISPT_NVAL"].eq("").all()
+            and not totals_not_taken
+        ):
             spt_table = pd.DataFrame(columns=desired_ispt_columns)
             warnings.warn(
                 f"No SPT ISPT_MAIN or ISPT_NVAL values found in {report}, creating empty SPT measurements"
@@ -1371,16 +1380,9 @@ def process_borehole(
         efficiency = None
 
     # Check if any meaningful data was extracted
-    # Check SPT data: either ISPT_MAIN or ISPT_NVAL should have values
-    has_spt_data = False
-    if not spt_table.empty:
-        has_main = (
-            "ISPT_MAIN" in spt_table.columns and not spt_table["ISPT_MAIN"].eq("").all()
-        )
-        has_nval = (
-            "ISPT_NVAL" in spt_table.columns and not spt_table["ISPT_NVAL"].eq("").all()
-        )
-        has_spt_data = has_main or has_nval
+    # A table that gave no SPT results was emptied above: what is left holds
+    # the tests of the borehole, with or without a number.
+    has_spt_data = not spt_table.empty
 
     # Check if geology_table has any rows with non-empty soil_types
     has_soil_data = (
@@ -1470,6 +1472,8 @@ def _with_counts_from_increments(
         and :func:`geotech_extract.borehole.increments.are_lengths`), and
         in a test whose total is the first half of its main drive (see
         :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
+        An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
+        :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`).
         An ``ISPT_NVAL`` that the file gives is kept. Then a row of the
         report for each such test, without the record and the file.
     """
@@ -1501,6 +1505,10 @@ def _with_counts_from_increments(
             reason = of_the_borehole
         elif increments.is_half_of_the_main_drive(main_in_file, blows):
             reason = increments.MAIN_IS_HALF
+        elif increments.is_zero_for_a_refusal(
+            main_in_file, nval_in_file, test.get("ISPT_REP", ""), blows, penetrations
+        ):
+            reason = increments.MAIN_IS_ZERO_FOR_A_REFUSAL
         elif main_in_file is None and nval_in_file is None:
             reason = increments.NO_TOTALS
         else:
@@ -1597,18 +1605,9 @@ def process_borehole_no_exceptions(
             # Update extraction status based on actual results
             if result:
                 report_obj = result.report
-                # Check SPT data: either ISPT_MAIN or ISPT_NVAL should have values
-                extracted_spt = False
-                if not report_obj.spt_measurements.empty:
-                    has_main = (
-                        "ISPT_MAIN" in report_obj.spt_measurements.columns
-                        and not report_obj.spt_measurements["ISPT_MAIN"].eq("").all()
-                    )
-                    has_nval = (
-                        "ISPT_NVAL" in report_obj.spt_measurements.columns
-                        and not report_obj.spt_measurements["ISPT_NVAL"].eq("").all()
-                    )
-                    extracted_spt = has_main or has_nval
+                # The tests of the borehole, with or without a number: a
+                # table that gave no SPT results comes back empty.
+                extracted_spt = not report_obj.spt_measurements.empty
                 extracted_soil = (
                     not report_obj.soil_measurements.empty
                     and report_obj.soil_measurements["soil_types"]

@@ -262,6 +262,21 @@ Changes that alter what the package produces or how it is used.
   `results/spt/ags_spt_increments.csv` gains the columns `reason`,
   `ISPT_MAIN_in_file` and `ISPT_NVAL_in_file`, and its `outcome` now says
   what the increments show rather than what is stored.
+- An `ISPT_MAIN` of 0 in an AGS file is no longer stored for a test that was
+  refused. 1,754 tests of the source data give 0 as the blows of their main
+  drive. Most are a sampler that sank, but in 270 tests of 72 files the
+  ground stopped the sampler in the seating drive and no main drive was
+  driven; 190 of them give no `ISPT_NVAL`, so the 0 was the only number
+  stored for very hard ground. A refusal is told by the file's own cells:
+  an `ISPT_NVAL` of 50 or more (80 tests); or, where the file gives none, a
+  reported result of 50 or more (`N* = 50+`) or increments that show at
+  least ten blows and no main drive. The PDF logs of the same boreholes
+  bear this out: all 238 of these tests that have a PDF test at their depth
+  have a count of 50 or more there. Every other 0 is stored as before.
+  `ISPT_NVAL` and `ISPT_REP` are kept as the file gives them, and
+  `results/spt/ags_spt_increments.csv` lists each such test with the reason
+  `ISPT_MAIN of the file is 0 for a test that was refused`. A borehole whose
+  every test was refused keeps its tests, without numbers.
 - A workbook of the 1990s formats written without its container (a bare
   stream, as some sounding software writes `.xls` files) is read as a
   workbook by the search for velocity profiles. It was read as text and gave
