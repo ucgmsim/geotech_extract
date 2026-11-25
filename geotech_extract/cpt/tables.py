@@ -575,8 +575,10 @@ def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column]
         names all have a column: of several columns with one name, the
         leftmost. A combination without a pore pressure fits only a table
         that has no column of a pore pressure, and a combination fits only
-        if its depth is the depth nearest its cone resistance. None if no
-        combination fits.
+        if the depth nearest its cone resistance has its name for the
+        depth: that depth is the one taken, so of a count of centimetres
+        and a depth in metres that are both named ``Depth``, the one beside
+        the readings. None if no combination fits.
     """
     by_name: dict[str, Column] = {}
     for column in usable:
@@ -591,11 +593,13 @@ def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column]
             continue
         # Where two tables stand side by side, the depth of a table is the
         # one nearest its cone resistance.
-        depth, qc = by_name[combination[0]], by_name[combination[1]]
+        qc = by_name[combination[1]]
         nearest = min(depths, key=lambda c: (abs(c.index - qc.index), c.index))
-        if nearest is not depth:
+        if nearest.name != combination[0]:
             continue
-        return {by_name[name].quantity: by_name[name] for name in wanted}
+        chosen = {by_name[name].quantity: by_name[name] for name in wanted}
+        chosen["depth"] = nearest
+        return chosen
     return None
 
 

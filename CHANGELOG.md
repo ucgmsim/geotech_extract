@@ -397,6 +397,15 @@ Changes that alter what the package produces or how it is used.
   and it was kept for ever: NZGD has since given the numbers of 16 test
   entries to real investigations, 13 of which stayed without a location.
   A record that has any name keeps its assignment as before.
+- A CPT table that gives its depth twice under one name, as a count of
+  centimetres and as a depth in metres (`Depth | Depth (m) | Qc | Fs | U2`,
+  the text files of one make of logger since 2024), gives a trace, with
+  the depth that stands beside the readings. Such a table was refused,
+  with the reason that its names had not been seen together, though they
+  are listed: of several columns with one name the leftmost was taken, and
+  it was not the depth nearest the cone resistance. 3 records of the
+  source data gain a trace, each to the depth NZGD lists for it; no other
+  trace changes.
 - A stage could hang as it finished, until its last worker process was
   killed: `gex build-db` was seen to do so once. `gex` answers the
   termination signal by leaving the interpreter, its worker processes

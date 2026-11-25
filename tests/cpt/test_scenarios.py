@@ -146,6 +146,37 @@ def test_a_logger_file_whose_depth_counts_centimetres(
     assert result.made.judged.startswith("Depth was converted from cm to m")
 
 
+@pytest.mark.parametrize(
+    "names",
+    [
+        "Depth,Depth (m),Qc,Fs,U2,Rf,Temp,Tilt,Dist,Speed,Qt,U2-U0,Time",
+        (
+            "Depth (cm),Depth (m),Qc (Mpa),Fs (kPa),U2 (kPa),Rf,Temp (Deg C),"
+            "Tilt (degrees),Dist,Speed (cm/s),Qt,U2-U0,Time (s)"
+        ),
+    ],
+)
+def test_a_logger_file_with_its_depth_as_a_count_and_in_metres(
+    tmp_path: Path, names: str
+) -> None:
+    # The same make of logger since 2024 (records 235095 and 230556): the count
+    # of centimetres, then the depth in metres, both named as a depth. The
+    # depth beside the readings is the one in metres.
+    rows = synthetic.trace_rows()
+    lines = ["Location:,", "Probe Code:,Mks868", names]
+    for count, (depth, qc, fs, u, time) in enumerate(rows, start=1):
+        lines.append(
+            f"{count},{depth},{qc},{fs * 1000:.1f},{u * 1000:.1f},0.5,25.3,1.8,0.01,"
+            f"1.7,{qc},{u * 1000 - 1:.1f},{time}"
+        )
+
+    result = _only_result(tmp_path, "\n".join(lines))
+
+    assert result.made is not None, result.report["reason"]
+    _assert_is_the_synthetic_trace(result.made.data)
+    assert result.report["depth_header"] == "Depth (m)"
+
+
 def test_a_depth_that_is_the_same_on_every_row_gives_no_trace(tmp_path: Path) -> None:
     # The file's only "Depth" is zero on every row: nothing to place the
     # readings by.
