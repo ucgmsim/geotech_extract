@@ -82,6 +82,7 @@ SEVERAL_COLUMNS = (
     "is not said"
 )
 ORIGIN_NOT_UNDERSTOOD = "what its cell of origin says is not understood"
+ORIGIN_UNKNOWN = "its origin is said to be unknown"
 NOT_WHOLE_CENTIMETRES = (
     "is not a whole number of centimetres under a label in centimetres, over "
     "depths in metres"
@@ -1497,6 +1498,9 @@ class _Reader:
         if origin is not None:
             if origin[0] is None:
                 why_refused = ORIGIN_NOT_UNDERSTOOD
+            elif origin[0] == labels.NOT_GIVEN:
+                # The field then holds the depth of the hole, not a level.
+                why_none = ORIGIN_UNKNOWN
             elif origin[0]:
                 kind = origin[0]
                 says_measured = kind == labels.MEASURED
@@ -1575,9 +1579,65 @@ class _Reader:
         bool
             Whether the words were understood. Findings are kept if so. A
             level of 0 in words is not given: a 0 is a level only where
-            the words say the water stands at the surface.
+            the words say the water stands at the surface. In a remark, the
+            sentence a logging program writes of the field measurement
+            (``Field water measurement: Measured after testing, depth: 1.85
+            m``) gives its depth as what its method says it is, unless the
+            depth is 0; what else the remark says is read as any remark.
         """
         words = " ".join(labels.DISCLAIMER.sub(" ", text.lower()).split())
+        field = None if alone else labels.FIELD_MEASUREMENT.search(words)
+        what = (
+            ""
+            if field is None
+            else labels.FIELD_METHODS.get(" ".join(field[1].split()), "")
+        )
+        depth = 0.0 if field is None else abs(float(field[2].replace(" ", "")))
+        if field is None or not what or depth >= _DEEPEST_M:
+            return self._read_the_water_words(place, label, text, words, kind, alone)
+        if depth and what in (labels.MEASURED, labels.ASSUMED):
+            self._add(GROUNDWATER_LEVEL, depth, what, place, label, text)
+        before = len(self.findings)
+        rest = f"{words[: field.start()]} {words[field.end() :]}".strip()
+        self._read_the_water_words(place, label, text, rest, kind, alone)
+        told_again = any(
+            finding.quantity == COLLAPSE_DEPTH for finding in self.findings[before:]
+        )
+        if depth and what == COLLAPSE_DEPTH and not told_again:
+            self._add(COLLAPSE_DEPTH, depth, labels.STATED, place, label, text)
+        return True
+
+    def _read_the_water_words(
+        self,
+        place: tuple[int, int],
+        label: str,
+        text: str,
+        words: str,
+        kind: str,
+        alone: bool,
+    ) -> bool:
+        """Read what words say of the groundwater and of a collapse.
+
+        Parameters
+        ----------
+        place : tuple[int, int]
+            The row and the column of the label.
+        label : str
+            The label as written.
+        text : str
+            The cell as written.
+        words : str
+            The words of the cell that are read, in lower case.
+        kind : str
+            The kind of level the label states.
+        alone : bool
+            Whether the words stand in the place of a groundwater level.
+
+        Returns
+        -------
+        bool
+            Whether the words were understood. Findings are kept if so.
+        """
         if alone and words in labels.NO_VALUE_WORDS:
             self._add(GROUNDWATER_LEVEL, None, labels.NOT_GIVEN, place, label, text)
             return True
@@ -1714,14 +1774,16 @@ class _Reader:
                     TERMINATION_REASON, None, reason[0], at, written, text, reason[1]
                 )
                 reason_of_the_log = self.findings[-1] if entries else None
-            self._read_water_words(at, written, text, labels.STATED, alone=False)
+            understood = self._read_water_words(
+                at, written, text, labels.STATED, alone=False
+            )
             predrill = labels.PREDRILL_IN_WORDS.search(text.lower())
             depth = None if predrill is None else _depth_in_words(predrill, alone=False)
             if depth is not None:
                 self._add(
                     PREDRILL_DEPTH, depth[0], labels.STATED, at, written, text, depth[1]
                 )
-            if len(self.findings) > before:
+            if len(self.findings) > before or understood:
                 self.used.add((row, column))
                 if not entries:
                     return
@@ -1936,9 +1998,10 @@ def _kind_of_an_origin(text: str) -> str | None:
     str or None
         The kind of level the words name, wherever in the cell they stand:
         estimated, assumed, or measured (also for water that stands at the
-        surface). Empty for an origin that is unknown or not given, which
-        leaves the level a stated one. None for words that are not
-        understood, or that say the level was not measured.
+        surface). ``not given`` for an origin that is unknown: its level is
+        none. Empty for an origin that is not given, which leaves the level
+        a stated one. None for words that are not understood, or that say
+        the level was not measured.
     """
     words = text.lower()
     if labels.SAYS_ESTIMATED.search(words):
@@ -1947,7 +2010,9 @@ def _kind_of_an_origin(text: str) -> str | None:
         return labels.ASSUMED
     if labels.NEGATED.search(words):
         return None
-    if words in labels.NO_VALUE_WORDS or labels.ORIGIN_UNKNOWN.search(words):
+    if labels.ORIGIN_UNKNOWN.search(words):
+        return labels.NOT_GIVEN
+    if words in labels.NO_VALUE_WORDS:
         return ""
     if labels.SAYS_MEASURED.search(words) or labels.AT_THE_SURFACE.search(words):
         return labels.MEASURED
@@ -2106,6 +2171,7 @@ def _level_in_words(words: str, alone: bool) -> tuple[tuple[float, str], str] | 
             *patterns,
             labels.LEVEL_AFTER_MEASURED,
             labels.LEVEL_BEFORE_THE_WATER,
+            labels.LEVEL_WHERE_WATER_WAS_MET,
         )
     for sentence in sentences:
         for pattern in patterns:

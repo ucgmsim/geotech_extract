@@ -266,7 +266,6 @@ def test_the_origin_of_a_level_is_read_in_the_column_of_the_level() -> None:
         ("Assumed (office)", labels.ASSUMED),
         ("Measured with dipmeter ", labels.MEASURED),
         ("Measured through intalled piezometer", labels.MEASURED),
-        ("Unknown", labels.STATED),
     ],
 )
 def test_the_origin_is_found_by_its_words(origin: str, kind: str) -> None:

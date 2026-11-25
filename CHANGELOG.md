@@ -374,8 +374,36 @@ Changes that alter what the package produces or how it is used.
   one contractor's workbooks since 2025. 51 records of the source data
   hold it and nothing else that gives a trace; no other sheet holds these
   names.
+- The values beside a CPT trace are read under the labels of the records
+  made since 2024. Counted in findings over the 60,398 CPT records of the
+  source data, 281 of 154,092 change and the others stay as they were:
+  - The sentence that one logging program writes into the remark of the
+    office, `Field water measurement: <method>, depth: # m`, gives its
+    depth as what its method says it is: a measured level for `Measured
+    after testing` (107 sheets), an assumed level for `Assumed from near
+    by source` (1), the depth of the collapse for `Hole collapse` (9), and
+    nothing for `Unknown`. A depth of 0 is what the sentence holds where
+    nothing was got, and gives nothing. What the operator added after
+    `comments:` is read as any remark.
+  - `Other Testing:` is read as a remark for the collapse of the hole
+    (`Hole collapsed (Dry) at 2.25 m`: 33 sheets, each also says that no
+    water was met) and for a predrill (8), but not for the reason the
+    sounding ended, which stands in the comments.
+  - `Cone Tip Net Area Ratio (a):` gives the area ratio of the cone (51
+    sheets); `Sleeve Friction Net Area Ratio (b):` is known as the
+    sleeve's and is not read.
+  - `Water depth (m): 3.90m (Water encountered)` gives a stated level (18
+    sheets); `Ground water measured:` gives a measured level (6; 2 say that
+    the hole had collapsed); the note `Water level determined with
+    electronic dip meter.` beside a level makes it measured (4).
 
 ### Fixed
+
+- A groundwater level whose cell of origin says `Unknown` is not stored
+  (`not given`). It was stored as a stated level. The program that writes
+  that origin fills the field of the level with the depth of the hole: so
+  in all 9 sheets of the source data that hold a level beside it (4.54 m
+  in a hole of 4.54 m whose remark says "No water at EOH").
 
 - A record that NZGD lists with latitude and longitude 0 is placed by its
   northing and easting. NZGD lists the records made since its relaunch of

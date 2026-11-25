@@ -1466,3 +1466,265 @@ def test_a_refused_value_is_never_chosen() -> None:
     assert chosen[CONE_AREA_RATIO] is None
     assert chosen[TERMINATION_REASON] is None
     assert chosen[PREDRILL_DEPTH] is None
+
+
+# The sheets of the records made since 2024.
+
+
+def test_a_level_whose_origin_is_unknown_is_not_given() -> None:
+    # 242686, SCP_242686_372375.xlsx, sheet CPT Setup: the level is the depth
+    # of the hole (4.54 m, "No water at EOH"), as in all 9 sheets of the
+    # source data that hold a level beside this origin.
+    grid = [
+        ["Predrill (m)", "Water Level (m)", "Water Level Origin", "Sleeve Offset"],
+        [0, 4.54, "Unknown", 0.09],
+    ]
+
+    reading = supplemental.read_grid(grid)
+
+    (level,) = (f for f in reading.findings if f.quantity == GROUNDWATER_LEVEL)
+    assert (level.value, level.kind) == (None, labels.NOT_GIVEN)
+    assert level.note == "its origin is said to be unknown"
+    assert reading.unread == ()
+
+
+_HEAD_OF_THE_TEST = [
+    "Hole Depth (m)",
+    "Termination Reason",
+    "Remarks Office",
+    "Remarks Field",
+]
+
+
+def _told_of_the_test(remark: str) -> supplemental.Reading:
+    # The sheet Test Information of a logging program: the remark of the
+    # office stands under its head.
+    return supplemental.read_grid([_HEAD_OF_THE_TEST, [4.6, EMPTY, remark, EMPTY]])
+
+
+def test_the_sentence_of_a_field_measurement_gives_a_measured_level() -> None:
+    # 235688, SCP_235688_360726.xlsx, sheet Test Information; 251410, where
+    # other words stand before the sentence.
+    alone = "Field water measurement: Measured after testing, depth: 1.85 m"
+    after_words = (
+        "Repeat test due to issue with initial test. Field water measurement: "
+        "Measured after testing, depth: 1.8 m"
+    )
+
+    for remark, depth in ((alone, 1.85), (after_words, 1.8)):
+        reading = _told_of_the_test(remark)
+
+        assert [(f.quantity, f.value, f.kind) for f in reading.findings] == [
+            (GROUNDWATER_LEVEL, depth, labels.MEASURED)
+        ]
+        assert reading.findings[0].written == remark
+        assert reading.unread == ()
+
+
+def test_the_sentence_of_a_level_assumed_from_nearby_gives_an_assumed_level() -> None:
+    # 254898, SCP_254898_400442.xlsx, sheet Test Information.
+    reading = _told_of_the_test(
+        "Field water measurement: Assumed from near by source, depth: 1 m, comments: Ok"
+    )
+
+    assert [(f.quantity, f.value, f.kind) for f in reading.findings] == [
+        (GROUNDWATER_LEVEL, 1.0, labels.ASSUMED)
+    ]
+    assert reading.unread == ()
+
+
+def test_the_sentence_of_a_hole_that_collapsed_gives_the_depth_of_the_collapse() -> (
+    None
+):
+    # 250360, CPT_TT283174_Raw01.xlsx; 240686 and 249292, where the comment
+    # gives the same depth again: one collapse depth, no level.
+    alone = "Field water measurement: Hole collapse, depth: 5.6 m"
+    twice = (
+        "Field water measurement: Hole collapse, depth: 2 m, comments: "
+        "Hole collapsed at at 2m"
+    )
+    twice_below_ground = (
+        "Field water measurement: Hole collapse, depth: 1.3 m, comments: "
+        "Hole collapse at 1.3m BGL"
+    )
+
+    for remark, depth in ((alone, 5.6), (twice, 2.0), (twice_below_ground, 1.3)):
+        reading = _told_of_the_test(remark)
+
+        assert [(f.quantity, f.value, f.kind) for f in reading.findings] == [
+            (COLLAPSE_DEPTH, depth, labels.STATED)
+        ]
+        assert reading.unread == ()
+
+
+def test_a_depth_of_zero_in_the_sentence_of_a_field_measurement_is_none() -> None:
+    # 235689 (nothing was measured); 238637 (the comment tells of the
+    # collapse); 242686 (the method is unknown and the comment says why).
+    nothing = _told_of_the_test("Field water measurement: Hole collapse, depth: 0 m")
+    collapsed = _told_of_the_test(
+        "Field water measurement: Hole collapse, depth: 0 m, comments: "
+        "Hole collapsed at 0.8m no water"
+    )
+    dry = _told_of_the_test(
+        "Field water measurement: Unknown, depth: 0 m, comments: No water at EOH"
+    )
+
+    assert nothing.findings == ()
+    assert nothing.unread == ()
+    assert [(f.quantity, f.value, f.kind) for f in collapsed.findings] == [
+        (COLLAPSE_DEPTH, 0.8, labels.STATED),
+        (GROUNDWATER_LEVEL, None, labels.NOT_ENCOUNTERED),
+    ]
+    assert [(f.quantity, f.value, f.kind) for f in dry.findings] == [
+        (GROUNDWATER_LEVEL, None, labels.NOT_ENCOUNTERED)
+    ]
+
+
+def test_a_field_measurement_by_a_method_that_is_not_known_is_reported() -> None:
+    remark = "Field water measurement: Piezometer nearby, depth: 2.1 m"
+
+    reading = _told_of_the_test(remark)
+
+    assert reading.findings == ()
+    assert [cell.text for cell in reading.unread] == [remark]
+
+
+def test_a_level_measured_in_the_field_and_one_estimated_are_both_kept() -> None:
+    # 238951-like sheets of one file: the sheet CPT Setup calls its level
+    # estimated, the remark of the sheet Test Information says that the same
+    # depth was measured after testing (9 records, such as 242263).
+    setup = supplemental.read_grid(
+        [
+            ["Predrill (m)", "Water Level (m)", "Water Level Origin"],
+            [0, 1.5, "Estimated"],
+        ]
+    )
+    told = _told_of_the_test(
+        "Field water measurement: Measured after testing, depth: 1.5 m"
+    )
+
+    chosen = supplemental.choose({"a.xlsx": [*setup.findings, *told.findings]})
+
+    level, assumed = chosen[GROUNDWATER_LEVEL], chosen[ASSUMED_GROUNDWATER_LEVEL]
+    assert level is not None and (level.value, level.kind) == (1.5, labels.MEASURED)
+    assert assumed is not None and (assumed.value, assumed.kind) == (
+        1.5,
+        labels.ESTIMATED,
+    )
+
+
+def test_the_area_ratio_of_the_cone_tip_is_read_and_not_that_of_the_sleeve() -> None:
+    # 254622, SCP_254622_399351.xlsx, sheet Cover Page.
+    grid = [
+        ["Offset between Tip and Sleeve Sensors:", EMPTY, "TE2"],
+        ["Cone Tip Net Area Ratio (a):", EMPTY, 0.8137],
+        ["Sleeve Friction Net Area Ratio (b):", EMPTY, -0.0005],
+    ]
+
+    reading = supplemental.read_grid(grid)
+
+    assert [(f.quantity, f.value) for f in reading.findings] == [
+        (CONE_AREA_RATIO, 0.8137)
+    ]
+    assert reading.unread == ()
+
+
+def test_water_that_was_encountered_at_a_depth_is_a_level() -> None:
+    # 254622 and 253508, sheet Cover Page: the depth at which water was met,
+    # or to which the hole was dry.
+    met = [["Water depth (m):", "3.90m (Water encountered)"]]
+    dry = [["Water depth (m):", "7.45m (Dry)"]]
+
+    reading = supplemental.read_grid(met)
+
+    assert [(f.value, f.kind) for f in reading.findings] == [(3.9, labels.STATED)]
+    assert reading.unread == ()
+    assert _values(dry, GROUNDWATER_LEVEL) == [(None, labels.NOT_ENCOUNTERED)]
+
+
+def test_a_label_that_says_the_groundwater_was_measured() -> None:
+    # 234410, 242428 and 242411, sheet INFO.
+    unable = [["GROUND WATER MEASURED:", "unable to measure, hole collapse"]]
+
+    assert _values([["GROUND WATER MEASURED:", "1.3m"]], GROUNDWATER_LEVEL) == [
+        (1.3, labels.MEASURED)
+    ]
+    assert _values([["GROUND WATER MEASURED:", ".8m"]], GROUNDWATER_LEVEL) == [
+        (0.8, labels.MEASURED)
+    ]
+    assert _values(unable, GROUNDWATER_LEVEL) == [(None, labels.NOT_GIVEN)]
+    assert _found(unable, COLLAPSE_DEPTH) == []
+    assert supplemental.read_grid(unable).unread == ()
+
+
+def test_a_note_of_an_electronic_dip_meter_makes_the_level_measured() -> None:
+    # 235878, SCP_235878_361087.xls, sheet CPT01 WRE8701_002_R001.
+    note = "Water level determined with electronic dip meter."
+    grid = [["Water level (m):", -0.86, EMPTY, note], ["Reference level:", EMPTY]]
+
+    reading = supplemental.read_grid(grid)
+
+    assert [(f.value, f.kind) for f in reading.findings] == [(0.86, labels.MEASURED)]
+    assert reading.unread == ()
+
+
+def test_a_hole_that_collapsed_dry_is_told_under_the_other_testing() -> None:
+    # 242460, SCP_242460_371862.xlsx, sheet TabulatedData.
+    grid = [
+        ["Assumed GWL:", 2.4, "m below ground level"],
+        ["Max Depth:", 4.5, "m below ground level"],
+        ["Other Testing:", "Hole collapsed (Dry) at 2.25 m"],
+    ]
+
+    reading = supplemental.read_grid(grid)
+
+    assert [(f.quantity, f.value, f.kind) for f in reading.findings] == [
+        (GROUNDWATER_LEVEL, 2.4, labels.ASSUMED),
+        (COLLAPSE_DEPTH, 2.25, labels.STATED),
+        (GROUNDWATER_LEVEL, None, labels.NOT_ENCOUNTERED),
+    ]
+    assert reading.unread == ()
+
+
+def test_what_else_stands_under_the_other_testing_gives_nothing() -> None:
+    # 1, CPT_1_AGS01.xls (the choices the form prints); 242933; 3.
+    for written in (
+        "(Options = 'Dissipation' and/or 'Seismic Downhole')",
+        "Dissipation at 9.34 m - refer to relevant attachment",
+        "Seismic Downhole",
+    ):
+        reading = supplemental.read_grid([["Other Testing:", written]])
+
+        assert reading.findings == ()
+        assert reading.unread == ()
+
+
+def test_what_the_other_testing_tells_is_not_why_the_sounding_ended() -> None:
+    # 243123, CPT_TT269152_Raw01.xlsx, sheet TabulatedData: the reason stands
+    # in the comments.
+    grid = [
+        ["Other Testing:", "None. Anchors refused at 0.7 mbgl due to shallow gravels."],
+        ["Comments:", "Test refusal at 0.36 m >10 MPa, anchor failure"],
+    ]
+
+    reason = _one(grid, TERMINATION_REASON)
+
+    assert (reason.kind, reason.label) == (labels.TIP_RESISTANCE, "Comments:")
+
+
+def test_a_predrill_told_under_the_other_testing_is_read() -> None:
+    # 254780, CPT_TT290542_Raw01.xlsx, sheet TabulatedData: the field of the
+    # predrill was left at 0.
+    grid = [
+        ["Pre-Drill:", 0, "m below ground level"],
+        ["Other Testing:", "Predrill 1.25 m - Sand backfilled"],
+    ]
+
+    reading = supplemental.read_grid(grid)
+    chosen = supplemental.choose({"a.xlsx": reading.findings})[PREDRILL_DEPTH]
+
+    assert _values(grid, PREDRILL_DEPTH) == [
+        (0.0, labels.STATED),
+        (1.25, labels.STATED),
+    ]
+    assert chosen is not None and chosen.value == 1.25

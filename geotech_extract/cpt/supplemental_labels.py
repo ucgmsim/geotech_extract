@@ -298,6 +298,7 @@ LABELS: dict[str, Label] = {
     "dipped gwl (m)": _groundwater(kind=MEASURED),
     "dipped gwl(m)": _groundwater(kind=MEASURED),
     "measured gwl": _groundwater(kind=MEASURED),
+    "ground water measured": _groundwater(kind=MEASURED),
     "water depth (m): measured using dipmeter": _groundwater(kind=MEASURED),
     "swl": _groundwater(_EITHER),
     "gwl": _groundwater(_EITHER),
@@ -349,6 +350,7 @@ LABELS: dict[str, Label] = {
     "net cone area ratio": Label(CONE_AREA_RATIO),
     "tip net area ratio": Label(CONE_AREA_RATIO),
     "cone tip net area ratio": Label(CONE_AREA_RATIO),
+    "cone tip net area ratio (a)": Label(CONE_AREA_RATIO),
     "net surface area quotient of cone tip": Label(CONE_AREA_RATIO, _EITHER),
     "area ratio": Label(CONE_AREA_RATIO),
     "conea area ratio": Label(CONE_AREA_RATIO),
@@ -397,6 +399,9 @@ LABELS: dict[str, Label] = {
     "notes": Label(REMARK),
     "observations during testing": Label(REMARK),
     "observations made during test": Label(REMARK, _EITHER),
+    # Beside the other tests of the hole one form tells of its collapse
+    # ("Hole collapsed (Dry) at 2.25 m") and of its predrill.
+    "other testing": Label(REMARK),
     "soil description": Label(REMARK, (DOWN,)),
     # The lines of prose under this head (the sheets "ASTM Control").
     "test description": Label(REMARK, (DOWN,)),
@@ -414,10 +419,16 @@ WITHOUT_SPACES: dict[str, Label] = {
 # What the cell of an origin says of its level, by its words: where a level
 # is from is said in many ways ("Estimated below", "Measured with dipmeter").
 ORIGIN_UNKNOWN = re.compile(r"^unknown$")
-"""An origin that leaves its level a stated one."""
+"""An origin that says the level is not known.
+
+The program that writes it fills the field of the level with the depth of
+the hole: so in all 9 sheets of the source data that hold a level beside
+this origin (242686: 4.54 m in a hole of 4.54 m, "No water at EOH").
+"""
 
 METHOD_NOTES: dict[str, str] = {
     "water level determined with electric dip meter": MEASURED,
+    "water level determined with electronic dip meter.": MEASURED,
 }
 """Notes that stand in the row of a level and say how it was got."""
 
@@ -486,6 +497,7 @@ NOT_ENCOUNTERED_IN_A_REMARK = re.compile(
     r"\bno (?:ground ?)?water\b|\bno gwl?\b"
     r"|\b(?:ground ?water|gwl?|water) not encountered\b|\bw/l dry\b|\bdry hole\b"
     r"|\b(?:dipped|measured) dry\b|\bhole (?:was |is )?dry\b"
+    r"|\bhole collapsed \(dry\)"
 )
 # Water that stands at the surface was seen there: said of the water at the
 # start of the words or of a part of them ("0.0 - water at surface"), not
@@ -523,7 +535,7 @@ COLLAPSE = re.compile(rf"\b{_COLLAPSED}\b")
 # The depth of a collapse: after the word; or before it, where the words
 # end with the collapse ("17.45m Collapse/SWL 3.3m" is no collapse at 17.45).
 COLLAPSE_DEPTH_AFTER = re.compile(
-    rf"\b{_COLLAPSED}\b(?:\s+(?:and|wet|dry|in|hole|when|measured|dipped))*"
+    rf"\b{_COLLAPSED}\b(?:\s+\(?(?:and|wet|dry|in|hole|when|measured|dipped)\)?)*"
     r"[\s(:@-]*(?:(?:at|to)[\s@-]*)?"
     rf"(?:approx\.?\s*|about\s*|~\s*)?{_NUMBER}\s*{_UNIT}?\b"
 )
@@ -569,6 +581,33 @@ LEVEL_AFTER_MEASURED = re.compile(
 LEVEL_BEFORE_THE_WATER = re.compile(
     rf"^{_NUMBER}\s*{_UNIT}\s+(?:water level|gwl|ground ?water)\b"
 )
+# In the place of a level one form says whether the depth is of water or of
+# a dry hole ("3.90m (Water encountered)", "7.45m (Dry)").
+LEVEL_WHERE_WATER_WAS_MET = re.compile(
+    rf"^{_NUMBER}\s*{_UNIT}\s*\(water encountered\)$"
+)
+# The sentence a logging program writes into the remark of the office: how
+# the water was looked for in the field, the depth that was got, and what
+# the operator added.
+FIELD_MEASUREMENT = re.compile(
+    r"\bfield water measurement:\s*([^,:]+?)\s*,\s*depth:\s*"
+    rf"{_NUMBER}\s*m\b(?:\s*,\s*comments:)?"
+)
+FIELD_METHODS: dict[str, str] = {
+    "measured after testing": MEASURED,
+    "assumed from near by source": ASSUMED,
+    "hole collapse": COLLAPSE_DEPTH,
+    "unknown": NOT_GIVEN,
+}
+"""What the depth of a field measurement is, by the method the sentence names.
+
+The kind of level; the depth of the collapse, where the hole had collapsed
+(the depth is that of the comment in the two sheets that give both:
+240686, 249292); no depth at all for a method that is unknown. A depth of 0
+is what the sentence holds where nothing was got (69 of the 78 sentences of
+a collapse).
+"""
+
 # A sentence that stands alone, under no label, and gives the level the
 # investigator estimated or assumed.
 SENTENCE_OF_A_LEVEL = re.compile(
@@ -661,8 +700,14 @@ TESTED_TO_ITS_END = re.compile(
     r"\b(?:tested|completed|proceeded|conducted|continued)\b[^.]*"
     r"\bto (?:the )?(?:target|refusal)\b|^to (?:the )?target\b"
 )
-NARRATIVES = frozenset({"test description"})
-"""The labels of remarks under which a description in prose stands."""
+NARRATIVES = frozenset({"test description", "other testing"})
+"""The labels of remarks that do not say why the sounding ended.
+
+Under them stands a description in prose, or what else was done in the hole
+("Anchors refused at 0.7 mbgl due to shallow gravels" beside the other
+tests of 243123, whose comments give the reason): a reason is read there
+only from words that say how far the sounding was tested.
+"""
 
 # Words that say the sounding paused, or was taken up again down the same
 # hole: what stopped it then did not end it.
@@ -710,6 +755,9 @@ NOT_VALUES: dict[str, str] = {
     "sleevearearatio": "the area ratio of the sleeve, not of the cone",
     "sleeve_area_ratio": "the area ratio of the sleeve, not of the cone",
     "net surface area quotient of friction casing": (
+        "the area ratio of the sleeve, not of the cone"
+    ),
+    "sleeve friction net area ratio (b)": (
         "the area ratio of the sleeve, not of the cone"
     ),
     "beta factor": "a factor of the sleeve",
