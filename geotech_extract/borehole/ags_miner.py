@@ -838,6 +838,53 @@ def _filter_by_investigation(
         return df.iloc[0:0].copy()
 
 
+@lru_cache(maxsize=8)
+def _density_patterns(
+    density_related_keywords: tuple[str, ...],
+) -> tuple[re.Pattern[str], ...]:
+    """Build the patterns that find density words in a soil description.
+
+    There are over a thousand of them (each modifier with each word), so
+    they are compiled once for a set of words and kept.
+
+    Parameters
+    ----------
+    density_related_keywords : tuple[str, ...]
+        Lowercase words that mark a density description.
+
+    Returns
+    -------
+    tuple[re.Pattern[str], ...]
+        The patterns, the longest first, so that a word with its modifier
+        ("very dense") is found before the word alone.
+    """
+    # Separate single-word and multi-word keywords
+    single_word_keywords = [
+        kw for kw in density_related_keywords if " " not in kw and "-" not in kw
+    ]
+    multi_word_keywords = [
+        kw for kw in density_related_keywords if " " in kw or "-" in kw
+    ]
+
+    patterns = []
+    # First, add patterns with modifiers + single-word keywords (most specific)
+    for modifier_pattern, _modifier_text in constants.DENSITY_MODIFIERS:
+        for keyword in single_word_keywords:
+            patterns.append(rf"{modifier_pattern}\s+{re.escape(keyword)}\b")
+
+    # Then add multi-word keywords (they may already contain modifiers)
+    for keyword in multi_word_keywords:
+        patterns.append(re.escape(keyword))
+
+    # Finally, add standalone single-word keywords (least specific)
+    for keyword in single_word_keywords:
+        patterns.append(rf"\b{re.escape(keyword)}\b")
+
+    # Sort patterns by length (longest first) to prioritize more specific matches
+    patterns.sort(key=len, reverse=True)
+    return tuple(re.compile(pattern, re.IGNORECASE) for pattern in patterns)
+
+
 def _extract_density_from_description(
     description: str, density_related_keywords: Sequence[str]
 ) -> list[str]:
@@ -866,45 +913,11 @@ def _extract_density_from_description(
 
     description_str = str(description).lower()
 
-    # Build patterns: (pattern_regex, expected_output_text)
-    patterns = []
-
-    # Separate single-word and multi-word keywords
-    single_word_keywords = [
-        kw for kw in density_related_keywords if " " not in kw and "-" not in kw
-    ]
-    multi_word_keywords = [
-        kw for kw in density_related_keywords if " " in kw or "-" in kw
-    ]
-
-    # First, add patterns with modifiers + single-word keywords (most specific)
-    for modifier_pattern, modifier_text in constants.DENSITY_MODIFIERS:
-        for keyword in single_word_keywords:
-            keyword_escaped = re.escape(keyword)
-            pattern = rf"{modifier_pattern}\s+{keyword_escaped}\b"
-            patterns.append((pattern, f"{modifier_text} {keyword}"))
-
-    # Then add multi-word keywords (they may already contain modifiers)
-    for keyword in multi_word_keywords:
-        keyword_escaped = re.escape(keyword)
-        pattern = rf"{keyword_escaped}"
-        patterns.append((pattern, keyword))
-
-    # Finally, add standalone single-word keywords (least specific)
-    for keyword in single_word_keywords:
-        keyword_escaped = re.escape(keyword)
-        pattern = rf"\b{keyword_escaped}\b"
-        patterns.append((pattern, keyword))
-
     found_phrases = []
     matched_positions = set()  # Track positions to avoid overlapping matches
 
-    # Sort patterns by length (longest first) to prioritize more specific matches
-    patterns.sort(key=lambda x: len(x[0]), reverse=True)
-
-    for pattern, expected_text in patterns:
-        matches = re.finditer(pattern, description_str, re.IGNORECASE)
-        for match in matches:
+    for pattern in _density_patterns(tuple(density_related_keywords)):
+        for match in pattern.finditer(description_str):
             start_pos = match.start()
             end_pos = match.end()
 

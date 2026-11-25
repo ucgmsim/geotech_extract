@@ -235,6 +235,11 @@ Changes that alter what the package produces or how it is used.
   90 days) to it. Before, the window compared the dates on which the records
   were uploaded, in a form it could not read, so it never applied: two
   soundings made months apart at one place could be merged as one.
+- Mining the AGS files of boreholes is about seven times faster: 2.5
+  minutes for the 6,639 files of the source data, before 17. The patterns
+  that find density words in soil descriptions (over a thousand) were built
+  again for every description, which took nine tenths of the time; they are
+  now built once. What is mined is the same.
 
 ### Fixed
 
