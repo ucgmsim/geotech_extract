@@ -67,6 +67,15 @@ def build_record_index(
     if not assignments_path.exists():
         print(f"ERROR: {assignments_path} not found.")
         return 1
+    catalog, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
+    if from_grid:
+        print(
+            "Records placed by their Northings/Eastings, for want of a Latitude and"
+            f" Longitude: {len(from_grid)}"
+        )
+    if nowhere:
+        shown = nowhere if len(nowhere) <= 20 else [*nowhere[:20], "..."]
+        print(f"Records with no place at all ({len(nowhere)}): {shown}")
     sidecar = pd.read_csv(assignments_path)
     district_gdf = gpd.read_file(district_boundaries)
     suburbs_gdf = gpd.read_file(suburb_boundaries)

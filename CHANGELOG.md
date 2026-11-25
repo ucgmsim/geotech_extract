@@ -371,6 +371,23 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A record that NZGD lists with latitude and longitude 0 is placed by its
+  northing and easting. NZGD lists the records made since its relaunch of
+  November 2024 that way (22,275 of 220,458 on 25 November 2026), with
+  their place in `Northings` and `Eastings` only. `gex index` took the
+  latitude and longitude alone, so such a record had no region, district,
+  city or suburb, no model values, a latitude and longitude of 0 in the
+  database, and stood at one point with every other such record when
+  duplicates were looked for. The northing and easting are New Zealand
+  Transverse Mercator 2000 coordinates whatever system `EpsgCode` names:
+  they agree with the latitude and longitude to within 10 m in 198,305 of
+  the 198,321 records that give both. A record that gives a latitude and
+  longitude keeps it. `gex index` says how many records it placed this
+  way, and names the records that have no place either way. A workspace
+  whose index was built from such a catalog before this change holds
+  those records as `unclassified` in its location assignments, which are
+  never changed once made: start its assignments again from a copy made
+  before.
 - A stage could hang as it finished, until its last worker process was
   killed: `gex build-db` was seen to do so once. `gex` answers the
   termination signal by leaving the interpreter, its worker processes

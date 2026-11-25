@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 from qcore import coordinates
 
@@ -42,6 +43,12 @@ RAW_CATALOG_COLUMNS = [
 NZTM_COLUMNS = ["nztm_y", "nztm_x"]
 INDEX_COLUMNS = RAW_CATALOG_COLUMNS + LOCATION_COLUMNS + NZTM_COLUMNS + MODEL_COLUMNS
 
+# A northing and an easting inside these can be a place in New Zealand
+# Transverse Mercator 2000 (the country lies well inside them); a pair outside
+# them is in another system, or is not a place.
+NZTM_NORTHING_BOUNDS = (4_700_000.0, 6_300_000.0)
+NZTM_EASTING_BOUNDS = (1_000_000.0, 2_200_000.0)
+
 
 def load_catalog(path: Path) -> pd.DataFrame:
     """Load the investigation catalog, rename Id to nzgd_id, reject duplicates."""
@@ -52,10 +59,72 @@ def load_catalog(path: Path) -> pd.DataFrame:
     return df
 
 
+def _not_given(first: pd.Series, second: pd.Series) -> pd.Series:
+    """Rows where a pair of coordinates is missing, or is 0 for both."""
+    return first.isna() | second.isna() | ((first == 0) & (second == 0))
+
+
+def place_by_northing_and_easting(
+    catalog_df: pd.DataFrame,
+) -> tuple[pd.DataFrame, list[int], list[int]]:
+    """Give a latitude and longitude to the records listed without one.
+
+    NZGD lists the records made since its relaunch of November 2024 with
+    `Latitude` and `Longitude` 0, and their place in `Northings` and
+    `Eastings` only. Those two are New Zealand Transverse Mercator 2000
+    coordinates whatever `EpsgCode` says (it names the system the record was
+    uploaded in): where a record has both, they agree to within 10 m in
+    198,305 of 198,321 records. So a record without a latitude and longitude
+    is placed by its northing and easting, and one that has a latitude and
+    longitude keeps it.
+
+    Parameters
+    ----------
+    catalog_df : pd.DataFrame
+        The investigation catalog, with the columns `nzgd_id`, `Latitude`,
+        `Longitude`, `Northings` and `Eastings`.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, list[int], list[int]]
+        A copy of the catalog with `Latitude` and `Longitude` filled where
+        they were missing or both 0; the records filled; and the records that
+        have no place either way, whose `Latitude` and `Longitude` are left
+        as listed.
+    """
+    latitude = pd.to_numeric(catalog_df["Latitude"], errors="coerce").astype(float)
+    longitude = pd.to_numeric(catalog_df["Longitude"], errors="coerce").astype(float)
+    northing = pd.to_numeric(catalog_df["Northings"], errors="coerce").astype(float)
+    easting = pd.to_numeric(catalog_df["Eastings"], errors="coerce").astype(float)
+    unplaced = _not_given(latitude, longitude)
+    on_the_grid = northing.between(*NZTM_NORTHING_BOUNDS) & easting.between(
+        *NZTM_EASTING_BOUNDS
+    )
+    fill = unplaced & on_the_grid
+    if fill.any():
+        latitude_longitude = coordinates.nztm_to_wgs_depth(
+            np.column_stack([northing[fill], easting[fill]])
+        )
+        latitude = latitude.mask(
+            fill, pd.Series(latitude_longitude[:, 0], fill[fill].index)
+        )
+        longitude = longitude.mask(
+            fill, pd.Series(latitude_longitude[:, 1], fill[fill].index)
+        )
+    out = catalog_df.copy()
+    out["Latitude"] = catalog_df["Latitude"].where(~fill, latitude)
+    out["Longitude"] = catalog_df["Longitude"].where(~fill, longitude)
+    return (
+        out,
+        catalog_df.loc[fill, "nzgd_id"].tolist(),
+        catalog_df.loc[unplaced & ~fill, "nzgd_id"].tolist(),
+    )
+
+
 def compute_nztm(catalog_df: pd.DataFrame) -> pd.DataFrame:
     """NZTM northing/easting for rows with coordinates; NaN otherwise."""
     out = pd.DataFrame(index=catalog_df.index, columns=NZTM_COLUMNS, dtype=float)
-    valid = catalog_df["Latitude"].notna() & catalog_df["Longitude"].notna()
+    valid = ~_not_given(catalog_df["Latitude"], catalog_df["Longitude"])
     if valid.any():
         northing_easting = coordinates.wgs_depth_to_nztm(
             catalog_df.loc[valid, ["Latitude", "Longitude"]].values

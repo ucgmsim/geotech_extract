@@ -48,6 +48,13 @@ an earlier workspace into the new one, or run
 `gex index my-workspace --new-location-assignments` to classify every record
 afresh. Without one or the other the command stops and says so.
 
+A record's place is the latitude and longitude that the catalog lists. Where
+the catalog gives 0 for both, as NZGD does for the records made since
+November 2024, the record is placed by its `Northings` and `Eastings`, read
+as New Zealand Transverse Mercator 2000, and the index holds the latitude
+and longitude worked out from them. `gex index` says how many records it
+placed this way and names any record that has no place either way.
+
 A CPT trace is read from every sheet of a CPT record's workbooks and text
 files (a logger's own `.cpt` file among them) that holds the table of a
 sounding. An AGS file is read only where none of those gives a trace. NZGD

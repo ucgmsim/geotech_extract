@@ -121,6 +121,7 @@ def test_builds_the_index_and_extends_the_assignments(
     ]
 
     assert capsys.readouterr().out.splitlines() == [
+        "Records with no place at all (1): [3]",
         "Sampling model rasters...",
         f"Wrote {inputs.index} (4 rows).",
         "Newly classified IDs appended to sidecar: 3",
@@ -132,6 +133,53 @@ def test_builds_the_index_and_extends_the_assignments(
         "model_gwl_nlm_2025_stddev_m         1",
         "model_vs30_foster_2019_m_per_s      1",
         "model_vs30_stddev_foster_2019_ln    1",
+    ]
+
+
+def test_a_record_listed_at_zero_is_indexed_at_its_northing_and_easting(
+    inputs: Inputs, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """NZGD lists records made since November 2024 at latitude and longitude 0."""
+    _write_catalog(inputs.catalog, {2: INSIDE, 3: (0.0, 0.0), 4: (0.0, 0.0)})
+    catalog = pd.read_csv(inputs.catalog)
+    # Record 3 has its place in New Zealand Transverse Mercator 2000, inside the
+    # square of land; record 4 has no place at all.
+    catalog["Northings"] = [None, 5_180_000.0, 0.0]
+    catalog["Eastings"] = [None, 1_560_000.0, 0.0]
+    catalog.to_csv(inputs.catalog, index=False)
+
+    assert inputs.build() == 0
+
+    index = pd.read_csv(inputs.index).set_index("nzgd_id")
+    assert index.loc[3, ["region", "district", "city", "suburb"]].tolist() == [
+        "Toy_Land_District",
+        "Toy_City",
+        "Toytown",
+        "Toy_Suburb",
+    ]
+    assert -44.0 < index.loc[3, "Latitude"] < -43.0
+    assert 172.0 < index.loc[3, "Longitude"] < 173.0
+    assert index.loc[3, "nztm_y"] == pytest.approx(5_180_000.0, abs=0.01)
+    assert index.loc[3, "nztm_x"] == pytest.approx(1_560_000.0, abs=0.01)
+    assert index.loc[3, build.MODEL_COLUMNS].tolist() == [1.0, 2.0, 3.0, 400.0, 0.5]
+    # What the catalog gave stays in the index beside it.
+    assert index.loc[3, ["Northings", "Eastings"]].tolist() == [
+        5_180_000.0,
+        1_560_000.0,
+    ]
+    # A record with no place is left as listed, and gets no grid coordinates and
+    # no model values: those of latitude and longitude 0 would be off Africa.
+    assert index.loc[4, ["Latitude", "Longitude"]].tolist() == [0.0, 0.0]
+    assert index.loc[4, ["region", "suburb"]].tolist() == ["unclassified"] * 2
+    assert index.loc[4, [*build.MODEL_COLUMNS, "nztm_x", "nztm_y"]].isna().all()
+
+    said = capsys.readouterr().out.splitlines()
+    assert said[:2] == [
+        (
+            "Records placed by their Northings/Eastings, for want of a Latitude and"
+            " Longitude: 1"
+        ),
+        "Records with no place at all (1): [4]",
     ]
 
 
