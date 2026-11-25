@@ -383,11 +383,14 @@ Changes that alter what the package produces or how it is used.
   they agree with the latitude and longitude to within 10 m in 198,305 of
   the 198,321 records that give both. A record that gives a latitude and
   longitude keeps it. `gex index` says how many records it placed this
-  way, and names the records that have no place either way. A workspace
-  whose index was built from such a catalog before this change holds
-  those records as `unclassified` in its location assignments, which are
-  never changed once made: start its assignments again from a copy made
-  before.
+  way, and names the records that have no place either way.
+- A record whose location assignment holds no name at all (`unclassified`
+  for its region, district, city and suburb) is classified again by
+  `gex index`, and the command says which records gained a location. Such
+  a row says only that the record had no place when it was classified,
+  and it was kept for ever: NZGD has since given the numbers of 16 test
+  entries to real investigations, 13 of which stayed without a location.
+  A record that has any name keeps its assignment as before.
 - A stage could hang as it finished, until its last worker process was
   killed: `gex build-db` was seen to do so once. `gex` answers the
   termination signal by leaving the interpreter, its worker processes

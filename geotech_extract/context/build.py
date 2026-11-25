@@ -7,7 +7,11 @@ import numpy as np
 import pandas as pd
 from qcore import coordinates
 
-from geotech_extract.context.location import LOCATION_COLUMNS, classify_locations
+from geotech_extract.context.location import (
+    LOCATION_COLUMNS,
+    UNCLASSIFIED,
+    classify_locations,
+)
 from geotech_extract.context.rasters import MODEL_COLUMNS
 
 # The 26 catalog columns, with Id renamed to nzgd_id, in catalog order.
@@ -140,27 +144,44 @@ def update_sidecar(
     district_gdf: gpd.GeoDataFrame,
     suburbs_gdf: gpd.GeoDataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Classify catalog IDs missing from the sidecar; never touch existing rows.
+    """Classify the catalog's records that have no location yet.
+
+    A record that the sidecar gives any name keeps its row as it is. A record
+    that is not in the sidecar, or that is there with no name at all, is
+    classified: such a row says only that the record had no place then, and
+    NZGD has given the number of a test entry to a real investigation since.
 
     Returns
     -------
     tuple[pd.DataFrame, pd.DataFrame]
-        (updated sidecar sorted by nzgd_id, the newly classified rows).
+        (updated sidecar sorted by nzgd_id, the rows that are new or that now
+        have a location where they had none).
     """
-    missing = catalog_df.loc[
-        ~catalog_df["nzgd_id"].isin(sidecar_df["nzgd_id"]),
+    empty = pd.DataFrame(columns=["nzgd_id", *LOCATION_COLUMNS])
+    located = sidecar_df[~(sidecar_df[LOCATION_COLUMNS] == UNCLASSIFIED).all(axis=1)]
+    to_classify = catalog_df.loc[
+        ~catalog_df["nzgd_id"].isin(located["nzgd_id"]),
         ["nzgd_id", "Latitude", "Longitude"],
     ]
-    if missing.empty:
-        empty = pd.DataFrame(columns=["nzgd_id", *LOCATION_COLUMNS])
+    if to_classify.empty:
         return sidecar_df, empty
-    new_rows = classify_locations(missing, district_gdf, suburbs_gdf)
+    classified = classify_locations(to_classify, district_gdf, suburbs_gdf)
+    # A record that had no location and still has none is as it was.
+    as_before = classified["nzgd_id"].isin(sidecar_df["nzgd_id"]) & (
+        classified[LOCATION_COLUMNS] == UNCLASSIFIED
+    ).all(axis=1)
+    new_rows = classified[~as_before]
+    if new_rows.empty:
+        return sidecar_df, empty
     combined = (
-        pd.concat([sidecar_df, new_rows], ignore_index=True)
+        pd.concat(
+            [sidecar_df[~sidecar_df["nzgd_id"].isin(new_rows["nzgd_id"])], new_rows],
+            ignore_index=True,
+        )
         .sort_values("nzgd_id")
         .reset_index(drop=True)
     )
-    before = sidecar_df.sort_values("nzgd_id").reset_index(drop=True)
+    before = located.sort_values("nzgd_id").reset_index(drop=True)
     after = combined[combined["nzgd_id"].isin(before["nzgd_id"])].reset_index(drop=True)
     if not after.equals(before):
         raise RuntimeError("append-only violation: an existing sidecar row changed")

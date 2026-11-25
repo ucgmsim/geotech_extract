@@ -159,6 +159,74 @@ def test_update_sidecar_appends_only_missing_ids():
     )
 
 
+NAMES = ["region", "district", "city", "suburb"]
+ARANUI = ["Canterbury_Land_District", "Christchurch_City", "Christchurch", "Aranui"]
+
+
+def _assignments(rows: dict[int, list[str]]) -> pd.DataFrame:
+    """Location assignments of ``{nzgd_id: [region, district, city, suburb]}``."""
+    return pd.DataFrame(
+        {
+            "nzgd_id": list(rows),
+            **{
+                name: [names[place] for names in rows.values()]
+                for place, name in enumerate(NAMES)
+            },
+        }
+    )
+
+
+def test_a_record_that_had_no_location_is_classified_again():
+    """A number NZGD gave to a real investigation after a test entry had held it."""
+    district_gdf, suburbs_gdf = _toy_gdfs()
+    manual = ["ManualRegion", "ManualDistrict", "ManualCity", "ManualSuburb"]
+    sidecar = _assignments(
+        {1: manual, 2: ["unclassified"] * 4, 3: ["unclassified"] * 4}
+    )
+    catalog = _catalog([1, 2, 3])
+    # Record 2 now lies in the square of land; record 3 lies outside it, as before.
+    catalog.loc[catalog["nzgd_id"] == 3, ["Latitude", "Longitude"]] = [-41.0, 174.8]
+
+    combined, new_rows = build.update_sidecar(
+        sidecar, catalog, district_gdf, suburbs_gdf
+    )
+
+    assert combined["nzgd_id"].tolist() == [1, 2, 3]
+    assert combined.loc[0, NAMES].tolist() == manual
+    assert combined.loc[1, NAMES].tolist() == ARANUI
+    assert combined.loc[2, NAMES].tolist() == ["unclassified"] * 4
+    # Only what changed is told: record 3 has no location, as it had none.
+    assert new_rows["nzgd_id"].tolist() == [2]
+    assert new_rows[NAMES].values.tolist() == [ARANUI]
+
+
+def test_a_record_with_part_of_a_location_keeps_it():
+    """Names are never changed once given: only the want of any name is."""
+    district_gdf, suburbs_gdf = _toy_gdfs()
+    sidecar = _assignments({2: ["ManualRegion", "unclassified", "unclassified", "x"]})
+
+    combined, new_rows = build.update_sidecar(
+        sidecar, _catalog([2]), district_gdf, suburbs_gdf
+    )
+
+    assert combined.equals(sidecar)
+    assert new_rows.empty
+
+
+def test_records_that_stay_without_a_location_leave_the_assignments_as_they_were():
+    district_gdf, suburbs_gdf = _toy_gdfs()
+    sidecar = _assignments({3: ["unclassified"] * 4})
+    catalog = _catalog([3])
+    catalog[["Latitude", "Longitude"]] = [-41.0, 174.8]
+
+    combined, new_rows = build.update_sidecar(
+        sidecar, catalog, district_gdf, suburbs_gdf
+    )
+
+    assert combined.equals(sidecar)
+    assert new_rows.empty
+
+
 def test_assemble_index_columns_and_rows():
     """The assembled index has exactly INDEX_COLUMNS, one row per catalog row."""
     catalog = _catalog([1, 2])

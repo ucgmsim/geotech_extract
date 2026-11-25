@@ -183,6 +183,34 @@ def test_a_record_listed_at_zero_is_indexed_at_its_northing_and_easting(
     ]
 
 
+def test_a_record_that_gains_a_place_gains_its_location(
+    inputs: Inputs, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A number NZGD gave to a real investigation after a test entry had held it."""
+    _write_catalog(inputs.catalog, {2: INSIDE, 3: (0.0, 0.0), 4: OUTSIDE})
+    assert inputs.build() == 0
+    assignments = pd.read_csv(inputs.assignments).set_index("nzgd_id")
+    assert assignments.loc[3].tolist() == ["unclassified"] * 4
+    capsys.readouterr()
+
+    _write_catalog(inputs.catalog, {2: INSIDE, 3: INSIDE, 4: OUTSIDE})
+    assert inputs.build() == 0
+
+    toy = ["Toy_Land_District", "Toy_City", "Toytown", "Toy_Suburb"]
+    index = pd.read_csv(inputs.index).set_index("nzgd_id")
+    assert index.loc[3, ["region", "district", "city", "suburb"]].tolist() == toy
+    assignments = pd.read_csv(inputs.assignments).set_index("nzgd_id")
+    assert assignments.index.tolist() == [1, 2, 3, 4]
+    assert assignments.loc[3].tolist() == toy
+    assert assignments.loc[4].tolist() == ["unclassified"] * 4
+    said = capsys.readouterr().out.splitlines()
+    assert said[2:5] == [
+        "Newly classified IDs appended to sidecar: 1",
+        "  IDs: [3]",
+        "  of which had no location before: [3]",
+    ]
+
+
 def test_a_rebuild_reports_what_changed_since_the_previous_index(
     inputs: Inputs, capsys: pytest.CaptureFixture[str]
 ) -> None:

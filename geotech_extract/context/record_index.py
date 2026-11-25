@@ -80,6 +80,7 @@ def build_record_index(
     district_gdf = gpd.read_file(district_boundaries)
     suburbs_gdf = gpd.read_file(suburb_boundaries)
 
+    known_before = set(sidecar["nzgd_id"])
     sidecar, new_rows = build.update_sidecar(
         sidecar, catalog, district_gdf, suburbs_gdf
     )
@@ -104,6 +105,9 @@ def build_record_index(
     print(f"Newly classified IDs appended to sidecar: {len(new_rows)}")
     if len(new_rows):
         print(f"  IDs: {new_rows['nzgd_id'].tolist()}")
+        again = [i for i in new_rows["nzgd_id"].tolist() if i in known_before]
+        if again:
+            print(f"  of which had no location before: {again}")
         fully_unclassified = new_rows[
             (new_rows[LOCATION_COLUMNS] == UNCLASSIFIED).all(axis=1)
         ]
