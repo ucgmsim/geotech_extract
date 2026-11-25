@@ -67,6 +67,20 @@ def test_a_text_file_with_a_row_of_units_under_its_names(tmp_path: Path) -> None
     )
 
 
+def test_a_sheet_whose_names_carry_their_symbol_after_them(tmp_path: Path) -> None:
+    # The `Data` sheet of one contractor's workbooks since 2025 (record 253899).
+    header = (
+        "Depth (m),Cone resistance qc (MPa),Sleeve friction fs (kPa),"
+        "Dynamic pore pressure u2 (kPa),Inclination X (°),Inclination Y (°),"
+        "Temperature (°C),Speed (cm/s)"
+    )
+    lines = [header]
+    for depth, qc, fs, u, _ in synthetic.trace_rows():
+        lines.append(f"{depth},{qc},{fs * 1000:.1f},{u * 1000:.1f},0.24,0.9,12.59,2.0")
+
+    _assert_is_the_synthetic_trace(_trace(tmp_path, "\n".join(lines)))
+
+
 @pytest.mark.parametrize(("scale", "unit"), [(100, "cm"), (1000, "mm")])
 def test_depths_in_another_unit_are_known_by_their_step(
     tmp_path: Path, scale: int, unit: str

@@ -368,6 +368,12 @@ Changes that alter what the package produces or how it is used.
   that find density words in soil descriptions (over a thousand) were built
   again for every description, which took nine tenths of the time; they are
   now built once. What is mined is the same.
+- One more combination of column names is listed for CPT traces:
+  `Depth | Cone resistance qc | Sleeve friction fs | Dynamic pore pressure
+  u2`, each with its unit in brackets, the header of the `Data` sheet in
+  one contractor's workbooks since 2025. 51 records of the source data
+  hold it and nothing else that gives a trace; no other sheet holds these
+  names.
 
 ### Fixed
 

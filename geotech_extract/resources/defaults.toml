@@ -68,6 +68,9 @@ column_name_combinations = [
   ["depth", "cone resistance", "friction resistance", "pore presure"],
   ["depth", "tip pressure", "friction sleeve", "pore pressure"],
   ["depth", "tip stress unc", "sleeve stress", "pore pressure"],
+  # The symbol after the name, outside the brackets of the unit: the
+  # workbooks of one contractor since 2025.
+  ["depth", "cone resistance qc", "sleeve friction fs", "dynamic pore pressure u2"],
   # One file each: letters typed over the name of the depth, and the name
   # of the sounding written after every name.
   ["w", "qcclean", "fsclean", "u2clean"],
