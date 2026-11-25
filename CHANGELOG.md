@@ -371,6 +371,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A stage could hang as it finished, until its last worker process was
+  killed: `gex build-db` was seen to do so once. `gex` answers the
+  termination signal by leaving the interpreter, its worker processes
+  inherited that, and a pool that was left while they were alive ended
+  them with the same signal, so a worker could wait for ever on a lock of
+  a library's thread. The workers of every stage now end at once when
+  terminated, and are left to finish by themselves when the work is done.
 - An `ISPT_MAIN` of an AGS file that is not the blows of the main drive is
   replaced by the blows that the file gives by increment (`ISPT_INC1` to
   `ISPT_INC6`). Three kinds of file give such totals, 89 of the 6,639

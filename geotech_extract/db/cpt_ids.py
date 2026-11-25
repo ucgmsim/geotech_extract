@@ -8,6 +8,7 @@ from natsort import index_natsorted, natsorted
 from tqdm import tqdm
 
 from geotech_extract.cpt import supplemental_labels as labels
+from geotech_extract.pools import worker_pool
 
 VALUE_COLUMNS = (
     "nzgd_id",
@@ -159,7 +160,7 @@ def extracted_cpt_trace_summary(trace_dir: Path) -> pd.DataFrame:
     nproc = mp.cpu_count()
     extracted_data_summary_df = pd.DataFrame()
 
-    with mp.Pool(processes=nproc) as pool:
+    with worker_pool(nproc) as pool:
         # map over file paths (string) for safe cross-process passing
         for result_df in tqdm(
             pool.imap(

@@ -1,7 +1,6 @@
 """Extract the velocity profiles of every record that has source files."""
 
 import functools
-import multiprocessing
 import os
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,6 +10,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from geotech_extract.parameters import VelocityParameters
+from geotech_extract.pools import worker_pool
 from geotech_extract.sounding_names import sounding_relation
 from geotech_extract.velocity import sheets
 from geotech_extract.velocity.profiles import (
@@ -277,7 +277,7 @@ def extract_velocity_profiles(
 
     report: list[dict[str, Any]] = []
     measurements: list[dict[str, Any]] = []
-    with multiprocessing.Pool(processes=workers or os.cpu_count()) as pool:
+    with worker_pool(workers or os.cpu_count()) as pool:
         results = pool.imap(
             functools.partial(_profiles_of, parameters=parameters),
             tasks,

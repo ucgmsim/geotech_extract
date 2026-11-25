@@ -44,7 +44,6 @@ Notes
 """
 
 import json
-import multiprocessing
 import os
 import re
 import sqlite3
@@ -71,6 +70,7 @@ from geotech_extract.borehole.utils import (
 )
 from geotech_extract.config import load_defaults
 from geotech_extract.parameters import BoreholeParameters, borehole_parameters
+from geotech_extract.pools import worker_pool
 
 # Initialize Typer app
 app = typer.Typer()
@@ -2005,7 +2005,7 @@ def mine_borehole_log(
         warnings_dir=warnings_dir,
         parameters=parameters,
     )
-    with multiprocessing.Pool() as pool:
+    with worker_pool() as pool:
         results = [
             result
             for result in tqdm.tqdm(

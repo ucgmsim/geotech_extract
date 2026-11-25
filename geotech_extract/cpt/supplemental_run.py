@@ -9,7 +9,6 @@ that hold a word of the values and were not understood.
 
 import csv
 import logging
-import multiprocessing as mp
 import os
 import re
 from collections import Counter
@@ -32,6 +31,7 @@ from geotech_extract.cpt.supplemental import (
     Choice,
     Finding,
 )
+from geotech_extract.pools import worker_pool
 
 _LOG = logging.getLogger(__name__)
 
@@ -146,7 +146,7 @@ def extract_supplemental_values(
     records: dict[tuple[str, str], list[str]] = {}
     examples: dict[tuple[str, str], list[str]] = {}
     with (
-        mp.Pool(processes=os.cpu_count() if workers is None else workers) as pool,
+        worker_pool(os.cpu_count() if workers is None else workers) as pool,
         values_path.open("w", newline="", encoding="utf-8") as values_file,
         findings_path.open("w", newline="", encoding="utf-8") as findings_file,
         record_values_path.open("w", newline="", encoding="utf-8") as records_file,

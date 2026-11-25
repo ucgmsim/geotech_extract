@@ -2,7 +2,6 @@
 
 import csv
 import functools
-import multiprocessing as mp
 import os
 from pathlib import Path
 
@@ -12,6 +11,7 @@ from tqdm import tqdm
 
 from geotech_extract.cpt import record
 from geotech_extract.parameters import CptParameters
+from geotech_extract.pools import worker_pool
 
 
 def extract_traces(
@@ -61,7 +61,7 @@ def extract_traces(
     )
     sheets_path.parent.mkdir(parents=True, exist_ok=True)
     with (
-        mp.Pool(processes=os.cpu_count() if workers is None else workers) as pool,
+        worker_pool(os.cpu_count() if workers is None else workers) as pool,
         sheets_path.open("w", newline="", encoding="utf-8") as report,
     ):
         writer = csv.DictWriter(report, fieldnames=record.REPORT_COLUMNS)

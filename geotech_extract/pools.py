@@ -1,0 +1,56 @@
+"""Pools of worker processes for the stages that read many files.
+
+``gex`` gives its own process a handler of the termination signal, so that
+an interrupted run still removes its temporary files. A worker made by fork
+inherits that handler, and a pool that is left while its workers are alive
+ends them with that very signal: the worker then begins to leave the
+interpreter beside the threads of the libraries it has loaded, and can wait
+for ever on a lock one of them holds. A stage was seen to hang so, at its
+very end, until the worker was killed.
+
+The pool made here avoids both halves of that: its workers answer the
+termination signal by ending at once, and when the work is done they are
+left to come to their own end before the pool is given up.
+"""
+
+import contextlib
+import multiprocessing
+import multiprocessing.pool
+import signal
+from collections.abc import Generator
+
+
+def _end_at_once_when_terminated() -> None:
+    """Give a worker the default answer to the termination signal."""
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
+@contextlib.contextmanager
+def worker_pool(
+    processes: int | None = None,
+) -> Generator[multiprocessing.pool.Pool]:
+    """Give a pool of worker processes that ends by itself.
+
+    Parameters
+    ----------
+    processes : int, optional
+        How many workers; one for each processor if not given.
+
+    Yields
+    ------
+    multiprocessing.pool.Pool
+        The pool. When the block ends without an error the workers are
+        waited for; when it fails they are terminated.
+    """
+    pool = multiprocessing.Pool(
+        processes=processes, initializer=_end_at_once_when_terminated
+    )
+    try:
+        yield pool
+    except BaseException:
+        pool.terminate()
+        raise
+    else:
+        pool.close()
+    finally:
+        pool.join()

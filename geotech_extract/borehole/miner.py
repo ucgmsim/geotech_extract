@@ -11,7 +11,6 @@ alone. Of the PDF files of one borehole, one supplies its report (see
 import csv
 import dataclasses
 import functools
-import multiprocessing
 import os
 import re
 import sqlite3
@@ -43,6 +42,7 @@ from geotech_extract.borehole.utils import (
     hammer_label,
 )
 from geotech_extract.parameters import BoreholeParameters
+from geotech_extract.pools import worker_pool
 
 # Configure warnings
 warnings.simplefilter("error", np.exceptions.RankWarning)
@@ -981,7 +981,7 @@ def _mine_files(
         )
         for borehole_id, path in file_tuples
     ]
-    with multiprocessing.Pool(processes=os.cpu_count()) as pool:
+    with worker_pool(os.cpu_count()) as pool:
         return list(
             tqdm.tqdm(
                 pool.imap(
