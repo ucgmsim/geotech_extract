@@ -258,6 +258,32 @@ def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> Non
             state.give(stands, chosen.values, chosen.source)
 
 
+def fill_from(state: State, stands: Sheet, copy: Sheet) -> None:
+    """Give a sounding what a copy of it states and it does not.
+
+    Parameters
+    ----------
+    state : State
+        What each sheet holds; what the sounding is given is recorded in
+        it.
+    stands : Sheet
+        The sounding that stands.
+    copy : Sheet
+        A copy of it under another record, which is folded into it.
+
+    Notes
+    -----
+    Two uploads of one sounding can state different values. Which of
+    them is right is not for a merge to decide: the sounding that stands
+    keeps what it holds, and only takes a value of a kind it holds none
+    of, with its kind or its words.
+    """
+    own = state.values_of(stands)
+    for column, chosen in among([copy], state.values_of).items():
+        if own[column] is None:
+            state.give(stands, chosen.values, chosen.source)
+
+
 def record_wide(state: State, conflicts: list[dict]) -> None:
     """Give each sheet that lacks a value the value its record agrees on.
 

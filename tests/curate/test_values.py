@@ -247,3 +247,27 @@ def test_a_value_filled_record_wide_names_the_sheet_that_states_it() -> None:
         "measured_gwl_m": (1.7, header.key),
         "measured_gwl_kind": ("measured", header.key),
     }
+
+
+def test_a_sounding_is_filled_from_a_copy_only_where_it_states_nothing() -> None:
+    stands = a_sheet(
+        A, "a.xls", "Data", 1, measured_gwl_m=2.0, measured_gwl_kind="stated"
+    )
+    copy = a_sheet(
+        B, "b.xls", "Data", 2, measured_gwl_m=1.7, measured_gwl_kind="measured",
+        termination_class="tip resistance", termination_as_written="Tip refusal",
+    )  # fmt: skip
+    state = State(a_picture([a_record(A), a_record(B)], [stands, copy]))
+
+    values.fill_from(state, stands, copy)
+
+    held = state.values_of(stands)
+    assert (held["measured_gwl_m"], held["measured_gwl_kind"]) == (2.0, "stated")
+    assert (held["termination_class"], held["termination_as_written"]) == (
+        "tip resistance",
+        "Tip refusal",
+    )
+    assert state.given[stands.key] == {
+        "termination_class": ("tip resistance", copy.key),
+        "termination_as_written": ("Tip refusal", copy.key),
+    }

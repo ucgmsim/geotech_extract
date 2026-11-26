@@ -178,8 +178,8 @@ def apply(
     Notes
     -----
     A sounding of a merged record is folded into the sounding of the
-    survivor that it is the same as, which first takes what the copy's
-    sheet states and its own does not. The survivor's sounding may be one
+    survivor that it is the same as, which first takes what the copy
+    states and it does not (and keeps what it states itself). The survivor's sounding may be one
     that came to it from a record merged just before (A and B share one
     trace, B and C another: C's copy is folded into B's, which is under A
     by then). What a merged record holds beyond that moves to the
@@ -228,11 +228,7 @@ def apply(
                     continue
             # What the copy's sheet states and the standing one's does not
             # is not dropped with the copy.
-            values.of_the_cluster(
-                state,
-                state.sounding(into[1]),
-                [state.sounding(into[1]), state.sounding(test[1])],
-            )
+            values.fill_from(state, state.sounding(into[1]), state.sounding(test[1]))
             state.fold(
                 test,
                 into[1],

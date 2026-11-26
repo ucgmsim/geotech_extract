@@ -324,6 +324,39 @@ def test_the_sounding_that_stands_takes_what_the_copy_of_the_merged_record_state
     assert state.given[stands.key] == {"predrill_depth_m": (1.2, (B, "CPT_2.csv", ""))}
 
 
+def test_what_the_standing_sounding_states_itself_is_not_replaced_by_the_copys() -> (
+    None
+):
+    """Found on the whole mirror: an assumed level of 1.0 m became the copy's 1.5 m.
+
+    Two uploads of one sounding can state different values; which is right
+    is not for a merge to decide, so the one that stands keeps its own.
+    """
+    state = _cpt(
+        [a_record(A), a_record(B)],
+        [
+            a_sheet(
+                A, "CPT_1.csv", None, 1,
+                assumed_gwl_m=1.0, assumed_gwl_kind="assumed", predrill_depth_m=0.0,
+            ),
+            a_sheet(
+                B, "CPT_2.csv", None, 2,
+                assumed_gwl_m=1.5, assumed_gwl_kind="estimated", predrill_depth_m=7.0,
+                collapse_depth_m=3.5,
+            ),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )  # fmt: skip
+
+    [stands] = state.sheets_of(A)
+    held = state.values_of(stands)
+    assert (held["assumed_gwl_m"], held["assumed_gwl_kind"]) == (1.0, "assumed")
+    assert held["predrill_depth_m"] == 0.0
+    # What it does not state, it takes.
+    assert held["collapse_depth_m"] == 3.5
+    assert state.given[stands.key] == {"collapse_depth_m": (3.5, (B, "CPT_2.csv", ""))}
+
+
 def test_records_without_a_place_with_the_same_trace_are_merged_without_a_distance() -> (
     None
 ):
