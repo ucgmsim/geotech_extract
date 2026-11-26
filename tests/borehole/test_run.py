@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from geotech_extract.borehole import run
+from geotech_extract.borehole import results, run
 from geotech_extract.parameters import BoreholeParameters
 from tests.borehole import synthetic
 
@@ -68,6 +68,7 @@ def _mine(workspace: Path, parameters: BoreholeParameters) -> None:
         ags_increments_path=workspace / "spt" / "ags_spt_increments.csv",
         pdf_pages_path=workspace / "spt" / "pdf_pages.csv",
         parameters=parameters,
+        results_dir=workspace / "spt" / "records",
     )
 
 
@@ -325,3 +326,30 @@ def test_a_run_reports_the_spts_it_read_from_their_increments(
     report = pd.read_csv(workspace / "spt" / "ags_spt_increments.csv")
     assert report["nzgd_id"].tolist() == [AGS_BOREHOLE] * 3
     assert report["depth_m"].tolist() == [1.5, 3.0, 4.5]
+
+
+def test_mining_writes_a_result_for_each_report_beside_the_old_stores(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    _mine(workspace, default_parameters)
+
+    folder = workspace / "spt" / "records"
+    from_ags = list(results.read(folder, "AGS"))
+    from_pdf = list(results.read(folder, "PDF"))
+    assert [result.record for result in from_ags] == [AGS_BOREHOLE]
+    assert [result.record for result in from_pdf] == [PDF_BOREHOLE]
+    assert from_ags[0].source_file == "Borehole_7.ags"
+    assert from_pdf[0].source_file == "log_9.PDF"
+    # The tests of a result are those of the old store, one for one.
+    for database, result in (("ags.db", from_ags[0]), ("pdf.db", from_pdf[0])):
+        stored = synthetic.rows(
+            workspace / "spt" / database,
+            "SELECT depth_m, ISPT_MAIN FROM sptmeasurements ORDER BY spt_measurement_id",
+        )
+        assert len(stored) > 0
+        assert [
+            (depth, None if main is None else int(main))
+            for depth, main in zip(
+                result.tests["depth_m"], result.tests["main"], strict=True
+            )
+        ] == stored

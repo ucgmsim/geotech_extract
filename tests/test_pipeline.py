@@ -481,3 +481,37 @@ def test_summary_needs_a_deduplicated_database(workspace: Workspace) -> None:
 
     with pytest.raises(PipelineError, match="run `gex dedup` first"):
         pipeline.summarise(workspace, config())
+
+
+def test_a_borehole_run_empties_the_results_of_an_earlier_run(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {
+            "nzgd_id": [1],
+            "region": ["Region A"],
+            "district": ["District A"],
+            "city": ["City A"],
+            "suburb": ["Suburb A"],
+        }
+    ).to_csv(layout.record_index, index=False)
+    (workspace.files_dir / "1").mkdir()
+    assert layout.spt_results_dir == workspace.results_dir / "spt" / "records"
+    earlier = layout.spt_results_dir / "ags" / "99.json"
+    earlier.parent.mkdir(parents=True)
+    earlier.write_text("{}")
+    handed: list[object] = []
+
+    def stop(*arguments: object) -> None:
+        handed.extend(arguments)
+        raise RuntimeError("mining stopped")
+
+    monkeypatch.setattr("geotech_extract.borehole.run.mine_boreholes", stop)
+
+    with pytest.raises(RuntimeError, match="mining stopped"):
+        pipeline.extract(workspace, config(), only=["spt"])
+
+    assert not earlier.exists()
+    assert handed[-1] == layout.spt_results_dir

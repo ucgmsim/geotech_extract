@@ -85,6 +85,7 @@ def mine_boreholes(
     ags_increments_path: Path,
     pdf_pages_path: Path,
     parameters: BoreholeParameters,
+    results_dir: Path | None = None,
 ) -> None:
     """Mine the AGS and PDF files of every borehole record in the index.
 
@@ -130,6 +131,10 @@ def mine_boreholes(
     parameters : BoreholeParameters
         The record types to mine, the density keywords to look for and the
         bounds of an accepted groundwater level.
+    results_dir : Path or None
+        The folder of the results of the stage: each report that goes into
+        a database is also written there, to a file of its own (see
+        :mod:`geotech_extract.borehole.results`). None writes no such files.
     """
     nzgd_index_df = pd.read_csv(
         index_path, low_memory=False
@@ -170,6 +175,7 @@ def mine_boreholes(
         ags_groundwater_path,
         parameters,
         ags_increments_path,
+        results_dir,
     )
     # The depth at which each borehole ends, where the index gives one: it
     # bounds the parts of a log that is split over several PDF files.
@@ -197,5 +203,11 @@ def mine_boreholes(
         else {}
     )
     miner.mine_borehole_log(
-        pdf_files, pdf_db_path, parameters, final_depths, names, pdf_pages_path
+        pdf_files,
+        pdf_db_path,
+        parameters,
+        final_depths,
+        names,
+        pdf_pages_path,
+        results_dir,
     )

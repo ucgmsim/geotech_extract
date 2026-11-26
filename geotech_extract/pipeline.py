@@ -189,6 +189,17 @@ class Layout:
         return self.workspace.results_dir / "spt" / "pdf.db"
 
     @property
+    def spt_results_dir(self) -> Path:
+        """The folder of the borehole results, one file for each report of a record.
+
+        Returns
+        -------
+        Path
+            ``results/spt/records``.
+        """
+        return self.workspace.results_dir / "spt" / "records"
+
+    @property
     def spt_ags_log(self) -> Path:
         """The log of the AGS mining.
 
@@ -668,6 +679,9 @@ def extract(
             database.unlink(missing_ok=True)
             create_database(database, index)
         _empty_folder(layout.spt_ags_warnings_dir)
+        # A record gets a result only if a file of it gives a report, so
+        # what an earlier run wrote must not stay.
+        _empty_folder(layout.spt_results_dir)
         # The reports are written when mining ends, so those of an earlier
         # run must not outlive a run that stops before then.
         for report in (
@@ -688,6 +702,7 @@ def extract(
             layout.spt_ags_increments,
             layout.spt_pdf_pages,
             borehole,
+            layout.spt_results_dir,
         )
 
     if "velocity" in wanted:

@@ -63,6 +63,7 @@ import typer
 from geotech_extract import constants
 from geotech_extract.borehole import groundwater, increments
 from geotech_extract.borehole.ags_parser import load_ags_tables
+from geotech_extract.borehole.results import write as write_result
 from geotech_extract.borehole.utils import (
     SPTReport,
     extract_soil_report,
@@ -2051,6 +2052,7 @@ def mine_borehole_log(
     groundwater_path: Path,
     parameters: BoreholeParameters,
     increments_path: Path | None = None,
+    results_dir: Path | None = None,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -2081,6 +2083,10 @@ def mine_borehole_log(
         Path of the CSV report of the SPTs that were read from their blows
         by increment: what each was given. Its parent folder is created.
         None writes no such report.
+    results_dir : Path or None
+        The folder of the results of the stage, where each report is also
+        written to a file of its own (see
+        :func:`geotech_extract.borehole.results.write`); None writes none.
 
     """
     # Ensure warnings directory exists
@@ -2108,6 +2114,9 @@ def mine_borehole_log(
 
     with sqlite3.connect(output_path) as db:
         serialize_reports(reports, db)
+    if results_dir is not None:
+        for report in reports:
+            write_result(report, "AGS", results_dir)
 
     log_df = pd.DataFrame(log_rows, columns=LOG_COLUMNS)
     log_df.sort_values(by=["nzgd_id", "AGS_file_name"], inplace=True, ignore_index=True)

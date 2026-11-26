@@ -35,7 +35,7 @@ from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.pdfpage import PDFPage, PDFTextExtractionNotAllowed
 from pdfminer.pdfparser import PDFParser
 
-from geotech_extract.borehole import pdf_log
+from geotech_extract.borehole import pdf_log, results
 from geotech_extract.borehole.utils import (
     SPTReport,
     TextObject,
@@ -1087,6 +1087,7 @@ def mine_borehole_log(
     final_depths: Mapping[int, float] | None = None,
     names: Mapping[int, str] | None = None,
     pages_report_path: Path | None = None,
+    results_dir: Path | None = None,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -1111,6 +1112,10 @@ def mine_borehole_log(
     pages_report_path : Path or None
         Where to write what became of each page of each file (see
         :func:`write_pages_report`); None for no report.
+    results_dir : Path or None
+        The folder of the results of the stage, where each report is also
+        written to a file of its own (see
+        :func:`geotech_extract.borehole.results.write`); None writes none.
 
     """
     bounds = parameters.hammer_efficiency_bounds_percent
@@ -1120,5 +1125,8 @@ def mine_borehole_log(
     )
     with sqlite3.connect(output_path) as db:
         serialize_reports(reports, db)
+    if results_dir is not None:
+        for report in reports:
+            results.write(report, "PDF", results_dir)
     if pages_report_path is not None:
         write_pages_report(pages_report_path, mined, reports)
