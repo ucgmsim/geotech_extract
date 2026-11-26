@@ -1,0 +1,617 @@
+"""Write the curated database from the as-extracted rows and the decisions.
+
+The curated database is built whole under a temporary name: the rows of
+the tests that stand are copied from the as-extracted database, each under
+the record that holds it now and with the values chosen for it, and the
+decisions go into the curation tables. It takes its place only when it has
+passed its checks, one of which is that every id of the as-extracted
+database resolves: to a row, to the test it was folded into, or to the
+reason it was left out.
+"""
+
+import json
+import sqlite3
+from collections.abc import Mapping
+from pathlib import Path
+
+from geotech_extract.curate.picture import TRACE_COLUMNS, SheetKey
+from geotech_extract.curate.state import BOREHOLE, CPT, PROFILE, State
+from geotech_extract.db import findings, schema, shape
+from geotech_extract.fileio import atomic_path
+
+_CHANNEL_OF = {"u2_mpa": shape.PORE_PRESSURE}
+"""The channel that each column of the readings that may be emptied is."""
+
+_VALUES_WITH_A_FINDING = (
+    "measured_gwl_m",
+    "assumed_gwl_m",
+    "collapse_depth_m",
+    "predrill_depth_m",
+    "cone_area_ratio",
+    "termination_class",
+)
+"""The columns of a sounding that a finding gives (each with its kind or
+its words, which are not linked by themselves)."""
+
+
+class CurationError(RuntimeError):
+    """Raised when a curated database that was written does not pass its checks."""
+
+
+def _json(evidence: Mapping[str, object]) -> str | None:
+    """Write what a rule compared.
+
+    Parameters
+    ----------
+    evidence : Mapping[str, object]
+        What was compared.
+
+    Returns
+    -------
+    str or None
+        Compact JSON with its keys in order; None for nothing.
+    """
+    if not evidence:
+        return None
+    return json.dumps(evidence, sort_keys=True, separators=(",", ":"), default=float)
+
+
+def _columns(table: str, but: tuple[str, ...] = ()) -> list[str]:
+    """Name the columns of a table.
+
+    Parameters
+    ----------
+    table : str
+        A table of the shape.
+    but : tuple[str, ...], optional
+        Columns to leave out.
+
+    Returns
+    -------
+    list[str]
+        The columns, in order.
+    """
+    return [
+        column.name for column in shape.table(table).columns if column.name not in but
+    ]
+
+
+def _copy_the_records(connection: sqlite3.Connection, state: State) -> None:
+    """Write the records: all but the rejected, each with where it was merged.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``.
+    state : State
+        The decisions.
+    """
+    connection.execute(
+        "CREATE TEMP TABLE merged_into (record_id INTEGER PRIMARY KEY, into_id INTEGER)"
+    )
+    connection.executemany(
+        "INSERT INTO merged_into VALUES (?, ?)",
+        [(record, merged.into) for record, merged in state.merged.items()],
+    )
+    connection.execute("CREATE TEMP TABLE rejected (record_id INTEGER PRIMARY KEY)")
+    connection.executemany(
+        "INSERT INTO rejected VALUES (?)",
+        [(record,) for record in state.rejected_records],
+    )
+    columns = _columns("record", ("merged_into_record_id",))
+    connection.execute(
+        f"INSERT INTO record ({', '.join(columns)}, merged_into_record_id)"
+        f" SELECT {', '.join(f'r.{column}' for column in columns)}, m.into_id"
+        " FROM source.record r LEFT JOIN merged_into m USING (record_id)"
+        " WHERE r.record_id NOT IN (SELECT record_id FROM rejected)"
+    )
+
+
+def _copy_the_soundings(connection: sqlite3.Connection, state: State) -> None:
+    """Write the soundings that stand, with their readings and their values.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``.
+    state : State
+        The decisions.
+
+    Raises
+    ------
+    CurationError
+        If a column is held empty that is no channel that may be.
+    """
+    standing = [
+        (sheet.cpt_id, state.holder((CPT, sheet.cpt_id)), sheet)
+        for sheet in state.picture.sheets
+        if sheet.cpt_id is not None and state.standing((CPT, sheet.cpt_id))
+    ]
+    connection.execute(
+        "CREATE TEMP TABLE standing_cpt (cpt_id INTEGER PRIMARY KEY, record_id INTEGER)"
+    )
+    connection.executemany(
+        "INSERT INTO standing_cpt VALUES (?, ?)",
+        [(cpt_id, record_id) for cpt_id, record_id, _ in standing],
+    )
+    columns = _columns("cpt", ("cpt_id", "record_id"))
+    connection.execute(
+        f"INSERT INTO cpt (cpt_id, record_id, {', '.join(columns)})"
+        f" SELECT c.cpt_id, s.record_id, {', '.join(f'c.{name}' for name in columns)}"
+        " FROM source.cpt c JOIN standing_cpt s USING (cpt_id)"
+    )
+    for cpt_id, _, sheet in standing:
+        given = state.given.get(sheet.key)
+        if given:
+            connection.execute(
+                f"UPDATE cpt SET {', '.join(f'{column} = ?' for column in given)}"
+                " WHERE cpt_id = ?",
+                (*(value for value, _ in given.values()), cpt_id),
+            )
+    connection.execute("CREATE TEMP TABLE emptied (cpt_id INTEGER PRIMARY KEY)")
+    for cpt_id, channels in state.emptied.items():
+        unknown = set(channels) - set(_CHANNEL_OF)
+        if unknown:
+            raise CurationError(
+                f"sounding {cpt_id} has {sorted(unknown)} held empty, which is no "
+                f"channel that may be: {sorted(_CHANNEL_OF)}"
+            )
+        if state.standing((CPT, cpt_id)):
+            connection.execute("INSERT INTO emptied VALUES (?)", (cpt_id,))
+            connection.executemany(
+                "INSERT INTO emptied_channel (cpt_id, channel, constant_value_mpa,"
+                " reading_count) VALUES (?, ?, ?, ?)",
+                [
+                    (cpt_id, _CHANNEL_OF[column], value, count)
+                    for column, (value, count) in channels.items()
+                ],
+            )
+    kept = ", ".join(f"r.{column}" for column in TRACE_COLUMNS[:-1])
+    connection.execute(
+        f"INSERT INTO cpt_reading (cpt_id, reading_number, {', '.join(TRACE_COLUMNS)})"
+        f" SELECT r.cpt_id, r.reading_number, {kept},"
+        " CASE WHEN e.cpt_id IS NULL THEN r.u2_mpa END"
+        " FROM source.cpt_reading r JOIN standing_cpt s USING (cpt_id)"
+        " LEFT JOIN emptied e USING (cpt_id)"
+    )
+    columns = _columns("cpt_trace_source")
+    connection.execute(
+        f"INSERT INTO cpt_trace_source ({', '.join(columns)})"
+        f" SELECT {', '.join(f't.{name}' for name in columns)}"
+        " FROM source.cpt_trace_source t JOIN standing_cpt s USING (cpt_id)"
+    )
+
+
+def _copy_the_boreholes(connection: sqlite3.Connection, state: State) -> None:
+    """Write the boreholes that stand, each part from the reading that gives it.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``.
+    state : State
+        The decisions, with the parts of each borehole that stands.
+
+    Raises
+    ------
+    CurationError
+        If a borehole that stands has no parts named.
+    """
+    as_read = {
+        row[0]: row
+        for row in connection.execute(
+            "SELECT borehole_id, source_file, source_file_kind,"
+            " hammer_efficiency_percent, measured_gwl_m, borehole_diameter_mm,"
+            " casing_diameter_mm FROM source.borehole"
+        )
+    }
+    connection.execute(
+        "CREATE TEMP TABLE part_from (part TEXT, borehole_id INTEGER, from_id INTEGER,"
+        " PRIMARY KEY (part, from_id))"
+    )
+    for hole in state.picture.holes:
+        number = hole.borehole_id
+        if not state.standing((BOREHOLE, number)):
+            continue
+        parts = state.parts.get(number)
+        if parts is None:
+            raise CurationError(f"borehole {number} stands and has no parts named")
+        _, file, kind, _, _, _, _ = as_read[number]
+        level = as_read[parts.level_from]
+        connection.execute(
+            "INSERT INTO borehole (borehole_id, record_id, source_file,"
+            " source_file_kind, spt_source_file, soil_source_file,"
+            " hammer_efficiency_percent, measured_gwl_m, borehole_diameter_mm,"
+            " casing_diameter_mm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                number,
+                state.holder((BOREHOLE, number)),
+                file,
+                kind,
+                None if parts.tests_from is None else as_read[parts.tests_from][1],
+                None if parts.layers_from is None else as_read[parts.layers_from][1],
+                None
+                if parts.efficiency_from is None
+                else as_read[parts.efficiency_from][3],
+                level[4],
+                level[5],
+                level[6],
+            ),
+        )
+        connection.executemany(
+            "INSERT INTO part_from VALUES (?, ?, ?)",
+            [
+                (part, number, giver)
+                for part, giver in (
+                    ("tests", parts.tests_from),
+                    ("layers", parts.layers_from),
+                    ("density", parts.density_from),
+                    ("level", parts.level_from),
+                    ("efficiency", parts.efficiency_from),
+                )
+                if giver is not None
+            ],
+        )
+    for table, part in (
+        ("spt_test", "tests"),
+        ("soil_layer", "layers"),
+        ("soil_layer_type", "layers"),
+        ("density_layer", "density"),
+    ):
+        columns = _columns(table, ("borehole_id",))
+        connection.execute(
+            f"INSERT INTO {table} (borehole_id, {', '.join(columns)})"
+            f" SELECT p.borehole_id, {', '.join(f't.{name}' for name in columns)}"
+            f" FROM source.{table} t JOIN part_from p"
+            " ON p.part = ? AND p.from_id = t.borehole_id",
+            (part,),
+        )
+
+
+def _link_the_boreholes(connection: sqlite3.Connection) -> None:
+    """Link each borehole's level and efficiency to the finding that gave it.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``,
+        after the boreholes and the findings are written.
+
+    Notes
+    -----
+    The link that the as-extracted database has for the reading a part is
+    taken from is carried to the borehole that stands.
+    """
+    connection.execute(
+        "INSERT INTO value_source (test_kind, test_id, finding_id, quantity)"
+        " SELECT 'borehole', p.borehole_id, v.finding_id, v.quantity"
+        " FROM source.value_source v JOIN part_from p ON p.from_id = v.test_id"
+        " AND ((v.quantity = ? AND p.part = 'level')"
+        " OR (v.quantity = ? AND p.part = 'efficiency'))"
+        " WHERE v.test_kind = 'borehole'",
+        (shape.GROUNDWATER_LEVEL, shape.HAMMER_EFFICIENCY),
+    )
+
+
+def _copy_the_profiles(connection: sqlite3.Connection, state: State) -> None:
+    """Write the velocity profiles that stand, with their readings.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``.
+    state : State
+        The decisions.
+    """
+    connection.execute(
+        "CREATE TEMP TABLE standing_profile (velocity_profile_id INTEGER PRIMARY KEY,"
+        " record_id INTEGER)"
+    )
+    connection.executemany(
+        "INSERT INTO standing_profile VALUES (?, ?)",
+        [
+            (number, state.holder((PROFILE, number)))
+            for profile in state.picture.profiles
+            if state.standing((PROFILE, number := profile.velocity_profile_id))
+        ],
+    )
+    columns = _columns("velocity_profile", ("velocity_profile_id", "record_id"))
+    connection.execute(
+        f"INSERT INTO velocity_profile (velocity_profile_id, record_id,"
+        f" {', '.join(columns)}) SELECT v.velocity_profile_id, s.record_id,"
+        f" {', '.join(f'v.{name}' for name in columns)} FROM source.velocity_profile v"
+        " JOIN standing_profile s USING (velocity_profile_id)"
+    )
+    columns = _columns("velocity_reading")
+    connection.execute(
+        f"INSERT INTO velocity_reading ({', '.join(columns)})"
+        f" SELECT {', '.join(f'r.{name}' for name in columns)}"
+        " FROM source.velocity_reading r JOIN standing_profile s"
+        " USING (velocity_profile_id)"
+    )
+
+
+def _copy_the_findings(connection: sqlite3.Connection, state: State) -> None:
+    """Write every finding of a record that has a row, and link the values.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``.
+    state : State
+        The decisions.
+
+    Notes
+    -----
+    A finding goes with its record to the record that stands. A value of
+    a sounding is linked to the first finding, of the sheet that gave it,
+    that holds it (the rule of :mod:`geotech_extract.db.findings`); a
+    value with no such finding has no link.
+    """
+    columns = _columns("finding", ("finding_id", "record_id"))
+    connection.execute(
+        f"INSERT INTO finding (finding_id, record_id, {', '.join(columns)})"
+        " SELECT f.finding_id, coalesce(m.into_id, f.record_id),"
+        f" {', '.join(f'f.{name}' for name in columns)} FROM source.finding f"
+        " LEFT JOIN merged_into m USING (record_id)"
+        " WHERE f.record_id NOT IN (SELECT record_id FROM rejected)"
+    )
+    of_sheet: dict[SheetKey, list[dict]] = {}
+    for (
+        finding_id,
+        record_id,
+        file,
+        sheet,
+        quantity,
+        value,
+        kind,
+        written,
+    ) in connection.execute(
+        "SELECT finding_id, record_id, source_file, source_sheet, quantity, value,"
+        " kind, value_as_written FROM source.finding WHERE test_kind = 'cpt'"
+        " ORDER BY finding_id"
+    ):
+        of_sheet.setdefault((record_id, file, sheet or ""), []).append(
+            {
+                "finding_id": finding_id,
+                "quantity": quantity,
+                "value": value,
+                "kind": kind,
+                "value_as_written": written,
+            }
+        )
+    links = []
+    for sheet in state.picture.sheets:
+        if sheet.cpt_id is None or not state.standing((CPT, sheet.cpt_id)):
+            continue
+        held = state.values_of(sheet)
+        given = state.given.get(sheet.key, {})
+        for column in _VALUES_WITH_A_FINDING:
+            if held[column] is None:
+                continue
+            giver = given[column][1] if column in given else sheet.key
+            for finding in of_sheet.get(giver, []):
+                if findings.column_of(
+                    finding["quantity"], finding["kind"]
+                ) == column and findings.is_the_value_of(held, finding):
+                    links.append(
+                        (CPT, sheet.cpt_id, finding["finding_id"], finding["quantity"])
+                    )
+                    break
+    connection.executemany(
+        "INSERT INTO value_source (test_kind, test_id, finding_id, quantity)"
+        " VALUES (?, ?, ?, ?)",
+        links,
+    )
+
+
+def _write_the_decisions(
+    connection: sqlite3.Connection, state: State, run: Mapping[str, str]
+) -> None:
+    """Write what curation decided, and what the run was.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``.
+    state : State
+        The decisions.
+    run : Mapping[str, str]
+        The run: ``started_at``, ``finished_at``, ``package_version``,
+        ``git_commit`` and ``settings``.
+    """
+    connection.execute(
+        "INSERT INTO curation_run (run_id, started_at, finished_at, package_version,"
+        " git_commit, settings) VALUES (1, ?, ?, ?, ?, ?)",
+        tuple(
+            run[name]
+            for name in (
+                "started_at",
+                "finished_at",
+                "package_version",
+                "git_commit",
+                "settings",
+            )
+        ),
+    )
+    connection.executemany(
+        "INSERT INTO merged_test (test_kind, merged_test_id, into_test_id, rule,"
+        " evidence) VALUES (?, ?, ?, ?, ?)",
+        [
+            (kind, number, folded.into, folded.rule, _json(folded.evidence))
+            for (kind, number), folded in state.folded.items()
+        ],
+    )
+    connection.executemany(
+        "INSERT INTO merged_record (merged_record_id, into_record_id, rule,"
+        " distance_m, evidence) VALUES (?, ?, ?, ?, ?)",
+        [
+            (
+                record,
+                merged.into,
+                merged.rule,
+                merged.distance_m,
+                _json(merged.evidence),
+            )
+            for record, merged in state.merged.items()
+        ],
+    )
+    connection.executemany(
+        "INSERT INTO rejected_test (test_kind, test_id, record_id, reason, detail)"
+        " VALUES (?, ?, ?, ?, ?)",
+        [
+            (kind, number, rejected.record_id, rejected.reason, _json(rejected.detail))
+            for (kind, number), rejected in state.rejected.items()
+        ],
+    )
+    connection.executemany(
+        "INSERT INTO rejected_record (record_id, reason, tests_rejected)"
+        " VALUES (?, ?, ?)",
+        [
+            (record, shape.EVERY_TEST_REJECTED, count)
+            for record, count in state.rejected_records.items()
+        ],
+    )
+    for table in ("retired_id", "id_registry"):
+        connection.execute(f"INSERT INTO {table} SELECT * FROM source.{table}")
+
+
+def _unresolved(connection: sqlite3.Connection) -> list[tuple[str, int, int]]:
+    """List the ids of the as-extracted database that do not resolve to one thing.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``.
+
+    Returns
+    -------
+    list[tuple[str, int, int]]
+        The kind and the id of each record or test that is not exactly
+        one of: a row; a row of ``merged_test`` whose test is a row; a row
+        of ``rejected_test`` (for a record: of ``rejected_record``); and
+        in how many of these ways it resolves. Also each merged record
+        that points at a record that is itself merged or has no row.
+    """
+    faults = []
+    for kind, table, column in (
+        (CPT, "cpt", "cpt_id"),
+        (BOREHOLE, "borehole", "borehole_id"),
+        (PROFILE, "velocity_profile", "velocity_profile_id"),
+    ):
+        faults.extend(
+            connection.execute(
+                f"SELECT ?, s.{column}, (r.{column} IS NOT NULL)"
+                " + (m.merged_test_id IS NOT NULL AND i.{column} IS NOT NULL)"
+                " + (x.test_id IS NOT NULL) AS ways"
+                f" FROM source.{table} s"
+                f" LEFT JOIN main.{table} r USING ({column})"
+                " LEFT JOIN merged_test m ON m.test_kind = ?"
+                f" AND m.merged_test_id = s.{column}"
+                f" LEFT JOIN main.{table} i ON i.{column} = m.into_test_id"
+                " LEFT JOIN rejected_test x ON x.test_kind = ?"
+                f" AND x.test_id = s.{column}"
+                " WHERE ways != 1".replace("{column}", column),
+                (kind, kind, kind),
+            ).fetchall()
+        )
+    faults.extend(
+        connection.execute(
+            "SELECT 'record', s.record_id,"
+            " (r.record_id IS NOT NULL) + (x.record_id IS NOT NULL) AS ways"
+            " FROM source.record s LEFT JOIN main.record r USING (record_id)"
+            " LEFT JOIN rejected_record x USING (record_id) WHERE ways != 1"
+        ).fetchall()
+    )
+    faults.extend(
+        connection.execute(
+            "SELECT 'record', r.record_id, 0 FROM main.record r"
+            " LEFT JOIN main.record i ON i.record_id = r.merged_into_record_id"
+            " WHERE r.merged_into_record_id IS NOT NULL"
+            " AND (i.record_id IS NULL OR i.merged_into_record_id IS NOT NULL)"
+        ).fetchall()
+    )
+    return faults
+
+
+def write(
+    database: Path, as_extracted: Path, state: State, run: Mapping[str, str]
+) -> dict[str, int]:
+    """Write the curated database.
+
+    Parameters
+    ----------
+    database : Path
+        Where the database goes. One that is there is replaced, whole,
+        when the new one has passed its checks.
+    as_extracted : Path
+        The as-extracted database that the state is of. It is read, never
+        changed.
+    state : State
+        What stands and what was decided.
+    run : Mapping[str, str]
+        The run of curation: ``started_at`` and ``finished_at`` (UTC),
+        ``package_version``, ``git_commit`` and ``settings`` (JSON).
+
+    Returns
+    -------
+    dict[str, int]
+        The number of rows written to each table.
+
+    Raises
+    ------
+    CurationError
+        If the database that was written holds a value of another type
+        than its column declares or a row that names a row that does not
+        exist, or if an id of the as-extracted database does not resolve.
+        The database that was there stays.
+    """
+    reading = sqlite3.connect(f"{as_extracted.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        (build,) = reading.execute(
+            "SELECT build_id, package_version, git_commit, built_at, catalog,"
+            " settings FROM build_info"
+        ).fetchall()
+    finally:
+        reading.close()
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_path(database) as temporary:
+        schema.create(temporary, shape.CURATED, schema.BuildInfo(*build))
+        connection = sqlite3.connect(temporary.resolve().as_uri(), uri=True)
+        try:
+            # The file is new and takes its place only when complete.
+            connection.execute("PRAGMA journal_mode = OFF")
+            connection.execute("PRAGMA synchronous = OFF")
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute(
+                "ATTACH DATABASE ? AS source",
+                (f"{as_extracted.resolve().as_uri()}?mode=ro",),
+            )
+            with connection:
+                _copy_the_records(connection, state)
+                _copy_the_soundings(connection, state)
+                _copy_the_boreholes(connection, state)
+                _copy_the_profiles(connection, state)
+                _copy_the_findings(connection, state)
+                _link_the_boreholes(connection)
+                _write_the_decisions(connection, state, run)
+            unresolved = _unresolved(connection)
+            counts = {
+                table.name: connection.execute(
+                    f"SELECT count(*) FROM main.{table.name}"
+                ).fetchone()[0]
+                for table in shape.TABLES
+            }
+            connection.execute("DETACH DATABASE source")
+            faults = schema.type_faults(connection)
+            orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
+        finally:
+            connection.close()
+        if unresolved or faults or orphans:
+            raise CurationError(
+                "the curated database that was written does not pass its checks: "
+                f"ids that do not resolve to one thing {unresolved[:10]}; columns of "
+                f"another type {faults[:10]}; rows that name a row that does not "
+                f"exist {orphans[:10]}"
+            )
+    return counts

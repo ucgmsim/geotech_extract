@@ -119,7 +119,7 @@ def _record_id(records: RecordRefs, number: int) -> int:
     return records[number][0]
 
 
-def _column_of(quantity: str, kind: str) -> str | None:
+def column_of(quantity: str, kind: str) -> str | None:
     """Name the column of ``cpt`` that a finding of a kind could have given.
 
     Parameters
@@ -150,7 +150,7 @@ def _column_of(quantity: str, kind: str) -> str | None:
     }.get(quantity)
 
 
-def _is_the_value_of(sounding: Mapping[str, Any], finding: Mapping[str, Any]) -> bool:
+def is_the_value_of(sounding: Mapping[str, Any], finding: Mapping[str, Any]) -> bool:
     """Say whether a finding holds the value that a sounding's row has.
 
     Parameters
@@ -167,7 +167,7 @@ def _is_the_value_of(sounding: Mapping[str, Any], finding: Mapping[str, Any]) ->
         given, the finding's value: for a level also its kind, for a
         reason its class and its words.
     """
-    column = _column_of(finding["quantity"], finding["kind"])
+    column = column_of(finding["quantity"], finding["kind"])
     if column is None or sounding[column] is None:
         return False
     if column == "termination_class":
@@ -256,10 +256,10 @@ def load_cpt(
         cpt_id = cpt_ids.get(
             (number, str(row["file_name"]), as_stored(row["sheet_name"]))
         )
-        column = _column_of(finding["quantity"], finding["kind"])
+        column = column_of(finding["quantity"], finding["kind"])
         if cpt_id is None or column is None or (cpt_id, column) in linked:
             continue
-        if _is_the_value_of(soundings[cpt_id], finding):
+        if is_the_value_of(soundings[cpt_id], finding):
             connection.execute(_LINK, ("cpt", cpt_id, finding_id, finding["quantity"]))
             linked.add((cpt_id, column))
     return written
