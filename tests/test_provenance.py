@@ -101,6 +101,8 @@ def test_a_machine_without_git_is_unknown(
 
 def test_git_archive_is_told_to_write_the_commit_into_the_copy() -> None:
     """The file is in the repository and marked for git to fill in."""
-    assert "node: $Format:%H$" in (ROOT / ".git_archival.txt").read_text().splitlines()
+    # Git is asked first: a copy made by git archive has the file filled in
+    # already and no repository to ask, so there the test has no subject.
     marked = _git("check-attr", "export-subst", "--", ".git_archival.txt", cwd=ROOT)
     assert marked.endswith("export-subst: set")
+    assert "node: $Format:%H$" in (ROOT / ".git_archival.txt").read_text().splitlines()
