@@ -1149,7 +1149,7 @@ def process_borehole(
 
     # Build column lists, only including location ID column if it exists
     # Copy the constant list (using list()) so we can safely prepend the location ID column.
-    ispt_columns = list(constants.ISPT_COLUMNS)
+    ispt_columns = [*constants.ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
     if ispt_location_id_col:
         ispt_columns.insert(0, ispt_location_id_col)
 
@@ -1162,7 +1162,7 @@ def process_borehole(
         geology_columns.insert(0, geol_location_id_col)
 
     # Copy the constant list (using list()) so we can safely prepend the location ID column.
-    desired_ispt_columns = list(constants.DESIRED_ISPT_COLUMNS)
+    desired_ispt_columns = [*constants.DESIRED_ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
     if ispt_location_id_col:
         desired_ispt_columns.insert(0, ispt_location_id_col)
 
@@ -1460,6 +1460,87 @@ def _as_written(cells: Sequence[object]) -> str:
     return ",".join(written)
 
 
+TEST_AS_WRITTEN_COLUMNS = (
+    "main_as_written",
+    "nval_as_written",
+    "reported_as_written",
+    "increment_blows",
+    "increment_penetrations_mm",
+    "main_drive_blows",
+    "main_drive_penetration_mm",
+    "outcome",
+    "energy_ratio_percent",
+)
+"""The columns that keep each SPT as its file writes it, beside the totals
+that are stored: the cells of ``ISPT_MAIN``, ``ISPT_NVAL`` and ``ISPT_REP``
+before any correction; the blows and penetrations by increment, what they
+say of the main drive and the outcome they give
+(:mod:`geotech_extract.borehole.increments`), all empty for a test without
+increments; and the test's own ``ISPT_ERAT``."""
+
+
+def _cell_as_written(cell: object) -> str | None:
+    """Give a cell as the file writes it, or None for an empty one.
+
+    Parameters
+    ----------
+    cell : object
+        A cell of a table of the file.
+
+    Returns
+    -------
+    str or None
+        The text of the cell without the spaces around it; None if the
+        cell is missing or empty.
+    """
+    if pd.isna(cell):  # ty: ignore[invalid-argument-type]
+        return None
+    return str(cell).strip() or None
+
+
+def _as_the_file_writes_them(
+    tests: Sequence[pd.Series],
+    cells: Sequence[tuple[Sequence[object], Sequence[object]]],
+) -> dict[str, list[Any]]:
+    """Gather what each SPT of a borehole is in its file, before any correction.
+
+    Parameters
+    ----------
+    tests : Sequence[pd.Series]
+        The SPT rows of one borehole, with the columns of the file.
+    cells : Sequence[tuple[Sequence[object], Sequence[object]]]
+        The blows and the penetrations by increment of each test.
+
+    Returns
+    -------
+    dict[str, list[Any]]
+        The values of each column of ``TEST_AS_WRITTEN_COLUMNS``, one for
+        each test in order.
+    """
+    kept: dict[str, list[Any]] = {name: [] for name in TEST_AS_WRITTEN_COLUMNS}
+    for test, (blows, penetrations) in zip(tests, cells, strict=True):
+        drive = increments.read_drive(blows, penetrations)
+        ratio = pd.to_numeric(test.get("ISPT_ERAT"), errors="coerce")
+        kept["main_as_written"].append(_cell_as_written(test.get("ISPT_MAIN")))
+        kept["nval_as_written"].append(_cell_as_written(test.get("ISPT_NVAL")))
+        kept["reported_as_written"].append(_cell_as_written(test.get("ISPT_REP")))
+        kept["increment_blows"].append(
+            None if drive is None else _as_written(blows) or None
+        )
+        kept["increment_penetrations_mm"].append(
+            None if drive is None else _as_written(penetrations) or None
+        )
+        kept["main_drive_blows"].append(None if drive is None else drive.main_blows)
+        kept["main_drive_penetration_mm"].append(
+            None if drive is None else drive.main_penetration_mm
+        )
+        kept["outcome"].append(None if drive is None else drive.outcome)
+        kept["energy_ratio_percent"].append(
+            None if pd.isna(ratio) or ratio == 0 else float(ratio)
+        )
+    return kept
+
+
 def _with_counts_from_increments(
     ispt_df: pd.DataFrame,
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
@@ -1487,8 +1568,10 @@ def _with_counts_from_increments(
         :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
         An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
         :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`).
-        An ``ISPT_NVAL`` that the file gives is kept. Then a row of the
-        report for each such test, without the record and the file.
+        An ``ISPT_NVAL`` that the file gives is kept. Every row has gained
+        the columns of ``TEST_AS_WRITTEN_COLUMNS``: what the test is in the
+        file, before any of this. Then a row of the report for each test
+        that was given a total or lost one, without the record and the file.
     """
     ispt_df = ispt_df.copy()
     # The rows are gone through by their place: two rows can have one label.
@@ -1500,6 +1583,7 @@ def _with_counts_from_increments(
         )
         for test in tests
     ]
+    as_the_file_writes_them = _as_the_file_writes_them(tests, cells)
     of_the_borehole = None
     if increments.counts_increments(
         [
@@ -1563,6 +1647,8 @@ def _with_counts_from_increments(
                 "outcome": drive.outcome,
             }
         )
+    for name, values in as_the_file_writes_them.items():
+        ispt_df[name] = pd.Series(values, index=ispt_df.index, dtype=object)
     return ispt_df, rows
 
 

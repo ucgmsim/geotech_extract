@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from geotech_extract.borehole import ags_miner, groundwater
+from geotech_extract.borehole import ags_miner, groundwater, increments
 from geotech_extract.parameters import BoreholeParameters
 from tests.borehole import synthetic
 
@@ -1171,3 +1171,121 @@ def test_tests_with_only_their_reported_result_are_still_stored(
         (RECORD, 1.5, None, None, "N=R"),
         (RECORD, 3.0, None, None, "50 for 75mm"),
     ]
+
+
+def _tests_of(
+    tmp_path: Path,
+    parameters: BoreholeParameters,
+    tests: Sequence[Sequence[str]],
+    energy_ratios: Sequence[str] | None = None,
+) -> pd.DataFrame:
+    """Mine a file of the given SPTs and return the table of its tests."""
+    ags_file = synthetic.write_spt_ags(
+        tmp_path / "Borehole_7.ags", tests, energy_ratios
+    )
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+    result = ags_miner.process_borehole(RECORD, ags_file, index, parameters)
+    return result.report.spt_measurements.reset_index(drop=True)
+
+
+def test_the_totals_are_kept_as_written_beside_the_corrected_ones(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    tests = _tests_of(tmp_path, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS)
+
+    # The totals of the file count increments; those stored are blows.
+    assert tests["ISPT_MAIN"].tolist()[:2] == ["7", "34"]
+    assert tests["main_as_written"].tolist() == ["4", "4", "3", "4", "0", "4"]
+    assert tests["nval_as_written"].tolist() == [None, None, None, "50", "50", None]
+    assert tests["reported_as_written"].tolist() == [
+        None,
+        None,
+        None,
+        "N=50+",
+        None,
+        None,
+    ]
+
+
+def test_what_the_increments_say_is_kept_for_every_test_that_has_them(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    tests = _tests_of(tmp_path, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS)
+
+    assert tests["increment_blows"].tolist()[:3] == [
+        "1,1,2,2,1,2",
+        "3,6,7,12,8,7",
+        "10,15,20,21,9",
+    ]
+    assert tests["increment_penetrations_mm"].tolist()[2] == "75,75,75,75,35"
+    assert tests["outcome"].tolist() == [
+        increments.COMPLETE,
+        increments.COMPLETE,
+        increments.SHORT,
+        increments.SHORT,
+        increments.NO_MAIN_DRIVE,
+        increments.COMPLETE,
+    ]
+    assert tests["main_drive_blows"].tolist()[:3] == [7, 34, 50]
+    assert tests["main_drive_penetration_mm"].tolist()[:3] == [300.0, 300.0, 185.0]
+    assert pd.isna(tests["main_drive_blows"].tolist()[4])
+
+
+def test_increments_are_kept_for_a_test_whose_totals_are_right(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # Nothing of this test is corrected: its totals are its blows.
+    tests = _tests_of(
+        tmp_path,
+        default_parameters,
+        [("1.50", "8", "28", "28", "N=28", "3", "5", "6", "7", "5", "10", *_SIX_OF_75)],
+    )
+
+    assert tests["ISPT_MAIN"].tolist() == ["28"]
+    assert tests["main_as_written"].tolist() == ["28"]
+    assert tests["outcome"].tolist() == [increments.COMPLETE]
+    assert tests["main_drive_blows"].tolist() == [28]
+    assert tests["main_drive_penetration_mm"].tolist() == [300.0]
+
+
+def test_a_test_without_increments_says_nothing_of_them(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    tests = _tests_of(
+        tmp_path, default_parameters, [("1.50", "", "17", "17", "", *[""] * 12)]
+    )
+
+    assert tests["main_as_written"].tolist() == ["17"]
+    for column in (
+        "increment_blows",
+        "increment_penetrations_mm",
+        "main_drive_blows",
+        "main_drive_penetration_mm",
+        "outcome",
+    ):
+        assert tests[column].isna().all(), column
+
+
+def test_each_test_keeps_its_own_energy_ratio(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    ags_file = synthetic.write_spt_ags(
+        tmp_path / "Borehole_7.ags",
+        [
+            ("1.50", "", "17", "17", "", *[""] * 12),
+            ("3.00", "", "21", "21", "", *[""] * 12),
+            ("4.50", "", "25", "25", "", *[""] * 12),
+        ],
+        energy_ratios=["72", "81", ""],
+    )
+    index = _index_naming(tmp_path / "index.csv", "BH01")
+
+    report = ags_miner.process_borehole(
+        RECORD, ags_file, index, default_parameters
+    ).report
+
+    ratios = report.spt_measurements["energy_ratio_percent"].tolist()
+    assert ratios[:2] == [72.0, 81.0]
+    assert pd.isna(ratios[2])
+    # The figure of the borehole is the first, as before.
+    assert report.efficiency == 72.0

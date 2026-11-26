@@ -195,11 +195,17 @@ def write_increments_ags(path: Path, with_the_test_that_has_its_n: bool = True) 
     return path
 
 
-def write_spt_ags(path: Path, tests: Sequence[Sequence[str]]) -> Path:
+def write_spt_ags(
+    path: Path,
+    tests: Sequence[Sequence[str]],
+    energy_ratios: Sequence[str] | None = None,
+) -> Path:
     """Write an AGS4 file that logs BH01 with the given SPTs.
 
     Each test is its depth, ``ISPT_SEAT``, ``ISPT_MAIN``, ``ISPT_NVAL`` and
-    ``ISPT_REP``, then its six ``ISPT_INC`` and its six ``ISPT_PEN``.
+    ``ISPT_REP``, then its six ``ISPT_INC`` and its six ``ISPT_PEN``. With
+    ``energy_ratios`` the file has an ``ISPT_ERAT`` column too, which holds
+    the figure given for each test.
     """
     columns = (
         "ISPT_TOP",
@@ -210,11 +216,17 @@ def write_spt_ags(path: Path, tests: Sequence[Sequence[str]]) -> Path:
         *(f"ISPT_INC{place}" for place in range(1, 7)),
         *(f"ISPT_PEN{place}" for place in range(1, 7)),
     )
+    if energy_ratios is not None:
+        columns = (*columns, "ISPT_ERAT")
+        tests = [
+            (*test, ratio) for test, ratio in zip(tests, energy_ratios, strict=True)
+        ]
+    others = len(columns) - 1
     lines = [
         '"GROUP","ISPT"',
         ",".join(f'"{cell}"' for cell in ("HEADING", "LOCA_ID", *columns)),
-        ",".join(f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * 16)),
-        ",".join(f'"{cell}"' for cell in ("TYPE", "ID", "2DP", *["X"] * 16)),
+        ",".join(f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * others)),
+        ",".join(f'"{cell}"' for cell in ("TYPE", "ID", "2DP", *["X"] * others)),
         *(",".join(f'"{cell}"' for cell in ("DATA", "BH01", *test)) for test in tests),
         "",
     ]
