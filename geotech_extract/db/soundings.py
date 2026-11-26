@@ -1,0 +1,314 @@
+"""Load the soundings of the CPT stage into a database of the new shape.
+
+Each sheet (or file without sheets) that gave a trace is one reading of a
+sounding: a row of ``cpt`` with its readings, how the trace was read, and
+the values its own sheet gives beside it. A sheet that gave only values is
+no sounding; its values are findings (:mod:`geotech_extract.db.findings`).
+"""
+
+import hashlib
+import math
+import sqlite3
+from collections.abc import Hashable, Iterator, Mapping
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from geotech_extract.db import shape
+from geotech_extract.db.registry import Reading, Registry
+
+RecordRefs = Mapping[int, tuple[int, tuple[str, str, str]]]
+"""For each record's number in its source: its ``record_id`` and what the
+registry knows the record by (source, id in the source, time created)."""
+
+_TRACE_COLUMNS = ["Depth", "qc", "fs", "u"]
+_VALUE_COLUMNS = {
+    "measured_gwl_m": "ground_water_level",
+    "measured_gwl_kind": "gwl_method",
+    "assumed_gwl_m": "assumed_ground_water_level",
+    "assumed_gwl_kind": "assumed_gwl_method",
+    "collapse_depth_m": "collapse_depth",
+    "predrill_depth_m": "predrill_depth",
+    "cone_area_ratio": "tip_net_area_ratio",
+    "termination_class": "termination_reason",
+    "termination_as_written": "termination_reason_as_written",
+}
+"""The columns of ``cpt`` that hold the values beside a trace, and the
+columns of the stage's file of the values of each sheet that give them."""
+
+_SOURCE_COLUMNS = {
+    "depth_header_as_written": "depth_header",
+    "depth_unit_stated": "depth_unit_stated",
+    "depth_factor": "depth_factor",
+    "qc_header_as_written": "qc_header",
+    "qc_unit_stated": "qc_unit_stated",
+    "qc_factor": "qc_factor",
+    "fs_header_as_written": "fs_header",
+    "fs_unit_stated": "fs_unit_stated",
+    "fs_factor": "fs_factor",
+    "u2_header_as_written": "u_header",
+    "u2_unit_stated": "u_unit_stated",
+    "u2_factor": "u_factor",
+    "stated_conversions": "stated_conversions",
+    "judged_conversions": "judged_conversions",
+    "reader_marks": "notes",
+}
+"""The columns of ``cpt_trace_source`` and the columns of the stage's report
+of the sheets that give them."""
+
+
+def fingerprint(trace: pd.DataFrame) -> str:
+    """Make the fingerprint of a trace: of its readings and nothing else.
+
+    Parameters
+    ----------
+    trace : pd.DataFrame
+        The rows of one trace, with the columns ``Depth``, ``qc``, ``fs``
+        and ``u``.
+
+    Returns
+    -------
+    str
+        A digest that two traces share if and only if they hold the same
+        readings in the same order, whatever file and sheet they are from.
+    """
+    readings = np.ascontiguousarray(trace[_TRACE_COLUMNS].to_numpy(dtype="<f8"))
+    return hashlib.sha256(readings.tobytes()).hexdigest()
+
+
+def as_stored(sheet_name: object) -> str:
+    """Write the name of a sheet as the trace extraction stores it.
+
+    Parameters
+    ----------
+    sheet_name : object
+        The name of a sheet, as a workbook has it or as a result file
+        does; missing for a file without sheets.
+
+    Returns
+    -------
+    str
+        The name with every hyphen as an underscore (the trace extraction
+        writes ``CPT-01`` as ``CPT_01``); empty for a file without sheets.
+    """
+    if sheet_name is None or (isinstance(sheet_name, float) and math.isnan(sheet_name)):
+        return ""
+    return str(sheet_name).replace("-", "_")
+
+
+def _given(value: object) -> Any:
+    """Give a cell of a result file, or None for an empty one.
+
+    Parameters
+    ----------
+    value : object
+        A cell read by pandas.
+
+    Returns
+    -------
+    Any
+        None for a missing value and for empty text; a number as a Python
+        number; anything else as it is.
+    """
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return None
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def _by_sheet(path: Path) -> dict[tuple[int, str, str], pd.Series]:
+    """Read a result file that has a row for each sheet.
+
+    Parameters
+    ----------
+    path : Path
+        A CSV file with the columns ``nzgd_id``, ``file_name`` and
+        ``sheet_name``.
+
+    Returns
+    -------
+    dict[tuple[int, str, str], pd.Series]
+        The row of each sheet, by the record's number, the file and the
+        name of the sheet as the trace extraction stores it. Of two rows
+        of one sheet the first is kept.
+    """
+    rows: dict[tuple[int, str, str], pd.Series] = {}
+    for _, row in pd.read_csv(path, low_memory=False).iterrows():
+        key = (int(row["nzgd_id"]), str(row["file_name"]), as_stored(row["sheet_name"]))
+        rows.setdefault(key, row)
+    return rows
+
+
+def _origin(note: object) -> str:
+    """Say what kind of file a trace was read from.
+
+    Parameters
+    ----------
+    note : object
+        The note the trace extraction gives a trace of an AGS file; empty
+        for a trace of any other file.
+
+    Returns
+    -------
+    str
+        One of the words of ``cpt.trace_origin``.
+
+    Raises
+    ------
+    ValueError
+        If the note is one this function does not know.
+    """
+    text = _given(note)
+    if text is None:
+        return shape.FILE_OF_THE_INVESTIGATION
+    if "digitis" in text and "AGS" in text:
+        return shape.AGS_FILE_DIGITISED
+    if text.removeprefix("from ") == "an AGS file":
+        return shape.AGS_FILE
+    raise ValueError(f"unknown note of where a trace is from: {text!r}")
+
+
+def _traces(trace_dir: Path) -> Iterator[tuple[int, str, str, pd.DataFrame]]:
+    """Go through the traces of the stage, in the order of their records.
+
+    Parameters
+    ----------
+    trace_dir : Path
+        The folder of the stage's files of traces, one for each record.
+
+    Yields
+    ------
+    tuple[int, str, str, pd.DataFrame]
+        The record's number, the file, the sheet as stored and the rows of
+        each trace: within a record in the order of file and sheet.
+    """
+    for path in sorted(trace_dir.glob("*.parquet"), key=lambda found: int(found.stem)):
+        rows = pd.read_parquet(path)
+        groups: dict[tuple[Hashable, ...], pd.DataFrame] = {
+            (str(file), as_stored(sheet)): trace
+            for (file, sheet), trace in rows.groupby(
+                ["file_name", "sheet_name"], sort=False, dropna=False
+            )
+        }
+        for file, sheet in sorted(groups):
+            yield int(path.stem), str(file), str(sheet), groups[(file, sheet)]
+
+
+def load(
+    connection: sqlite3.Connection,
+    trace_dir: Path,
+    sheets_path: Path,
+    sheet_values_path: Path,
+    records: RecordRefs,
+    registry: Registry,
+    build_id: str,
+) -> dict[tuple[int, str, str], int]:
+    """Write the soundings of the CPT stage into a database.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to a database of the new shape that holds the records.
+        The caller commits.
+    trace_dir : Path
+        The folder of the stage's files of traces, one for each record.
+    sheets_path : Path
+        The stage's report of the sheets: how each trace was read.
+    sheet_values_path : Path
+        The stage's file of the values that each sheet gives beside its
+        trace.
+    records : RecordRefs
+        The ``record_id`` of each record and what the registry knows it by.
+    registry : Registry
+        The registry that numbers the readings.
+    build_id : str
+        The id of the build.
+
+    Returns
+    -------
+    dict[tuple[int, str, str], int]
+        The ``cpt_id`` of each trace, by the record's number, the file and
+        the sheet as the trace extraction stores it.
+
+    Raises
+    ------
+    KeyError
+        If a trace is of a record that ``records`` does not hold.
+    ValueError
+        If a trace carries a note of its origin that is not known.
+    """
+    # The registry is given every trace at once, so that it can tell a
+    # trace under a new file name from one that stands beside its copy.
+    keys, readings = [], []
+    for number, file, sheet, trace in _traces(trace_dir):
+        if number not in records:
+            raise KeyError(f"a trace is of record {number}, which has no row")
+        keys.append((number, file, sheet))
+        readings.append(
+            Reading("cpt", records[number][1], (file, sheet, ""), fingerprint(trace))
+        )
+    ids = dict(zip(keys, registry.number(readings, build_id), strict=True))
+
+    sheets = {
+        key: row
+        for key, row in _by_sheet(sheets_path).items()
+        if _given(row.get("outcome")) == "trace"
+    }
+    values = _by_sheet(sheet_values_path)
+    for number, file, sheet, trace in _traces(trace_dir):
+        cpt_id = ids[(number, file, sheet)]
+        trace = trace[trace["Depth"].notna()]
+        depths = trace["Depth"].to_numpy(dtype=float)
+        of_sheet = values.get((number, file, sheet))
+        beside = {
+            column: None if of_sheet is None else _given(of_sheet.get(source))
+            for column, source in _VALUE_COLUMNS.items()
+        }
+        connection.execute(
+            "INSERT INTO cpt (cpt_id, record_id, source_file, source_sheet,"
+            " trace_origin, min_depth_m, max_depth_m, reading_count,"
+            f" {', '.join(beside)}) VALUES (?, ?, ?, ?, ?, ?, ?, ?,"
+            f" {', '.join('?' * len(beside))})",
+            (
+                cpt_id,
+                records[number][0],
+                file,
+                sheet or None,
+                _origin(trace["source_note"].iloc[0] if len(trace) else None),
+                float(depths.min()) if len(depths) else None,
+                float(depths.max()) if len(depths) else None,
+                len(depths),
+                *beside.values(),
+            ),
+        )
+        measured = (
+            trace[_TRACE_COLUMNS]
+            .astype(object)
+            .where(trace[_TRACE_COLUMNS].notna(), None)
+        )
+        connection.executemany(
+            "INSERT INTO cpt_reading (cpt_id, reading_number, depth_m, qc_mpa,"
+            " fs_mpa, u2_mpa) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                (cpt_id, place, *reading)
+                for place, reading in enumerate(
+                    measured.itertuples(index=False, name=None), start=1
+                )
+            ),
+        )
+        read_as = sheets.get((number, file, sheet))
+        source = {
+            column: None if read_as is None else _given(read_as.get(from_column))
+            for column, from_column in _SOURCE_COLUMNS.items()
+        }
+        connection.execute(
+            f"INSERT INTO cpt_trace_source (cpt_id, {', '.join(source)})"
+            f" VALUES (?, {', '.join('?' * len(source))})",
+            (cpt_id, *source.values()),
+        )
+    return ids
