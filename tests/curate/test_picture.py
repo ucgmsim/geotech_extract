@@ -1,0 +1,222 @@
+"""What curation reads of the as-extracted database."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from geotech_extract.curate import picture
+from tests.curate.making import DEPTHS, Extracted, trace
+
+
+@pytest.fixture
+def extracted(tmp_path: Path) -> Extracted:
+    return Extracted(tmp_path)
+
+
+def test_a_sounding_is_a_sheet_with_the_values_of_its_row(extracted: Extracted) -> None:
+    record = extracted.record(7)
+    cpt = extracted.sounding(
+        record, "CPT_7_Raw01.xlsx", "Data", trace(DEPTHS),
+        measured_gwl_m=1.7, measured_gwl_kind="measured", predrill_depth_m=0.0,
+    )  # fmt: skip
+
+    [sheet] = extracted.picture().sheets
+
+    assert (sheet.record_id, sheet.cpt_id, sheet.trace_origin) == (
+        record,
+        cpt,
+        "file of the investigation",
+    )
+    assert sheet.key == (record, "CPT_7_Raw01.xlsx", "Data")
+    assert set(sheet.values) == set(picture.VALUE_COLUMNS)
+    assert sheet.values["measured_gwl_m"] == 1.7
+    assert sheet.values["measured_gwl_kind"] == "measured"
+    assert sheet.values["predrill_depth_m"] == 0.0
+    assert sheet.values["collapse_depth_m"] is None
+
+
+def test_a_sheet_that_only_gives_values_is_made_from_its_findings(
+    extracted: Extracted,
+) -> None:
+    """As the extraction makes the values of a sheet: the better kind first."""
+    record = extracted.record(7)
+    extracted.finding(record, "a.xlsx", "Header", "groundwater level", 1.9, "derived")
+    extracted.finding(record, "a.xlsx", "Header", "groundwater level", 1.7, "measured")
+    extracted.finding(record, "a.xlsx", "Header", "groundwater level", 2.5, "assumed")
+    extracted.finding(
+        record, "a.xlsx", "Header", "termination reason", None, "target depth", "Target"
+    )
+    extracted.finding(record, "a.xlsx", "Header", "cone area ratio", 0.8, "stated")
+
+    [sheet] = extracted.picture().sheets
+
+    assert sheet.cpt_id is None
+    assert sheet.key == (record, "a.xlsx", "Header")
+    assert sheet.values == {
+        "measured_gwl_m": 1.7,
+        "measured_gwl_kind": "measured",
+        "assumed_gwl_m": 2.5,
+        "assumed_gwl_kind": "assumed",
+        "collapse_depth_m": None,
+        "predrill_depth_m": None,
+        "cone_area_ratio": 0.8,
+        "termination_class": "target depth",
+        "termination_as_written": "Target",
+    }
+
+
+def test_a_sheet_whose_findings_give_no_value_is_no_sheet(extracted: Extracted) -> None:
+    record = extracted.record(7)
+    extracted.finding(
+        record, "a.xlsx", "Header", "groundwater level", None, "not given"
+    )
+    # A value that was read and refused is kept as written, not as a value.
+    extracted.finding(
+        record, "a.xlsx", "Header", "predrill depth", None, "refused", "30"
+    )
+
+    assert list(extracted.picture().sheets) == []
+
+
+def test_the_findings_of_a_soundings_own_sheet_make_no_second_sheet(
+    extracted: Extracted,
+) -> None:
+    record = extracted.record(7)
+    extracted.sounding(record, "a.xlsx", "Data", trace(DEPTHS), predrill_depth_m=1.2)
+    extracted.finding(record, "a.xlsx", "Data", "predrill depth", 1.2, "stated")
+    extracted.finding(record, "a.xlsx", "Header", "predrill depth", 1.2, "stated")
+    # A finding of a borehole is no sheet of a sounding.
+    extracted.finding(
+        record,
+        "b.ags",
+        None,
+        "groundwater level",
+        2.0,
+        "measured",
+        test_kind="borehole",
+    )
+
+    sheets = extracted.picture().sheets
+
+    assert [(sheet.source_sheet, sheet.cpt_id is None) for sheet in sheets] == [
+        ("Data", False),
+        ("Header", True),
+    ]
+
+
+def test_the_sheets_are_in_the_order_of_the_source(extracted: Extracted) -> None:
+    """The natural order of record, file and sheet, whatever the ids."""
+    later = extracted.record(12)
+    earlier = extracted.record(9)
+    extracted.sounding(later, "CPT_12_Raw01.xlsx", "B", trace(DEPTHS))
+    extracted.sounding(earlier, "CPT_9_Raw10.xlsx", "A", trace(DEPTHS))
+    extracted.sounding(earlier, "CPT_9_Raw9.xlsx", "Z10", trace(DEPTHS))
+    extracted.sounding(earlier, "CPT_9_Raw9.xlsx", "Z9", trace(DEPTHS))
+
+    made = extracted.picture()
+
+    assert [(sheet.source_file, sheet.source_sheet) for sheet in made.sheets] == [
+        ("CPT_9_Raw9.xlsx", "Z9"),
+        ("CPT_9_Raw9.xlsx", "Z10"),
+        ("CPT_9_Raw10.xlsx", "A"),
+        ("CPT_12_Raw01.xlsx", "B"),
+    ]
+    assert [record.number for record in made.records.values()] == ["9", "12"]
+
+
+def test_a_record_counts_its_filled_columns(extracted: Extracted) -> None:
+    full = extracted.record(7)
+    bare = extracted.record(8, name=None, day=None)
+
+    records = extracted.picture().records
+
+    assert records[full].filled - records[bare].filled == 2
+    assert (records[full].name, records[full].day) == ("CPT-01", "2017-04-28")
+    assert (records[full].latitude, records[full].longitude) == (-43.5, 172.6)
+
+
+def test_a_reading_of_a_borehole_says_what_it_has(extracted: Extracted) -> None:
+    record = extracted.record(8, source_type="RC")
+    ags = extracted.borehole(
+        record, "AGS", tests=[(1.5, "12"), (3.0, "50")],
+        layers=[(0.0, 1.5, ["sand"])], density=[(0.0, 1.5, "dense")], efficiency=72.0,
+    )  # fmt: skip
+    pdf = extracted.borehole(record, "PDF", layers=[(0.0, 2.0, ["sand", "silt"])])
+
+    holes = {hole.borehole_id: hole for hole in extracted.picture().holes}
+
+    assert (holes[ags].kind, holes[ags].tests, holes[ags].layers) == ("AGS", 2, 1)
+    assert (holes[ags].density_layers, holes[ags].hammer_efficiency_percent) == (
+        1,
+        72.0,
+    )
+    assert (holes[pdf].kind, holes[pdf].tests, holes[pdf].layers) == ("PDF", 0, 1)
+
+
+def test_a_profile_comes_with_its_readings(extracted: Extracted) -> None:
+    record = extracted.record(7)
+    profile = extracted.profile(record, "s.xlsx", [(1.5, 180.0), (2.5, 210.0)])
+
+    [made] = extracted.picture().profiles
+
+    assert (made.velocity_profile_id, made.record_id, made.wave_type) == (
+        profile,
+        record,
+        "S",
+    )
+    assert len(made.readings) == 2
+    assert made.readings[0] != made.readings[1]
+
+
+def test_a_trace_is_in_order_of_depth_with_an_emptied_channel_empty(
+    extracted: Extracted,
+) -> None:
+    record = extracted.record(7)
+    cpt = extracted.sounding(
+        record, "a.csv", None, [(0.3, 3.0, 0.03, 0.0), (0.1, 1.0, 0.01, 0.0), (0.2, 2.0, None, 0.0)]
+    )  # fmt: skip
+
+    as_read = extracted.readings().trace(cpt)
+    emptied = extracted.readings({cpt: ["u2_mpa"]}).trace(cpt)
+
+    assert as_read[:, 0].tolist() == [0.1, 0.2, 0.3]
+    assert as_read[:, 1].tolist() == [1.0, 2.0, 3.0]
+    assert np.isnan(as_read[1, 2])
+    assert as_read[:, 3].tolist() == [0.0, 0.0, 0.0]
+    assert np.isnan(emptied[:, 3]).all()
+    assert emptied[:, :2].tolist() == as_read[:, :2].tolist()
+
+
+def test_the_fingerprint_of_a_trace_is_of_its_readings_in_order_of_depth(
+    extracted: Extracted,
+) -> None:
+    record = extracted.record(7)
+    one = extracted.sounding(record, "a.csv", None, trace(DEPTHS))
+    same = extracted.sounding(record, "b.csv", None, list(reversed(trace(DEPTHS))))
+    other = extracted.sounding(record, "c.csv", None, trace(DEPTHS, 1.001))
+    without_u = extracted.sounding(record, "d.csv", None, trace(DEPTHS, u=None))
+    readings = extracted.readings()
+
+    assert readings.fingerprint(one) == readings.fingerprint(same)
+    assert readings.fingerprint(one) != readings.fingerprint(other)
+    assert readings.fingerprint(one) != readings.fingerprint(without_u)
+    # With the pore pressure of both emptied they are one.
+    emptied = extracted.readings({one: ["u2_mpa"], without_u: ["u2_mpa"]})
+    assert emptied.fingerprint(one) == emptied.fingerprint(without_u)
+
+
+def test_the_tests_of_a_reading_are_as_written_in_order_of_depth(
+    extracted: Extracted,
+) -> None:
+    record = extracted.record(8, source_type="RC")
+    hole = extracted.borehole(
+        record, "AGS", tests=[(3.0, "50", "50", "N=50+"), (1.5, "12.0", None, None)]
+    )
+    readings = extracted.readings()
+
+    # A cell that is a number is the number, however it is written.
+    assert readings.tests(hole) == [(1.5, 12.0, None, None), (3.0, 50.0, 50.0, "N=50+")]
+    array = readings.test_array(hole)
+    assert array[:, :2].tolist() == [[1.5, 12.0], [3.0, 50.0]]
+    assert np.isnan(array[0, 2]) and np.isnan(array[1, 3])

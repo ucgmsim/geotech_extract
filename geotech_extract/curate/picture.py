@@ -1,0 +1,668 @@
+"""What curation reads of the as-extracted database.
+
+Curation decides on a picture of the database held in memory: its records,
+the sheets of its soundings, the readings of its boreholes and its velocity
+profiles. The readings themselves (77 million of them in the soundings) are
+read when a pass asks for a trace.
+
+A *sheet* is what the passes weigh for a sounding: a sheet with a trace (a
+sounding, with the values of its own sheet as its row holds them), or a
+sheet that only gives values, which has no row of its own in a database.
+The values of such a sheet are made from its findings as the extraction
+makes those of a sounding's sheet.
+"""
+
+import hashlib
+import sqlite3
+from collections import OrderedDict
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+from natsort import natsort_keygen
+
+from geotech_extract.cpt import supplemental
+from geotech_extract.curate.traces import coerce_to_float
+from geotech_extract.db.findings import QUANTITY_OF
+
+VALUE_COLUMNS = (
+    "measured_gwl_m",
+    "measured_gwl_kind",
+    "assumed_gwl_m",
+    "assumed_gwl_kind",
+    "collapse_depth_m",
+    "predrill_depth_m",
+    "cone_area_ratio",
+    "termination_class",
+    "termination_as_written",
+)
+"""The columns of ``cpt`` that hold the values beside a sounding."""
+
+TRACE_COLUMNS = ("depth_m", "qc_mpa", "fs_mpa", "u2_mpa")
+"""The columns of a trace, in the order of the columns of its array."""
+
+_RECORD_COLUMNS = (
+    "source",
+    "source_record_id",
+    "source_type",
+    "investigation_name",
+    "latitude",
+    "longitude",
+    "position_origin",
+    "position_discrepancy_m",
+    "investigation_date",
+    "source_created_at",
+    "source_modified_at",
+    "source_status",
+)
+"""The columns of ``record`` that say something of the record."""
+
+_OF_THE_READER = {words: name for name, words in QUANTITY_OF.items()}
+"""The reader's name of each quantity of a finding of the database."""
+
+_TRACES_KEPT = 4000
+"""How many traces are kept in memory at once."""
+
+_natural = natsort_keygen()
+
+SheetKey = tuple[int, str, str]
+
+
+@dataclass(frozen=True)
+class Record:
+    """A record, as far as curation looks at it.
+
+    Attributes
+    ----------
+    record_id : int
+        Its id.
+    source : str
+        The name of its source.
+    number : str
+        Its id in the source.
+    name : str or None
+        The source's name for the investigation.
+    latitude : float
+        Where it is.
+    longitude : float
+        Where it is.
+    day : str or None
+        The day the investigation ended.
+    filled : int
+        How many of the columns of its row are not empty.
+    """
+
+    record_id: int
+    source: str
+    number: str
+    name: str | None
+    latitude: float
+    longitude: float
+    day: str | None
+    filled: int
+
+
+@dataclass(frozen=True)
+class Sheet:
+    """A sheet of a record's files that gives a trace, values, or both.
+
+    Attributes
+    ----------
+    record_id : int
+        The record it was read under.
+    source_file : str
+        Its file.
+    source_sheet : str or None
+        Its name; None for a file without sheets.
+    cpt_id : int or None
+        The id of its sounding; None for a sheet that only gives values.
+    trace_origin : str or None
+        What kind of file the trace is from; None without a trace.
+    values : Mapping[str, object]
+        What the sheet itself states, by ``VALUE_COLUMNS``; None for a
+        value it does not give.
+    """
+
+    record_id: int
+    source_file: str
+    source_sheet: str | None
+    cpt_id: int | None
+    trace_origin: str | None
+    values: Mapping[str, object]
+
+    @property
+    def key(self) -> SheetKey:
+        """What tells the sheet from every other.
+
+        Returns
+        -------
+        SheetKey
+            The record it was read under, its file, and its name (empty
+            for a file without sheets).
+        """
+        return (self.record_id, self.source_file, self.source_sheet or "")
+
+
+@dataclass(frozen=True)
+class Hole:
+    """One reading of a borehole: what one file of a record gives of it.
+
+    Attributes
+    ----------
+    borehole_id : int
+        Its id.
+    record_id : int
+        The record it was read under.
+    kind : str
+        ``AGS`` or ``PDF``: the kind of its file.
+    source_file : str
+        Its file.
+    tests : int
+        How many SPT tests it has.
+    layers : int
+        How many soil layers.
+    density_layers : int
+        How many stretches with a density term.
+    hammer_efficiency_percent : float or None
+        The one figure that holds for it, if it has one.
+    """
+
+    borehole_id: int
+    record_id: int
+    kind: str
+    source_file: str
+    tests: int
+    layers: int
+    density_layers: int
+    hammer_efficiency_percent: float | None
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A velocity profile.
+
+    Attributes
+    ----------
+    velocity_profile_id : int
+        Its id.
+    record_id : int
+        The record it was read under.
+    wave_type : str
+        The wave.
+    depth_kind : str
+        How its depths are given.
+    source_file : str
+        Its file.
+    source_sheet : str or None
+        Its sheet.
+    readings : tuple[tuple, ...]
+        Its readings in order, each without its number.
+    """
+
+    velocity_profile_id: int
+    record_id: int
+    wave_type: str
+    depth_kind: str
+    source_file: str
+    source_sheet: str | None
+    readings: tuple[tuple, ...]
+
+
+@dataclass(frozen=True)
+class Picture:
+    """An as-extracted database, as far as curation looks at it.
+
+    Attributes
+    ----------
+    records : Mapping[int, Record]
+        Its records by their ids, in the order of the source.
+    sheets : Sequence[Sheet]
+        The sheets, in the order of the source.
+    holes : Sequence[Hole]
+        The readings of boreholes, in the order of the source.
+    profiles : Sequence[Profile]
+        The velocity profiles, in the order of the source.
+    """
+
+    records: Mapping[int, Record]
+    sheets: Sequence[Sheet]
+    holes: Sequence[Hole]
+    profiles: Sequence[Profile]
+
+
+def source_order(record: Record, file: str = "", sheet: str | None = "") -> tuple:
+    """Give what a record, or a sheet of it, is ordered by.
+
+    Parameters
+    ----------
+    record : Record
+        The record.
+    file : str, optional
+        A file of it.
+    sheet : str or None, optional
+        A sheet of the file.
+
+    Returns
+    -------
+    tuple
+        A key that orders by the source, then naturally (``Raw9`` before
+        ``Raw10``) by the record's number, the file and the sheet. No
+        decision of curation depends on the order of our own ids, which
+        the history of builds gives; a tie is broken by this order, which
+        is that of the ids of the old databases.
+    """
+    return (record.source, _natural(f"{record.number}_AND_{file}_AND_{sheet or ''}"))
+
+
+def _values_of(found: Sequence[supplemental.Finding], file: str) -> dict[str, object]:
+    """Make the values of a sheet from its findings, as the extraction does.
+
+    Parameters
+    ----------
+    found : Sequence[supplemental.Finding]
+        The findings of one sheet, in the order they were read.
+    file : str
+        The file of the sheet.
+
+    Returns
+    -------
+    dict[str, object]
+        The value of each of ``VALUE_COLUMNS`` that
+        :func:`geotech_extract.cpt.supplemental.choose` chooses among
+        them; None where it chooses none or the choice has no value.
+    """
+    chosen = supplemental.choose({file: found})
+    value = {
+        quantity: None if choice is None else choice.value
+        for quantity, choice in chosen.items()
+    }
+    # The kind of a choice that has no value says why there is none.
+    kind = {
+        quantity: None if choice is None or choice.value is None else choice.kind
+        for quantity, choice in chosen.items()
+    }
+    reason = chosen[supplemental.TERMINATION_REASON]
+    return {
+        "measured_gwl_m": value[supplemental.GROUNDWATER_LEVEL],
+        "measured_gwl_kind": kind[supplemental.GROUNDWATER_LEVEL],
+        "assumed_gwl_m": value[supplemental.ASSUMED_GROUNDWATER_LEVEL],
+        "assumed_gwl_kind": kind[supplemental.ASSUMED_GROUNDWATER_LEVEL],
+        "collapse_depth_m": value[supplemental.COLLAPSE_DEPTH],
+        "predrill_depth_m": value[supplemental.PREDRILL_DEPTH],
+        "cone_area_ratio": value[supplemental.CONE_AREA_RATIO],
+        "termination_class": None if reason is None else reason.kind,
+        "termination_as_written": None if reason is None else reason.written or None,
+    }
+
+
+def _records(connection: sqlite3.Connection) -> dict[int, Record]:
+    """Read the records.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+
+    Returns
+    -------
+    dict[int, Record]
+        The records by their ids, in the order of the source.
+    """
+    records = []
+    for record_id, *row in connection.execute(
+        f"SELECT record_id, {', '.join(_RECORD_COLUMNS)} FROM record"
+    ):
+        of = dict(zip(_RECORD_COLUMNS, row, strict=True))
+        records.append(
+            Record(
+                record_id,
+                of["source"],
+                of["source_record_id"],
+                of["investigation_name"],
+                of["latitude"],
+                of["longitude"],
+                of["investigation_date"],
+                sum(value is not None for value in row),
+            )
+        )
+    records.sort(key=source_order)
+    return {record.record_id: record for record in records}
+
+
+def _sheets(
+    connection: sqlite3.Connection, records: Mapping[int, Record]
+) -> list[Sheet]:
+    """Read the sheets: the soundings, and the sheets that only give values.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+    records : Mapping[int, Record]
+        The records.
+
+    Returns
+    -------
+    list[Sheet]
+        The sheets, in the order of the source.
+    """
+    sheets = [
+        Sheet(
+            record_id,
+            file,
+            sheet,
+            cpt_id,
+            origin,
+            dict(zip(VALUE_COLUMNS, values, strict=True)),
+        )
+        for cpt_id, record_id, file, sheet, origin, *values in connection.execute(
+            "SELECT cpt_id, record_id, source_file, source_sheet, trace_origin,"
+            f" {', '.join(VALUE_COLUMNS)} FROM cpt"
+        )
+    ]
+    with_a_trace = {sheet.key for sheet in sheets}
+    found: dict[SheetKey, list[supplemental.Finding]] = {}
+    for record_id, file, sheet, quantity, *rest in connection.execute(
+        "SELECT record_id, source_file, source_sheet, quantity, value, kind,"
+        " label_as_written, value_as_written, label_row, label_column, note"
+        " FROM finding WHERE test_kind = 'cpt' ORDER BY finding_id"
+    ):
+        key = (record_id, file, sheet or "")
+        if key in with_a_trace:
+            continue
+        value, kind, label, written, row, column, note = rest
+        found.setdefault(key, []).append(
+            supplemental.Finding(
+                _OF_THE_READER[quantity],
+                value,
+                kind,
+                label or "",
+                written or "",
+                row or 0,
+                column or 0,
+                note or "",
+            )
+        )
+    for (record_id, file, sheet), findings in found.items():
+        values = _values_of(findings, file)
+        if any(value is not None for value in values.values()):
+            sheets.append(Sheet(record_id, file, sheet or None, None, None, values))
+    sheets.sort(
+        key=lambda sheet: source_order(
+            records[sheet.record_id], sheet.source_file, sheet.source_sheet
+        )
+    )
+    return sheets
+
+
+def _holes(connection: sqlite3.Connection, records: Mapping[int, Record]) -> list[Hole]:
+    """Read the readings of boreholes, with how much each has.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+    records : Mapping[int, Record]
+        The records.
+
+    Returns
+    -------
+    list[Hole]
+        The readings, in the order of the source.
+    """
+    counts = {
+        table: dict(
+            connection.execute(f"SELECT borehole_id, count(*) FROM {table} GROUP BY 1")
+        )
+        for table in ("spt_test", "soil_layer", "density_layer")
+    }
+    holes = [
+        Hole(
+            borehole_id,
+            record_id,
+            kind,
+            file,
+            counts["spt_test"].get(borehole_id, 0),
+            counts["soil_layer"].get(borehole_id, 0),
+            counts["density_layer"].get(borehole_id, 0),
+            efficiency,
+        )
+        for borehole_id, record_id, kind, file, efficiency in connection.execute(
+            "SELECT borehole_id, record_id, source_file_kind, source_file,"
+            " hammer_efficiency_percent FROM borehole"
+        )
+    ]
+    holes.sort(key=lambda hole: source_order(records[hole.record_id], hole.source_file))
+    return holes
+
+
+def _profiles(
+    connection: sqlite3.Connection, records: Mapping[int, Record]
+) -> list[Profile]:
+    """Read the velocity profiles with their readings.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+    records : Mapping[int, Record]
+        The records.
+
+    Returns
+    -------
+    list[Profile]
+        The profiles, in the order of the source.
+    """
+    readings: dict[int, list[tuple]] = {}
+    for profile_id, *reading in connection.execute(
+        "SELECT velocity_profile_id, top_depth_m, bottom_depth_m, depth_m,"
+        " velocity_m_per_s, lower_bound_m_per_s, upper_bound_m_per_s"
+        " FROM velocity_reading ORDER BY velocity_profile_id, reading_number"
+    ):
+        readings.setdefault(profile_id, []).append(tuple(reading))
+    profiles = [
+        Profile(
+            profile_id,
+            record_id,
+            wave,
+            depth_kind,
+            file,
+            sheet,
+            tuple(readings.get(profile_id, ())),
+        )
+        for profile_id, record_id, wave, depth_kind, file, sheet in connection.execute(
+            "SELECT velocity_profile_id, record_id, wave_type, depth_kind,"
+            " source_file, source_sheet FROM velocity_profile"
+            " ORDER BY velocity_profile_id"
+        )
+    ]
+    profiles.sort(
+        key=lambda profile: source_order(
+            records[profile.record_id], profile.source_file, profile.source_sheet
+        )
+    )
+    return profiles
+
+
+def read(connection: sqlite3.Connection) -> Picture:
+    """Read the picture of an as-extracted database.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+
+    Returns
+    -------
+    Picture
+        Its records, sheets, readings of boreholes and velocity profiles.
+        A sheet that only gives values is among the sheets if its findings
+        give a value: one for each file and sheet of the findings of a
+        sounding's record that no sounding is of.
+    """
+    records = _records(connection)
+    return Picture(
+        records,
+        tuple(_sheets(connection, records)),
+        tuple(_holes(connection, records)),
+        tuple(_profiles(connection, records)),
+    )
+
+
+def _number_or_words(cell: object) -> object:
+    """Give a cell as the number it is, or as its words.
+
+    Parameters
+    ----------
+    cell : object
+        A cell of a test as its file writes it.
+
+    Returns
+    -------
+    object
+        None for nothing; the number of a cell that is one, however it is
+        written (``12``, ``12.0``); else the text.
+    """
+    if cell is None:
+        return None
+    number = coerce_to_float(cell)
+    return cell if np.isnan(number) else number
+
+
+class Readings:
+    """The readings of the tests, read when asked for.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the as-extracted database.
+    emptied : Mapping[int, Collection[str]]
+        For each sounding of which a channel is held empty: the columns
+        (of ``TRACE_COLUMNS``) of those channels. It is looked at each
+        time a trace is read, so what is added later holds for the traces
+        read after.
+    """
+
+    def __init__(
+        self, connection: sqlite3.Connection, emptied: Mapping[int, Collection[str]]
+    ) -> None:
+        """Begin without a trace in memory.
+
+        Parameters
+        ----------
+        connection : sqlite3.Connection
+            A connection to the as-extracted database.
+        emptied : Mapping[int, Collection[str]]
+            The channels held empty, by sounding.
+        """
+        self._connection = connection
+        self._emptied = emptied
+        self._traces: OrderedDict[int, np.ndarray] = OrderedDict()
+
+    def trace(self, cpt_id: int) -> np.ndarray:
+        """Give the readings of a sounding.
+
+        Parameters
+        ----------
+        cpt_id : int
+            The sounding.
+
+        Returns
+        -------
+        np.ndarray
+            An array with a row for each reading and the columns of
+            ``TRACE_COLUMNS``, in order of depth (readings at one depth in
+            the order of their numbers); not-a-number for an empty value,
+            and for every value of a channel that is held empty.
+        """
+        kept = self._traces.get(cpt_id)
+        if kept is not None:
+            self._traces.move_to_end(cpt_id)
+            return kept
+        rows = self._connection.execute(
+            f"SELECT {', '.join(TRACE_COLUMNS)} FROM cpt_reading WHERE cpt_id = ?"
+            " ORDER BY reading_number",
+            (cpt_id,),
+        ).fetchall()
+        trace = np.array(rows, dtype=float).reshape(len(rows), len(TRACE_COLUMNS))
+        trace = trace[np.argsort(trace[:, 0], kind="stable")]
+        for column in self._emptied.get(cpt_id, ()):
+            trace[:, TRACE_COLUMNS.index(column)] = np.nan
+        self._traces[cpt_id] = trace
+        if len(self._traces) > _TRACES_KEPT:
+            self._traces.popitem(last=False)
+        return trace
+
+    def forget(self, cpt_id: int) -> None:
+        """Drop a trace from memory, as when one of its channels is emptied.
+
+        Parameters
+        ----------
+        cpt_id : int
+            The sounding.
+        """
+        self._traces.pop(cpt_id, None)
+
+    def fingerprint(self, cpt_id: int) -> bytes:
+        """Give the fingerprint of the readings of a sounding.
+
+        Parameters
+        ----------
+        cpt_id : int
+            The sounding.
+
+        Returns
+        -------
+        bytes
+            A digest that two soundings share only if they have the same
+            readings, value for value, in order of depth; an empty value
+            and one of a channel held empty are the same.
+        """
+        trace = np.ascontiguousarray(self.trace(cpt_id), dtype="<f8")
+        return hashlib.blake2b(trace.tobytes(), digest_size=16).digest()
+
+    def tests(self, borehole_id: int) -> list[tuple]:
+        """Give the SPT tests of a reading of a borehole, as its file writes them.
+
+        Parameters
+        ----------
+        borehole_id : int
+            The reading.
+
+        Returns
+        -------
+        list[tuple]
+            For each test, in order of depth: the depth, and the blows of
+            the main drive, the N value and the reported result as
+            written. A cell that is a number is that number; one that is
+            words is its text.
+        """
+        return [
+            (depth, *(_number_or_words(cell) for cell in written))
+            for depth, *written in self._connection.execute(
+                "SELECT depth_m, main_as_written, nval_as_written,"
+                " reported_as_written FROM spt_test WHERE borehole_id = ?"
+                " ORDER BY depth_m, test_number",
+                (borehole_id,),
+            )
+        ]
+
+    def test_array(self, borehole_id: int) -> np.ndarray:
+        """Give the SPT tests of a reading as numbers, to compare two readings.
+
+        Parameters
+        ----------
+        borehole_id : int
+            The reading.
+
+        Returns
+        -------
+        np.ndarray
+            The rows of :meth:`tests` with not-a-number for nothing and
+            for words.
+        """
+        rows = [
+            tuple(coerce_to_float(cell) for cell in test)
+            for test in self.tests(borehole_id)
+        ]
+        return np.array(rows, dtype=float).reshape(len(rows), 4)
