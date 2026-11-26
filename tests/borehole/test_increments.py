@@ -429,3 +429,68 @@ def test_a_total_that_is_not_zero_is_not_the_zero_of_a_refusal(main: object) -> 
     assert not increments.is_zero_for_a_refusal(
         main, "50", "N=50+", _six("26"), _six("60")
     )
+
+
+def test_blows_and_penetrations_in_each_others_columns_are_put_back() -> None:
+    blows, penetrations, exchanged = increments.in_their_places(
+        _six(*["75"] * 6), _six("2", "1", "1", "1", "1", "1")
+    )
+
+    assert exchanged
+    assert increments.read_drive(blows, penetrations) == Drive(
+        4, 300.0, 4, increments.COMPLETE
+    )
+
+
+def test_a_short_last_penetration_does_not_hide_that_the_columns_are_exchanged() -> (
+    None
+):
+    # 75 mm five times and then 50 mm, with the blows where the penetrations
+    # belong: a main drive stopped at 275 mm, not a test of 74 mm.
+    blows, penetrations, exchanged = increments.in_their_places(
+        _six("75", "75", "75", "75", "75", "50"),
+        _six("11", "13", "15", "15", "16", "4"),
+    )
+
+    assert exchanged
+    assert increments.read_drive(blows, penetrations) == Drive(
+        50, 275.0, None, increments.SHORT
+    )
+
+
+def test_zeros_for_the_increments_not_driven_do_not_hide_the_exchange() -> None:
+    blows, penetrations, exchanged = increments.in_their_places(
+        _six("75", "75", "0", "0", "0", "0"), _six("24", "26")
+    )
+
+    assert exchanged
+    assert increments.read_drive(blows, penetrations) == Drive(
+        None, None, None, increments.NO_MAIN_DRIVE
+    )
+
+
+@pytest.mark.parametrize(
+    ("blows", "penetrations"),
+    [
+        # Blows in their own columns.
+        (_six("2", "2", "3", "4", "4", "5"), _six(*["75"] * 6)),
+        # A test of two increments that was refused.
+        (_six("8", "50"), _six("75", "70")),
+        # Nothing where the blows would be: there is nothing to put back.
+        (_six(*["75"] * 6), _six()),
+        # What stands in the other columns cannot be blows either.
+        (_six(*["75"] * 6), _six("300", "150")),
+        # One figure alone says too little.
+        (_six("75"), _six("20")),
+        # A cell that is no number.
+        (_six("75", "75", "x"), _six("20", "30")),
+    ],
+)
+def test_increments_that_are_not_exchanged_are_left_as_they_are(
+    blows: list[str], penetrations: list[str]
+) -> None:
+    assert increments.in_their_places(blows, penetrations) == (
+        blows,
+        penetrations,
+        False,
+    )

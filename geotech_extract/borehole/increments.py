@@ -236,6 +236,50 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
     return Drive(main_blows, main_penetration, None, SHORT)
 
 
+def in_their_places(
+    blows: Sequence[object], penetrations: Sequence[object]
+) -> tuple[Sequence[object], Sequence[object], bool]:
+    """Put the blows and the penetrations of a test back where each belongs.
+
+    Some files give the penetration of each increment in the columns of the
+    blows and the blows in the columns of the penetrations. They are told by
+    what stands where the blows should: 75 or 150 in every increment but the
+    last, which may be shorter, and nothing or zero for the increments that
+    were not driven. No sampler takes 75 blows in an increment (a test is
+    stopped at 50), so these are lengths; and what stands in the other
+    columns are figures that blows can be.
+
+    Parameters
+    ----------
+    blows : Sequence[object]
+        The cells of the columns of the blows (``ISPT_INC1`` and on).
+    penetrations : Sequence[object]
+        The cells of the columns of the penetrations (``ISPT_PEN1`` and on).
+
+    Returns
+    -------
+    tuple[Sequence[object], Sequence[object], bool]
+        The blows, the penetrations, and whether they were exchanged. They
+        are returned as given unless the columns of the blows hold lengths
+        and those of the penetrations hold blows.
+    """
+    as_given = (blows, penetrations, False)
+    lengths, counts = _numbers(blows), _numbers(penetrations)
+    if lengths is None or counts is None:
+        return as_given
+    driven = [length for length in lengths if length]
+    figures = [count for count in counts if count is not None]
+    if len(driven) < 2 or not figures:
+        return as_given
+    if any(length not in _PENETRATIONS_NOT_BLOWS for length in driven[:-1]):
+        return as_given
+    if driven[-1] > max(_PENETRATIONS_NOT_BLOWS):
+        return as_given
+    if max(figures) > _MOST_BLOWS_IN_AN_INCREMENT:
+        return as_given
+    return penetrations, blows, True
+
+
 def _is_by_150_mm_in_every_other_column(counts: Sequence[float | None]) -> bool:
     """Tell blows given by 150 mm in the first, third and fifth columns.
 

@@ -1289,3 +1289,43 @@ def test_each_test_keeps_its_own_energy_ratio(
     assert pd.isna(ratios[2])
     # The figure of the borehole is the first, as before.
     assert report.efficiency == 72.0
+
+
+def test_blows_given_in_the_columns_of_the_penetrations_are_read(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The file has no totals, and its increments in each other's columns.
+    tests = _tests_of(
+        tmp_path,
+        default_parameters,
+        [
+            ("1.50", "", "", "", "", *_SIX_OF_75, "2", "2", "3", "4", "4", "5"),
+            (
+                "3.00",
+                "",
+                "",
+                "",
+                "",
+                "75",
+                "75",
+                "75",
+                "75",
+                "75",
+                "50",
+                "11",
+                "13",
+                "15",
+                "15",
+                "16",
+                "4",
+            ),
+        ],
+    )
+
+    assert tests["ISPT_MAIN"].tolist() == ["16", "50"]
+    # A main drive that stopped short has no N value.
+    assert tests["ISPT_NVAL"].tolist() == ["16", ""]
+    assert tests["outcome"].tolist() == [increments.COMPLETE, increments.SHORT]
+    # What is kept of the increments is the blows as blows.
+    assert tests["increment_blows"].tolist() == ["2,2,3,4,4,5", "11,13,15,15,16,4"]
+    assert tests["increment_penetrations_mm"].tolist()[1] == "75,75,75,75,75,50"

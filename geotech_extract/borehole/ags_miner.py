@@ -1576,11 +1576,13 @@ def _with_counts_from_increments(
     ispt_df = ispt_df.copy()
     # The rows are gone through by their place: two rows can have one label.
     tests = [test for _label, test in ispt_df.iterrows()]
+    # A file that gives its blows in the columns of the penetrations, and
+    # the penetrations in those of the blows, is read with each in its place.
     cells = [
-        (
+        increments.in_their_places(
             [test.get(f"ISPT_INC{place}", "") for place in range(1, 7)],
             [test.get(f"ISPT_PEN{place}", "") for place in range(1, 7)],
-        )
+        )[:2]
         for test in tests
     ]
     as_the_file_writes_them = _as_the_file_writes_them(tests, cells)
