@@ -51,6 +51,25 @@ API_KEY_VALUE = re.compile(
     r"(?i)(?:NZGD_API_KEY|Subscription-Key)[\"']?\s*[=:]\s*[\"']?[A-Za-z0-9]{16,}"
 )
 
+# The tables of the databases of the shape before this one, as a database
+# names them, and the library they were made with. The package cannot make
+# that shape any more, so nothing of it names one. The class of a miner's
+# report (SPTReport) and the tables of the new shape (spt_test, soil_layer,
+# velocity_profile) are other names.
+OLD_SHAPE_NAMES = (
+    "nzgdrecord",
+    "cptreport",
+    "cptmeasurements",
+    "sptreport",
+    "sptmeasurements",
+    "soilmeasurements",
+    "densitymeasurements",
+    "velocityprofile",
+    "velocitymeasurements",
+    "peewee",
+)
+OLD_SHAPE_SCANNED = ("geotech_extract", "tests", "tools")
+
 
 def path_violations(path: str, size: int) -> list[str]:
     """List the reasons a tracked path of the given size must not be tracked."""
@@ -93,6 +112,11 @@ def message_violations(message: str) -> list[str]:
     if SESSION_LINK.search(message):
         return ["Claude Code session link in a commit message"]
     return []
+
+
+def old_shape_names(text: str) -> list[str]:
+    """List the names of the old shape that a text holds."""
+    return [name for name in OLD_SHAPE_NAMES if name in text]
 
 
 def scan_file(root: Path, rel_path: str, secrets: Collection[str] = ()) -> list[str]:
@@ -223,3 +247,30 @@ def test_commit_messages_have_no_session_links() -> None:
         for problem in message_violations(message)
     ]
     assert violations == []
+
+
+def test_old_shape_names_are_told_from_the_names_that_stay() -> None:
+    assert old_shape_names("SELECT * FROM sptreport JOIN nzgdrecord") == [
+        "nzgdrecord",
+        "sptreport",
+    ]
+    assert old_shape_names("import peewee") == ["peewee"]
+    assert (
+        old_shape_names(
+            "SPTReport spt_measurements soil_measurements velocity_profile nzgd_id"
+        )
+        == []
+    )
+
+
+def test_nothing_names_a_table_of_the_old_shape() -> None:
+    # This file lists the names in order to look for them.
+    found = [
+        f"{rel}: {name}"
+        for rel in _git("ls-files", "-z", "--", *OLD_SHAPE_SCANNED).split("\0")
+        if rel and rel != "tests/test_repo_hygiene.py"
+        for name in old_shape_names(
+            (REPO_ROOT / rel).read_bytes().decode("utf-8", errors="replace")
+        )
+    ]
+    assert found == []

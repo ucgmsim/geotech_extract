@@ -17,7 +17,7 @@ from geotech_extract.db import shape
 
 SCHEMA_VERSION = 2
 """The version of the shape. The databases of the shape before this one
-(``nzgdrecord``, ``cptreport``, ...) carried no version; they count as 1."""
+carried no version; they count as 1."""
 
 ROLES = (shape.AS_EXTRACTED, shape.CURATED, shape.SITE_CONTEXT, shape.COMBINED)
 """The databases a build makes, and the one that combines them."""
