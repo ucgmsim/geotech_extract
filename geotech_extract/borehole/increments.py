@@ -172,7 +172,8 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
         The penetration of each increment in millimetres (``ISPT_PEN1`` and
         on). A test of six increments that gives none is taken to have
         gone 75 mm in each, and one of three figures by 150 mm (see above)
-        150 mm in each.
+        150 mm in each. Penetrations that repeat the blows of all six
+        increments and do not make a seating drive are none.
 
     Returns
     -------
@@ -209,6 +210,15 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
     if driven >= 2 and all(count in _PENETRATIONS_NOT_BLOWS for count in given):
         return _not_read("blows and penetrations are in each other's place")
     went = lengths[:driven] + [None] * (driven - len(lengths[:driven]))
+    if (
+        driven == increments_of_a_test
+        and went == counts[:driven]
+        and sum(given) < _SEATING_DRIVE_MM
+    ):
+        # Every increment was driven, yet the penetrations do not make even
+        # a seating drive and repeat the blows figure for figure: a copy of
+        # the blows, which says nothing of how far the sampler went.
+        went = [None] * driven
     if driven == increments_of_a_test and all(length is None for length in went):
         if max(given) > _MOST_BLOWS_IN_AN_INCREMENT:
             return _not_read("more than 50 blows in an increment")
@@ -245,9 +255,12 @@ def in_their_places(
     blows and the blows in the columns of the penetrations. They are told by
     what stands where the blows should: 75 or 150 in every increment but the
     last, which may be shorter, and nothing or zero for the increments that
-    were not driven. No sampler takes 75 blows in an increment (a test is
-    stopped at 50), so these are lengths; and what stands in the other
-    columns are figures that blows can be.
+    were not driven; or figures that together make the 450 mm of a whole
+    test, however they are divided (105 and 45 for the seating drive; 450
+    under one blow), one of them more than a sampler takes in blows. No
+    sampler takes 75 blows in an increment (a test is stopped at 50), so
+    these are lengths; and what stands in the other columns are figures
+    that blows can be.
 
     Parameters
     ----------
@@ -269,13 +282,18 @@ def in_their_places(
         return as_given
     driven = [length for length in lengths if length]
     figures = [count for count in counts if count is not None]
-    if len(driven) < 2 or not figures:
+    if not driven or not figures or max(figures) > _MOST_BLOWS_IN_AN_INCREMENT:
         return as_given
-    if any(length not in _PENETRATIONS_NOT_BLOWS for length in driven[:-1]):
-        return as_given
-    if driven[-1] > max(_PENETRATIONS_NOT_BLOWS):
-        return as_given
-    if max(figures) > _MOST_BLOWS_IN_AN_INCREMENT:
+    by_75_or_150_mm = (
+        len(driven) >= 2
+        and all(length in _PENETRATIONS_NOT_BLOWS for length in driven[:-1])
+        and driven[-1] <= max(_PENETRATIONS_NOT_BLOWS)
+    )
+    a_whole_test = (
+        abs(sum(driven) - (_SEATING_DRIVE_MM + _MAIN_DRIVE_MM)) <= _TOLERANCE_MM
+        and max(driven) > _MOST_BLOWS_IN_AN_INCREMENT
+    )
+    if not (by_75_or_150_mm or a_whole_test):
         return as_given
     return penetrations, blows, True
 

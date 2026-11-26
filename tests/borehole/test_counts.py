@@ -119,6 +119,58 @@ def test_without_increments_the_words_tell_a_refusal(reported: str) -> None:
     assert reconcile(None, 50, reported, None, None) == Count(None, REPORTED)
 
 
+@pytest.mark.parametrize(
+    "reported",
+    [
+        "N=18 (3+4+5+6)",  # a sum of the increments, not a count "or more"
+        "25 blows for 300mm",  # a whole main drive
+        "N=22/300mm",
+        "8,9/10,11,12,13 for 450 mm",  # a whole test
+    ],
+)
+def test_words_that_only_look_like_a_refusal_are_none(reported: str) -> None:
+    count = int(reported.replace("N=", "").split()[0].split("/")[0].split(",")[0])
+    total = {18: 18, 25: 25, 22: 22, 8: 46}[count]
+
+    assert reconcile(total, total, reported, None, None) == Count(total, None)
+
+
+@pytest.mark.parametrize(
+    "reported", ["50/45mm", "50 for 45 mm", "N>50", "N = R", "bouncing", "50 +"]
+)
+def test_each_way_of_writing_a_refusal_is_one(reported: str) -> None:
+    assert reconcile(12, 12, reported, None, None) == Count(None, REPORTED)
+
+
+@pytest.mark.parametrize("main", ["50+", "R", "refusal"])
+def test_a_main_total_that_is_words_tells_a_refusal(main: str) -> None:
+    assert reconcile(main, None, None, None, None) == Count(None, REPORTED)
+
+
+@pytest.mark.parametrize("total", ["-3", "12.5", "nan", "inf", "twelve"])
+def test_a_total_that_is_no_whole_count_is_no_n_value(total: str) -> None:
+    assert reconcile(total, None, None, None, None) == Count(None, None)
+    assert reconcile(total, 14, None, None, None) == Count(14, None)
+
+
+def test_a_main_total_of_zero_beside_a_positive_n_value_is_a_slip() -> None:
+    # 142031 at 9.00 m: ISPT_MAIN 0, ISPT_NVAL 10, "(2,4,6) N* = 10".
+    assert reconcile(0, 10, "(2,4,6) N* = 10", None, None) == Count(10, None)
+
+
+def test_a_main_total_of_zero_alone_is_a_sampler_that_sank() -> None:
+    assert reconcile(0, None, None, None, None) == Count(0, None)
+    assert reconcile(0, 0, "0", None, None) == Count(0, None)
+
+
+def test_a_seating_drive_beside_a_total_below_50_and_words_of_refusal_was_refused() -> (
+    None
+):
+    assert reconcile(None, 36, "36 for 70 mm", increments.NO_MAIN_DRIVE, None) == Count(
+        None, SEATING
+    )
+
+
 def test_an_n_value_written_with_a_plus_is_a_refusal() -> None:
     assert reconcile(None, "50+", None, None, None) == Count(None, REPORTED)
 

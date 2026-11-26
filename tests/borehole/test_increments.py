@@ -469,9 +469,65 @@ def test_zeros_for_the_increments_not_driven_do_not_hide_the_exchange() -> None:
     )
 
 
+def test_lengths_that_make_a_whole_test_are_lengths_however_they_are_divided() -> None:
+    # 28265 at 9.0 m: the seating drive as 105 and 45 mm, the blows where the
+    # penetrations belong, and both totals 3.
+    blows, penetrations, exchanged = increments.in_their_places(
+        _six("105", "45", "75", "75", "75", "75"), _six("0", "1", "0", "1", "1", "1")
+    )
+
+    assert exchanged
+    assert increments.read_drive(blows, penetrations) == Drive(
+        3, 300.0, 3, increments.COMPLETE
+    )
+
+
+def test_a_sampler_that_sank_the_whole_test_under_one_blow_is_not_a_test_of_450_blows() -> (
+    None
+):
+    # 14815 at 7.0 m: 450 mm under the first blow, both totals 0. What the
+    # increments say cannot be read as a seating and a main drive, and the
+    # totals are left to say it.
+    blows, penetrations, exchanged = increments.in_their_places(
+        _six("450", "0", "0", "0", "0", "0"), _six("1", "0", "0", "0", "0", "0")
+    )
+
+    assert exchanged
+    assert increments.read_drive(blows, penetrations) == Drive(
+        None,
+        None,
+        None,
+        "not read: the increments do not make a seating drive of 150 mm",
+    )
+
+
+def test_penetrations_that_are_a_copy_of_the_blows_are_not_penetrations() -> None:
+    # 156655: six increments were driven, and the columns of the penetrations
+    # repeat the blows (20 mm in all, which no six increments can be). The
+    # test is read as one that gives no penetrations: 75 mm each.
+    figures = _six("2", "3", "3", "4", "3", "5")
+
+    assert increments.read_drive(figures, list(figures)) == Drive(
+        15, 300.0, 15, increments.COMPLETE
+    )
+
+
+def test_fifty_blows_for_fifty_millimetres_is_not_a_copy() -> None:
+    """One increment whose blows equal its penetration is a real refusal."""
+    assert increments.read_drive(_six("50"), _six("50")) == Drive(
+        None, None, None, increments.NO_MAIN_DRIVE
+    )
+
+
 @pytest.mark.parametrize(
     ("blows", "penetrations"),
     [
+        # Lengths that do not make a whole test, and are not by 75 or 150.
+        (_six("105", "45", "75", "75", "75", "7"), _six("0", "1", "0", "1", "1", "1")),
+        # 450 in all, but none above 50: they can be blows.
+        (_six("50", "50", "50", "50", "50", "50", "50", "50", "50"), _six("1", "1")),
+        # 450 in all, but what stands in the other columns cannot be blows.
+        (_six("105", "45", "300"), _six("75", "75", "300")),
         # Blows in their own columns.
         (_six("2", "2", "3", "4", "4", "5"), _six(*["75"] * 6)),
         # A test of two increments that was refused.

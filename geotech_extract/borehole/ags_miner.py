@@ -1392,6 +1392,10 @@ def process_borehole(
             f"{low} to {high} and is not stored"
         )
         efficiency = None
+    if "energy_ratio_percent" in spt_table.columns:
+        # The same holds for the figure of each test.
+        ratios = pd.to_numeric(spt_table["energy_ratio_percent"], errors="coerce")
+        spt_table["energy_ratio_percent"] = ratios.where(ratios.between(low, high))
 
     # Check if any meaningful data was extracted
     # A table that gave no SPT results was emptied above: what is left holds
@@ -1474,7 +1478,8 @@ TEST_AS_WRITTEN_COLUMNS = (
 )
 """The columns that keep each SPT as its file writes it, beside the totals
 that are stored: the cells of ``ISPT_MAIN``, ``ISPT_NVAL`` and ``ISPT_REP``
-before any correction; the blows and penetrations by increment, what they
+before any correction; the blows and penetrations by increment (each in
+its own place, where the file has them in each other's columns), what they
 say of the main drive and the outcome they give
 (:mod:`geotech_extract.borehole.increments`), all empty for a test without
 increments; and the test's own ``ISPT_ERAT``."""

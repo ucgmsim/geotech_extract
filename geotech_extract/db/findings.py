@@ -359,7 +359,17 @@ def load_borehole(
         )
         written += 1
         borehole_id = borehole_ids.get((result.record, result.kind))
-        if borehole_id is not None:
+        # The reading holds another figure, or none, where its tests give
+        # their own: the figure of the file then gave it nothing.
+        held = connection.execute(
+            "SELECT hammer_efficiency_percent FROM borehole WHERE borehole_id = ?",
+            (borehole_id,),
+        ).fetchone()
+        if (
+            held is not None
+            and held[0] is not None
+            and abs(held[0] - float(result.hammer_efficiency_percent)) <= _SAME
+        ):
             connection.execute(
                 _LINK, ("borehole", borehole_id, finding_id, shape.HAMMER_EFFICIENCY)
             )

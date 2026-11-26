@@ -26,10 +26,14 @@ _BLOWS_OF_A_REFUSAL = 50
 """A test is stopped when this many blows have not driven the sampler home."""
 
 _SAYS_REFUSED = re.compile(
-    r"refus|\bref\b|=\s*r\b|bounc|\+|>|≥|for\s*\d+\s*mm|/\s*\d+\s*mm", re.IGNORECASE
+    r"refus|\bref\b|=\s*r\b|^\s*r\s*$|bounc|\d\s*\+(?!\s*\d)|>|≥"
+    r"|(?:for|/)\s*(?!(?:300|450)\s*mm)\d+\s*mm",
+    re.IGNORECASE,
 )
 """Words that tell a test the ground stopped: a refusal by name, a count
-"or more", and blows given for a length in millimetres."""
+"or more" (a plus after a figure, not one between two figures, which adds
+increments up), and blows given for a length in millimetres that is not the
+300 mm of a whole main drive nor the 450 mm of a whole test."""
 
 
 @dataclass(frozen=True)
@@ -143,16 +147,27 @@ def reconcile(
           them or the file has no total; otherwise the total holds (some
           files have wrong increments and right totals).
         - Without increments that can be read: a refusal that the words
-          tell, and not where; otherwise the blows of the main drive, or
-          the N value where the file gives no blows.
+          tell (those of the report, or a total that is words), and not
+          where; otherwise the blows of the main drive, or the N value
+          where the file gives no blows.
+
+        Wherever a total is taken, blows of 0 beside a positive N value
+        give way to the N value.
     """
     main_count, n_count = _whole(main), _whole(nval)
     drive_blows = _whole(main_drive_blows)
     highest = max(
         (count for count in (main_count, n_count) if count is not None), default=None
     )
-    words = _says_refused(reported, None if n_count is not None else nval)
+    words = _says_refused(
+        reported,
+        None if n_count is not None else nval,
+        None if main_count is not None else main,
+    )
     total = main_count if main_count is not None else n_count
+    if main_count == 0 and n_count:
+        # No blows beside a positive N value: a slip of the file, not a count.
+        total = n_count
 
     if outcome == increments.SHORT:
         stopped_by_the_ground = (

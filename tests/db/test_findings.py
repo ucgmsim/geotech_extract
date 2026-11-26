@@ -205,6 +205,127 @@ def test_a_finding_keeps_the_name_of_its_sheet_as_the_stage_writes_it(
     ).fetchall() == [(20_000_002, "predrill depth")]
 
 
+def _links(connection: sqlite3.Connection) -> list[tuple]:
+    return connection.execute(
+        "select v.test_id, v.quantity, f.kind, f.value, f.value_as_written"
+        " from value_source v join finding f using (finding_id) order by f.finding_id"
+    ).fetchall()
+
+
+def test_of_two_findings_that_hold_a_value_the_first_is_linked(
+    tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    rows = [
+        (54605, FILE, "Description", "predrill_depth", 0.0, "stated", "Pre-Drill (m):", "0", 13, 0, None),
+        (54605, FILE, "Description", "predrill_depth", 0.0, "stated", "Predrill depth", "0.0", 30, 2, None),
+    ]  # fmt: skip
+
+    findings.load_cpt(connection, _findings_file(tmp_path, rows), RECORDS, CPT_IDS)
+
+    assert _links(connection) == [(20_000_001, "predrill depth", "stated", 0.0, "0")]
+
+
+def test_a_level_of_another_kind_than_the_soundings_is_not_what_gave_it(
+    tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    """The sounding holds 1.7 m as measured; a derived 1.7 m did not give it."""
+    rows = [
+        (54605, FILE, "Description", "groundwater_level", 1.7, "derived", "Derived GWL (m):", "1.7", 14, 0, None),
+        (54605, FILE, "Description", "groundwater_level", 1.7, "measured", "Dipped GWL (m):", "1.70", 15, 0, None),
+    ]  # fmt: skip
+
+    findings.load_cpt(connection, _findings_file(tmp_path, rows), RECORDS, CPT_IDS)
+
+    assert _links(connection) == [
+        (20_000_001, "groundwater level", "measured", 1.7, "1.70")
+    ]
+
+
+def test_a_finding_of_another_value_than_the_soundings_is_not_linked(
+    tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    rows = [
+        (54605, FILE, "Description", "collapse_depth", 3.4, "stated", "Hole Collapsed (m):", "3.4", 16, 0, None),
+        (54605, FILE, "Description", "cone_area_ratio", 0.8, "stated", "a:", "0.8", 22, 0, None),
+    ]  # fmt: skip
+
+    findings.load_cpt(connection, _findings_file(tmp_path, rows), RECORDS, CPT_IDS)
+
+    assert _links(connection) == []
+
+
+def test_a_value_that_was_refused_is_not_what_gave_the_soundings(
+    tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    """Of a depth or a ratio only a stated finding gives a value."""
+    rows = [
+        (54605, FILE, "Description", "predrill_depth", 0.0, "refused", "Pre-Drill (m):", "0", 13, 0, "x"),
+        (54605, FILE, "Description", "cone_area_ratio", 0.58, "not given", "a:", "0.58", 22, 0, "x"),
+    ]  # fmt: skip
+
+    findings.load_cpt(connection, _findings_file(tmp_path, rows), RECORDS, CPT_IDS)
+
+    assert _links(connection) == []
+
+
+def test_an_assumed_level_and_a_reason_are_linked_by_their_kind_and_their_words(
+    tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    connection.execute(
+        "insert into cpt (cpt_id, record_id, source_file, source_sheet, trace_origin,"
+        " reading_count, measured_gwl_m, measured_gwl_kind, assumed_gwl_m,"
+        " assumed_gwl_kind, termination_class, termination_as_written) values"
+        " (20000002, 10000001, ?, 'Log', 'file of the investigation', 2, 2.0,"
+        " 'stated', 2.0, 'assumed', 'target depth', 'Target depth')",
+        (FILE,),
+    )
+    rows = [
+        # The same figure as an assumed level and as a stated one: each gave its own.
+        (54605, FILE, "Log", "groundwater_level", 2.0, "assumed", "Assumed GWL:", "2", 5, 0, None),
+        (54605, FILE, "Log", "groundwater_level", 2.0, "stated", "GWL:", "2.0", 6, 0, None),
+        # A reason of the same class in other words did not give the sounding's.
+        (54605, FILE, "Log", "termination_reason", None, "target depth", "Remarks:", "End of test", 8, 0, None),
+        # A reason of another class in the same words neither.
+        (54605, FILE, "Log", "termination_reason", None, "refusal", "Why:", "Target depth", 9, 0, None),
+        (54605, FILE, "Log", "termination_reason", None, "target depth", "Termination:", "Target depth", 10, 0, None),
+    ]  # fmt: skip
+
+    findings.load_cpt(
+        connection,
+        _findings_file(tmp_path, rows),
+        RECORDS,
+        {**CPT_IDS, (54605, FILE, "Log"): 20_000_002},
+    )
+
+    assert _links(connection) == [
+        (20_000_002, "groundwater level", "assumed", 2.0, "2"),
+        (20_000_002, "groundwater level", "stated", 2.0, "2.0"),
+        (20_000_002, "termination reason", "target depth", None, "Target depth"),
+    ]
+
+
+def test_an_efficiency_that_the_borehole_does_not_hold_is_a_finding_without_a_link(
+    tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    """A hole driven with two hammers has no one figure, though its file states one."""
+    connection.execute(
+        "update borehole set hammer_efficiency_percent = 72.0 where borehole_id = 30000002"
+    )
+
+    findings.load_borehole(
+        connection,
+        _water_file(tmp_path, []),
+        [_result("AGS", 85.0), _result("PDF", 72.0)],
+        RECORDS,
+        BOREHOLE_IDS,
+    )
+
+    assert connection.execute(
+        "select f.value, v.test_id from finding f left join value_source v"
+        " using (finding_id) order by f.finding_id"
+    ).fetchall() == [(85.0, None), (72.0, 30_000_002)]
+
+
 def test_a_water_reading_of_a_borehole_is_a_finding(
     tmp_path: Path, connection: sqlite3.Connection
 ) -> None:
@@ -248,6 +369,10 @@ def test_a_water_reading_of_a_borehole_is_a_finding(
 def test_the_hammer_efficiency_a_file_states_is_a_finding_of_its_reading(
     tmp_path: Path, connection: sqlite3.Connection
 ) -> None:
+    connection.execute(
+        "update borehole set hammer_efficiency_percent = 72.0 where borehole_id = 30000001"
+    )
+
     written = findings.load_borehole(
         connection,
         _water_file(tmp_path, []),

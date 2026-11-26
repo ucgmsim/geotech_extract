@@ -1291,6 +1291,27 @@ def test_each_test_keeps_its_own_energy_ratio(
     assert report.efficiency == 72.0
 
 
+def test_an_energy_ratio_of_a_test_outside_the_bounds_is_not_kept(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    """As for the figure of the file: a few per cent is another number."""
+    tests = _tests_of(
+        tmp_path,
+        default_parameters,
+        [
+            ("1.50", "", "17", "17", "", *[""] * 12),
+            ("3.00", "", "21", "21", "", *[""] * 12),
+            ("4.50", "", "25", "25", "", *[""] * 12),
+        ],
+        energy_ratios=["6", "81", "600"],
+    )
+
+    ratios = tests["energy_ratio_percent"].tolist()
+    assert pd.isna(ratios[0])
+    assert ratios[1] == 81.0
+    assert pd.isna(ratios[2])
+
+
 def test_blows_given_in_the_columns_of_the_penetrations_are_read(
     tmp_path: Path, default_parameters: BoreholeParameters
 ) -> None:
