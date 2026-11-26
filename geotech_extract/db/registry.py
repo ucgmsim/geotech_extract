@@ -1,0 +1,400 @@
+"""The registry of ids: every record and reading gets a number once, and keeps it.
+
+A build numbers what it holds through the registry. What the registry
+already knows keeps its id; what is new takes the next id of its kind; what
+an earlier build held and this one does not is retired, and its id is never
+given again. So an id that someone has kept means the same thing in every
+later database.
+
+A record is known by its source, its id in the source and the time the
+source says it was created: a source that gives an old number to a new
+investigation makes a new record. A reading (the trace of a sounding, the
+reading of a borehole, a velocity profile) is known by its record and a key
+within it, and by a fingerprint of its content, through which it keeps its
+id when the source renames its file.
+
+Nothing is written until :meth:`Registry.commit`, so a build that fails
+leaves the registry as it was.
+"""
+
+import json
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from geotech_extract.db import shape
+
+_RECORD = "record"
+
+_CREATE = """
+CREATE TABLE IF NOT EXISTS id_registry (
+    kind TEXT NOT NULL,
+    id INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    source_record_id TEXT NOT NULL,
+    source_created_at TEXT,
+    reading_key TEXT NOT NULL,
+    fingerprint TEXT,
+    first_build_id TEXT NOT NULL,
+    last_build_id TEXT NOT NULL,
+    PRIMARY KEY (kind, id)
+)
+"""
+_COLUMNS = (
+    "kind, id, source, source_record_id, source_created_at, reading_key,"
+    " fingerprint, first_build_id, last_build_id"
+)
+
+
+class RegistryError(RuntimeError):
+    """Raised when the registry cannot number what a build holds."""
+
+
+@dataclass(frozen=True)
+class Reading:
+    """Something a build holds that has an id: a record or a reading of a test.
+
+    Attributes
+    ----------
+    kind : str
+        ``record``, ``cpt``, ``borehole`` or ``velocity_profile``.
+    record : tuple[str, str, str]
+        What its record is known by: the source, the record's id in the
+        source, and the time the source says the record was created (empty
+        if the source gives none).
+    key : tuple[str, ...]
+        What tells it from the other readings of its kind in its record.
+        Empty for a record; the file, sheet and location of a trace; the
+        kind of file of a borehole reading; the file, sheet, column number
+        and header row of a velocity profile.
+    fingerprint : str
+        A fingerprint of its content, by which it is known under another
+        key; empty for a record, and for a reading that is known by its
+        key alone.
+    """
+
+    kind: str
+    record: tuple[str, str, str]
+    key: tuple[str, ...]
+    fingerprint: str = ""
+
+
+@dataclass
+class _Entry:
+    kind: str
+    id: int
+    record: tuple[str, str, str]
+    key: tuple[str, ...]
+    fingerprint: str
+    first_build_id: str
+    last_build_id: str
+
+    def row(self) -> tuple:
+        source, source_record_id, created = self.record
+        return (
+            self.kind,
+            self.id,
+            source,
+            source_record_id,
+            created or None,
+            json.dumps(list(self.key)),
+            self.fingerprint or None,
+            self.first_build_id,
+            self.last_build_id,
+        )
+
+
+def _entry(row: Sequence) -> _Entry:
+    kind, number, source, source_record_id, created, key, fingerprint, first, last = row
+    return _Entry(
+        kind,
+        number,
+        (source, source_record_id, created or ""),
+        tuple(json.loads(key)),
+        fingerprint or "",
+        first,
+        last,
+    )
+
+
+class Registry:
+    """The ids given so far, read from a file and written back on commit.
+
+    Parameters
+    ----------
+    path : Path
+        The file of the registry. It need not exist: a registry without a
+        file has given no id yet, and its file is made by :meth:`commit`.
+    """
+
+    def __init__(self, path: Path) -> None:
+        """Read the registry of a file, or begin an empty one.
+
+        Parameters
+        ----------
+        path : Path
+            The file of the registry; it need not exist.
+        """
+        self._path = path
+        self._entries: dict[tuple[str, tuple[str, str, str], tuple[str, ...]], _Entry]
+        self._entries = {}
+        # The entries of each kind and record, and the highest id of each
+        # kind: what a new reading is compared with, without a search of
+        # the whole registry.
+        self._of_record: dict[tuple[str, tuple[str, str, str]], list[_Entry]] = {}
+        self._highest: dict[str, int] = {}
+        if path.exists():
+            connection = sqlite3.connect(path)
+            try:
+                for row in connection.execute(f"SELECT {_COLUMNS} FROM id_registry"):
+                    self._keep(_entry(row))
+            finally:
+                connection.close()
+
+    def _keep(self, entry: _Entry) -> None:
+        self._entries[(entry.kind, entry.record, entry.key)] = entry
+        of_record = self._of_record.setdefault((entry.kind, entry.record), [])
+        if entry not in of_record:
+            of_record.append(entry)
+        self._highest[entry.kind] = max(self._highest.get(entry.kind, 0), entry.id)
+
+    def _next_id(self, kind: str) -> int:
+        first = shape.ID_RANGES[kind]
+        number = self._highest.get(kind, first - 1) + 1
+        if number >= first + shape.ID_SPAN:
+            raise RegistryError(
+                f"the ids of kind {kind!r} are used up: the next would be {number}, "
+                f"beyond the range {first} to {first + shape.ID_SPAN - 1}"
+            )
+        return number
+
+    def number(self, readings: Sequence[Reading], build_id: str) -> list[int]:
+        """Give each reading its id.
+
+        A reading the registry knows by its record and key keeps its id.
+        One it does not know takes the id of a reading of the same kind
+        and record that is not among ``readings`` and has the same
+        fingerprint, if there is one: the same content under another
+        name. Any other takes the next id of its kind. Give all the
+        readings of a kind in one call, so that the registry can tell a
+        reading that was renamed from one that stands beside its copy.
+
+        Parameters
+        ----------
+        readings : Sequence[Reading]
+            The readings of the build, of one kind or several.
+        build_id : str
+            The id of the build, kept as the last build that held each.
+
+        Returns
+        -------
+        list[int]
+            The id of each reading, in the order given.
+
+        Raises
+        ------
+        RegistryError
+            If a reading is of no known kind, two readings have one kind,
+            record and key, or a kind has no id left in its range.
+        """
+        seen: set[tuple[str, tuple[str, str, str], tuple[str, ...]]] = set()
+        for reading in readings:
+            if reading.kind not in shape.ID_RANGES:
+                raise RegistryError(
+                    f"unknown kind {reading.kind!r} of a reading; expected one of "
+                    f"{', '.join(shape.ID_RANGES)}"
+                )
+            identity = (reading.kind, reading.record, reading.key)
+            if identity in seen:
+                raise RegistryError(
+                    f"two readings of kind {reading.kind!r} of record "
+                    f"{' '.join(reading.record[:2])} have one key: "
+                    f"{' | '.join(reading.key)}"
+                )
+            seen.add(identity)
+
+        ids: list[int | None] = []
+        for reading in readings:
+            known = self._entries.get((reading.kind, reading.record, reading.key))
+            if known is not None:
+                known.last_build_id = build_id
+                known.fingerprint = reading.fingerprint
+            ids.append(None if known is None else known.id)
+
+        for at, reading in enumerate(readings):
+            if ids[at] is not None:
+                continue
+            renamed = self._renamed(reading, seen)
+            if renamed is not None:
+                del self._entries[(renamed.kind, renamed.record, renamed.key)]
+                renamed.key = reading.key
+                renamed.last_build_id = build_id
+                self._keep(renamed)
+                seen.add((renamed.kind, renamed.record, renamed.key))
+                ids[at] = renamed.id
+                continue
+            entry = _Entry(
+                reading.kind,
+                self._next_id(reading.kind),
+                reading.record,
+                reading.key,
+                reading.fingerprint,
+                build_id,
+                build_id,
+            )
+            self._keep(entry)
+            ids[at] = entry.id
+        return [number for number in ids if number is not None]
+
+    def _renamed(
+        self,
+        reading: Reading,
+        present: set[tuple[str, tuple[str, str, str], tuple[str, ...]]],
+    ) -> _Entry | None:
+        if reading.kind == _RECORD or not reading.fingerprint:
+            return None
+        gone = [
+            entry
+            for entry in self._of_record.get((reading.kind, reading.record), [])
+            if entry.fingerprint == reading.fingerprint
+            and (entry.kind, entry.record, entry.key) not in present
+        ]
+        return min(gone, key=lambda entry: entry.id, default=None)
+
+    def retired(
+        self, build_id: str
+    ) -> list[tuple[str, int, int | None, str, str, str]]:
+        """List the ids that a build does not hold.
+
+        Call it when every reading of the build has been numbered.
+
+        Parameters
+        ----------
+        build_id : str
+            The id of the build.
+
+        Returns
+        -------
+        list[tuple[str, int, int | None, str, str, str]]
+            For each id whose last build is another: its kind, the id, the
+            id of its record (its own for a record; None if the registry
+            does not know the record), what it was (the source and the
+            record's id in it, and for a reading its key), the last build
+            that held it, and the reason. The reason is that the source
+            gave the record's number to another investigation, where this
+            build holds a record of the same source and number; otherwise
+            that the reading is not in this build. In the order of kind
+            and id.
+        """
+        records = {
+            entry.record: entry
+            for entry in self._entries.values()
+            if entry.kind == _RECORD
+        }
+        current = {
+            entry.record[:2]
+            for entry in records.values()
+            if entry.last_build_id == build_id
+        }
+        retired = []
+        for entry in self._entries.values():
+            if entry.last_build_id == build_id:
+                continue
+            was = " ".join(entry.record[:2])
+            key = " | ".join(part for part in entry.key if part)
+            superseded = entry.kind == _RECORD and entry.record[:2] in current
+            of_record = records.get(entry.record)
+            retired.append(
+                (
+                    entry.kind,
+                    entry.id,
+                    None if of_record is None else of_record.id,
+                    f"{was}: {key}" if key else was,
+                    entry.last_build_id,
+                    shape.RECORD_SUPERSEDED
+                    if superseded
+                    else shape.READING_NOT_IN_THIS_BUILD,
+                )
+            )
+        return sorted(retired, key=lambda row: (row[0], row[1]))
+
+    def rows(self) -> list[tuple]:
+        """Give every id ever given, with what it was given to.
+
+        Returns
+        -------
+        list[tuple]
+            A row for each id, in the columns of the table ``id_registry``
+            of a database and in the order of kind and id: what has been
+            numbered since the registry was read is among them, committed
+            or not.
+        """
+        return sorted(
+            (entry.row() for entry in self._entries.values()),
+            key=lambda row: (row[0], row[1]),
+        )
+
+    def commit(self) -> None:
+        """Write the registry to its file, whole or not at all."""
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self._path)
+        try:
+            with connection:
+                connection.execute(_CREATE)
+                connection.execute("DELETE FROM id_registry")
+                connection.executemany(
+                    f"INSERT INTO id_registry ({_COLUMNS})"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    self.rows(),
+                )
+        finally:
+            connection.close()
+
+    def copy_into(self, connection: sqlite3.Connection) -> None:
+        """Copy every id ever given into the table ``id_registry`` of a database.
+
+        Parameters
+        ----------
+        connection : sqlite3.Connection
+            A connection to a database of the declared shape. The caller
+            commits.
+        """
+        connection.executemany(
+            f"INSERT INTO id_registry ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            self.rows(),
+        )
+
+    @classmethod
+    def restore(cls, path: Path, database: Path) -> "Registry":
+        """Make the registry again from the copy of it in a database.
+
+        Parameters
+        ----------
+        path : Path
+            Where to write the registry. No file may be there.
+        database : Path
+            A database that holds a copy of the registry (the as-extracted
+            database of the latest build).
+
+        Returns
+        -------
+        Registry
+            The registry, written to ``path``.
+
+        Raises
+        ------
+        FileExistsError
+            If a file is at ``path``: a registry is never written over.
+        """
+        if path.exists():
+            raise FileExistsError(f"a registry is already at {path}")
+        registry = cls(path)
+        connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            for row in connection.execute(f"SELECT {_COLUMNS} FROM id_registry"):
+                registry._keep(_entry(row))
+        finally:
+            connection.close()
+        registry.commit()
+        return registry

@@ -1,0 +1,337 @@
+"""Every reading gets an id once, and keeps it."""
+
+import sqlite3
+import time
+from pathlib import Path
+
+import pytest
+
+from geotech_extract.db import schema, shape
+from geotech_extract.db.registry import Reading, Registry, RegistryError
+
+RECORD = ("nzgd", "7", "2019-03-01T00:00:00Z")
+OTHER_RECORD = ("nzgd", "8", "2019-03-02T00:00:00Z")
+
+
+def _record(record: tuple[str, str, str] = RECORD) -> Reading:
+    return Reading("record", record, ())
+
+
+def _trace(
+    file: str,
+    sheet: str = "Sheet1",
+    fingerprint: str = "f1",
+    record: tuple[str, str, str] = RECORD,
+) -> Reading:
+    return Reading("cpt", record, (file, sheet, ""), fingerprint)
+
+
+def _built(path: Path, build_id: str, *readings: Reading) -> list[int]:
+    """Number readings of one kind in a build of their own, and keep it."""
+    registry = Registry(path)
+    ids = registry.number(list(readings), build_id)
+    registry.commit()
+    return ids
+
+
+def test_the_first_ids_of_each_kind(tmp_path: Path) -> None:
+    registry = Registry(tmp_path / "ids.db")
+    assert registry.number([_record()], "b1") == [10_000_001]
+    assert registry.number([_trace("a.csv")], "b1") == [20_000_001]
+    assert registry.number([Reading("borehole", RECORD, ("AGS",))], "b1") == [
+        30_000_001
+    ]
+    assert registry.number(
+        [Reading("velocity_profile", RECORD, ("a.xlsx", "S1", "4", "1"), "v")], "b1"
+    ) == [40_000_001]
+
+
+def test_ids_are_given_in_the_order_of_the_readings(tmp_path: Path) -> None:
+    registry = Registry(tmp_path / "ids.db")
+    assert registry.number(
+        [_trace("a.csv"), _trace("b.csv", fingerprint="f2")], "b1"
+    ) == [
+        20_000_001,
+        20_000_002,
+    ]
+
+
+def test_a_reading_keeps_its_id_in_a_later_build(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    first = _built(path, "b1", _trace("a.csv"), _trace("b.csv", fingerprint="f2"))
+    # The later build meets the readings in another order.
+    later = _built(path, "b2", _trace("b.csv", fingerprint="f2"), _trace("a.csv"))
+    assert later == first[::-1]
+
+
+def test_a_reading_keeps_its_id_when_its_content_changes(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _trace("a.csv", fingerprint="f1"))
+    (later,) = _built(path, "b2", _trace("a.csv", fingerprint="f9"))
+    assert later == first
+
+
+def test_a_new_reading_takes_the_next_id_and_no_other_changes(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _trace("a.csv"))
+    later = _built(path, "b2", _trace("0.csv", fingerprint="f0"), _trace("a.csv"))
+    assert later == [first + 1, first]
+
+
+def test_a_reading_that_is_gone_is_retired_and_its_id_never_given_again(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    a, b = _built(path, "b1", _trace("a.csv"), _trace("b.csv", fingerprint="f2"))
+
+    registry = Registry(path)
+    registry.number([_record()], "b2")
+    assert registry.number([_trace("a.csv")], "b2") == [a]
+    retired = registry.retired("b2")
+    registry.commit()
+    assert [
+        (kind, number, was, last, reason)
+        for kind, number, _, was, last, reason in retired
+    ] == [("cpt", b, "nzgd 7: b.csv | Sheet1", "b1", "reading not in this build")]
+
+    (c,) = _built(path, "b3", _trace("c.csv", fingerprint="f3"))
+    assert c not in (a, b)
+    assert c == b + 1
+
+
+def test_a_retired_reading_names_its_record_where_the_record_is_known(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    registry = Registry(path)
+    (record_id,) = registry.number([_record()], "b1")
+    registry.number([_trace("a.csv")], "b1")
+    registry.commit()
+
+    registry = Registry(path)
+    registry.number([_record()], "b2")
+    registry.number([], "b2")
+    ((kind, _, of_record, _, _, _),) = registry.retired("b2")
+    assert (kind, of_record) == ("cpt", record_id)
+
+
+def test_a_reading_that_comes_back_takes_its_old_id(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _trace("a.csv"))
+    _built(path, "b2")
+    (back,) = _built(path, "b3", _trace("a.csv"))
+    assert back == first
+    assert Registry(path).retired("b3") == []
+
+
+def test_a_trace_under_a_new_file_name_with_the_same_content_keeps_its_id(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _trace("CPT_7_Raw01.xlsx", fingerprint="same"))
+    registry = Registry(path)
+    (later,) = registry.number([_trace("SCP_7_396439.xlsx", fingerprint="same")], "b2")
+    assert later == first
+    assert registry.retired("b2") == []
+
+
+def test_a_trace_under_a_new_name_with_other_content_is_a_new_reading(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _trace("old.xlsx", fingerprint="one"))
+    (later,) = _built(path, "b2", _trace("new.xlsx", fingerprint="two"))
+    assert later == first + 1
+
+
+def test_a_reading_still_there_does_not_give_its_id_to_a_copy_under_another_name(
+    tmp_path: Path,
+) -> None:
+    # Two files of one record hold the same trace: two readings, two ids.
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _trace("a.xlsx", fingerprint="same"))
+    later = _built(
+        path,
+        "b2",
+        _trace("a.xlsx", fingerprint="same"),
+        _trace("b.xlsx", fingerprint="same"),
+    )
+    assert later == [first, first + 1]
+
+
+def test_the_same_content_in_another_record_is_another_reading(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _trace("a.xlsx", fingerprint="same"))
+    (later,) = _built(
+        path, "b2", _trace("b.xlsx", fingerprint="same", record=OTHER_RECORD)
+    )
+    assert later == first + 1
+
+
+def test_a_pdf_reading_keeps_its_id_when_its_file_is_renamed_or_joined(
+    tmp_path: Path,
+) -> None:
+    # A borehole reading is known by its record and the kind of its file: the
+    # name of the file, which the source has changed before, is no part of it.
+    path = tmp_path / "ids.db"
+    pdf = Reading("borehole", RECORD, ("PDF",))
+    ags = Reading("borehole", RECORD, ("AGS",))
+    first = _built(path, "b1", ags, pdf)
+    assert _built(path, "b2", pdf, ags) == first[::-1]
+
+
+def test_a_source_number_given_to_another_investigation_is_a_new_record(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _record(("nzgd", "230000", "2024-10-17T00:00:00Z")))
+    registry = Registry(path)
+    (second,) = registry.number(
+        [_record(("nzgd", "230000", "2026-03-01T00:00:00Z"))], "b2"
+    )
+    assert second == first + 1
+    assert registry.retired("b2") == [
+        ("record", first, first, "nzgd 230000", "b1", "record superseded at the source")
+    ]
+
+
+def test_a_record_that_is_gone_and_not_replaced_is_a_reading_not_in_the_build(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    (first,) = _built(path, "b1", _record())
+    registry = Registry(path)
+    registry.number([_record(OTHER_RECORD)], "b2")
+    assert registry.retired("b2") == [
+        ("record", first, first, "nzgd 7", "b1", "reading not in this build")
+    ]
+
+
+def test_two_readings_with_one_key_stop_the_build(tmp_path: Path) -> None:
+    registry = Registry(tmp_path / "ids.db")
+    with pytest.raises(RegistryError, match=r"a\.csv"):
+        registry.number([_trace("a.csv"), _trace("a.csv", fingerprint="f2")], "b1")
+
+
+def test_a_kind_that_does_not_exist_is_refused(tmp_path: Path) -> None:
+    registry = Registry(tmp_path / "ids.db")
+    with pytest.raises(RegistryError, match="kind"):
+        registry.number([Reading("spt", RECORD, ("a",))], "b1")
+
+
+def test_a_kind_that_outgrows_its_range_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shape, "ID_SPAN", 2)
+    registry = Registry(tmp_path / "ids.db")
+    registry.number([_trace("a.csv"), _trace("b.csv", fingerprint="f2")], "b1")
+    with pytest.raises(RegistryError, match="cpt"):
+        registry.number(
+            [
+                _trace("a.csv"),
+                _trace("b.csv", fingerprint="f2"),
+                _trace("c.csv", fingerprint="f3"),
+            ],
+            "b2",
+        )
+
+
+def test_nothing_is_kept_of_a_build_that_is_not_committed(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    _built(path, "b1", _trace("a.csv"))
+    before = Registry(path).rows()
+
+    registry = Registry(path)
+    registry.number([_trace("b.csv", fingerprint="f2")], "b2")
+    registry.retired("b2")
+
+    assert Registry(path).rows() == before
+
+
+def test_the_rows_say_what_each_id_was_given_to(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    _built(path, "b1", _trace("a.csv"))
+    registry = Registry(path)
+    registry.number([_record()], "b2")
+    registry.number([_trace("a.csv", fingerprint="f9")], "b2")
+    registry.commit()
+    assert Registry(path).rows() == [
+        (
+            "cpt",
+            20_000_001,
+            "nzgd",
+            "7",
+            "2019-03-01T00:00:00Z",
+            '["a.csv", "Sheet1", ""]',
+            "f9",
+            "b1",
+            "b2",
+        ),
+        (
+            "record",
+            10_000_001,
+            "nzgd",
+            "7",
+            "2019-03-01T00:00:00Z",
+            "[]",
+            None,
+            "b2",
+            "b2",
+        ),
+    ]
+
+
+def test_a_registry_restored_from_a_database_equals_the_one_copied_into_it(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    _built(path, "b1", _trace("a.csv"), _trace("b.csv", fingerprint="f2"))
+    registry = Registry(path)
+    registry.number([_record()], "b2")
+    registry.number([_trace("a.csv")], "b2")
+    registry.commit()
+
+    database = tmp_path / "as_extracted.db"
+    schema.create(
+        database,
+        shape.AS_EXTRACTED,
+        schema.BuildInfo(
+            "b2", "0.9.0", "abc", "2026-11-26T00:00:00Z", "c sha256:0", "{}"
+        ),
+    )
+    connection = sqlite3.connect(database)
+    with connection:
+        registry.copy_into(connection)
+    connection.close()
+
+    restored = Registry.restore(tmp_path / "restored.db", database)
+    assert restored.rows() == registry.rows()
+    # The retired reading's id is not given again by the restored registry.
+    (new,) = restored.number([_trace("c.csv", fingerprint="f3")], "b3")
+    assert new == 20_000_003
+
+
+def test_a_registry_is_not_restored_over_one_that_is_there(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    _built(path, "b1", _trace("a.csv"))
+    with pytest.raises(FileExistsError):
+        Registry.restore(path, tmp_path / "as_extracted.db")
+
+
+def test_numbering_many_readings_does_not_search_the_registry_for_each(
+    tmp_path: Path,
+) -> None:
+    # A mirror holds some hundred thousand readings: the work of numbering
+    # them must grow with their number, not with its square.
+    readings = [
+        _trace(
+            f"{number}.csv", fingerprint=f"f{number}", record=("nzgd", str(number), "")
+        )
+        for number in range(5000)
+    ]
+    registry = Registry(tmp_path / "ids.db")
+    started = time.perf_counter()
+    first = registry.number(readings, "b1")
+    again = registry.number(readings, "b2")
+    assert time.perf_counter() - started < 1.0
+    assert again == first == list(range(20_000_001, 20_005_001))
