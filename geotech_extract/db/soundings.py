@@ -134,13 +134,40 @@ def _by_sheet(path: Path) -> dict[tuple[int, str, str], pd.Series]:
     -------
     dict[tuple[int, str, str], pd.Series]
         The row of each sheet, by the record's number, the file and the
-        name of the sheet as the trace extraction stores it. Of two rows
-        of one sheet the first is kept.
+        name of the sheet as the trace extraction stores it.
+
+    Raises
+    ------
+    ValueError
+        If two rows come to one sheet: the values of one would be given
+        to the sounding of the other.
     """
     rows: dict[tuple[int, str, str], pd.Series] = {}
-    for _, row in pd.read_csv(path, low_memory=False).iterrows():
-        key = (int(row["nzgd_id"]), str(row["file_name"]), as_stored(row["sheet_name"]))
-        rows.setdefault(key, row)
+    # The names of files and sheets are text, whatever they look like: a
+    # sheet may be named "01", "1e3" or "NA".
+    table = pd.read_csv(
+        path,
+        low_memory=False,
+        dtype={"nzgd_id": str, "file_name": str, "sheet_name": str},
+        keep_default_na=False,
+        na_values={
+            column: [""]
+            for column in pd.read_csv(path, nrows=0).columns
+            if column not in ("nzgd_id", "file_name", "sheet_name")
+        },
+    )
+    for _, row in table.iterrows():
+        key = (
+            int(float(row["nzgd_id"])),
+            row["file_name"],
+            as_stored(row["sheet_name"]),
+        )
+        if key in rows:
+            raise ValueError(
+                f"{path.name} has two rows that come to sheet {key[2]!r} of "
+                f"{key[1]} of record {key[0]}"
+            )
+        rows[key] = row
     return rows
 
 

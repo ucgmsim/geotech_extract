@@ -1,5 +1,7 @@
 """The whole as-extracted database is built from the results of the stages."""
 
+import os
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -149,7 +151,13 @@ class Workspace:
             ),
         ).to_csv(self.inputs.velocity_readings, index=False)  # fmt: skip
 
-    def build(self, build_id: str = "b1") -> assemble.Summary:
+    def build(
+        self,
+        build_id: str = "b1",
+        first: bool | None = None,
+        most_retired_share: float | None = None,
+    ) -> assemble.Summary:
+        """Build; the first build of a workspace says that it is the first."""
         build = schema.BuildInfo(
             build_id,
             "0.9.0",
@@ -158,7 +166,25 @@ class Workspace:
             "index.csv sha256:0",
             "{}",
         )
-        return assemble.build(self.database, self.registry, self.inputs, build, "nzgd")
+        if first is None:
+            first = not self.registry.exists() and not self.database.exists()
+        return assemble.build(
+            self.database,
+            self.registry,
+            self.inputs,
+            build,
+            "nzgd",
+            first_build=first,
+            most_retired_share=most_retired_share,
+        )
+
+    def add_sounding(self, sheet: str) -> None:
+        """Give the CPT record one more sheet with a trace of its own."""
+        path = self.inputs.trace_dir / f"{CPT}.parquet"
+        depth = 2.0 + len(sheet) + sum(map(ord, sheet)) / 1000
+        pd.concat(
+            [pd.read_parquet(path), _trace("a.xlsx", sheet, [depth, depth + 0.5])]
+        ).to_parquet(path)
 
     def query(self, sql: str) -> list[tuple]:
         connection = sqlite3.connect(self.database)
@@ -243,6 +269,19 @@ def test_the_values_and_findings_of_a_sounding_meet_across_the_spelling_of_its_s
     ) == [("CPT_01", 1.7, "CPT-01", 1.7)]
 
 
+def test_an_investigation_named_na_keeps_its_name(workspace: Workspace) -> None:
+    """Pandas reads the text NA as a missing value unless told otherwise."""
+    index = pd.read_csv(workspace.inputs.record_index)
+    index["InvestigationId"] = ["NA", "None", "CPT-02", "nan", "CPT-03"]
+    index.to_csv(workspace.inputs.record_index, index=False)
+
+    workspace.build()
+
+    assert workspace.query(
+        "select investigation_name from record order by record_id"
+    ) == [("NA",), ("None",), ("CPT-02",), ("nan",)]
+
+
 def test_a_second_build_changes_no_id(workspace: Workspace) -> None:
     workspace.build("b1")
     first = workspace.ids()
@@ -305,6 +344,111 @@ def test_a_build_that_fails_leaves_the_old_database_and_the_registry_as_they_wer
     assert [path.name for path in workspace.database.parent.iterdir()] == [
         "as_extracted.db"
     ]
+
+
+def test_a_database_that_does_not_hold_to_its_shape_is_refused_and_the_old_one_stays(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace.build("b1")
+    before = (workspace.database.read_bytes(), Registry(workspace.registry).rows())
+    monkeypatch.setattr(
+        schema, "type_faults", lambda connection: [("cpt", "min_depth_m", "text", 1)]
+    )
+
+    with pytest.raises(assemble.BuildError, match="min_depth_m"):
+        workspace.build("b2")
+
+    assert (
+        workspace.database.read_bytes(),
+        Registry(workspace.registry).rows(),
+    ) == before
+
+
+def test_a_build_without_a_registry_must_be_told_that_it_is_the_first(
+    workspace: Workspace,
+) -> None:
+    """A new folder without the registry of the last build would renumber all."""
+    with pytest.raises(RegistryError, match="first build"):
+        workspace.build("b1", first=False)
+
+    assert not workspace.database.exists()
+    assert not workspace.registry.exists()
+
+
+def test_a_first_build_is_refused_where_a_registry_is(workspace: Workspace) -> None:
+    workspace.build("b1")
+
+    with pytest.raises(RegistryError, match="not the first"):
+        workspace.build("b2", first=True)
+
+
+def test_a_registry_that_is_behind_its_database_stops_the_build(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    """Else the id of a sounding would be given to another."""
+    workspace.build("b1")
+    earlier = tmp_path / "the registry of b1.db"
+    shutil.copy(workspace.registry, earlier)
+    workspace.add_sounding("CPT_03")
+    workspace.build("b2")
+    [third] = workspace.query("select cpt_id from cpt where source_sheet = 'CPT_03'")
+    shutil.copy(earlier, workspace.registry)
+    workspace.add_sounding("CPT_04")
+
+    with pytest.raises(RegistryError, match="behind"):
+        workspace.build("b3")
+
+    workspace.registry.unlink()
+    Registry.restore(workspace.registry, workspace.database)
+    workspace.build("b3")
+    assert workspace.query(
+        "select source_sheet, cpt_id from cpt where source_sheet in ('CPT_03', 'CPT_04')"
+        " order by 1"
+    ) == [("CPT_03", third[0]), ("CPT_04", third[0] + 1)]
+
+
+def test_the_registry_is_never_behind_a_database_that_took_its_place(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The registry is written first: a build that dies between leaves it ahead."""
+    workspace.build("b1")
+    before = workspace.database.read_bytes()
+    workspace.add_sounding("CPT_03")
+
+    def fail(*arguments: object) -> None:
+        raise OSError("the disk is full")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "replace", fail)
+        with pytest.raises(OSError, match="the disk is full"):
+            workspace.build("b2")
+
+    assert workspace.database.read_bytes() == before
+    given = [row[1] for row in Registry(workspace.registry).rows() if row[0] == "cpt"]
+    assert given == [20_000_001, 20_000_002, 20_000_003]
+    workspace.build("b3")
+    assert workspace.query("select cpt_id from cpt where source_sheet = 'CPT_03'") == [
+        (20_000_003,)
+    ]
+
+
+def test_a_build_that_would_retire_a_large_share_of_a_kind_is_refused(
+    workspace: Workspace,
+) -> None:
+    """Results that are not whole, or a changed key, must not retire ids unseen."""
+    workspace.build("b1")
+    before = (workspace.database.read_bytes(), Registry(workspace.registry).rows())
+    shutil.rmtree(workspace.inputs.borehole_results / "pdf")
+
+    with pytest.raises(assemble.BuildError, match="1 of the 2 ids of kind borehole"):
+        workspace.build("b2", most_retired_share=0.05)
+
+    assert (
+        workspace.database.read_bytes(),
+        Registry(workspace.registry).rows(),
+    ) == before
+    # Where it is meant, the build is told so.
+    assert workspace.build("b2", most_retired_share=None).retired == 1
 
 
 def test_a_build_refuses_to_number_afresh_beside_an_existing_database(

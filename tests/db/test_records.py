@@ -247,13 +247,10 @@ def test_a_velocity_profile_and_its_readings(
         [
             (7, "a.xlsx", "SCPT-01", 4, 1, "Vs (m/s)", "S", "point", 2, "accepted", "matched", "through improved ground"),
             (7, "a.xlsx", "SCPT-01", 5, 1, "Vs est", "S", "point", 0, "rejected", "", ""),
-            # A profile of a record that has no row is passed over.
-            (8, "b.xlsx", "S", 2, 1, "Vs", "S", "point", 1, "accepted", "only", ""),
         ],
         [
             (7, "a.xlsx", "SCPT-01", 4, 1, "S", "", "", "1.50", "180", "", ""),
             (7, "a.xlsx", "SCPT-01", 4, 1, "S", "", "", "2.50", "210.5", "200", "220"),
-            (8, "b.xlsx", "S", 2, 1, "S", "", "", "1.0", "150", "", ""),
         ],
     )  # fmt: skip
     registry = Registry(tmp_path / "ids.db")
@@ -284,6 +281,42 @@ def test_a_profile_without_all_its_readings_stops_the_load(
     )
 
     with pytest.raises(ValueError, match="2"):
+        velocities.load(
+            connection, columns, measured, refs, Registry(tmp_path / "v.db"), "b1"
+        )
+
+
+def test_a_profile_meets_its_record_however_its_number_is_written(
+    connection: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A report read back by pandas may write the number 7 as 7.0."""
+    refs = _load(connection, tmp_path, _index({"nzgd_id": 7}), {7})
+    columns, measured = _velocity_files(
+        tmp_path,
+        [("7.0", "a.xlsx", "S", 4, 1, "Vs", "S", "point", 1, "accepted", "only", "")],
+        [("7.0", "a.xlsx", "S", 4, 1, "S", "", "", "1.50", "180", "", "")],
+    )
+
+    velocities.load(
+        connection, columns, measured, refs, Registry(tmp_path / "v.db"), "b1"
+    )
+
+    assert connection.execute(
+        "select record_id, source_file from velocity_profile"
+    ).fetchall() == [(refs[7][0], "a.xlsx")]
+
+
+def test_a_profile_of_a_record_that_is_not_known_stops_the_load(
+    connection: sqlite3.Connection, tmp_path: Path
+) -> None:
+    refs = _load(connection, tmp_path, _index({"nzgd_id": 7}), {7})
+    columns, measured = _velocity_files(
+        tmp_path,
+        [(8, "b.xlsx", "S", 2, 1, "Vs", "S", "point", 1, "accepted", "only", "")],
+        [(8, "b.xlsx", "S", 2, 1, "S", "", "", "1.0", "150", "", "")],
+    )
+
+    with pytest.raises(KeyError, match="8"):
         velocities.load(
             connection, columns, measured, refs, Registry(tmp_path / "v.db"), "b1"
         )

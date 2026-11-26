@@ -4,8 +4,11 @@ The database holds every reading of every file, before curation: each
 record that has data, each trace, each reading of a borehole, each velocity
 profile, and every value found beside a test. It is built whole under a
 temporary name and takes its place only when it is complete and has passed
-its own checks; the registry of ids is written after that, so a build that
-fails leaves both as they were.
+its own checks, so a build that fails leaves the database and the registry
+of ids as they were. The registry is written just before the database
+takes its place: should the build die between the two, the registry is
+ahead of the database (it knows ids of a database that never came), never
+behind it, and no id is given twice.
 """
 
 import sqlite3
@@ -148,12 +151,113 @@ def records_with_data(inputs: Inputs) -> set[int]:
     return found | {int(float(number)) for number in accepted if number}
 
 
+MOST_RETIRED_SHARE = 0.05
+"""The share of the ids of a kind that one build may retire unasked."""
+
+
+def _registry(database: Path, registry_path: Path, first_build: bool) -> Registry:
+    """Read the registry a build numbers with, or refuse to number.
+
+    Parameters
+    ----------
+    database : Path
+        Where the database goes.
+    registry_path : Path
+        The file of the registry of ids.
+    first_build : bool
+        Whether the caller says that no build has given an id yet.
+
+    Returns
+    -------
+    Registry
+        The registry.
+
+    Raises
+    ------
+    RegistryError
+        If there is no registry and this is not said to be the first
+        build; if there is one and it is said to be; if a database is
+        there without a registry; if the registry does not hold what the
+        database that is there holds.
+    """
+    remedy = (
+        "Make the registry again from the database "
+        "(geotech_extract.db.registry.Registry.restore)"
+    )
+    if not registry_path.exists():
+        if database.exists():
+            raise RegistryError(
+                f"a database is at {database} and no registry of ids at "
+                f"{registry_path}: a build would number every reading afresh. "
+                f"{remedy}"
+            )
+        if not first_build:
+            raise RegistryError(
+                f"no registry of ids is at {registry_path}: a build would number "
+                "every record and reading afresh, and the ids of every earlier "
+                "database would mean something else. Put the registry of the "
+                "last build there (the file state/id_registry.db of its "
+                "workspace, or one made again from its as_extracted.db), or say "
+                "that this is the first build"
+            )
+    elif first_build:
+        raise RegistryError(
+            f"a registry of ids is at {registry_path}: this is not the first build"
+        )
+    registry = Registry(registry_path)
+    if database.exists():
+        lacking = registry.lacking(database)
+        if lacking:
+            raise RegistryError(
+                f"the registry of ids at {registry_path} is behind the database at "
+                f"{database}: it does not hold {len(lacking)} of the database's ids "
+                f"as the database does (the first: {lacking[:5]}), so a build would "
+                f"give them to other readings. {remedy}"
+            )
+    return registry
+
+
+def _refuse_a_mass_retirement(
+    registry: Registry, build_id: str, most_retired_share: float | None
+) -> None:
+    """Stop a build that lets go of a large share of the ids of a kind.
+
+    Parameters
+    ----------
+    registry : Registry
+        The registry, when every reading of the build is numbered.
+    build_id : str
+        The id of the build.
+    most_retired_share : float or None
+        The largest share of the ids of a kind, among those the last build
+        held, that this build may fail to hold. None allows any.
+
+    Raises
+    ------
+    BuildError
+        If a kind loses a larger share.
+    """
+    if most_retired_share is None:
+        return
+    for kind, (gone, held) in sorted(registry.newly_retired(build_id).items()):
+        if gone > most_retired_share * held:
+            raise BuildError(
+                f"this build would retire {gone} of the {held} ids of kind {kind} "
+                f"that the last build held, more than {most_retired_share:.0%}: the "
+                "results of a stage are not whole, or what a reading is known by "
+                "has changed. If the readings are truly gone, build again and "
+                "allow it"
+            )
+
+
 def build(
     database: Path,
     registry_path: Path,
     inputs: Inputs,
     build: schema.BuildInfo,
     source: str,
+    first_build: bool = False,
+    most_retired_share: float | None = MOST_RETIRED_SHARE,
 ) -> Summary:
     """Build the as-extracted database.
 
@@ -170,6 +274,12 @@ def build(
         What the database says about how it was built.
     source : str
         The name of the source of the record index.
+    first_build : bool, optional
+        Whether this is the first build ever, which begins the registry.
+        Every later build needs the registry of the build before it.
+    most_retired_share : float or None, optional
+        The largest share of the ids of a kind, among those the last build
+        held, that this build may retire. None allows any.
 
     Returns
     -------
@@ -179,24 +289,25 @@ def build(
     Raises
     ------
     RegistryError
-        If a database is there and the registry is not: numbering afresh
-        would give every reading another id.
+        If the build cannot number without giving a reading another id
+        than it had, or an id to another reading: there is no registry
+        and this is not the first build; a registry is there and this is
+        said to be the first; the registry does not hold what the
+        database that is there holds.
     BuildError
         If the database that was built holds a value of another type than
         its column declares, or a row that names a row that does not
-        exist. The database that was there stays.
+        exist; or if the build would retire more than
+        ``most_retired_share`` of the ids of a kind. The database that
+        was there stays, and the registry.
     KeyError
         If a result is of a record that the index does not hold.
     """
-    if database.exists() and not registry_path.exists():
-        raise RegistryError(
-            f"a database is at {database} and no registry of ids at "
-            f"{registry_path}: a build would number every reading afresh. "
-            "Make the registry again from the database first "
-            "(geotech_extract.db.registry.Registry.restore)"
-        )
-    registry = Registry(registry_path)
-    index = pd.read_csv(inputs.record_index, low_memory=False)
+    registry = _registry(database, registry_path, first_build)
+    # Only an empty cell is nothing: an investigation may be named "NA".
+    index = pd.read_csv(
+        inputs.record_index, low_memory=False, keep_default_na=False, na_values=[""]
+    )
     database.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(database) as temporary:
         schema.create(temporary, shape.AS_EXTRACTED, build)
@@ -248,6 +359,7 @@ def build(
                     refs,
                     holes.ids,
                 )
+                _refuse_a_mass_retirement(registry, build.build_id, most_retired_share)
                 retired = registry.retired(build.build_id)
                 connection.executemany(
                     "INSERT INTO retired_id (kind, id, record_id, was,"
@@ -265,7 +377,9 @@ def build(
                 f"columns of another type {faults[:10]}; rows that name a row "
                 f"that does not exist {orphans[:10]}"
             )
-    registry.commit()
+        # Before the database takes its place, so that the registry is
+        # never behind a database.
+        registry.commit()
     return Summary(
         records=len(refs),
         soundings=len(cpt_ids),

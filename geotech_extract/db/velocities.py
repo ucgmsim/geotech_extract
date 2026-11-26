@@ -22,6 +22,32 @@ _READING_COLUMNS = [
 ]
 
 
+_WHOLE_NUMBERS = ["nzgd_id", "column_number", "header_row"]
+"""The columns of the key that hold whole numbers."""
+
+
+def _with_whole_numbers(rows: pd.DataFrame) -> pd.DataFrame:
+    """Write the whole numbers of the key of a profile in one way.
+
+    Parameters
+    ----------
+    rows : pd.DataFrame
+        The rows of a result file, as text.
+
+    Returns
+    -------
+    pd.DataFrame
+        The rows with the record's number, the column number and the
+        header row as the text of a whole number (``7`` for ``7.0``), so
+        that the two files of the stage meet, and the records, however a
+        number was written.
+    """
+    rows = rows.copy()
+    for column in _WHOLE_NUMBERS:
+        rows[column] = [str(int(float(number))) for number in rows[column]]
+    return rows
+
+
 def _as_text(path: Path) -> pd.DataFrame:
     """Read a result file with every cell as the text it holds.
 
@@ -59,8 +85,7 @@ def load(
         The caller commits.
     columns_path : Path
         The stage's report of velocity columns. Each row whose decision is
-        ``accepted`` is a profile; one of a record that has no row is
-        passed over.
+        ``accepted`` is a profile.
     readings_path : Path
         The stage's file of the readings of the accepted profiles.
     records : RecordRefs
@@ -78,18 +103,24 @@ def load(
 
     Raises
     ------
+    KeyError
+        If an accepted profile is of a record that has no row.
     ValueError
         If the readings found for a profile are not as many as its report
         row counts, as when the two files are not from the same run.
     """
-    report = _as_text(columns_path)
-    known = {str(number) for number in records}
-    profiles = report[
-        (report["decision"] == "accepted") & report["nzgd_id"].isin(known)
-    ]
+    report = _with_whole_numbers(_as_text(columns_path))
+    profiles = report[report["decision"] == "accepted"]
+    unknown = sorted({int(n) for n in profiles["nzgd_id"]} - set(records))
+    if unknown:
+        raise KeyError(
+            f"velocity profiles exist for records that have no row: {unknown[:20]}"
+        )
     readings = {
         key: rows
-        for key, rows in _as_text(readings_path).groupby(_PROFILE_KEY, sort=False)
+        for key, rows in _with_whole_numbers(_as_text(readings_path)).groupby(
+            _PROFILE_KEY, sort=False
+        )
     }
     found, keyed = [], []
     for _, profile in profiles.iterrows():

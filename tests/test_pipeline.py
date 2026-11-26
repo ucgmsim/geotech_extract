@@ -515,6 +515,35 @@ def test_a_borehole_run_empties_the_results_of_an_earlier_run(
 
     assert not earlier.exists()
     assert handed[-1] == layout.spt_results_dir
+    # A run that stops does not say that its results are whole.
+    assert not layout.spt_results_complete.exists()
+
+
+def test_a_borehole_run_that_ends_says_that_its_results_are_whole(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also where no file of the source gave a report: the folder is there."""
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {
+            "nzgd_id": [1],
+            "region": ["Region A"],
+            "district": ["District A"],
+            "city": ["City A"],
+            "suburb": ["Suburb A"],
+        }
+    ).to_csv(layout.record_index, index=False)
+    (workspace.files_dir / "1").mkdir()
+    assert layout.spt_results_complete == layout.spt_results_dir / "complete"
+    monkeypatch.setattr(
+        "geotech_extract.borehole.run.mine_boreholes", lambda *arguments: None
+    )
+
+    pipeline.extract(workspace, config(), only=["spt"])
+
+    assert layout.spt_results_dir.is_dir()
+    assert layout.spt_results_complete.is_file()
 
 
 def test_build_as_extracted_names_the_first_missing_input(workspace: Workspace) -> None:
@@ -540,5 +569,11 @@ def test_build_as_extracted_names_the_first_missing_input(workspace: Workspace) 
     with pytest.raises(
         PipelineError, match="the borehole results not found.*gex extract"
     ):
+        pipeline.build_as_extracted(workspace, config())
+
+    # The results of a borehole stage that stopped partway are not whole:
+    # a database of them would lack the readings of every later record.
+    (layout.spt_results_dir / "ags").mkdir(parents=True)
+    with pytest.raises(PipelineError, match="the borehole stage ended.*gex extract"):
         pipeline.build_as_extracted(workspace, config())
     assert not layout.as_extracted_db.exists()

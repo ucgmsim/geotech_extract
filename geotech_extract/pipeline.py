@@ -200,6 +200,19 @@ class Layout:
         return self.workspace.results_dir / "spt" / "records"
 
     @property
+    def spt_results_complete(self) -> Path:
+        """The mark that the borehole stage ended, so its results are whole.
+
+        Returns
+        -------
+        Path
+            ``results/spt/records/complete``. The stage writes its results
+            miner by miner; one that stops partway leaves the results of
+            the miners that ended and not this mark.
+        """
+        return self.spt_results_dir / "complete"
+
+    @property
     def spt_ags_log(self) -> Path:
         """The log of the AGS mining.
 
@@ -704,6 +717,8 @@ def extract(
         # A record gets a result only if a file of it gives a report, so
         # what an earlier run wrote must not stay.
         _empty_folder(layout.spt_results_dir)
+        # The folder is there also where no file gives a report.
+        layout.spt_results_dir.mkdir(parents=True)
         # The reports are written when mining ends, so those of an earlier
         # run must not outlive a run that stops before then.
         for report in (
@@ -726,6 +741,7 @@ def extract(
             borehole,
             layout.spt_results_dir,
         )
+        layout.spt_results_complete.write_text("the borehole stage ended\n")
 
     if "velocity" in wanted:
         from geotech_extract.velocity.run import extract_velocity_profiles
@@ -811,13 +827,19 @@ def build_database(workspace: Workspace, config: RunConfig) -> None:
         load_records(database, layout.record_index)
 
 
-def build_as_extracted(workspace: Workspace, config: RunConfig) -> None:
+def build_as_extracted(
+    workspace: Workspace,
+    config: RunConfig,
+    *,
+    first_build: bool = False,
+    allow_mass_retirement: bool = False,
+) -> None:
     """Assemble the as-extracted database of the new shape from the results.
 
     The database holds every reading of every file, before curation. It is
     built under a temporary name and takes its place only when it is
-    complete; the registry of ids is written after it, so a build that
-    fails leaves both as they were.
+    complete, so a build that fails leaves it and the registry of ids as
+    they were.
 
     Parameters
     ----------
@@ -826,12 +848,22 @@ def build_as_extracted(workspace: Workspace, config: RunConfig) -> None:
     config : RunConfig
         Its configuration: the name of the source, and the parameters that
         the database records as the settings of its build.
+    first_build : bool, optional
+        Whether this is the first build ever, which begins the registry of
+        ids. Every later build needs the registry of the build before it
+        (``state/id_registry.db``), and is refused without it: it would
+        give every record and reading another id.
+    allow_mass_retirement : bool, optional
+        Whether the build may retire more than one in twenty of the ids
+        of a kind that the last build held. It is refused otherwise: so
+        many readings gone at once mean results that are not whole, or a
+        change in what a reading is known by.
 
     Raises
     ------
     PipelineError
-        If an extraction result the database needs is missing. The
-        database is not begun.
+        If an extraction result the database needs is missing, or the
+        borehole stage did not end. The database is not begun.
     """
     layout = Layout(workspace)
     _require(layout.record_index, "the record index", "gex index")
@@ -844,6 +876,12 @@ def build_as_extracted(workspace: Workspace, config: RunConfig) -> None:
         "gex extract",
     )
     _require(layout.spt_results_dir, "the borehole results", "gex extract")
+    _require(
+        layout.spt_results_complete,
+        "the mark that the borehole stage ended (without it the borehole "
+        "results are not whole)",
+        "gex extract",
+    )
     _require(layout.spt_ags_groundwater, "the report of water readings", "gex extract")
     _require(layout.velocity_columns, "the report of velocity columns", "gex extract")
     _require(layout.velocity_measurements, "the velocity readings", "gex extract")
@@ -885,6 +923,10 @@ def build_as_extracted(workspace: Workspace, config: RunConfig) -> None:
             ),
         ),
         config.source,
+        first_build=first_build,
+        most_retired_share=(
+            None if allow_mass_retirement else assemble.MOST_RETIRED_SHARE
+        ),
     )
     print(f"{layout.as_extracted_db.name}: {summary}", flush=True)
 

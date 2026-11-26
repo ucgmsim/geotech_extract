@@ -15,6 +15,7 @@ from geotech_extract.cli import app
 from geotech_extract.config import load_config
 from geotech_extract.context import build
 from geotech_extract.db import schema
+from geotech_extract.db.registry import RegistryError
 from geotech_extract.pipeline import Layout
 from geotech_extract.workspace import Workspace
 from tests.borehole import synthetic as borehole_files
@@ -460,7 +461,12 @@ def test_the_results_of_the_stages_become_the_as_extracted_database(
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root)
 
-    pipeline.build_as_extracted(workspace, load_config(workspace.config_path))
+    # No build has given an id yet, and a build must be told so.
+    with pytest.raises(RegistryError, match="first build"):
+        pipeline.build_as_extracted(workspace, load_config(workspace.config_path))
+    pipeline.build_as_extracted(
+        workspace, load_config(workspace.config_path), first_build=True
+    )
     first = sorted(_column(layout.as_extracted_db, "select cpt_id from cpt"))
     # A second build over the same results gives every reading the same id.
     pipeline.build_as_extracted(workspace, load_config(workspace.config_path))

@@ -412,3 +412,62 @@ def test_the_fingerprint_of_a_trace_is_of_its_readings_alone() -> None:
 
     assert soundings.fingerprint(one) == soundings.fingerprint(same)
     assert soundings.fingerprint(one) != soundings.fingerprint(other)
+
+
+@pytest.mark.parametrize("column", ["Depth", "qc", "fs", "u"])
+def test_the_fingerprint_of_a_trace_is_of_every_column_of_its_readings(
+    column: str,
+) -> None:
+    """Two soundings on one grid of depths are not one sounding."""
+    one = _trace("a.csv", "", [0.1, 0.2])
+    other = one.copy()
+    other.loc[1, column] = other.loc[1, column] + 0.001
+
+    assert soundings.fingerprint(one) != soundings.fingerprint(other)
+
+
+@pytest.mark.parametrize("sheets", [("01", "02"), ("NA", "None"), ("1.0", "1e3")])
+def test_a_sheet_whose_name_reads_as_a_number_or_as_nothing_meets_its_values(
+    workspace: Workspace, sheets: tuple[str, str]
+) -> None:
+    """The names of sheets are text, whatever pandas would make of them."""
+    workspace.write_traces(
+        RECORD,
+        *(_trace("a.xlsx", sheet, [0.1, 0.2 + at]) for at, sheet in enumerate(sheets)),
+    )
+    workspace.write_values(
+        [
+            {"nzgd_id": RECORD, "file_name": "a.xlsx", "sheet_name": sheet, "predrill_depth": 1.0 + at}
+            for at, sheet in enumerate(sheets)
+        ]
+    )  # fmt: skip
+    workspace.write_sheets(
+        [
+            {"nzgd_id": RECORD, "file_name": "a.xlsx", "sheet_name": sheet, "outcome": "trace", "qc_header": f"qc {sheet}"}
+            for sheet in sheets
+        ]
+    )  # fmt: skip
+
+    connection, _ = workspace.load()
+
+    assert connection.execute(
+        "select c.source_sheet, c.predrill_depth_m, s.qc_header_as_written from cpt c"
+        " join cpt_trace_source s using (cpt_id) order by c.cpt_id"
+    ).fetchall() == [
+        (sheets[0], 1.0, f"qc {sheets[0]}"),
+        (sheets[1], 2.0, f"qc {sheets[1]}"),
+    ]
+
+
+def test_two_sheets_that_come_to_one_name_stop_the_load(workspace: Workspace) -> None:
+    """A row of values must not be given to the sounding of another sheet."""
+    workspace.write_traces(RECORD, _trace("a.xlsx", "CPT_01", [0.1, 0.2]))
+    workspace.write_values(
+        [
+            {"nzgd_id": RECORD, "file_name": "a.xlsx", "sheet_name": "CPT-01", "predrill_depth": 1.0},
+            {"nzgd_id": RECORD, "file_name": "a.xlsx", "sheet_name": "CPT_01", "predrill_depth": 2.0},
+        ]
+    )  # fmt: skip
+
+    with pytest.raises(ValueError, match="CPT_01"):
+        workspace.load()

@@ -9,6 +9,9 @@ import pytest
 from geotech_extract.db import schema, shape
 from geotech_extract.db.registry import Reading, Registry, RegistryError
 
+BUILD = schema.BuildInfo(
+    "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "index.csv sha256:0", "{}"
+)
 RECORD = ("nzgd", "7", "2019-03-01T00:00:00Z")
 OTHER_RECORD = ("nzgd", "8", "2019-03-02T00:00:00Z")
 
@@ -178,6 +181,83 @@ def test_a_pdf_reading_keeps_its_id_when_its_file_is_renamed_or_joined(
     ags = Reading("borehole", RECORD, ("AGS",))
     first = _built(path, "b1", ags, pdf)
     assert _built(path, "b2", pdf, ags) == first[::-1]
+
+
+def test_a_reading_known_by_its_key_alone_never_takes_the_id_of_one_that_is_gone(
+    tmp_path: Path,
+) -> None:
+    """A PDF reading that comes where an AGS reading was is another reading."""
+    path = tmp_path / "ids.db"
+    [ags] = _built(path, "b1", Reading("borehole", RECORD, ("AGS",)))
+
+    [pdf] = _built(path, "b2", Reading("borehole", RECORD, ("PDF",)))
+
+    assert pdf == ags + 1
+
+
+def test_a_renamed_trace_is_under_its_new_name_in_the_file_of_the_registry(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    [first] = _built(path, "b1", _trace("old.csv"))
+    assert _built(path, "b2", _trace("new.csv")) == [first]
+
+    kept = [(row[1], row[5], row[8]) for row in Registry(path).rows()]
+
+    assert kept == [(first, '["new.csv", "Sheet1", ""]', "b2")]
+    assert _built(path, "b3", _trace("new.csv")) == [first]
+
+
+def test_the_registry_says_which_ids_of_a_database_it_does_not_hold(
+    tmp_path: Path,
+) -> None:
+    """A registry put back from before a build is behind the database."""
+    path, database = tmp_path / "ids.db", tmp_path / "new.db"
+    registry = Registry(path)
+    registry.number([_record()], "b1")
+    registry.number([_trace("a.csv"), _trace("b.csv", fingerprint="f2")], "b1")
+    schema.create(database, shape.AS_EXTRACTED, BUILD)
+    connection = sqlite3.connect(database)
+    registry.copy_into(connection)
+    connection.commit()
+    connection.close()
+    behind = Registry(tmp_path / "older.db")
+    behind.number([_record()], "b0")
+    behind.number([_trace("a.csv")], "b0")
+    other = Registry(tmp_path / "other.db")
+    other.number([_record()], "b0")
+    other.number([_trace("b.csv", fingerprint="f2"), _trace("a.csv")], "b0")
+
+    assert registry.lacking(database) == []
+    assert behind.lacking(database) == [("cpt", 20_000_002)]
+    # The same ids given to other readings: neither is the database's.
+    assert other.lacking(database) == [("cpt", 20_000_001), ("cpt", 20_000_002)]
+
+
+def test_what_the_last_build_held_and_this_one_does_not_is_counted_by_kind(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    _built(path, "b1", _trace("gone long ago.csv", fingerprint="f0"))
+    registry = Registry(path)
+    registry.number([_record()], "b2")
+    registry.number(
+        [
+            _trace("a.csv"),
+            _trace("b.csv", fingerprint="f2"),
+            _trace("c.csv", fingerprint="f3"),
+        ],
+        "b2",
+    )
+    registry.commit()
+
+    registry = Registry(path)
+    registry.number([_record()], "b3")
+    registry.number([_trace("a.csv"), _trace("new.csv", fingerprint="f9")], "b3")
+
+    # Of the three traces of b2 two are gone; the one that went before b2
+    # is not counted again, and the new one is not counted at all.
+    assert registry.newly_retired("b3") == {"record": (0, 1), "cpt": (2, 3)}
 
 
 def test_a_source_number_given_to_another_investigation_is_a_new_record(

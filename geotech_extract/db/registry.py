@@ -14,7 +14,10 @@ within it, and by a fingerprint of its content, through which it keeps its
 id when the source renames its file.
 
 Nothing is written until :meth:`Registry.commit`, so a build that fails
-leaves the registry as it was.
+leaves the registry as it was. A build commits the registry before its
+database takes its place, so the registry is never behind a database; and
+a build beside a database first asks whether the registry holds what that
+database holds (:meth:`Registry.lacking`).
 """
 
 import json
@@ -151,6 +154,12 @@ class Registry:
                     self._keep(_entry(row))
             finally:
                 connection.close()
+        # The last build that each id was held by when the registry was
+        # read: what a build is compared with to see what it lets go.
+        self._held_before = {
+            (entry.kind, entry.id): entry.last_build_id
+            for entry in self._entries.values()
+        }
 
     def _keep(self, entry: _Entry) -> None:
         self._entries[(entry.kind, entry.record, entry.key)] = entry
@@ -318,6 +327,72 @@ class Registry:
                 )
             )
         return sorted(retired, key=lambda row: (row[0], row[1]))
+
+    def newly_retired(self, build_id: str) -> dict[str, tuple[int, int]]:
+        """Count what the last build held and a build does not.
+
+        Call it when every reading of the build has been numbered.
+
+        Parameters
+        ----------
+        build_id : str
+            The id of the build.
+
+        Returns
+        -------
+        dict[str, tuple[int, int]]
+            For each kind of which the last build held an id: how many of
+            those ids this build does not hold, and how many the last build
+            held. The last build is the one that most of the ids were last
+            held by when the registry was read: a build holds nearly all
+            of them, and only what went before it bears an earlier one.
+        """
+        if not self._held_before:
+            return {}
+        builds = list(self._held_before.values())
+        last = max(set(builds), key=builds.count)
+        held: dict[str, int] = {}
+        gone: dict[str, int] = {}
+        for entry in self._entries.values():
+            if self._held_before.get((entry.kind, entry.id)) != last:
+                continue
+            held[entry.kind] = held.get(entry.kind, 0) + 1
+            if entry.last_build_id != build_id:
+                gone[entry.kind] = gone.get(entry.kind, 0) + 1
+        return {kind: (gone.get(kind, 0), count) for kind, count in held.items()}
+
+    def lacking(self, database: Path) -> list[tuple[str, int]]:
+        """List the ids of a database that the registry does not hold as it does.
+
+        Parameters
+        ----------
+        database : Path
+            A database that holds a copy of the registry it was built
+            with.
+
+        Returns
+        -------
+        list[tuple[str, int]]
+            The kind and id of each id of that copy that the registry
+            lacks, or has given to something else, in the order of kind
+            and id. Any means the registry is behind the database (an
+            earlier file of it was put back): a build with it would give
+            ids of the database to other readings.
+        """
+        connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            copied = [
+                _entry(row)
+                for row in connection.execute(f"SELECT {_COLUMNS} FROM id_registry")
+            ]
+        finally:
+            connection.close()
+        lacking = []
+        for entry in copied:
+            known = self._entries.get((entry.kind, entry.record, entry.key))
+            if known is None or known.id != entry.id:
+                lacking.append((entry.kind, entry.id))
+        return sorted(lacking)
 
     def rows(self) -> list[tuple]:
         """Give every id ever given, with what it was given to.
