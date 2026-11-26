@@ -277,6 +277,28 @@ class Layout:
         return self.workspace.results_dir / "velocity" / "velocity_measurements.csv"
 
     @property
+    def as_extracted_db(self) -> Path:
+        """The database of the new shape that holds every reading of every file.
+
+        Returns
+        -------
+        Path
+            ``databases/as_extracted.db``.
+        """
+        return self.workspace.databases_dir / "as_extracted.db"
+
+    @property
+    def id_registry(self) -> Path:
+        """The registry of the ids given to records and readings.
+
+        Returns
+        -------
+        Path
+            ``state/id_registry.db``.
+        """
+        return self.workspace.root / "state" / "id_registry.db"
+
+    @property
     def main_db(self) -> Path:
         """The database assembled from the extraction results.
 
@@ -787,6 +809,84 @@ def build_database(workspace: Workspace, config: RunConfig) -> None:
             layout.velocity_measurements,
         )
         load_records(database, layout.record_index)
+
+
+def build_as_extracted(workspace: Workspace, config: RunConfig) -> None:
+    """Assemble the as-extracted database of the new shape from the results.
+
+    The database holds every reading of every file, before curation. It is
+    built under a temporary name and takes its place only when it is
+    complete; the registry of ids is written after it, so a build that
+    fails leaves both as they were.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration: the name of the source, and the parameters that
+        the database records as the settings of its build.
+
+    Raises
+    ------
+    PipelineError
+        If an extraction result the database needs is missing. The
+        database is not begun.
+    """
+    layout = Layout(workspace)
+    _require(layout.record_index, "the record index", "gex index")
+    _require(layout.cpt_trace_dir, "the CPT traces", "gex extract")
+    _require(layout.cpt_sheets, "the report of the CPT sheets", "gex extract")
+    _require(layout.supplemental_values, "the CPT supplemental values", "gex extract")
+    _require(
+        layout.supplemental_findings,
+        "the findings of the CPT supplemental values",
+        "gex extract",
+    )
+    _require(layout.spt_results_dir, "the borehole results", "gex extract")
+    _require(layout.spt_ags_groundwater, "the report of water readings", "gex extract")
+    _require(layout.velocity_columns, "the report of velocity columns", "gex extract")
+    _require(layout.velocity_measurements, "the velocity readings", "gex extract")
+
+    from datetime import UTC, datetime
+
+    import geotech_extract
+    from geotech_extract.config import canonical_json
+    from geotech_extract.db import assemble, schema
+    from geotech_extract.dedup.run import code_version
+    from geotech_extract.fileio import sha256_file
+
+    built_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    commit = code_version()
+    summary = assemble.build(
+        layout.as_extracted_db,
+        layout.id_registry,
+        assemble.Inputs(
+            record_index=layout.record_index,
+            trace_dir=layout.cpt_trace_dir,
+            cpt_sheets=layout.cpt_sheets,
+            sheet_values=layout.supplemental_values,
+            findings=layout.supplemental_findings,
+            borehole_results=layout.spt_results_dir,
+            groundwater_readings=layout.spt_ags_groundwater,
+            velocity_columns=layout.velocity_columns,
+            velocity_readings=layout.velocity_measurements,
+        ),
+        schema.BuildInfo(
+            build_id=f"{built_at}-{commit[:7]}",
+            package_version=geotech_extract.__version__,
+            git_commit=commit,
+            built_at=built_at,
+            catalog=(
+                f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"
+            ),
+            settings=canonical_json(
+                {"source": config.source, "parameters": config.parameters}
+            ),
+        ),
+        config.source,
+    )
+    print(f"{layout.as_extracted_db.name}: {summary}", flush=True)
 
 
 def deduplicate(

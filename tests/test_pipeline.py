@@ -515,3 +515,30 @@ def test_a_borehole_run_empties_the_results_of_an_earlier_run(
 
     assert not earlier.exists()
     assert handed[-1] == layout.spt_results_dir
+
+
+def test_build_as_extracted_names_the_first_missing_input(workspace: Workspace) -> None:
+    layout = Layout(workspace)
+    assert layout.as_extracted_db == workspace.databases_dir / "as_extracted.db"
+    assert layout.id_registry == workspace.root / "state" / "id_registry.db"
+    with pytest.raises(PipelineError, match="the record index not found.*gex index"):
+        pipeline.build_as_extracted(workspace, config())
+
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    layout.record_index.write_bytes(b"")
+    with pytest.raises(PipelineError, match="the CPT traces not found.*gex extract"):
+        pipeline.build_as_extracted(workspace, config())
+
+    layout.cpt_trace_dir.mkdir(parents=True)
+    for output in (
+        layout.cpt_sheets,
+        layout.supplemental_values,
+        layout.supplemental_findings,
+    ):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"")
+    with pytest.raises(
+        PipelineError, match="the borehole results not found.*gex extract"
+    ):
+        pipeline.build_as_extracted(workspace, config())
+    assert not layout.as_extracted_db.exists()

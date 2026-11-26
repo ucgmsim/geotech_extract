@@ -181,7 +181,8 @@ def load(
     ValueError
         If the index does not say where the places of its records came
         from (it was made by an earlier version), or a record is in a
-        state that is not known.
+        state that is not known. A record whose catalog gives it no state
+        is listed.
     KeyError
         If a record with data is not in the index.
     """
@@ -205,7 +206,9 @@ def load(
     )
     refs = {}
     for record_id, record, (_, row) in zip(ids, known_by, rows.iterrows(), strict=True):
-        state = _given(row.get("State"))
+        # A catalog that gives no state says, by holding the record, that
+        # it lists it.
+        state = _given(row.get("State")) or "Published"
         if state not in _STATUS_OF:
             raise ValueError(
                 f"record {record[1]} is in a state that is not known: {state!r}"

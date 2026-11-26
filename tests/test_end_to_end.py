@@ -10,8 +10,11 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
+from geotech_extract import pipeline
 from geotech_extract.cli import app
+from geotech_extract.config import load_config
 from geotech_extract.context import build
+from geotech_extract.db import schema
 from geotech_extract.pipeline import Layout
 from geotech_extract.workspace import Workspace
 from tests.borehole import synthetic as borehole_files
@@ -447,3 +450,47 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
         SEISMIC_ONLY: 1,
     }
     assert summary["vp_profile_count"].sum() == 0
+
+
+def test_the_results_of_the_stages_become_the_as_extracted_database(
+    workspace: Workspace,
+) -> None:
+    """The real stages, from source files, feed the database of the new shape."""
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+
+    pipeline.build_as_extracted(workspace, load_config(workspace.config_path))
+    first = sorted(_column(layout.as_extracted_db, "select cpt_id from cpt"))
+    # A second build over the same results gives every reading the same id.
+    pipeline.build_as_extracted(workspace, load_config(workspace.config_path))
+
+    database = layout.as_extracted_db
+    assert sorted(_column(database, "select cpt_id from cpt")) == first
+    assert len(first) == 2
+    assert _column(database, "select role from build_info") == ["as extracted"]
+    assert _column(
+        database, "select source_record_id from record order by record_id"
+    ) == [str(CPT), str(CPT_COPY), str(AGS_BOREHOLE), str(PDF_BOREHOLE)]
+    # The values beside the trace, the measured level apart from the assumed.
+    assert set(
+        _column(
+            database,
+            "select measured_gwl_m || ' ' || assumed_gwl_m || ' ' || termination_class"
+            " from cpt",
+        )
+    ) == {"1.5 2.0 target depth"}
+    assert _column(
+        database, "select source_file_kind from borehole order by borehole_id"
+    ) == ["AGS", "PDF"]
+    assert _column(database, "select count(*) from spt_test")[0] > 0
+    assert _column(database, "select count(*) from finding")[0] > 0
+    assert _column(database, "select count(*) from value_source")[0] > 0
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        assert schema.type_faults(connection) == []
+        assert connection.execute("pragma foreign_key_check").fetchall() == []
+    # The settings of the build name no path of this machine.
+    assert (
+        str(workspace.root.parent)
+        not in _column(database, "select settings from build_info")[0]
+    )

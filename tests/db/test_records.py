@@ -177,6 +177,24 @@ def test_a_record_no_longer_listed_says_so(
     ).fetchall() == [("7", "no longer listed"), ("8", "listed")]
 
 
+def test_a_record_of_a_catalog_that_gives_no_state_is_listed(
+    connection: sqlite3.Connection, tmp_path: Path
+) -> None:
+    # A catalog of another source may have no such column, or leave it empty:
+    # the record is in the catalog, which is all "listed" says.
+    index = _index({"nzgd_id": 7, "State": float("nan")}, {"nzgd_id": 8}).drop(
+        columns=["State"]
+    )
+    index.loc[0, "Unrelated"] = 1.0
+
+    _load(connection, tmp_path, index, {7, 8})
+
+    assert connection.execute("select source_status from record").fetchall() == [
+        ("listed",),
+        ("listed",),
+    ]
+
+
 def test_a_state_that_is_not_known_stops_the_load(
     connection: sqlite3.Connection, tmp_path: Path
 ) -> None:
