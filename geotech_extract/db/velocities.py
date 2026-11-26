@@ -1,0 +1,144 @@
+"""Load the velocity profiles of the velocity stage into a database of the new shape."""
+
+import hashlib
+import sqlite3
+from pathlib import Path
+
+import pandas as pd
+
+from geotech_extract.db.registry import Reading, Registry
+from geotech_extract.db.soundings import RecordRefs
+
+_PROFILE_KEY = ["nzgd_id", "file_name", "sheet_name", "column_number", "header_row"]
+"""What the stage tells one profile from another by."""
+
+_READING_COLUMNS = [
+    "top_depth_m",
+    "bottom_depth_m",
+    "depth_m",
+    "velocity_m_per_s",
+    "lower_bound_m_per_s",
+    "upper_bound_m_per_s",
+]
+
+
+def _as_text(path: Path) -> pd.DataFrame:
+    """Read a result file with every cell as the text it holds.
+
+    Parameters
+    ----------
+    path : Path
+        A CSV file of the stage.
+
+    Returns
+    -------
+    pd.DataFrame
+        Its rows, every cell text and an empty cell empty text.
+    """
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
+def _number(text: str) -> float | None:
+    return float(text) if text else None
+
+
+def load(
+    connection: sqlite3.Connection,
+    columns_path: Path,
+    readings_path: Path,
+    records: RecordRefs,
+    registry: Registry,
+    build_id: str,
+) -> int:
+    """Write the velocity profiles of the stage into a database.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to a database of the new shape that holds the records.
+        The caller commits.
+    columns_path : Path
+        The stage's report of velocity columns. Each row whose decision is
+        ``accepted`` is a profile; one of a record that has no row is
+        passed over.
+    readings_path : Path
+        The stage's file of the readings of the accepted profiles.
+    records : RecordRefs
+        The ``record_id`` of each record and what the registry knows it by.
+    registry : Registry
+        The registry that numbers the profiles. A profile is known by its
+        record, file, sheet, column number and header row.
+    build_id : str
+        The id of the build.
+
+    Returns
+    -------
+    int
+        The number of profiles written.
+
+    Raises
+    ------
+    ValueError
+        If the readings found for a profile are not as many as its report
+        row counts, as when the two files are not from the same run.
+    """
+    report = _as_text(columns_path)
+    known = {str(number) for number in records}
+    profiles = report[
+        (report["decision"] == "accepted") & report["nzgd_id"].isin(known)
+    ]
+    readings = {
+        key: rows
+        for key, rows in _as_text(readings_path).groupby(_PROFILE_KEY, sort=False)
+    }
+    found, keyed = [], []
+    for _, profile in profiles.iterrows():
+        key = tuple(profile[name] for name in _PROFILE_KEY)
+        measured = readings.get(key)
+        count = 0 if measured is None else len(measured)
+        if count != int(profile["readings"]):
+            raise ValueError(
+                f"{profile['file_name']} of record {profile['nzgd_id']}: {count} "
+                "readings were found for a profile that the report of velocity "
+                f"columns gives {profile['readings']}"
+            )
+        rows = (
+            [] if measured is None else measured[_READING_COLUMNS].to_numpy().tolist()
+        )
+        found.append((profile, rows))
+        keyed.append(
+            Reading(
+                "velocity_profile",
+                records[int(profile["nzgd_id"])][1],
+                tuple(str(part) for part in key[1:]),
+                hashlib.sha256(repr(rows).encode()).hexdigest(),
+            )
+        )
+    ids = registry.number(keyed, build_id)
+    for profile_id, (profile, rows) in zip(ids, found, strict=True):
+        connection.execute(
+            "INSERT INTO velocity_profile (velocity_profile_id, record_id, wave_type,"
+            " depth_kind, sounding_match, source_file, source_sheet, source_column,"
+            " test_comment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                profile_id,
+                records[int(profile["nzgd_id"])][0],
+                profile["wave_type"],
+                profile["depth_kind"],
+                profile["sounding_match"],
+                profile["file_name"],
+                profile["sheet_name"] or None,
+                profile["header"],
+                profile["source_note"] or None,
+            ),
+        )
+        connection.executemany(
+            "INSERT INTO velocity_reading (velocity_profile_id, reading_number,"
+            " top_depth_m, bottom_depth_m, depth_m, velocity_m_per_s,"
+            " lower_bound_m_per_s, upper_bound_m_per_s) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (profile_id, place, *(_number(cell) for cell in row))
+                for place, row in enumerate(rows, start=1)
+            ],
+        )
+    return len(found)

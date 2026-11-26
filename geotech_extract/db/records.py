@@ -1,0 +1,233 @@
+"""Load the records of the index into a database of the new shape.
+
+A record has a row if a file of it gave data. What the row holds is taken
+from the columns of the index that say what and where the investigation is;
+the free text of a catalog (its remarks, its descriptions of the location)
+is never read.
+"""
+
+import math
+import re
+import sqlite3
+from collections.abc import Collection
+from datetime import UTC, datetime
+from typing import Any
+
+import pandas as pd
+
+from geotech_extract.db import shape
+from geotech_extract.db.registry import Reading, Registry
+from geotech_extract.db.soundings import RecordRefs
+
+_STATUS_OF = {
+    "Published": shape.LISTED,
+    "no_longer_in_nzgd": shape.NO_LONGER_LISTED,
+}
+"""The status of a record for each state the index gives it."""
+
+_EARLIEST_YEAR = 1900
+"""A day before this year is a placeholder of the source, not a day."""
+
+_FRACTION = re.compile(r"\.(\d{6})\d*")
+_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+
+
+def _given(value: object) -> Any:
+    """Give a cell of the index, or None for an empty one.
+
+    Parameters
+    ----------
+    value : object
+        A cell read by pandas.
+
+    Returns
+    -------
+    Any
+        None for a missing value and for empty text; text without the
+        spaces around it; anything else as a Python value.
+    """
+    if value is None or value is pd.NA:
+        return None
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, str):
+        return value.strip() or None
+    return value.item() if hasattr(value, "item") else value
+
+
+def utc(listed: object) -> str | None:
+    """Write a time of a source in UTC.
+
+    Parameters
+    ----------
+    listed : object
+        A time as a source lists it, with its offset from UTC or a ``Z``
+        (``2024-10-17T11:49:08.2+12:00``, ``2026-11-10T00:59:55.9324762Z``);
+        a time without either is taken to be in UTC.
+
+    Returns
+    -------
+    str or None
+        The time as ``YYYY-MM-DDTHH:MM:SSZ``, without the fraction of its
+        second; None if none is given.
+    """
+    text = _given(listed)
+    if text is None:
+        return None
+    # No more of a fraction than a datetime holds, and an offset in digits.
+    text = _FRACTION.sub(r".\1", str(text)).replace("Z", "+00:00")
+    moment = datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def day(listed: object) -> str | None:
+    """Give the day of a time as the source writes it.
+
+    Parameters
+    ----------
+    listed : object
+        A day or a time as a source lists it.
+
+    Returns
+    -------
+    str or None
+        The day as ``YYYY-MM-DD``, as written (the day where the
+        investigation was made, not the day in UTC); None if none is
+        given, and for a day before 1900, which is a placeholder.
+    """
+    text = _given(listed)
+    found = None if text is None else _DAY.match(str(text))
+    if found is None or int(found.group(1)) < _EARLIEST_YEAR:
+        return None
+    return found.group(0)
+
+
+def _number(value: object) -> float | None:
+    cell = _given(value)
+    return None if cell is None else float(cell)
+
+
+def _place(
+    row: pd.Series,
+) -> tuple[float | None, float | None, str | None, float | None]:
+    """Give the place of a record and where it came from.
+
+    Parameters
+    ----------
+    row : pd.Series
+        A row of the index.
+
+    Returns
+    -------
+    tuple[float | None, float | None, str | None, float | None]
+        The latitude and longitude, where they came from, and how far
+        they are from the listed northing and easting where the source
+        lists both. All None for a record with no place.
+    """
+    origin = _given(row.get("position_origin"))
+    latitude, longitude = _number(row.get("Latitude")), _number(row.get("Longitude"))
+    if origin is None or latitude is None or longitude is None:
+        return None, None, None, None
+    discrepancy = None
+    if origin == shape.LISTED_LATITUDE_AND_LONGITUDE:
+        listed = [_number(row.get(name)) for name in ("Northings", "Eastings")]
+        worked_out = [_number(row.get(name)) for name in ("nztm_y", "nztm_x")]
+        if all(listed) and all(part is not None for part in worked_out):
+            discrepancy = math.hypot(
+                listed[0] - worked_out[0],  # ty: ignore[unsupported-operator]
+                listed[1] - worked_out[1],  # ty: ignore[unsupported-operator]
+            )
+    return latitude, longitude, origin, discrepancy
+
+
+def load(
+    connection: sqlite3.Connection,
+    index: pd.DataFrame,
+    with_data: Collection[int],
+    registry: Registry,
+    build_id: str,
+    source: str,
+) -> RecordRefs:
+    """Write the records that have data into a database.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to a database of the new shape. The caller commits.
+    index : pd.DataFrame
+        The record index.
+    with_data : Collection[int]
+        The numbers, in the source, of the records of which a file gave a
+        trace, a borehole, a velocity profile or a finding.
+    registry : Registry
+        The registry that numbers the records. A record is known by its
+        source, its number in it and the time the source says it was
+        created.
+    build_id : str
+        The id of the build.
+    source : str
+        The name of the source of the index.
+
+    Returns
+    -------
+    RecordRefs
+        For each record written, by its number in the source: its
+        ``record_id`` and what the registry knows it by.
+
+    Raises
+    ------
+    ValueError
+        If the index does not say where the places of its records came
+        from (it was made by an earlier version), or a record is in a
+        state that is not known.
+    KeyError
+        If a record with data is not in the index.
+    """
+    if "position_origin" not in index.columns:
+        raise ValueError(
+            "the record index does not say where the place of each record came "
+            "from: it was made by an earlier version of gex; run `gex index` again"
+        )
+    rows = index[index["nzgd_id"].isin(list(with_data))].sort_values("nzgd_id")
+    missing = sorted(set(with_data) - set(rows["nzgd_id"].astype(int)))
+    if missing:
+        raise KeyError(
+            f"results exist for records that the index does not hold: {missing[:20]}"
+        )
+    known_by = [
+        (source, str(int(row["nzgd_id"])), utc(row.get("CreatedOn")) or "")
+        for _, row in rows.iterrows()
+    ]
+    ids = registry.number(
+        [Reading("record", record, ()) for record in known_by], build_id
+    )
+    refs = {}
+    for record_id, record, (_, row) in zip(ids, known_by, rows.iterrows(), strict=True):
+        state = _given(row.get("State"))
+        if state not in _STATUS_OF:
+            raise ValueError(
+                f"record {record[1]} is in a state that is not known: {state!r}"
+            )
+        connection.execute(
+            "INSERT INTO record (record_id, source, source_record_id, source_type,"
+            " investigation_name, latitude, longitude, position_origin,"
+            " position_discrepancy_m, investigation_date, source_created_at,"
+            " source_modified_at, source_status)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                record_id,
+                source,
+                record[1],
+                str(_given(row.get("Type"))),
+                _given(row.get("InvestigationId")),
+                *_place(row),
+                day(row.get("EndDate")),
+                record[2] or None,
+                utc(row.get("LastModifiedOn")),
+                _STATUS_OF[state],
+            ),
+        )
+        refs[int(row["nzgd_id"])] = (record_id, record)
+    return refs

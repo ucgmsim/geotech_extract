@@ -68,6 +68,7 @@ def build_record_index(
         print(f"ERROR: {assignments_path} not found.")
         return 1
     catalog, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
+    catalog["position_origin"] = build.position_origins(catalog, from_grid, nowhere)
     if from_grid:
         print(
             "Records placed by their Northings/Eastings, for want of a Latitude and"

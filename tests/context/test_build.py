@@ -255,3 +255,37 @@ def test_nan_aware_neq():
     a = pd.Series([1.0, None, 3.0])
     b = pd.Series([1.0, None, 4.0])
     assert build.nan_aware_neq(a, b).tolist() == [False, False, True]
+
+
+def test_the_index_says_where_each_place_came_from():
+    """Listed, worked out from the northing and easting, or not given at all."""
+    catalog = _places(
+        [PHILLIPSTOWN, (0.0, 0.0, 5179862.52, 1572465.09), (0.0, 0.0, 0.0, 0.0)]
+    )
+    placed, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
+
+    origins = build.position_origins(placed, from_grid, nowhere)
+
+    assert origins.tolist() == [
+        "listed latitude and longitude",
+        "listed northing and easting",
+        "",
+    ]
+    assert origins.index.equals(placed.index)
+
+
+def test_the_assembled_index_carries_where_each_place_came_from():
+    assert build.INDEX_COLUMNS[-1] == "position_origin"
+    catalog = _catalog([1, 2])
+    catalog["position_origin"] = ["listed latitude and longitude", ""]
+    sidecar = pd.DataFrame({"nzgd_id": [1, 2]})
+    for column in build.LOCATION_COLUMNS:
+        sidecar[column] = "x"
+    nztm = pd.DataFrame(0.0, index=catalog.index, columns=pd.Index(build.NZTM_COLUMNS))
+    models = pd.DataFrame(
+        0.0, index=catalog.index, columns=pd.Index(build.MODEL_COLUMNS)
+    )
+
+    out = build.assemble_index(catalog, sidecar, nztm, models)
+
+    assert out["position_origin"].tolist() == ["listed latitude and longitude", ""]

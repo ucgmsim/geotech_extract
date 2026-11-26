@@ -45,7 +45,19 @@ RAW_CATALOG_COLUMNS = [
 ]
 
 NZTM_COLUMNS = ["nztm_y", "nztm_x"]
-INDEX_COLUMNS = RAW_CATALOG_COLUMNS + LOCATION_COLUMNS + NZTM_COLUMNS + MODEL_COLUMNS
+# Where the latitude and longitude of a record came from: the catalog's own, or
+# worked out from its northing and easting. Last, so that the columns before
+# it stand where they stood.
+POSITION_COLUMNS = ["position_origin"]
+LISTED_LATITUDE_AND_LONGITUDE = "listed latitude and longitude"
+LISTED_NORTHING_AND_EASTING = "listed northing and easting"
+INDEX_COLUMNS = (
+    RAW_CATALOG_COLUMNS
+    + LOCATION_COLUMNS
+    + NZTM_COLUMNS
+    + MODEL_COLUMNS
+    + POSITION_COLUMNS
+)
 
 # A northing and an easting inside these can be a place in New Zealand
 # Transverse Mercator 2000 (the country lies well inside them); a pair outside
@@ -123,6 +135,35 @@ def place_by_northing_and_easting(
         catalog_df.loc[fill, "nzgd_id"].tolist(),
         catalog_df.loc[unplaced & ~fill, "nzgd_id"].tolist(),
     )
+
+
+def position_origins(
+    catalog_df: pd.DataFrame, from_grid: list[int], nowhere: list[int]
+) -> pd.Series:
+    """Say where the latitude and longitude of each record came from.
+
+    Parameters
+    ----------
+    catalog_df : pd.DataFrame
+        The catalog, with the column `nzgd_id`.
+    from_grid : list[int]
+        The records that :func:`place_by_northing_and_easting` placed by
+        their northing and easting.
+    nowhere : list[int]
+        The records that have no place either way.
+
+    Returns
+    -------
+    pd.Series
+        For each row of the catalog `LISTED_NORTHING_AND_EASTING`,
+        `LISTED_LATITUDE_AND_LONGITUDE`, or empty text for a record with
+        no place.
+    """
+    origins = pd.Series(LISTED_LATITUDE_AND_LONGITUDE, index=catalog_df.index)
+    origins = origins.mask(
+        catalog_df["nzgd_id"].isin(from_grid), LISTED_NORTHING_AND_EASTING
+    )
+    return origins.mask(catalog_df["nzgd_id"].isin(nowhere), "")
 
 
 def compute_nztm(catalog_df: pd.DataFrame) -> pd.DataFrame:
@@ -204,9 +245,16 @@ def assemble_index(
     nztm_df: pd.DataFrame,
     model_df: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Join catalog + location + nztm + model columns into INDEX_COLUMNS order."""
+    """Join catalog + location + nztm + model columns into INDEX_COLUMNS order.
+
+    A catalog that does not say where its places came from (it has no
+    `position_origin` column) gets the column empty.
+    """
     out = catalog_df.merge(sidecar_df, on="nzgd_id", how="left", validate="one_to_one")
     out = pd.concat([out, nztm_df, model_df], axis=1)
+    for column in POSITION_COLUMNS:
+        if column not in out:
+            out[column] = ""
     return out[INDEX_COLUMNS]
 
 
