@@ -132,9 +132,12 @@ def test_the_layers_of_an_ags_report(tmp_path: Path) -> None:
     # A layer without a soil type is not a layer of an AGS report, and a
     # type that is not one of the known ones is not kept: as in the store
     # the miner wrote before.
+    # The miners hold the types of a layer as a set, which has no order of its
+    # own: the file gives them in alphabetical order, so that two runs over
+    # the same source files write the same bytes.
     assert result.soil_layers.to_dict("records") == [
         {"top_depth_m": 0.0, "bottom_depth_m": 1.2, "soil_types": ("SAND",)},
-        {"top_depth_m": 1.2, "bottom_depth_m": 2.0, "soil_types": ("SILT", "CLAY")},
+        {"top_depth_m": 1.2, "bottom_depth_m": 2.0, "soil_types": ("CLAY", "SILT")},
     ]
     # A density term without a top depth has no place.
     assert result.density_layers.to_dict("records") == [

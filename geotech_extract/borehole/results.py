@@ -216,7 +216,8 @@ def _soil_layers(report: Any, keep_layers_without_types: bool) -> list[dict[str,
     -------
     list[dict[str, Any]]
         A row for each layer, with the columns ``SOIL_LAYER_COLUMNS``; of
-        the soil types only the known ones.
+        the soil types only the known ones, each once and in alphabetical
+        order, so that the same report always gives the same rows.
     """
     rows = []
     for _, layer in report.soil_measurements.iterrows():
@@ -228,7 +229,7 @@ def _soil_layers(report: Any, keep_layers_without_types: bool) -> list[dict[str,
             {
                 "top_depth_m": _number(layer.get("top_depth")),
                 "bottom_depth_m": _number(layer.get("bottom_depth")),
-                "soil_types": [name for name in named if name in SOIL_TYPE_TO_ID],
+                "soil_types": sorted(set(named) & SOIL_TYPE_TO_ID.keys()),
             }
         )
     return rows
