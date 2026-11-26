@@ -3,6 +3,8 @@
 import sqlite3
 from pathlib import Path
 
+import numpy as np
+
 from geotech_extract.curate.picture import (
     VALUE_COLUMNS,
     Hole,
@@ -295,3 +297,24 @@ def a_picture(
         tuple(holes),
         tuple(profiles),
     )
+
+
+class Traces(Readings):
+    """Readings made by hand: the trace of each sounding, and the tests of each hole."""
+
+    def __init__(
+        self,
+        traces: dict[int, list[tuple]] | None = None,
+        tests: dict[int, list[tuple]] | None = None,
+    ) -> None:
+        self._hand = {
+            cpt_id: np.array(sorted(rows, key=lambda row: row[0]), dtype=float)
+            for cpt_id, rows in (traces or {}).items()
+        }
+        self._hand_tests = tests or {}
+
+    def trace(self, cpt_id: int) -> np.ndarray:
+        return self._hand[cpt_id]
+
+    def tests(self, borehole_id: int) -> list[tuple]:
+        return sorted(self._hand_tests[borehole_id], key=lambda test: test[0])

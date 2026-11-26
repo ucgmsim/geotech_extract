@@ -1,0 +1,207 @@
+"""The values beside a sounding are chosen among the sheets of its record."""
+
+from geotech_extract.curate import values
+from geotech_extract.curate.state import State
+from tests.curate.making import a_picture, a_record, a_sheet
+
+A, B = 10_000_001, 10_000_002
+
+
+def _among(*sheets):
+    state = State(a_picture([a_record(A)], list(sheets)))
+    return values.among(list(sheets), state.values_of)
+
+
+def test_a_measured_level_is_taken_before_a_stated_one() -> None:
+    stated = a_sheet(
+        A, "a.xls", "Data", 1, measured_gwl_m=2.0, measured_gwl_kind="stated"
+    )
+    measured = a_sheet(
+        A, "a.xls", "Header", measured_gwl_m=1.7, measured_gwl_kind="measured"
+    )
+
+    chosen = _among(stated, measured)["measured_gwl_m"]
+
+    assert chosen.values == {"measured_gwl_m": 1.7, "measured_gwl_kind": "measured"}
+    assert chosen.source == measured.key
+    # The reader's own count: the distinct levels that were measured, derived or stated.
+    assert chosen.distinct == 2
+    assert chosen.candidates == [(2.0, stated.key), (1.7, measured.key)]
+
+
+def test_an_assumed_level_is_never_the_measured_level() -> None:
+    assumed = a_sheet(
+        A, "a.xls", "Header", assumed_gwl_m=2.5, assumed_gwl_kind="assumed"
+    )
+    # A level that stands among the measured ones under an assumed kind is not one.
+    wrong = a_sheet(
+        A, "a.xls", "Notes", measured_gwl_m=3.0, measured_gwl_kind="estimated"
+    )
+
+    chosen = _among(assumed, wrong)
+
+    assert "measured_gwl_m" not in chosen
+    assert chosen["assumed_gwl_m"].values == {
+        "assumed_gwl_m": 2.5,
+        "assumed_gwl_kind": "assumed",
+    }
+
+
+def test_of_two_alike_the_sheet_with_the_trace_gives_the_value() -> None:
+    header = a_sheet(A, "a.xls", "A header", predrill_depth_m=1.0)
+    sounding = a_sheet(A, "a.xls", "Data", 1, predrill_depth_m=1.5)
+
+    chosen = _among(header, sounding)["predrill_depth_m"]
+
+    assert chosen.values == {"predrill_depth_m": 1.5}
+    assert chosen.source == sounding.key
+    assert chosen.distinct == 2
+
+
+def test_of_sheets_without_a_trace_the_value_most_state_is_taken() -> None:
+    sheets = [
+        a_sheet(A, "a.xls", "S1", cone_area_ratio=0.8),
+        a_sheet(A, "a.xls", "S2", cone_area_ratio=0.75),
+        a_sheet(A, "a.xls", "S3", cone_area_ratio=0.75),
+    ]
+
+    chosen = _among(*sheets)["cone_area_ratio"]
+
+    assert chosen.values == {"cone_area_ratio": 0.75}
+    assert chosen.source == sheets[1].key
+
+
+def test_the_reason_comes_with_its_words() -> None:
+    sheet = a_sheet(
+        A, "a.xls", "Header", termination_class="tip resistance",
+        termination_as_written="Tip refusal",
+    )  # fmt: skip
+
+    chosen = _among(sheet, a_sheet(A, "a.xls", "Data", 1))["termination_class"]
+
+    assert chosen.values == {
+        "termination_class": "tip resistance",
+        "termination_as_written": "Tip refusal",
+    }
+    assert chosen.candidates == [("tip resistance", sheet.key)]
+
+
+def test_a_value_that_no_sheet_gives_is_not_chosen() -> None:
+    assert _among(a_sheet(A, "a.xls", "Data", 1), a_sheet(A, "a.xls", "H")) == {}
+
+
+def test_the_sounding_that_stands_takes_what_its_cluster_chooses() -> None:
+    stands = a_sheet(A, "a.xls", "Data", 1, predrill_depth_m=1.2, cone_area_ratio=0.8)
+    copy = a_sheet(
+        A, "a.csv", None, 2, measured_gwl_m=1.7, measured_gwl_kind="measured"
+    )
+    header = a_sheet(A, "a.xls", "Header", cone_area_ratio=0.8, collapse_depth_m=3.5)
+    state = State(a_picture([a_record(A)], [stands, copy, header]))
+
+    values.of_the_cluster(state, stands, [stands, copy, header])
+
+    assert state.values_of(stands) == {
+        **stands.values,
+        "measured_gwl_m": 1.7,
+        "measured_gwl_kind": "measured",
+        "collapse_depth_m": 3.5,
+    }
+    # What it is given says where it came from; what it stated itself does not.
+    assert state.given[stands.key] == {
+        "measured_gwl_m": (1.7, copy.key),
+        "measured_gwl_kind": ("measured", copy.key),
+        "collapse_depth_m": (3.5, header.key),
+    }
+
+
+def test_a_better_kind_in_its_cluster_replaces_what_the_sounding_states() -> None:
+    """As today: the cluster's choice stands for the sounding, its own or not."""
+    stands = a_sheet(
+        A, "a.xls", "Data", 1, measured_gwl_m=2.0, measured_gwl_kind="stated"
+    )
+    header = a_sheet(
+        A, "a.xls", "Header", measured_gwl_m=1.7, measured_gwl_kind="measured"
+    )
+    state = State(a_picture([a_record(A)], [stands, header]))
+
+    values.of_the_cluster(state, stands, [stands, header])
+
+    assert state.values_of(stands)["measured_gwl_m"] == 1.7
+    assert state.values_of(stands)["measured_gwl_kind"] == "measured"
+
+
+def test_a_sounding_without_a_predrill_takes_the_one_its_record_agrees_on() -> None:
+    with_one = a_sheet(A, "a.xls", "CPT1", 1, predrill_depth_m=1.2)
+    without = a_sheet(A, "a.xls", "CPT2", 2)
+    other_record = a_sheet(B, "b.xls", "CPT1", 3)
+    state = State(
+        a_picture([a_record(A), a_record(B)], [with_one, without, other_record])
+    )
+    conflicts: list[dict] = []
+
+    values.record_wide(state, conflicts)
+
+    assert state.values_of(without)["predrill_depth_m"] == 1.2
+    assert state.given == {without.key: {"predrill_depth_m": (1.2, with_one.key)}}
+    assert state.values_of(other_record)["predrill_depth_m"] is None
+    assert conflicts == []
+
+
+def test_where_the_sheets_differ_nothing_is_filled_and_they_are_listed() -> None:
+    one = a_sheet(A, "a.xls", "CPT1", 1, predrill_depth_m=1.2)
+    other = a_sheet(A, "a.xls", "CPT2", 2, predrill_depth_m=1.5)
+    without = a_sheet(A, "a.xls", "CPT3", 3)
+    state = State(a_picture([a_record(A)], [one, other, without]))
+    conflicts: list[dict] = []
+
+    values.record_wide(state, conflicts)
+
+    assert state.given == {}
+    assert conflicts == [
+        {
+            "record_id": A,
+            "source_record_id": "1",
+            "column": "predrill_depth_m",
+            "values": "1.2; 1.5",
+        }
+    ]
+
+
+def test_what_a_sheet_states_is_never_replaced_record_wide() -> None:
+    stated = a_sheet(
+        A, "a.xls", "CPT1", 1, measured_gwl_m=2.0, measured_gwl_kind="stated"
+    )
+    stated_too = a_sheet(
+        A, "a.xls", "CPT2", 2, measured_gwl_m=2.0, measured_gwl_kind="measured"
+    )
+    without = a_sheet(A, "a.xls", "CPT3", 3)
+    state = State(a_picture([a_record(A)], [stated, stated_too, without]))
+
+    values.record_wide(state, [])
+
+    # The sheets agree on 2.0 m; the one without takes it with the better kind.
+    assert state.values_of(stated)["measured_gwl_kind"] == "stated"
+    assert state.values_of(without)["measured_gwl_m"] == 2.0
+    assert state.values_of(without)["measured_gwl_kind"] == "measured"
+
+
+def test_a_sheet_of_values_that_is_left_gives_its_value_to_the_soundings() -> None:
+    sounding = a_sheet(A, "a.xls", "Data", 1)
+    header = a_sheet(A, "b.xls", "Header", collapse_depth_m=3.5)
+    state = State(a_picture([a_record(A)], [sounding, header]))
+
+    values.record_wide(state, [])
+
+    assert state.given[sounding.key] == {"collapse_depth_m": (3.5, header.key)}
+
+
+def test_a_value_taken_from_a_folded_sounding_names_its_sheet() -> None:
+    stands = a_sheet(A, "a.xls", "Data", 1)
+    copy = a_sheet(A, "a.csv", None, 2, predrill_depth_m=1.2)
+    state = State(a_picture([a_record(A)], [stands, copy]))
+
+    values.of_the_cluster(state, stands, [stands, copy])
+    state.fold(("cpt", 2), 1, "same sounding in one record", {})
+
+    assert state.given[stands.key]["predrill_depth_m"] == (1.2, copy.key)
+    assert state.values_of(stands)["predrill_depth_m"] == 1.2
