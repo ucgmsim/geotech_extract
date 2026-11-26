@@ -11,12 +11,6 @@ from geotech_extract.config import ConfigError, RunConfig, load_defaults
 from geotech_extract.db.registry import Registry
 from geotech_extract.pipeline import Layout, PipelineError
 from geotech_extract.workspace import Workspace
-from tests.dedup.conftest import (
-    EARLIER_VERSION_SQL,
-    _make_fresh_db,
-    add_cpt_record,
-    add_cpt_report,
-)
 
 MODELS = {
     "westerhoff_2018_gwl": "models/westerhoff.tif",
@@ -72,10 +66,9 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
     assert layout.velocity_measurements == (
         root / "results" / "velocity" / "velocity_measurements.csv"
     )
-    assert layout.main_db == root / "databases" / "main.db"
-    assert layout.deduped_db == root / "databases" / "main_deduped.db"
-    assert layout.dedup_reports_dir == root / "reports" / "dedup"
-    assert layout.metadata_summary == root / "reports" / "metadata_summary.csv"
+    # Nothing of the old shape has a place.
+    for gone in ("main_db", "deduped_db", "dedup_reports_dir", "metadata_summary"):
+        assert not hasattr(layout, gone)
 
 
 def test_source_files_default_to_the_workspace_files_folder(
@@ -318,173 +311,6 @@ def test_extract_checks_its_parameters_before_doing_any_work(
         ConfigError, match=r"parameters\.cpt\.min_num_data_points_per_column is missing"
     ):
         pipeline.extract(workspace, broken)
-
-
-def test_build_database_names_the_first_missing_input(workspace: Workspace) -> None:
-    layout = Layout(workspace)
-    with pytest.raises(PipelineError, match="the record index not found"):
-        pipeline.build_database(workspace, config())
-
-    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
-    layout.record_index.write_bytes(b"")
-    with pytest.raises(PipelineError, match="the CPT traces not found.*gex extract"):
-        pipeline.build_database(workspace, config())
-
-    for made in (layout.cpt_trace_dir, layout.spt_ags_db.parent):
-        made.mkdir(parents=True)
-    for output in (layout.supplemental_values, layout.spt_ags_db, layout.spt_pdf_db):
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(b"")
-    with pytest.raises(
-        PipelineError, match="the report of velocity columns not found.*gex extract"
-    ):
-        pipeline.build_database(workspace, config())
-
-
-def test_build_database_refuses_a_values_file_of_an_earlier_version(
-    workspace: Workspace,
-) -> None:
-    layout = Layout(workspace)
-    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(
-        {
-            "nzgd_id": [1],
-            "region": ["Region A"],
-            "district": ["District A"],
-            "city": ["City A"],
-            "suburb": ["Suburb A"],
-        }
-    ).to_csv(layout.record_index, index=False)
-    layout.cpt_trace_dir.mkdir(parents=True)
-    pd.DataFrame(
-        {
-            "Depth": [0.1, 0.2],
-            "qc": [1.0, 2.0],
-            "fs": [0.01, 0.02],
-            "u": [0.0, 0.001],
-            "file_name": "CPT_1.xls",
-            "sheet_name": "Data",
-            "explicit_unit_conversions": "",
-            "inferred_unit_conversions": "",
-        }
-    ).to_parquet(layout.cpt_trace_dir / "1.parquet")
-    # The values as the version before the reading by labels wrote them.
-    layout.supplemental_values.parent.mkdir(parents=True)
-    layout.supplemental_values.write_text(
-        "nzgd_id,file_name,sheet_name,termination_reason,ground_water_level,"
-        "gwl_method,tip_net_area_ratio,predrill_depth\n"
-        "1,CPT_1.xls,Data,target_depth,1.5,dipper,0.8,0.5\n"
-    )
-    for made_by_the_extraction in (
-        layout.spt_ags_db,
-        layout.spt_pdf_db,
-        layout.velocity_columns,
-        layout.velocity_measurements,
-    ):
-        made_by_the_extraction.parent.mkdir(parents=True, exist_ok=True)
-        made_by_the_extraction.touch()
-
-    with pytest.raises(PipelineError) as raised:
-        pipeline.build_database(workspace, config())
-
-    assert str(raised.value) == (
-        f"{layout.supplemental_values} was written by an earlier version of gex "
-        "(it has no column assumed_ground_water_level, assumed_gwl_method, "
-        "collapse_depth, termination_reason_as_written). Run `gex extract "
-        "--only cpt-supplemental` again, then `gex build-db`."
-    )
-    # It stops before a database is begun.
-    assert list(layout.main_db.parent.iterdir()) == []
-
-
-def test_dedup_needs_a_main_database(workspace: Workspace) -> None:
-    with pytest.raises(PipelineError, match="run `gex build-db` first"):
-        pipeline.deduplicate(workspace, config())
-
-
-_NO_NEWER_COLUMNS = (
-    "its table cptreport has no column assumed_gwl_m, assumed_gwl_method_id, "
-    "collapse_depth_m, termination_reason_as_written"
-)
-
-
-@pytest.mark.parametrize(
-    ("made_earlier_by", "why"),
-    [
-        # As the version before the reading by labels built it.
-        (EARLIER_VERSION_SQL, _NO_NEWER_COLUMNS),
-        (
-            "DELETE FROM cptgroundwaterlevelmethod WHERE value = 'stated'",
-            "its table cptgroundwaterlevelmethod names no stated level",
-        ),
-        # A database made by hand, without the kinds of level.
-        (
-            "DROP TABLE cptgroundwaterlevelmethod",
-            "it has no table cptgroundwaterlevelmethod",
-        ),
-    ],
-)
-def test_dedup_refuses_a_database_of_an_earlier_version(
-    workspace: Workspace, made_earlier_by: str, why: str
-) -> None:
-    layout = Layout(workspace)
-    conn = _make_fresh_db(layout.main_db)
-    conn.executescript(made_earlier_by)
-    add_cpt_record(conn, 1)
-    add_cpt_report(conn, 10, 1, [(0.1, 1.0, 0.01, 0.0), (0.2, 1.1, 0.02, 0.01)])
-    conn.commit()
-    conn.close()
-    built = layout.main_db.read_bytes()
-
-    with pytest.raises(PipelineError) as raised:
-        pipeline.deduplicate(workspace, config())
-
-    assert str(raised.value) == (
-        f"{layout.main_db} was built by an earlier version of gex ({why}). Run "
-        "`gex extract --only cpt-supplemental` again, then `gex build-db`."
-    )
-    # No deduplicated copy was begun, and no report of one.
-    assert [path.name for path in layout.main_db.parent.iterdir()] == ["main.db"]
-    assert list(workspace.reports_dir.iterdir()) == []
-    assert layout.main_db.read_bytes() == built
-
-
-def test_summary_refuses_a_deduplicated_database_of_an_earlier_version(
-    workspace: Workspace,
-) -> None:
-    layout = Layout(workspace)
-    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"nzgd_id": [1]}).to_csv(layout.record_index, index=False)
-    conn = _make_fresh_db(layout.deduped_db)
-    conn.executescript(EARLIER_VERSION_SQL)
-    add_cpt_record(conn, 1)
-    add_cpt_report(conn, 10, 1, [(0.1, 1.0, 0.01, 0.0), (0.2, 1.1, 0.02, 0.01)])
-    conn.commit()
-    conn.close()
-
-    with pytest.raises(PipelineError) as raised:
-        pipeline.summarise_old_shape(workspace, config())
-
-    assert str(raised.value) == (
-        f"{layout.deduped_db} was built by an earlier version of gex "
-        f"({_NO_NEWER_COLUMNS}). Run `gex extract --only cpt-supplemental` again, "
-        "then `gex build-db` and `gex dedup`."
-    )
-    assert not layout.metadata_summary.exists()
-
-
-def test_dedup_checks_its_parameters_first(workspace: Workspace) -> None:
-    with pytest.raises(ConfigError, match=r"parameters\.dedup must be a table"):
-        pipeline.deduplicate(workspace, RunConfig("local", {}, {}, {}))
-
-
-def test_summary_needs_a_deduplicated_database(workspace: Workspace) -> None:
-    layout = Layout(workspace)
-    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
-    layout.record_index.write_bytes(b"")
-
-    with pytest.raises(PipelineError, match="run `gex dedup` first"):
-        pipeline.summarise_old_shape(workspace, config())
 
 
 def test_a_borehole_run_empties_the_results_of_an_earlier_run(

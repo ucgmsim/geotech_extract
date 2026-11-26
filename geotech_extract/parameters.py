@@ -10,7 +10,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from geotech_extract.config import CLOSED_PARAMETERS, ConfigError
+from geotech_extract.config import ConfigError
 
 _CPT_KEYS = (
     "min_num_data_points_per_column",
@@ -354,56 +354,3 @@ def curation_parameters(parameters: Mapping[str, Any]) -> Mapping[str, Any]:
         If the ``curation`` table is absent or is not a table.
     """
     return _checked_table(parameters, "curation", "parameters.curation", None)
-
-
-def dedup_parameters(parameters: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Return the deduplication settings.
-
-    They stay one nested mapping because a dedup run records them whole.
-
-    Parameters
-    ----------
-    parameters : Mapping[str, Any]
-        A run configuration's ``parameters``.
-
-    Returns
-    -------
-    Mapping[str, Any]
-        Its ``dedup`` table, unchanged.
-
-    Raises
-    ------
-    ConfigError
-        If the ``dedup`` table is absent or is not a table, or gives a
-        plausibility range for a value beside a CPT trace
-        (``config.CLOSED_PARAMETERS``): those are not judged by a range.
-    """
-    table = _checked_table(parameters, "dedup", "parameters.dedup", None)
-    for dotted in CLOSED_PARAMETERS:
-        if _is_set(parameters, dotted.removeprefix("parameters.")):
-            raise ConfigError(f"{dotted} is not a known parameter")
-    return table
-
-
-def _is_set(parameters: Mapping[str, Any], dotted: str) -> bool:
-    """Say whether the parameters hold a key.
-
-    Parameters
-    ----------
-    parameters : Mapping[str, Any]
-        A run configuration's ``parameters``.
-    dotted : str
-        The dotted name of the key within them.
-
-    Returns
-    -------
-    bool
-        True if every table on the way to the key is there and holds the
-        next part of the name.
-    """
-    table: Any = parameters
-    for part in dotted.split("."):
-        if not isinstance(table, Mapping) or part not in table:
-            return False
-        table = table[part]
-    return True

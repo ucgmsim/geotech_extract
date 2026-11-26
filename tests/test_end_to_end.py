@@ -51,35 +51,13 @@ def _gex(*arguments: object) -> str:
     return result.output
 
 
-OLD_STEPS = {
-    "build-db": "build_database",
-    "dedup": "deduplicate",
-    "summary": "summarise_old_shape",
-}
-
-
-def _run(step: object, root: Path, *options: object) -> None:
-    """Run a step of the old chain.
-
-    No command runs the three steps of the old shape any more; until the
-    old shape is removed their functions are called as the commands did.
-    """
-    if step in OLD_STEPS:
-        workspace = Workspace(root)
-        getattr(pipeline, OLD_STEPS[str(step)])(
-            workspace, load_config(workspace.config_path)
-        )
-    else:
-        _gex(step, root, *options)
-
-
 def _column(database: Path, query: str) -> list:
     """Return the first column of the rows a query selects."""
     with contextlib.closing(sqlite3.connect(database)) as connection:
         return [row[0] for row in connection.execute(query)]
 
 
-def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
+def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stages(
     workspace: Workspace,
 ) -> None:
     layout = Layout(workspace)
@@ -147,59 +125,6 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
     # Its SPTs have their totals, so none was read from its increments.
     assert pd.read_csv(layout.spt_ags_increments).empty
 
-    _run("build-db", workspace.root)
-
-    in_database = [CPT, CPT_COPY, AGS_BOREHOLE, PDF_BOREHOLE]
-    by_id = "SELECT nzgd_id FROM {} ORDER BY nzgd_id"
-    assert _column(layout.main_db, by_id.format("nzgdrecord")) == in_database
-    assert _column(layout.main_db, by_id.format("cptreport")) == [CPT, CPT_COPY]
-    assert _column(layout.main_db, by_id.format("sptreport")) == [
-        AGS_BOREHOLE,
-        PDF_BOREHOLE,
-    ]
-    assert _column(layout.main_db, "SELECT extracted_gwl_m FROM cptreport") == [1.5] * 2
-    # The assumed level is kept apart from the level, each with its kind.
-    assert _column(layout.main_db, "SELECT assumed_gwl_m FROM cptreport") == [2.0] * 2
-    kinds = "SELECT m.value FROM cptreport r JOIN cptgroundwaterlevelmethod m ON m.id = r.{}"
-    assert _column(layout.main_db, kinds.format("gwl_method_id")) == ["stated"] * 2
-    assert _column(layout.main_db, kinds.format("assumed_gwl_method_id")) == [
-        "assumed",
-        "assumed",
-    ]
-    assert (
-        _column(
-            layout.main_db,
-            "SELECT t.value || ': ' || r.termination_reason_as_written FROM cptreport r "
-            "JOIN terminationreason t ON t.id = r.termination_reason_id",
-        )
-        == ["target depth: Target Depth reached"] * 2
-    )
-    assert _column(layout.main_db, "SELECT COUNT(*) FROM cptmeasurements") == [
-        2 * cpt_files.ROWS
-    ]
-
-    _run("dedup", workspace.root)
-
-    # The two CPT records hold the same trace, so one of them is merged away.
-    assert _column(layout.deduped_db, by_id.format("cptreport")) == [CPT]
-    assert _column(layout.main_db, by_id.format("cptreport")) == [CPT, CPT_COPY]
-    assert (layout.dedup_reports_dir / "dedup_report.csv").exists()
-
-    _run("summary", workspace.root)
-
-    summary = pd.read_csv(layout.metadata_summary).set_index("nzgd_id")
-    assert summary.index.tolist() == list(RECORDS)
-    assert summary["merged_into_nzgd_id"].dropna().to_dict() == {CPT_COPY: CPT}
-    of_the_sounding = summary.loc[CPT]
-    assert of_the_sounding["extracted_gwl_m"] == 1.5
-    assert of_the_sounding["gwl_method"] == "stated"
-    assert of_the_sounding["cpt_assumed_gwl_m"] == 2.0
-    assert of_the_sounding["cpt_assumed_gwl_method"] == "assumed"
-    assert of_the_sounding["cpt_termination_reason"] == "target depth"
-    assert of_the_sounding["cpt_termination_reason_as_written"] == (
-        "Target Depth reached"
-    )
-
 
 def test_every_step_can_be_run_again_in_the_same_workspace(
     workspace: Workspace,
@@ -209,23 +134,32 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
         ["index"],
         ["extract", "--workers", 2],
         ["build-db"],
-        ["dedup"],
+        ["curate"],
         ["summary"],
     )
     _gex("index", workspace.root, "--new-location-assignments")
-    for step, *options in steps[1:]:
-        _run(step, workspace.root, *options)
+    _gex("extract", workspace.root, "--workers", 2)
+    # Only the first build ever is said to be the first.
+    _gex("build-db", workspace.root, "--first-build")
+    _gex("curate", workspace.root)
+    _gex("summary", workspace.root)
 
     def results() -> dict[str, object]:
         return {
             # Decompressed, because a gzip file records when it was written.
             "index": gzip.decompress(layout.record_index.read_bytes()),
             "values": layout.supplemental_values.read_bytes(),
-            "summary": layout.metadata_summary.read_bytes(),
-            "reports": _column(layout.deduped_db, "SELECT cpt_id FROM cptreport"),
-            "boreholes": _column(
-                layout.main_db, "SELECT COUNT(*) FROM sptmeasurements"
+            "summary": layout.record_summary.read_bytes(),
+            "records": _column(
+                layout.as_extracted_db,
+                "select record_id || ' ' || source_record_id from record"
+                " order by record_id",
             ),
+            "soundings": _column(layout.curated_db, "select cpt_id from cpt"),
+            "boreholes": _column(
+                layout.curated_db, "select borehole_id from borehole order by 1"
+            ),
+            "tests": _column(layout.as_extracted_db, "select count(*) from spt_test"),
         }
 
     first = results()
@@ -233,7 +167,7 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
 
     # The second index build carries the assignments forward, unasked.
     for step, *options in steps:
-        _run(step, workspace.root, *options)
+        _gex(step, workspace.root, *options)
 
     assert results() == first
     assert layout.location_assignments.read_bytes() == assignments
@@ -249,9 +183,12 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
         "out to keep them, or move that file away to start afresh.\n"
     )
     assert layout.location_assignments.read_bytes() == assignments
+    # Each database took the place of the one before it: nothing is left
+    # beside them.
     assert sorted(path.name for path in workspace.databases_dir.iterdir()) == [
-        "main.db",
-        "main_deduped.db",
+        "as_extracted.db",
+        "curated.db",
+        "site_context.db",
     ]
 
 
@@ -291,52 +228,6 @@ def test_a_second_extraction_leaves_nothing_of_the_first(workspace: Workspace) -
     assert _names(layout.spt_ags_warnings_dir) == ["all_spt_ags_extraction_status.csv"]
 
 
-def test_a_second_deduplication_replaces_the_reports_of_the_first(
-    workspace: Workspace,
-) -> None:
-    layout = Layout(workspace)
-    _gex("index", workspace.root, "--new-location-assignments")
-    for step in ("extract", "build-db", "dedup"):
-        _run(step, workspace.root)
-    written = _names(layout.dedup_reports_dir)
-    assert "dedup_report.csv" in written
-    # A report that only some runs write, left by an earlier one.
-    (layout.dedup_reports_dir / "dedup_failures.csv").write_text("left behind\n")
-    (workspace.reports_dir / "notes.txt").write_text("not a dedup report\n")
-
-    _run("dedup", workspace.root)
-
-    assert _names(layout.dedup_reports_dir) == written
-    assert _names(workspace.reports_dir) == ["dedup", "notes.txt"]
-
-
-def test_a_failed_deduplication_keeps_the_previous_database_and_reports(
-    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    layout = Layout(workspace)
-    _gex("index", workspace.root, "--new-location-assignments")
-    for step in ("extract", "build-db", "dedup"):
-        _run(step, workspace.root)
-    database = layout.deduped_db.read_bytes()
-    report = (layout.dedup_reports_dir / "dedup_report.csv").read_bytes()
-
-    def fail_after_writing(
-        source: Path, target: Path, report_dir: Path, *_: object, **__: object
-    ) -> None:
-        target.write_bytes(b"half a database")
-        (report_dir / "dedup_report.csv").write_text("half a report\n")
-        raise RuntimeError("the deduplication stopped part-way")
-
-    monkeypatch.setattr("geotech_extract.dedup.run.deduplicate", fail_after_writing)
-    with pytest.raises(RuntimeError, match="stopped part-way"):
-        _run("dedup", workspace.root)
-
-    assert layout.deduped_db.read_bytes() == database
-    assert (layout.dedup_reports_dir / "dedup_report.csv").read_bytes() == report
-    assert _names(workspace.databases_dir) == ["main.db", "main_deduped.db"]
-    assert _names(workspace.reports_dir) == ["dedup"]
-
-
 def test_velocity_profiles_go_from_source_files_to_the_databases(
     workspace: Workspace,
 ) -> None:
@@ -360,41 +251,43 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
     assert not layout.cpt_trace_dir.exists()
 
     _gex("extract", workspace.root, "--workers", 2)
-    _run("build-db", workspace.root)
+    _gex("build-db", workspace.root, "--first-build")
 
-    profiles = "SELECT nzgd_id FROM velocityprofile ORDER BY velocity_id"
-    assert _column(layout.main_db, profiles) == [CPT, CPT_COPY, SEISMIC_ONLY]
-    assert _column(layout.main_db, "SELECT COUNT(*) FROM velocitymeasurements") == [9]
+    extracted = layout.as_extracted_db
+    profiles = (
+        "select r.source_record_id from velocity_profile p"
+        " join record r on r.record_id = p.record_id order by p.velocity_profile_id"
+    )
+    assert _column(extracted, profiles) == [str(CPT), str(CPT_COPY), str(SEISMIC_ONLY)]
+    assert _column(extracted, "select count(*) from velocity_reading") == [9]
     # A record with a velocity profile and no CPT trace still has a record row.
-    assert _column(layout.main_db, "SELECT nzgd_id FROM nzgdrecord ORDER BY 1") == [
-        CPT,
-        CPT_COPY,
-        AGS_BOREHOLE,
-        PDF_BOREHOLE,
-        SEISMIC_ONLY,
+    assert _column(
+        extracted, "select source_record_id from record order by record_id"
+    ) == [
+        str(record)
+        for record in (CPT, CPT_COPY, AGS_BOREHOLE, PDF_BOREHOLE, SEISMIC_ONLY)
     ]
 
-    _run("dedup", workspace.root)
+    _gex("curate", workspace.root)
 
     # The second CPT record is merged into the first, and its copy of the
-    # profile goes with it.
-    assert _column(layout.deduped_db, profiles) == [CPT, SEISMIC_ONLY]
-    assert _column(layout.deduped_db, "SELECT COUNT(*) FROM velocitymeasurements") == [
-        6
-    ]
-    assert _column(layout.main_db, profiles) == [CPT, CPT_COPY, SEISMIC_ONLY]
-    moved = pd.read_csv(layout.dedup_reports_dir / "velocity_profile_report.csv")
-    assert moved[["nzgd_id", "action", "new_nzgd_id"]].to_dict("records") == [
-        {
-            "nzgd_id": CPT_COPY,
-            "action": "duplicate of merged record's profile",
-            "new_nzgd_id": CPT,
-        }
-    ]
+    # profile is folded into the profile of the first.
+    curated = layout.curated_db
+    assert _column(curated, profiles) == [str(CPT), str(SEISMIC_ONLY)]
+    assert _column(curated, "select count(*) from velocity_reading") == [6]
+    assert _column(extracted, profiles) == [str(CPT), str(CPT_COPY), str(SEISMIC_ONLY)]
+    of_the_first, of_the_copy, _ = _column(
+        extracted, "select velocity_profile_id from velocity_profile order by 1"
+    )
+    assert _column(
+        curated,
+        "select merged_test_id || ' into ' || into_test_id || ': ' || rule"
+        " from merged_test where test_kind = 'velocity_profile'",
+    ) == [f"{of_the_copy} into {of_the_first}: same test in a merged record"]
 
-    _run("summary", workspace.root)
+    _gex("summary", workspace.root)
 
-    summary = pd.read_csv(layout.metadata_summary).set_index("nzgd_id")
+    summary = pd.read_csv(layout.record_summary).set_index("source_record_id")
     assert summary["vs_profile_count"].to_dict() == {
         CPT: 1,
         CPT_COPY: 0,

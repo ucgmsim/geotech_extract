@@ -198,8 +198,13 @@ def test_deep_merge_does_not_mutate_inputs() -> None:
         ("[parameters.cpts]\nmin_num_data_points_per_column = 3", "parameters.cpts"),
         ("[parameters]\nmin_allowed_gwl = 0", "parameters.min_allowed_gwl"),
         (
-            "[parameters.dedup.fuzy_pass]\nspatial_radius_m = 500",
-            "parameters.dedup.fuzy_pass",
+            "[parameters.curation.near_identcal]\nspatial_radius_m = 500",
+            "parameters.curation.near_identcal",
+        ),
+        # Curation reads the settings it has and takes no others.
+        (
+            "[parameters.curation.quality_filter]\nenabled_record_types = ['CPT']",
+            "parameters.curation.quality_filter.enabled_record_types",
         ),
         (
             "[parameters.cpt.depth_scale]\ncm_treshold = 50",
@@ -219,28 +224,6 @@ def test_deep_merge_does_not_mutate_inputs() -> None:
             "[parameters.cpt.search_patterns.depth]\ncharacters = ['m']",
             "parameters.cpt.search_patterns",
         ),
-        # So did the ranges by which the deduplication judged them. Their
-        # table takes ranges for other columns, and none for theirs.
-        *(
-            (
-                f"[parameters.dedup.field_plausibility_ranges.cptreport]\n{column} = {plausible}",
-                f"parameters.dedup.field_plausibility_ranges.cptreport.{column}",
-            )
-            for column, plausible in (
-                ("extracted_gwl_m", "[0.01, 50.0]"),
-                ("tip_net_area_ratio", "[0.5, 1.0]"),
-                ("predrill_depth_m", "[0.0, 30.0]"),
-                ("assumed_gwl_m", "[0.01, 50.0]"),
-                ("collapse_depth_m", "[0.0, 30.0]"),
-            )
-        ),
-        (
-            (
-                "[parameters.dedup.field_plausibility_ranges]\n"
-                "cptreport = { max_depth_m = [0, 200], predrill_depth_m = [0, 30] }"
-            ),
-            "parameters.dedup.field_plausibility_ranges.cptreport.predrill_depth_m",
-        ),
     ],
 )
 def test_an_override_of_a_parameter_that_does_not_exist_is_refused(
@@ -252,6 +235,35 @@ def test_an_override_of_a_parameter_that_does_not_exist_is_refused(
         load_config(path)
 
     assert str(raised.value) == f"{path}: {named} is not a known parameter"
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        "[parameters.dedup.fuzzy_pass]\nspatial_radius_m = 500",
+        "[parameters.dedup.hash_pass.same_borehole]\nmax_distance_m = 10.0",
+        '[parameters.dedup.output]\nreport_filename = "merged.csv"',
+        "[parameters.dedup]",
+        "[parameters]\ndedup = 3",
+    ],
+)
+def test_the_settings_of_the_old_deduplication_are_refused_with_what_to_change(
+    tmp_path: Path, override: str
+) -> None:
+    """A configuration written before curation names where its settings go."""
+    path = write(tmp_path, f'[source]\nname = "local"\n{override}\n')
+
+    with pytest.raises(ConfigError) as raised:
+        load_config(path)
+
+    assert str(raised.value) == (
+        f"{path}: parameters.dedup held the settings of the old deduplication, "
+        "which curation has replaced. Remove it, and give the settings that are "
+        "still wanted under parameters.curation: quality_filter, "
+        "identical.same_borehole (it was hash_pass.same_borehole), near_identical "
+        "(it was fuzzy_pass) and calibration."
+    )
+    assert "is not a known parameter" not in str(raised.value)
 
 
 @pytest.mark.parametrize(
@@ -274,8 +286,12 @@ def test_an_override_of_a_parameter_that_does_not_exist_is_refused(
             "parameters.cpt.unit_judgement.max_friction_ratio must be a number",
         ),
         (
-            "[parameters.dedup.output]\nreport_filename = 3",
-            "parameters.dedup.output.report_filename must be text",
+            "[parameters.curation.near_identical]\nspatial_radius_m = '50'",
+            "parameters.curation.near_identical.spatial_radius_m must be a whole number",
+        ),
+        (
+            "[parameters.curation.quality_filter]\nconstant_columns = 'depth_m'",
+            "parameters.curation.quality_filter.constant_columns must be a list",
         ),
         (
             "[parameters.borehole]\nrecord_types = 'Wash boring'",
@@ -296,17 +312,6 @@ def test_an_override_of_a_parameter_that_does_not_exist_is_refused(
         (
             "[parameters.cpt.known_special_cases]\nCPT_1 = 3",
             "parameters.cpt.known_special_cases.CPT_1 must be text",
-        ),
-        (
-            "[parameters.dedup.field_plausibility_ranges.sptreport]\nnew_column = 'wide'",
-            (
-                "parameters.dedup.field_plausibility_ranges.sptreport.new_column"
-                " must be a list"
-            ),
-        ),
-        (
-            "[parameters.dedup.field_plausibility_ranges]\nanother_table = [0, 1]",
-            "parameters.dedup.field_plausibility_ranges.another_table must be a table",
         ),
     ],
 )
@@ -336,17 +341,11 @@ CPT_1 = "corrupt_file - unreadable"
 [parameters.cpt.unit_judgement]
 max_friction_ratio = 1
 
-[parameters.dedup.quality_filter.constant_columns]
-SPT = ["depth_m"]
+[parameters.curation.near_identical]
+spatial_radius_m = 25
 
-[parameters.dedup.field_plausibility_ranges.sptreport]
-new_column = [0, 1.5]
-
-[parameters.dedup.field_plausibility_ranges.another_table]
-some_column = [0.0, 1.0]
-
-[parameters.dedup.field_plausibility_ranges.cptreport]
-max_depth_m = [0.0, 200.0]
+[parameters.curation.quality_filter]
+constant_columns = ["depth_m"]
 """
     defaults = load_defaults()["parameters"]
 
@@ -359,13 +358,15 @@ max_depth_m = [0.0, 200.0]
         "CPT_1": "corrupt_file - unreadable",
     }
     assert parameters["cpt"]["unit_judgement"]["max_friction_ratio"] == 1
-    assert parameters["dedup"]["quality_filter"]["constant_columns"] == {
-        "CPT": ["depth_m", "qc_MPa", "fs_MPa"],
-        "SPT": ["depth_m"],
+    # A table of curation keeps the settings that were not overridden, and
+    # a list is replaced whole.
+    assert parameters["curation"]["near_identical"] == {
+        **defaults["curation"]["near_identical"],
+        "spatial_radius_m": 25,
     }
-    ranges = parameters["dedup"]["field_plausibility_ranges"]
-    assert ranges["sptreport"]["new_column"] == [0, 1.5]
-    assert ranges["another_table"] == {"some_column": [0.0, 1.0]}
-    # A column of a CPT report that is not a value beside its trace.
-    assert ranges["cptreport"] == {"max_depth_m": [0.0, 200.0]}
+    assert parameters["curation"]["quality_filter"] == {
+        **defaults["curation"]["quality_filter"],
+        "constant_columns": ["depth_m"],
+    }
+    assert parameters["curation"]["identical"] == defaults["curation"]["identical"]
     assert parameters["borehole"] == defaults["borehole"]

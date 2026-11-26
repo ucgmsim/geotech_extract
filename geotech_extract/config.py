@@ -15,32 +15,16 @@ from typing import Any
 from geotech_extract.credentials import redact
 
 _TOP_LEVEL_TABLES = ("source", "parameters", "context")
-# The tables of packaged parameters, and the tables inside them, to which a
-# workspace may add keys of its own.
-_OPEN_PARAMETER_TABLES = (
-    "parameters.cpt.known_special_cases",
-    "parameters.dedup.quality_filter.constant_columns",
-    "parameters.dedup.field_plausibility_ranges",
-)
-# The keys that such a table does not take. The values beside a CPT trace
-# (groundwater level, assumed level, collapse depth, cone area ratio,
-# predrill depth, termination reason) are chosen among the reports by the
-# rule of their reader and no longer judged by a range: a range for one of
-# their columns would be read by nothing, so it is refused like any
-# parameter that does not exist.
-CLOSED_PARAMETERS = tuple(
-    f"parameters.dedup.field_plausibility_ranges.cptreport.{column}"
-    for column in (
-        "extracted_gwl_m",
-        "gwl_method_id",
-        "assumed_gwl_m",
-        "assumed_gwl_method_id",
-        "collapse_depth_m",
-        "tip_net_area_ratio",
-        "predrill_depth_m",
-        "termination_reason_id",
-        "termination_reason_as_written",
-    )
+# The tables of packaged parameters to which a workspace may add keys of its
+# own.
+_OPEN_PARAMETER_TABLES = ("parameters.cpt.known_special_cases",)
+# What a configuration written before curation is told: its table of
+# settings is gone, and this is where each of them went.
+_DEDUP_IS_NOW_CURATION = (
+    "parameters.dedup held the settings of the old deduplication, which curation "
+    "has replaced. Remove it, and give the settings that are still wanted under "
+    "parameters.curation: quality_filter, identical.same_borehole (it was "
+    "hash_pass.same_borehole), near_identical (it was fuzzy_pass) and calibration."
 )
 _SECRET_NAMES = frozenset({"key", "auth", "authorization"})
 _SECRET_SUFFIXES = (
@@ -303,7 +287,6 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
     An override must replace a parameter that exists, with a value of the
     same kind. Only the tables named in ``_OPEN_PARAMETER_TABLES`` take new
     keys, and a new entry there must look like the entries already present.
-    The keys named in ``CLOSED_PARAMETERS`` are taken by no table.
 
     Parameters
     ----------
@@ -331,8 +314,6 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
         for table in _OPEN_PARAMETER_TABLES
     )
     for key, child in value.items():
-        if f"{dotted}.{key}" in CLOSED_PARAMETERS:
-            return f"{dotted}.{key} is not a known parameter"
         if key in default:
             pattern = default[key]
         elif takes_new_keys and default:
@@ -370,9 +351,11 @@ def load_config(path: Path) -> RunConfig:
         If the file is missing or is not valid TOML, has a top-level key other
         than the three tables, has a missing or empty ``source.name``,
         contains a key or a value that looks like a secret, contains a
-        date, a time or a non-finite number, or overrides a parameter that
-        does not exist or with a value of another kind than its default.
-        Secrets are only ever read from the environment.
+        date, a time or a non-finite number, overrides a parameter that
+        does not exist or with a value of another kind than its default, or
+        still has ``parameters.dedup``, the settings of the deduplication
+        that curation replaced (the message says where they go). Secrets
+        are only ever read from the environment.
     """
     try:
         with path.open("rb") as handle:
@@ -403,6 +386,8 @@ def load_config(path: Path) -> RunConfig:
 
     defaults = load_defaults().get("parameters", {})
     overrides = raw.get("parameters", {})
+    if "dedup" in overrides:
+        raise ConfigError(f"{path}: {_DEDUP_IS_NOW_CURATION}")
     problem = _override_problem(overrides, defaults, "parameters")
     if problem is not None:
         raise ConfigError(f"{path}: {problem}")

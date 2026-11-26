@@ -98,9 +98,6 @@ def test_the_defaults_of_curation_hold_the_thresholds_of_the_old_table(
         "containment_frac": 0.9,
     }
     assert curation["calibration"] == {"random_pair_sample_size": 5000}
-    old = defaults["dedup"]
-    assert curation["near_identical"] == old["fuzzy_pass"]
-    assert curation["identical"]["same_borehole"] == old["hash_pass"]["same_borehole"]
 
 
 def test_a_configuration_without_the_settings_of_curation_is_refused(
@@ -110,45 +107,6 @@ def test_a_configuration_without_the_settings_of_curation_is_refused(
 
     with pytest.raises(ConfigError, match=r"parameters\.curation must be a table"):
         parameters.curation_parameters(defaults)
-
-
-def test_dedup_parameters_are_the_dedup_table_itself(defaults: dict) -> None:
-    dedup = parameters.dedup_parameters(defaults)
-
-    assert dedup is defaults["dedup"]
-    assert list(dedup) == [
-        "hash_pass",
-        "fuzzy_pass",
-        "calibration",
-        "output",
-        "within_record",
-        "quality_filter",
-        "field_plausibility_ranges",
-    ]
-    assert dedup["fuzzy_pass"]["spatial_radius_m"] == 50
-
-
-@pytest.mark.parametrize(
-    "column", ["extracted_gwl_m", "tip_net_area_ratio", "predrill_depth_m"]
-)
-def test_a_range_for_a_value_beside_a_cpt_trace_is_not_a_dedup_parameter(
-    defaults: dict, column: str
-) -> None:
-    # The deduplication judged these by a range before their reader said of
-    # what kind each is. A range for one of them would be read by nothing.
-    ranges = defaults["dedup"]["field_plausibility_ranges"]
-    ranges["cptreport"] = {"max_depth_m": [0.0, 200.0]}
-    assert parameters.dedup_parameters(defaults) is defaults["dedup"]
-
-    ranges["cptreport"][column] = [0.0, 50.0]
-
-    with pytest.raises(ConfigError) as raised:
-        parameters.dedup_parameters(defaults)
-
-    assert str(raised.value) == (
-        f"parameters.dedup.field_plausibility_ranges.cptreport.{column} "
-        "is not a known parameter"
-    )
 
 
 @pytest.mark.parametrize(
@@ -192,7 +150,7 @@ def test_an_unknown_parameter_is_named(
     [
         (parameters.cpt_parameters, "cpt"),
         (parameters.borehole_parameters, "borehole"),
-        (parameters.dedup_parameters, "dedup"),
+        (parameters.curation_parameters, "curation"),
     ],
 )
 def test_a_parameter_group_that_is_not_a_table_is_refused(

@@ -6,8 +6,6 @@ each step: it pulls in large libraries, and the record index needs the
 optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
-import logging
-import secrets
 import shutil
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -16,10 +14,7 @@ from typing import Any
 
 from geotech_extract import parameters
 from geotech_extract.config import ConfigError, RunConfig
-from geotech_extract.fileio import atomic_path
 from geotech_extract.workspace import Workspace
-
-_LOG = logging.getLogger(__name__)
 
 EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt", "velocity")
 _MODEL_KEYS = (
@@ -356,39 +351,6 @@ class Layout:
         return self.workspace.root / "state" / "id_registry.db"
 
     @property
-    def main_db(self) -> Path:
-        """The database assembled from the extraction results.
-
-        Returns
-        -------
-        Path
-            ``databases/main.db``.
-        """
-        return self.workspace.databases_dir / "main.db"
-
-    @property
-    def deduped_db(self) -> Path:
-        """The deduplicated copy of the main database.
-
-        Returns
-        -------
-        Path
-            ``databases/main_deduped.db``.
-        """
-        return self.workspace.databases_dir / "main_deduped.db"
-
-    @property
-    def dedup_reports_dir(self) -> Path:
-        """The folder of reports written by the latest deduplication.
-
-        Returns
-        -------
-        Path
-            ``reports/dedup``.
-        """
-        return self.workspace.reports_dir / "dedup"
-
-    @property
     def record_summary(self) -> Path:
         """The summary of a build: one row for each record of the index.
 
@@ -398,17 +360,6 @@ class Layout:
             ``reports/record_summary.csv``.
         """
         return self.workspace.reports_dir / "record_summary.csv"
-
-    @property
-    def metadata_summary(self) -> Path:
-        """The one-row-per-record summary of the deduplicated database.
-
-        Returns
-        -------
-        Path
-            ``reports/metadata_summary.csv``.
-        """
-        return self.workspace.reports_dir / "metadata_summary.csv"
 
 
 def _path_setting(
@@ -815,73 +766,6 @@ def extract(
         )
 
 
-def build_database(workspace: Workspace, config: RunConfig) -> None:
-    """Assemble the main database from the extraction results.
-
-    The database is built under a temporary name and takes its place only
-    when it is complete, so an existing database is replaced whole or not
-    at all.
-
-    Parameters
-    ----------
-    workspace : Workspace
-        The workspace.
-    config : RunConfig
-        Its configuration; unused, and taken so that every step has the
-        same signature.
-
-    Raises
-    ------
-    PipelineError
-        If an extraction result the database needs is missing, or the CPT
-        supplemental values were written by an earlier version of gex. The
-        database is not begun.
-    """
-    layout = Layout(workspace)
-    _require(layout.record_index, "the record index", "gex index")
-    _require(layout.cpt_trace_dir, "the CPT traces", "gex extract")
-    _require(layout.supplemental_values, "the CPT supplemental values", "gex extract")
-    _require(layout.spt_ags_db, "the borehole data mined from AGS files", "gex extract")
-    _require(layout.spt_pdf_db, "the borehole data mined from PDF files", "gex extract")
-    _require(layout.velocity_columns, "the report of velocity columns", "gex extract")
-    _require(layout.velocity_measurements, "the velocity readings", "gex extract")
-
-    import pandas as pd
-
-    from geotech_extract.db.cpt_ids import EarlierVersionError, read_supplemental_values
-    from geotech_extract.db.create import create_database
-    from geotech_extract.db.load_cpt import load_cpt
-    from geotech_extract.db.load_records import load_records
-    from geotech_extract.db.load_spt import load_spt
-    from geotech_extract.db.load_velocity import load_velocity
-
-    # A workspace extracted by an earlier version is told so here, and not
-    # by a missing column once the traces have been read.
-    try:
-        read_supplemental_values(layout.supplemental_values)
-    except EarlierVersionError as error:
-        raise PipelineError(str(error)) from error
-
-    index = pd.read_csv(layout.record_index)
-    layout.main_db.parent.mkdir(parents=True, exist_ok=True)
-    with atomic_path(layout.main_db) as database:
-        create_database(database, index)
-        load_cpt(
-            database,
-            layout.record_index,
-            layout.cpt_trace_dir,
-            layout.supplemental_values,
-        )
-        load_spt(database, layout.spt_ags_db, layout.spt_pdf_db)
-        load_velocity(
-            database,
-            layout.record_index,
-            layout.velocity_columns,
-            layout.velocity_measurements,
-        )
-        load_records(database, layout.record_index)
-
-
 def build_databases(
     workspace: Workspace,
     config: RunConfig,
@@ -1178,79 +1062,6 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
     )
 
 
-def deduplicate(
-    workspace: Workspace,
-    config: RunConfig,
-    *,
-    skip_cpt: bool = False,
-    skip_spt: bool = False,
-    skip_quality_filter: bool = False,
-) -> None:
-    """Write a deduplicated copy of the main database, with its reports.
-
-    The main database is not modified. The copy and its reports are built
-    under temporary names and take their places only when they are complete,
-    replacing those of an earlier run.
-
-    Parameters
-    ----------
-    workspace : Workspace
-        The workspace.
-    config : RunConfig
-        Its configuration.
-    skip_cpt : bool
-        Leave CPT records as they are.
-    skip_spt : bool
-        Leave borehole records as they are.
-    skip_quality_filter : bool
-        Do not discard reports that hold a single constant value.
-
-    Raises
-    ------
-    ConfigError
-        If the deduplication parameters are missing.
-    PipelineError
-        If there is no main database, the main database was built by an
-        earlier version of gex (no copy of it is begun), or the
-        deduplication fails.
-    """
-    layout = Layout(workspace)
-    settings = parameters.dedup_parameters(config.parameters)
-    _require(layout.main_db, "the main database", "gex build-db")
-
-    from geotech_extract.dedup.run import DedupError
-    from geotech_extract.dedup.run import deduplicate as run_dedup
-    from geotech_extract.dedup.supplemental_choice import EarlierDatabaseError
-
-    # The reports are written to a folder of their own, which takes its
-    # place with the database, so the two always come from the same run.
-    reports = layout.dedup_reports_dir
-    new_reports = reports.with_name(f"{reports.name}.{secrets.token_hex(8)}.part")
-    new_reports.mkdir(parents=True)
-    try:
-        with atomic_path(layout.deduped_db) as target:
-            run_dedup(
-                layout.main_db,
-                target,
-                new_reports,
-                settings,
-                skip_cpt=skip_cpt,
-                skip_spt=skip_spt,
-                skip_quality_filter=skip_quality_filter,
-            )
-        _empty_folder(reports)
-        new_reports.rename(reports)
-    except (DedupError, EarlierDatabaseError) as error:
-        raise PipelineError(str(error)) from error
-    finally:
-        _empty_folder(new_reports)
-    _LOG.info(
-        "The deduplicated database is %s and its reports are in %s",
-        layout.deduped_db,
-        reports,
-    )
-
-
 def summarise(workspace: Workspace, config: RunConfig) -> None:
     """Write the summary of the build: one row for each record of the index.
 
@@ -1287,37 +1098,3 @@ def summarise(workspace: Workspace, config: RunConfig) -> None:
     except summary.SummaryError as error:
         raise PipelineError(str(error)) from error
     print(f"{layout.record_summary.name}: {rows} records", flush=True)
-
-
-def summarise_old_shape(workspace: Workspace, config: RunConfig) -> None:
-    """Write the one-row-per-record summary of the deduplicated database.
-
-    Parameters
-    ----------
-    workspace : Workspace
-        The workspace.
-    config : RunConfig
-        Its configuration; unused, and taken so that every step has the
-        same signature.
-
-    Raises
-    ------
-    PipelineError
-        If there is no deduplicated database or no record index, or the
-        deduplicated database was built by an earlier version of gex (no
-        summary is written).
-    """
-    layout = Layout(workspace)
-    _require(layout.record_index, "the record index", "gex index")
-    _require(layout.deduped_db, "the deduplicated database", "gex dedup")
-
-    from geotech_extract.dedup.summary import write_metadata_summary
-    from geotech_extract.dedup.supplemental_choice import EarlierDatabaseError
-
-    workspace.reports_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        write_metadata_summary(
-            layout.deduped_db, layout.record_index, layout.metadata_summary
-        )
-    except EarlierDatabaseError as error:
-        raise PipelineError(str(error)) from error
