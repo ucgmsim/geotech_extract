@@ -143,6 +143,7 @@ class State:
         self._read_under: dict[Test, int] = {}
         self._sounding: dict[int, Sheet] = {}
         self._merged_into: dict[int, list[int]] = {}
+        self._folded_into: dict[Test, list[Test]] = {}
         for sheet in picture.sheets:
             self._sheets.setdefault(sheet.record_id, []).append(sheet)
             if sheet.cpt_id is not None:
@@ -506,13 +507,25 @@ class State:
         ------
         ValueError
             If either does not stand, or they are one.
+
+        Notes
+        -----
+        A test that was folded into this one before (a copy within its
+        record, when the record is merged afterwards) is from now on
+        folded into the same test as this one, for its own reason.
         """
         kind, number = test
         if number == into:
             raise ValueError(f"the test {test} cannot be folded into itself")
         self.holder((kind, into))
         self._let_go(test)
+        # What was folded into this test before now points at the test that
+        # stands, never at a folded one: every id resolves to a row.
+        earlier = self._folded_into.pop(test, [])
+        for folded in earlier:
+            self.folded[folded] = replace(self.folded[folded], into=into)
         self.folded[test] = Folded(into, rule, evidence)
+        self._folded_into.setdefault((kind, into), []).extend([*earlier, test])
 
     def drop_sheet(self, key: SheetKey) -> None:
         """Take a sheet of values from its record: its values were weighed.

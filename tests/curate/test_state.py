@@ -111,6 +111,26 @@ def test_a_folded_test_stands_no_longer() -> None:
         state.holder(("cpt", 20_000_003))
 
 
+def test_a_test_folded_into_a_test_that_is_folded_later_points_at_the_one_that_stands() -> (
+    None
+):
+    """Found on the whole mirror: a copy within a record, whose record is then merged.
+
+    Every id must resolve to a row: never to a test that is itself folded.
+    """
+    state = _state()
+    state.fold(("cpt", 20_000_003), 20_000_002, "same sounding in one record", {"m": 1})
+
+    state.fold(("cpt", 20_000_002), 20_000_001, "same test in a merged record", {})
+
+    earlier = state.folded["cpt", 20_000_003]
+    assert earlier.into == 20_000_001
+    # Why it was folded is as it was.
+    assert (earlier.rule, earlier.evidence) == ("same sounding in one record", {"m": 1})
+    assert state.folded["cpt", 20_000_002].into == 20_000_001
+    assert all(state.standing(("cpt", folded.into)) for folded in state.folded.values())
+
+
 def test_folding_into_or_from_a_test_that_does_not_stand_raises() -> None:
     state = _state()
     state.fold(("cpt", 20_000_003), 20_000_002, "same sounding in one record", {})

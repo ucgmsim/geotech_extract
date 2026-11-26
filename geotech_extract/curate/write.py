@@ -610,8 +610,9 @@ def write(
         if unresolved or faults or orphans:
             raise CurationError(
                 "the curated database that was written does not pass its checks: "
-                f"ids that do not resolve to one thing {unresolved[:10]}; columns of "
-                f"another type {faults[:10]}; rows that name a row that does not "
-                f"exist {orphans[:10]}"
+                f"{len(unresolved)} ids that do not resolve to one thing (kind, id, "
+                f"the ways it resolves) {unresolved[:10]}; {len(faults)} columns of "
+                f"another type {faults[:10]}; {len(orphans)} rows that name a row "
+                f"that does not exist {orphans[:10]}"
             )
     return counts
