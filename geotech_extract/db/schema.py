@@ -268,6 +268,67 @@ def create(path: Path, role: str, build: BuildInfo) -> None:
     connection.close()
 
 
+class IdentityError(ValueError):
+    """Raised when a file does not say what database of this package it is."""
+
+
+@dataclass(frozen=True)
+class Identity:
+    """What a database says it is.
+
+    Attributes
+    ----------
+    role : str
+        Which of the databases of a build it is, from ``ROLES``.
+    schema_version : int
+        The version of the shape it was made with.
+    build_id : str
+        The id of its build, shared by the databases of one build.
+    """
+
+    role: str
+    schema_version: int
+    build_id: str
+
+
+def identity(path: Path) -> Identity:
+    """Read what a database says it is.
+
+    Parameters
+    ----------
+    path : Path
+        The file. It is opened read-only.
+
+    Returns
+    -------
+    Identity
+        Its role, the version of its shape and the id of its build.
+
+    Raises
+    ------
+    IdentityError
+        If the file is not there, is not a database, or is not one made
+        by this package (it has no ``build_info`` with one row).
+    """
+    if not path.is_file():
+        raise IdentityError(f"there is no file {path}")
+    connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        rows = connection.execute(
+            "SELECT role, schema_version, build_id FROM build_info"
+        ).fetchall()
+    except sqlite3.DatabaseError as error:
+        raise IdentityError(f"{path} is not a database made by gex: {error}") from error
+    finally:
+        connection.close()
+    if len(rows) != 1:
+        raise IdentityError(
+            f"{path} is not a database made by gex: it says {len(rows)} times what "
+            "it is"
+        )
+    return Identity(*rows[0])
+
+
 def type_faults(connection: sqlite3.Connection) -> list[tuple[str, str, str, int]]:
     """Find the columns of a database that hold another type than declared.
 

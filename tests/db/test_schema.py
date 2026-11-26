@@ -471,3 +471,31 @@ def test_a_model_value_names_a_model_that_exists(tmp_path: Path) -> None:
             "insert into record_model_value (record_id, model, value)"
             " values (10000001, 'no such model', 1.0)"
         )
+
+
+def test_a_database_says_what_it_is(tmp_path: Path) -> None:
+    _new(tmp_path, shape.SITE_CONTEXT).close()
+
+    assert schema.identity(tmp_path / "a.db") == schema.Identity(
+        role="site context",
+        schema_version=schema.SCHEMA_VERSION,
+        build_id=BUILD.build_id,
+    )
+
+
+def test_a_file_that_is_no_database_of_ours_has_no_identity(tmp_path: Path) -> None:
+    text = tmp_path / "notes.db"
+    text.write_text("not a database")
+    empty = tmp_path / "empty.db"
+    sqlite3.connect(empty).close()
+    other = tmp_path / "other.db"
+    connection = sqlite3.connect(other)
+    connection.execute("create table build_info (something)")
+    connection.commit()
+    connection.close()
+
+    for path in (text, empty, other, tmp_path / "nowhere.db"):
+        with pytest.raises(schema.IdentityError, match=path.name):
+            schema.identity(path)
+    # Asking does not make the file.
+    assert not (tmp_path / "nowhere.db").exists()
