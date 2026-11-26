@@ -54,11 +54,14 @@ def _with_whole_numbers(rows: pd.DataFrame) -> pd.DataFrame:
         The rows with the record's number, the column number and the
         header row as the text of a whole number (``7`` for ``7.0``), so
         that the two files of the stage meet, and the records, however a
-        number was written.
+        number was written. An empty cell stays empty: the report has a
+        row for a file that could not be read, which has no column.
     """
     rows = rows.copy()
     for column in _WHOLE_NUMBERS:
-        rows[column] = [str(int(float(number))) for number in rows[column]]
+        rows[column] = [
+            str(int(float(number))) if number else "" for number in rows[column]
+        ]
     return rows
 
 

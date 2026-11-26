@@ -351,6 +351,29 @@ def test_a_profile_meets_its_record_however_its_number_is_written(
     ).fetchall() == [(refs[7][0], "a.xlsx")]
 
 
+def test_a_file_that_could_not_be_read_has_a_row_of_the_report_and_no_profile(
+    connection: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The report says of such a file only that it is unreadable: no column, no row."""
+    refs = _load(connection, tmp_path, _index({"nzgd_id": 7}), {7})
+    columns, measured = _velocity_files(
+        tmp_path,
+        [
+            (7, "broken.xls", "", "", "", "", "", "", "", "unreadable file", "", ""),
+            (7, "a.xlsx", "S", 4, 1, "Vs", "S", "point", 1, "accepted", "only", ""),
+        ],
+        [(7, "a.xlsx", "S", 4, 1, "S", "", "", "1.50", "180", "", "")],
+    )
+
+    velocities.load(
+        connection, columns, measured, refs, Registry(tmp_path / "v.db"), "b1"
+    )
+
+    assert connection.execute(
+        "select source_file from velocity_profile"
+    ).fetchall() == [("a.xlsx",)]
+
+
 def test_a_profile_of_a_record_that_is_not_known_stops_the_load(
     connection: sqlite3.Connection, tmp_path: Path
 ) -> None:
