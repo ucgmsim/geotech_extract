@@ -592,5 +592,5 @@ def test_curate_needs_the_as_extracted_database(workspace: Workspace) -> None:
 
 
 def test_curate_checks_its_settings_first(workspace: Workspace) -> None:
-    with pytest.raises(ConfigError, match=r"parameters\.dedup must be a table"):
+    with pytest.raises(ConfigError, match=r"parameters\.curation must be a table"):
         pipeline.curate(workspace, RunConfig("local", {}, {}, {}))

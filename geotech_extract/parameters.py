@@ -332,6 +332,30 @@ def _bounds(value: Any, path: str) -> tuple[float, float]:
     return float(pair[0]), float(pair[1])
 
 
+def curation_parameters(parameters: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return the settings of curation.
+
+    They stay one nested mapping because a run of curation records them
+    whole.
+
+    Parameters
+    ----------
+    parameters : Mapping[str, Any]
+        A run configuration's ``parameters``.
+
+    Returns
+    -------
+    Mapping[str, Any]
+        Its ``curation`` table, unchanged.
+
+    Raises
+    ------
+    ConfigError
+        If the ``curation`` table is absent or is not a table.
+    """
+    return _checked_table(parameters, "curation", "parameters.curation", None)
+
+
 def dedup_parameters(parameters: Mapping[str, Any]) -> Mapping[str, Any]:
     """Return the deduplication settings.
 

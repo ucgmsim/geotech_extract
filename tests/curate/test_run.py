@@ -9,10 +9,10 @@ import pytest
 from geotech_extract.config import load_defaults
 from geotech_extract.curate import run
 from geotech_extract.db import schema
-from geotech_extract.parameters import dedup_parameters
+from geotech_extract.parameters import curation_parameters
 from tests.curate.making import DEPTHS, Extracted, trace
 
-SETTINGS = dedup_parameters(load_defaults()["parameters"])
+SETTINGS = curation_parameters(load_defaults()["parameters"])
 LOG = [(1.5, "12"), (3.0, "20"), (4.5, "31")]
 
 

@@ -212,8 +212,8 @@ def consolidate(
     readings : Readings
         Where the traces are read.
     settings : Mapping[str, Any]
-        The settings of curation: ``fuzzy_pass.trace_score_max`` and
-        ``fuzzy_pass.trace_resample_step_m`` are used.
+        The settings of curation: ``near_identical.trace_score_max`` and
+        ``near_identical.trace_resample_step_m`` are used.
     choose_values : ChooseValues, optional
         What gives the sheet that stands its values from the sheets of
         its cluster: it is called with the state, that sheet, and it
@@ -229,8 +229,8 @@ def consolidate(
     pressure, the other goes deeper: neither is lost). A sheet of values
     of the cluster is weighed and dropped.
     """
-    score_max = settings["fuzzy_pass"]["trace_score_max"]
-    step = settings["fuzzy_pass"]["trace_resample_step_m"]
+    score_max = settings["near_identical"]["trace_score_max"]
+    step = settings["near_identical"]["trace_resample_step_m"]
     for record in list(state.picture.records.values()):
         sheets = state.sheets_of(record.record_id)
         if len(sheets) < 2:

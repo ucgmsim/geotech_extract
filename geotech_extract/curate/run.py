@@ -109,7 +109,7 @@ def curate(
         the pass of near-identical readings compared
         (``near_identical_calibration_<kind>.csv``).
     settings : Mapping[str, Any]
-        The settings of curation (``parameters.dedup`` of a
+        The settings of curation (``parameters.curation`` of a
         configuration). They are recorded whole with the run.
     package_version : str
         The version of the package that runs.
@@ -130,7 +130,7 @@ def curate(
     """
     started = _now()
     near_settings = {
-        **settings["fuzzy_pass"],
+        **settings["near_identical"],
         "random_pair_sample_size": settings.get("calibration", {}).get(
             "random_pair_sample_size", 5000
         ),
@@ -154,7 +154,7 @@ def curate(
         print(f"within records: {len(state.folded)} soundings folded", flush=True)
         for kind, rules in (
             (CPT, None),
-            (BOREHOLE, settings["hash_pass"]["same_borehole"]),
+            (BOREHOLE, settings["identical"]["same_borehole"]),
         ):
             before = len(state.merged)
             identical.merge(state, readings, kind, rules, not_merged)

@@ -9,9 +9,8 @@ from geotech_extract.curate.state import State
 from tests.curate.making import DEPTHS, Extracted, trace
 
 SETTINGS = {
-    "enabled_record_types": ["CPT"],
-    "constant_columns": {"CPT": ["depth_m", "qc_MPa", "fs_MPa"]},
-    "emptied_if_constant": {"CPT": ["u2_MPa"]},
+    "constant_columns": ["depth_m", "qc_mpa", "fs_mpa"],
+    "emptied_if_constant": ["u2_mpa"],
     "min_non_null_rows": 3,
 }
 
@@ -134,11 +133,11 @@ def test_a_record_left_with_a_sheet_that_gives_a_value_keeps_its_row(
     assert [sheet.source_sheet for sheet in state.sheets_of(record)] == ["Header"]
 
 
-def test_a_filter_that_is_not_enabled_does_nothing(extracted: Extracted) -> None:
+def test_settings_that_name_no_column_do_nothing(extracted: Extracted) -> None:
     record = extracted.record(7)
     flat = extracted.sounding(record, "a.csv", None, _flat_qc(DEPTHS))
 
-    state = _applied(extracted, {**SETTINGS, "enabled_record_types": []})
+    state = _applied(extracted, {"min_non_null_rows": 3})
 
     assert state.standing(("cpt", flat))
 
@@ -147,4 +146,4 @@ def test_a_column_the_readings_do_not_have_raises(extracted: Extracted) -> None:
     extracted.record(7)
 
     with pytest.raises(ValueError, match="rf_percent"):
-        _applied(extracted, {**SETTINGS, "constant_columns": {"CPT": ["rf_percent"]}})
+        _applied(extracted, {**SETTINGS, "constant_columns": ["rf_percent"]})

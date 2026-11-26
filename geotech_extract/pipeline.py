@@ -940,8 +940,17 @@ def build_as_extracted(
             catalog=(
                 f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"
             ),
+            # What the extraction was run with: curation records its own
+            # settings with its run.
             settings=canonical_json(
-                {"source": config.source, "parameters": config.parameters}
+                {
+                    "source": config.source,
+                    "parameters": {
+                        stage: config.parameters[stage]
+                        for stage in ("cpt", "borehole", "velocity")
+                        if stage in config.parameters
+                    },
+                }
             ),
         ),
         config.source,
@@ -966,7 +975,7 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
     workspace : Workspace
         The workspace.
     config : RunConfig
-        Its configuration; ``parameters.dedup`` holds the settings of
+        Its configuration; ``parameters.curation`` holds the settings of
         curation.
 
     Raises
@@ -977,7 +986,7 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
         If the settings of curation are missing.
     """
     layout = Layout(workspace)
-    settings = parameters.dedup_parameters(config.parameters)
+    settings = parameters.curation_parameters(config.parameters)
     _require(
         layout.as_extracted_db,
         "the as-extracted database",

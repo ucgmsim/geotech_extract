@@ -17,18 +17,6 @@ from geotech_extract.curate.picture import TRACE_COLUMNS
 from geotech_extract.curate.state import CPT, State
 from geotech_extract.db import shape
 
-_COLUMN_OF = {
-    "depth_m": "depth_m",
-    "qc_MPa": "qc_mpa",
-    "fs_MPa": "fs_mpa",
-    "u2_MPa": "u2_mpa",
-}
-"""The column of the readings for each name the settings may use (those of
-the old shape, and the columns' own)."""
-
-_SOUNDINGS = "CPT"
-"""The name by which the settings speak of soundings."""
-
 
 def _columns(names: Sequence[str]) -> list[str]:
     """Give the columns of the readings that settings name.
@@ -48,7 +36,7 @@ def _columns(names: Sequence[str]) -> list[str]:
     ValueError
         If a name is of no column of the readings.
     """
-    columns = [_COLUMN_OF.get(name, name) for name in names]
+    columns = list(names)
     unknown = [column for column in columns if column not in TRACE_COLUMNS]
     if unknown:
         raise ValueError(
@@ -113,20 +101,17 @@ def apply(
     connection : sqlite3.Connection
         A connection to the as-extracted database.
     settings : Mapping[str, Any]
-        The settings of the quality filter: ``enabled_record_types``
-        (nothing is done unless ``CPT`` is among them),
-        ``constant_columns`` and ``emptied_if_constant`` (each with the
-        columns for ``CPT``), and ``min_non_null_rows``.
+        The settings of the quality filter: ``constant_columns`` and
+        ``emptied_if_constant`` (columns of ``cpt_reading``), and
+        ``min_non_null_rows``.
 
     Raises
     ------
     ValueError
         If the settings name a column that the readings do not have.
     """
-    to_reject = _columns(settings.get("constant_columns", {}).get(_SOUNDINGS, []))
-    to_empty = _columns(settings.get("emptied_if_constant", {}).get(_SOUNDINGS, []))
-    if _SOUNDINGS not in settings.get("enabled_record_types", []):
-        return
+    to_reject = _columns(settings.get("constant_columns", []))
+    to_empty = _columns(settings.get("emptied_if_constant", []))
     min_rows = settings.get("min_non_null_rows", 3)
     held_a_rejected: dict[int, int] = {}
     for cpt_id, flat in sorted(

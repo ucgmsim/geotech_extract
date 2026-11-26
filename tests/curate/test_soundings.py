@@ -8,7 +8,7 @@ from geotech_extract.curate.state import State
 from tests.curate.making import DEPTHS, Traces, a_picture, a_record, a_sheet, trace
 
 A = 10_000_001
-SETTINGS = {"fuzzy_pass": {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}}
+SETTINGS = {"near_identical": {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}}
 DEEP = [round(0.1 * step, 2) for step in range(1, 81)]
 
 

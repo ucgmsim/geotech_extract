@@ -495,16 +495,19 @@ def test_the_results_of_the_stages_become_the_as_extracted_database(
     with contextlib.closing(sqlite3.connect(database)) as connection:
         assert schema.type_faults(connection) == []
         assert connection.execute("pragma foreign_key_check").fetchall() == []
-    # The settings of the build name no path of this machine.
-    assert (
-        str(workspace.root.parent)
-        not in _column(database, "select settings from build_info")[0]
-    )
+    # The settings of the build name no path of this machine, and are those
+    # of the extraction: curation has its own, recorded with its run.
+    settings = _column(database, "select settings from build_info")[0]
+    assert str(workspace.root.parent) not in settings
+    assert sorted(json.loads(settings)["parameters"]) == ["borehole", "cpt", "velocity"]
 
     # Curation makes of it the database with one row for each physical test.
     pipeline.curate(workspace, load_config(workspace.config_path))
     curated = layout.curated_db
     assert _column(curated, "select role from build_info") == ["curated"]
+    assert sorted(
+        json.loads(_column(curated, "select settings from curation_run")[0])
+    ) == ["calibration", "identical", "near_identical", "quality_filter"]
     with contextlib.closing(sqlite3.connect(curated)) as connection:
         assert schema.type_faults(connection) == []
         assert connection.execute("pragma foreign_key_check").fetchall() == []

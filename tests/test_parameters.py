@@ -63,6 +63,55 @@ def test_borehole_parameters_come_from_the_packaged_defaults(defaults: dict) -> 
     assert borehole.hammer_efficiency_bounds_percent == (20.0, 150.0)
 
 
+def test_the_settings_of_curation_are_the_curation_table(defaults: dict) -> None:
+    curation = parameters.curation_parameters(defaults)
+
+    assert curation is defaults["curation"]
+    assert list(curation) == [
+        "quality_filter",
+        "identical",
+        "near_identical",
+        "calibration",
+    ]
+
+
+def test_the_defaults_of_curation_hold_the_thresholds_of_the_old_table(
+    defaults: dict,
+) -> None:
+    """Nothing is tuned with the move: each figure is the one deduplication had."""
+    curation = parameters.curation_parameters(defaults)
+
+    assert curation["quality_filter"] == {
+        "constant_columns": ["depth_m", "qc_mpa", "fs_mpa"],
+        "emptied_if_constant": ["u2_mpa"],
+        "min_non_null_rows": 3,
+    }
+    assert curation["identical"] == {
+        "same_borehole": {"max_distance_m": 1000.0, "min_readings": 2}
+    }
+    assert curation["near_identical"] == {
+        "spatial_radius_m": 50,
+        "date_window_days": 90,
+        "name_similarity_min": 80,
+        "trace_score_max": 0.05,
+        "trace_resample_step_m": 0.05,
+        "containment_frac": 0.9,
+    }
+    assert curation["calibration"] == {"random_pair_sample_size": 5000}
+    old = defaults["dedup"]
+    assert curation["near_identical"] == old["fuzzy_pass"]
+    assert curation["identical"]["same_borehole"] == old["hash_pass"]["same_borehole"]
+
+
+def test_a_configuration_without_the_settings_of_curation_is_refused(
+    defaults: dict,
+) -> None:
+    del defaults["curation"]
+
+    with pytest.raises(ConfigError, match=r"parameters\.curation must be a table"):
+        parameters.curation_parameters(defaults)
+
+
 def test_dedup_parameters_are_the_dedup_table_itself(defaults: dict) -> None:
     dedup = parameters.dedup_parameters(defaults)
 
