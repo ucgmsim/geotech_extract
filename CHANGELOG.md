@@ -6,6 +6,51 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- **The database has a new shape, and the old one is gone.** Three files
+  take the place of the main database and its deduplicated copy:
+  `curated.db` with one row for each physical test (a sounding, a borehole,
+  a velocity profile), `as_extracted.db` with every reading of every file
+  under the same ids, and `site_context.db` with the place names and model
+  values of the records. Ids are kept from one build to the next by a
+  registry (`state/id_registry.db`); every value beside a test is linked to
+  the cell it was read from (`finding`, `value_source`); every decision of
+  curation is a row of a table (`merged_record`, `merged_test`,
+  `rejected_test`, `rejected_record`, `emptied_channel`); each file
+  describes itself (`data_dictionary`, `vocabulary`, `build_info`). The
+  package can no longer write the old tables.
+  [docs/migrating-from-the-old-shape.md](docs/migrating-from-the-old-shape.md)
+  says where each old table went and how the usual queries look now.
+- The commands of a build are `gex index`, `extract`, `build-db`, `curate`,
+  `combine`, `summary` and `restore-registry`. `gex dedup` is gone. The
+  first build of a workspace is `gex build-db --first-build`.
+- `parameters.dedup` is `parameters.curation`, with only what curation
+  reads (`quality_filter`, `identical.same_borehole`, `near_identical`,
+  `calibration`). A configuration that still has `parameters.dedup` is
+  refused with what to change.
+- The summary is `reports/record_summary.csv`, with the column names of the
+  new database: `availability` (`has data`, `merged`, `rejected`, `no
+  data`) and `source_status` (`listed`, `no longer listed`) for every
+  record of the catalog; the level of a borehole in a column of its own;
+  the depths of a record over all its soundings; place names and model
+  values for the records the databases hold.
+- A borehole record has one borehole. The AGS file and the PDF log of a
+  record are two readings of it: the borehole takes each part (tests, soil
+  layers, density terms, groundwater level, hammer efficiency, diameters)
+  from the first reading that has it, the AGS file before the PDF. What a
+  copy states and the standing test lacks is kept when two records are
+  merged.
+- An SPT test has `n_value` and `refusal` beside what the file wrote. The
+  count is the blows of a complete main drive where the file gives its
+  increments, else the file's total; a total of 50 or more with no word of
+  refusal is kept as written.
+- Place names are kept as the boundary files write them ("Hawkes Bay",
+  "Arthur's Pass", "Christchurch City, Selwyn District"). They were written
+  with an underscore for every space, apostrophe, comma and slash.
+- A model value is that of the record's own place. The deduplication used
+  to fill a value that a record lacked from a record merged into it.
+- The borehole stage writes one result file for each report
+  (`results/spt/records/`) and no SQLite stores.
+
 - The values beside a CPT trace (the groundwater level, the predrill depth,
   the area ratio of the cone and the reason the sounding ended) are read by
   label and layout, in place of the search for words. The search looked for
@@ -570,6 +615,11 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- `geotech_extract.read`: the databases as pandas tables, following merged
+  records and folded copies to the row that holds the data.
+- `gex combine`: the curated database and the site context in one file.
+- `gex restore-registry`: the registry of ids made again from the
+  as-extracted database.
 - CPT files whose depth is a count of centimetres (1, 2, 3, ...) are read:
   a column of whole numbers that go up from row to row is taken as the depth
   when the file names no other, and its unit is judged from its step.
@@ -611,3 +661,9 @@ Changes that alter what the package produces or how it is used.
 - `results/spt/ags_groundwater_readings.csv`: every water reading of each
   borehole mined from an AGS file, with whether it was adopted or why it was
   not.
+
+### Removed
+
+- The old database shape and everything that wrote it: the ORM tables, the
+  loaders, `geotech_extract.dedup`, the reference tooling under `tools/`,
+  and the dependency on `peewee` (and `pyyaml`).

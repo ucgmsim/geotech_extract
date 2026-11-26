@@ -1,8 +1,8 @@
 # geotech_extract
 
-Tools for extracting Cone Penetration Test (CPT) traces and borehole/SPT data
-from heterogeneous investigation source files (XLS, XLSX, CSV, TXT, AGS and
-PDF) into a standardised SQLite database. The package is not tied to one data
+Tools for extracting Cone Penetration Test (CPT) traces, borehole and SPT
+data and measured velocity profiles from heterogeneous investigation source
+files (XLS, XLSX, CSV, TXT, AGS and PDF) into standardised SQLite databases. The package is not tied to one data
 provider: the [New Zealand Geotechnical Database](https://www.nzgd.org.nz/)
 is one supported data source, and a plain folder of files is another.
 
@@ -19,10 +19,17 @@ choosing, outside the package.
 gex init my-workspace       # create the directory and a starter config.toml
 gex index my-workspace      # build the record index from the source's catalog
 gex extract my-workspace    # CPT traces and values, borehole data, velocity profiles
-gex build-db my-workspace   # assemble the SQLite database
-gex dedup my-workspace      # write a deduplicated copy, with its reports
+gex build-db my-workspace --first-build   # every reading of every file, and the site context
+gex curate my-workspace     # one row for each physical test: the database to use
+gex combine my-workspace    # optional: the curated database and the site context in one file
 gex summary my-workspace    # one row per record, as CSV
 ```
+
+`--first-build` is given once, for the first build of a workspace; see
+[Ids](#ids). The databases are described under
+[The databases](#the-databases); people who used the earlier, single
+database will find what moved where in
+[docs/migrating-from-the-old-shape.md](docs/migrating-from-the-old-shape.md).
 
 `config.toml` names the data source and, under `[source]`, where its files are
 (`files_dir`; the workspace's own `files/` folder by default, with one
@@ -39,7 +46,8 @@ number stays a whole number); anything else is reported before a step starts.
 of `[context.models]`), and the optional geospatial dependencies, installed
 with the `context` extra.
 
-The index build gives each record its region, district, city and suburb, and
+The index build gives each record its region, district, city and suburb,
+each name as the boundary file writes it, and
 keeps them in `location_assignments.csv.gz` in the workspace root. A record
 that has names in that file keeps them; only new records, and records that
 the file holds with no name at all, are classified from the boundary files. A workspace therefore has to be told where its
@@ -62,10 +70,10 @@ made most of the AGS files of its CPT records itself, by digitising the
 other files of the record, and says so in them; such a copy can hold rounded
 depths, a pore pressure of zero where the file it was made of has one, or a
 value of that file's preamble among the readings. A trace that is from an
-AGS file says so in `source_note` (in `results/cpt_sheets.csv` and in the
-`cptreport` table of the database): whether NZGD made the file, and whether
-the record holds no other file of readings, in which case the readings may
-have been read off the plot of a report. A table is known by its
+AGS file says so in `source_note` of `results/cpt_sheets.csv`: whether NZGD
+made the file, and whether the record holds no other file of readings, in
+which case the readings may have been read off the plot of a report. In the
+database `cpt.trace_origin` says which kind of file a trace is from. A table is known by its
 header: a column is taken as the depth, the cone resistance, the sleeve
 friction or the pore pressure only if its header, with the unit taken off,
 is exactly one of the names listed for it (`qc`, `cone resistance`, `local
@@ -235,16 +243,16 @@ the same workspace) writes four files in `results/supplemental_values/`:
   were not read, with numbers written as `#`, counted by records and with
   examples.
 
-In the database a CPT report (`cptreport`) holds the values of its file and
-sheet: `extracted_gwl_m` with its kind in `gwl_method_id` (never an
-assumed or estimated level); `assumed_gwl_m` with its kind in
-`assumed_gwl_method_id`; `collapse_depth_m`; `predrill_depth_m`;
-`tip_net_area_ratio`; and the class of the reason in `termination_reason_id`
-with its words in `termination_reason_as_written`. The kinds are the rows
-of `cptgroundwaterlevelmethod` (`measured`, `derived`, `stated`,
-`estimated`, `assumed`) and the classes those of `terminationreason`.
+In the database a sounding (`cpt`) holds the values of its own file and
+sheet: `measured_gwl_m` with its kind in `measured_gwl_kind` (`measured`,
+`derived` or `stated`; never an assumed or estimated level); `assumed_gwl_m`
+with its kind in `assumed_gwl_kind` (`estimated` or `assumed`);
+`collapse_depth_m`; `predrill_depth_m`; `cone_area_ratio`; and the class of
+the reason in `termination_class` with its words in
+`termination_as_written`. Every finding is a row of `finding`, and
+`value_source` says which finding each stored value is.
 
-A borehole's groundwater depth (`extracted_gwl_m`) comes from the water
+A borehole's groundwater depth (`borehole.measured_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the
 drilling progress, the water depths noted against SPTs and the water depths
 read in an installed standpipe. A reading is not
@@ -256,7 +264,7 @@ a standpipe reading is adopted only when drilling left no usable reading.
 borehole that was mined, with whether it was adopted or why it was not; its
 `usable_readings` and `usable_spread_m` columns show which boreholes have
 several readings and how far apart they are. One AGS file is mined for a
-record, the one named for it; `source_file` in the database says which, and
+record, the one named for it; the result of the record says which, and
 a warning names each AGS file that was left out.
 An SPT that an AGS file gives only as the blows of each increment
 (`ISPT_INC1` to `ISPT_INC6`) is given the blows of its main drive
@@ -303,6 +311,17 @@ from its increments (`reason`), the totals of the file (`ISPT_MAIN_in_file`,
 `ISPT_NVAL_in_file`) and what the increments give. Totals that differ from
 their increments in any other way are stored as the file gives them: there
 are files whose increments are wrong and whose totals are right.
+
+In the database an SPT test (`spt_test`) has the count to use in `n_value`:
+the blows of a complete main drive of 300 mm where the file gives its blows
+by increment, else the total the file gives. It is empty where the file
+says or shows that the test was refused, and `refusal` then says where (`in
+the seating drive`, `in the main drive`, or `reported` where only the
+file's words say so). A total of 50 or more that comes with no word of
+refusal is kept as it is written. What the file wrote is beside them
+(`main_as_written`, `nval_as_written`, `reported_as_written`), with the
+blows and the penetration of the main drive where the increments give them.
+
 Boreholes that have only PDF files get no depth. For the PDF logs, only the
 files with the record's current NZGD name (`Borehole_<ID>_Raw01.pdf`,
 `Borehole_<ID>_Rep01.pdf`) are mined, or all its PDF files if none has that
@@ -397,59 +416,165 @@ sheet's name agrees with the record's investigation name, `only` when the
 name says nothing and no other sheet of the file has a profile, and
 `unmatched` when the name says nothing and other sheets have profiles too.
 Each profile also carries, word for word, the comment its workbook gives
-about its test (`source_note`). For a crosshole test it says what the paths
+about its test (`velocity_profile.test_comment`). For a crosshole test it says what the paths
 between the boreholes cross: many of these tests were ground improvement
 trials, and a velocity measured across or between improvements is not a
 velocity of natural ground.
-In the deduplicated database a profile follows its
-record through merges, and
-`reports/dedup/velocity_profile_report.csv` lists each profile that was moved
-or removed. Velocities given only in PDF reports are not read.
+Velocities given only in PDF reports are not read.
 
-In the deduplicated database two borehole records are merged as one borehole
-when their SPT readings are the same, they are no more than 1 km apart, they
-share at least two readings, and their investigation names are not those of
-different boreholes (`BH04` and `BH05`). Records with the same readings that
-are not merged are listed, with the reason, in
-`reports/dedup/identical_boreholes_not_merged.csv`: such a pair is often one
-log filed under two records, or one borehole's data extracted for two. CPT
-records with the same trace are merged wherever they are. Records
-close together whose traces are nearly the same are merged too, unless their
-investigations ended more than 90 days apart
-(`nzgdrecord.investigation_end_date`). Before the merges, a CPT
-report whose depth, cone resistance or sleeve friction is one constant value
-is discarded as a broken extraction; a pore pressure that is one constant
-value was not measured, so it is emptied and its report kept
-(`reports/dedup/quality_filter_report.csv` lists both).
-Where the reports of one sounding are joined (the sheets of one file, or
-files whose traces match), the values read beside the trace are chosen
-among them as they are chosen among the findings of a record: by kind, then
-the report that holds the trace, then the value most reports hold; the
-report that is kept takes the chosen value, also in place of its own. Where
-a record keeps several reports, an empty cell of one is filled from the
-others only if they agree on the value; where they state different values
-nothing is filled, and `reports/dedup/supplemental_consolidation_report.csv`
-lists the disagreement with the cells that were filled. An assumed or
-estimated level stays in its own column throughout. The summary gives each
-record the value chosen among its reports.
+## The databases
 
-These values are written and stored differently from earlier versions
-(the kind `stated`, the columns of the assumed level, the collapse depth
-and the reason as written), and what an earlier version wrote is refused
-with a message that says what to run. `gex build-db` stops on a
-`cpt_supplemental_values.csv` written by an earlier version: run `gex
-extract --only cpt-supplemental` again. `gex dedup` and `gex summary` stop
-on a database built by an earlier version (its table of the kinds of
-groundwater level has no `stated`, or its CPT reports lack the new
-columns): run `gex extract --only cpt-supplemental` and `gex build-db`
-again. A `config.toml` that still sets `parameters.supplemental`,
-`parameters.cpt.search_patterns`, or a range for one of these columns
-under `parameters.dedup.field_plausibility_ranges.cptreport`, is refused:
-delete the setting.
+`gex build-db` and `gex curate` write three SQLite files into `databases/`.
+They are of one build: `build_info.build_id` is the same in each.
 
-Running a step again replaces what its earlier run left in the workspace. The
-databases are in `databases/`, the deduplication reports in `reports/dedup/`
-and the summary in `reports/`.
+- `curated.db` has one row for each physical test: a sounding (`cpt`, with
+  its readings in `cpt_reading`), a borehole (`borehole`, with `spt_test`,
+  `soil_layer`, `soil_layer_type` and `density_layer`) and a measured
+  velocity profile (`velocity_profile`, `velocity_reading`), each under its
+  record (`record`). This is the database to use.
+- `as_extracted.db` holds every reading of every file, before anything was
+  merged or left out, under the same ids. It is there to check a decision.
+- `site_context.db` holds the names of each record's place
+  (`record_place_name`) and the value of each model at it (`model`,
+  `record_model_value`, and the view `record_model_values` with a column for
+  each model). It joins to the others by `record_id`.
+
+`gex combine` makes one file of the curated database and the site context
+(`databases/combined.db`, or the file given with `--output`), for handing
+on; it never writes over a file.
+
+Each file describes itself. `data_dictionary` has the unit and a sentence
+for every column, `vocabulary` lists every word that a column of words can
+hold with its meaning, and `build_info` says which build the file is of and
+with which settings it was made:
+
+```sql
+SELECT column_name, unit, description
+FROM data_dictionary
+WHERE table_name = 'spt_test';
+```
+
+A missing value is an empty cell; no number or word stands for it. Depths
+are metres below the ground. A record is known by its `source` and its
+number there (`source_record_id`, as text).
+
+### Ids
+
+Every record, sounding, borehole reading and velocity profile has an id that
+it keeps from one build to the next, in both databases: records from
+10,000,001, soundings from 20,000,001, boreholes from 30,000,001 and
+velocity profiles from 40,000,001. The ids are kept in a registry,
+`state/id_registry.db`, which each build reads and extends.
+
+- The first build of a workspace is told that it is the first:
+  `gex build-db my-workspace --first-build`. Every later build needs the
+  registry of the build before it and is refused without it, because it
+  would give every reading another id.
+- A copy of the registry is in each database (`id_registry`). A registry
+  that was lost is made again from it with `gex restore-registry`.
+- An id whose reading a build no longer has is retired (`retired_id`, with
+  the reason) and never given again. A build that would retire more than
+  one in twenty of the ids of a kind is refused, since so many readings gone
+  at once mean extraction results that are not whole;
+  `--allow-mass-retirement` lets it through.
+
+### What curation decides
+
+`gex curate` makes `curated.db` of `as_extracted.db` and records every
+decision in a table, so each can be looked up by the id it concerns. Run it
+again after every `gex build-db`: the commands refuse to put together
+databases of two builds.
+
+- A sounding whose depth, cone resistance or sleeve friction is one constant
+  value is left out as a broken extraction (`rejected_test`, and
+  `rejected_record` for a record that then has nothing). A pore pressure
+  that is one constant value was not measured: it is emptied and the
+  sounding kept (`emptied_channel`).
+- The sheets and files of one record that hold the same sounding are one
+  sounding (`merged_test`, rule `same sounding in one record`). The values
+  read beside the trace are chosen among them as they are chosen among the
+  findings of a record: by kind, then the sheet that holds the trace, then
+  the value most sheets hold. A sounding that states none of a value takes
+  the one of its record, where the sheets of the record do not disagree;
+  `reports/curation/value_conflicts.csv` lists where they do.
+- The AGS file and the PDF log of a borehole record are two readings of one
+  borehole (`merged_test`, rule `AGS and PDF of one borehole`). The borehole
+  takes its tests, its soil layers and each of its other parts from the
+  first reading that has them, the AGS file before the PDF;
+  `spt_source_file` and `soil_source_file` say which.
+  `reports/curation/borehole_readings_apart.csv` lists the boreholes whose
+  two readings give tests more than 0.5 m apart.
+- Two records that hold the same test are one investigation: one of them
+  stands and the other keeps its row and points at it
+  (`record.merged_into_record_id`, and `merged_record` with the rule and the
+  distance between the two). CPT records with the same trace are merged
+  wherever they are. Two borehole records are merged when their SPT readings
+  are the same, they are no more than 1 km apart, they share at least two
+  readings, and their names are not those of different boreholes (`BH04` and
+  `BH05`); pairs with the same readings that are not merged are listed, with
+  the reason, in `reports/curation/not_merged.csv`. Records close together
+  whose traces are nearly the same are merged too (rule `near-identical
+  readings`), unless their investigations ended more than 90 days apart.
+- A velocity profile follows its record through a merge, and a copy of a
+  profile is folded like a copy of a sounding.
+
+The thresholds are under `[parameters.curation]` and are recorded with each
+run in `curation_run`.
+
+### Reading the databases
+
+The read module returns pandas tables under the names of the database, and
+follows a merged record or a folded copy to the row that holds the data:
+
+```python
+from geotech_extract import read
+
+con = read.open_database("databases/curated.db", "databases/site_context.db")
+read.soundings(con)  # every sounding with its record
+read.cpt_readings(con, source_record_id=1)  # the readings of a record's soundings
+read.spt_tests(con, source_record_id=3)
+read.findings(
+    con, cpt_id=20000001
+)  # what was read beside a sounding, and what was chosen
+read.resolve(con, "cpt", 20000002)  # what became of an id
+read.place_names(con)
+read.model_values(con)
+```
+
+In SQL a merged record is followed through
+`COALESCE(merged_into_record_id, record_id)`:
+
+```sql
+SELECT c.cpt_id, m.depth_m, m.qc_mpa, m.fs_mpa, m.u2_mpa
+FROM record r
+JOIN cpt c ON c.record_id = COALESCE(r.merged_into_record_id, r.record_id)
+JOIN cpt_reading m ON m.cpt_id = c.cpt_id
+WHERE r.source_record_id = '1'
+ORDER BY c.cpt_id, m.reading_number;
+```
+
+### The summary and the reports
+
+`gex summary` writes `reports/record_summary.csv`: one row for each record
+of the source's catalog, with or without data. `availability` says whether
+the database holds data of the record (`has data`), holds it under another
+record (`merged`, with that record's number), left out every test of it
+(`rejected`) or has none (`no data`); `source_status` says whether the
+source lists the record still. The row also has what the record holds, the
+values chosen for it, its place names and model values, and the columns of
+the catalog. The reports of curation are in `reports/curation/`.
+
+### Earlier versions
+
+Running a step again replaces what its earlier run left in the workspace.
+What an earlier version wrote is refused with a message that says what to
+run: `gex build-db` stops on a `cpt_supplemental_values.csv` that lacks a
+column it reads (run `gex extract --only cpt-supplemental` again), and
+`gex curate`, `gex combine` and `gex summary` stop on a database of another
+version of the shape. A `config.toml` that still has a `parameters.dedup`
+table is refused with what to put under `parameters.curation` instead;
+`parameters.supplemental` and `parameters.cpt.search_patterns` are no
+longer parameters and are refused: delete them.
 
 ## Development
 
