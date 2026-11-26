@@ -853,11 +853,11 @@ def build_as_extracted(workspace: Workspace, config: RunConfig) -> None:
     import geotech_extract
     from geotech_extract.config import canonical_json
     from geotech_extract.db import assemble, schema
-    from geotech_extract.dedup.run import code_version
     from geotech_extract.fileio import sha256_file
+    from geotech_extract.provenance import code_commit
 
     built_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    commit = code_version()
+    commit = code_commit()
     summary = assemble.build(
         layout.as_extracted_db,
         layout.id_registry,
