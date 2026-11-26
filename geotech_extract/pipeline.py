@@ -301,6 +301,17 @@ class Layout:
         return self.workspace.databases_dir / "as_extracted.db"
 
     @property
+    def site_context_db(self) -> Path:
+        """The database of the place names and model values of each record.
+
+        Returns
+        -------
+        Path
+            ``databases/site_context.db``.
+        """
+        return self.workspace.databases_dir / "site_context.db"
+
+    @property
     def curated_db(self) -> Path:
         """The database of the new shape with one row for each physical test.
 
@@ -849,27 +860,33 @@ def build_database(workspace: Workspace, config: RunConfig) -> None:
         load_records(database, layout.record_index)
 
 
-def build_as_extracted(
+def build_databases(
     workspace: Workspace,
     config: RunConfig,
     *,
     first_build: bool = False,
     allow_mass_retirement: bool = False,
 ) -> None:
-    """Assemble the as-extracted database of the new shape from the results.
+    """Assemble the as-extracted database and the site context from the results.
 
-    The database holds every reading of every file, before curation. It is
-    built under a temporary name and takes its place only when it is
-    complete, so a build that fails leaves it and the registry of ids as
-    they were.
+    The as-extracted database holds every reading of every file, before
+    curation. It is built under a temporary name and takes its place only
+    when it is complete, so a build that fails leaves it and the registry
+    of ids as they were. The site context (the place names and the model
+    values of the same records, from the record index) is built after it,
+    in the same way and with the same build id; it is not begun if the
+    first fails.
 
     Parameters
     ----------
     workspace : Workspace
         The workspace.
     config : RunConfig
-        Its configuration: the name of the source, and the parameters that
-        the database records as the settings of its build.
+        Its configuration: the name of the source, the parameters that
+        the databases record as the settings of their build, and under
+        ``context.models`` the rasters that the record index was sampled
+        from. A model whose raster is not named there is not in the site
+        context.
     first_build : bool, optional
         Whether this is the first build ever, which begins the registry of
         ids. Every later build needs the registry of the build before it
@@ -885,7 +902,10 @@ def build_as_extracted(
     ------
     PipelineError
         If an extraction result the database needs is missing, or the
-        borehole stage did not end. The database is not begun.
+        borehole stage did not end. No database is begun.
+    ConfigError
+        If ``context.models`` is not a table, or names a raster that is
+        not there. No database is begun.
     """
     layout = Layout(workspace)
     _require(layout.record_index, "the record index", "gex index")
@@ -912,12 +932,51 @@ def build_as_extracted(
 
     import geotech_extract
     from geotech_extract.config import canonical_json
-    from geotech_extract.db import assemble, schema
+    from geotech_extract.db import assemble, schema, shape, site_context
     from geotech_extract.fileio import sha256_file
     from geotech_extract.provenance import code_commit
 
+    models = config.context.get("models", {})
+    if not isinstance(models, Mapping):
+        raise ConfigError(f"context.models must be a table in {workspace.config_path}")
+    rasters = {
+        model.name: _path_setting(
+            models, model.raster, f"context.models.{model.raster}", workspace
+        )
+        for model in shape.MODELS
+        if model.raster in models
+    }
+    _require_inputs(
+        {
+            f"context.models.{model.raster}": rasters[model.name]
+            for model in shape.MODELS
+            if model.name in rasters
+        }
+    )
+
     built_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     commit = code_commit()
+    info = schema.BuildInfo(
+        build_id=f"{built_at}-{commit[:7]}",
+        package_version=geotech_extract.__version__,
+        git_commit=commit,
+        built_at=built_at,
+        catalog=(
+            f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"
+        ),
+        # What the extraction was run with: curation records its own
+        # settings with its run.
+        settings=canonical_json(
+            {
+                "source": config.source,
+                "parameters": {
+                    stage: config.parameters[stage]
+                    for stage in ("cpt", "borehole", "velocity")
+                    if stage in config.parameters
+                },
+            }
+        ),
+    )
     summary = assemble.build(
         layout.as_extracted_db,
         layout.id_registry,
@@ -932,27 +991,7 @@ def build_as_extracted(
             velocity_columns=layout.velocity_columns,
             velocity_readings=layout.velocity_measurements,
         ),
-        schema.BuildInfo(
-            build_id=f"{built_at}-{commit[:7]}",
-            package_version=geotech_extract.__version__,
-            git_commit=commit,
-            built_at=built_at,
-            catalog=(
-                f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"
-            ),
-            # What the extraction was run with: curation records its own
-            # settings with its run.
-            settings=canonical_json(
-                {
-                    "source": config.source,
-                    "parameters": {
-                        stage: config.parameters[stage]
-                        for stage in ("cpt", "borehole", "velocity")
-                        if stage in config.parameters
-                    },
-                }
-            ),
-        ),
+        info,
         config.source,
         first_build=first_build,
         most_retired_share=(
@@ -960,6 +999,14 @@ def build_as_extracted(
         ),
     )
     print(f"{layout.as_extracted_db.name}: {summary}", flush=True)
+    rows = site_context.build(
+        layout.site_context_db,
+        assemble.read_index(layout.record_index),
+        summary.refs,
+        rasters,
+        info,
+    )
+    print(f"{layout.site_context_db.name}: {rows}", flush=True)
 
 
 def curate(workspace: Workspace, config: RunConfig) -> None:
@@ -990,7 +1037,7 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
     _require(
         layout.as_extracted_db,
         "the as-extracted database",
-        "pipeline.build_as_extracted",
+        "pipeline.build_databases",
     )
 
     import geotech_extract

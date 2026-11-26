@@ -453,7 +453,7 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
     assert summary["vp_profile_count"].sum() == 0
 
 
-def test_the_results_of_the_stages_become_the_as_extracted_database(
+def test_the_results_of_the_stages_become_the_databases(
     workspace: Workspace,
 ) -> None:
     """The real stages, from source files, feed the database of the new shape."""
@@ -463,13 +463,16 @@ def test_the_results_of_the_stages_become_the_as_extracted_database(
 
     # No build has given an id yet, and a build must be told so.
     with pytest.raises(RegistryError, match="first build"):
-        pipeline.build_as_extracted(workspace, load_config(workspace.config_path))
-    pipeline.build_as_extracted(
+        pipeline.build_databases(workspace, load_config(workspace.config_path))
+    # A first database that fails leaves no second.
+    assert not layout.as_extracted_db.exists()
+    assert not layout.site_context_db.exists()
+    pipeline.build_databases(
         workspace, load_config(workspace.config_path), first_build=True
     )
     first = sorted(_column(layout.as_extracted_db, "select cpt_id from cpt"))
     # A second build over the same results gives every reading the same id.
-    pipeline.build_as_extracted(workspace, load_config(workspace.config_path))
+    pipeline.build_databases(workspace, load_config(workspace.config_path))
 
     database = layout.as_extracted_db
     assert sorted(_column(database, "select cpt_id from cpt")) == first
@@ -500,6 +503,45 @@ def test_the_results_of_the_stages_become_the_as_extracted_database(
     settings = _column(database, "select settings from build_info")[0]
     assert str(workspace.root.parent) not in settings
     assert sorted(json.loads(settings)["parameters"]) == ["borehole", "cpt", "velocity"]
+
+    # The site context is of the same build, and of the same records.
+    context = layout.site_context_db
+    assert _column(context, "select role from build_info") == ["site context"]
+    assert _column(context, "select build_id from build_info") == _column(
+        database, "select build_id from build_info"
+    )
+    records = _column(database, "select record_id from record order by record_id")
+    # The borehole outside every boundary has no name of a place, and the
+    # values of the models all the same.
+    assert (
+        _column(context, "select record_id from record_place_name order by record_id")
+        == records[:3]
+    )
+    assert (
+        _column(context, "select record_id from record_model_values order by record_id")
+        == records
+    )
+    assert _column(
+        context,
+        "select westerhoff_2018_gwl || ' ' || nlm_2025_gwl || ' ' ||"
+        " nlm_2025_gwl_stddev || ' ' || foster_2019_vs30 || ' ' ||"
+        " foster_2019_vs30_stddev from record_model_values order by record_id",
+    ) == ["1.0 2.0 3.0 400.0 0.5"] * len(records)
+    assert _column(context, "select raster_file from model order by model") == [
+        "vs30.tif",
+        "vs30.tif",
+        "gwd.tif",
+        "gw_std.tif",
+        "gwl.tif",
+    ]
+    assert str(workspace.root.parent) not in "\n".join(
+        str(cell)
+        for table in ("model", "record_place_name", "build_info")
+        for cell in _column(context, f"select * from {table}")
+    )
+    with contextlib.closing(sqlite3.connect(context)) as connection:
+        assert schema.type_faults(connection) == []
+        assert connection.execute("pragma foreign_key_check").fetchall() == []
 
     # Curation makes of it the database with one row for each physical test.
     pipeline.curate(workspace, load_config(workspace.config_path))

@@ -348,3 +348,8 @@ def test_a_hyphen_in_the_name_of_a_sheet_is_said_to_be_an_underscore() -> None:
             if column.name == "source_sheet"
         )
         assert "hyphen" in description, table
+
+
+def test_the_place_names_are_said_to_be_written_with_underscores() -> None:
+    """The record index writes "Hawke_s_Bay"; the database says that it does."""
+    assert "underscore" in shape.table("record_place_name").description

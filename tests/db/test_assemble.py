@@ -220,6 +220,14 @@ def test_a_workspace_of_results_becomes_a_database(workspace: Workspace) -> None
         tests_without_a_depth=0,
         layers_without_a_top=0,
     )
+    # The build says which id it gave each record, for the site context.
+    assert {number: ref[0] for number, ref in summary.refs.items()} == {
+        CPT: 10_000_001,
+        BOREHOLE: 10_000_002,
+        VALUES_ONLY: 10_000_003,
+        SEISMIC: 10_000_004,
+    }
+    assert "refs" not in repr(summary)
     assert workspace.query("select role, build_id from build_info") == [
         ("as extracted", "b1")
     ]

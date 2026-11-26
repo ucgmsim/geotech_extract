@@ -12,7 +12,7 @@ behind it, and no id is given twice.
 """
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -28,6 +28,7 @@ from geotech_extract.db import (
     velocities,
 )
 from geotech_extract.db.registry import Registry, RegistryError
+from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.fileio import atomic_path
 
 
@@ -91,6 +92,10 @@ class Summary:
         The SPT tests left out because their file gives them no depth.
     layers_without_a_top : int
         The soil layers left out because their log gives them no top.
+    refs : RecordRefs
+        The records that have a row, by their number in the source: the
+        ``record_id`` of each and what the registry knows it by. For the
+        other database of the build (the site context).
     """
 
     records: int
@@ -101,6 +106,7 @@ class Summary:
     retired: int
     tests_without_a_depth: int
     layers_without_a_top: int
+    refs: RecordRefs = field(default_factory=dict, repr=False, compare=False)
 
 
 class BuildError(RuntimeError):
@@ -153,6 +159,23 @@ def records_with_data(inputs: Inputs) -> set[int]:
 
 MOST_RETIRED_SHARE = 0.05
 """The share of the ids of a kind that one build may retire unasked."""
+
+
+def read_index(path: Path) -> pd.DataFrame:
+    """Read the record index as a build reads it.
+
+    Parameters
+    ----------
+    path : Path
+        The record index.
+
+    Returns
+    -------
+    pd.DataFrame
+        Its rows. Only an empty cell is nothing: an investigation may be
+        named "NA".
+    """
+    return pd.read_csv(path, low_memory=False, keep_default_na=False, na_values=[""])
 
 
 def _registry(database: Path, registry_path: Path, first_build: bool) -> Registry:
@@ -304,10 +327,7 @@ def build(
         If a result is of a record that the index does not hold.
     """
     registry = _registry(database, registry_path, first_build)
-    # Only an empty cell is nothing: an investigation may be named "NA".
-    index = pd.read_csv(
-        inputs.record_index, low_memory=False, keep_default_na=False, na_values=[""]
-    )
+    index = read_index(inputs.record_index)
     database.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(database) as temporary:
         schema.create(temporary, shape.AS_EXTRACTED, build)
@@ -389,4 +409,5 @@ def build(
         retired=len(retired),
         tests_without_a_depth=holes.tests_without_a_depth,
         layers_without_a_top=holes.layers_without_a_top,
+        refs=refs,
     )

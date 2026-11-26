@@ -977,7 +977,9 @@ record index samples."""
 
 _RECORD_PLACE_NAME = Table(
     "record_place_name",
-    "The names of the place of a record, from the boundaries the build was given.",
+    "The names of the place of a record, from the boundaries the build was "
+    "given. A space, an apostrophe, a comma or a slash in a name is written "
+    "as an underscore.",
     (
         _integer("record_id", "The record.", nullable=False),
         _text("region", "The region."),

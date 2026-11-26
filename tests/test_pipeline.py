@@ -546,17 +546,18 @@ def test_a_borehole_run_that_ends_says_that_its_results_are_whole(
     assert layout.spt_results_complete.is_file()
 
 
-def test_build_as_extracted_names_the_first_missing_input(workspace: Workspace) -> None:
+def test_build_databases_names_the_first_missing_input(workspace: Workspace) -> None:
     layout = Layout(workspace)
     assert layout.as_extracted_db == workspace.databases_dir / "as_extracted.db"
+    assert layout.site_context_db == workspace.databases_dir / "site_context.db"
     assert layout.id_registry == workspace.root / "state" / "id_registry.db"
     with pytest.raises(PipelineError, match="the record index not found.*gex index"):
-        pipeline.build_as_extracted(workspace, config())
+        pipeline.build_databases(workspace, config())
 
     layout.record_index.parent.mkdir(parents=True, exist_ok=True)
     layout.record_index.write_bytes(b"")
     with pytest.raises(PipelineError, match="the CPT traces not found.*gex extract"):
-        pipeline.build_as_extracted(workspace, config())
+        pipeline.build_databases(workspace, config())
 
     layout.cpt_trace_dir.mkdir(parents=True)
     for output in (
@@ -569,14 +570,44 @@ def test_build_as_extracted_names_the_first_missing_input(workspace: Workspace) 
     with pytest.raises(
         PipelineError, match="the borehole results not found.*gex extract"
     ):
-        pipeline.build_as_extracted(workspace, config())
+        pipeline.build_databases(workspace, config())
 
     # The results of a borehole stage that stopped partway are not whole:
     # a database of them would lack the readings of every later record.
     (layout.spt_results_dir / "ags").mkdir(parents=True)
     with pytest.raises(PipelineError, match="the borehole stage ended.*gex extract"):
-        pipeline.build_as_extracted(workspace, config())
+        pipeline.build_databases(workspace, config())
     assert not layout.as_extracted_db.exists()
+    assert not layout.site_context_db.exists()
+
+
+def test_build_databases_names_a_raster_that_is_not_there(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    """The setting is refused before a database is begun."""
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    for output in (
+        layout.record_index,
+        layout.cpt_sheets,
+        layout.supplemental_values,
+        layout.supplemental_findings,
+        layout.spt_ags_groundwater,
+        layout.velocity_columns,
+        layout.velocity_measurements,
+    ):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"")
+    layout.cpt_trace_dir.mkdir(parents=True)
+    layout.spt_results_dir.mkdir(parents=True)
+    layout.spt_results_complete.write_bytes(b"")
+    context = {"models": {"foster_2019_vs30": str(tmp_path / "no such.tif")}}
+
+    with pytest.raises(ConfigError, match=r"context\.models\.foster_2019_vs30"):
+        pipeline.build_databases(workspace, config(context=context))
+
+    assert not layout.as_extracted_db.exists()
+    assert not layout.site_context_db.exists()
 
 
 def test_curate_needs_the_as_extracted_database(workspace: Workspace) -> None:
@@ -585,7 +616,7 @@ def test_curate_needs_the_as_extracted_database(workspace: Workspace) -> None:
     assert layout.curation_reports_dir == workspace.reports_dir / "curation"
 
     with pytest.raises(
-        PipelineError, match="the as-extracted database not found.*build_as_extracted"
+        PipelineError, match="the as-extracted database not found.*build_databases"
     ):
         pipeline.curate(workspace, config())
     assert not layout.curated_db.exists()
