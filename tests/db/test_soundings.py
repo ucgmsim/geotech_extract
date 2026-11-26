@@ -229,6 +229,35 @@ def test_a_sounding_has_the_values_of_its_own_sheet(workspace: Workspace) -> Non
     ]
 
 
+def test_a_values_file_of_an_earlier_version_is_refused(workspace: Workspace) -> None:
+    """The file had no column for the assumed level before it was read by label."""
+    workspace.write_traces(RECORD, _trace("a.xlsx", "Data", [0.1, 0.2]))
+    earlier = [
+        "nzgd_id",
+        "file_name",
+        "sheet_name",
+        "termination_reason",
+        "ground_water_level",
+        "gwl_method",
+        "tip_net_area_ratio",
+        "predrill_depth",
+    ]
+    pd.DataFrame(
+        [[RECORD, "a.xlsx", "Data", "tip resistance", 1.7, "measured", 0.58, 0.0]],
+        columns=pd.Index(earlier),
+    ).to_csv(workspace.values, index=False)
+
+    with pytest.raises(ValueError) as raised:
+        workspace.load()
+
+    assert str(raised.value) == (
+        "values of sheets.csv lacks the columns assumed_ground_water_level, "
+        "assumed_gwl_method, collapse_depth, termination_reason_as_written: it was "
+        "written by an earlier version of gex. Run `gex extract --only "
+        "cpt-supplemental` again."
+    )
+
+
 def test_a_sheet_named_with_a_hyphen_meets_its_values_and_its_report(
     workspace: Workspace,
 ) -> None:

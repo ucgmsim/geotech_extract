@@ -117,6 +117,18 @@ def _tests(result: results.BoreholeResult) -> tuple[list[tuple[Any, ...]], int]:
 
 
 def _number(value: object) -> float | None:
+    """Give a cell as a number.
+
+    Parameters
+    ----------
+    value : object
+        A cell of a result file.
+
+    Returns
+    -------
+    float or None
+        The number; None for an empty cell.
+    """
     return None if value is None or pd.isna(value) else float(value)  # ty: ignore[invalid-argument-type]
 
 

@@ -517,3 +517,26 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     _gex("restore-registry", workspace.root)
     _gex("build-db", workspace.root)
     assert sorted(_column(layout.as_extracted_db, "select cpt_id from cpt")) == ids
+
+
+def test_results_that_a_build_cannot_use_are_refused_in_one_line(
+    workspace: Workspace,
+) -> None:
+    """A values file of an earlier version: the command says what to run."""
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+    values = pd.read_csv(layout.supplemental_values)
+    values.drop(columns=["assumed_ground_water_level", "collapse_depth"]).to_csv(
+        layout.supplemental_values, index=False
+    )
+
+    refused = runner.invoke(app, ["build-db", str(workspace.root), "--first-build"])
+
+    assert refused.exit_code == 1
+    assert refused.output.startswith("Error: the databases were not built: ")
+    assert "gex extract --only cpt-supplemental" in refused.output
+    assert "Traceback" not in refused.output
+    assert not layout.as_extracted_db.exists()
+    assert not layout.site_context_db.exists()
+    assert not layout.id_registry.exists()

@@ -4,49 +4,6 @@ Nothing here depends on a run: the algorithm parameters a user may change
 are in `geotech_extract.parameters`, and paths belong to a workspace.
 """
 
-import enum
-
-import numpy as np
-
-# The file extensions each loader handles. The checks are case-insensitive.
-FILE_EXTENSIONS = {
-    "spreadsheets": [".xlsx", ".xls", ".csv", ".txt"],
-    "ags": [".ags"],
-    "nondata": [".pdf", ".cpt"],
-}
-
-# The standard column names of an extracted CPT trace, and what each holds
-COLUMN_DESCRIPTIONS = {
-    "Depth": "depth in m",
-    "qc": "cone resistance (qc) in MPa",
-    "fs": "sleeve friction (fs) in MPa",
-    "u": "pore pressure (u2) in MPa",
-    "swv": "s-wave velocity in m/s",
-    "pwv": "p-wave velocity in m/s",
-}
-
-# The four columns every CPT trace must have
-COLUMN_CPT_DATA_TYPES = np.array(list(COLUMN_DESCRIPTIONS.keys())[:4])
-
-REQUIRED_NUMBER_OF_COLUMNS = 4
-
-
-class NumOrText(enum.StrEnum):
-    """Enumerations to describe or numeric or text data.
-
-    Attributes
-    ----------
-    NUMERIC : enum.auto()
-        Represents numeric cells.
-    TEXT : enum.auto()
-        Represents text cells.
-
-    """
-
-    NUMERIC = enum.auto()
-    TEXT = enum.auto()
-
-
 # The soil types that are read from a description. Only the names are used.
 SOIL_TYPE_TO_ID = {
     "ASH": 1,
@@ -137,12 +94,3 @@ DENSITY_MODIFIERS = [
     (r"stiffly", "stiffly"),
     (r"softly", "softly"),
 ]
-
-WATER_UNIT_WEIGHT_kN_m3 = 9.81
-
-## The following constant was found to be added to all SPT depths in vs_calc with the following explanation:
-# Spt testing driven a pile 18 inches into the ground in 3 incremental steps. the
-# number of blows is ignored and only consider the total of the second and third increments. We interests
-# in the vertical effective stress after second increments hence add 12 inches(0.3 m) on top of the start
-# depth given
-SPT_DEPTH_OFFSET_m = 0.3048

@@ -52,7 +52,7 @@ def _given(value: object) -> Any:
         return None
     if isinstance(value, str):
         return value.strip() or None
-    return value.item() if hasattr(value, "item") else value
+    return value.item() if hasattr(value, "item") else value  # ty: ignore[call-non-callable]
 
 
 def utc(listed: object) -> str | None:
@@ -113,6 +113,18 @@ def day(listed: object) -> str | None:
 
 
 def _number(value: object) -> float | None:
+    """Give a cell as a number.
+
+    Parameters
+    ----------
+    value : object
+        A cell of the index.
+
+    Returns
+    -------
+    float or None
+        The number; None for an empty cell.
+    """
     cell = _given(value)
     return None if cell is None else float(cell)
 

@@ -68,7 +68,7 @@ def _given(value: object) -> Any:
         return None
     if isinstance(value, str):
         return value.strip() or None
-    return value.item() if hasattr(value, "item") else value
+    return value.item() if hasattr(value, "item") else value  # ty: ignore[call-non-callable]
 
 
 def _as_text(path: Path) -> pd.DataFrame:
@@ -90,30 +90,109 @@ def _as_text(path: Path) -> pd.DataFrame:
 
 
 def _number(value: object) -> float | None:
+    """Give a cell as a number.
+
+    Parameters
+    ----------
+    value : object
+        A cell of a result file.
+
+    Returns
+    -------
+    float or None
+        The number; None for an empty cell.
+    """
     cell = _given(value)
     return None if cell is None else float(cell)
 
 
 def _whole(value: object) -> int | None:
+    """Give a cell as a whole number.
+
+    Parameters
+    ----------
+    value : object
+        A cell of a result file.
+
+    Returns
+    -------
+    int or None
+        The whole number; None for an empty cell.
+    """
     number = _number(value)
     return None if number is None else int(number)
 
 
 def _text(value: object) -> str | None:
+    """Give a cell as text.
+
+    Parameters
+    ----------
+    value : object
+        A cell of a result file.
+
+    Returns
+    -------
+    str or None
+        The text; None for an empty cell.
+    """
     cell = _given(value)
     return None if cell is None else str(cell)
 
 
 def _yes(value: object) -> bool:
+    """Say whether a cell holds a yes.
+
+    Parameters
+    ----------
+    value : object
+        A cell of a result file.
+
+    Returns
+    -------
+    bool
+        True if the cell reads ``true``, in whatever case.
+    """
     return str(_given(value)).lower() == "true"
 
 
 def _next_id(connection: sqlite3.Connection) -> int:
+    """Give the number of the next finding.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+
+    Returns
+    -------
+    int
+        One more than the highest ``finding_id``; 1 if there is none.
+    """
     (highest,) = connection.execute("SELECT max(finding_id) FROM finding").fetchone()
     return (highest or 0) + 1
 
 
 def _record_id(records: RecordRefs, number: int) -> int:
+    """Give the id of the record a finding is of.
+
+    Parameters
+    ----------
+    records : RecordRefs
+        The records that have a row.
+    number : int
+        The number of the record in its source.
+
+    Returns
+    -------
+    int
+        Its ``record_id``.
+
+    Raises
+    ------
+    KeyError
+        If the record has no row.
+    """
     if number not in records:
         raise KeyError(f"a finding is of record {number}, which has no row")
     return records[number][0]

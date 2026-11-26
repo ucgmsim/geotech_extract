@@ -65,6 +65,18 @@ def _as_text(path: Path) -> pd.DataFrame:
 
 
 def _number(text: str) -> float | None:
+    """Give the text of a cell as a number.
+
+    Parameters
+    ----------
+    text : str
+        The cell.
+
+    Returns
+    -------
+    float or None
+        The number; None for an empty cell.
+    """
     return float(text) if text else None
 
 

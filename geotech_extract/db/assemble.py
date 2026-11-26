@@ -130,7 +130,9 @@ def _numbers(path: Path) -> set[int]:
     set[int]
         The numbers.
     """
-    column = pd.read_csv(path, usecols=["nzgd_id"], dtype=str, keep_default_na=False)
+    column = pd.read_csv(  # ty: ignore[no-matching-overload]
+        path, usecols=["nzgd_id"], dtype=str, keep_default_na=False
+    )
     return {int(float(number)) for number in column["nzgd_id"] if number}
 
 

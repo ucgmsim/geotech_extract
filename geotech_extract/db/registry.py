@@ -85,6 +85,28 @@ class Reading:
 
 @dataclass
 class _Entry:
+    """What the registry holds of one id.
+
+    Attributes
+    ----------
+    kind : str
+        What the id is of.
+    id : int
+        The id.
+    record : tuple[str, str, str]
+        What the record is known by: its source, its number in the source
+        and the time the source created it.
+    key : tuple[str, ...]
+        What tells the reading from the others of its record; empty for a
+        record.
+    fingerprint : str
+        A digest of the reading's content; empty where none is taken.
+    first_build_id : str
+        The build that gave the id.
+    last_build_id : str
+        The last build that held it.
+    """
+
     kind: str
     id: int
     record: tuple[str, str, str]
@@ -94,6 +116,13 @@ class _Entry:
     last_build_id: str
 
     def row(self) -> tuple:
+        """Give the entry as a row of ``id_registry``.
+
+        Returns
+        -------
+        tuple
+            Its columns, in the order of the table.
+        """
         source, source_record_id, created = self.record
         return (
             self.kind,
@@ -109,6 +138,18 @@ class _Entry:
 
 
 def _entry(row: Sequence) -> _Entry:
+    """Make an entry of a row of ``id_registry``.
+
+    Parameters
+    ----------
+    row : Sequence
+        The columns of the row, in the order of the table.
+
+    Returns
+    -------
+    _Entry
+        The entry.
+    """
     kind, number, source, source_record_id, created, key, fingerprint, first, last = row
     return _Entry(
         kind,
@@ -162,6 +203,13 @@ class Registry:
         }
 
     def _keep(self, entry: _Entry) -> None:
+        """Take an entry into the registry.
+
+        Parameters
+        ----------
+        entry : _Entry
+            The entry. One of the same kind, record and key is replaced.
+        """
         self._entries[(entry.kind, entry.record, entry.key)] = entry
         of_record = self._of_record.setdefault((entry.kind, entry.record), [])
         if entry not in of_record:
@@ -169,6 +217,23 @@ class Registry:
         self._highest[entry.kind] = max(self._highest.get(entry.kind, 0), entry.id)
 
     def _next_id(self, kind: str) -> int:
+        """Give the next id of a kind.
+
+        Parameters
+        ----------
+        kind : str
+            The kind of id.
+
+        Returns
+        -------
+        int
+            One more than the highest id of the kind that was ever given.
+
+        Raises
+        ------
+        RegistryError
+            If the range of the kind is used up.
+        """
         first = shape.ID_RANGES[kind]
         number = self._highest.get(kind, first - 1) + 1
         if number >= first + shape.ID_SPAN:
@@ -261,6 +326,24 @@ class Registry:
         reading: Reading,
         present: set[tuple[str, tuple[str, str, str], tuple[str, ...]]],
     ) -> _Entry | None:
+        """Find the entry of a reading whose file or sheet was renamed.
+
+        Parameters
+        ----------
+        reading : Reading
+            A reading that the registry does not know by its key.
+        present : set[tuple[str, tuple[str, str, str], tuple[str, ...]]]
+            The kind, record and key of every reading of this build.
+
+        Returns
+        -------
+        _Entry or None
+            The entry of the same record with the same fingerprint whose own
+            key is not among the readings of this build: the reading under
+            its earlier name. Of several, the one with the lowest id. None
+            if there is none, and for a record or a reading without a
+            fingerprint.
+        """
         if reading.kind == _RECORD or not reading.fingerprint:
             return None
         gone = [

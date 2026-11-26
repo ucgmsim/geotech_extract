@@ -57,6 +57,18 @@ class BuildInfo:
 
 
 def _literal(text: str) -> str:
+    """Write text as a literal of SQL.
+
+    Parameters
+    ----------
+    text : str
+        The text.
+
+    Returns
+    -------
+    str
+        The text in single quotes, its own quotes doubled.
+    """
     return "'" + text.replace("'", "''") + "'"
 
 
@@ -70,6 +82,19 @@ _FORMS = {
 
 
 def _column_sql(column: shape.Column) -> str:
+    """Write the SQL of a column.
+
+    Parameters
+    ----------
+    column : Column
+        The column as it is declared.
+
+    Returns
+    -------
+    str
+        Its name, its type, and the check that it holds its declared type,
+        one of its words, its form and, where it may be empty, nothing.
+    """
     stored = column.type.lower()
     holds = f"typeof({column.name}) = '{stored}'"
     if column.type == "TEXT":
@@ -88,6 +113,19 @@ def _column_sql(column: shape.Column) -> str:
 
 
 def _table_sql(table: shape.Table) -> str:
+    """Write the SQL that makes a table.
+
+    Parameters
+    ----------
+    table : Table
+        The table as it is declared.
+
+    Returns
+    -------
+    str
+        The statement, with the description of the table as a comment
+        above it.
+    """
     lines = [_column_sql(column) for column in table.columns]
     lines.extend(f"CHECK ({condition})" for condition in table.conditions)
     lines.append(f"PRIMARY KEY ({', '.join(table.key)})")
@@ -153,6 +191,18 @@ def statements(role: str = shape.COMBINED) -> list[str]:
 
 
 def _absolute_path_in(value: object) -> str | None:
+    """Find an absolute path among the values of settings.
+
+    Parameters
+    ----------
+    value : object
+        A value of the settings, or a table or list of them.
+
+    Returns
+    -------
+    str or None
+        The first text that is an absolute path; None if there is none.
+    """
     if isinstance(value, str):
         return value if _ABSOLUTE_PATH.match(value) else None
     if isinstance(value, dict):
@@ -166,6 +216,22 @@ def _absolute_path_in(value: object) -> str | None:
 
 
 def _refuse_a_bad_build(role: str, build: BuildInfo) -> None:
+    """Check what a database is to say about its build.
+
+    Parameters
+    ----------
+    role : str
+        The role of the database.
+    build : BuildInfo
+        What it is to say about how it was built.
+
+    Raises
+    ------
+    ValueError
+        If the role is not one of ``ROLES``, the time of building is not
+        written in UTC, or the settings are not JSON or hold an absolute
+        path.
+    """
     if role not in ROLES:
         raise ValueError(
             f"unknown role {role!r} of a database; expected one of {', '.join(ROLES)}"

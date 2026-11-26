@@ -9,7 +9,7 @@ no sounding; its values are findings (:mod:`geotech_extract.db.findings`).
 import hashlib
 import math
 import sqlite3
-from collections.abc import Hashable, Iterator, Mapping
+from collections.abc import Collection, Hashable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -121,7 +121,9 @@ def _given(value: object) -> Any:
     return value
 
 
-def _by_sheet(path: Path) -> dict[tuple[int, str, str], pd.Series]:
+def _by_sheet(
+    path: Path, needed: Collection[str] = ()
+) -> dict[tuple[int, str, str], pd.Series]:
     """Read a result file that has a row for each sheet.
 
     Parameters
@@ -129,6 +131,8 @@ def _by_sheet(path: Path) -> dict[tuple[int, str, str], pd.Series]:
     path : Path
         A CSV file with the columns ``nzgd_id``, ``file_name`` and
         ``sheet_name``.
+    needed : Collection[str], optional
+        The other columns the file must have.
 
     Returns
     -------
@@ -139,9 +143,18 @@ def _by_sheet(path: Path) -> dict[tuple[int, str, str], pd.Series]:
     Raises
     ------
     ValueError
-        If two rows come to one sheet: the values of one would be given
-        to the sounding of the other.
+        If the file lacks a column it must have (an earlier version of
+        the extraction wrote it), or two rows come to one sheet: the
+        values of one would be given to the sounding of the other.
     """
+    columns = list(pd.read_csv(path, nrows=0).columns)
+    lacking = sorted(set(needed) - set(columns))
+    if lacking:
+        raise ValueError(
+            f"{path.name} lacks the columns {', '.join(lacking)}: it was written "
+            "by an earlier version of gex. Run `gex extract --only "
+            "cpt-supplemental` again."
+        )
     rows: dict[tuple[int, str, str], pd.Series] = {}
     # The names of files and sheets are text, whatever they look like: a
     # sheet may be named "01", "1e3" or "NA".
@@ -152,7 +165,7 @@ def _by_sheet(path: Path) -> dict[tuple[int, str, str], pd.Series]:
         keep_default_na=False,
         na_values={
             column: [""]
-            for column in pd.read_csv(path, nrows=0).columns
+            for column in columns
             if column not in ("nzgd_id", "file_name", "sheet_name")
         },
     )
@@ -218,7 +231,7 @@ def _traces(trace_dir: Path) -> Iterator[tuple[int, str, str, pd.DataFrame]]:
         rows = pd.read_parquet(path)
         groups: dict[tuple[Hashable, ...], pd.DataFrame] = {
             (str(file), as_stored(sheet)): trace
-            for (file, sheet), trace in rows.groupby(
+            for (file, sheet), trace in rows.groupby(  # ty: ignore[not-iterable]
                 ["file_name", "sheet_name"], sort=False, dropna=False
             )
         }
@@ -286,7 +299,7 @@ def load(
         for key, row in _by_sheet(sheets_path).items()
         if _given(row.get("outcome")) == "trace"
     }
-    values = _by_sheet(sheet_values_path)
+    values = _by_sheet(sheet_values_path, _VALUE_COLUMNS.values())
     for number, file, sheet, trace in _traces(trace_dir):
         cpt_id = ids[(number, file, sheet)]
         trace = trace[trace["Depth"].notna()]

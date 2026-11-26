@@ -17,6 +17,20 @@ BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "index.csv sha256:0", "{}"
 )
 CPT, BOREHOLE, VALUES_ONLY, SEISMIC, NOTHING = 7, 8, 9, 10, 11
+VALUE_COLUMNS = [
+    "nzgd_id",
+    "file_name",
+    "sheet_name",
+    "termination_reason",
+    "ground_water_level",
+    "gwl_method",
+    "tip_net_area_ratio",
+    "predrill_depth",
+    "assumed_ground_water_level",
+    "assumed_gwl_method",
+    "collapse_depth",
+    "termination_reason_as_written",
+]
 
 
 def _trace(file: str, sheet: str, depths: list[float]) -> pd.DataFrame:
@@ -104,8 +118,10 @@ class Workspace:
         pd.DataFrame(
             {"nzgd_id": [CPT], "file_name": ["a.xlsx"], "sheet_name": ["CPT-01"], "outcome": ["trace"], "qc_header": ["qc (MPa)"]}
         ).to_csv(self.inputs.cpt_sheets, index=False)  # fmt: skip
+        # Every column that the stage writes, as its file always has them.
         pd.DataFrame(
-            {"nzgd_id": [CPT], "file_name": ["a.xlsx"], "sheet_name": ["CPT-01"], "ground_water_level": [1.7], "gwl_method": ["measured"]}
+            {"nzgd_id": [CPT], "file_name": ["a.xlsx"], "sheet_name": ["CPT-01"], "ground_water_level": [1.7], "gwl_method": ["measured"]},
+            columns=pd.Index(VALUE_COLUMNS),
         ).to_csv(self.inputs.sheet_values, index=False)  # fmt: skip
         pd.DataFrame(
             [

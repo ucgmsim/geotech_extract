@@ -46,7 +46,7 @@ dev = ["deptry", "npdlint", "ruff", "ty"]
 
 [tool.uv]
 # The library versions that built the v0.8.2 dataset. Loosened deliberately,
-# one at a time, with an equivalence run.
+# one at a time, with a build of the whole mirror compared against the last.
 constraint-dependencies = [
   "chardet==5.2.0", "geopandas==1.1.1", "natsort==8.4.0", "numpy==2.3.3",
   "openpyxl==3.1.5", "pandas==2.3.2", "pdfminer.six==20250506",
@@ -111,7 +111,6 @@ exclude = [
   "geotech_extract/borehole",
   "geotech_extract/context",
   "geotech_extract/cpt",
-  "geotech_extract/db",
 ]
 
 [tool.coverage.run]
@@ -137,7 +136,6 @@ extend-exclude = [
   "geotech_extract/borehole/",
   "geotech_extract/context/",
   "geotech_extract/cpt/",
-  "geotech_extract/db/",
 ]
 numpydoc-compat = false
 select = [

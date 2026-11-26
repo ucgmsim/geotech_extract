@@ -779,8 +779,10 @@ def build_databases(
         no registry of ids and this is not said to be the first build, a
         registry is there and it is, or the registry is behind the
         database); if the build would retire more ids than is allowed; or
-        if the database that was built does not hold to its shape. The
-        databases and the registry that were there stay.
+        if the database that was built does not hold to its shape; or if
+        a result is one that a build cannot use (written by an earlier
+        version of the extraction, or of a record that the index does not
+        hold). The databases and the registry that were there stay.
     ConfigError
         If ``context.models`` is not a table, or names a raster that is
         not there. No database is begun.
@@ -890,6 +892,13 @@ def build_databases(
         ) from error
     except assemble.BuildError as error:
         raise PipelineError(str(error)) from error
+    except (ValueError, KeyError) as error:
+        # What the loaders refuse: results written by an earlier version,
+        # a result of a record that the index does not hold, a record that
+        # the index describes in a way that is not known.
+        raise PipelineError(
+            f"the databases were not built: {error.args[0] if error.args else error}"
+        ) from error
     print(f"{layout.as_extracted_db.name}: {summary}", flush=True)
     rows = site_context.build(
         layout.site_context_db,

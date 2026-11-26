@@ -185,10 +185,46 @@ class Table:
 def _integer(
     name: str, description: str, unit: str = "", nullable: bool = True
 ) -> Column:
+    """Declare a column of whole numbers.
+
+    Parameters
+    ----------
+    name : str
+        Its name.
+    description : str
+        One sentence on what it holds.
+    unit : str, optional
+        Its unit.
+    nullable : bool, optional
+        Whether it may be empty.
+
+    Returns
+    -------
+    Column
+        The column.
+    """
     return Column(name, "INTEGER", description, unit, nullable)
 
 
 def _real(name: str, description: str, unit: str = "", nullable: bool = True) -> Column:
+    """Declare a column of numbers.
+
+    Parameters
+    ----------
+    name : str
+        Its name.
+    description : str
+        One sentence on what it holds.
+    unit : str, optional
+        Its unit.
+    nullable : bool, optional
+        Whether it may be empty.
+
+    Returns
+    -------
+    Column
+        The column.
+    """
     return Column(name, "REAL", description, unit, nullable)
 
 
@@ -198,10 +234,43 @@ def _text(
     nullable: bool = True,
     words: tuple[str, ...] = (),
 ) -> Column:
+    """Declare a column of text.
+
+    Parameters
+    ----------
+    name : str
+        Its name.
+    description : str
+        One sentence on what it holds.
+    nullable : bool, optional
+        Whether it may be empty.
+    words : tuple[str, ...], optional
+        The words it may hold, if it holds one of a closed set.
+
+    Returns
+    -------
+    Column
+        The column.
+    """
     return Column(name, "TEXT", description, "", nullable, words)
 
 
 def _channel(prefix: str, of_what: str) -> tuple[Column, ...]:
+    """Declare the columns that say where a channel of a trace came from.
+
+    Parameters
+    ----------
+    prefix : str
+        The name of the channel, with which the names of the columns begin.
+    of_what : str
+        What the channel is, for the descriptions.
+
+    Returns
+    -------
+    tuple[Column, ...]
+        The header as written, the unit it states, and the factor by which
+        the readings were brought to the unit of the database.
+    """
     return (
         _text(
             f"{prefix}_header_as_written",
@@ -1353,6 +1422,13 @@ _SOIL_TYPE = {
 
 
 def _meanings() -> dict[tuple[str, str, str], str]:
+    """Give the meaning of every word of every closed set.
+
+    Returns
+    -------
+    dict[tuple[str, str, str], str]
+        For each table, column and word: what the word means.
+    """
     by_column: dict[tuple[str, str], dict[str, str]] = {
         ("record", "position_origin"): {
             LISTED_LATITUDE_AND_LONGITUDE: "The source lists a latitude and "
