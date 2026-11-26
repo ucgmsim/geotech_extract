@@ -1,0 +1,168 @@
+"""The whole curation, from an as-extracted database to a curated one."""
+
+import csv
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from geotech_extract.config import load_defaults
+from geotech_extract.curate import run
+from geotech_extract.db import schema
+from geotech_extract.parameters import dedup_parameters
+from tests.curate.making import DEPTHS, Extracted, trace
+
+SETTINGS = dedup_parameters(load_defaults()["parameters"])
+LOG = [(1.5, "12"), (3.0, "20"), (4.5, "31")]
+
+
+@pytest.fixture
+def extracted(tmp_path: Path) -> Extracted:
+    """A database with one case of each decision.
+
+    Record 7 holds a sounding twice, and a header sheet with its predrill;
+    8 and 9 the same sounding, 9 with a deeper one beside it; 10 a
+    borehole read from its AGS file and its PDF; 11 only a flat trace.
+    """
+    made = Extracted(tmp_path)
+    seven = made.record(7)
+    made.sounding(seven, "CPT_7_Raw01.xlsx", "Data", trace(DEPTHS))
+    made.sounding(seven, "CPT_7_Raw01.csv", None, trace(DEPTHS))
+    made.finding(seven, "CPT_7_Raw01.xlsx", "Header", "predrill depth", 1.2, "stated")
+    eight = made.record(8, latitude=-41.0)
+    nine = made.record(9, latitude=-41.0)
+    made.sounding(eight, "CPT_8.csv", None, trace(DEPTHS, 2.0))
+    made.sounding(nine, "CPT_9.csv", None, trace(DEPTHS, 2.0))
+    made.sounding(nine, "CPT_9_b.csv", None, trace(DEPTHS, 5.0))
+    ten = made.record(10, name="BH04", source_type="RC", latitude=-39.0)
+    made.borehole(ten, "AGS", tests=LOG, layers=[(0.0, 1.5, ["sand"])])
+    made.borehole(ten, "PDF", tests=LOG, layers=[(0.0, 1.6, ["sand"])], efficiency=72.0)
+    eleven = made.record(11, latitude=-38.0)
+    made.sounding(
+        eleven,
+        "CPT_11.csv",
+        None,
+        [(depth, 0.0, 0.01 * depth, 0.1) for depth in DEPTHS],
+    )
+    made.connection.commit()
+    return made
+
+
+def _curate(extracted: Extracted, name: str = "curated.db") -> tuple[Path, dict]:
+    database = extracted.path.parent / name
+    counts = run.curate(
+        extracted.path,
+        database,
+        extracted.path.parent / "reports",
+        SETTINGS,
+        "0.9.0",
+        "abc1234",
+    )
+    return database, counts
+
+
+def _query(database: Path, sql: str) -> list[tuple]:
+    connection = sqlite3.connect(database)
+    try:
+        return connection.execute(sql).fetchall()
+    finally:
+        connection.close()
+
+
+def test_the_run_makes_a_database_that_passes_its_checks(extracted: Extracted) -> None:
+    database, counts = _curate(extracted)
+
+    connection = sqlite3.connect(database)
+    assert schema.type_faults(connection) == []
+    assert connection.execute("pragma foreign_key_check").fetchall() == []
+    connection.close()
+    assert _query(database, "select role from build_info") == [("curated",)]
+    # Six soundings were read: one a copy in its record, one a copy across
+    # records, one flat; three stand. Two readings of a borehole are one.
+    assert (counts["cpt"], counts["borehole"], counts["record"]) == (3, 1, 4)
+    assert _query(
+        database,
+        "select package_version, git_commit, started_at <= finished_at from curation_run",
+    ) == [("0.9.0", "abc1234", 1)]
+
+
+def test_each_decision_is_in_its_table(extracted: Extracted) -> None:
+    database, _ = _curate(extracted)
+
+    assert _query(
+        database, "select test_kind, rule from merged_test order by 1, 2"
+    ) == [
+        ("borehole", "AGS and PDF of one borehole"),
+        ("cpt", "same sounding in one record"),
+        ("cpt", "same test in a merged record"),
+    ]
+    assert _query(
+        database,
+        "select m.source_record_id, i.source_record_id, d.rule from merged_record d"
+        " join record m on m.record_id = d.merged_record_id"
+        " join record i on i.record_id = d.into_record_id",
+    ) == [("8", "9", "identical readings")]
+    assert _query(database, "select test_kind, reason from rejected_test") == [
+        ("cpt", "constant column")
+    ]
+    assert _query(database, "select reason, tests_rejected from rejected_record") == [
+        ("every test rejected", 1)
+    ]
+    # The sounding of record 7 that stands has the predrill of the header sheet.
+    assert _query(
+        database,
+        "select c.source_file, c.predrill_depth_m, f.source_sheet from cpt c"
+        " join record r using (record_id) join value_source v on v.test_id = c.cpt_id"
+        " join finding f using (finding_id) where r.source_record_id = '7'",
+    ) == [("CPT_7_Raw01.csv", 1.2, "Header")]
+    assert _query(
+        database,
+        "select spt_source_file like '%.ags', hammer_efficiency_percent from borehole",
+    ) == [(1, 72.0)]
+
+
+def test_a_second_run_gives_the_same_database(extracted: Extracted) -> None:
+    first, _ = _curate(extracted)
+    second, _ = _curate(extracted, "again.db")
+
+    for (table,) in _query(
+        first, "select name from sqlite_master where type = 'table'"
+    ):
+        if table == "curation_run":
+            continue
+        assert _query(first, f"select * from {table} order by 1, 2") == _query(
+            second, f"select * from {table} order by 1, 2"
+        ), table
+
+
+def test_the_reports_are_written(extracted: Extracted) -> None:
+    _curate(extracted)
+    reports = extracted.path.parent / "reports"
+
+    assert sorted(path.name for path in reports.iterdir()) == [
+        "near_identical_calibration_borehole.csv",
+        "near_identical_calibration_cpt.csv",
+        "not_merged.csv",
+        "value_conflicts.csv",
+    ]
+    with (reports / "not_merged.csv").open() as file:
+        assert next(csv.reader(file))[:3] == [
+            "kind",
+            "source_record_id_a",
+            "source_record_id_b",
+        ]
+
+
+def test_a_curation_that_fails_leaves_no_database(
+    extracted: Extracted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*arguments: object) -> None:
+        raise RuntimeError("the profiles cannot be weighed")
+
+    monkeypatch.setattr(run.profiles, "consolidate", fail)
+
+    with pytest.raises(RuntimeError, match="the profiles cannot be weighed"):
+        _curate(extracted)
+
+    assert not (extracted.path.parent / "curated.db").exists()
+    assert not (extracted.path.parent / "reports").exists()

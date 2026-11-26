@@ -500,3 +500,32 @@ def test_the_results_of_the_stages_become_the_as_extracted_database(
         str(workspace.root.parent)
         not in _column(database, "select settings from build_info")[0]
     )
+
+    # Curation makes of it the database with one row for each physical test.
+    pipeline.curate(workspace, load_config(workspace.config_path))
+    curated = layout.curated_db
+    assert _column(curated, "select role from build_info") == ["curated"]
+    with contextlib.closing(sqlite3.connect(curated)) as connection:
+        assert schema.type_faults(connection) == []
+        assert connection.execute("pragma foreign_key_check").fetchall() == []
+    # The two CPT records hold the same sounding: one record stands with it.
+    assert _column(curated, "select count(*) from cpt") == [1]
+    assert _column(
+        curated,
+        "select m.source_record_id || ' into ' || i.source_record_id from"
+        " merged_record d join record m on m.record_id = d.merged_record_id"
+        " join record i on i.record_id = d.into_record_id",
+    ) == [f"{CPT_COPY} into {CPT}"]
+    # Every id of the as-extracted database is a row here, or has its reason.
+    resolved = set(_column(curated, "select cpt_id from cpt")) | set(
+        _column(
+            curated, "select merged_test_id from merged_test where test_kind = 'cpt'"
+        )
+    )
+    assert resolved == set(first)
+    assert sorted(path.name for path in layout.curation_reports_dir.iterdir()) == [
+        "near_identical_calibration_borehole.csv",
+        "near_identical_calibration_cpt.csv",
+        "not_merged.csv",
+        "value_conflicts.csv",
+    ]

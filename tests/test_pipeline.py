@@ -577,3 +577,20 @@ def test_build_as_extracted_names_the_first_missing_input(workspace: Workspace) 
     with pytest.raises(PipelineError, match="the borehole stage ended.*gex extract"):
         pipeline.build_as_extracted(workspace, config())
     assert not layout.as_extracted_db.exists()
+
+
+def test_curate_needs_the_as_extracted_database(workspace: Workspace) -> None:
+    layout = Layout(workspace)
+    assert layout.curated_db == workspace.databases_dir / "curated.db"
+    assert layout.curation_reports_dir == workspace.reports_dir / "curation"
+
+    with pytest.raises(
+        PipelineError, match="the as-extracted database not found.*build_as_extracted"
+    ):
+        pipeline.curate(workspace, config())
+    assert not layout.curated_db.exists()
+
+
+def test_curate_checks_its_settings_first(workspace: Workspace) -> None:
+    with pytest.raises(ConfigError, match=r"parameters\.dedup must be a table"):
+        pipeline.curate(workspace, RunConfig("local", {}, {}, {}))

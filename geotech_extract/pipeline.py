@@ -301,6 +301,28 @@ class Layout:
         return self.workspace.databases_dir / "as_extracted.db"
 
     @property
+    def curated_db(self) -> Path:
+        """The database of the new shape with one row for each physical test.
+
+        Returns
+        -------
+        Path
+            ``databases/curated.db``.
+        """
+        return self.workspace.databases_dir / "curated.db"
+
+    @property
+    def curation_reports_dir(self) -> Path:
+        """The folder of the reports of curation.
+
+        Returns
+        -------
+        Path
+            ``reports/curation``.
+        """
+        return self.workspace.reports_dir / "curation"
+
+    @property
     def id_registry(self) -> Path:
         """The registry of the ids given to records and readings.
 
@@ -929,6 +951,51 @@ def build_as_extracted(
         ),
     )
     print(f"{layout.as_extracted_db.name}: {summary}", flush=True)
+
+
+def curate(workspace: Workspace, config: RunConfig) -> None:
+    """Make the curated database of the new shape from the as-extracted one.
+
+    The curated database has one row for each physical test: the copies of
+    a sounding are folded into one, records that hold the same test are
+    merged, a flat trace is left out, and what was merged or left out is
+    recorded with the reason. The as-extracted database is not changed.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration; ``parameters.dedup`` holds the settings of
+        curation.
+
+    Raises
+    ------
+    PipelineError
+        If the as-extracted database is missing.
+    ConfigError
+        If the settings of curation are missing.
+    """
+    layout = Layout(workspace)
+    settings = parameters.dedup_parameters(config.parameters)
+    _require(
+        layout.as_extracted_db,
+        "the as-extracted database",
+        "pipeline.build_as_extracted",
+    )
+
+    import geotech_extract
+    from geotech_extract.curate import run
+    from geotech_extract.provenance import code_commit
+
+    run.curate(
+        layout.as_extracted_db,
+        layout.curated_db,
+        layout.curation_reports_dir,
+        settings,
+        geotech_extract.__version__,
+        code_commit(),
+    )
 
 
 def deduplicate(
