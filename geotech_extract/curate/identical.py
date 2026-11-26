@@ -13,8 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from itertools import combinations
 from typing import Any
 
-from geotech_extract.curate import survivor
-from geotech_extract.curate.distance import haversine_m
+from geotech_extract.curate import survivor, values
 from geotech_extract.curate.fingerprint import compute_trace_hash
 from geotech_extract.curate.groups import connected_components_from_edges
 from geotech_extract.curate.picture import Readings, Record
@@ -44,8 +43,11 @@ _IN_A_GROUP_NOT_MERGED = "in a group with boreholes that are not merged"
 Pair = tuple[Test, Test]
 
 
+_NO_PLACE = "one of the two has no place"
+
+
 def why_not_the_same_borehole(
-    distance_m: float,
+    distance_m: float | None,
     name: str | None,
     other_name: str | None,
     rules: Mapping[str, Any],
@@ -54,8 +56,9 @@ def why_not_the_same_borehole(
 
     Parameters
     ----------
-    distance_m : float
-        The distance between the two records, in metres.
+    distance_m : float or None
+        The distance between the two records, in metres; None if one of
+        them has no place, so that it cannot be said they are near.
     name : str or None
         The investigation name of one record.
     other_name : str or None
@@ -68,6 +71,8 @@ def why_not_the_same_borehole(
     str or None
         The reason, or None if nothing says they are two boreholes.
     """
+    if distance_m is None:
+        return _NO_PLACE
     if distance_m > rules["max_distance_m"]:
         return f"farther apart than {rules['max_distance_m']:g} m"
     if sounding_relation(name, other_name) == "conflicts":
@@ -157,10 +162,10 @@ def apply(
     completeness : Mapping[int, tuple[int, float]] or None, optional
         Passed to :func:`geotech_extract.curate.survivor.choose`.
     contained_only : bool, optional
-        Whether a matched test is folded only if its depths lie within
-        those of a test the survivor held before the merge; one that
-        reaches beyond then moves to the survivor as a test of its own, so
-        that no depth is lost.
+        Whether a matched sounding is folded only if its depths lie within
+        those of the sounding it is folded into; one that reaches beyond
+        then moves to the survivor as a sounding of its own, so that no
+        depth is lost.
     order : Callable[[Record, Record], Any] or None, optional
         What the other records are merged in the order of, given the
         survivor and a record; the order of the source if not given.
@@ -172,11 +177,18 @@ def apply(
 
     Notes
     -----
-    A test of a merged record is folded into the test of the survivor
-    that it is the same as; the survivor's test may be one that came to
-    it from a record merged just before (A and B share one trace, B and C
-    another: C's copy is folded into B's, which is under A by then). What
-    a merged record holds beyond that moves to the survivor.
+    A sounding of a merged record is folded into the sounding of the
+    survivor that it is the same as, which first takes what the copy's
+    sheet states and its own does not. The survivor's sounding may be one
+    that came to it from a record merged just before (A and B share one
+    trace, B and C another: C's copy is folded into B's, which is under A
+    by then). What a merged record holds beyond that moves to the
+    survivor.
+
+    The readings of a borehole are not folded here: all of them move to
+    the survivor, and the borehole of the record is made of them
+    afterwards (:mod:`geotech_extract.curate.boreholes`), each part from
+    the reading that has it.
     """
     matched: dict[int, set[Test]] = defaultdict(set)
     partners: dict[Test, list[Test]] = defaultdict(list)
@@ -186,9 +198,6 @@ def apply(
         matched[state.holder(one)].add(one)
         matched[state.holder(other)].add(other)
     stands = survivor.choose(group, matched, state, readings, completeness)
-    held_before = [
-        _extent(test, readings) for test in state.tests_of(stands.record_id, kind)
-    ]
     others = [record for record in group if record.record_id != stands.record_id]
     if order is not None:
         others.sort(key=lambda record: order(stands, record))
@@ -207,16 +216,23 @@ def apply(
                 because, direct = (test, under_the_survivor[0]), True
             elif because is None and partners.get(test):
                 because = (test, partners[test][0])
-            if not under_the_survivor:
+            if kind != CPT or not under_the_survivor:
                 continue
+            into = under_the_survivor[0]
             if contained_only:
                 low, high = _extent(test, readings)
-                if (math.isfinite(low) and math.isfinite(high)) and not any(
+                its_low, its_high = _extent(into, readings)
+                if (math.isfinite(low) and math.isfinite(high)) and not (
                     its_low <= low and high <= its_high
-                    for its_low, its_high in held_before
                 ):
                     continue
-            into = under_the_survivor[0]
+            # What the copy's sheet states and the standing one's does not
+            # is not dropped with the copy.
+            values.of_the_cluster(
+                state,
+                state.sounding(into[1]),
+                [state.sounding(into[1]), state.sounding(test[1])],
+            )
             state.fold(
                 test,
                 into[1],
@@ -227,9 +243,6 @@ def apply(
             record.record_id,
             stands.record_id,
             rule,
-            haversine_m(
-                record.latitude, record.longitude, stands.latitude, stands.longitude
-            ),
             {
                 "matched_record_id": (
                     stands.record_id
@@ -279,7 +292,7 @@ def _of_one_borehole(
     """
     records = state.picture.records
 
-    def distance_m(one: int, other: int) -> float:
+    def distance_m(one: int, other: int) -> float | None:
         """Give the distance between two records.
 
         Parameters
@@ -291,15 +304,10 @@ def _of_one_borehole(
 
         Returns
         -------
-        float
-            The distance in metres.
+        float or None
+            The distance in metres; None if one of them has no place.
         """
-        return haversine_m(
-            records[one].latitude,
-            records[one].longitude,
-            records[other].latitude,
-            records[other].longitude,
-        )
+        return state.distance_m(one, other)
 
     def two_boreholes(one: int, other: int) -> str | None:
         """Say why two records are two boreholes.
@@ -353,6 +361,7 @@ def _of_one_borehole(
         if reason is None:
             kept.append(pair)
             continue
+        apart = distance_m(one, other)
         not_merged.append(
             {
                 "kind": BOREHOLE,
@@ -364,7 +373,7 @@ def _of_one_borehole(
                 "test_id_b": other_test[1],
                 "investigation_name_a": records[one].name,
                 "investigation_name_b": records[other].name,
-                "distance_m": round(distance_m(one, other), 1),
+                "distance_m": None if apart is None else round(apart, 1),
                 "n_readings": n_readings[test],
                 "reason": reason,
             }

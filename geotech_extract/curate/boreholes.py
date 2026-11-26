@@ -5,8 +5,9 @@ log in its PDF. The two are one hole (in 1,911 of the 2,080 records of the
 mirror whose depths of tests differ, a test of the PDF lies within 0.1 m
 of one of the AGS file), and each part of the hole is taken whole from one
 reading: from the AGS file where it has the part, else from the PDF. After
-a merge of records a record can also hold two readings of one kind; they
-are one hole too.
+a merge of records a record also holds the readings of the records merged
+into it; they are the same hole, and what one of them has and the others
+lack (a groundwater level, the density terms) is not lost.
 """
 
 import statistics
@@ -18,8 +19,23 @@ from geotech_extract.curate.state import BOREHOLE, State
 from geotech_extract.db import shape
 
 GAP_LIMIT_M = 0.5
-"""Readings whose tests typically lie farther apart than this are not one
-borehole read twice: they are left as two, and listed."""
+"""Readings whose tests typically lie farther apart than this are listed:
+the borehole was read at other depths from one file than from the other."""
+
+APART_COLUMNS = (
+    "source_record_id",
+    "record_id",
+    "investigation_name",
+    "borehole_id",
+    "tests_from",
+    "tests",
+    "other_borehole_id",
+    "other_file",
+    "other_tests",
+    "typical_gap_m",
+)
+"""The columns of the report of readings of one borehole whose tests lie
+apart."""
 
 _AGS = "AGS"
 
@@ -36,23 +52,29 @@ class Parts:
         The reading that gives the soil layers.
     density_from : int or None
         The reading that gives the density terms.
-    level_from : int
-        The reading that gives the groundwater level and the diameters.
+    level_from : int or None
+        The reading that gives the groundwater level.
     efficiency_from : int or None
         The reading that gives the hammer efficiency.
+    diameter_from : int or None
+        The reading that gives the diameter of the hole.
+    casing_from : int or None
+        The reading that gives the diameter of the casing.
     """
 
     tests_from: int | None
     layers_from: int | None
     density_from: int | None
-    level_from: int
+    level_from: int | None
     efficiency_from: int | None
+    diameter_from: int | None
+    casing_from: int | None
 
 
 def typical_gap_m(
     depths: Sequence[float], other_depths: Sequence[float]
 ) -> float | None:
-    """Say how far the tests of one reading typically lie from those of another.
+    """Say how far the tests of two readings of a borehole typically lie apart.
 
     Parameters
     ----------
@@ -64,15 +86,35 @@ def typical_gap_m(
     Returns
     -------
     float or None
-        The median, over the tests of the first, of the distance in depth
-        to the nearest test of the other; None if either has none. One
-        test read at a wrong depth does not move it.
+        The median, over the tests of one reading, of the distance in
+        depth to the nearest test of the other, taken both ways and the
+        smaller of the two kept (a log that only goes deeper than the
+        other has no gap); to the millimetre. None if either has no test.
+        One test read at a wrong depth does not move it.
     """
     if not depths or not other_depths:
         return None
-    return statistics.median(
-        min(abs(depth - other) for other in other_depths) for depth in depths
-    )
+
+    def one_way(these: Sequence[float], those: Sequence[float]) -> float:
+        """Give the typical distance from the tests of one to those of the other.
+
+        Parameters
+        ----------
+        these : Sequence[float]
+            The depths gone through.
+        those : Sequence[float]
+            The depths they are held against.
+
+        Returns
+        -------
+        float
+            The median distance to the nearest.
+        """
+        return statistics.median(
+            min(abs(depth - other) for other in those) for depth in these
+        )
+
+    return round(min(one_way(depths, other_depths), one_way(other_depths, depths)), 3)
 
 
 def _parts(order: Sequence[Hole]) -> Parts:
@@ -87,10 +129,7 @@ def _parts(order: Sequence[Hole]) -> Parts:
     Returns
     -------
     Parts
-        For the tests, the layers, the density terms and the efficiency:
-        the first reading that has the part. The level and the diameters
-        are those of the first AGS reading, else of the reading that
-        stands.
+        For each part, the first reading that has it.
     """
 
     def first(has: str) -> int | None:
@@ -99,37 +138,32 @@ def _parts(order: Sequence[Hole]) -> Parts:
         Parameters
         ----------
         has : str
-            The attribute of a reading that says how much of the part it
-            has.
+            The attribute of a reading that holds the part, or says how
+            much of it the reading has.
 
         Returns
         -------
         int or None
             Its id; None if no reading has the part.
         """
-        return next((hole.borehole_id for hole in order if getattr(hole, has)), None)
+        return next(
+            (hole.borehole_id for hole in order if getattr(hole, has) not in (None, 0)),
+            None,
+        )
 
     return Parts(
         tests_from=first("tests"),
         layers_from=first("layers"),
         density_from=first("density_layers"),
-        level_from=next(
-            (hole.borehole_id for hole in order if hole.kind == _AGS),
-            order[0].borehole_id,
-        ),
-        efficiency_from=next(
-            (
-                hole.borehole_id
-                for hole in order
-                if hole.hammer_efficiency_percent is not None
-            ),
-            None,
-        ),
+        level_from=first("measured_gwl_m"),
+        efficiency_from=first("hammer_efficiency_percent"),
+        diameter_from=first("borehole_diameter_mm"),
+        casing_from=first("casing_diameter_mm"),
     )
 
 
-def consolidate(state: State, readings: Readings, not_merged: list[dict]) -> None:
-    """Fold the readings of each borehole record into one borehole.
+def consolidate(state: State, readings: Readings, apart: list[dict]) -> None:
+    """Make one borehole of the readings that each borehole record holds.
 
     Parameters
     ----------
@@ -138,83 +172,67 @@ def consolidate(state: State, readings: Readings, not_merged: list[dict]) -> Non
         recorded in it.
     readings : Readings
         Where the tests are read.
-    not_merged : list[dict]
-        Gains a row (the columns of
-        ``geotech_extract.curate.identical.NOT_MERGED_COLUMNS``) for each
-        PDF reading that is left a borehole of its own.
+    apart : list[dict]
+        Gains a row (``APART_COLUMNS``) for each reading whose tests
+        typically lie more than ``GAP_LIMIT_M`` from those of the reading
+        the tests are taken from.
 
     Notes
     -----
-    The readings of a record are taken in this order: an AGS reading
+    A record is one borehole. Its readings (its own, and those that came
+    with records merged into it) are taken in this order: an AGS reading
     before a PDF reading; the record's own before one that came by a
     merge; then the order of the source. The first stands and carries the
-    id of the borehole. Where it is an AGS reading with tests and the
-    tests of a PDF reading typically lie more than ``GAP_LIMIT_M`` from
-    its tests, nothing of the record is folded. Else every other reading
-    is folded into the first.
+    id of the borehole; every other is folded into it; each part is taken
+    whole from the first reading that has it. How far the tests of a
+    folded reading lie from those that are kept is recorded with the
+    fold, and listed where it is much: the same hole read at other depths
+    (a log that prints a test at the end of its drive), which is worth a
+    look at the reader, not a second hole.
     """
     for record in state.records_with(BOREHOLE):
-        holes = state.holes_of(record.record_id)
         order = sorted(
-            holes,
+            state.holes_of(record.record_id),
             key=lambda hole: (
                 hole.kind != _AGS,
                 not state.is_own((BOREHOLE, hole.borehole_id)),
             ),
         )
         stands = order[0]
-        depths = {
-            hole.borehole_id: [test[0] for test in readings.tests(hole.borehole_id)]
-            for hole in order
-            if hole.tests
-        }
-        gaps = {
-            hole.borehole_id: (
-                typical_gap_m(depths[hole.borehole_id], depths[stands.borehole_id])
-                if hole.borehole_id in depths and stands.borehole_id in depths
-                else None
-            )
-            for hole in order[1:]
-        }
-        apart = [
-            hole
-            for hole in order[1:]
-            if stands.kind == _AGS
-            and hole.kind != _AGS
-            and (gaps[hole.borehole_id] or 0.0) > GAP_LIMIT_M
-        ]
-        if apart:
-            for hole in order:
-                state.parts[hole.borehole_id] = _parts([hole])
-            not_merged.extend(
-                {
-                    "kind": BOREHOLE,
-                    "source_record_id_a": record.number,
-                    "source_record_id_b": record.number,
-                    "record_id_a": record.record_id,
-                    "record_id_b": record.record_id,
-                    "test_id_a": stands.borehole_id,
-                    "test_id_b": hole.borehole_id,
-                    "investigation_name_a": record.name,
-                    "investigation_name_b": record.name,
-                    "distance_m": 0.0,
-                    "n_readings": hole.tests,
-                    "reason": (
-                        f"the tests of the PDF lie {gaps[hole.borehole_id]:.2f} m "
-                        "from those of the AGS file: two boreholes, or one read "
-                        "wrongly"
-                    ),
-                }
-                for hole in apart
-            )
-            continue
-        state.parts[stands.borehole_id] = _parts(order)
+        parts = _parts(order)
+        state.parts[stands.borehole_id] = parts
+        by_id = {hole.borehole_id: hole for hole in order}
+        kept = (
+            []
+            if parts.tests_from is None
+            else [test[0] for test in readings.tests(parts.tests_from)]
+        )
         for hole in order[1:]:
+            gap = None
+            if hole.tests and hole.borehole_id != parts.tests_from:
+                gap = typical_gap_m(
+                    [test[0] for test in readings.tests(hole.borehole_id)], kept
+                )
+            if gap is not None and gap > GAP_LIMIT_M:
+                apart.append(
+                    {
+                        "source_record_id": record.number,
+                        "record_id": record.record_id,
+                        "investigation_name": record.name,
+                        "borehole_id": stands.borehole_id,
+                        "tests_from": by_id[parts.tests_from].source_file,  # ty: ignore[invalid-argument-type]
+                        "tests": len(kept),
+                        "other_borehole_id": hole.borehole_id,
+                        "other_file": hole.source_file,
+                        "other_tests": hole.tests,
+                        "typical_gap_m": gap,
+                    }
+                )
             state.fold(
                 (BOREHOLE, hole.borehole_id),
                 stands.borehole_id,
                 shape.AGS_AND_PDF_OF_ONE_BOREHOLE
                 if hole.kind != stands.kind
                 else shape.SAME_TEST_IN_A_MERGED_RECORD,
-                {"typical_gap_m": gaps[hole.borehole_id]},
+                {"typical_gap_m": gap},
             )

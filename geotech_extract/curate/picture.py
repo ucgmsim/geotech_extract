@@ -24,6 +24,7 @@ from natsort import natsort_keygen
 from geotech_extract.cpt import supplemental
 from geotech_extract.curate.traces import coerce_to_float
 from geotech_extract.db.findings import QUANTITY_OF
+from geotech_extract.db.soundings import as_stored
 
 VALUE_COLUMNS = (
     "measured_gwl_m",
@@ -63,7 +64,8 @@ _OF_THE_READER = {words: name for name, words in QUANTITY_OF.items()}
 _TRACES_KEPT = 4000
 """How many traces are kept in memory at once."""
 
-_natural = natsort_keygen()
+natural = natsort_keygen()
+"""The key of the natural order of names (``Raw9`` before ``Raw10``)."""
 
 SheetKey = tuple[int, str, str]
 
@@ -82,10 +84,10 @@ class Record:
         Its id in the source.
     name : str or None
         The source's name for the investigation.
-    latitude : float
-        Where it is.
-    longitude : float
-        Where it is.
+    latitude : float or None
+        Where it is; None if the source gives no place.
+    longitude : float or None
+        Where it is; None if the source gives no place.
     day : str or None
         The day the investigation ended.
     filled : int
@@ -96,8 +98,8 @@ class Record:
     source: str
     number: str
     name: str | None
-    latitude: float
-    longitude: float
+    latitude: float | None
+    longitude: float | None
     day: str | None
     filled: int
 
@@ -165,6 +167,12 @@ class Hole:
         How many stretches with a density term.
     hammer_efficiency_percent : float or None
         The one figure that holds for it, if it has one.
+    measured_gwl_m : float or None
+        Its groundwater level, if it has one.
+    borehole_diameter_mm : float or None
+        The diameter of the hole, if it gives one.
+    casing_diameter_mm : float or None
+        The diameter of the casing, if it gives one.
     """
 
     borehole_id: int
@@ -175,6 +183,9 @@ class Hole:
     layers: int
     density_layers: int
     hammer_efficiency_percent: float | None
+    measured_gwl_m: float | None = None
+    borehole_diameter_mm: float | None = None
+    casing_diameter_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -197,6 +208,8 @@ class Profile:
         Its sheet.
     readings : tuple[tuple, ...]
         Its readings in order, each without its number.
+    source_column : str or None
+        The column of its sheet that it was read from.
     """
 
     velocity_profile_id: int
@@ -206,6 +219,7 @@ class Profile:
     source_file: str
     source_sheet: str | None
     readings: tuple[tuple, ...]
+    source_column: str | None = None
 
 
 @dataclass(frozen=True)
@@ -251,7 +265,7 @@ def source_order(record: Record, file: str = "", sheet: str | None = "") -> tupl
         the history of builds gives; a tie is broken by this order, which
         is that of the ids of the old databases.
     """
-    return (record.source, _natural(f"{record.number}_AND_{file}_AND_{sheet or ''}"))
+    return (record.source, natural(f"{record.number}_AND_{file}_AND_{sheet or ''}"))
 
 
 def _values_of(found: Sequence[supplemental.Finding], file: str) -> dict[str, object]:
@@ -367,7 +381,9 @@ def _sheets(
         " label_as_written, value_as_written, label_row, label_column, note"
         " FROM finding WHERE test_kind = 'cpt' ORDER BY finding_id"
     ):
-        key = (record_id, file, sheet or "")
+        # In the form the soundings have their sheets in, as the loader of
+        # the findings joins the two.
+        key = (record_id, file, as_stored(sheet) if sheet else "")
         if key in with_a_trace:
             continue
         value, kind, label, written, row, column, note = rest
@@ -426,10 +442,23 @@ def _holes(connection: sqlite3.Connection, records: Mapping[int, Record]) -> lis
             counts["soil_layer"].get(borehole_id, 0),
             counts["density_layer"].get(borehole_id, 0),
             efficiency,
+            level,
+            diameter,
+            casing,
         )
-        for borehole_id, record_id, kind, file, efficiency in connection.execute(
+        for (
+            borehole_id,
+            record_id,
+            kind,
+            file,
+            efficiency,
+            level,
+            diameter,
+            casing,
+        ) in connection.execute(
             "SELECT borehole_id, record_id, source_file_kind, source_file,"
-            " hammer_efficiency_percent FROM borehole"
+            " hammer_efficiency_percent, measured_gwl_m, borehole_diameter_mm,"
+            " casing_diameter_mm FROM borehole"
         )
     ]
     holes.sort(key=lambda hole: source_order(records[hole.record_id], hole.source_file))
@@ -469,16 +498,28 @@ def _profiles(
             file,
             sheet,
             tuple(readings.get(profile_id, ())),
+            column,
         )
-        for profile_id, record_id, wave, depth_kind, file, sheet in connection.execute(
+        for (
+            profile_id,
+            record_id,
+            wave,
+            depth_kind,
+            file,
+            sheet,
+            column,
+        ) in connection.execute(
             "SELECT velocity_profile_id, record_id, wave_type, depth_kind,"
-            " source_file, source_sheet FROM velocity_profile"
+            " source_file, source_sheet, source_column FROM velocity_profile"
             " ORDER BY velocity_profile_id"
         )
     ]
     profiles.sort(
-        key=lambda profile: source_order(
-            records[profile.record_id], profile.source_file, profile.source_sheet
+        key=lambda profile: (
+            source_order(
+                records[profile.record_id], profile.source_file, profile.source_sheet
+            ),
+            natural(profile.source_column or ""),
         )
     )
     return profiles

@@ -167,7 +167,10 @@ def test_the_same_borehole_filed_twice_is_merged() -> None:
     )
 
     assert state.survivor(B) == A
-    assert state.folded["borehole", 2].into == 1
+    # The readings of both are under the survivor; which stands for the
+    # borehole, and what each gives, is settled for the record as a whole.
+    assert [hole.borehole_id for hole in state.holes_of(A)] == [1, 2]
+    assert state.folded == {}
     assert not_merged == []
 
 
@@ -300,3 +303,49 @@ def test_the_record_that_stands_is_chosen_among_those_given() -> None:
     )
 
     assert chosen.record_id == B
+
+
+def test_the_sounding_that_stands_takes_what_the_copy_of_the_merged_record_states() -> (
+    None
+):
+    """Nothing a file states of a sounding is dropped because its copy is folded."""
+    state = _cpt(
+        [a_record(A), a_record(B)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(B, "CPT_2.csv", None, 2, predrill_depth_m=1.2),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )
+
+    [stands] = state.sheets_of(A)
+    assert stands.cpt_id == 1
+    assert state.values_of(stands)["predrill_depth_m"] == 1.2
+    assert state.given[stands.key] == {"predrill_depth_m": (1.2, (B, "CPT_2.csv", ""))}
+
+
+def test_records_without_a_place_with_the_same_trace_are_merged_without_a_distance() -> (
+    None
+):
+    state = _cpt(
+        [a_record(A, latitude=None, longitude=None), a_record(B)],
+        [a_sheet(A, "CPT_1.csv", None, 1), a_sheet(B, "CPT_2.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )
+
+    assert state.merged[B].into == A
+    assert state.merged[B].distance_m is None
+
+
+def test_borehole_records_without_a_place_are_listed_and_not_merged() -> None:
+    """How far apart they are cannot be said, so it cannot be said they are one."""
+    state, not_merged = _boreholes(
+        [a_record(A, name="BH04", latitude=None, longitude=None), a_record(B, name="BH04")],
+        [a_hole(1, A, "PDF"), a_hole(2, B, "PDF")],
+        {1: LOG, 2: LOG},
+    )  # fmt: skip
+
+    assert state.merged == {}
+    [row] = not_merged
+    assert row["reason"] == "one of the two has no place"
+    assert row["distance_m"] is None

@@ -80,7 +80,7 @@ def features(
     Parameters
     ----------
     one : Record
-        A record.
+        A record with a place.
     other : Record
         Another.
     traces : Mapping[int, np.ndarray]
@@ -122,7 +122,10 @@ def features(
     return (
         {
             "spatial_m": haversine_m(
-                one.latitude, one.longitude, other.latitude, other.longitude
+                one.latitude,  # ty: ignore[invalid-argument-type]
+                one.longitude,  # ty: ignore[invalid-argument-type]
+                other.latitude,  # ty: ignore[invalid-argument-type]
+                other.longitude,  # ty: ignore[invalid-argument-type]
             ),
             "date_days": _days_apart(one.day, other.day),
             "name_sim": (
@@ -232,13 +235,19 @@ def merge(
     -----
     The records that match, directly or through others, are merged into
     the one with the most complete test (the most channels, then the
-    widest span of depth), the nearest copy first. A matched test of a
-    merged record is folded only if its depths lie within those of a test
-    the survivor held; one that reaches beyond moves to the survivor as a
-    test of its own. Borehole records whose names are of different
-    boreholes are never matched.
+    widest span of depth), the nearest copy first. A matched sounding of
+    a merged record is folded only if its depths lie within those of the
+    sounding it matches; one that reaches beyond moves to the survivor as
+    a sounding of its own. Borehole records whose names are of different
+    boreholes are never matched. A record without a place is near
+    nothing and takes no part.
     """
-    records = state.records_with(kind)
+    # A record without a place is near nothing.
+    records = [
+        record
+        for record in state.records_with(kind)
+        if record.latitude is not None and record.longitude is not None
+    ]
     step = thresholds["trace_resample_step_m"]
 
     def traces_of(record: Record) -> dict[int, np.ndarray]:

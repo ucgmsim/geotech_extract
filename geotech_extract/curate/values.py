@@ -250,13 +250,12 @@ def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> Non
     """
     own = state.values_of(stands)
     for chosen in among(_in_source_order(state, cluster), state.values_of).values():
-        other = {
-            column: value
-            for column, value in chosen.values.items()
-            if own[column] != value
-        }
-        if other:
-            state.give(stands, other, chosen.source)
+        if chosen.source == stands.key:
+            continue
+        if any(own[column] != value for column, value in chosen.values.items()):
+            # The value with its kind or its words, also where only one of
+            # them differs: the whole of it is the other sheet's from now on.
+            state.give(stands, chosen.values, chosen.source)
 
 
 def record_wide(state: State, conflicts: list[dict]) -> None:

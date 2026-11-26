@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+from geotech_extract.curate.distance import haversine_m
 from geotech_extract.curate.picture import (
     Hole,
     Picture,
@@ -19,6 +20,7 @@ from geotech_extract.curate.picture import (
     Record,
     Sheet,
     SheetKey,
+    natural,
     source_order,
 )
 
@@ -76,15 +78,16 @@ class Merged:
         The record that finally holds its tests.
     rule : str
         The rule by which it was merged (a rule of ``merged_record``).
-    distance_m : float
-        How far apart the two records it was merged for are listed.
+    distance_m : float or None
+        How far apart the record and the one that holds its tests are
+        listed; None if one of them has no place.
     evidence : Mapping[str, object]
         What the rule compared.
     """
 
     into: int
     rule: str
-    distance_m: float
+    distance_m: float | None
     evidence: Mapping[str, object]
 
 
@@ -144,7 +147,16 @@ class State:
         self._sounding: dict[int, Sheet] = {}
         self._merged_into: dict[int, list[int]] = {}
         self._folded_into: dict[Test, list[Test]] = {}
+        self._sheet_holder: dict[SheetKey, int] = {}
+        self._by_key: dict[SheetKey, Sheet] = {}
         for sheet in picture.sheets:
+            if sheet.key in self._by_key:
+                raise ValueError(
+                    f"two sheets have one key, {sheet.key}: one would stand for "
+                    "both (two traces of one file and sheet must be told apart)"
+                )
+            self._by_key[sheet.key] = sheet
+            self._sheet_holder[sheet.key] = sheet.record_id
             self._sheets.setdefault(sheet.record_id, []).append(sheet)
             if sheet.cpt_id is not None:
                 self._begin((CPT, sheet.cpt_id), sheet.record_id)
@@ -187,6 +199,27 @@ class State:
             Its place in the order of the source.
         """
         return source_order(self.picture.records[record_id], file, sheet)
+
+    def distance_m(self, record_id: int, other: int) -> float | None:
+        """Give how far apart two records are listed.
+
+        Parameters
+        ----------
+        record_id : int
+            A record.
+        other : int
+            Another.
+
+        Returns
+        -------
+        float or None
+            The distance in metres; None if one of them has no place.
+        """
+        one, two = self.picture.records[record_id], self.picture.records[other]
+        places = (one.latitude, one.longitude, two.latitude, two.longitude)
+        if any(part is None for part in places):
+            return None
+        return haversine_m(*places)  # ty: ignore[invalid-argument-type]
 
     def sheets_of(self, record_id: int) -> list[Sheet]:
         """Give the sheets a record holds now.
@@ -246,7 +279,7 @@ class State:
                 self._order(
                     profile.record_id, profile.source_file, profile.source_sheet
                 ),
-                profile.velocity_profile_id,
+                natural(profile.source_column or ""),
             ),
         )
 
@@ -432,10 +465,17 @@ class State:
         values : Mapping[str, object]
             The values, by their columns.
         source : SheetKey
-            The sheet that states them.
+            The sheet they are taken from. If that sheet was itself given
+            a value, the sheet that states it is recorded.
         """
+        passed_on = self.given.get(source, {})
         self.given.setdefault(sheet.key, {}).update(
-            {column: (value, source) for column, value in values.items()}
+            {
+                # A sheet that was given the value passes on the name of
+                # the sheet that states it.
+                column: (value, passed_on[column][1] if column in passed_on else source)
+                for column, value in values.items()
+            }
         )
 
     def _let_go(self, test: Test) -> int:
@@ -456,6 +496,7 @@ class State:
         kind, number = test
         if kind == CPT:
             self._sheets[record_id].remove(self._sounding[number])
+            del self._sheet_holder[self._sounding[number].key]
         elif kind == BOREHOLE:
             self._holes[record_id] = [
                 hole for hole in self._holes[record_id] if hole.borehole_id != number
@@ -483,8 +524,14 @@ class State:
         Raises
         ------
         ValueError
-            If the test does not stand.
+            If the test does not stand, or other tests were folded into
+            it (their ids would resolve to a test that is no row).
         """
+        if self._folded_into.get(test):
+            raise ValueError(
+                f"the test {test} has {len(self._folded_into[test])} tests folded "
+                "into it and cannot be rejected"
+            )
         self.rejected[test] = Rejected(self._let_go(test), reason, detail)
 
     def fold(
@@ -541,15 +588,12 @@ class State:
             If the sheet has a trace (a sounding is folded or rejected), or
             no record holds it.
         """
-        for sheets in self._sheets.values():
-            for sheet in sheets:
-                if sheet.key != key:
-                    continue
-                if sheet.cpt_id is not None:
-                    raise ValueError(f"the sheet {key} is a sounding, not only values")
-                sheets.remove(sheet)
-                return
-        raise ValueError(f"no record holds a sheet {key}")
+        if key not in self._sheet_holder:
+            raise ValueError(f"no record holds a sheet {key}")
+        sheet = self._by_key[key]
+        if sheet.cpt_id is not None:
+            raise ValueError(f"the sheet {key} is a sounding, not only values")
+        self._sheets[self._sheet_holder.pop(key)].remove(sheet)
 
     def reject_record(self, record_id: int, tests_rejected: int) -> None:
         """Leave a record out that every test of it was rejected from.
@@ -579,7 +623,6 @@ class State:
         record_id: int,
         into: int,
         rule: str,
-        distance_m: float,
         evidence: Mapping[str, object],
     ) -> None:
         """Give everything a record holds to another record.
@@ -592,10 +635,15 @@ class State:
             The record that holds its tests from now on.
         rule : str
             The rule by which the two hold the same test.
-        distance_m : float
-            How far apart the two are listed.
         evidence : Mapping[str, object]
             What the rule compared.
+
+        Notes
+        -----
+        The distance kept with the merge is that between the record and
+        the record that holds its tests. A record merged into this one
+        before is from now on merged into the same record as this one,
+        and its distance is to that record.
 
         Raises
         ------
@@ -609,7 +657,10 @@ class State:
                 raise ValueError(f"record {record} is merged already")
             if record in self.rejected_records:
                 raise ValueError(f"record {record} is rejected")
-        self._sheets.setdefault(into, []).extend(self._sheets.pop(record_id, []))
+        moved = self._sheets.pop(record_id, [])
+        for sheet in moved:
+            self._sheet_holder[sheet.key] = into
+        self._sheets.setdefault(into, []).extend(moved)
         self._holes.setdefault(into, []).extend(self._holes.pop(record_id, []))
         self._profiles.setdefault(into, []).extend(self._profiles.pop(record_id, []))
         for test, holder in self._holder.items():
@@ -619,6 +670,10 @@ class State:
         # never at a merged record.
         earlier = self._merged_into.pop(record_id, [])
         for record in earlier:
-            self.merged[record] = replace(self.merged[record], into=into)
-        self.merged[record_id] = Merged(into, rule, distance_m, evidence)
+            self.merged[record] = replace(
+                self.merged[record], into=into, distance_m=self.distance_m(record, into)
+            )
+        self.merged[record_id] = Merged(
+            into, rule, self.distance_m(record_id, into), evidence
+        )
         self._merged_into.setdefault(into, []).extend([*earlier, record_id])

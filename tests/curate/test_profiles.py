@@ -10,7 +10,7 @@ READINGS = ((1.5, 180.0), (2.5, 210.0))
 
 def test_a_profile_of_a_merged_record_is_under_the_survivor() -> None:
     state = State(a_picture([a_record(A), a_record(B)], profiles=[a_profile(1, B)]))
-    state.merge(B, A, "identical readings", 2.0, {})
+    state.merge(B, A, "identical readings", {})
 
     profiles.consolidate(state)
 
@@ -45,7 +45,7 @@ def test_the_survivors_own_profile_stands_over_the_merged_records() -> None:
         )
     )  # fmt: skip
     # B stands; what came from A is not its own, though A is first in the source.
-    state.merge(A, B, "identical readings", 2.0, {})
+    state.merge(A, B, "identical readings", {})
 
     profiles.consolidate(state)
 

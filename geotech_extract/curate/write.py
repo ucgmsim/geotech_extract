@@ -17,6 +17,7 @@ from pathlib import Path
 from geotech_extract.curate.picture import TRACE_COLUMNS, SheetKey
 from geotech_extract.curate.state import BOREHOLE, CPT, PROFILE, State
 from geotech_extract.db import findings, schema, shape
+from geotech_extract.db.soundings import as_stored
 from geotech_extract.fileio import atomic_path
 
 _CHANNEL_OF = {"u2_mpa": shape.PORE_PRESSURE}
@@ -217,7 +218,24 @@ def _copy_the_boreholes(connection: sqlite3.Connection, state: State) -> None:
         if parts is None:
             raise CurationError(f"borehole {number} stands and has no parts named")
         _, file, kind, _, _, _, _ = as_read[number]
-        level = as_read[parts.level_from]
+
+        def of(giver: int | None, place: int) -> object:
+            """Give a value of the reading a part is taken from.
+
+            Parameters
+            ----------
+            giver : int or None
+                The reading.
+            place : int
+                The place of the value in a row of ``as_read``.
+
+            Returns
+            -------
+            object
+                The value; None if no reading gives the part.
+            """
+            return None if giver is None else as_read[giver][place]
+
         connection.execute(
             "INSERT INTO borehole (borehole_id, record_id, source_file,"
             " source_file_kind, spt_source_file, soil_source_file,"
@@ -228,14 +246,12 @@ def _copy_the_boreholes(connection: sqlite3.Connection, state: State) -> None:
                 state.holder((BOREHOLE, number)),
                 file,
                 kind,
-                None if parts.tests_from is None else as_read[parts.tests_from][1],
-                None if parts.layers_from is None else as_read[parts.layers_from][1],
-                None
-                if parts.efficiency_from is None
-                else as_read[parts.efficiency_from][3],
-                level[4],
-                level[5],
-                level[6],
+                of(parts.tests_from, 1),
+                of(parts.layers_from, 1),
+                of(parts.efficiency_from, 3),
+                of(parts.level_from, 4),
+                of(parts.diameter_from, 5),
+                of(parts.casing_from, 6),
             ),
         )
         connection.executemany(
@@ -248,6 +264,8 @@ def _copy_the_boreholes(connection: sqlite3.Connection, state: State) -> None:
                     ("density", parts.density_from),
                     ("level", parts.level_from),
                     ("efficiency", parts.efficiency_from),
+                    ("diameter", parts.diameter_from),
+                    ("casing", parts.casing_from),
                 )
                 if giver is not None
             ],
@@ -341,19 +359,24 @@ def _copy_the_findings(connection: sqlite3.Connection, state: State) -> None:
     state : State
         The decisions.
 
+    Raises
+    ------
+    CurationError
+        If a sounding holds a value that another sheet gave it and no
+        finding of that sheet holds the value.
+
     Notes
     -----
-    A finding goes with its record to the record that stands. A value of
-    a sounding is linked to the first finding, of the sheet that gave it,
-    that holds it (the rule of :mod:`geotech_extract.db.findings`); a
-    value with no such finding has no link.
+    A finding stays under the record it was read under, also where that
+    record is merged: it says where it was read. A value of a sounding is
+    linked to the first finding, of the sheet that states it, that holds
+    it (the rule of :mod:`geotech_extract.db.findings`). A value of a
+    sounding's own sheet with no such finding has no link.
     """
-    columns = _columns("finding", ("finding_id", "record_id"))
+    columns = _columns("finding")
     connection.execute(
-        f"INSERT INTO finding (finding_id, record_id, {', '.join(columns)})"
-        " SELECT f.finding_id, coalesce(m.into_id, f.record_id),"
-        f" {', '.join(f'f.{name}' for name in columns)} FROM source.finding f"
-        " LEFT JOIN merged_into m USING (record_id)"
+        f"INSERT INTO finding ({', '.join(columns)})"
+        f" SELECT {', '.join(f'f.{name}' for name in columns)} FROM source.finding f"
         " WHERE f.record_id NOT IN (SELECT record_id FROM rejected)"
     )
     of_sheet: dict[SheetKey, list[dict]] = {}
@@ -371,7 +394,10 @@ def _copy_the_findings(connection: sqlite3.Connection, state: State) -> None:
         " kind, value_as_written FROM source.finding WHERE test_kind = 'cpt'"
         " ORDER BY finding_id"
     ):
-        of_sheet.setdefault((record_id, file, sheet or ""), []).append(
+        # In the form the soundings have their sheets in.
+        of_sheet.setdefault(
+            (record_id, file, as_stored(sheet) if sheet else ""), []
+        ).append(
             {
                 "finding_id": finding_id,
                 "quantity": quantity,
@@ -381,6 +407,7 @@ def _copy_the_findings(connection: sqlite3.Connection, state: State) -> None:
             }
         )
     links = []
+    without = []
     for sheet in state.picture.sheets:
         if sheet.cpt_id is None or not state.standing((CPT, sheet.cpt_id)):
             continue
@@ -398,6 +425,14 @@ def _copy_the_findings(connection: sqlite3.Connection, state: State) -> None:
                         (CPT, sheet.cpt_id, finding["finding_id"], finding["quantity"])
                     )
                     break
+            else:
+                if column in given:
+                    without.append((sheet.cpt_id, column, held[column], giver))
+    if without:
+        raise CurationError(
+            f"{len(without)} values of soundings were given by a sheet of which no "
+            f"finding holds them (sounding, column, value, sheet): {without[:10]}"
+        )
     connection.executemany(
         "INSERT INTO value_source (test_kind, test_id, finding_id, quantity)"
         " VALUES (?, ?, ?, ?)",
@@ -491,7 +526,10 @@ def _unresolved(connection: sqlite3.Connection) -> list[tuple[str, int, int]]:
         one of: a row; a row of ``merged_test`` whose test is a row; a row
         of ``rejected_test`` (for a record: of ``rejected_record``); and
         in how many of these ways it resolves. Also each merged record
-        that points at a record that is itself merged or has no row.
+        that points at a record that is itself merged or has no row, or
+        whose row and whose merge do not say the same; each test left
+        under a merged record; and each link of a value to a finding for
+        a test that is no row.
     """
     faults = []
     for kind, table, column in (
@@ -531,6 +569,37 @@ def _unresolved(connection: sqlite3.Connection) -> list[tuple[str, int, int]]:
             " AND (i.record_id IS NULL OR i.merged_into_record_id IS NOT NULL)"
         ).fetchall()
     )
+    # The record's own column and the table of merges say the same.
+    faults.extend(
+        connection.execute(
+            "SELECT 'merged record', r.record_id, 0 FROM main.record r"
+            " LEFT JOIN merged_record m ON m.merged_record_id = r.record_id"
+            " WHERE r.merged_into_record_id IS NOT m.into_record_id"
+        ).fetchall()
+    )
+    for kind, table, column in (
+        (CPT, "cpt", "cpt_id"),
+        (BOREHOLE, "borehole", "borehole_id"),
+        (PROFILE, "velocity_profile", "velocity_profile_id"),
+    ):
+        # No test is left under a record that is merged into another.
+        faults.extend(
+            connection.execute(
+                f"SELECT ?, t.{column}, 0 FROM main.{table} t"
+                " JOIN main.record r USING (record_id)"
+                " WHERE r.merged_into_record_id IS NOT NULL",
+                (f"{kind} under a merged record",),
+            ).fetchall()
+        )
+        # A value is linked to a finding for a test that is a row.
+        faults.extend(
+            connection.execute(
+                "SELECT ?, v.test_id, 0 FROM value_source v"
+                f" LEFT JOIN main.{table} t ON t.{column} = v.test_id"
+                f" WHERE v.test_kind = ? AND t.{column} IS NULL",
+                (f"link of a {kind} that is no row", kind),
+            ).fetchall()
+        )
     return faults
 
 

@@ -57,13 +57,14 @@ def choose(
     Returns
     -------
     Record
-        The first of the records by: a matched sounding that is not from
-        an AGS file (a record all of whose matched soundings are from AGS
-        files stands only among its like); then, where ``completeness``
-        is given, the most channels and the widest span; then the most
-        readings in tests that are not matched (what a record has beyond
-        the copy); then the most columns of its row that are not empty;
-        then the order of the source.
+        The first of the records by: where ``completeness`` is given,
+        the most channels and the widest span (so that the copy that
+        stands covers the others, and no sounding is left twice); then a
+        matched sounding that is not from an AGS file (a record all of
+        whose matched soundings are from AGS files stands only among its
+        like); then the most readings in tests that are not matched (what
+        a record has beyond the copy); then the most columns of its row
+        that are not empty; then the order of the source.
     """
 
     def merit(record: Record) -> tuple:
@@ -93,9 +94,9 @@ def choose(
             if test not in its
         )
         return (
-            only_from_ags,
             -channels,
             -span,
+            only_from_ags,
             -beyond,
             -record.filled,
             source_order(record),

@@ -205,3 +205,45 @@ def test_a_value_taken_from_a_folded_sounding_names_its_sheet() -> None:
 
     assert state.given[stands.key]["predrill_depth_m"] == (1.2, copy.key)
     assert state.values_of(stands)["predrill_depth_m"] == 1.2
+
+
+def test_a_better_kind_of_the_same_value_names_the_sheet_that_gives_it() -> None:
+    """The whole value goes with its kind: the link must lead to the giving sheet."""
+    stands = a_sheet(
+        A, "a.xls", "Data", 1, measured_gwl_m=1.7, measured_gwl_kind="stated"
+    )
+    header = a_sheet(
+        A, "a.xls", "Header", measured_gwl_m=1.7, measured_gwl_kind="measured"
+    )
+    state = State(a_picture([a_record(A)], [stands, header]))
+
+    values.of_the_cluster(state, stands, [stands, header])
+
+    assert state.given[stands.key] == {
+        "measured_gwl_m": (1.7, header.key),
+        "measured_gwl_kind": ("measured", header.key),
+    }
+
+
+def test_a_value_filled_record_wide_names_the_sheet_that_states_it() -> None:
+    """Found by the review on the whole mirror: 250 values had no finding.
+
+    A sounding that was given its level by a header sheet passes it on
+    to another sounding of its record: the header states it, not the
+    sounding.
+    """
+    first = a_sheet(A, "a.xls", "CPT1", 1)
+    header = a_sheet(
+        A, "a.xls", "Header", measured_gwl_m=1.7, measured_gwl_kind="measured"
+    )
+    second = a_sheet(A, "b.xls", "CPT2", 2)
+    state = State(a_picture([a_record(A)], [first, header, second]))
+    values.of_the_cluster(state, first, [first, header])
+    state.drop_sheet(header.key)
+
+    values.record_wide(state, [])
+
+    assert state.given[second.key] == {
+        "measured_gwl_m": (1.7, header.key),
+        "measured_gwl_kind": ("measured", header.key),
+    }

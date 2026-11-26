@@ -9,7 +9,8 @@ is new (the readings of a borehole within a record):
 3. records with identical soundings are merged, then records with
    near-identical ones;
 4. the same two for borehole records;
-5. the readings of a borehole that a record holds become one borehole;
+5. the readings of a borehole that a record holds (its own and those of
+   the records merged into it) become one borehole;
 6. a sounding that lacks a value takes the one its record agrees on;
 7. each velocity profile is kept once under the record that stands.
 
@@ -101,10 +102,12 @@ def curate(
         when the new one is complete and has passed its checks.
     report_dir : Path
         The folder of the reports of what no table holds: the readings
-        that are the same and not merged (``not_merged.csv``), the values
-        that the sheets of a record state differently
-        (``value_conflicts.csv``), and what the pass of near-identical
-        readings compared (``near_identical_calibration_<kind>.csv``).
+        that are the same and not merged (``not_merged.csv``), the
+        readings of one borehole whose tests lie apart
+        (``borehole_readings_apart.csv``), the values that the sheets of
+        a record state differently (``value_conflicts.csv``), and what
+        the pass of near-identical readings compared
+        (``near_identical_calibration_<kind>.csv``).
     settings : Mapping[str, Any]
         The settings of curation (``parameters.dedup`` of a
         configuration). They are recorded whole with the run.
@@ -133,6 +136,7 @@ def curate(
         ),
     }
     not_merged: list[dict] = []
+    apart: list[dict] = []
     conflicts: list[dict] = []
     compared: dict[str, dict[str, list]] = {CPT: {}, BOREHOLE: {}}
     connection = sqlite3.connect(f"{as_extracted.resolve().as_uri()}?mode=ro", uri=True)
@@ -162,9 +166,10 @@ def curate(
                 flush=True,
             )
         before = len(state.folded)
-        boreholes.consolidate(state, readings, not_merged)
+        boreholes.consolidate(state, readings, apart)
         print(
-            f"boreholes within records: {len(state.folded) - before} readings folded",
+            f"boreholes: {len(state.folded) - before} readings folded into the one"
+            f" borehole of their record; {len(apart)} with tests that lie apart",
             flush=True,
         )
         values.record_wide(state, conflicts)
@@ -185,6 +190,7 @@ def curate(
     )
     report_dir.mkdir(parents=True, exist_ok=True)
     _report(report_dir / "not_merged.csv", identical.NOT_MERGED_COLUMNS, not_merged)
+    _report(report_dir / "borehole_readings_apart.csv", boreholes.APART_COLUMNS, apart)
     _report(report_dir / "value_conflicts.csv", CONFLICT_COLUMNS, conflicts)
     for kind, found in compared.items():
         _report(

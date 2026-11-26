@@ -140,6 +140,7 @@ def test_the_reports_are_written(extracted: Extracted) -> None:
     reports = extracted.path.parent / "reports"
 
     assert sorted(path.name for path in reports.iterdir()) == [
+        "borehole_readings_apart.csv",
         "near_identical_calibration_borehole.csv",
         "near_identical_calibration_cpt.csv",
         "not_merged.csv",

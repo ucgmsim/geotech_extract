@@ -9,7 +9,7 @@ import pytest
 
 from geotech_extract.curate import write
 from geotech_extract.curate.boreholes import Parts
-from geotech_extract.curate.state import State
+from geotech_extract.curate.state import Merged, State
 from geotech_extract.db import schema
 from tests.curate.making import DEPTHS, Extracted, trace
 
@@ -28,6 +28,7 @@ class Case:
     def __init__(self, folder: Path) -> None:
         self.extracted = Extracted(folder)
         self.database = folder / "curated.db"
+        self.without_parts = False
         self._state: State | None = None
 
     @property
@@ -40,16 +41,21 @@ class Case:
         state = self.state
         for record in state.picture.records.values():
             for hole in state.holes_of(record.record_id):
+                if self.without_parts:
+                    continue
+                number = hole.borehole_id
                 state.parts.setdefault(
-                    hole.borehole_id,
+                    number,
                     Parts(
-                        hole.borehole_id if hole.tests else None,
-                        hole.borehole_id if hole.layers else None,
-                        hole.borehole_id if hole.density_layers else None,
-                        hole.borehole_id,
-                        None
-                        if hole.hammer_efficiency_percent is None
-                        else hole.borehole_id,
+                        tests_from=number if hole.tests else None,
+                        layers_from=number if hole.layers else None,
+                        density_from=number if hole.density_layers else None,
+                        level_from=None if hole.measured_gwl_m is None else number,
+                        efficiency_from=(
+                            None if hole.hammer_efficiency_percent is None else number
+                        ),
+                        diameter_from=None,
+                        casing_from=None,
                     ),
                 )
         self.extracted.connection.commit()
@@ -153,9 +159,7 @@ def test_a_merged_record_keeps_its_row_and_points_at_the_survivor(case: Case) ->
     deeper = case.extracted.sounding(merged, "CPT_8_deep.csv", None, trace(DEPTHS, 2.0))
     profile = case.extracted.profile(merged, "s.xlsx", [(1.5, 180.0)])
     case.state.fold(("cpt", copy), one, "same test in a merged record", {})
-    case.state.merge(
-        merged, stands, "identical readings", 12.345, {"fingerprint": "ab"}
-    )
+    case.state.merge(merged, stands, "identical readings", {"fingerprint": "ab"})
 
     case.write()
 
@@ -163,7 +167,7 @@ def test_a_merged_record_keeps_its_row_and_points_at_the_survivor(case: Case) ->
         "select record_id, merged_into_record_id from record order by 1"
     ) == [(stands, None), (merged, stands)]
     assert case.query("select * from merged_record") == [
-        (merged, stands, "identical readings", 12.345, '{"fingerprint":"ab"}')
+        (merged, stands, "identical readings", 0.0, '{"fingerprint":"ab"}')
     ]
     assert case.query("select cpt_id, record_id from cpt order by 1") == [
         (one, stands),
@@ -205,7 +209,10 @@ def test_a_borehole_takes_each_part_from_the_reading_that_has_it(case: Case) -> 
         layers=[(0.0, 2.0, ["sand", "silt"])], efficiency=72.0,
     )  # fmt: skip
     case.state.fold(("borehole", pdf), ags, "AGS and PDF of one borehole", {})
-    case.state.parts[ags] = Parts(pdf, ags, ags, ags, pdf)
+    case.state.parts[ags] = Parts(
+        tests_from=pdf, layers_from=ags, density_from=ags, level_from=ags,
+        efficiency_from=pdf, diameter_from=None, casing_from=None,
+    )  # fmt: skip
 
     case.write()
 
@@ -284,22 +291,99 @@ def test_a_value_taken_from_another_sheet_is_on_the_row_and_linked_to_its_findin
     assert case.query("select count(*) from finding") == [(4,)]
 
 
-def test_the_findings_of_a_merged_record_are_under_the_survivor(case: Case) -> None:
+def test_the_findings_of_a_merged_record_stay_under_the_record_they_were_read_under(
+    case: Case,
+) -> None:
+    """A finding says where it was read; what it gave is found through its link."""
     stands = case.extracted.record(7)
     merged = case.extracted.record(8)
     one = case.extracted.sounding(stands, "CPT_7.csv", None, trace(DEPTHS))
-    copy = case.extracted.sounding(merged, "CPT_8.csv", None, trace(DEPTHS))
+    copy = case.extracted.sounding(
+        merged, "CPT_8.csv", None, trace(DEPTHS), predrill_depth_m=1.2
+    )
     finding = case.extracted.finding(
         merged, "CPT_8.csv", None, "predrill depth", 1.2, "stated"
     )
-    case.state.fold(("cpt", copy), one, "same test in a merged record", {})
-    case.state.merge(merged, stands, "identical readings", 0.0, {})
+    state = case.state
+    state.give(
+        state.sounding(one), {"predrill_depth_m": 1.2}, (merged, "CPT_8.csv", "")
+    )
+    state.fold(("cpt", copy), one, "same test in a merged record", {})
+    state.merge(merged, stands, "identical readings", {})
 
     case.write()
 
     assert case.query("select finding_id, record_id, source_file from finding") == [
-        (finding, stands, "CPT_8.csv")
+        (finding, merged, "CPT_8.csv")
     ]
+    assert case.query("select test_id, finding_id from value_source") == [
+        (one, finding)
+    ]
+    assert case.query("select predrill_depth_m from cpt") == [(1.2,)]
+
+
+def test_a_value_that_was_given_and_has_no_finding_is_refused(case: Case) -> None:
+    """A sounding cannot hold a value from a sheet that no finding of gives it."""
+    record = case.extracted.record(7)
+    stands = case.extracted.sounding(record, "a.xlsx", "Data", trace(DEPTHS))
+    state = case.state
+    state.give(
+        state.sounding(stands), {"collapse_depth_m": 3.5}, (record, "a.xlsx", "Header")
+    )
+
+    with pytest.raises(write.CurationError, match="no finding"):
+        case.write()
+
+    assert not case.database.exists()
+
+
+def test_a_standing_borehole_without_its_parts_is_refused(case: Case) -> None:
+    record = case.extracted.record(8, source_type="RC")
+    case.extracted.borehole(record, "AGS", tests=[(1.5, "12")])
+    case.without_parts = True
+
+    with pytest.raises(write.CurationError, match="no parts"):
+        case.write()
+
+
+def test_a_borehole_takes_its_level_and_its_diameters_each_from_its_reading(
+    case: Case,
+) -> None:
+    record = case.extracted.record(8, source_type="RC")
+    ags = case.extracted.borehole(record, "AGS", tests=[(1.5, "12")])
+    other = case.extracted.borehole(record, "PDF", tests=[(1.5, "12")], level=1.2)
+    case.extracted.connection.execute(
+        "update borehole set borehole_diameter_mm = 96.0 where borehole_id = ?",
+        (other,),
+    )
+    case.extracted.connection.execute(
+        "update borehole set casing_diameter_mm = 114.0 where borehole_id = ?", (ags,)
+    )
+    case.state.fold(("borehole", other), ags, "AGS and PDF of one borehole", {})
+    case.state.parts[ags] = Parts(
+        tests_from=ags, layers_from=None, density_from=None, level_from=other,
+        efficiency_from=None, diameter_from=other, casing_from=ags,
+    )  # fmt: skip
+
+    case.write()
+
+    assert case.query(
+        "select measured_gwl_m, borehole_diameter_mm, casing_diameter_mm from borehole"
+    ) == [(1.2, 96.0, 114.0)]
+
+
+def test_a_test_left_under_a_merged_record_is_refused(case: Case) -> None:
+    """Every test is under a record that stands."""
+    stands = case.extracted.record(7)
+    merged = case.extracted.record(8)
+    case.extracted.sounding(stands, "CPT_7.csv", None, trace(DEPTHS))
+    case.extracted.sounding(merged, "CPT_8.csv", None, trace(DEPTHS, 2.0))
+    state = case.state
+    # A merge that did not take the tests with it.
+    state.merged[merged] = Merged(stands, "identical readings", 0.0, {})
+
+    with pytest.raises(write.CurationError, match="resolve"):
+        case.write()
 
 
 def test_the_links_of_a_borehole_follow_the_readings_its_parts_are_from(
@@ -326,7 +410,10 @@ def test_the_links_of_a_borehole_follow_the_readings_its_parts_are_from(
         [(ags, level, "groundwater level"), (pdf, efficiency, "hammer efficiency")],
     )
     case.state.fold(("borehole", pdf), ags, "AGS and PDF of one borehole", {})
-    case.state.parts[ags] = Parts(ags, None, None, ags, pdf)
+    case.state.parts[ags] = Parts(
+        tests_from=ags, layers_from=None, density_from=None, level_from=ags,
+        efficiency_from=pdf, diameter_from=None, casing_from=None,
+    )  # fmt: skip
 
     case.write()
 
@@ -402,7 +489,7 @@ def test_the_evidence_is_json_with_sorted_keys(case: Case) -> None:
     copy = case.extracted.sounding(merged, "CPT_8.csv", None, trace(DEPTHS, 1.001))
     likeness = {"trace_score": 0.001, "spatial_m": 3.5, "name_sim": None}
     case.state.fold(("cpt", copy), one, "same test in a merged record", likeness)
-    case.state.merge(merged, stands, "near-identical readings", 3.5, likeness)
+    case.state.merge(merged, stands, "near-identical readings", likeness)
 
     case.write()
 

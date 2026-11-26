@@ -524,6 +524,7 @@ def test_the_results_of_the_stages_become_the_as_extracted_database(
     )
     assert resolved == set(first)
     assert sorted(path.name for path in layout.curation_reports_dir.iterdir()) == [
+        "borehole_readings_apart.csv",
         "near_identical_calibration_borehole.csv",
         "near_identical_calibration_cpt.csv",
         "not_merged.csv",

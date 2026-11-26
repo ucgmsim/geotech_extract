@@ -52,6 +52,7 @@ def test_two_records_at_one_place_with_alike_traces_become_one() -> None:
     assert state.survivor(B) == A
     merged = state.merged[B]
     assert merged.rule == "near-identical readings"
+    assert merged.distance_m is not None
     assert 5 < merged.distance_m < 20
     assert merged.evidence["matched_record_id"] == A
     score = merged.evidence["trace_score"]
@@ -175,6 +176,99 @@ def test_two_groups_of_copies_are_each_merged() -> None:
     assert set(state.folded) == {("cpt", 1), ("cpt", 4)}
 
 
+def test_a_copy_that_reaches_beyond_the_sounding_it_matches_is_not_folded_into_it() -> (
+    None
+):
+    """Though another, deeper sounding of the survivor covers its depths."""
+    state = _cpt(
+        [a_record(A), a_record(B, latitude=NEAR)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(A, "CPT_1_other.csv", None, 4),
+            a_sheet(B, "CPT_2.csv", None, 2),
+        ],
+        {
+            1: trace(DEPTHS),
+            4: trace(DEEP, 3.0),
+            2: trace(DEPTHS + [4.1, 4.2], u=None),
+        },
+    )
+
+    assert state.survivor(B) == A
+    assert state.folded == {}
+    assert [sheet.cpt_id for sheet in state.sheets_of(A)] == [1, 4, 2]
+
+
+def test_a_copy_of_a_sounding_that_came_with_an_earlier_merge_is_folded_into_it() -> (
+    None
+):
+    """B has a copy of A's sounding and a deeper one of its own; C has a copy of that."""
+    two_channels = {"u": None}
+    state = _cpt(
+        [a_record(A), a_record(B, latitude=NEAR), a_record(C, latitude=NEAR)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(B, "CPT_2.csv", None, 2),
+            a_sheet(B, "CPT_2_deep.csv", None, 5),
+            a_sheet(C, "CPT_3_deep.csv", None, 3),
+        ],
+        {
+            1: trace(DEPTHS),
+            2: trace(DEPTHS, 1.001, **two_channels),
+            5: trace(DEEP, 2.0, **two_channels),
+            3: trace(DEEP, 2.002, **two_channels),
+        },
+    )
+
+    assert {state.survivor(record) for record in (A, B, C)} == {A}
+    assert state.folded["cpt", 2].into == 1
+    assert state.folded["cpt", 3].into == 5
+    assert [sheet.cpt_id for sheet in state.sheets_of(A)] == [1, 5]
+
+
+def test_the_deeper_copy_stands_also_where_it_is_from_an_ags_file() -> None:
+    """Else the sounding would stand twice: the shallower copy, and the AGS one beside it."""
+    state = _cpt(
+        [a_record(A), a_record(B, latitude=NEAR)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(B, "CPT_2_AGS.ags", None, 2, origin="AGS file"),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS + [4.1, 4.2], 1.001)},
+    )
+
+    assert state.survivor(A) == B
+    assert state.folded["cpt", 1].into == 2
+    assert [sheet.cpt_id for sheet in state.sheets_of(B)] == [2]
+
+
+def test_of_copies_equally_complete_the_one_not_from_an_ags_file_stands() -> None:
+    state = _cpt(
+        [a_record(A), a_record(B, latitude=NEAR)],
+        [
+            a_sheet(A, "CPT_1_AGS.ags", None, 1, origin="AGS file"),
+            a_sheet(B, "CPT_2.csv", None, 2),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 1.001)},
+    )
+
+    assert state.survivor(A) == B
+
+
+def test_a_record_without_a_place_is_near_nothing() -> None:
+    state = _cpt(
+        [a_record(A, latitude=None, longitude=None), a_record(B), a_record(C, latitude=NEAR)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(B, "CPT_2.csv", None, 2),
+            a_sheet(C, "CPT_3.csv", None, 3),
+        ],
+        {1: trace(DEPTHS, 1.0005), 2: trace(DEPTHS), 3: trace(DEPTHS, 1.001)},
+    )  # fmt: skip
+
+    assert set(state.merged) == {C}
+
+
 def test_traces_with_no_channel_in_common_are_not_a_match() -> None:
     only_qc = [(depth, 1.0 + depth, None, None) for depth in DEPTHS]
     only_fs = [(depth, None, 0.01 * (1.0 + depth), None) for depth in DEPTHS]
@@ -237,7 +331,8 @@ def test_borehole_records_with_alike_tests_at_one_place_become_one() -> None:
     )
 
     assert state.survivor(B) == A
-    assert state.folded["borehole", 2].into == 1
+    assert [hole.borehole_id for hole in state.holes_of(A)] == [1, 2]
+    assert state.folded == {}
 
 
 def test_boreholes_with_names_of_different_holes_are_not_a_match() -> None:

@@ -50,7 +50,7 @@ def test_a_merge_moves_every_standing_test_to_the_survivor() -> None:
     state = _state()
     state.fold(("cpt", 20_000_002), 20_000_001, "same test in a merged record", {})
 
-    state.merge(B, A, RULE, 12.5, {"fingerprint": "ab"})
+    state.merge(B, A, RULE, {"fingerprint": "ab"})
 
     assert [sheet.key for sheet in state.sheets_of(A)] == [
         (A, "CPT_1_Raw01.xlsx", "Data"),
@@ -65,7 +65,7 @@ def test_a_merge_moves_every_standing_test_to_the_survivor() -> None:
     ]
     assert state.holder(("cpt", 20_000_003)) == A
     assert state.holder(("velocity_profile", 40_000_001)) == A
-    assert (state.merged[B].into, state.merged[B].distance_m) == (A, 12.5)
+    assert (state.merged[B].into, state.merged[B].distance_m) == (A, 0.0)
     assert state.survivor(B) == A
     assert [record.record_id for record in state.records_with("cpt")] == [A]
     # A test under the record it was read under is its own; one that came is not.
@@ -75,9 +75,9 @@ def test_a_merge_moves_every_standing_test_to_the_survivor() -> None:
 
 def test_a_record_merged_into_a_merged_record_points_at_the_survivor() -> None:
     state = _state()
-    state.merge(B, A, RULE, 1.0, {})
+    state.merge(B, A, RULE, {})
 
-    state.merge(A, C, "near-identical readings", 2.0, {})
+    state.merge(A, C, "near-identical readings", {})
 
     assert state.merged[A].into == C
     assert state.merged[B].into == C
@@ -89,14 +89,14 @@ def test_a_record_merged_into_a_merged_record_points_at_the_survivor() -> None:
 
 def test_a_record_is_merged_once_and_into_a_record_that_stands() -> None:
     state = _state()
-    state.merge(B, A, RULE, 1.0, {})
+    state.merge(B, A, RULE, {})
 
     with pytest.raises(ValueError, match="merged"):
-        state.merge(B, C, RULE, 1.0, {})
+        state.merge(B, C, RULE, {})
     with pytest.raises(ValueError, match="merged"):
-        state.merge(C, B, RULE, 1.0, {})
+        state.merge(C, B, RULE, {})
     with pytest.raises(ValueError, match="itself"):
-        state.merge(C, C, RULE, 0.0, {})
+        state.merge(C, C, RULE, {})
 
 
 def test_a_folded_test_stands_no_longer() -> None:
@@ -167,7 +167,7 @@ def test_a_rejected_record_holds_nothing_and_is_no_survivor() -> None:
     assert state.rejected_records == {A: 1}
     assert state.sheets_of(A) == []
     with pytest.raises(ValueError, match="rejected"):
-        state.merge(B, A, RULE, 1.0, {})
+        state.merge(B, A, RULE, {})
 
 
 def test_a_record_that_still_holds_a_test_is_not_rejected() -> None:
@@ -204,3 +204,92 @@ def test_a_sheet_holds_its_own_values_and_what_it_is_given() -> None:
     }
     # The sheet itself is as it was read.
     assert sounding.values["measured_gwl_m"] is None
+
+
+def _places() -> State:
+    """Three records about 11 m and 1.1 km north of the first, and one without a place."""
+    return State(
+        a_picture(
+            [
+                a_record(A),
+                a_record(B, latitude=-43.4999),
+                a_record(C, latitude=-43.49),
+                a_record(10_000_004, latitude=None, longitude=None),
+            ],
+            [a_sheet(A, "a.csv", None, 1), a_sheet(B, "b.csv", None, 2)],
+        )
+    )
+
+
+def test_the_distance_of_a_merge_is_to_the_record_that_finally_holds_its_tests() -> (
+    None
+):
+    state = _places()
+    state.merge(B, A, RULE, {})
+    assert state.merged[B].distance_m == pytest.approx(11.1, abs=0.2)
+
+    state.merge(A, C, RULE, {})
+
+    # B points at C now, and its distance is the one to C.
+    assert state.merged[B].into == C
+    assert state.merged[B].distance_m == pytest.approx(1100.8, abs=5)
+    assert state.merged[A].distance_m == pytest.approx(1111.9, abs=5)
+
+
+def test_a_record_without_a_place_is_merged_with_no_distance() -> None:
+    state = _places()
+
+    state.merge(10_000_004, A, RULE, {})
+
+    assert state.merged[10_000_004].distance_m is None
+
+
+def test_a_test_that_others_were_folded_into_cannot_be_rejected() -> None:
+    """Their ids would resolve to a test that is no row."""
+    state = _state()
+    state.fold(("cpt", 20_000_003), 20_000_002, "same sounding in one record", {})
+
+    with pytest.raises(ValueError, match="folded into"):
+        state.reject(("cpt", 20_000_002), "constant column", {})
+
+
+def test_two_sheets_with_one_key_are_refused() -> None:
+    """As two traces of one file and sheet would be: one would stand for both."""
+    with pytest.raises(ValueError, match="two sheets"):
+        State(
+            a_picture(
+                [a_record(A)],
+                [a_sheet(A, "a.ags", None, 1), a_sheet(A, "a.ags", None, 2)],
+            )
+        )
+
+
+def test_a_value_passed_on_names_the_sheet_that_states_it() -> None:
+    state = _state()
+    [sounding, header] = state.sheets_of(A)
+    [other, *_] = state.sheets_of(B)
+    state.give(sounding, {"measured_gwl_m": 1.7}, header.key)
+
+    # The sounding holds the level now and passes it on: the header states it.
+    state.give(other, {"measured_gwl_m": 1.7}, sounding.key)
+
+    assert state.given[other.key] == {"measured_gwl_m": (1.7, header.key)}
+    # What a sheet states itself is its own.
+    state.give(other, {"predrill_depth_m": 1.2}, sounding.key)
+    assert state.given[other.key]["predrill_depth_m"] == (1.2, sounding.key)
+
+
+def test_the_profiles_of_a_sheet_are_in_the_order_of_their_columns_whatever_the_ids() -> (
+    None
+):
+    state = State(
+        a_picture(
+            [a_record(A)],
+            profiles=[
+                a_profile(7, A, "s.xlsx", column="Vs 2"),
+                a_profile(9, A, "s.xlsx", column="Vs 1"),
+            ],
+        )
+    )
+
+    assert [profile.velocity_profile_id for profile in state.profiles_of(A)] == [9, 7]

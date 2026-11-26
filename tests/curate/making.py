@@ -234,8 +234,8 @@ def a_record(
     record_id: int,
     number: int | None = None,
     name: str | None = "CPT-01",
-    latitude: float = -43.5,
-    longitude: float = 172.6,
+    latitude: float | None = -43.5,
+    longitude: float | None = 172.6,
     day: str | None = "2017-04-28",
     filled: int = 9,
 ) -> Record:
@@ -269,9 +269,15 @@ def a_hole(
     layers: int = 1,
     density: int = 0,
     efficiency: float | None = None,
+    level: float | None = None,
+    diameter: float | None = None,
+    casing: float | None = None,
 ) -> Hole:
     file = f"Borehole_{record_id - 10_000_000}.{kind.lower()}"
-    return Hole(borehole_id, record_id, kind, file, tests, layers, density, efficiency)
+    return Hole(
+        borehole_id, record_id, kind, file, tests, layers, density, efficiency,
+        level, diameter, casing,
+    )  # fmt: skip
 
 
 def a_profile(
@@ -280,8 +286,9 @@ def a_profile(
     file: str = "s.xlsx",
     readings: tuple[tuple, ...] = ((1.5, 180.0),),
     sheet: str | None = "S",
+    column: str | None = "Vs",
 ) -> Profile:
-    return Profile(profile_id, record_id, "S", "point", file, sheet, readings)
+    return Profile(profile_id, record_id, "S", "point", file, sheet, readings, column)
 
 
 def a_picture(
