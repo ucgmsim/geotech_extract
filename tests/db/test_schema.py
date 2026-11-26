@@ -70,8 +70,8 @@ def test_every_declared_table_is_made_with_its_columns_in_order(
             "select name from sqlite_master where type = 'table'"
         )
     }
-    assert made == {table.name for table in shape.TABLES}
-    for table in shape.TABLES:
+    assert made == {table.name for table in shape.tables_of(shape.AS_EXTRACTED)}
+    for table in shape.tables_of(shape.AS_EXTRACTED):
         columns = [
             row[1] for row in connection.execute(f"pragma table_info({table.name})")
         ]
@@ -99,7 +99,9 @@ def test_a_new_database_describes_itself(tmp_path: Path) -> None:
         connection.execute("select table_name, column_name from data_dictionary")
     )
     assert documented == {
-        (table.name, column.name) for table in shape.TABLES for column in table.columns
+        (table.name, column.name)
+        for table in shape.tables_of(shape.AS_EXTRACTED)
+        for column in table.columns
     }
     assert connection.execute(
         "select declared_type, unit, description from data_dictionary"
@@ -112,7 +114,8 @@ def test_a_new_database_describes_itself(tmp_path: Path) -> None:
     words = set(
         connection.execute("select table_name, column_name, word from vocabulary")
     )
-    assert words == set(shape.WORDS)
+    made = {table.name for table in shape.tables_of(shape.AS_EXTRACTED)}
+    assert words == {key for key in shape.WORDS if key[0] in made}
     assert ("cpt", "termination_class", "target depth") in words
 
 
@@ -366,4 +369,105 @@ def test_a_test_does_not_have_an_n_value_and_a_refusal(tmp_path: Path) -> None:
         connection.execute(
             "insert into spt_test (borehole_id, test_number, depth_m, n_value, refusal)"
             " values (30000001, 3, 4.5, 50, 'in the main drive')"
+        )
+
+
+def _names(connection: sqlite3.Connection, kind: str) -> list[str]:
+    return [
+        name
+        for (name,) in connection.execute(
+            "select name from sqlite_master where type = ? order by name", (kind,)
+        )
+    ]
+
+
+def test_a_site_context_database_has_only_its_tables_and_its_view(
+    tmp_path: Path,
+) -> None:
+    connection = _new(tmp_path, shape.SITE_CONTEXT)
+
+    assert _names(connection, "table") == [
+        "build_info",
+        "data_dictionary",
+        "model",
+        "record_model_value",
+        "record_place_name",
+        "vocabulary",
+    ]
+    assert _names(connection, "view") == ["record_model_values"]
+
+
+def test_a_database_of_the_tests_has_no_model_and_no_view(tmp_path: Path) -> None:
+    connection = _new(tmp_path, shape.CURATED)
+
+    assert "model" not in _names(connection, "table")
+    assert "cpt" in _names(connection, "table")
+    assert _names(connection, "view") == []
+
+
+def test_a_combined_database_has_the_tests_and_the_site_context(tmp_path: Path) -> None:
+    connection = _new(tmp_path, shape.COMBINED)
+
+    assert {"cpt", "record_place_name", "model"} <= set(_names(connection, "table"))
+    assert _names(connection, "view") == ["record_model_values"]
+    assert connection.execute("select role from build_info").fetchall() == [
+        ("combined",)
+    ]
+
+
+@pytest.mark.parametrize("role", [shape.SITE_CONTEXT, shape.CURATED])
+def test_the_dictionary_of_a_file_describes_the_tables_it_has(
+    tmp_path: Path, role: str
+) -> None:
+    connection = _new(tmp_path, role)
+    made = set(_names(connection, "table"))
+
+    described = {
+        name
+        for (name,) in connection.execute(
+            "select distinct table_name from data_dictionary"
+        )
+    }
+    worded = {
+        name
+        for (name,) in connection.execute("select distinct table_name from vocabulary")
+    }
+
+    assert described == made
+    assert worded <= made
+
+
+def test_the_view_gives_a_column_for_each_model(tmp_path: Path) -> None:
+    connection = _new(tmp_path, shape.SITE_CONTEXT)
+    connection.executemany(
+        "insert into model (model, quantity, unit, raster_file, raster_sha256)"
+        " values (?, ?, 'm', 'r.tif', 'ab')",
+        [("westerhoff_2018_gwl", "groundwater depth"), ("foster_2019_vs30", "Vs30")],
+    )
+    connection.executemany(
+        "insert into record_model_value (record_id, model, value) values (?, ?, ?)",
+        [
+            (10_000_001, "westerhoff_2018_gwl", 1.5),
+            (10_000_001, "foster_2019_vs30", 250.0),
+            (10_000_002, "foster_2019_vs30", 300.0),
+        ],
+    )
+
+    columns = [
+        row[1] for row in connection.execute("pragma table_info(record_model_values)")
+    ]
+    assert columns == ["record_id", *(model.name for model in shape.MODELS)]
+    assert connection.execute(
+        "select record_id, westerhoff_2018_gwl, foster_2019_vs30, nlm_2025_gwl"
+        " from record_model_values order by 1"
+    ).fetchall() == [(10_000_001, 1.5, 250.0, None), (10_000_002, None, 300.0, None)]
+
+
+def test_a_model_value_names_a_model_that_exists(tmp_path: Path) -> None:
+    connection = _new(tmp_path, shape.SITE_CONTEXT)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "insert into record_model_value (record_id, model, value)"
+            " values (10000001, 'no such model', 1.0)"
         )

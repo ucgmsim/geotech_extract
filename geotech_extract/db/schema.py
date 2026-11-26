@@ -19,8 +19,8 @@ SCHEMA_VERSION = 2
 """The version of the shape. The databases of the shape before this one
 (``nzgdrecord``, ``cptreport``, ...) carried no version; they count as 1."""
 
-ROLES = (shape.AS_EXTRACTED, shape.CURATED, shape.SITE_CONTEXT)
-"""The databases a build makes."""
+ROLES = (shape.AS_EXTRACTED, shape.CURATED, shape.SITE_CONTEXT, shape.COMBINED)
+"""The databases a build makes, and the one that combines them."""
 
 _UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _ABSOLUTE_PATH = re.compile(r"^(/|~|[A-Za-z]:[\\/]|\\\\)")
@@ -101,24 +101,54 @@ def _table_sql(table: shape.Table) -> str:
     return f"-- {table.description}\nCREATE TABLE {table.name} (\n{body}\n){ending};"
 
 
-def statements() -> list[str]:
+def _view_sql() -> str:
+    """Write the view that puts the values of the models side by side.
+
+    Returns
+    -------
+    str
+        The statement of the view ``record_model_values``: a row for each
+        record that has a value, and a column for each model.
+    """
+    columns = ",\n".join(
+        f"    max(CASE WHEN model = {_literal(model.name)} THEN value END)"
+        f" AS {model.name}"
+        for model in shape.MODELS
+    )
+    return (
+        "-- The value of every model at each record, one column for each model.\n"
+        f"CREATE VIEW {shape.MODEL_VALUES_VIEW} AS\nSELECT\n    record_id,\n"
+        f"{columns}\nFROM record_model_value\nGROUP BY record_id;"
+    )
+
+
+def statements(role: str = shape.COMBINED) -> list[str]:
     """Write the SQL that makes the tables and indexes of a database.
+
+    Parameters
+    ----------
+    role : str, optional
+        The role of the database; every table (a combined database) if
+        not given.
 
     Returns
     -------
     list[str]
-        One statement for each table, in an order in which each table comes
-        after those it names, each followed by the statements of its
-        indexes.
+        One statement for each table of the role, in an order in which
+        each table comes after those it names, each followed by the
+        statements of its indexes; then, for a database that has the site
+        context, the view of the models' values.
     """
     made = []
-    for table in shape.TABLES:
+    for table in shape.tables_of(role):
         made.append(_table_sql(table))
         made.extend(
             f"CREATE INDEX {table.name}_by_{'_and_'.join(index)}"
             f" ON {table.name} ({', '.join(index)});"
             for index in table.indexes
         )
+    if role in (shape.SITE_CONTEXT, shape.COMBINED):
+        made.append(_view_sql())
     return made
 
 
@@ -160,7 +190,7 @@ def _refuse_a_bad_build(role: str, build: BuildInfo) -> None:
 def create(path: Path, role: str, build: BuildInfo) -> None:
     """Make an empty database that describes itself.
 
-    Every table and index is made, and three tables are filled: what the
+    Every table and index of the role is made, and three tables are filled: what the
     database is and how it was built (``build_info``), what every column
     holds (``data_dictionary``) and what every word of a closed set means
     (``vocabulary``).
@@ -189,7 +219,7 @@ def create(path: Path, role: str, build: BuildInfo) -> None:
     connection = sqlite3.connect(path)
     try:
         with connection:
-            for statement in statements():
+            for statement in statements(role):
                 connection.execute(statement)
             connection.execute(
                 "INSERT INTO build_info (build_id, role, schema_version,"
@@ -217,14 +247,19 @@ def create(path: Path, role: str, build: BuildInfo) -> None:
                         column.unit or None,
                         column.description,
                     )
-                    for table in shape.TABLES
+                    for table in shape.tables_of(role)
                     for column in table.columns
                 ],
             )
+            made = {table.name for table in shape.tables_of(role)}
             connection.executemany(
                 "INSERT INTO vocabulary (table_name, column_name, word, meaning)"
                 " VALUES (?, ?, ?, ?)",
-                [(*key, meaning) for key, meaning in shape.WORDS.items()],
+                [
+                    (*key, meaning)
+                    for key, meaning in shape.WORDS.items()
+                    if key[0] in made
+                ],
             )
     except BaseException:
         connection.close()

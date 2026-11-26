@@ -2,6 +2,8 @@
 
 import re
 
+import pytest
+
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.db import shape
 
@@ -117,6 +119,9 @@ def test_the_tables_of_the_design_are_all_declared() -> None:
         "rejected_test",
         "rejected_record",
         "emptied_channel",
+        "record_place_name",
+        "model",
+        "record_model_value",
         "retired_id",
         "id_registry",
         "build_info",
@@ -270,3 +275,76 @@ def test_the_reasons_and_rules_of_curation_are_closed_sets() -> None:
         ("emptied_channel", "channel", shape.PORE_PRESSURE),
     ):
         assert shape.WORDS[key].strip(), key
+
+
+SELF_DESCRIPTION = ["build_info", "data_dictionary", "vocabulary"]
+SITE_CONTEXT = ["record_place_name", "model", "record_model_value"]
+
+
+def test_a_site_context_database_has_its_own_tables_and_no_test() -> None:
+    names = [table.name for table in shape.tables_of(shape.SITE_CONTEXT)]
+
+    assert names == [*SITE_CONTEXT, *SELF_DESCRIPTION]
+
+
+@pytest.mark.parametrize("role", [shape.AS_EXTRACTED, shape.CURATED])
+def test_a_database_of_the_tests_has_no_table_of_the_site_context(role: str) -> None:
+    names = [table.name for table in shape.tables_of(role)]
+
+    assert not set(names) & set(SITE_CONTEXT)
+    assert {
+        "record",
+        "cpt",
+        "cpt_reading",
+        "finding",
+        "merged_test",
+        "id_registry",
+    } <= set(names)
+    assert names[-3:] == SELF_DESCRIPTION
+
+
+def test_a_combined_database_has_every_table() -> None:
+    assert shape.tables_of(shape.COMBINED) == shape.TABLES
+
+
+def test_a_role_that_does_not_exist_has_no_tables() -> None:
+    with pytest.raises(ValueError, match="unknown role"):
+        shape.tables_of("everything")
+
+
+def test_the_models_are_the_five_values_of_the_record_index() -> None:
+    assert [model.index_column for model in shape.MODELS] == [
+        "model_gwl_westerhoff_2018_m",
+        "model_gwl_nlm_2025_m",
+        "model_gwl_nlm_2025_stddev_m",
+        "model_vs30_foster_2019_m_per_s",
+        "model_vs30_stddev_foster_2019_ln",
+    ]
+    assert [model.name for model in shape.MODELS] == [
+        "westerhoff_2018_gwl",
+        "nlm_2025_gwl",
+        "nlm_2025_gwl_stddev",
+        "foster_2019_vs30",
+        "foster_2019_vs30_stddev",
+    ]
+    quantities = next(
+        column.words
+        for column in shape.table("model").columns
+        if column.name == "quantity"
+    )
+    assert {model.quantity for model in shape.MODELS} == set(quantities)
+    # The rasters as the configuration names them; one raster gives two values.
+    assert [model.raster for model in shape.MODELS] == [
+        "westerhoff_2018_gwl", "nlm_2025_gwd", "nlm_2025_gw_std",
+        "foster_2019_vs30", "foster_2019_vs30",
+    ]  # fmt: skip
+
+
+def test_a_hyphen_in_the_name_of_a_sheet_is_said_to_be_an_underscore() -> None:
+    for table in ("cpt", "finding"):
+        description = next(
+            column.description
+            for column in shape.table(table).columns
+            if column.name == "source_sheet"
+        )
+        assert "hyphen" in description, table

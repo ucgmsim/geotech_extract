@@ -91,6 +91,12 @@ RECORD_SUPERSEDED = "record superseded at the source"
 AS_EXTRACTED = "as extracted"
 CURATED = "curated"
 SITE_CONTEXT = "site context"
+COMBINED = "combined"
+
+GROUNDWATER_DEPTH = "groundwater depth"
+GROUNDWATER_DEPTH_STDDEV = "standard deviation of the groundwater depth"
+VS30 = "Vs30"
+LN_VS30_STDDEV = "standard deviation of ln Vs30"
 
 SOIL_TYPES = tuple(name.lower() for name in constants.SOIL_TYPE_TO_ID)
 
@@ -307,7 +313,8 @@ _CPT = Table(
         _text("source_file", "The file the trace was read from.", nullable=False),
         _text(
             "source_sheet",
-            "The sheet the trace was read from; empty for a file without sheets.",
+            "The sheet the trace was read from; empty for a file without sheets. "
+            "A hyphen in the name of a sheet is written as an underscore.",
         ),
         _text(
             "source_location",
@@ -702,7 +709,8 @@ _FINDING = Table(
         _text("source_file", "The file it was read from.", nullable=False),
         _text(
             "source_sheet",
-            "The sheet it was read from; empty for a file without sheets.",
+            "The sheet it was read from; empty for a file without sheets. A "
+            "hyphen in the name of a sheet is written as an underscore.",
         ),
         _integer(
             "label_row",
@@ -892,6 +900,130 @@ _EMPTIED_CHANNEL = Table(
     references=(("cpt_id", "cpt", "cpt_id"),),
 )
 
+
+@dataclass(frozen=True)
+class Model:
+    """A model of which the site context gives a value at each record.
+
+    Attributes
+    ----------
+    name : str
+        The name of the model's value in the database.
+    quantity : str
+        What the value is (a word of ``model.quantity``).
+    unit : str
+        Its unit; empty where it has none.
+    citation : str
+        Where the model is published.
+    index_column : str
+        The column of the record index that holds the value.
+    raster : str
+        The name by which the configuration gives the raster the value
+        is sampled from.
+    """
+
+    name: str
+    quantity: str
+    unit: str
+    citation: str
+    index_column: str
+    raster: str
+
+
+MODELS = (
+    Model(
+        "westerhoff_2018_gwl",
+        GROUNDWATER_DEPTH,
+        "m",
+        "Westerhoff et al. (2018)",
+        "model_gwl_westerhoff_2018_m",
+        "westerhoff_2018_gwl",
+    ),
+    Model(
+        "nlm_2025_gwl",
+        GROUNDWATER_DEPTH,
+        "m",
+        "National Liquefaction Model (2025)",
+        "model_gwl_nlm_2025_m",
+        "nlm_2025_gwd",
+    ),
+    Model(
+        "nlm_2025_gwl_stddev",
+        GROUNDWATER_DEPTH_STDDEV,
+        "m",
+        "National Liquefaction Model (2025)",
+        "model_gwl_nlm_2025_stddev_m",
+        "nlm_2025_gw_std",
+    ),
+    Model(
+        "foster_2019_vs30",
+        VS30,
+        "m/s",
+        "Foster et al. (2019)",
+        "model_vs30_foster_2019_m_per_s",
+        "foster_2019_vs30",
+    ),
+    Model(
+        "foster_2019_vs30_stddev",
+        LN_VS30_STDDEV,
+        "",
+        "Foster et al. (2019)",
+        "model_vs30_stddev_foster_2019_ln",
+        "foster_2019_vs30",
+    ),
+)
+"""The models whose value at each record the site context holds: those the
+record index samples."""
+
+_RECORD_PLACE_NAME = Table(
+    "record_place_name",
+    "The names of the place of a record, from the boundaries the build was given.",
+    (
+        _integer("record_id", "The record.", nullable=False),
+        _text("region", "The region."),
+        _text("district", "The district."),
+        _text("city", "The city or town."),
+        _text("suburb", "The suburb or locality."),
+    ),
+    key=("record_id",),
+)
+
+_MODEL = Table(
+    "model",
+    "A model of which this database holds the value at each record.",
+    (
+        _text("model", "The name of the model's value.", nullable=False),
+        _text(
+            "quantity",
+            "What the value is.",
+            nullable=False,
+            words=(GROUNDWATER_DEPTH, GROUNDWATER_DEPTH_STDDEV, VS30, LN_VS30_STDDEV),
+        ),
+        _text("unit", "The unit of the value; empty where it has none."),
+        _text("citation", "Where the model is published."),
+        _text(
+            "raster_file",
+            "The name of the raster file the values were sampled from.",
+            nullable=False,
+        ),
+        _text("raster_sha256", "The SHA-256 of that file.", nullable=False),
+    ),
+    key=("model",),
+)
+
+_RECORD_MODEL_VALUE = Table(
+    "record_model_value",
+    "The value of a model at the place of a record.",
+    (
+        _integer("record_id", "The record.", nullable=False),
+        _text("model", "The model.", nullable=False),
+        _real("value", "The value, in the unit of the model.", nullable=False),
+    ),
+    key=("record_id", "model"),
+    without_rowid=True,
+    references=(("model", "model", "model"),),
+)
+
 _RETIRED_ID = Table(
     "retired_id",
     "An id that an earlier build gave to a record or a reading that is not in "
@@ -968,7 +1100,7 @@ _BUILD_INFO = Table(
             "role",
             "Which of the databases of a build this is.",
             nullable=False,
-            words=(AS_EXTRACTED, CURATED, SITE_CONTEXT),
+            words=(AS_EXTRACTED, CURATED, SITE_CONTEXT, COMBINED),
         ),
         _integer(
             "schema_version",
@@ -1085,6 +1217,9 @@ TABLES: tuple[Table, ...] = tuple(
         _REJECTED_TEST,
         _REJECTED_RECORD,
         _EMPTIED_CHANNEL,
+        _RECORD_PLACE_NAME,
+        _MODEL,
+        _RECORD_MODEL_VALUE,
         _RETIRED_ID,
         _ID_REGISTRY,
         _BUILD_INFO,
@@ -1092,7 +1227,50 @@ TABLES: tuple[Table, ...] = tuple(
         _VOCABULARY,
     )
 )
-"""The tables, in an order in which each can be made after those it names."""
+"""Every table, in an order in which each can be made after those it names."""
+
+_OF_THE_SITE_CONTEXT = ("record_place_name", "model", "record_model_value")
+_SELF_DESCRIPTION = ("build_info", "data_dictionary", "vocabulary")
+
+MODEL_VALUES_VIEW = "record_model_values"
+"""The view of a database with the site context that gives one row for each
+record and one column for each model."""
+
+
+def tables_of(role: str) -> tuple[Table, ...]:
+    """Give the tables a database of a role has.
+
+    Parameters
+    ----------
+    role : str
+        ``as extracted``, ``curated``, ``site context`` or ``combined``.
+
+    Returns
+    -------
+    tuple[Table, ...]
+        For a database of the tests (as extracted, curated): every table
+        but those of the site context. For the site context: its three
+        tables and those by which a database describes itself. For a
+        combined database: every table.
+
+    Raises
+    ------
+    ValueError
+        If the role is not one of the four.
+    """
+    if role == COMBINED:
+        return TABLES
+    if role == SITE_CONTEXT:
+        names = (*_OF_THE_SITE_CONTEXT, *_SELF_DESCRIPTION)
+        return tuple(declared for declared in TABLES if declared.name in names)
+    if role in (AS_EXTRACTED, CURATED):
+        return tuple(
+            declared for declared in TABLES if declared.name not in _OF_THE_SITE_CONTEXT
+        )
+    raise ValueError(
+        f"unknown role {role!r} of a database; expected one of "
+        f"{AS_EXTRACTED}, {CURATED}, {SITE_CONTEXT}, {COMBINED}"
+    )
 
 
 def table(name: str) -> Table:
@@ -1279,6 +1457,17 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             AS_EXTRACTED: "Every reading of every file, before curation.",
             CURATED: "One row for each physical test: the database to use.",
             SITE_CONTEXT: "Place names and model values of each record.",
+            COMBINED: "The curated database and the site context in one file.",
+        },
+        ("model", "quantity"): {
+            GROUNDWATER_DEPTH: "The depth of the groundwater below the ground, "
+            "from a model.",
+            GROUNDWATER_DEPTH_STDDEV: "The standard deviation that the model "
+            "gives for its groundwater depth.",
+            VS30: "The time-averaged shear-wave velocity of the top 30 m, from "
+            "a model.",
+            LN_VS30_STDDEV: "The standard deviation that the model gives for "
+            "the natural logarithm of its Vs30.",
         },
     }
     return {

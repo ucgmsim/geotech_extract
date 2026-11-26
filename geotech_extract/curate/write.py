@@ -669,7 +669,7 @@ def write(
                 table.name: connection.execute(
                     f"SELECT count(*) FROM main.{table.name}"
                 ).fetchone()[0]
-                for table in shape.TABLES
+                for table in shape.tables_of(shape.CURATED)
             }
             connection.execute("DETACH DATABASE source")
             faults = schema.type_faults(connection)

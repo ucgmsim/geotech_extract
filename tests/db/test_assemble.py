@@ -482,7 +482,7 @@ def test_no_absolute_path_and_no_free_text_of_the_catalog_is_in_the_database(
     connection = sqlite3.connect(workspace.database)
     cells = [
         cell
-        for table in shape.TABLES
+        for table in shape.tables_of(shape.AS_EXTRACTED)
         for row in connection.execute(f"select * from {table.name}")
         for cell in row
         if isinstance(cell, str)
