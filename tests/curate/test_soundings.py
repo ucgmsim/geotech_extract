@@ -1,0 +1,209 @@
+"""The copies of a sounding within one record become one sounding."""
+
+from collections.abc import Sequence
+
+from geotech_extract.curate import soundings
+from geotech_extract.curate.picture import Sheet
+from geotech_extract.curate.state import State
+from tests.curate.making import DEPTHS, Traces, a_picture, a_record, a_sheet, trace
+
+A = 10_000_001
+SETTINGS = {"fuzzy_pass": {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}}
+DEEP = [round(0.1 * step, 2) for step in range(1, 81)]
+
+
+def _run(
+    sheets: list[Sheet], traces: dict[int, list[tuple]]
+) -> tuple[State, list[tuple]]:
+    """Consolidate one record; give the state and the clusters whose values were chosen."""
+    state = State(a_picture([a_record(A)], sheets))
+    chosen: list[tuple] = []
+
+    def choose(of: State, stands: Sheet, cluster: Sequence[Sheet]) -> None:
+        chosen.append((stands.key[1:], [sheet.key[1:] for sheet in cluster]))
+
+    soundings.consolidate(state, Traces(traces), SETTINGS, choose)
+    return state, chosen
+
+
+def _standing(state: State) -> list[tuple[str, str | None]]:
+    return [(sheet.source_file, sheet.source_sheet) for sheet in state.sheets_of(A)]
+
+
+def test_two_sheets_with_the_same_readings_are_one_sounding() -> None:
+    state, chosen = _run(
+        [a_sheet(A, "a.xls", "Data", 1), a_sheet(A, "a.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )
+
+    assert _standing(state) == [("a.csv", None)]
+    folded = state.folded["cpt", 1]
+    assert (folded.into, folded.rule) == (2, "same sounding in one record")
+    assert folded.evidence == {"match": "identical"}
+    assert chosen == [(("a.csv", ""), [("a.csv", ""), ("a.xls", "Data")])]
+
+
+def test_two_sheets_with_near_identical_readings_are_one_sounding() -> None:
+    state, _ = _run(
+        [a_sheet(A, "a.xls", "Data", 1), a_sheet(A, "b.xls", "Data", 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 1.001)},
+    )
+
+    assert _standing(state) == [("a.xls", "Data")]
+    assert state.folded["cpt", 2].evidence == {"match": "near-identical"}
+
+
+def test_two_soundings_of_one_file_that_differ_stay_two() -> None:
+    state, chosen = _run(
+        [a_sheet(A, "a.xls", "CPT1", 1), a_sheet(A, "a.xls", "CPT2", 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 2.0)},
+    )
+
+    assert _standing(state) == [("a.xls", "CPT1"), ("a.xls", "CPT2")]
+    assert state.folded == {}
+    assert chosen == []
+
+
+def test_the_sheets_of_values_of_a_file_join_its_first_trace() -> None:
+    state, chosen = _run(
+        [
+            a_sheet(A, "a.xls", "CPT1", 1),
+            a_sheet(A, "a.xls", "CPT2", 2),
+            a_sheet(A, "a.xls", "Header", predrill_depth_m=1.2),
+            a_sheet(A, "a.xls", "Notes", cone_area_ratio=0.8),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 2.0)},
+    )
+
+    assert _standing(state) == [("a.xls", "CPT1"), ("a.xls", "CPT2")]
+    assert chosen == [
+        (
+            ("a.xls", "CPT1"),
+            [("a.xls", "CPT1"), ("a.xls", "Header"), ("a.xls", "Notes")],
+        )
+    ]
+    assert state.folded == {}
+
+
+def test_a_sheet_of_values_of_another_file_is_not_joined() -> None:
+    """Only the sheets of the file of a trace are weighed for it here."""
+    state, chosen = _run(
+        [a_sheet(A, "a.xls", "Data", 1), a_sheet(A, "b.xls", "Header", predrill_depth_m=1.2)],
+        {1: trace(DEPTHS)},
+    )  # fmt: skip
+
+    assert _standing(state) == [("a.xls", "Data"), ("b.xls", "Header")]
+    assert chosen == []
+
+
+def test_the_sheets_of_values_of_a_file_without_a_trace_become_one() -> None:
+    state, chosen = _run(
+        [
+            a_sheet(A, "b.xls", "Header", predrill_depth_m=1.2),
+            a_sheet(A, "b.xls", "Setup", cone_area_ratio=0.8),
+        ],
+        {},
+    )
+
+    assert _standing(state) == [("b.xls", "Header")]
+    assert chosen == [(("b.xls", "Header"), [("b.xls", "Header"), ("b.xls", "Setup")])]
+
+
+def test_the_copy_with_a_pore_pressure_stands() -> None:
+    state, _ = _run(
+        [a_sheet(A, "a.csv", None, 1), a_sheet(A, "b.csv", None, 2)],
+        {1: trace(DEPTHS, u=None), 2: trace(DEPTHS)},
+    )
+
+    assert _standing(state) == [("b.csv", None)]
+
+
+def test_the_deeper_copy_stands() -> None:
+    state, _ = _run(
+        [a_sheet(A, "a.csv", None, 1), a_sheet(A, "b.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEEP)},
+    )
+
+    assert _standing(state) == [("b.csv", None)]
+    assert state.folded["cpt", 1].into == 2
+
+
+def test_of_two_alike_the_first_in_source_order_stands_whatever_the_ids() -> None:
+    state, _ = _run(
+        [a_sheet(A, "CPT_1_Raw9.csv", None, 20), a_sheet(A, "CPT_1_Raw10.csv", None, 3)],
+        {20: trace(DEPTHS), 3: trace(DEPTHS)},
+    )  # fmt: skip
+
+    assert _standing(state) == [("CPT_1_Raw9.csv", None)]
+    assert state.folded["cpt", 3].into == 20
+
+
+def test_a_copy_that_reaches_beyond_the_one_that_stands_is_not_folded() -> None:
+    """One copy has the pore pressure, the other goes deeper: both are kept."""
+    state, chosen = _run(
+        [a_sheet(A, "a.csv", None, 1), a_sheet(A, "b.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEEP, u=None)},
+    )
+
+    assert _standing(state) == [("a.csv", None), ("b.csv", None)]
+    assert state.folded == {}
+    assert chosen == []
+
+
+def test_copies_joined_only_through_a_third_are_one_sounding() -> None:
+    """The first and the third are each near the second, and not near each other."""
+    state, _ = _run(
+        [
+            a_sheet(A, "a.csv", None, 1),
+            a_sheet(A, "b.csv", None, 2),
+            a_sheet(A, "c.csv", None, 3),
+        ],
+        {1: trace(DEPTHS, 1.0), 2: trace(DEPTHS, 1.03), 3: trace(DEPTHS, 1.06)},
+    )
+
+    assert _standing(state) == [("a.csv", None)]
+    assert state.folded["cpt", 2].evidence == {"match": "near-identical"}
+    assert state.folded["cpt", 3].evidence == {"match": "joined through another"}
+
+
+def test_a_trace_of_one_reading_matches_nothing() -> None:
+    state, _ = _run(
+        [a_sheet(A, "a.csv", None, 1), a_sheet(A, "b.csv", None, 2)],
+        {1: trace(DEPTHS[:1]), 2: trace(DEPTHS)},
+    )
+
+    assert _standing(state) == [("a.csv", None), ("b.csv", None)]
+
+
+def test_two_traces_of_one_reading_that_are_the_same_are_one() -> None:
+    state, _ = _run(
+        [a_sheet(A, "a.csv", None, 1), a_sheet(A, "b.csv", None, 2)],
+        {1: trace(DEPTHS[:1]), 2: trace(DEPTHS[:1])},
+    )
+
+    assert _standing(state) == [("a.csv", None)]
+
+
+def test_the_sounding_that_stands_takes_the_values_of_its_cluster() -> None:
+    """With the choice of values that curation uses."""
+    state = State(
+        a_picture(
+            [a_record(A)],
+            [
+                a_sheet(A, "a.xls", "Data", 1),
+                a_sheet(A, "a.xls", "Header", predrill_depth_m=1.2),
+                a_sheet(A, "a.csv", None, 2, cone_area_ratio=0.8),
+            ],
+        )
+    )
+
+    soundings.consolidate(state, Traces({1: trace(DEEP), 2: trace(DEPTHS)}), SETTINGS)
+
+    [stands] = state.sheets_of(A)
+    assert stands.cpt_id == 1
+    assert state.values_of(stands)["predrill_depth_m"] == 1.2
+    assert state.values_of(stands)["cone_area_ratio"] == 0.8
+    assert state.given[stands.key] == {
+        "predrill_depth_m": (1.2, (A, "a.xls", "Header")),
+        "cone_area_ratio": (0.8, (A, "a.csv", "")),
+    }

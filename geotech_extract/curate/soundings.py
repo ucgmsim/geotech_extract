@@ -1,0 +1,265 @@
+"""Make one sounding of the copies of a sounding within a record.
+
+A record often holds one sounding several times: in a workbook and in its
+text export, in the logger's file and in a cleaned copy. The sheets of a
+record are put into clusters of copies; of each cluster one sounding
+stands, the others that it covers are folded into it, and it takes its
+values from the sheets of its cluster.
+"""
+
+import math
+from collections.abc import Callable, Mapping, Sequence
+from itertools import combinations
+from typing import Any
+
+from geotech_extract.curate import values
+from geotech_extract.curate.picture import Readings, Sheet
+from geotech_extract.curate.state import CPT, State
+from geotech_extract.curate.traces import (
+    channels_with_data,
+    trace_depth_extent,
+    trace_score,
+)
+from geotech_extract.db import shape
+
+IDENTICAL = "identical"
+NEAR_IDENTICAL = "near-identical"
+THROUGH_ANOTHER = "joined through another"
+"""How a folded sounding is like the one that stands for it: the same
+readings; readings that agree within the tolerance; or neither, and both
+are like a third copy."""
+
+ChooseValues = Callable[[State, Sheet, Sequence[Sheet]], None]
+
+
+def match(
+    one: Sheet, other: Sheet, readings: Readings, score_max: float, step: float
+) -> str | None:
+    """Say whether two soundings are copies of one, and how alike they are.
+
+    Parameters
+    ----------
+    one : Sheet
+        A sheet with a trace.
+    other : Sheet
+        Another.
+    readings : Readings
+        Where their traces are read.
+    score_max : float
+        The score below which two traces are near-identical.
+    step : float
+        The step of the grid of depths on which two traces are compared.
+
+    Returns
+    -------
+    str or None
+        ``identical`` if they have the same readings, ``near-identical``
+        if their :func:`geotech_extract.curate.traces.trace_score` is
+        below ``score_max``, else None.
+    """
+    if one.cpt_id is None or other.cpt_id is None:
+        return None
+    if readings.fingerprint(one.cpt_id) == readings.fingerprint(other.cpt_id):
+        return IDENTICAL
+    score = trace_score(readings.trace(one.cpt_id), readings.trace(other.cpt_id), step)
+    if not math.isnan(score) and score < score_max:
+        return NEAR_IDENTICAL
+    return None
+
+
+def clusters(
+    sheets: Sequence[Sheet], readings: Readings, score_max: float, step: float
+) -> list[list[Sheet]]:
+    """Put the sheets of one record into clusters of copies.
+
+    Parameters
+    ----------
+    sheets : Sequence[Sheet]
+        The sheets a record holds, in the order of the source.
+    readings : Readings
+        Where the traces are read.
+    score_max : float
+        The score below which two traces are near-identical.
+    step : float
+        The step of the grid of depths on which two traces are compared.
+
+    Returns
+    -------
+    list[list[Sheet]]
+        The clusters, each in the order of the source. Soundings that
+        match (:func:`match`), directly or through others, are one
+        cluster. The sheets of values of a file join the cluster of the
+        first sounding of that file; those of a file without a sounding
+        are a cluster of their own.
+    """
+    traced = [sheet for sheet in sheets if sheet.cpt_id is not None]
+    group = {sheet.key: sheet.key for sheet in traced}
+
+    def top(key: tuple) -> tuple:
+        """Give the sheet that names the group of a sheet.
+
+        Parameters
+        ----------
+        key : tuple
+            The key of a sheet with a trace.
+
+        Returns
+        -------
+        tuple
+            The key of the sheet that its whole group is known by.
+        """
+        while group[key] != key:
+            group[key] = group[group[key]]
+            key = group[key]
+        return key
+
+    for one, other in combinations(traced, 2):
+        if top(one.key) != top(other.key) and match(
+            one, other, readings, score_max, step
+        ):
+            group[top(other.key)] = top(one.key)
+    first_of_file: dict[str, Sheet] = {}
+    for sheet in traced:
+        first_of_file.setdefault(sheet.source_file, sheet)
+    found: dict[tuple, list[Sheet]] = {}
+    for sheet in sheets:
+        if sheet.cpt_id is not None:
+            cluster = top(sheet.key)
+        elif sheet.source_file in first_of_file:
+            cluster = top(first_of_file[sheet.source_file].key)
+        else:
+            cluster = ("values of", sheet.source_file)
+        found.setdefault(cluster, []).append(sheet)
+    return list(found.values())
+
+
+def standing(cluster: Sequence[Sheet], readings: Readings) -> Sheet:
+    """Choose the sheet of a cluster that stands for it.
+
+    Parameters
+    ----------
+    cluster : Sequence[Sheet]
+        The sheets of a cluster, in the order of the source.
+    readings : Readings
+        Where the traces are read.
+
+    Returns
+    -------
+    Sheet
+        Among the sheets with a trace (all of them if none has one): the
+        one with the most channels that hold a value, so that a copy with
+        its pore pressure stands over one without; then the widest span
+        of depth; then the first in the order of the source.
+    """
+    traced = [sheet for sheet in cluster if sheet.cpt_id is not None]
+    if not traced:
+        return cluster[0]
+
+    def merit(sheet: Sheet) -> tuple[int, float]:
+        """Give what a sounding is preferred by.
+
+        Parameters
+        ----------
+        sheet : Sheet
+            A sheet with a trace.
+
+        Returns
+        -------
+        tuple[int, float]
+            Its channels that hold a value, and its span of depth.
+        """
+        trace = readings.trace(sheet.cpt_id)  # ty: ignore[invalid-argument-type]
+        low, high = trace_depth_extent(trace)
+        span = high - low if math.isfinite(low) and math.isfinite(high) else 0.0
+        return (channels_with_data(trace), span)
+
+    # max keeps the first of those that are equal.
+    return max(traced, key=merit)
+
+
+def _extent(sheet: Sheet, readings: Readings) -> tuple[float, float]:
+    """Give the least and greatest depth of a sheet's trace.
+
+    Parameters
+    ----------
+    sheet : Sheet
+        A sheet.
+    readings : Readings
+        Where the traces are read.
+
+    Returns
+    -------
+    tuple[float, float]
+        The two depths; not-a-number twice for a sheet without a trace.
+    """
+    if sheet.cpt_id is None:
+        return math.nan, math.nan
+    return trace_depth_extent(readings.trace(sheet.cpt_id))
+
+
+def consolidate(
+    state: State,
+    readings: Readings,
+    settings: Mapping[str, Any],
+    choose_values: ChooseValues = values.of_the_cluster,
+) -> None:
+    """Fold the copies of each sounding of each record into one.
+
+    Parameters
+    ----------
+    state : State
+        What stands; the decisions are recorded in it.
+    readings : Readings
+        Where the traces are read.
+    settings : Mapping[str, Any]
+        The settings of curation: ``fuzzy_pass.trace_score_max`` and
+        ``fuzzy_pass.trace_resample_step_m`` are used.
+    choose_values : ChooseValues, optional
+        What gives the sheet that stands its values from the sheets of
+        its cluster: it is called with the state, that sheet, and it
+        together with the sheets folded into it, before they are folded.
+        :func:`geotech_extract.curate.values.of_the_cluster` unless
+        another is given.
+
+    Notes
+    -----
+    Of each cluster of two sheets or more, a sounding whose depths lie
+    within those of the one that stands is folded into it; one that
+    reaches beyond stays a sounding of its own (one copy has the pore
+    pressure, the other goes deeper: neither is lost). A sheet of values
+    of the cluster is weighed and dropped.
+    """
+    score_max = settings["fuzzy_pass"]["trace_score_max"]
+    step = settings["fuzzy_pass"]["trace_resample_step_m"]
+    for record in list(state.picture.records.values()):
+        sheets = state.sheets_of(record.record_id)
+        if len(sheets) < 2:
+            continue
+        for cluster in clusters(sheets, readings, score_max, step):
+            if len(cluster) < 2:
+                continue
+            stands = standing(cluster, readings)
+            low, high = _extent(stands, readings)
+            covered = []
+            for sheet in cluster:
+                if sheet is stands:
+                    continue
+                its_low, its_high = _extent(sheet, readings)
+                if not (math.isfinite(its_low) and math.isfinite(its_high)) or (
+                    math.isfinite(low) and low <= its_low and its_high <= high
+                ):
+                    covered.append(sheet)
+            if not covered:
+                continue
+            choose_values(state, stands, [stands, *covered])
+            for sheet in covered:
+                if sheet.cpt_id is None:
+                    state.drop_sheet(sheet.key)
+                    continue
+                likeness = match(stands, sheet, readings, score_max, step)
+                state.fold(
+                    (CPT, sheet.cpt_id),
+                    stands.cpt_id,  # ty: ignore[invalid-argument-type]
+                    shape.SAME_SOUNDING_IN_ONE_RECORD,
+                    {"match": likeness or THROUGH_ANOTHER},
+                )
