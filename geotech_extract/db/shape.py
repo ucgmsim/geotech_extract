@@ -1,0 +1,1163 @@
+"""The tables of the database, declared once.
+
+The SQL that makes a database, its data dictionary and its vocabulary are
+all written from what is declared here (:mod:`geotech_extract.db.schema`),
+so that none of them can say something the others do not.
+
+A database holds one row for each physical test: a sounding (``cpt``), a
+borehole, a velocity profile. Two databases have these tables: the one that
+is used, in which each test stands once (``curated``), and its companion,
+which holds every reading of every file (``as extracted``).
+"""
+
+from dataclasses import dataclass
+
+from geotech_extract import constants
+from geotech_extract.cpt import supplemental_labels as labels
+
+ID_RANGES = {
+    "record": 10_000_001,
+    "cpt": 20_000_001,
+    "borehole": 30_000_001,
+    "velocity_profile": 40_000_001,
+}
+"""The first id of each kind. Each kind has a range of its own, far above
+the numbers of a source and the ids of the databases of the old shape, so
+that an id looked up as one of those finds nothing."""
+
+ID_SPAN = 10_000_000
+"""How many ids a kind has before it would reach the next kind's."""
+
+KINDS_OF_ID = tuple(ID_RANGES)
+KINDS_OF_TEST = ("cpt", "borehole", "velocity_profile")
+KINDS_OF_TEST_WITH_FINDINGS = ("cpt", "borehole")
+
+FILE_OF_THE_INVESTIGATION = "file of the investigation"
+AGS_FILE = "AGS file"
+AGS_FILE_DIGITISED = "AGS file digitised by the source"
+
+LISTED_LATITUDE_AND_LONGITUDE = "listed latitude and longitude"
+LISTED_NORTHING_AND_EASTING = "listed northing and easting"
+
+LISTED = "listed"
+NO_LONGER_LISTED = "no longer listed"
+
+IN_THE_SEATING_DRIVE = "in the seating drive"
+IN_THE_MAIN_DRIVE = "in the main drive"
+REPORTED = "reported"
+
+GROUNDWATER_LEVEL = "groundwater level"
+COLLAPSE_DEPTH = "collapse depth"
+PREDRILL_DEPTH = "predrill depth"
+CONE_AREA_RATIO = "cone area ratio"
+TERMINATION_REASON = "termination reason"
+HAMMER_EFFICIENCY = "hammer efficiency"
+QUANTITIES = (
+    GROUNDWATER_LEVEL,
+    COLLAPSE_DEPTH,
+    PREDRILL_DEPTH,
+    CONE_AREA_RATIO,
+    TERMINATION_REASON,
+    HAMMER_EFFICIENCY,
+)
+
+KINDS_OF_FINDING = (
+    labels.MEASURED,
+    labels.DERIVED,
+    labels.STATED,
+    labels.ESTIMATED,
+    labels.ASSUMED,
+    labels.NOT_ENCOUNTERED,
+    labels.NOT_GIVEN,
+    labels.REFUSED,
+    *labels.REASONS,
+)
+
+IDENTICAL_READINGS = "identical readings"
+NEAR_IDENTICAL_READINGS = "near-identical readings"
+
+SAME_SOUNDING_IN_ONE_RECORD = "same sounding in one record"
+AGS_AND_PDF_OF_ONE_BOREHOLE = "AGS and PDF of one borehole"
+SAME_TEST_IN_A_MERGED_RECORD = "same test in a merged record"
+
+READING_NOT_IN_THIS_BUILD = "reading not in this build"
+RECORD_SUPERSEDED = "record superseded at the source"
+
+AS_EXTRACTED = "as extracted"
+CURATED = "curated"
+SITE_CONTEXT = "site context"
+
+SOIL_TYPES = tuple(name.lower() for name in constants.SOIL_TYPE_TO_ID)
+
+
+@dataclass(frozen=True)
+class Column:
+    """A column of a table.
+
+    Attributes
+    ----------
+    name : str
+        The name: lower case, words joined by ``_``, the unit last.
+    type : str
+        ``INTEGER``, ``REAL`` or ``TEXT``. The database refuses any other
+        type in the column.
+    description : str
+        What the column holds, in a sentence.
+    unit : str
+        The unit of the value; empty where it has none.
+    nullable : bool
+        Whether the column may be empty, which says "not given".
+    words : tuple[str, ...]
+        The closed set of words a text column may hold; empty for a column
+        that is not limited to a set.
+    """
+
+    name: str
+    type: str
+    description: str
+    unit: str = ""
+    nullable: bool = True
+    words: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Table:
+    """A table of the database.
+
+    Attributes
+    ----------
+    name : str
+        The name: singular, lower case, words joined by ``_``.
+    description : str
+        What a row of the table is.
+    columns : tuple[Column, ...]
+        The columns, in order.
+    key : tuple[str, ...]
+        The columns that tell one row from another.
+    without_rowid : bool
+        Whether the rows are stored in the order of the key, with no row
+        number of their own: the rows of one test then lie together.
+    references : tuple[tuple[str, str, str], ...]
+        For each column that names a row of another table: the column, that
+        table and its column.
+    indexes : tuple[tuple[str, ...], ...]
+        The columns of each index beside the key.
+    """
+
+    name: str
+    description: str
+    columns: tuple[Column, ...]
+    key: tuple[str, ...]
+    without_rowid: bool = False
+    references: tuple[tuple[str, str, str], ...] = ()
+    indexes: tuple[tuple[str, ...], ...] = ()
+
+
+def _integer(
+    name: str, description: str, unit: str = "", nullable: bool = True
+) -> Column:
+    return Column(name, "INTEGER", description, unit, nullable)
+
+
+def _real(name: str, description: str, unit: str = "", nullable: bool = True) -> Column:
+    return Column(name, "REAL", description, unit, nullable)
+
+
+def _text(
+    name: str,
+    description: str,
+    nullable: bool = True,
+    words: tuple[str, ...] = (),
+) -> Column:
+    return Column(name, "TEXT", description, "", nullable, words)
+
+
+def _channel(prefix: str, of_what: str) -> tuple[Column, ...]:
+    return (
+        _text(
+            f"{prefix}_header_as_written",
+            f"The header of the column that was read as {of_what}, as the file "
+            "writes it.",
+        ),
+        _text(
+            f"{prefix}_unit_stated",
+            f"The unit the file states for {of_what}; empty if it states none.",
+        ),
+        _real(
+            f"{prefix}_factor",
+            f"The factor by which {of_what} was multiplied to bring it to the "
+            "unit of the database; 1 if it was left as written.",
+        ),
+    )
+
+
+_RECORD = Table(
+    "record",
+    "An investigation record of a source: one upload to it, which may hold "
+    "several tests.",
+    (
+        _integer(
+            "record_id",
+            "The number of the record in this database: given once, never "
+            "given again, and not the number of the source.",
+            nullable=False,
+        ),
+        _text("source", "The source the record is from.", nullable=False),
+        _text(
+            "source_record_id",
+            "The id of the record in its source, as text.",
+            nullable=False,
+        ),
+        _text(
+            "source_type",
+            "The type of investigation as the source lists it.",
+            nullable=False,
+        ),
+        _text("investigation_name", "The source's name for the investigation."),
+        _real(
+            "latitude",
+            "The latitude of the investigation (WGS 84); empty if the source "
+            "gives no place.",
+            "degrees",
+        ),
+        _real(
+            "longitude",
+            "The longitude of the investigation (WGS 84); empty if the source "
+            "gives no place.",
+            "degrees",
+        ),
+        _text(
+            "position_origin",
+            "Which of the places the source lists the latitude and longitude "
+            "were taken from.",
+            words=(LISTED_LATITUDE_AND_LONGITUDE, LISTED_NORTHING_AND_EASTING),
+        ),
+        _real(
+            "position_discrepancy_m",
+            "Where the source lists a latitude and longitude and a northing "
+            "and easting: how far apart the two places are.",
+            "m",
+        ),
+        _text(
+            "investigation_date",
+            "The day the investigation ended (YYYY-MM-DD); empty where the "
+            "source gives none or a placeholder.",
+        ),
+        _text(
+            "source_created_at",
+            "When the source says the record was created (UTC).",
+        ),
+        _text(
+            "source_modified_at",
+            "When the source says the record was last changed (UTC).",
+        ),
+        _text(
+            "source_status",
+            "Whether the source still lists the record.",
+            nullable=False,
+            words=(LISTED, NO_LONGER_LISTED),
+        ),
+        _integer(
+            "merged_into_record_id",
+            "In the curated database: the record that now holds this record's "
+            "tests, where it was merged into another.",
+        ),
+    ),
+    key=("record_id",),
+    references=(("merged_into_record_id", "record", "record_id"),),
+    indexes=(("source", "source_record_id"), ("merged_into_record_id",)),
+)
+
+_CPT = Table(
+    "cpt",
+    "A sounding: one cone penetration test, with the values its files give "
+    "beside the trace.",
+    (
+        _integer(
+            "cpt_id",
+            "The number of the sounding: that of the reading that stands for "
+            "it, given once and never given again.",
+            nullable=False,
+        ),
+        _integer("record_id", "The record the sounding is of.", nullable=False),
+        _text("source_file", "The file the trace was read from.", nullable=False),
+        _text(
+            "source_sheet",
+            "The sheet the trace was read from; empty for a file without sheets.",
+        ),
+        _text(
+            "source_location",
+            "The location within the file, for a file that holds the traces of "
+            "several locations.",
+        ),
+        _text(
+            "trace_origin",
+            "What kind of file the trace was read from.",
+            nullable=False,
+            words=(FILE_OF_THE_INVESTIGATION, AGS_FILE, AGS_FILE_DIGITISED),
+        ),
+        _real("min_depth_m", "The depth of the shallowest reading.", "m"),
+        _real("max_depth_m", "The depth of the deepest reading.", "m"),
+        _integer(
+            "reading_count", "The number of readings of the trace.", nullable=False
+        ),
+        _real(
+            "measured_gwl_m",
+            "The depth of the groundwater that was measured, derived or "
+            "stated; never one that was assumed or estimated.",
+            "m",
+        ),
+        _text(
+            "measured_gwl_kind",
+            "How the file gives measured_gwl_m.",
+            words=labels.LEVEL_KINDS,
+        ),
+        _real(
+            "assumed_gwl_m",
+            "The depth of the groundwater that the investigators assumed or estimated.",
+            "m",
+        ),
+        _text(
+            "assumed_gwl_kind",
+            "How the file gives assumed_gwl_m.",
+            words=labels.ASSUMED_KINDS,
+        ),
+        _real(
+            "collapse_depth_m",
+            "The depth at which the hole was found collapsed.",
+            "m",
+        ),
+        _real(
+            "predrill_depth_m",
+            "The depth to which the ground was drilled out before the sounding.",
+            "m",
+        ),
+        _real("cone_area_ratio", "The net area ratio of the cone, between 0 and 1."),
+        _text(
+            "termination_class",
+            "The class of the reason the sounding ended.",
+            words=labels.REASONS,
+        ),
+        _text(
+            "termination_as_written",
+            "The reason the sounding ended, as the file words it.",
+        ),
+    ),
+    key=("cpt_id",),
+    references=(("record_id", "record", "record_id"),),
+    indexes=(("record_id",),),
+)
+
+_CPT_READING = Table(
+    "cpt_reading",
+    "One reading of a sounding's trace.",
+    (
+        _integer("cpt_id", "The sounding.", nullable=False),
+        _integer(
+            "reading_number",
+            "The place of the reading in the trace, from 1 in order of depth; "
+            "not kept from one build to the next.",
+            nullable=False,
+        ),
+        _real("depth_m", "The depth of the reading.", "m", nullable=False),
+        _real("qc_mpa", "The cone resistance.", "MPa"),
+        _real("fs_mpa", "The sleeve friction.", "MPa"),
+        _real("u2_mpa", "The pore pressure behind the cone.", "MPa"),
+    ),
+    key=("cpt_id", "reading_number"),
+    without_rowid=True,
+    references=(("cpt_id", "cpt", "cpt_id"),),
+)
+
+_CPT_TRACE_SOURCE = Table(
+    "cpt_trace_source",
+    "How the trace of a sounding was read from its file.",
+    (
+        _integer("cpt_id", "The sounding.", nullable=False),
+        *_channel("depth", "the depth"),
+        *_channel("qc", "the cone resistance"),
+        *_channel("fs", "the sleeve friction"),
+        *_channel("u2", "the pore pressure"),
+        _text(
+            "stated_conversions",
+            "The conversions of unit that the file's own words called for.",
+        ),
+        _text(
+            "judged_conversions",
+            "The conversions of unit that the reader judged from the values, "
+            "the file not stating the unit.",
+        ),
+        _text(
+            "reader_marks",
+            "What the reader remarked of the sheet, such as a unit in doubt.",
+        ),
+    ),
+    key=("cpt_id",),
+    references=(("cpt_id", "cpt", "cpt_id"),),
+)
+
+_BOREHOLE = Table(
+    "borehole",
+    "A borehole: its standard penetration tests and the layers of its log.",
+    (
+        _integer(
+            "borehole_id",
+            "The number of the borehole: that of the reading that stands for "
+            "it, given once and never given again.",
+            nullable=False,
+        ),
+        _integer("record_id", "The record the borehole is of.", nullable=False),
+        _text(
+            "source_file",
+            "The file of the reading whose number the borehole carries.",
+            nullable=False,
+        ),
+        _text(
+            "source_file_kind",
+            "The kind of that file.",
+            nullable=False,
+            words=("AGS", "PDF"),
+        ),
+        _text(
+            "spt_source_file",
+            "The file the tests were taken from; empty if the borehole has none.",
+        ),
+        _text(
+            "soil_source_file",
+            "The file the soil layers were taken from; empty if the borehole has none.",
+        ),
+        _real(
+            "hammer_efficiency_percent",
+            "The energy ratio of the hammer, where one figure holds for the "
+            "whole borehole.",
+            "%",
+        ),
+        _real(
+            "measured_gwl_m",
+            "The depth of the groundwater adopted from the water readings of "
+            "the borehole.",
+            "m",
+        ),
+        _real("borehole_diameter_mm", "The diameter of the borehole.", "mm"),
+        _real("casing_diameter_mm", "The diameter of the casing.", "mm"),
+    ),
+    key=("borehole_id",),
+    references=(("record_id", "record", "record_id"),),
+    indexes=(("record_id",),),
+)
+
+_SPT_TEST = Table(
+    "spt_test",
+    "One standard penetration test of a borehole.",
+    (
+        _integer("borehole_id", "The borehole.", nullable=False),
+        _integer(
+            "test_number",
+            "The place of the test in the borehole, from 1 in order of depth; "
+            "not kept from one build to the next.",
+            nullable=False,
+        ),
+        _real("depth_m", "The depth of the test.", "m", nullable=False),
+        _integer(
+            "n_value",
+            "The blows of a complete main drive of 300 mm; empty if the main "
+            "drive was not completed or the file does not let it be known.",
+        ),
+        _text(
+            "refusal",
+            "Where the ground stopped the test; empty for a test that was "
+            "completed, and where the file does not say.",
+            words=(IN_THE_SEATING_DRIVE, IN_THE_MAIN_DRIVE, REPORTED),
+        ),
+        _integer(
+            "main_drive_blows",
+            "The blows counted over the main drive, where the file gives its "
+            "blows by increment.",
+        ),
+        _real(
+            "main_drive_penetration_mm",
+            "How far the main drive went, where the file gives its blows by increment.",
+            "mm",
+        ),
+        _text(
+            "main_as_written",
+            "The blows of the main drive as the file writes them (ISPT_MAIN of "
+            "an AGS file; the count read from a PDF).",
+        ),
+        _text(
+            "nval_as_written",
+            "The N value as the file writes it (ISPT_NVAL of an AGS file).",
+        ),
+        _text(
+            "reported_as_written",
+            "The result as the file reports it in words (ISPT_REP of an AGS file).",
+        ),
+        _real(
+            "hammer_efficiency_percent",
+            "The energy ratio of the hammer for this test, where the file "
+            "gives it by test.",
+            "%",
+        ),
+    ),
+    key=("borehole_id", "test_number"),
+    without_rowid=True,
+    references=(("borehole_id", "borehole", "borehole_id"),),
+)
+
+_SOIL_LAYER = Table(
+    "soil_layer",
+    "One layer of a borehole's log.",
+    (
+        _integer("borehole_id", "The borehole.", nullable=False),
+        _integer(
+            "layer_number",
+            "The place of the layer in the log, from 1 downward; not kept "
+            "from one build to the next.",
+            nullable=False,
+        ),
+        _real("top_depth_m", "The depth of the top of the layer.", "m", nullable=False),
+        _real(
+            "bottom_depth_m",
+            "The depth of the bottom of the layer; empty where the log does "
+            "not give it.",
+            "m",
+        ),
+    ),
+    key=("borehole_id", "layer_number"),
+    without_rowid=True,
+    references=(("borehole_id", "borehole", "borehole_id"),),
+)
+
+_SOIL_LAYER_TYPE = Table(
+    "soil_layer_type",
+    "A soil type that the log names for a layer; a layer can have several.",
+    (
+        _integer("borehole_id", "The borehole.", nullable=False),
+        _integer("layer_number", "The layer of soil_layer.", nullable=False),
+        _text("soil_type", "The soil type.", nullable=False, words=SOIL_TYPES),
+    ),
+    key=("borehole_id", "layer_number", "soil_type"),
+    without_rowid=True,
+    references=(("borehole_id", "borehole", "borehole_id"),),
+)
+
+_DENSITY_LAYER = Table(
+    "density_layer",
+    "A stretch of a borehole's log for which it gives a term of density or "
+    "consistency.",
+    (
+        _integer("borehole_id", "The borehole.", nullable=False),
+        _integer(
+            "layer_number",
+            "The place of the stretch in the log, from 1 downward; not kept "
+            "from one build to the next.",
+            nullable=False,
+        ),
+        _real(
+            "top_depth_m", "The depth of the top of the stretch.", "m", nullable=False
+        ),
+        _real(
+            "bottom_depth_m",
+            "The depth of the bottom of the stretch; empty where the log does "
+            "not give it.",
+            "m",
+        ),
+        _text("density_term", "The term, as the log words it."),
+    ),
+    key=("borehole_id", "layer_number"),
+    without_rowid=True,
+    references=(("borehole_id", "borehole", "borehole_id"),),
+)
+
+_VELOCITY_PROFILE = Table(
+    "velocity_profile",
+    "A measured profile of wave velocity: the velocity of one wave from one "
+    "column of one sheet.",
+    (
+        _integer(
+            "velocity_profile_id",
+            "The number of the profile, given once and never given again.",
+            nullable=False,
+        ),
+        _integer("record_id", "The record the profile is of.", nullable=False),
+        _text("wave_type", "The wave.", nullable=False, words=("S", "P")),
+        _text(
+            "depth_kind",
+            "Whether each reading is of an interval or of one depth.",
+            nullable=False,
+            words=("interval", "point"),
+        ),
+        _text(
+            "sounding_match",
+            "Whether the sheet of the profile is known to be of the record's "
+            "own investigation.",
+            nullable=False,
+            words=("matched", "only", "unmatched"),
+        ),
+        _text("source_file", "The file the profile was read from.", nullable=False),
+        _text(
+            "source_sheet",
+            "The sheet the profile was read from; empty for a file without sheets.",
+        ),
+        _text(
+            "source_column",
+            "The header of the column of velocities, as the file writes it.",
+            nullable=False,
+        ),
+        _text(
+            "test_comment",
+            "The comment the file gives about its test, word for word.",
+        ),
+    ),
+    key=("velocity_profile_id",),
+    references=(("record_id", "record", "record_id"),),
+    indexes=(("record_id",),),
+)
+
+_VELOCITY_READING = Table(
+    "velocity_reading",
+    "One reading of a velocity profile.",
+    (
+        _integer("velocity_profile_id", "The profile.", nullable=False),
+        _integer(
+            "reading_number",
+            "The place of the reading in the profile, from 1; not kept from "
+            "one build to the next.",
+            nullable=False,
+        ),
+        _real("top_depth_m", "The top of the interval, in an interval profile.", "m"),
+        _real(
+            "bottom_depth_m", "The bottom of the interval, in an interval profile.", "m"
+        ),
+        _real("depth_m", "The depth the file gives, in a point profile.", "m"),
+        _real("velocity_m_per_s", "The wave velocity.", "m/s", nullable=False),
+        _real(
+            "lower_bound_m_per_s",
+            "The lower bound the file gives for the velocity, if any.",
+            "m/s",
+        ),
+        _real(
+            "upper_bound_m_per_s",
+            "The upper bound the file gives for the velocity, if any.",
+            "m/s",
+        ),
+    ),
+    key=("velocity_profile_id", "reading_number"),
+    without_rowid=True,
+    references=(("velocity_profile_id", "velocity_profile", "velocity_profile_id"),),
+)
+
+_FINDING = Table(
+    "finding",
+    "A value that a reader found beside a test, whether or not it became the "
+    "value of the test.",
+    (
+        _integer(
+            "finding_id",
+            "The number of the finding within this build; not kept from one "
+            "build to the next.",
+            nullable=False,
+        ),
+        _integer("record_id", "The record in whose file it was found.", nullable=False),
+        _text(
+            "test_kind",
+            "The kind of test the finding is of.",
+            nullable=False,
+            words=KINDS_OF_TEST_WITH_FINDINGS,
+        ),
+        _text("source_file", "The file it was read from.", nullable=False),
+        _text(
+            "source_sheet",
+            "The sheet it was read from; empty for a file without sheets.",
+        ),
+        _integer(
+            "label_row",
+            "The row of the value's label in the sheet, from 0; empty for a "
+            "file without sheets.",
+        ),
+        _integer(
+            "label_column",
+            "The column of the value's label in the sheet, from 0; empty for "
+            "a file without sheets.",
+        ),
+        _text("quantity", "What the value is of.", nullable=False, words=QUANTITIES),
+        _real(
+            "value",
+            "The value: a depth in metres, a ratio, or a percentage; empty "
+            "for a reason, and for a finding that there is no value.",
+        ),
+        _text(
+            "kind",
+            "What kind of figure it is; for a reason, its class.",
+            nullable=False,
+            words=KINDS_OF_FINDING,
+        ),
+        _text("label_as_written", "The label of the value, as the file writes it."),
+        _text("value_as_written", "The value, as the file writes it."),
+        _text(
+            "note",
+            "What was done to the value as written, or why there is none.",
+        ),
+    ),
+    key=("finding_id",),
+    references=(("record_id", "record", "record_id"),),
+    indexes=(("record_id",),),
+)
+
+_VALUE_SOURCE = Table(
+    "value_source",
+    "The finding that gave a value of a test: one finding can give its value "
+    "to several tests of a record.",
+    (
+        _text(
+            "test_kind",
+            "The kind of test.",
+            nullable=False,
+            words=KINDS_OF_TEST_WITH_FINDINGS,
+        ),
+        _integer("test_id", "The cpt_id or borehole_id of the test.", nullable=False),
+        _integer("finding_id", "The finding.", nullable=False),
+        _text("quantity", "What the value is of.", nullable=False, words=QUANTITIES),
+    ),
+    key=("test_kind", "test_id", "finding_id"),
+    without_rowid=True,
+    references=(("finding_id", "finding", "finding_id"),),
+    indexes=(("finding_id",),),
+)
+
+_CURATION_RUN = Table(
+    "curation_run",
+    "The run that made the curated database from its companion.",
+    (
+        _integer("run_id", "The number of the run.", nullable=False),
+        _text("started_at", "When the run began (UTC).", nullable=False),
+        _text("finished_at", "When the run ended (UTC)."),
+        _text(
+            "package_version", "The version of the package that ran.", nullable=False
+        ),
+        _text("git_commit", "The commit of the package that ran.", nullable=False),
+        _text("settings", "The settings of the run, as JSON.", nullable=False),
+    ),
+    key=("run_id",),
+)
+
+_MERGED_RECORD = Table(
+    "merged_record",
+    "A record whose tests another record now holds, because the two hold the "
+    "same test.",
+    (
+        _integer("merged_record_id", "The record that was merged.", nullable=False),
+        _integer("into_record_id", "The record that holds its tests.", nullable=False),
+        _text(
+            "rule",
+            "The rule by which the two were found to hold the same test.",
+            nullable=False,
+            words=(IDENTICAL_READINGS, NEAR_IDENTICAL_READINGS),
+        ),
+        _real("distance_m", "How far apart the two records are listed.", "m"),
+        _text("evidence", "What the rule compared, as JSON."),
+    ),
+    key=("merged_record_id",),
+    references=(
+        ("merged_record_id", "record", "record_id"),
+        ("into_record_id", "record", "record_id"),
+    ),
+    indexes=(("into_record_id",),),
+)
+
+_MERGED_TEST = Table(
+    "merged_test",
+    "A reading that is not a row of its own, because another reading stands "
+    "for the same test.",
+    (
+        _text("test_kind", "The kind of test.", nullable=False, words=KINDS_OF_TEST),
+        _integer(
+            "merged_test_id",
+            "The number of the reading that was merged.",
+            nullable=False,
+        ),
+        _integer(
+            "into_test_id", "The number of the test that stands for it.", nullable=False
+        ),
+        _text(
+            "rule",
+            "Why the two are one test.",
+            nullable=False,
+            words=(
+                SAME_SOUNDING_IN_ONE_RECORD,
+                AGS_AND_PDF_OF_ONE_BOREHOLE,
+                SAME_TEST_IN_A_MERGED_RECORD,
+            ),
+        ),
+        _text("evidence", "What the rule compared, as JSON."),
+    ),
+    key=("test_kind", "merged_test_id"),
+    without_rowid=True,
+    indexes=(("test_kind", "into_test_id"),),
+)
+
+_REJECTED_TEST = Table(
+    "rejected_test",
+    "A reading that was left out of the curated database for a fault of its data.",
+    (
+        _text("test_kind", "The kind of test.", nullable=False, words=KINDS_OF_TEST),
+        _integer("test_id", "The number of the reading.", nullable=False),
+        _integer("record_id", "The record it is of.", nullable=False),
+        _text("reason", "Why it was left out.", nullable=False),
+        _text("detail", "What was found, as JSON."),
+    ),
+    key=("test_kind", "test_id"),
+    without_rowid=True,
+    indexes=(("record_id",),),
+)
+
+_REJECTED_RECORD = Table(
+    "rejected_record",
+    "A record that has no row in the curated database, because every one of "
+    "its readings was left out.",
+    (
+        _integer("record_id", "The record.", nullable=False),
+        _text("reason", "Why it has no row.", nullable=False),
+        _integer(
+            "tests_rejected", "How many of its readings were left out.", nullable=False
+        ),
+    ),
+    key=("record_id",),
+)
+
+_RETIRED_ID = Table(
+    "retired_id",
+    "An id that an earlier build gave to a record or a reading that is not in "
+    "this build.",
+    (
+        _text("kind", "What the id was of.", nullable=False, words=KINDS_OF_ID),
+        _integer("id", "The id.", nullable=False),
+        _integer(
+            "record_id",
+            "The record it belonged to.",
+        ),
+        _text(
+            "was",
+            "What it was: the source and its record id, and for a reading the "
+            "file and sheet.",
+            nullable=False,
+        ),
+        _text("last_build_id", "The last build that held it.", nullable=False),
+        _text(
+            "reason",
+            "Why it is not in this build.",
+            nullable=False,
+            words=(READING_NOT_IN_THIS_BUILD, RECORD_SUPERSEDED),
+        ),
+    ),
+    key=("kind", "id"),
+    without_rowid=True,
+)
+
+_ID_REGISTRY = Table(
+    "id_registry",
+    "Every id ever given, with what it was given to: a copy of the registry "
+    "from which the next build numbers.",
+    (
+        _text("kind", "What the id is of.", nullable=False, words=KINDS_OF_ID),
+        _integer("id", "The id.", nullable=False),
+        _text("source", "The source of the record.", nullable=False),
+        _text(
+            "source_record_id", "The id of the record in its source.", nullable=False
+        ),
+        _text(
+            "source_created_at",
+            "When the source says the record was created; with the two "
+            "before it, what a record is known by.",
+        ),
+        _text(
+            "reading_key",
+            "What a reading is known by within its record, as a JSON list; "
+            "an empty list for a record.",
+            nullable=False,
+        ),
+        _text(
+            "fingerprint",
+            "A fingerprint of the content of a reading, by which it is known "
+            "under another file name.",
+        ),
+        _text("first_build_id", "The build that gave the id.", nullable=False),
+        _text("last_build_id", "The last build that held it.", nullable=False),
+    ),
+    key=("kind", "id"),
+    without_rowid=True,
+)
+
+_BUILD_INFO = Table(
+    "build_info",
+    "What this database is and how it was built: one row.",
+    (
+        _text(
+            "build_id",
+            "The id of the build, shared by the databases of one build.",
+            nullable=False,
+        ),
+        _text(
+            "role",
+            "Which of the databases of a build this is.",
+            nullable=False,
+            words=(AS_EXTRACTED, CURATED, SITE_CONTEXT),
+        ),
+        _integer(
+            "schema_version",
+            "The version of the shape of the database.",
+            nullable=False,
+        ),
+        _text(
+            "package_version",
+            "The version of the package that built it.",
+            nullable=False,
+        ),
+        _text("git_commit", "The commit of the package that built it.", nullable=False),
+        _text("built_at", "When it was built (UTC).", nullable=False),
+        _text(
+            "catalog",
+            "The catalog of records the build is based on: its file name and SHA-256.",
+            nullable=False,
+        ),
+        _text("settings", "The settings of the build, as JSON.", nullable=False),
+    ),
+    key=("build_id",),
+)
+
+_DATA_DICTIONARY = Table(
+    "data_dictionary",
+    "Every column of the database, with its unit and what it holds.",
+    (
+        _text("table_name", "The table.", nullable=False),
+        _text("column_name", "The column.", nullable=False),
+        _text("declared_type", "The type of the column.", nullable=False),
+        _text("unit", "The unit of the column; empty where it has none."),
+        _text("description", "What the column holds.", nullable=False),
+    ),
+    key=("table_name", "column_name"),
+    without_rowid=True,
+)
+
+_VOCABULARY = Table(
+    "vocabulary",
+    "Every word of every closed set of words, with its meaning.",
+    (
+        _text("table_name", "The table.", nullable=False),
+        _text("column_name", "The column that holds the word.", nullable=False),
+        _text("word", "The word.", nullable=False),
+        _text("meaning", "What the word means.", nullable=False),
+    ),
+    key=("table_name", "column_name", "word"),
+    without_rowid=True,
+)
+
+TABLES: tuple[Table, ...] = (
+    _RECORD,
+    _CPT,
+    _CPT_READING,
+    _CPT_TRACE_SOURCE,
+    _BOREHOLE,
+    _SPT_TEST,
+    _SOIL_LAYER,
+    _SOIL_LAYER_TYPE,
+    _DENSITY_LAYER,
+    _VELOCITY_PROFILE,
+    _VELOCITY_READING,
+    _FINDING,
+    _VALUE_SOURCE,
+    _CURATION_RUN,
+    _MERGED_RECORD,
+    _MERGED_TEST,
+    _REJECTED_TEST,
+    _REJECTED_RECORD,
+    _RETIRED_ID,
+    _ID_REGISTRY,
+    _BUILD_INFO,
+    _DATA_DICTIONARY,
+    _VOCABULARY,
+)
+"""The tables, in an order in which each can be made after those it names."""
+
+
+def table(name: str) -> Table:
+    """Give the table of a name.
+
+    Parameters
+    ----------
+    name : str
+        The name of a table of ``TABLES``.
+
+    Returns
+    -------
+    Table
+        The table.
+
+    Raises
+    ------
+    KeyError
+        If no table has the name.
+    """
+    for candidate in TABLES:
+        if candidate.name == name:
+            return candidate
+    raise KeyError(name)
+
+
+_KIND_OF_ID = {
+    "record": "A record.",
+    "cpt": "A reading of a sounding.",
+    "borehole": "A reading of a borehole.",
+    "velocity_profile": "A velocity profile.",
+}
+_KIND_OF_TEST = {
+    "cpt": "A sounding.",
+    "borehole": "A borehole.",
+    "velocity_profile": "A velocity profile.",
+}
+_KIND_OF_LEVEL = {
+    labels.MEASURED: "The file says the level was measured (dipped).",
+    labels.DERIVED: "The file says the level was derived, as from the pore "
+    "pressure of the sounding.",
+    labels.STATED: "The file gives the level and does not say how it was got.",
+    labels.ESTIMATED: "The file says the level was estimated.",
+    labels.ASSUMED: "The file says the level was assumed.",
+}
+_CLASS_OF_REASON = {
+    labels.TARGET_DEPTH: "The sounding reached the depth it was meant to.",
+    labels.TIP_RESISTANCE: "The cone resistance reached the limit.",
+    labels.TOTAL_LOAD: "The total load or thrust reached the limit.",
+    labels.SLEEVE_FRICTION: "The sleeve friction reached the limit.",
+    labels.INCLINATION: "The cone leaned too far.",
+    labels.ANCHOR_OR_REACTION: "The anchors or the reaction of the rig gave way.",
+    labels.RODS: "The rods bent or were at risk.",
+    labels.REFUSAL: "The file says the sounding was refused and not by what.",
+    labels.OTHER: "Another reason, which termination_as_written gives.",
+    labels.TARGET_NOT_REACHED: "The file says the target depth was not reached "
+    "and not why.",
+}
+_QUANTITY = {
+    GROUNDWATER_LEVEL: "The depth of the groundwater.",
+    COLLAPSE_DEPTH: "The depth at which the hole was found collapsed.",
+    PREDRILL_DEPTH: "The depth to which the ground was drilled out before the "
+    "sounding.",
+    CONE_AREA_RATIO: "The net area ratio of the cone.",
+    TERMINATION_REASON: "The reason the sounding ended.",
+    HAMMER_EFFICIENCY: "The energy ratio of the hammer, in percent.",
+}
+_KIND_OF_FINDING = {
+    **_KIND_OF_LEVEL,
+    labels.NOT_ENCOUNTERED: "The file says no groundwater was met.",
+    labels.NOT_GIVEN: "The file has the label and no value under it.",
+    labels.REFUSED: "A value was read and not accepted; the note says why.",
+    **_CLASS_OF_REASON,
+}
+_SOIL_TYPE = {
+    soil_type: f"The log names {soil_type} in the layer." for soil_type in SOIL_TYPES
+}
+
+
+def _meanings() -> dict[tuple[str, str, str], str]:
+    by_column: dict[tuple[str, str], dict[str, str]] = {
+        ("record", "position_origin"): {
+            LISTED_LATITUDE_AND_LONGITUDE: "The source lists a latitude and "
+            "longitude for the record.",
+            LISTED_NORTHING_AND_EASTING: "The source lists no latitude and "
+            "longitude; they were worked out from its northing and easting.",
+        },
+        ("record", "source_status"): {
+            LISTED: "The source lists the record.",
+            NO_LONGER_LISTED: "The source listed the record once and no longer "
+            "does; its files were got while it did.",
+        },
+        ("cpt", "trace_origin"): {
+            FILE_OF_THE_INVESTIGATION: "A file the investigators made: a "
+            "workbook, a text file, a logger's file.",
+            AGS_FILE: "An AGS file, read because no other file of the record "
+            "gave the trace.",
+            AGS_FILE_DIGITISED: "An AGS file that the source made itself by "
+            "digitising the other files of the record.",
+        },
+        ("cpt", "measured_gwl_kind"): {
+            word: _KIND_OF_LEVEL[word] for word in labels.LEVEL_KINDS
+        },
+        ("cpt", "assumed_gwl_kind"): {
+            word: _KIND_OF_LEVEL[word] for word in labels.ASSUMED_KINDS
+        },
+        ("cpt", "termination_class"): _CLASS_OF_REASON,
+        ("borehole", "source_file_kind"): {
+            "AGS": "An AGS file: the data as the investigators exchanged them.",
+            "PDF": "A PDF of the borehole's log, read from its text.",
+        },
+        ("spt_test", "refusal"): {
+            IN_THE_SEATING_DRIVE: "The ground stopped the sampler in the first "
+            "150 mm, so no main drive was driven.",
+            IN_THE_MAIN_DRIVE: "The ground stopped the sampler in the main "
+            "drive, short of 300 mm.",
+            REPORTED: "The file says the test was refused and not where.",
+        },
+        ("soil_layer_type", "soil_type"): _SOIL_TYPE,
+        ("velocity_profile", "wave_type"): {
+            "S": "A shear wave.",
+            "P": "A pressure wave.",
+        },
+        ("velocity_profile", "depth_kind"): {
+            "interval": "Each reading has a top and a bottom depth.",
+            "point": "Each reading has the one depth the file gives.",
+        },
+        ("velocity_profile", "sounding_match"): {
+            "matched": "The name of the sheet agrees with the record's "
+            "investigation name.",
+            "only": "The name says nothing and no other sheet of the file "
+            "has a profile.",
+            "unmatched": "The name says nothing and other sheets of the file "
+            "have profiles too.",
+        },
+        ("finding", "test_kind"): {
+            word: _KIND_OF_TEST[word] for word in KINDS_OF_TEST_WITH_FINDINGS
+        },
+        ("finding", "quantity"): _QUANTITY,
+        ("finding", "kind"): _KIND_OF_FINDING,
+        ("value_source", "test_kind"): {
+            word: _KIND_OF_TEST[word] for word in KINDS_OF_TEST_WITH_FINDINGS
+        },
+        ("value_source", "quantity"): _QUANTITY,
+        ("merged_record", "rule"): {
+            IDENTICAL_READINGS: "A test of each record has exactly the same readings.",
+            NEAR_IDENTICAL_READINGS: "A test of each record has readings that "
+            "agree within the tolerances of the run, and the records agree in "
+            "place and date.",
+        },
+        ("merged_test", "test_kind"): _KIND_OF_TEST,
+        ("merged_test", "rule"): {
+            SAME_SOUNDING_IN_ONE_RECORD: "Two files or sheets of one record "
+            "hold the same sounding.",
+            AGS_AND_PDF_OF_ONE_BOREHOLE: "The AGS file and the PDF of one "
+            "record are readings of the same borehole.",
+            SAME_TEST_IN_A_MERGED_RECORD: "The reading is of a record that "
+            "was merged into another, which holds the same test.",
+        },
+        ("rejected_test", "test_kind"): _KIND_OF_TEST,
+        ("retired_id", "kind"): _KIND_OF_ID,
+        ("retired_id", "reason"): {
+            READING_NOT_IN_THIS_BUILD: "The files of this build did not give "
+            "the reading: its file is gone or changed, or is no longer read.",
+            RECORD_SUPERSEDED: "The source gave the record's number to another "
+            "investigation.",
+        },
+        ("id_registry", "kind"): _KIND_OF_ID,
+        ("build_info", "role"): {
+            AS_EXTRACTED: "Every reading of every file, before curation.",
+            CURATED: "One row for each physical test: the database to use.",
+            SITE_CONTEXT: "Place names and model values of each record.",
+        },
+    }
+    return {
+        (table_name, column_name, word): meaning
+        for (table_name, column_name), words in by_column.items()
+        for word, meaning in words.items()
+    }
+
+
+WORDS: dict[tuple[str, str, str], str] = _meanings()
+"""The meaning of each word of each closed set, by table, column and word."""
