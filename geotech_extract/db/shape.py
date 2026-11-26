@@ -460,13 +460,20 @@ _SPT_TEST = Table(
         _real("depth_m", "The depth of the test.", "m", nullable=False),
         _integer(
             "n_value",
-            "The blows of a complete main drive of 300 mm; empty if the main "
-            "drive was not completed or the file does not let it be known.",
+            "The N value: the blows of a complete main drive of 300 mm where the "
+            "file gives its blows by increment; else the total the file gives "
+            "(ISPT_MAIN, else ISPT_NVAL, of an AGS file; the one count of a PDF). "
+            "A total of 50 or more that comes with no word of refusal is kept as "
+            "it is written: it may be the count of a drive that was stopped at 50 "
+            "blows. Empty where the file says or shows that the test was refused, "
+            "where the main drive stopped short, and where the file does not let "
+            "the count be known.",
         ),
         _text(
             "refusal",
-            "Where the ground stopped the test; empty for a test that was "
-            "completed, and where the file does not say.",
+            "Where the ground stopped the test, where the file says or shows it; "
+            "empty otherwise. Empty does not say that the main drive was completed: "
+            "see n_value.",
             words=(IN_THE_SEATING_DRIVE, IN_THE_MAIN_DRIVE, REPORTED),
         ),
         _integer(

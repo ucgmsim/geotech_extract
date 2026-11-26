@@ -62,14 +62,19 @@ def utc(listed: object) -> str | None:
     ----------
     listed : object
         A time as a source lists it, with its offset from UTC or a ``Z``
-        (``2024-10-17T11:49:08.2+12:00``, ``2026-11-10T00:59:55.9324762Z``);
-        a time without either is taken to be in UTC.
+        (``2024-10-17T11:49:08.2+12:00``, ``2026-11-10T00:59:55.9324762Z``).
 
     Returns
     -------
     str or None
         The time as ``YYYY-MM-DDTHH:MM:SSZ``, without the fraction of its
         second; None if none is given.
+
+    Raises
+    ------
+    ValueError
+        If the time has neither: a record is known by the time it was
+        created, and a guess at its zone would be a guess at the record.
     """
     text = _given(listed)
     if text is None:
@@ -78,7 +83,10 @@ def utc(listed: object) -> str | None:
     text = _FRACTION.sub(r".\1", str(text)).replace("Z", "+00:00")
     moment = datetime.fromisoformat(text)
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=UTC)
+        raise ValueError(
+            f"the time {listed!r} does not say its offset from UTC, so it is not "
+            "known what moment it is"
+        )
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -181,7 +189,8 @@ def load(
     ValueError
         If the index does not say where the places of its records came
         from (it was made by an earlier version), or a record is in a
-        state that is not known. A record whose catalog gives it no state
+        state that is not known, has no type, or has a time that does not
+        say its offset from UTC. A record whose catalog gives it no state
         is listed.
     KeyError
         If a record with data is not in the index.
@@ -213,6 +222,9 @@ def load(
             raise ValueError(
                 f"record {record[1]} is in a state that is not known: {state!r}"
             )
+        source_type = _given(row.get("Type"))
+        if source_type is None:
+            raise ValueError(f"record {record[1]} has no type in the index")
         connection.execute(
             "INSERT INTO record (record_id, source, source_record_id, source_type,"
             " investigation_name, latitude, longitude, position_origin,"
@@ -223,7 +235,7 @@ def load(
                 record_id,
                 source,
                 record[1],
-                str(_given(row.get("Type"))),
+                str(source_type),
                 _given(row.get("InvestigationId")),
                 *_place(row),
                 day(row.get("EndDate")),

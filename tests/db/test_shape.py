@@ -215,3 +215,14 @@ def test_a_yes_or_no_column_is_a_whole_number() -> None:
         for column in table.columns:
             if column.name.startswith(("is_", "has_")):
                 assert column.type == "INTEGER", (table.name, column.name)
+
+
+def test_the_dictionary_says_what_an_n_value_without_a_refusal_can_be() -> None:
+    """A bare total of 50 or more is kept as written and is not marked refused."""
+    columns = {column.name: column for column in shape.table("spt_test").columns}
+
+    assert "50 or more" in columns["n_value"].description
+    assert "ISPT_MAIN" in columns["n_value"].description
+    assert "does not say that the main drive was completed" in (
+        columns["refusal"].description
+    )

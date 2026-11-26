@@ -59,6 +59,19 @@ def _load(
     return refs
 
 
+def test_a_time_that_does_not_say_its_offset_is_refused() -> None:
+    """A record is known by this time: a guess at its zone would be a guess at it."""
+    with pytest.raises(ValueError, match="offset"):
+        records.utc("2024-10-17T11:49:08")
+
+
+def test_a_record_without_a_type_stops_the_load(
+    connection: sqlite3.Connection, tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError, match="record 7 has no type"):
+        _load(connection, tmp_path, _index({"nzgd_id": 7, "Type": None}), {7})
+
+
 def test_a_time_with_an_offset_and_a_time_in_utc_come_to_one_form() -> None:
     assert records.utc("2024-10-17T11:49:08.2+12:00") == "2024-10-16T23:49:08Z"
     assert records.utc("2026-11-10T00:59:55.9324762Z") == "2026-11-10T00:59:55Z"
