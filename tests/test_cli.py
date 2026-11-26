@@ -30,6 +30,41 @@ def test_help_lists_init() -> None:
     assert "init" in result.output
 
 
+def test_the_help_lists_the_commands_of_a_build_in_their_order() -> None:
+    result = runner.invoke(app, ["--help"])
+
+    assert result.exit_code == 0
+    registered = {
+        command.name or command.callback.__name__  # ty: ignore[missing-attribute]
+        for command in app.registered_commands
+    }
+    # A command begins a line of the list; what it does follows it.
+    listed = [
+        words[1]
+        for words in (line.split() for line in result.output.splitlines())
+        if len(words) > 2 and words[1] in registered
+    ]
+    assert listed == [
+        "init",
+        "index",
+        "extract",
+        "build-db",
+        "curate",
+        "combine",
+        "summary",
+        "restore-registry",
+    ]
+    assert sorted(listed) == sorted(registered)
+    assert "dedup" not in result.output
+
+
+def test_dedup_is_no_command() -> None:
+    result = runner.invoke(app, ["dedup", "somewhere"])
+
+    assert result.exit_code == 2
+    assert "No such command" in result.output
+
+
 def test_init_creates_a_usable_workspace(tmp_path: Path) -> None:
     ws = Workspace(tmp_path / "ws")
     result = runner.invoke(app, ["init", str(ws.root)])
@@ -186,18 +221,25 @@ def ready_workspace(tmp_path: Path) -> Workspace:
             "extract",
             {"only": ["velocity"], "workers": None},
         ),
-        (["build-db"], "build_database", {}),
         (
-            ["dedup"],
-            "deduplicate",
-            {"skip_cpt": False, "skip_spt": False, "skip_quality_filter": False},
+            ["build-db"],
+            "build_databases",
+            {"first_build": False, "allow_mass_retirement": False},
         ),
         (
-            ["dedup", "--skip-cpt", "--skip-spt", "--skip-quality-filter"],
-            "deduplicate",
-            {"skip_cpt": True, "skip_spt": True, "skip_quality_filter": True},
+            ["build-db", "--first-build", "--allow-mass-retirement"],
+            "build_databases",
+            {"first_build": True, "allow_mass_retirement": True},
         ),
-        (["summary"], "summarise_old_shape", {}),
+        (["curate"], "curate", {}),
+        (["combine"], "combine", {"output": None}),
+        (
+            ["combine", "--output", "elsewhere/one.db"],
+            "combine",
+            {"output": Path("elsewhere/one.db")},
+        ),
+        (["summary"], "summarise", {}),
+        (["restore-registry"], "restore_registry", {}),
     ],
 )
 def test_each_command_runs_its_step_on_the_locked_workspace(

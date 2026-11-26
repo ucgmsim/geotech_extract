@@ -167,3 +167,34 @@ def test_a_curation_that_fails_leaves_no_database(
 
     assert not (extracted.path.parent / "curated.db").exists()
     assert not (extracted.path.parent / "reports").exists()
+
+
+def test_a_database_that_is_not_as_extracted_is_refused(extracted: Extracted) -> None:
+    database, _ = _curate(extracted)
+    before = database.read_bytes()
+
+    with pytest.raises(run.CurationError, match="curated database.*as extracted"):
+        run.curate(
+            database,
+            extracted.path.parent / "again.db",
+            extracted.path.parent / "reports",
+            SETTINGS,
+            "0.9.0",
+            "abc1234",
+        )
+
+    assert database.read_bytes() == before
+    assert not (extracted.path.parent / "again.db").exists()
+
+
+def test_a_file_that_is_no_database_of_ours_is_refused(tmp_path: Path) -> None:
+    text = tmp_path / "notes.db"
+    text.write_text("not a database")
+
+    with pytest.raises(run.CurationError, match="notes.db"):
+        run.curate(
+            text, tmp_path / "curated.db", tmp_path / "reports", SETTINGS, "0.9.0", "a"
+        )
+
+    assert not (tmp_path / "curated.db").exists()
+    assert not (tmp_path / "reports").exists()

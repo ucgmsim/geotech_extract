@@ -37,6 +37,8 @@ from geotech_extract.curate import (
     write,
 )
 from geotech_extract.curate.state import BOREHOLE, CPT, State
+from geotech_extract.curate.write import CurationError
+from geotech_extract.db import schema, shape
 from geotech_extract.fileio import atomic_path
 
 CONFLICT_COLUMNS = ("record_id", "source_record_id", "column", "values")
@@ -123,11 +125,28 @@ def curate(
 
     Raises
     ------
-    geotech_extract.curate.write.CurationError
-        If the database that was written does not pass its checks. A run
-        that fails, in a pass or in the checks, leaves the database that
-        was there and writes no report.
+    CurationError
+        If ``as_extracted`` is not the as-extracted database of a build
+        made with this version of the shape, or the database that was
+        written does not pass its checks. A run that fails, in a pass or
+        in the checks, leaves the database that was there and writes no
+        report.
     """
+    try:
+        found = schema.identity(as_extracted)
+    except schema.IdentityError as error:
+        raise CurationError(str(error)) from error
+    if found.role != shape.AS_EXTRACTED:
+        raise CurationError(
+            f"{as_extracted} is the {found.role} database of a build; curation "
+            f"is made of the {shape.AS_EXTRACTED} database"
+        )
+    if found.schema_version != schema.SCHEMA_VERSION:
+        raise CurationError(
+            f"{as_extracted} was made with schema version {found.schema_version}; "
+            f"this version of gex reads schema version {schema.SCHEMA_VERSION}: "
+            "build the as-extracted database again"
+        )
     started = _now()
     near_settings = {
         **settings["near_identical"],

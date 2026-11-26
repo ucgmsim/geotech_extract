@@ -262,69 +262,123 @@ def extract(
     )
 
 
-@app.command("build-db", help="Assemble the main database from the extraction results.")
-def build_db(workspace: WorkspaceArgument) -> None:
-    """Assemble the main database from the extraction results.
-
-    Parameters
-    ----------
-    workspace : Path
-        The workspace directory.
-    """
-    _run_step(workspace, pipeline.build_database)
-
-
-@app.command(help="Write a deduplicated copy of the main database, with its reports.")
-def dedup(
+@app.command(
+    "build-db",
+    help="Build the as-extracted database and the site context from the "
+    "extraction results.",
+)
+def build_db(
     workspace: WorkspaceArgument,
-    skip_cpt: Annotated[
-        bool, typer.Option("--skip-cpt", help="Leave CPT records as they are.")
-    ] = False,
-    skip_spt: Annotated[
-        bool, typer.Option("--skip-spt", help="Leave borehole records as they are.")
-    ] = False,
-    skip_quality_filter: Annotated[
+    first_build: Annotated[
         bool,
         typer.Option(
-            "--skip-quality-filter",
-            help="Do not discard reports that hold a single constant value.",
+            "--first-build",
+            help="Say that no build has given ids yet: this one begins the "
+            "registry of ids. Every later build needs the registry of the build "
+            "before it and is refused without it.",
+        ),
+    ] = False,
+    allow_mass_retirement: Annotated[
+        bool,
+        typer.Option(
+            "--allow-mass-retirement",
+            help="Let the build retire more than one in twenty of the ids of a "
+            "kind that the last build held. It is refused otherwise, because so "
+            "many readings gone at once mean extraction results that are not "
+            "whole.",
         ),
     ] = False,
 ) -> None:
-    """Write a deduplicated copy of the main database, with its reports.
+    """Build the as-extracted database and the site context.
 
     Parameters
     ----------
     workspace : Path
         The workspace directory.
-    skip_cpt : bool
-        Leave CPT records as they are.
-    skip_spt : bool
-        Leave borehole records as they are.
-    skip_quality_filter : bool
-        Do not discard reports that hold a single constant value.
+    first_build : bool
+        Whether this is the first build ever, which begins the registry of
+        ids.
+    allow_mass_retirement : bool
+        Whether the build may retire a large share of the ids of a kind.
     """
     _run_step(
         workspace,
         functools.partial(
-            pipeline.deduplicate,
-            skip_cpt=skip_cpt,
-            skip_spt=skip_spt,
-            skip_quality_filter=skip_quality_filter,
+            pipeline.build_databases,
+            first_build=first_build,
+            allow_mass_retirement=allow_mass_retirement,
         ),
     )
 
 
-@app.command(help="Write a one-row-per-record summary of the deduplicated database.")
-def summary(workspace: WorkspaceArgument) -> None:
-    """Write a one-row-per-record summary of the deduplicated database.
+@app.command(
+    help="Make the curated database, with one row for each physical test, from "
+    "the as-extracted one."
+)
+def curate(workspace: WorkspaceArgument) -> None:
+    """Make the curated database from the as-extracted one.
 
     Parameters
     ----------
     workspace : Path
         The workspace directory.
     """
-    _run_step(workspace, pipeline.summarise_old_shape)
+    _run_step(workspace, pipeline.curate)
+
+
+@app.command(
+    help="Put the curated database and the site context into one file, for handing on."
+)
+def combine(
+    workspace: WorkspaceArgument,
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            help="Where the combined file goes; databases/combined.db of the "
+            "workspace if not given. A file that is there is not written over.",
+        ),
+    ] = None,
+) -> None:
+    """Put the curated database and the site context into one file.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    output : Path or None
+        Where the combined file goes; the workspace's own place for it if
+        not given.
+    """
+    _run_step(workspace, functools.partial(pipeline.combine, output=output))
+
+
+@app.command(help="Write the summary: one row for each record of the record index.")
+def summary(workspace: WorkspaceArgument) -> None:
+    """Write the summary of the build.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    """
+    _run_step(workspace, pipeline.summarise)
+
+
+@app.command(
+    "restore-registry",
+    help="Make the registry of ids again from the as-extracted database, where "
+    "it was lost or the database was brought from elsewhere.",
+)
+def restore_registry(workspace: WorkspaceArgument) -> None:
+    """Make the registry of ids again from the as-extracted database.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    """
+    _run_step(workspace, pipeline.restore_registry)
 
 
 def _redacting_excepthook(

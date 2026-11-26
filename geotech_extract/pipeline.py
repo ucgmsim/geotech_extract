@@ -312,6 +312,17 @@ class Layout:
         return self.workspace.databases_dir / "site_context.db"
 
     @property
+    def combined_db(self) -> Path:
+        """The curated database and the site context in one file.
+
+        Returns
+        -------
+        Path
+            ``databases/combined.db``.
+        """
+        return self.workspace.databases_dir / "combined.db"
+
+    @property
     def curated_db(self) -> Path:
         """The database of the new shape with one row for each physical test.
 
@@ -913,7 +924,13 @@ def build_databases(
     ------
     PipelineError
         If an extraction result the database needs is missing, or the
-        borehole stage did not end. No database is begun.
+        borehole stage did not end (no database is begun); if the build
+        cannot number its readings as the builds before it did (there is
+        no registry of ids and this is not said to be the first build, a
+        registry is there and it is, or the registry is behind the
+        database); if the build would retire more ids than is allowed; or
+        if the database that was built does not hold to its shape. The
+        databases and the registry that were there stay.
     ConfigError
         If ``context.models`` is not a table, or names a raster that is
         not there. No database is begun.
@@ -944,6 +961,7 @@ def build_databases(
     import geotech_extract
     from geotech_extract.config import canonical_json
     from geotech_extract.db import assemble, schema, shape, site_context
+    from geotech_extract.db.registry import RegistryError
     from geotech_extract.fileio import sha256_file
     from geotech_extract.provenance import code_commit
 
@@ -988,27 +1006,40 @@ def build_databases(
             }
         ),
     )
-    summary = assemble.build(
-        layout.as_extracted_db,
-        layout.id_registry,
-        assemble.Inputs(
-            record_index=layout.record_index,
-            trace_dir=layout.cpt_trace_dir,
-            cpt_sheets=layout.cpt_sheets,
-            sheet_values=layout.supplemental_values,
-            findings=layout.supplemental_findings,
-            borehole_results=layout.spt_results_dir,
-            groundwater_readings=layout.spt_ags_groundwater,
-            velocity_columns=layout.velocity_columns,
-            velocity_readings=layout.velocity_measurements,
-        ),
-        info,
-        config.source,
-        first_build=first_build,
-        most_retired_share=(
-            None if allow_mass_retirement else assemble.MOST_RETIRED_SHARE
-        ),
-    )
+    try:
+        summary = assemble.build(
+            layout.as_extracted_db,
+            layout.id_registry,
+            assemble.Inputs(
+                record_index=layout.record_index,
+                trace_dir=layout.cpt_trace_dir,
+                cpt_sheets=layout.cpt_sheets,
+                sheet_values=layout.supplemental_values,
+                findings=layout.supplemental_findings,
+                borehole_results=layout.spt_results_dir,
+                groundwater_readings=layout.spt_ags_groundwater,
+                velocity_columns=layout.velocity_columns,
+                velocity_readings=layout.velocity_measurements,
+            ),
+            info,
+            config.source,
+            first_build=first_build,
+            most_retired_share=(
+                None if allow_mass_retirement else assemble.MOST_RETIRED_SHARE
+            ),
+        )
+    except RegistryError as error:
+        raise PipelineError(
+            f"{error}. For the first build ever: `gex build-db --first-build`. To "
+            "make the registry again from the as-extracted database of the last "
+            "build: `gex restore-registry`."
+        ) from error
+    except assemble.MassRetirementError as error:
+        raise PipelineError(
+            f"{error}: `gex build-db --allow-mass-retirement`."
+        ) from error
+    except assemble.BuildError as error:
+        raise PipelineError(str(error)) from error
     print(f"{layout.as_extracted_db.name}: {summary}", flush=True)
     rows = site_context.build(
         layout.site_context_db,
@@ -1048,20 +1079,102 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
     _require(
         layout.as_extracted_db,
         "the as-extracted database",
-        "pipeline.build_databases",
+        "gex build-db",
     )
 
     import geotech_extract
     from geotech_extract.curate import run
     from geotech_extract.provenance import code_commit
 
-    run.curate(
-        layout.as_extracted_db,
-        layout.curated_db,
-        layout.curation_reports_dir,
-        settings,
-        geotech_extract.__version__,
-        code_commit(),
+    try:
+        run.curate(
+            layout.as_extracted_db,
+            layout.curated_db,
+            layout.curation_reports_dir,
+            settings,
+            geotech_extract.__version__,
+            code_commit(),
+        )
+    except run.CurationError as error:
+        raise PipelineError(str(error)) from error
+
+
+def combine(
+    workspace: Workspace, config: RunConfig, *, output: Path | None = None
+) -> None:
+    """Put the curated database and the site context into one file.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration; unused, and taken so that every step has the
+        same signature.
+    output : Path or None, optional
+        Where the combined file goes; ``databases/combined.db`` of the
+        workspace if not given. A combined file is made new: one that is
+        there is not written over.
+
+    Raises
+    ------
+    PipelineError
+        If the curated database or the site context is missing, the two
+        are not of one build, or a combined file is already there.
+        Nothing is written.
+    """
+    layout = Layout(workspace)
+    _require(layout.curated_db, "the curated database", "gex curate")
+    _require(layout.site_context_db, "the site context", "gex build-db")
+
+    from geotech_extract.curate import combine as combining
+
+    target = layout.combined_db if output is None else output
+    try:
+        rows = combining.combine(layout.curated_db, [layout.site_context_db], target)
+    except combining.CombineError as error:
+        raise PipelineError(str(error)) from error
+    print(f"{target.name}: {sum(rows.values())} rows", flush=True)
+
+
+def restore_registry(workspace: Workspace, config: RunConfig) -> None:
+    """Make the registry of ids again from the as-extracted database.
+
+    Every build needs the registry of the build before it. The
+    as-extracted database holds a copy of it, from which a registry that
+    was lost, or the registry of a database brought from elsewhere, is
+    made again.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration; unused, and taken so that every step has the
+        same signature.
+
+    Raises
+    ------
+    PipelineError
+        If there is no as-extracted database, or a registry is already
+        there: a registry is never written over.
+    """
+    layout = Layout(workspace)
+    _require(layout.as_extracted_db, "the as-extracted database", "gex build-db")
+    if layout.id_registry.exists():
+        raise PipelineError(
+            f"a registry of ids is already at {layout.id_registry}; a registry is "
+            "never written over. Move it away first if the one of the "
+            "as-extracted database is to take its place"
+        )
+
+    from geotech_extract.db.registry import Registry
+
+    layout.id_registry.parent.mkdir(parents=True, exist_ok=True)
+    Registry.restore(layout.id_registry, layout.as_extracted_db)
+    print(
+        f"{layout.id_registry.name}: made again from {layout.as_extracted_db.name}",
+        flush=True,
     )
 
 
@@ -1159,8 +1272,8 @@ def summarise(workspace: Workspace, config: RunConfig) -> None:
     """
     layout = Layout(workspace)
     _require(layout.record_index, "the record index", "gex index")
-    _require(layout.curated_db, "the curated database", "pipeline.curate")
-    _require(layout.site_context_db, "the site context", "pipeline.build_databases")
+    _require(layout.curated_db, "the curated database", "gex curate")
+    _require(layout.site_context_db, "the site context", "gex build-db")
 
     from geotech_extract import summary
 

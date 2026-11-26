@@ -10,12 +10,11 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from geotech_extract import pipeline
+from geotech_extract import pipeline, read
 from geotech_extract.cli import app
 from geotech_extract.config import load_config
 from geotech_extract.db import schema
-from geotech_extract.db.registry import RegistryError
-from geotech_extract.pipeline import Layout
+from geotech_extract.pipeline import Layout, PipelineError
 from geotech_extract.workspace import Workspace
 from tests import synthetic_workspace
 from tests.cpt import synthetic as cpt_files
@@ -50,6 +49,28 @@ def _gex(*arguments: object) -> str:
     result = runner.invoke(app, [str(argument) for argument in arguments])
     assert result.exit_code == 0, result.output
     return result.output
+
+
+OLD_STEPS = {
+    "build-db": "build_database",
+    "dedup": "deduplicate",
+    "summary": "summarise_old_shape",
+}
+
+
+def _run(step: object, root: Path, *options: object) -> None:
+    """Run a step of the old chain.
+
+    No command runs the three steps of the old shape any more; until the
+    old shape is removed their functions are called as the commands did.
+    """
+    if step in OLD_STEPS:
+        workspace = Workspace(root)
+        getattr(pipeline, OLD_STEPS[str(step)])(
+            workspace, load_config(workspace.config_path)
+        )
+    else:
+        _gex(step, root, *options)
 
 
 def _column(database: Path, query: str) -> list:
@@ -126,7 +147,7 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
     # Its SPTs have their totals, so none was read from its increments.
     assert pd.read_csv(layout.spt_ags_increments).empty
 
-    _gex("build-db", workspace.root)
+    _run("build-db", workspace.root)
 
     in_database = [CPT, CPT_COPY, AGS_BOREHOLE, PDF_BOREHOLE]
     by_id = "SELECT nzgd_id FROM {} ORDER BY nzgd_id"
@@ -157,14 +178,14 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_a_summary(
         2 * cpt_files.ROWS
     ]
 
-    _gex("dedup", workspace.root)
+    _run("dedup", workspace.root)
 
     # The two CPT records hold the same trace, so one of them is merged away.
     assert _column(layout.deduped_db, by_id.format("cptreport")) == [CPT]
     assert _column(layout.main_db, by_id.format("cptreport")) == [CPT, CPT_COPY]
     assert (layout.dedup_reports_dir / "dedup_report.csv").exists()
 
-    _gex("summary", workspace.root)
+    _run("summary", workspace.root)
 
     summary = pd.read_csv(layout.metadata_summary).set_index("nzgd_id")
     assert summary.index.tolist() == list(RECORDS)
@@ -193,7 +214,7 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
     )
     _gex("index", workspace.root, "--new-location-assignments")
     for step, *options in steps[1:]:
-        _gex(step, workspace.root, *options)
+        _run(step, workspace.root, *options)
 
     def results() -> dict[str, object]:
         return {
@@ -212,7 +233,7 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
 
     # The second index build carries the assignments forward, unasked.
     for step, *options in steps:
-        _gex(step, workspace.root, *options)
+        _run(step, workspace.root, *options)
 
     assert results() == first
     assert layout.location_assignments.read_bytes() == assignments
@@ -276,14 +297,14 @@ def test_a_second_deduplication_replaces_the_reports_of_the_first(
     layout = Layout(workspace)
     _gex("index", workspace.root, "--new-location-assignments")
     for step in ("extract", "build-db", "dedup"):
-        _gex(step, workspace.root)
+        _run(step, workspace.root)
     written = _names(layout.dedup_reports_dir)
     assert "dedup_report.csv" in written
     # A report that only some runs write, left by an earlier one.
     (layout.dedup_reports_dir / "dedup_failures.csv").write_text("left behind\n")
     (workspace.reports_dir / "notes.txt").write_text("not a dedup report\n")
 
-    _gex("dedup", workspace.root)
+    _run("dedup", workspace.root)
 
     assert _names(layout.dedup_reports_dir) == written
     assert _names(workspace.reports_dir) == ["dedup", "notes.txt"]
@@ -295,7 +316,7 @@ def test_a_failed_deduplication_keeps_the_previous_database_and_reports(
     layout = Layout(workspace)
     _gex("index", workspace.root, "--new-location-assignments")
     for step in ("extract", "build-db", "dedup"):
-        _gex(step, workspace.root)
+        _run(step, workspace.root)
     database = layout.deduped_db.read_bytes()
     report = (layout.dedup_reports_dir / "dedup_report.csv").read_bytes()
 
@@ -307,9 +328,9 @@ def test_a_failed_deduplication_keeps_the_previous_database_and_reports(
         raise RuntimeError("the deduplication stopped part-way")
 
     monkeypatch.setattr("geotech_extract.dedup.run.deduplicate", fail_after_writing)
-    result = runner.invoke(app, ["dedup", str(workspace.root)])
+    with pytest.raises(RuntimeError, match="stopped part-way"):
+        _run("dedup", workspace.root)
 
-    assert isinstance(result.exception, RuntimeError)
     assert layout.deduped_db.read_bytes() == database
     assert (layout.dedup_reports_dir / "dedup_report.csv").read_bytes() == report
     assert _names(workspace.databases_dir) == ["main.db", "main_deduped.db"]
@@ -339,7 +360,7 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
     assert not layout.cpt_trace_dir.exists()
 
     _gex("extract", workspace.root, "--workers", 2)
-    _gex("build-db", workspace.root)
+    _run("build-db", workspace.root)
 
     profiles = "SELECT nzgd_id FROM velocityprofile ORDER BY velocity_id"
     assert _column(layout.main_db, profiles) == [CPT, CPT_COPY, SEISMIC_ONLY]
@@ -353,7 +374,7 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
         SEISMIC_ONLY,
     ]
 
-    _gex("dedup", workspace.root)
+    _run("dedup", workspace.root)
 
     # The second CPT record is merged into the first, and its copy of the
     # profile goes with it.
@@ -371,7 +392,7 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
         }
     ]
 
-    _gex("summary", workspace.root)
+    _run("summary", workspace.root)
 
     summary = pd.read_csv(layout.metadata_summary).set_index("nzgd_id")
     assert summary["vs_profile_count"].to_dict() == {
@@ -394,7 +415,7 @@ def test_the_results_of_the_stages_become_the_databases(
     _gex("extract", workspace.root)
 
     # No build has given an id yet, and a build must be told so.
-    with pytest.raises(RegistryError, match="first build"):
+    with pytest.raises(PipelineError, match="first build"):
         pipeline.build_databases(workspace, load_config(workspace.config_path))
     # A first database that fails leaves no second.
     assert not layout.as_extracted_db.exists()
@@ -507,3 +528,86 @@ def test_the_results_of_the_stages_become_the_databases(
         "not_merged.csv",
         "value_conflicts.csv",
     ]
+
+
+def test_the_whole_chain_from_source_files_to_the_summary(
+    workspace: Workspace,
+) -> None:
+    """The commands of a build, in their order, and the result read back."""
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+
+    # The first build must be said to be the first, and the message says how.
+    refused = runner.invoke(app, ["build-db", str(workspace.root)])
+    assert refused.exit_code == 1
+    assert refused.output.startswith("Error: no registry of ids is at ")
+    assert "gex build-db --first-build" in refused.output
+    assert "Traceback" not in refused.output
+    # Nor can anything later run before it.
+    refused = runner.invoke(app, ["curate", str(workspace.root)])
+    assert refused.exit_code == 1
+    assert "gex build-db" in refused.output
+
+    assert "as_extracted.db" in _gex("build-db", workspace.root, "--first-build")
+    assert "curated.db" in _gex("curate", workspace.root)
+    _gex("combine", workspace.root)
+    assert "record_summary.csv: 6 records" in _gex("summary", workspace.root)
+    # A combined file is not written over, and another name is taken.
+    refused = runner.invoke(app, ["combine", str(workspace.root)])
+    assert refused.exit_code == 1
+    assert "already there" in refused.output
+    _gex("combine", workspace.root, "--output", workspace.root / "other.db")
+
+    # A second build needs no flag, and refuses the one of the first.
+    refused = runner.invoke(app, ["build-db", str(workspace.root), "--first-build"])
+    assert refused.exit_code == 1
+    assert "this is not the first build" in refused.output
+    _gex("build-db", workspace.root)
+    # The curated database is now of the build before: nothing is made of
+    # the two together until it is made again.
+    for command in (
+        ["combine", "--output", str(workspace.root / "third.db")],
+        ["summary"],
+    ):
+        refused = runner.invoke(app, [command[0], str(workspace.root), *command[1:]])
+        assert refused.exit_code == 1, command
+        assert "only the databases of one build" in refused.output
+        assert "Traceback" not in refused.output
+    assert not (workspace.root / "third.db").exists()
+    _gex("curate", workspace.root)
+    _gex("summary", workspace.root)
+
+    con = read.open_database(layout.curated_db, layout.site_context_db)
+    try:
+        assert read.soundings(con)["source_record_id"].tolist() == [str(CPT)]
+        assert read.resolve_record(con, CPT_COPY)["into_source_record_id"] == str(CPT)
+        assert len(read.boreholes(con)) == 2
+        assert len(read.place_names(con)) == 3
+    finally:
+        con.close()
+    one = read.open_database(workspace.root / "other.db")
+    try:
+        assert len(read.model_values(one)) == 4
+    finally:
+        one.close()
+    summary = pd.read_csv(layout.record_summary).set_index("source_record_id")
+    assert summary["availability"].to_dict() == {
+        CPT: "has data",
+        CPT_COPY: "merged",
+        AGS_BOREHOLE: "has data",
+        PDF_BOREHOLE: "has data",
+        NO_FILES: "no data",
+        SEISMIC_ONLY: "no data",
+    }
+
+    # A registry that is lost is made again from the database, and the
+    # next build gives every reading the id it had.
+    ids = sorted(_column(layout.as_extracted_db, "select cpt_id from cpt"))
+    layout.id_registry.unlink()
+    refused = runner.invoke(app, ["build-db", str(workspace.root)])
+    assert refused.exit_code == 1
+    assert "gex restore-registry" in refused.output
+    _gex("restore-registry", workspace.root)
+    _gex("build-db", workspace.root)
+    assert sorted(_column(layout.as_extracted_db, "select cpt_id from cpt")) == ids

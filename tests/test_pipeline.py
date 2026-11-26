@@ -1,3 +1,5 @@
+import shutil
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -6,6 +8,7 @@ import pytest
 
 from geotech_extract import pipeline
 from geotech_extract.config import ConfigError, RunConfig, load_defaults
+from geotech_extract.db.registry import Registry
 from geotech_extract.pipeline import Layout, PipelineError
 from geotech_extract.workspace import Workspace
 from tests.dedup.conftest import (
@@ -620,15 +623,13 @@ def test_summarise_names_the_first_missing_input(workspace: Workspace) -> None:
     layout.record_index.parent.mkdir(parents=True, exist_ok=True)
     layout.record_index.write_bytes(b"")
     with pytest.raises(
-        PipelineError, match="the curated database not found.*pipeline.curate"
+        PipelineError, match="the curated database not found.*gex curate"
     ):
         pipeline.summarise(workspace, config())
 
     layout.curated_db.parent.mkdir(parents=True, exist_ok=True)
     layout.curated_db.write_bytes(b"")
-    with pytest.raises(
-        PipelineError, match="the site context not found.*pipeline.build_databases"
-    ):
+    with pytest.raises(PipelineError, match="the site context not found.*gex build-db"):
         pipeline.summarise(workspace, config())
     assert not layout.record_summary.exists()
 
@@ -661,13 +662,88 @@ def test_summarise_writes_a_row_for_each_record_of_the_index(
     }
 
 
+def test_combine_makes_one_file_of_the_curated_database_and_the_site_context(
+    built: SimpleNamespace, tmp_path: Path
+) -> None:
+    layout = Layout(built.workspace)
+    assert layout.combined_db == built.workspace.databases_dir / "combined.db"
+    output = tmp_path / "out" / "one.db"
+
+    pipeline.combine(built.workspace, config(), output=output)
+
+    connection = sqlite3.connect(output)
+    assert connection.execute("select role from build_info").fetchall() == [
+        ("combined",)
+    ]
+    assert connection.execute("select count(*) from cpt").fetchall() == [(1,)]
+    assert connection.execute("select count(*) from record_place_name").fetchall() == [
+        (4,)
+    ]
+    connection.close()
+    # The combined file of the workspace is there already (the fixture made
+    # it), and is not written over.
+    with pytest.raises(PipelineError, match="already there"):
+        pipeline.combine(built.workspace, config())
+
+
+def test_combine_names_the_first_missing_input(workspace: Workspace) -> None:
+    layout = Layout(workspace)
+    with pytest.raises(
+        PipelineError, match="the curated database not found.*gex curate"
+    ):
+        pipeline.combine(workspace, config())
+    layout.curated_db.parent.mkdir(parents=True, exist_ok=True)
+    layout.curated_db.write_bytes(b"")
+    with pytest.raises(PipelineError, match="the site context not found.*gex build-db"):
+        pipeline.combine(workspace, config())
+    layout.site_context_db.write_bytes(b"")
+    with pytest.raises(PipelineError, match="not a database made by gex"):
+        pipeline.combine(workspace, config())
+    assert not layout.combined_db.exists()
+
+
+def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
+    built: SimpleNamespace, workspace: Workspace
+) -> None:
+    layout = Layout(workspace)
+    with pytest.raises(
+        PipelineError, match="the as-extracted database not found.*gex build-db"
+    ):
+        pipeline.restore_registry(workspace, config())
+    layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(built.as_extracted, layout.as_extracted_db)
+
+    pipeline.restore_registry(workspace, config())
+
+    assert Registry(layout.id_registry).lacking(layout.as_extracted_db) == []
+    before = layout.id_registry.read_bytes()
+    # A registry is never written over.
+    with pytest.raises(PipelineError, match="already"):
+        pipeline.restore_registry(workspace, config())
+    assert layout.id_registry.read_bytes() == before
+
+
+def test_curate_refuses_a_database_that_is_not_as_extracted(
+    built: SimpleNamespace, workspace: Workspace
+) -> None:
+    """A file in the place of the as-extracted database that is another."""
+    layout = Layout(workspace)
+    layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(built.curated, layout.as_extracted_db)
+
+    with pytest.raises(PipelineError, match="curated database.*as extracted"):
+        pipeline.curate(workspace, config())
+
+    assert not layout.curated_db.exists()
+
+
 def test_curate_needs_the_as_extracted_database(workspace: Workspace) -> None:
     layout = Layout(workspace)
     assert layout.curated_db == workspace.databases_dir / "curated.db"
     assert layout.curation_reports_dir == workspace.reports_dir / "curation"
 
     with pytest.raises(
-        PipelineError, match="the as-extracted database not found.*build_databases"
+        PipelineError, match="the as-extracted database not found.*gex build-db"
     ):
         pipeline.curate(workspace, config())
     assert not layout.curated_db.exists()

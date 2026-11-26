@@ -113,6 +113,10 @@ class BuildError(RuntimeError):
     """Raised when a database that was built does not pass its own checks."""
 
 
+class MassRetirementError(BuildError):
+    """Raised when a build would retire a large share of the ids of a kind."""
+
+
 def _numbers(path: Path) -> set[int]:
     """Read the numbers of the records a result file has rows of.
 
@@ -264,7 +268,7 @@ def _refuse_a_mass_retirement(
         return
     for kind, (gone, held) in sorted(registry.newly_retired(build_id).items()):
         if gone > most_retired_share * held:
-            raise BuildError(
+            raise MassRetirementError(
                 f"this build would retire {gone} of the {held} ids of kind {kind} "
                 f"that the last build held, more than {most_retired_share:.0%}: the "
                 "results of a stage are not whole, or what a reading is known by "
