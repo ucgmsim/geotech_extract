@@ -261,7 +261,9 @@ def test_the_settings_of_the_old_deduplication_are_refused_with_what_to_change(
         "which curation has replaced. Remove it, and give the settings that are "
         "still wanted under parameters.curation: quality_filter, "
         "identical.same_borehole (it was hash_pass.same_borehole), near_identical "
-        "(it was fuzzy_pass) and calibration."
+        "(it was fuzzy_pass) and calibration. The columns of quality_filter are "
+        "now lists of the columns of cpt_reading, under their names there: "
+        "depth_m, qc_mpa, fs_mpa, u2_mpa."
     )
     assert "is not a known parameter" not in str(raised.value)
 

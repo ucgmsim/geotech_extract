@@ -17,6 +17,7 @@ import pandas as pd
 from geotech_extract.borehole import counts, results
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
+from geotech_extract.inputs import InputError
 
 
 @dataclass(frozen=True)
@@ -171,7 +172,7 @@ def load(
     ]
     for result in found:
         if result.record not in records:
-            raise KeyError(
+            raise InputError(
                 f"a borehole result is of record {result.record}, which has no row"
             )
     ids = registry.number(

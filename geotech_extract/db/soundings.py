@@ -18,6 +18,7 @@ import pandas as pd
 
 from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
+from geotech_extract.inputs import InputError, columns_of
 
 RecordRefs = Mapping[int, tuple[int, tuple[str, str, str]]]
 """For each record's number in its source: its ``record_id`` and what the
@@ -122,7 +123,7 @@ def _given(value: object) -> Any:
 
 
 def _by_sheet(
-    path: Path, needed: Collection[str] = ()
+    path: Path, needed: Collection[str], kind: str
 ) -> dict[tuple[int, str, str], pd.Series]:
     """Read a result file that has a row for each sheet.
 
@@ -131,8 +132,10 @@ def _by_sheet(
     path : Path
         A CSV file with the columns ``nzgd_id``, ``file_name`` and
         ``sheet_name``.
-    needed : Collection[str], optional
+    needed : Collection[str]
         The other columns the file must have.
+    kind : str
+        The kind of extraction that writes the file.
 
     Returns
     -------
@@ -142,19 +145,12 @@ def _by_sheet(
 
     Raises
     ------
-    ValueError
+    InputError
         If the file lacks a column it must have (an earlier version of
         the extraction wrote it), or two rows come to one sheet: the
         values of one would be given to the sounding of the other.
     """
-    columns = list(pd.read_csv(path, nrows=0).columns)
-    lacking = sorted(set(needed) - set(columns))
-    if lacking:
-        raise ValueError(
-            f"{path.name} lacks the columns {', '.join(lacking)}: it was written "
-            "by an earlier version of gex. Run `gex extract --only "
-            "cpt-supplemental` again."
-        )
+    columns = columns_of(path, needed, kind)
     rows: dict[tuple[int, str, str], pd.Series] = {}
     # The names of files and sheets are text, whatever they look like: a
     # sheet may be named "01", "1e3" or "NA".
@@ -176,7 +172,7 @@ def _by_sheet(
             as_stored(row["sheet_name"]),
         )
         if key in rows:
-            raise ValueError(
+            raise InputError(
                 f"{path.name} has two rows that come to sheet {key[2]!r} of "
                 f"{key[1]} of record {key[0]}"
             )
@@ -210,7 +206,7 @@ def _origin(note: object) -> str:
         return shape.AGS_FILE_DIGITISED
     if text.removeprefix("from ") == "an AGS file":
         return shape.AGS_FILE
-    raise ValueError(f"unknown note of where a trace is from: {text!r}")
+    raise InputError(f"unknown note of where a trace is from: {text!r}")
 
 
 def _traces(trace_dir: Path) -> Iterator[tuple[int, str, str, pd.DataFrame]]:
@@ -287,7 +283,7 @@ def load(
     keys, readings = [], []
     for number, file, sheet, trace in _traces(trace_dir):
         if number not in records:
-            raise KeyError(f"a trace is of record {number}, which has no row")
+            raise InputError(f"a trace is of record {number}, which has no row")
         keys.append((number, file, sheet))
         readings.append(
             Reading("cpt", records[number][1], (file, sheet, ""), fingerprint(trace))
@@ -296,10 +292,12 @@ def load(
 
     sheets = {
         key: row
-        for key, row in _by_sheet(sheets_path).items()
+        for key, row in _by_sheet(
+            sheets_path, ("outcome", *_SOURCE_COLUMNS.values()), "cpt-traces"
+        ).items()
         if _given(row.get("outcome")) == "trace"
     }
-    values = _by_sheet(sheet_values_path, _VALUE_COLUMNS.values())
+    values = _by_sheet(sheet_values_path, _VALUE_COLUMNS.values(), "cpt-supplemental")
     for number, file, sheet, trace in _traces(trace_dir):
         cpt_id = ids[(number, file, sheet)]
         trace = trace[trace["Depth"].notna()]

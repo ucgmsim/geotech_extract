@@ -7,6 +7,7 @@ catalog beside them. A record of the index that the database holds no
 data of has a row that says so.
 """
 
+import json
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -178,7 +179,9 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         The values beside a sounding are chosen among the sheets of the
         record (its soundings, and the sheets that state values and gave
         no trace) as the extraction chooses among the files of a record;
-        the files are those of its tests and of those sheets.
+        the files are those of its tests and of those sheets. What the
+        sheet of a sounding states that curation left out is not among
+        them.
 
     Raises
     ------
@@ -210,8 +213,22 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         profiles = _by_record(_plain(read.velocity_profiles(con)))
         names = {row["record_id"]: row for row in _plain(read.place_names(con))}
         models = {row["record_id"]: row for row in _plain(read.model_values(con))}
+        # A sounding that curation left out has no row, and its findings
+        # would read as those of a sheet that gave no trace: what such a
+        # sheet states is let go of with it, as curation does.
+        left_out = {
+            (record_id, *json.loads(key)[:2])
+            for record_id, key in con.execute(
+                "SELECT j.record_id, g.reading_key FROM rejected_test j"
+                " JOIN id_registry g ON g.kind = j.test_kind AND g.id = j.test_id"
+                " WHERE j.test_kind = 'cpt'"
+            )
+        }
         sheets: dict[int, list[Sheet]] = {}
         for sheet in picture.read(con).sheets:
+            place = (sheet.record_id, sheet.source_file, sheet.source_sheet or "")
+            if sheet.cpt_id is None and place in left_out:
+                continue
             sheets.setdefault(sheet.record_id, []).append(sheet)
         rejected = {
             number: record_id

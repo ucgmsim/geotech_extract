@@ -13,7 +13,7 @@ the water reading that was adopted and to its own efficiency.
 
 import math
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +23,7 @@ from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.db import shape
 from geotech_extract.db.soundings import RecordRefs, as_stored
+from geotech_extract.inputs import InputError, columns_of
 
 QUANTITY_OF = {
     labels.GROUNDWATER_LEVEL: shape.GROUNDWATER_LEVEL,
@@ -71,13 +72,46 @@ def _given(value: object) -> Any:
     return value.item() if hasattr(value, "item") else value  # ty: ignore[call-non-callable]
 
 
-def _as_text(path: Path) -> pd.DataFrame:
+_OF_A_FINDING = (
+    "nzgd_id",
+    "file_name",
+    "sheet_name",
+    "quantity",
+    "value",
+    "kind",
+    "label",
+    "written",
+    "row",
+    "column",
+    "note",
+)
+"""The columns that are read of the report of the findings of the CPT sheets."""
+
+_OF_A_WATER_READING = (
+    "nzgd_id",
+    "AGS_file_name",
+    "source",
+    "raw_value",
+    "depth_m",
+    "usable",
+    "rejection_reason",
+    "adopted",
+    "adoption_basis",
+)
+"""The columns that are read of the report of the water readings of AGS files."""
+
+
+def _as_text(path: Path, needed: Collection[str], kind: str) -> pd.DataFrame:
     """Read a result file with every cell as the text it holds.
 
     Parameters
     ----------
     path : Path
         A CSV file of a stage.
+    needed : Collection[str]
+        The columns that are read from it.
+    kind : str
+        The kind of extraction that writes the file.
 
     Returns
     -------
@@ -85,7 +119,13 @@ def _as_text(path: Path) -> pd.DataFrame:
         Its rows, every cell text and an empty cell empty text: what a
         file writes ("0", "2.30") is then kept as it is written, where
         pandas would make numbers of it ("0.0", "2.3").
+
+    Raises
+    ------
+    InputError
+        If the file lacks a column that is read.
     """
+    columns_of(path, needed, kind)
     return pd.read_csv(path, dtype=str, keep_default_na=False)
 
 
@@ -194,7 +234,7 @@ def _record_id(records: RecordRefs, number: int) -> int:
         If the record has no row.
     """
     if number not in records:
-        raise KeyError(f"a finding is of record {number}, which has no row")
+        raise InputError(f"a finding is of record {number}, which has no row")
     return records[number][0]
 
 
@@ -302,7 +342,7 @@ def load_cpt(
     next_id = _next_id(connection)
     written = 0
     linked: set[tuple[int, str]] = set()
-    for _, row in _as_text(findings_path).iterrows():
+    for _, row in _as_text(findings_path, _OF_A_FINDING, "cpt-supplemental").iterrows():
         number = int(row["nzgd_id"])
         finding = {
             "quantity": QUANTITY_OF[str(row["quantity"])],
@@ -386,7 +426,7 @@ def load_borehole(
     """
     next_id = _next_id(connection)
     written = 0
-    for _, row in _as_text(groundwater_path).iterrows():
+    for _, row in _as_text(groundwater_path, _OF_A_WATER_READING, "spt").iterrows():
         number = int(row["nzgd_id"])
         usable, adopted = _yes(row["usable"]), _yes(row["adopted"])
         finding_id = next_id + written

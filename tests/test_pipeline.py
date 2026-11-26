@@ -9,6 +9,7 @@ import pytest
 from geotech_extract import pipeline
 from geotech_extract.config import ConfigError, RunConfig, load_defaults
 from geotech_extract.db.registry import Registry
+from geotech_extract.inputs import InputError
 from geotech_extract.pipeline import Layout, PipelineError
 from geotech_extract.workspace import Workspace
 
@@ -445,6 +446,63 @@ def test_build_databases_names_a_raster_that_is_not_there(
 
     assert not layout.as_extracted_db.exists()
     assert not layout.site_context_db.exists()
+
+
+def _with_the_results_in_place(workspace: Workspace) -> Layout:
+    """Put an empty file where each result that a build needs is looked for."""
+    layout = Layout(workspace)
+    for output in (
+        layout.record_index,
+        layout.cpt_sheets,
+        layout.supplemental_values,
+        layout.supplemental_findings,
+        layout.spt_ags_groundwater,
+        layout.velocity_columns,
+        layout.velocity_measurements,
+    ):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"")
+    layout.cpt_trace_dir.mkdir(parents=True)
+    layout.spt_results_dir.mkdir(parents=True)
+    layout.spt_results_complete.write_bytes(b"")
+    return layout
+
+
+def test_what_a_build_refuses_of_its_inputs_is_one_line(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_the_results_in_place(workspace)
+
+    def refuse(*arguments: object, **options: object) -> None:
+        raise InputError("the index is of an earlier version; run `gex index` again")
+
+    monkeypatch.setattr("geotech_extract.db.assemble.build", refuse)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert str(raised.value) == (
+        "the databases were not built: the index is of an earlier version; run "
+        "`gex index` again"
+    )
+
+
+@pytest.mark.parametrize("fault", [ValueError("a fault"), KeyError("a fault")])
+def test_a_fault_of_the_code_is_not_made_into_one_line(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, fault: Exception
+) -> None:
+    """Only what a loader means as a refusal is; the rest keeps its traceback."""
+    _with_the_results_in_place(workspace)
+
+    def fail(*arguments: object, **options: object) -> None:
+        raise fault
+
+    monkeypatch.setattr("geotech_extract.db.assemble.build", fail)
+
+    with pytest.raises(type(fault)) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert raised.value is fault
 
 
 def test_summarise_names_the_first_missing_input(workspace: Workspace) -> None:

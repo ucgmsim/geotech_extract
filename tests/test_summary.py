@@ -446,6 +446,32 @@ def test_a_record_without_a_sounding_gives_what_its_files_state(made: Made) -> N
     assert table.loc[7, "source_files"] == "CPT_7.csv; CPT_7.xls"
 
 
+def test_a_value_of_a_sounding_that_was_left_out_is_not_the_records(made: Made) -> None:
+    """Curation let go of the flat sounding, and of what its sheet states."""
+    seven = made.record(7)
+    made.extracted.sounding(seven, "a.csv", None, trace(DEPTHS))
+    flat = [(depth, 0.0, 0.01 * depth, 0.1) for depth in DEPTHS]
+    left_out = made.extracted.sounding(
+        seven, "b.csv", None, flat, measured_gwl_m=1.5, measured_gwl_kind="measured"
+    )
+    made.extracted.finding(seven, "b.csv", None, "groundwater level", 1.5, "measured")
+    # A build knows each reading by its file and sheet.
+    made.extracted.connection.execute(
+        "insert into id_registry (kind, id, source, source_record_id, reading_key,"
+        " first_build_id, last_build_id)"
+        " values ('cpt', ?, 'nzgd', '7', '[\"b.csv\", \"\", \"\"]', 'b1', 'b1')",
+        (left_out,),
+    )
+
+    table = made.summary()
+
+    row = table.loc[7]
+    assert row["sounding_count"] == 1
+    assert pd.isna(row["measured_gwl_m"])
+    assert pd.isna(row["measured_gwl_kind"])
+    assert row["source_files"] == "a.csv"
+
+
 def test_a_summary_is_not_made_of_another_database(
     built: SimpleNamespace, tmp_path: Path
 ) -> None:

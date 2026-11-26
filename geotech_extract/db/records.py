@@ -18,6 +18,7 @@ import pandas as pd
 from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
+from geotech_extract.inputs import InputError
 
 _STATUS_OF = {
     "Published": shape.LISTED,
@@ -83,7 +84,7 @@ def utc(listed: object) -> str | None:
     text = _FRACTION.sub(r".\1", str(text)).replace("Z", "+00:00")
     moment = datetime.fromisoformat(text)
     if moment.tzinfo is None:
-        raise ValueError(
+        raise InputError(
             f"the time {listed!r} does not say its offset from UTC, so it is not "
             "known what moment it is"
         )
@@ -190,7 +191,7 @@ def described(row: pd.Series) -> dict[str, object]:
     # lists it.
     state = _given(row.get("State")) or "Published"
     if state not in _STATUS_OF:
-        raise ValueError(
+        raise InputError(
             f"record {_given(row.get('nzgd_id'))} is in a state that is not known: "
             f"{state!r}"
         )
@@ -256,14 +257,14 @@ def load(
         If a record with data is not in the index.
     """
     if "position_origin" not in index.columns:
-        raise ValueError(
+        raise InputError(
             "the record index does not say where the place of each record came "
             "from: it was made by an earlier version of gex; run `gex index` again"
         )
     rows = index[index["nzgd_id"].isin(list(with_data))].sort_values("nzgd_id")
     missing = sorted(set(with_data) - set(rows["nzgd_id"].astype(int)))
     if missing:
-        raise KeyError(
+        raise InputError(
             f"results exist for records that the index does not hold: {missing[:20]}"
         )
     known_by = [
@@ -277,7 +278,7 @@ def load(
     for record_id, record, (_, row) in zip(ids, known_by, rows.iterrows(), strict=True):
         of_the_index = described(row)
         if of_the_index["source_type"] is None:
-            raise ValueError(f"record {record[1]} has no type in the index")
+            raise InputError(f"record {record[1]} has no type in the index")
         columns = ", ".join(of_the_index)
         connection.execute(
             f"INSERT INTO record (record_id, source, source_record_id, {columns})"

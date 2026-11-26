@@ -23,6 +23,7 @@ import pandas as pd
 
 from geotech_extract.constants import SOIL_TYPE_TO_ID
 from geotech_extract.fileio import atomic_path
+from geotech_extract.inputs import InputError
 
 KINDS = ("AGS", "PDF")
 """The kinds of file a report is read from."""
@@ -343,17 +344,26 @@ def read(folder: Path, kind: str) -> Iterator[BoreholeResult]:
     ------
     ValueError
         If the kind is not one of ``KINDS``.
+    InputError
+        If a file is not a whole result: it was cut short, or is not
+        of this stage.
     """
     of_kind = _folder_of(folder, kind)
     if not of_kind.is_dir():
         return
     for path in sorted(of_kind.glob("*.json"), key=lambda found: int(found.stem)):
-        with path.open(encoding="utf-8") as file:
-            result = json.load(file)
-        layers = [
-            {**layer, "soil_types": tuple(layer["soil_types"])}
-            for layer in result["soil_layers"]
-        ]
+        try:
+            with path.open(encoding="utf-8") as file:
+                result = json.load(file)
+            layers = [
+                {**layer, "soil_types": tuple(layer["soil_types"])}
+                for layer in result["soil_layers"]
+            ]
+        except (ValueError, KeyError, TypeError) as error:
+            raise InputError(
+                f"{path} is not a whole result of the borehole stage ({error!r}). "
+                "Run `gex extract --only spt` again."
+            ) from error
         yield BoreholeResult(
             record=result["record"],
             kind=result["kind"],

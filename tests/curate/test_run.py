@@ -198,3 +198,34 @@ def test_a_file_that_is_no_database_of_ours_is_refused(tmp_path: Path) -> None:
 
     assert not (tmp_path / "curated.db").exists()
     assert not (tmp_path / "reports").exists()
+
+
+def test_settings_that_name_a_column_the_readings_do_not_have_are_refused(
+    extracted: Extracted,
+) -> None:
+    """The old table of settings wrote qc_MPa; the readings have qc_mpa."""
+    settings = {
+        **SETTINGS,
+        "quality_filter": {
+            **SETTINGS["quality_filter"],
+            "constant_columns": ["depth_m", "qc_MPa", "fs_MPa"],
+        },
+    }
+    database = extracted.path.parent / "curated.db"
+
+    with pytest.raises(run.CurationError) as raised:
+        run.curate(
+            extracted.path,
+            database,
+            extracted.path.parent / "reports",
+            settings,
+            "0.9.0",
+            "abc1234",
+        )
+
+    assert str(raised.value) == (
+        "parameters.curation.quality_filter names ['qc_MPa', 'fs_MPa'], which the "
+        "readings of a sounding do not have: depth_m, qc_mpa, fs_mpa, u2_mpa"
+    )
+    assert not database.exists()
+    assert not (extracted.path.parent / "reports").exists()

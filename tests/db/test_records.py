@@ -9,6 +9,7 @@ import pytest
 from geotech_extract.db import records, schema, shape, velocities
 from geotech_extract.db.registry import Registry
 from geotech_extract.db.soundings import RecordRefs
+from geotech_extract.inputs import InputError
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
@@ -249,7 +250,7 @@ def test_a_state_that_is_not_known_stops_the_load(
 def test_data_of_a_record_that_the_index_does_not_hold_stops_the_load(
     connection: sqlite3.Connection, tmp_path: Path
 ) -> None:
-    with pytest.raises(KeyError, match="8"):
+    with pytest.raises(InputError, match="8"):
         _load(connection, tmp_path, _index({"nzgd_id": 7}), {7, 8})
 
 
@@ -360,7 +361,7 @@ def test_a_profile_of_a_record_that_is_not_known_stops_the_load(
         [(8, "b.xlsx", "S", 2, 1, "S", "", "", "1.0", "150", "", "")],
     )
 
-    with pytest.raises(KeyError, match="8"):
+    with pytest.raises(InputError, match="8"):
         velocities.load(
             connection, columns, measured, refs, Registry(tmp_path / "v.db"), "b1"
         )

@@ -815,6 +815,7 @@ def build_databases(
     from geotech_extract.db import assemble, schema, shape, site_context
     from geotech_extract.db.registry import RegistryError
     from geotech_extract.fileio import sha256_file
+    from geotech_extract.inputs import InputError
     from geotech_extract.provenance import code_commit
 
     models = config.context.get("models", {})
@@ -892,13 +893,12 @@ def build_databases(
         ) from error
     except assemble.BuildError as error:
         raise PipelineError(str(error)) from error
-    except (ValueError, KeyError) as error:
-        # What the loaders refuse: results written by an earlier version,
-        # a result of a record that the index does not hold, a record that
-        # the index describes in a way that is not known.
-        raise PipelineError(
-            f"the databases were not built: {error.args[0] if error.args else error}"
-        ) from error
+    except InputError as error:
+        # What the loaders refuse: results written by an earlier version
+        # or cut short, a result of a record that the index does not
+        # hold, a record that the index describes in a way that is not
+        # known. Any other error is a fault and keeps its traceback.
+        raise PipelineError(f"the databases were not built: {error}") from error
     print(f"{layout.as_extracted_db.name}: {summary}", flush=True)
     rows = site_context.build(
         layout.site_context_db,

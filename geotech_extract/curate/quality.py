@@ -40,10 +40,32 @@ def _columns(names: Sequence[str]) -> list[str]:
     unknown = [column for column in columns if column not in TRACE_COLUMNS]
     if unknown:
         raise ValueError(
-            f"the quality filter names {unknown}, which the readings of a sounding "
-            f"do not have: {', '.join(TRACE_COLUMNS)}"
+            f"parameters.curation.quality_filter names {unknown}, which the "
+            f"readings of a sounding do not have: {', '.join(TRACE_COLUMNS)}"
         )
     return columns
+
+
+def check(settings: Mapping[str, Any]) -> None:
+    """Check the settings of the quality filter before anything is read.
+
+    Parameters
+    ----------
+    settings : Mapping[str, Any]
+        The settings of the quality filter.
+
+    Raises
+    ------
+    ValueError
+        If ``constant_columns`` or ``emptied_if_constant`` names a column
+        that the readings of a sounding do not have.
+    """
+    _columns(
+        [
+            *settings.get("constant_columns", []),
+            *settings.get("emptied_if_constant", []),
+        ]
+    )
 
 
 def constant_columns(

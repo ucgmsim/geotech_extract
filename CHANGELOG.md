@@ -12,8 +12,8 @@ Changes that alter what the package produces or how it is used.
   a velocity profile), `as_extracted.db` with every reading of every file
   under the same ids, and `site_context.db` with the place names and model
   values of the records. Ids are kept from one build to the next by a
-  registry (`state/id_registry.db`); every value beside a test is linked to
-  the cell it was read from (`finding`, `value_source`); every decision of
+  registry (`state/id_registry.db`); a value that was read beside a test
+  is linked to the cell it was read from (`finding`, `value_source`); every decision of
   curation is a row of a table (`merged_record`, `merged_test`,
   `rejected_test`, `rejected_record`, `emptied_channel`); each file
   describes itself (`data_dictionary`, `vocabulary`, `build_info`). The

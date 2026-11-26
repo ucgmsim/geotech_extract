@@ -12,6 +12,8 @@ its records were found to be one investigation.
 >>> read.cpt_readings(con, source_record_id="1234")  # doctest: +SKIP
 """
 
+import math
+import operator
 import sqlite3
 from pathlib import Path
 
@@ -46,6 +48,66 @@ _MOST_HOPS = 100
 
 class ReadError(RuntimeError):
     """Raised when a database cannot be read as asked."""
+
+
+def _id(given: object) -> int:
+    """Give an id as a whole number that SQLite knows.
+
+    Parameters
+    ----------
+    given : object
+        An id: a whole number of Python, or of numpy, as a table of pandas
+        gives it.
+
+    Returns
+    -------
+    int
+        The id.
+
+    Raises
+    ------
+    TypeError
+        If it is not a whole number. A number of numpy handed to SQLite
+        as it is would match no row, and say nothing.
+    """
+    try:
+        return operator.index(given)  # ty: ignore[invalid-argument-type]
+    except TypeError:
+        raise TypeError(f"an id is a whole number, and {given!r} is not one") from None
+
+
+def _number_of_a_record(given: object) -> str:
+    """Give the number of a record in its source as the database writes it.
+
+    Parameters
+    ----------
+    given : object
+        The number, as text or as a number of any kind (a column of a
+        table that has gaps gives 2.0 for the record 2).
+
+    Returns
+    -------
+    str
+        The number as text.
+
+    Raises
+    ------
+    ValueError
+        If it is a number that is not whole, or nothing.
+    """
+    if isinstance(given, str):
+        return given.strip()
+    try:
+        return str(operator.index(given))  # ty: ignore[invalid-argument-type]
+    except TypeError:
+        pass
+    try:
+        number = float(given)  # ty: ignore[invalid-argument-type]
+    except (TypeError, ValueError):
+        number = math.nan
+    if not math.isfinite(number) or number != int(number):
+        raise ValueError(f"{given!r} is not the number of a record")
+    return str(int(number))
 
 
 def _identity(path: Path) -> schema.Identity:
@@ -330,6 +392,8 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
     ------
     ValueError
         If the kind is not one of the three.
+    TypeError
+        If the id is not a whole number.
     ReadError
         If the merges of the database do not end at a test.
     """
@@ -337,6 +401,7 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
         raise ValueError(
             f"unknown kind {kind!r} of a test; expected one of {', '.join(_ID_OF)}"
         )
+    test_id = _id(test_id)
     table, key = _ID_OF[kind]
     answer: dict[str, object] = {
         "status": "unknown",
@@ -425,7 +490,7 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
 
 
 def resolve_record(
-    con: sqlite3.Connection, source_record_id: str | int, source: str | None = None
+    con: sqlite3.Connection, source_record_id: str | float, source: str | None = None
 ) -> dict[str, object]:
     """Say what became of a record of a source.
 
@@ -433,7 +498,7 @@ def resolve_record(
     ----------
     con : sqlite3.Connection
         A connection made by :func:`open_database`.
-    source_record_id : str or int
+    source_record_id : str or float
         The number of the record in its source.
     source : str or None, optional
         The source. It need only be given if two sources of the database
@@ -455,8 +520,10 @@ def resolve_record(
     ------
     ReadError
         If two sources use the number and none is named.
+    ValueError
+        If the number is a number that is not whole.
     """
-    number = str(source_record_id)
+    number = _number_of_a_record(source_record_id)
     answer: dict[str, object] = {
         "status": "unknown",
         "source": source,
@@ -551,14 +618,14 @@ def resolve_record(
     return answer
 
 
-def _holder(con: sqlite3.Connection, source_record_id: str | int) -> int | None:
+def _holder(con: sqlite3.Connection, source_record_id: str | float) -> int | None:
     """Give the record that holds the data of a record of a source now.
 
     Parameters
     ----------
     con : sqlite3.Connection
         The connection.
-    source_record_id : str or int
+    source_record_id : str or float
         The number of the record in its source.
 
     Returns
@@ -579,7 +646,7 @@ def _tests(
     con: sqlite3.Connection,
     kind: str,
     test_id: int | None,
-    source_record_id: str | int | None,
+    source_record_id: str | float | None,
 ) -> list[int]:
     """Give the tests that hold the data asked for.
 
@@ -591,7 +658,7 @@ def _tests(
         The kind of test.
     test_id : int or None
         The id of a test, or None.
-    source_record_id : str or int or None
+    source_record_id : str or float or None
         The number of a record in its source, or None.
 
     Returns
@@ -611,7 +678,7 @@ def _tests(
     if test_id is not None:
         found = resolve(con, kind, test_id)
         if found["status"] == "row":
-            return [test_id]
+            return [found["id"]]  # ty: ignore[invalid-return-type]
         if found["status"] == "merged":
             return [found["into_id"]]  # ty: ignore[invalid-return-type]
         return []
@@ -659,7 +726,7 @@ def cpt_readings(
     con: sqlite3.Connection,
     *,
     cpt_id: int | None = None,
-    source_record_id: str | int | None = None,
+    source_record_id: str | float | None = None,
 ) -> pd.DataFrame:
     """Give the readings of a sounding, or of the soundings of a record.
 
@@ -670,7 +737,7 @@ def cpt_readings(
     cpt_id : int or None, optional
         The id of a sounding. One that was found to be a copy of another
         gives the readings of that other.
-    source_record_id : str or int or None, optional
+    source_record_id : str or float or None, optional
         The number of a record in its source. A record that was merged
         into another gives the soundings of that other.
 
@@ -692,7 +759,7 @@ def spt_tests(
     con: sqlite3.Connection,
     *,
     borehole_id: int | None = None,
-    source_record_id: str | int | None = None,
+    source_record_id: str | float | None = None,
 ) -> pd.DataFrame:
     """Give the SPT tests of a borehole, or of the boreholes of a record.
 
@@ -703,7 +770,7 @@ def spt_tests(
     borehole_id : int or None, optional
         The id of a borehole; a copy gives the tests of what it is a
         copy of.
-    source_record_id : str or int or None, optional
+    source_record_id : str or float or None, optional
         The number of a record in its source; a merged record gives the
         boreholes of its survivor.
 
@@ -727,7 +794,7 @@ def soil_layers(
     con: sqlite3.Connection,
     *,
     borehole_id: int | None = None,
-    source_record_id: str | int | None = None,
+    source_record_id: str | float | None = None,
 ) -> pd.DataFrame:
     """Give the soil layers of a borehole, or of the boreholes of a record.
 
@@ -738,7 +805,7 @@ def soil_layers(
     borehole_id : int or None, optional
         The id of a borehole; a copy gives the layers of what it is a
         copy of.
-    source_record_id : str or int or None, optional
+    source_record_id : str or float or None, optional
         The number of a record in its source; a merged record gives the
         boreholes of its survivor.
 
@@ -776,7 +843,7 @@ def density_layers(
     con: sqlite3.Connection,
     *,
     borehole_id: int | None = None,
-    source_record_id: str | int | None = None,
+    source_record_id: str | float | None = None,
 ) -> pd.DataFrame:
     """Give the density terms of a borehole's log, layer by layer.
 
@@ -787,7 +854,7 @@ def density_layers(
     borehole_id : int or None, optional
         The id of a borehole; a copy gives the layers of what it is a
         copy of.
-    source_record_id : str or int or None, optional
+    source_record_id : str or float or None, optional
         The number of a record in its source; a merged record gives the
         boreholes of its survivor.
 
@@ -811,7 +878,7 @@ def velocity_readings(
     con: sqlite3.Connection,
     *,
     velocity_profile_id: int | None = None,
-    source_record_id: str | int | None = None,
+    source_record_id: str | float | None = None,
 ) -> pd.DataFrame:
     """Give the readings of a velocity profile, or of the profiles of a record.
 
@@ -822,7 +889,7 @@ def velocity_readings(
     velocity_profile_id : int or None, optional
         The id of a profile; a copy gives the readings of what it is a
         copy of.
-    source_record_id : str or int or None, optional
+    source_record_id : str or float or None, optional
         The number of a record in its source; a merged record gives the
         profiles of its survivor.
 
@@ -849,7 +916,7 @@ def findings(
     *,
     cpt_id: int | None = None,
     borehole_id: int | None = None,
-    source_record_id: str | int | None = None,
+    source_record_id: str | float | None = None,
 ) -> pd.DataFrame:
     """Give the values found beside a test, and which of them were chosen.
 
@@ -866,7 +933,7 @@ def findings(
         The id of a sounding: the findings weighed for it.
     borehole_id : int or None, optional
         The id of a borehole: the findings weighed for it.
-    source_record_id : str or int or None, optional
+    source_record_id : str or float or None, optional
         The number of a record in its source: the findings of every test
         of the record that holds its data now.
 

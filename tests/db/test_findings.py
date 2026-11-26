@@ -8,6 +8,7 @@ import pytest
 
 from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.db import findings, schema, shape
+from geotech_extract.inputs import InputError
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
@@ -418,5 +419,5 @@ def test_a_finding_of_a_record_that_is_not_known_stops_the_load(
         (9, "a.xls", "S", "predrill_depth", 0.0, "stated", "Predrill:", "0", 3, 1, None)
     ]
 
-    with pytest.raises(KeyError, match="9"):
+    with pytest.raises(InputError, match="9"):
         findings.load_cpt(connection, _findings_file(tmp_path, rows), RECORDS, CPT_IDS)

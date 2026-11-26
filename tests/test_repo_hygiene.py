@@ -68,7 +68,7 @@ OLD_SHAPE_NAMES = (
     "velocitymeasurements",
     "peewee",
 )
-OLD_SHAPE_SCANNED = ("geotech_extract", "tests", "tools")
+OLD_SHAPE_SCANNED = ("geotech_extract", "tests", "tools", "README.md")
 
 
 def path_violations(path: str, size: int) -> list[str]:

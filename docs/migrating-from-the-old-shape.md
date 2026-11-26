@@ -133,7 +133,9 @@ near = soundings[
     soundings["latitude"].between(-43.56, -43.50)
     & soundings["longitude"].between(172.45, 172.75)
 ]
-with_names = soundings.merge(read.place_names(con), on="record_id")
+with_names = soundings.merge(
+    read.place_names(con), on=["record_id", "source", "source_record_id"]
+)
 ```
 
 ### The SPT tests of a borehole
@@ -158,9 +160,12 @@ The soil layers of the same borehole, with their soil types on one line:
 ```sql
 SELECT l.borehole_id, l.top_depth_m, l.bottom_depth_m,
        group_concat(s.soil_type, ', ') AS soil_types
-FROM soil_layer l
+FROM record r
+JOIN borehole b ON b.record_id = COALESCE(r.merged_into_record_id, r.record_id)
+JOIN soil_layer l ON l.borehole_id = b.borehole_id
 LEFT JOIN soil_layer_type s
        ON s.borehole_id = l.borehole_id AND s.layer_number = l.layer_number
+WHERE r.source_record_id = '3'
 GROUP BY l.borehole_id, l.layer_number
 ORDER BY l.borehole_id, l.top_depth_m;
 ```
@@ -184,15 +189,14 @@ ORDER BY p.velocity_profile_id, v.reading_number;
 
 ```python
 profiles = read.velocity_profiles(con)
-read.velocity_readings(
-    con, velocity_profile_id=int(profiles["velocity_profile_id"].iloc[0])
-)
+read.velocity_readings(con, velocity_profile_id=profiles["velocity_profile_id"].iloc[0])
 ```
 
 ### Where a value came from
 
-Every value beside a sounding or a borehole is linked to the cell it was
-read from:
+A value that was read beside a sounding (a groundwater level, a predrill
+depth, the reason it ended) or beside a borehole (its groundwater level, its
+hammer efficiency) is linked to the cell it was read from:
 
 ```sql
 SELECT v.quantity, f.value, f.kind, f.source_file, f.source_sheet,

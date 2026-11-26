@@ -9,6 +9,7 @@ import pytest
 from geotech_extract.cpt import grids
 from geotech_extract.db import schema, shape, soundings
 from geotech_extract.db.registry import Registry
+from geotech_extract.inputs import InputError
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
@@ -430,7 +431,7 @@ def test_a_trace_of_a_record_that_is_not_known_stops_the_load(
 ) -> None:
     workspace.write_traces(8, _trace("a.csv", "", [0.1, 0.2]))
 
-    with pytest.raises(KeyError, match="8"):
+    with pytest.raises(InputError, match="8"):
         workspace.load()
 
 

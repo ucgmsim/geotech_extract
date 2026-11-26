@@ -403,7 +403,7 @@ and downhole tests are filed as boreholes. A velocity column is found by its
 header in any sheet. A column with a value on nearly every row of a CPT trace is an
 estimate from a correlation and is not taken as a measured profile; nor is
 the cone's push speed. The profiles
-are in the tables `velocityprofile` and `velocitymeasurements`, with depths
+are in the tables `velocity_profile` and `velocity_reading`, with depths
 as the source gives them: the top and bottom of an interval, or one depth.
 Depths that a sheet writes as negative numbers (metres below ground level)
 are stored as positive depths, and the report's `depths_negated` column says
@@ -470,8 +470,9 @@ velocity profiles from 40,000,001. The ids are kept in a registry,
   `gex build-db my-workspace --first-build`. Every later build needs the
   registry of the build before it and is refused without it, because it
   would give every reading another id.
-- A copy of the registry is in each database (`id_registry`). A registry
-  that was lost is made again from it with `gex restore-registry`.
+- A copy of the registry is in `as_extracted.db` and in `curated.db`
+  (`id_registry`). A registry that was lost is made again from the first
+  with `gex restore-registry`.
 - An id whose reading a build no longer has is retired (`retired_id`, with
   the reason) and never given again. A build that would retire more than
   one in twenty of the ids of a kind is refused, since so many readings gone

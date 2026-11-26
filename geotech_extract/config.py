@@ -24,7 +24,9 @@ _DEDUP_IS_NOW_CURATION = (
     "parameters.dedup held the settings of the old deduplication, which curation "
     "has replaced. Remove it, and give the settings that are still wanted under "
     "parameters.curation: quality_filter, identical.same_borehole (it was "
-    "hash_pass.same_borehole), near_identical (it was fuzzy_pass) and calibration."
+    "hash_pass.same_borehole), near_identical (it was fuzzy_pass) and calibration. "
+    "The columns of quality_filter are now lists of the columns of cpt_reading, "
+    "under their names there: depth_m, qc_mpa, fs_mpa, u2_mpa."
 )
 _SECRET_NAMES = frozenset({"key", "auth", "authorization"})
 _SECRET_SUFFIXES = (

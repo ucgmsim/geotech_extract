@@ -2,15 +2,29 @@
 
 import hashlib
 import sqlite3
+from collections.abc import Collection
 from pathlib import Path
 
 import pandas as pd
 
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
+from geotech_extract.inputs import InputError, columns_of
 
 _PROFILE_KEY = ["nzgd_id", "file_name", "sheet_name", "column_number", "header_row"]
 """What the stage tells one profile from another by."""
+
+_OF_A_PROFILE = (
+    *_PROFILE_KEY,
+    "header",
+    "wave_type",
+    "depth_kind",
+    "readings",
+    "decision",
+    "sounding_match",
+    "source_note",
+)
+"""The columns that are read of the report of velocity columns."""
 
 _READING_COLUMNS = [
     "top_depth_m",
@@ -48,19 +62,27 @@ def _with_whole_numbers(rows: pd.DataFrame) -> pd.DataFrame:
     return rows
 
 
-def _as_text(path: Path) -> pd.DataFrame:
+def _as_text(path: Path, needed: Collection[str]) -> pd.DataFrame:
     """Read a result file with every cell as the text it holds.
 
     Parameters
     ----------
     path : Path
         A CSV file of the stage.
+    needed : Collection[str]
+        The columns that are read from it.
 
     Returns
     -------
     pd.DataFrame
         Its rows, every cell text and an empty cell empty text.
+
+    Raises
+    ------
+    InputError
+        If the file lacks a column that is read.
     """
+    columns_of(path, needed, "velocity")
     return pd.read_csv(path, dtype=str, keep_default_na=False)
 
 
@@ -121,18 +143,18 @@ def load(
         If the readings found for a profile are not as many as its report
         row counts, as when the two files are not from the same run.
     """
-    report = _with_whole_numbers(_as_text(columns_path))
+    report = _with_whole_numbers(_as_text(columns_path, _OF_A_PROFILE))
     profiles = report[report["decision"] == "accepted"]
     unknown = sorted({int(n) for n in profiles["nzgd_id"]} - set(records))
     if unknown:
-        raise KeyError(
+        raise InputError(
             f"velocity profiles exist for records that have no row: {unknown[:20]}"
         )
     readings = {
         key: rows
-        for key, rows in _with_whole_numbers(_as_text(readings_path)).groupby(
-            _PROFILE_KEY, sort=False
-        )
+        for key, rows in _with_whole_numbers(
+            _as_text(readings_path, (*_PROFILE_KEY, *_READING_COLUMNS))
+        ).groupby(_PROFILE_KEY, sort=False)
     }
     found, keyed = [], []
     for _, profile in profiles.iterrows():
@@ -140,7 +162,7 @@ def load(
         measured = readings.get(key)
         count = 0 if measured is None else len(measured)
         if count != int(profile["readings"]):
-            raise ValueError(
+            raise InputError(
                 f"{profile['file_name']} of record {profile['nzgd_id']}: {count} "
                 "readings were found for a profile that the report of velocity "
                 f"columns gives {profile['readings']}"

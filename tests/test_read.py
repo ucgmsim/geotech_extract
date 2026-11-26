@@ -572,6 +572,52 @@ def test_the_database_is_opened_read_only(con: sqlite3.Connection) -> None:
         con.execute("delete from context.model")
 
 
+def test_an_id_taken_from_a_table_reads_like_a_plain_number(
+    con: sqlite3.Connection,
+) -> None:
+    """pandas gives a number of its own kind, which SQLite would not know."""
+    cpt_id = read.soundings(con)["cpt_id"].iloc[0]
+    borehole_id = read.boreholes(con)["borehole_id"].to_numpy()[0]
+    profile_id = read.velocity_profiles(con)["velocity_profile_id"].max()
+    assert not isinstance(cpt_id, int)
+
+    assert len(read.cpt_readings(con, cpt_id=cpt_id)) == 40
+    assert read.resolve(con, "cpt", cpt_id)["status"] == "row"
+    assert read.resolve(con, "cpt", cpt_id)["id"] == int(cpt_id)
+    assert isinstance(read.resolve(con, "cpt", cpt_id)["id"], int)
+    assert read.findings(con, cpt_id=cpt_id)["is_chosen"].sum() == 3
+    assert len(read.spt_tests(con, borehole_id=borehole_id)) == 2
+    assert len(read.soil_layers(con, borehole_id=borehole_id)) == 2
+    assert len(read.velocity_readings(con, velocity_profile_id=profile_id)) == 3
+    assert len(read.findings(con, borehole_id=borehole_id)) > 0
+
+
+def test_the_number_of_a_record_may_be_a_number_of_any_kind(
+    con: sqlite3.Connection,
+) -> None:
+    """A column of a CSV with gaps gives 2.0 for the record 2."""
+    merged = read.resolve_record(con, CPT_COPY)
+    numbers = pd.Series([float(CPT_COPY), None])
+
+    assert merged["status"] == "merged"
+    assert read.resolve_record(con, numbers.iloc[0]) == merged
+    assert read.resolve_record(con, pd.Series([CPT_COPY]).iloc[0]) == merged
+    assert read.resolve_record(con, f" {CPT_COPY} ") == merged
+    assert len(read.cpt_readings(con, source_record_id=numbers.iloc[0])) == 40
+    with pytest.raises(ValueError, match="not the number of a record"):
+        read.resolve_record(con, 2.5)
+    with pytest.raises(ValueError, match="not the number of a record"):
+        read.resolve_record(con, numbers.iloc[1])
+
+
+def test_what_is_no_whole_number_is_no_id(con: sqlite3.Connection) -> None:
+    for wrong in ("20000001", 20000001.0, None):
+        with pytest.raises(TypeError, match="id"):
+            read.resolve(con, "cpt", wrong)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="id"):
+        read.cpt_readings(con, cpt_id="20000001")  # ty: ignore[invalid-argument-type]
+
+
 def test_asking_by_both_or_by_neither_is_refused(con: sqlite3.Connection) -> None:
     with pytest.raises(ValueError, match="cpt_id or source_record_id"):
         read.cpt_readings(con)

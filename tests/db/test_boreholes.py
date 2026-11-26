@@ -10,6 +10,7 @@ from geotech_extract.borehole import increments, results
 from geotech_extract.borehole.utils import SPTReport
 from geotech_extract.db import boreholes, schema, shape
 from geotech_extract.db.registry import Registry
+from geotech_extract.inputs import InputError
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
@@ -301,5 +302,5 @@ def test_a_result_of_a_record_that_is_not_known_stops_the_load(
     report.nzgd_id = 8
     results.write(report, "PDF", workspace.results)
 
-    with pytest.raises(KeyError, match="8"):
+    with pytest.raises(InputError, match="8"):
         workspace.load()

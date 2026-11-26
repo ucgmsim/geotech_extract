@@ -127,8 +127,9 @@ def curate(
     ------
     CurationError
         If ``as_extracted`` is not the as-extracted database of a build
-        made with this version of the shape, or the database that was
-        written does not pass its checks. A run that fails, in a pass or
+        made with this version of the shape, the settings of the quality
+        filter name a column that the readings do not have, or the
+        database that was written does not pass its checks. A run that fails, in a pass or
         in the checks, leaves the database that was there and writes no
         report.
     """
@@ -147,6 +148,10 @@ def curate(
             f"this version of gex reads schema version {schema.SCHEMA_VERSION}: "
             "build the as-extracted database again"
         )
+    try:
+        quality.check(settings.get("quality_filter", {}))
+    except ValueError as error:
+        raise CurationError(str(error)) from error
     started = _now()
     near_settings = {
         **settings["near_identical"],

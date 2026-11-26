@@ -12,25 +12,13 @@ from geotech_extract.borehole import results
 from geotech_extract.borehole.utils import SPTReport
 from geotech_extract.db import assemble, boreholes, schema, shape
 from geotech_extract.db.registry import Registry, RegistryError
+from geotech_extract.inputs import InputError
+from tests.db.test_soundings import SHEET_COLUMNS, VALUE_COLUMNS
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "index.csv sha256:0", "{}"
 )
 CPT, BOREHOLE, VALUES_ONLY, SEISMIC, NOTHING = 7, 8, 9, 10, 11
-VALUE_COLUMNS = [
-    "nzgd_id",
-    "file_name",
-    "sheet_name",
-    "termination_reason",
-    "ground_water_level",
-    "gwl_method",
-    "tip_net_area_ratio",
-    "predrill_depth",
-    "assumed_ground_water_level",
-    "assumed_gwl_method",
-    "collapse_depth",
-    "termination_reason_as_written",
-]
 
 
 def _trace(file: str, sheet: str, depths: list[float]) -> pd.DataFrame:
@@ -115,10 +103,11 @@ class Workspace:
                 _trace("a.xlsx", "CPT_02", [0.5, 1.0]),
             ]
         ).to_parquet(self.inputs.trace_dir / f"{CPT}.parquet")
+        # Every column that the stages write, as their files always have them.
         pd.DataFrame(
-            {"nzgd_id": [CPT], "file_name": ["a.xlsx"], "sheet_name": ["CPT-01"], "outcome": ["trace"], "qc_header": ["qc (MPa)"]}
+            {"nzgd_id": [CPT], "file_name": ["a.xlsx"], "sheet_name": ["CPT-01"], "outcome": ["trace"], "qc_header": ["qc (MPa)"]},
+            columns=pd.Index(SHEET_COLUMNS),
         ).to_csv(self.inputs.cpt_sheets, index=False)  # fmt: skip
-        # Every column that the stage writes, as its file always has them.
         pd.DataFrame(
             {"nzgd_id": [CPT], "file_name": ["a.xlsx"], "sheet_name": ["CPT-01"], "ground_water_level": [1.7], "gwl_method": ["measured"]},
             columns=pd.Index(VALUE_COLUMNS),
@@ -524,6 +513,52 @@ def test_results_of_a_record_that_the_index_does_not_hold_stop_the_build(
         workspace.inputs.record_index, index=False
     )
 
-    with pytest.raises(KeyError, match="8"):
+    with pytest.raises(InputError, match="8"):
         workspace.build()
+    assert not workspace.database.exists()
+
+
+@pytest.mark.parametrize(
+    ("file", "column", "kind"),
+    [
+        ("cpt_sheets", "outcome", "cpt-traces"),
+        ("cpt_sheets", "qc_factor", "cpt-traces"),
+        ("sheet_values", "collapse_depth", "cpt-supplemental"),
+        ("findings", "note", "cpt-supplemental"),
+        ("groundwater_readings", "adoption_basis", "spt"),
+        ("velocity_columns", "sounding_match", "velocity"),
+        ("velocity_readings", "lower_bound_m_per_s", "velocity"),
+    ],
+)
+def test_a_result_file_without_a_column_that_is_read_is_refused(
+    workspace: Workspace, file: str, column: str, kind: str
+) -> None:
+    """A file of an earlier version is refused, whichever stage wrote it."""
+    path = getattr(workspace.inputs, file)
+    table = pd.read_csv(path, dtype=str, keep_default_na=False)
+    assert column in table.columns
+    table.drop(columns=[column]).to_csv(path, index=False)
+
+    with pytest.raises(InputError) as raised:
+        workspace.build()
+
+    assert str(raised.value) == (
+        f"{path.name} lacks the columns {column}: it was written by an earlier "
+        f"version of gex. Run `gex extract --only {kind}` again."
+    )
+    assert not workspace.database.exists()
+    assert not workspace.registry.exists()
+
+
+def test_a_borehole_result_that_is_cut_short_is_refused_by_its_name(
+    workspace: Workspace,
+) -> None:
+    (cut,) = sorted(workspace.inputs.borehole_results.rglob("*.json"))[:1]
+    cut.write_text(cut.read_text()[:40])
+
+    with pytest.raises(InputError) as raised:
+        workspace.build()
+
+    assert str(cut) in str(raised.value)
+    assert "gex extract --only spt" in str(raised.value)
     assert not workspace.database.exists()
