@@ -249,6 +249,49 @@ class State:
             ),
         )
 
+    def sounding(self, cpt_id: int) -> Sheet:
+        """Give the sheet of a sounding.
+
+        Parameters
+        ----------
+        cpt_id : int
+            The sounding, standing or not.
+
+        Returns
+        -------
+        Sheet
+            Its sheet.
+        """
+        return self._sounding[cpt_id]
+
+    def tests_of(self, record_id: int, kind: str) -> list[Test]:
+        """Give the standing tests of a kind that a record holds now.
+
+        Parameters
+        ----------
+        record_id : int
+            The record.
+        kind : str
+            ``cpt``, ``borehole`` or ``velocity_profile``.
+
+        Returns
+        -------
+        list[Test]
+            The tests, in the order of the source.
+        """
+        if kind == CPT:
+            return [
+                (CPT, sheet.cpt_id)
+                for sheet in self.sheets_of(record_id)
+                if sheet.cpt_id is not None
+            ]
+        if kind == BOREHOLE:
+            return [(BOREHOLE, hole.borehole_id) for hole in self.holes_of(record_id)]
+        return [
+            (PROFILE, profile.velocity_profile_id)
+            for profile in self.profiles_of(record_id)
+        ]
+
     def standing(self, test: Test) -> bool:
         """Say whether a test stands.
 
@@ -285,6 +328,21 @@ class State:
         if test not in self._holder:
             raise ValueError(f"the test {test} does not stand")
         return self._holder[test]
+
+    def read_under(self, test: Test) -> int:
+        """Give the record a test was read under, wherever it is now.
+
+        Parameters
+        ----------
+        test : Test
+            A test, standing or not.
+
+        Returns
+        -------
+        int
+            The record of the file it was read from.
+        """
+        return self._read_under[test]
 
     def is_own(self, test: Test) -> bool:
         """Say whether a standing test is under the record it was read under.

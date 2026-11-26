@@ -1,0 +1,302 @@
+"""Records that hold the same readings become one record."""
+
+import pytest
+
+from geotech_extract.curate import identical, survivor
+from geotech_extract.curate.picture import Hole, Record, Sheet
+from geotech_extract.curate.state import State
+from tests.curate.making import (
+    DEPTHS,
+    Traces,
+    a_hole,
+    a_picture,
+    a_record,
+    a_sheet,
+    trace,
+)
+
+A, B, C, D = 10_000_001, 10_000_002, 10_000_003, 10_000_004
+DEEP = [round(0.1 * step, 2) for step in range(1, 81)]
+SAME_BOREHOLE = {"max_distance_m": 1000.0, "min_readings": 2}
+LOG = [(1.5, 12.0, None, None), (3.0, 20.0, None, None), (4.5, 50.0, None, "N=50+")]
+
+
+def _cpt(
+    records: list[Record], sheets: list[Sheet], traces: dict[int, list[tuple]]
+) -> State:
+    state = State(a_picture(records, sheets))
+    identical.merge(state, Traces(traces), "cpt")
+    return state
+
+
+def _boreholes(
+    records: list[Record], holes: list[Hole], tests: dict[int, list[tuple]]
+) -> tuple[State, list[dict]]:
+    state = State(a_picture(records, holes=holes))
+    not_merged: list[dict] = []
+    identical.merge(state, Traces(tests=tests), "borehole", SAME_BOREHOLE, not_merged)
+    return state, not_merged
+
+
+def test_two_records_with_the_same_trace_become_one() -> None:
+    state = _cpt(
+        [a_record(A), a_record(B)],
+        [a_sheet(A, "CPT_1.csv", None, 1), a_sheet(B, "CPT_2.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )
+
+    assert state.survivor(B) == A
+    merged = state.merged[B]
+    assert (merged.into, merged.rule, merged.distance_m) == (
+        A,
+        "identical readings",
+        0.0,
+    )
+    assert merged.evidence["matched_record_id"] == A
+    folded = state.folded["cpt", 2]
+    assert (folded.into, folded.rule) == (1, "same test in a merged record")
+    assert [sheet.cpt_id for sheet in state.sheets_of(A)] == [1]
+
+
+def test_the_distance_between_them_is_stored_however_far() -> None:
+    state = _cpt(
+        [a_record(A, latitude=-43.5), a_record(B, latitude=-37.0)],
+        [a_sheet(A, "CPT_1.csv", None, 1), a_sheet(B, "CPT_2.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )
+
+    assert state.merged[B].distance_m == pytest.approx(722_800, rel=0.01)
+
+
+def test_records_whose_traces_differ_stay_two() -> None:
+    state = _cpt(
+        [a_record(A), a_record(B)],
+        [a_sheet(A, "CPT_1.csv", None, 1), a_sheet(B, "CPT_2.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 1.0001)},
+    )
+
+    assert state.merged == {}
+
+
+def test_a_sounding_only_the_merged_record_had_moves_to_the_survivor() -> None:
+    """And the record with more readings of its own is the one that stands."""
+    state = _cpt(
+        [a_record(A), a_record(B)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(B, "CPT_2.csv", None, 2),
+            a_sheet(B, "CPT_2_deep.csv", None, 3),
+            a_sheet(B, "CPT_2_deep.xls", "Header", predrill_depth_m=1.2),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS), 3: trace(DEEP, 2.0)},
+    )
+
+    assert state.survivor(A) == B
+    assert state.folded["cpt", 1].into == 2
+    assert [sheet.cpt_id for sheet in state.sheets_of(B)] == [2, 3, None]
+
+    # The other way: what the merged record alone had is under the survivor.
+    state = _cpt(
+        [a_record(A), a_record(B)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(A, "CPT_1_deep.csv", None, 4),
+            a_sheet(A, "CPT_1_deeper.csv", None, 5),
+            a_sheet(B, "CPT_2.csv", None, 2),
+            a_sheet(B, "CPT_2_deep.csv", None, 3),
+            a_sheet(B, "CPT_2_deep.xls", "Header", predrill_depth_m=1.2),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS), 3: trace(DEEP, 2.0),
+         4: trace(DEEP, 3.0), 5: trace(DEEP, 4.0)},
+    )  # fmt: skip
+
+    assert state.survivor(B) == A
+    assert [(sheet.record_id, sheet.cpt_id) for sheet in state.sheets_of(A)] == [
+        (A, 1), (A, 4), (A, 5), (B, 3), (B, None),
+    ]  # fmt: skip
+    assert state.holder(("cpt", 3)) == A
+
+
+def test_three_records_with_one_trace_end_under_one() -> None:
+    state = _cpt(
+        [a_record(A), a_record(B), a_record(C)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(B, "CPT_2.csv", None, 2),
+            a_sheet(C, "CPT_3.csv", None, 3),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS), 3: trace(DEPTHS)},
+    )
+
+    assert {state.survivor(record) for record in (A, B, C)} == {A}
+    assert [sheet.cpt_id for sheet in state.sheets_of(A)] == [1]
+    assert set(state.folded) == {("cpt", 2), ("cpt", 3)}
+
+
+def test_records_joined_through_a_third_leave_no_copy_twice_under_the_survivor() -> (
+    None
+):
+    """A and B share one trace, B and C another: C's copy is folded into B's."""
+    state = _cpt(
+        [a_record(A), a_record(B), a_record(C)],
+        [
+            a_sheet(A, "CPT_1.csv", None, 1),
+            a_sheet(A, "CPT_1_b.csv", None, 4),
+            a_sheet(A, "CPT_1_c.csv", None, 5),
+            a_sheet(B, "CPT_2.csv", None, 2),
+            a_sheet(B, "CPT_2_y.csv", None, 6),
+            a_sheet(C, "CPT_3_y.csv", None, 3),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS), 6: trace(DEEP, 2.0), 3: trace(DEEP, 2.0),
+         4: trace(DEEP, 3.0), 5: trace(DEEP, 4.0)},
+    )  # fmt: skip
+
+    assert {state.survivor(record) for record in (A, B, C)} == {A}
+    assert state.folded["cpt", 2].into == 1
+    assert state.folded["cpt", 3].into == 6
+    assert [sheet.cpt_id for sheet in state.sheets_of(A)] == [1, 4, 5, 6]
+    # C shares nothing with the survivor itself: it is merged for what it shares with B.
+    assert state.merged[C].evidence["matched_record_id"] == B
+
+
+def test_the_same_borehole_filed_twice_is_merged() -> None:
+    state, not_merged = _boreholes(
+        [a_record(A, name="BH04"), a_record(B, name="BH04")],
+        [a_hole(1, A, "PDF"), a_hole(2, B, "PDF")],
+        {1: LOG, 2: LOG},
+    )
+
+    assert state.survivor(B) == A
+    assert state.folded["borehole", 2].into == 1
+    assert not_merged == []
+
+
+def test_boreholes_farther_apart_than_the_limit_are_listed_and_not_merged() -> None:
+    state, not_merged = _boreholes(
+        [a_record(A, name="BH04"), a_record(B, name="BH04", latitude=-43.6)],
+        [a_hole(1, A, "PDF"), a_hole(2, B, "PDF")],
+        {1: LOG, 2: LOG},
+    )
+
+    assert state.merged == {}
+    [row] = not_merged
+    assert row["reason"] == "farther apart than 1000 m"
+    assert (row["source_record_id_a"], row["source_record_id_b"]) == ("1", "2")
+    assert (row["test_id_a"], row["test_id_b"], row["n_readings"]) == (1, 2, 3)
+    assert row["distance_m"] == pytest.approx(11_119.5, rel=0.01)
+
+
+def test_boreholes_named_bh04_and_bh05_are_not_merged() -> None:
+    state, not_merged = _boreholes(
+        [a_record(A, name="BH04"), a_record(B, name="BH05")],
+        [a_hole(1, A, "PDF"), a_hole(2, B, "PDF")],
+        {1: LOG, 2: LOG},
+    )
+
+    assert state.merged == {}
+    assert [row["reason"] for row in not_merged] == [
+        "the investigation names are of different boreholes"
+    ]
+
+
+def test_boreholes_that_share_a_single_reading_are_not_merged() -> None:
+    state, not_merged = _boreholes(
+        [a_record(A, name="BH04"), a_record(B, name="BH04")],
+        [a_hole(1, A, "PDF"), a_hole(2, B, "PDF")],
+        {1: LOG[:1], 2: LOG[:1]},
+    )
+
+    assert state.merged == {}
+    assert [row["reason"] for row in not_merged] == ["fewer than 2 readings"]
+
+
+def test_readings_in_words_alone_show_nothing() -> None:
+    words = [(1.5, None, None, "N=R"), (3.0, None, None, "N=R")]
+    state, not_merged = _boreholes(
+        [a_record(A, name="BH04"), a_record(B, name="BH04")],
+        [a_hole(1, A, "AGS"), a_hole(2, B, "AGS")],
+        {1: words, 2: words},
+    )
+
+    assert state.merged == {}
+    assert [row["reason"] for row in not_merged] == ["fewer than 2 readings"]
+
+
+def test_a_group_with_two_different_boreholes_is_left_alone() -> None:
+    """C could be BH04 or BH05: it is neither, and nothing of the group is merged."""
+    other = [(1.0, 5.0, None, None), (2.0, 6.0, None, None)]
+    state, not_merged = _boreholes(
+        [a_record(A, name="BH04"), a_record(B, name="BH05"), a_record(C, name="Site 7")],
+        [a_hole(1, A, "PDF"), a_hole(2, B, "PDF"), a_hole(3, C, "PDF"), a_hole(4, C, "AGS")],
+        {1: LOG, 3: LOG, 2: other, 4: other},
+    )  # fmt: skip
+
+    assert state.merged == {}
+    assert (
+        sorted(row["reason"] for row in not_merged)
+        == ["in a group with boreholes that are not merged"] * 2
+    )
+
+
+def test_a_reading_without_tests_is_like_no_other() -> None:
+    state, not_merged = _boreholes(
+        [a_record(A, name="BH04"), a_record(B, name="BH04")],
+        [a_hole(1, A, "PDF", tests=0), a_hole(2, B, "PDF", tests=0)],
+        {1: [], 2: []},
+    )
+
+    assert (state.merged, not_merged) == ({}, [])
+
+
+def test_a_record_whose_trace_is_not_from_an_ags_file_stands() -> None:
+    state = _cpt(
+        [a_record(A), a_record(B)],
+        [
+            a_sheet(A, "CPT_1_AGS.ags", None, 1, origin="AGS file"),
+            a_sheet(B, "CPT_2.csv", None, 2),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )
+
+    assert state.survivor(A) == B
+
+
+def test_then_the_record_with_more_of_its_row_filled_stands() -> None:
+    state = _cpt(
+        [a_record(A, filled=7), a_record(B, filled=9)],
+        [a_sheet(A, "CPT_1.csv", None, 1), a_sheet(B, "CPT_2.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )
+
+    assert state.survivor(A) == B
+
+
+def test_then_the_first_in_source_order_whatever_the_ids() -> None:
+    late, early = a_record(A, number=10), a_record(B, number=9)
+    state = _cpt(
+        [early, late],
+        [a_sheet(A, "CPT_10.csv", None, 1), a_sheet(B, "CPT_9.csv", None, 2)],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )
+
+    assert state.survivor(A) == B
+
+
+def test_the_record_that_stands_is_chosen_among_those_given() -> None:
+    state = State(
+        a_picture(
+            [a_record(A), a_record(B)],
+            [a_sheet(A, "CPT_1.csv", None, 1), a_sheet(B, "CPT_2.csv", None, 2)],
+        )
+    )
+    records = list(state.picture.records.values())
+
+    chosen = survivor.choose(
+        records,
+        {A: [("cpt", 1)], B: [("cpt", 2)]},
+        state,
+        Traces({1: trace(DEPTHS), 2: trace(DEPTHS)}),
+        completeness={A: (2, 4.0), B: (3, 4.0)},
+    )
+
+    assert chosen.record_id == B

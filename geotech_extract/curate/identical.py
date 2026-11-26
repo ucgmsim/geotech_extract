@@ -1,0 +1,448 @@
+"""Merge the records that hold identical readings.
+
+Two records with a sounding of exactly the same readings are one
+investigation uploaded twice, wherever they are listed. Two borehole
+records with the same SPT tests are one borehole only if nothing says they
+are two: the boreholes of one site can come out of their files with the
+same tests, and a log can be filed a second time far away.
+"""
+
+import math
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from itertools import combinations
+from typing import Any
+
+from geotech_extract.curate import survivor
+from geotech_extract.curate.distance import haversine_m
+from geotech_extract.curate.fingerprint import compute_trace_hash
+from geotech_extract.curate.groups import connected_components_from_edges
+from geotech_extract.curate.picture import Readings, Record
+from geotech_extract.curate.state import BOREHOLE, CPT, State, Test
+from geotech_extract.curate.traces import trace_depth_extent
+from geotech_extract.db import shape
+from geotech_extract.sounding_names import sounding_relation
+
+NOT_MERGED_COLUMNS = (
+    "kind",
+    "source_record_id_a",
+    "source_record_id_b",
+    "record_id_a",
+    "record_id_b",
+    "test_id_a",
+    "test_id_b",
+    "investigation_name_a",
+    "investigation_name_b",
+    "distance_m",
+    "n_readings",
+    "reason",
+)
+"""The columns of the report of readings that are the same and not merged."""
+
+_IN_A_GROUP_NOT_MERGED = "in a group with boreholes that are not merged"
+
+Pair = tuple[Test, Test]
+
+
+def why_not_the_same_borehole(
+    distance_m: float,
+    name: str | None,
+    other_name: str | None,
+    rules: Mapping[str, Any],
+) -> str | None:
+    """Say why two borehole records cannot be one borehole, whatever they hold.
+
+    Parameters
+    ----------
+    distance_m : float
+        The distance between the two records, in metres.
+    name : str or None
+        The investigation name of one record.
+    other_name : str or None
+        The investigation name of the other record.
+    rules : Mapping[str, Any]
+        The ``same_borehole`` settings; ``max_distance_m`` is used.
+
+    Returns
+    -------
+    str or None
+        The reason, or None if nothing says they are two boreholes.
+    """
+    if distance_m > rules["max_distance_m"]:
+        return f"farther apart than {rules['max_distance_m']:g} m"
+    if sounding_relation(name, other_name) == "conflicts":
+        return "the investigation names are of different boreholes"
+    return None
+
+
+def _n_readings(rows: Sequence[tuple]) -> int:
+    """Count the distinct rows of a reading that hold a number beside the depth.
+
+    Parameters
+    ----------
+    rows : Sequence[tuple]
+        The tests of a reading of a borehole.
+
+    Returns
+    -------
+    int
+        The count. A result reported in words (``N=R``) is not a reading:
+        two logs that share nothing but such words are not shown to be
+        one log.
+    """
+    return len(
+        {
+            row
+            for row in rows
+            if any(
+                value is not None and not isinstance(value, str) for value in row[1:]
+            )
+        }
+    )
+
+
+def _extent(test: Test, readings: Readings) -> tuple[float, float]:
+    """Give the least and the greatest depth of a test.
+
+    Parameters
+    ----------
+    test : Test
+        A sounding or a reading of a borehole.
+    readings : Readings
+        Where the readings are read.
+
+    Returns
+    -------
+    tuple[float, float]
+        The two depths; not-a-number twice for a test without readings.
+    """
+    kind, number = test
+    return trace_depth_extent(
+        readings.trace(number) if kind == CPT else readings.test_array(number)
+    )
+
+
+def apply(
+    state: State,
+    readings: Readings,
+    kind: str,
+    group: Sequence[Record],
+    pairs: Sequence[Pair],
+    rule: str,
+    evidence: Mapping[frozenset, Mapping[str, object]],
+    completeness: Mapping[int, tuple[int, float]] | None = None,
+    contained_only: bool = False,
+    order: Callable[[Record, Record], Any] | None = None,
+) -> Record:
+    """Merge a group of records that hold the same test into one of them.
+
+    Parameters
+    ----------
+    state : State
+        What stands; the decisions are recorded in it.
+    readings : Readings
+        Where the readings are read.
+    kind : str
+        ``cpt`` or ``borehole``: the kind of test the group was found by.
+    group : Sequence[Record]
+        The records, in the order of the source.
+    pairs : Sequence[Pair]
+        The pairs of tests of different records of the group that are the
+        same test.
+    rule : str
+        The rule by which they are the same (a rule of ``merged_record``).
+    evidence : Mapping[frozenset, Mapping[str, object]]
+        What the rule compared, for each pair (by the set of its two
+        tests).
+    completeness : Mapping[int, tuple[int, float]] or None, optional
+        Passed to :func:`geotech_extract.curate.survivor.choose`.
+    contained_only : bool, optional
+        Whether a matched test is folded only if its depths lie within
+        those of a test the survivor held before the merge; one that
+        reaches beyond then moves to the survivor as a test of its own, so
+        that no depth is lost.
+    order : Callable[[Record, Record], Any] or None, optional
+        What the other records are merged in the order of, given the
+        survivor and a record; the order of the source if not given.
+
+    Returns
+    -------
+    Record
+        The record that stands.
+
+    Notes
+    -----
+    A test of a merged record is folded into the test of the survivor
+    that it is the same as; the survivor's test may be one that came to
+    it from a record merged just before (A and B share one trace, B and C
+    another: C's copy is folded into B's, which is under A by then). What
+    a merged record holds beyond that moves to the survivor.
+    """
+    matched: dict[int, set[Test]] = defaultdict(set)
+    partners: dict[Test, list[Test]] = defaultdict(list)
+    for one, other in pairs:
+        partners[one].append(other)
+        partners[other].append(one)
+        matched[state.holder(one)].add(one)
+        matched[state.holder(other)].add(other)
+    stands = survivor.choose(group, matched, state, readings, completeness)
+    held_before = [
+        _extent(test, readings) for test in state.tests_of(stands.record_id, kind)
+    ]
+    others = [record for record in group if record.record_id != stands.record_id]
+    if order is not None:
+        others.sort(key=lambda record: order(stands, record))
+    for record in others:
+        # The pair the record is merged for: one with a test that is under
+        # the survivor if there is one, else the first it is in.
+        because: Pair | None = None
+        direct = False
+        for test in state.tests_of(record.record_id, kind):
+            under_the_survivor = [
+                partner
+                for partner in partners.get(test, [])
+                if state.standing(partner) and state.holder(partner) == stands.record_id
+            ]
+            if under_the_survivor and not direct:
+                because, direct = (test, under_the_survivor[0]), True
+            elif because is None and partners.get(test):
+                because = (test, partners[test][0])
+            if not under_the_survivor:
+                continue
+            if contained_only:
+                low, high = _extent(test, readings)
+                if (math.isfinite(low) and math.isfinite(high)) and not any(
+                    its_low <= low and high <= its_high
+                    for its_low, its_high in held_before
+                ):
+                    continue
+            into = under_the_survivor[0]
+            state.fold(
+                test,
+                into[1],
+                shape.SAME_TEST_IN_A_MERGED_RECORD,
+                evidence.get(frozenset((test, into)), {}),
+            )
+        state.merge(
+            record.record_id,
+            stands.record_id,
+            rule,
+            haversine_m(
+                record.latitude, record.longitude, stands.latitude, stands.longitude
+            ),
+            {
+                "matched_record_id": (
+                    stands.record_id
+                    if because is None
+                    else state.read_under(because[1])
+                ),
+                **({} if because is None else evidence.get(frozenset(because), {})),
+            },
+        )
+    return stands
+
+
+def _of_one_borehole(
+    state: State,
+    pairs: list[tuple[int, Test, int, Test]],
+    n_readings: Mapping[Test, int],
+    rules: Mapping[str, Any],
+    not_merged: list[dict],
+) -> list[tuple[int, Test, int, Test]]:
+    """Keep the pairs of identical readings whose two records are one borehole.
+
+    Parameters
+    ----------
+    state : State
+        What stands, for the records.
+    pairs : list[tuple[int, Test, int, Test]]
+        The pairs of readings with the same tests, each as a record and
+        its reading, and the other record and its reading.
+    n_readings : Mapping[Test, int]
+        The number of readings of each reading.
+    rules : Mapping[str, Any]
+        The ``same_borehole`` settings.
+    not_merged : list[dict]
+        Gains a row (``NOT_MERGED_COLUMNS``) for each pair that is left
+        out.
+
+    Returns
+    -------
+    list[tuple[int, Test, int, Test]]
+        The pairs to merge. Two records are merged if nothing says they
+        are two boreholes (:func:`why_not_the_same_borehole`) and one of
+        the readings they share has ``min_readings`` readings or more. A
+        group of records joined by such merges is left out whole if any
+        two of its records are two boreholes, whether or not those two
+        share a reading: a record that could be either of two boreholes
+        is neither.
+    """
+    records = state.picture.records
+
+    def distance_m(one: int, other: int) -> float:
+        """Give the distance between two records.
+
+        Parameters
+        ----------
+        one : int
+            A record.
+        other : int
+            Another.
+
+        Returns
+        -------
+        float
+            The distance in metres.
+        """
+        return haversine_m(
+            records[one].latitude,
+            records[one].longitude,
+            records[other].latitude,
+            records[other].longitude,
+        )
+
+    def two_boreholes(one: int, other: int) -> str | None:
+        """Say why two records are two boreholes.
+
+        Parameters
+        ----------
+        one : int
+            A record.
+        other : int
+            Another.
+
+        Returns
+        -------
+        str or None
+            The reason, or None.
+        """
+        return why_not_the_same_borehole(
+            distance_m(one, other), records[one].name, records[other].name, rules
+        )
+
+    most_readings: dict[tuple[int, int], int] = defaultdict(int)
+    for one, test, other, _ in pairs:
+        both = (min(one, other), max(one, other))
+        most_readings[both] = max(most_readings[both], n_readings[test])
+    reason_of = {
+        both: two_boreholes(*both)
+        or (
+            None
+            if readings >= rules["min_readings"]
+            else f"fewer than {rules['min_readings']} readings"
+        )
+        for both, readings in most_readings.items()
+    }
+    group_of = connected_components_from_edges(
+        both for both, reason in reason_of.items() if reason is None
+    )
+    members: dict[int, list[int]] = defaultdict(list)
+    for record_id, group in group_of.items():
+        members[group].append(record_id)
+    left_alone = {
+        group
+        for group, record_ids in members.items()
+        if any(two_boreholes(one, other) for one, other in combinations(record_ids, 2))
+    }
+    kept = []
+    for pair in pairs:
+        one, test, other, other_test = pair
+        reason = reason_of[(min(one, other), max(one, other))]
+        if reason is None and group_of[one] in left_alone:
+            reason = _IN_A_GROUP_NOT_MERGED
+        if reason is None:
+            kept.append(pair)
+            continue
+        not_merged.append(
+            {
+                "kind": BOREHOLE,
+                "source_record_id_a": records[one].number,
+                "source_record_id_b": records[other].number,
+                "record_id_a": one,
+                "record_id_b": other,
+                "test_id_a": test[1],
+                "test_id_b": other_test[1],
+                "investigation_name_a": records[one].name,
+                "investigation_name_b": records[other].name,
+                "distance_m": round(distance_m(one, other), 1),
+                "n_readings": n_readings[test],
+                "reason": reason,
+            }
+        )
+    return kept
+
+
+def merge(
+    state: State,
+    readings: Readings,
+    kind: str,
+    same_borehole: Mapping[str, Any] | None = None,
+    not_merged: list[dict] | None = None,
+) -> None:
+    """Merge the records that hold a test with identical readings.
+
+    Parameters
+    ----------
+    state : State
+        What stands; the decisions are recorded in it.
+    readings : Readings
+        Where the readings are read.
+    kind : str
+        ``cpt`` or ``borehole``.
+    same_borehole : Mapping[str, Any] or None, optional
+        For boreholes, the ``same_borehole`` settings: two records with
+        the same reading are then merged only if nothing says they are
+        two boreholes. None merges every pair of records with the same
+        test, as is done for soundings.
+    not_merged : list[dict] or None, optional
+        Gains a row (``NOT_MERGED_COLUMNS``) for each pair with the same
+        reading that is not merged.
+    """
+    holders: dict[bytes, list[tuple[int, Test]]] = defaultdict(list)
+    n_readings: dict[Test, int] = {}
+    for record in state.records_with(kind):
+        for test in state.tests_of(record.record_id, kind):
+            if kind == CPT:
+                print_of = readings.fingerprint(test[1])
+            else:
+                rows = readings.tests(test[1])
+                if not rows:
+                    continue
+                print_of = compute_trace_hash(rows)
+                n_readings[test] = _n_readings(rows)
+            holders[print_of].append((record.record_id, test))
+    pairs: list[tuple[int, Test, int, Test]] = []
+    shared: dict[frozenset, Mapping[str, object]] = {}
+    for print_of, members in holders.items():
+        if len({record_id for record_id, _ in members}) < 2:
+            continue
+        for (one, test), (other, other_test) in combinations(members, 2):
+            if one != other:
+                pairs.append((one, test, other, other_test))
+                shared[frozenset((test, other_test))] = {"fingerprint": print_of.hex()}
+    if kind == BOREHOLE and same_borehole is not None:
+        pairs = _of_one_borehole(
+            state,
+            pairs,
+            n_readings,
+            same_borehole,
+            [] if not_merged is None else not_merged,
+        )
+    group_of = connected_components_from_edges(
+        (one, other) for one, _, other, _ in pairs
+    )
+    groups: dict[int, list[Record]] = defaultdict(list)
+    for record_id, record in state.picture.records.items():
+        if record_id in group_of:
+            groups[group_of[record_id]].append(record)
+    for group in groups.values():
+        among = {record.record_id for record in group}
+        apply(
+            state,
+            readings,
+            kind,
+            group,
+            [(test, other_test) for one, test, _, other_test in pairs if one in among],
+            shape.IDENTICAL_READINGS,
+            shared,
+        )
