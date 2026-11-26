@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -459,7 +460,7 @@ def test_summary_refuses_a_deduplicated_database_of_an_earlier_version(
     conn.close()
 
     with pytest.raises(PipelineError) as raised:
-        pipeline.summarise(workspace, config())
+        pipeline.summarise_old_shape(workspace, config())
 
     assert str(raised.value) == (
         f"{layout.deduped_db} was built by an earlier version of gex "
@@ -480,7 +481,7 @@ def test_summary_needs_a_deduplicated_database(workspace: Workspace) -> None:
     layout.record_index.write_bytes(b"")
 
     with pytest.raises(PipelineError, match="run `gex dedup` first"):
-        pipeline.summarise(workspace, config())
+        pipeline.summarise_old_shape(workspace, config())
 
 
 def test_a_borehole_run_empties_the_results_of_an_earlier_run(
@@ -608,6 +609,56 @@ def test_build_databases_names_a_raster_that_is_not_there(
 
     assert not layout.as_extracted_db.exists()
     assert not layout.site_context_db.exists()
+
+
+def test_summarise_names_the_first_missing_input(workspace: Workspace) -> None:
+    layout = Layout(workspace)
+    assert layout.record_summary == workspace.reports_dir / "record_summary.csv"
+    with pytest.raises(PipelineError, match="the record index not found.*gex index"):
+        pipeline.summarise(workspace, config())
+
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    layout.record_index.write_bytes(b"")
+    with pytest.raises(
+        PipelineError, match="the curated database not found.*pipeline.curate"
+    ):
+        pipeline.summarise(workspace, config())
+
+    layout.curated_db.parent.mkdir(parents=True, exist_ok=True)
+    layout.curated_db.write_bytes(b"")
+    with pytest.raises(
+        PipelineError, match="the site context not found.*pipeline.build_databases"
+    ):
+        pipeline.summarise(workspace, config())
+    assert not layout.record_summary.exists()
+
+
+def test_summarise_says_what_is_wrong_with_a_database(workspace: Workspace) -> None:
+    """A file that is no database of ours is refused with a message."""
+    layout = Layout(workspace)
+    for path in (layout.record_index, layout.curated_db, layout.site_context_db):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+
+    with pytest.raises(PipelineError, match="not a database made by gex"):
+        pipeline.summarise(workspace, config())
+    assert not layout.record_summary.exists()
+
+
+def test_summarise_writes_a_row_for_each_record_of_the_index(
+    built: SimpleNamespace,
+) -> None:
+    layout = Layout(built.workspace)
+
+    pipeline.summarise(built.workspace, config())
+
+    written = pd.read_csv(layout.record_summary)
+    assert written["source_record_id"].tolist() == [1, 2, 3, 4, 5, 6]
+    assert written["availability"].value_counts().to_dict() == {
+        "has data": 4,
+        "merged": 1,
+        "no data": 1,
+    }
 
 
 def test_curate_needs_the_as_extracted_database(workspace: Workspace) -> None:

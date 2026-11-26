@@ -150,6 +150,54 @@ def _place(
     return latitude, longitude, origin, discrepancy
 
 
+def described(row: pd.Series) -> dict[str, object]:
+    """Give what the index says of a record, as a database holds it.
+
+    Parameters
+    ----------
+    row : pd.Series
+        A row of the index.
+
+    Returns
+    -------
+    dict[str, object]
+        The type of the record, its name, its place and where the place
+        came from, its day, the times the source created and last changed
+        it, and whether the source lists it still: the columns of
+        ``record`` that come from the index, by their names. None where
+        the index gives nothing.
+
+    Raises
+    ------
+    ValueError
+        If the record is in a state that is not known, or a time does not
+        say its offset from UTC. A record whose catalog gives it no state
+        is listed.
+    """
+    # A catalog that gives no state says, by holding the record, that it
+    # lists it.
+    state = _given(row.get("State")) or "Published"
+    if state not in _STATUS_OF:
+        raise ValueError(
+            f"record {_given(row.get('nzgd_id'))} is in a state that is not known: "
+            f"{state!r}"
+        )
+    source_type = _given(row.get("Type"))
+    latitude, longitude, origin, discrepancy = _place(row)
+    return {
+        "source_type": None if source_type is None else str(source_type),
+        "investigation_name": _given(row.get("InvestigationId")),
+        "latitude": latitude,
+        "longitude": longitude,
+        "position_origin": origin,
+        "position_discrepancy_m": discrepancy,
+        "investigation_date": day(row.get("EndDate")),
+        "source_created_at": utc(row.get("CreatedOn")),
+        "source_modified_at": utc(row.get("LastModifiedOn")),
+        "source_status": _STATUS_OF[state],
+    }
+
+
 def load(
     connection: sqlite3.Connection,
     index: pd.DataFrame,
@@ -215,34 +263,14 @@ def load(
     )
     refs = {}
     for record_id, record, (_, row) in zip(ids, known_by, rows.iterrows(), strict=True):
-        # A catalog that gives no state says, by holding the record, that
-        # it lists it.
-        state = _given(row.get("State")) or "Published"
-        if state not in _STATUS_OF:
-            raise ValueError(
-                f"record {record[1]} is in a state that is not known: {state!r}"
-            )
-        source_type = _given(row.get("Type"))
-        if source_type is None:
+        of_the_index = described(row)
+        if of_the_index["source_type"] is None:
             raise ValueError(f"record {record[1]} has no type in the index")
+        columns = ", ".join(of_the_index)
         connection.execute(
-            "INSERT INTO record (record_id, source, source_record_id, source_type,"
-            " investigation_name, latitude, longitude, position_origin,"
-            " position_discrepancy_m, investigation_date, source_created_at,"
-            " source_modified_at, source_status)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                record_id,
-                source,
-                record[1],
-                str(source_type),
-                _given(row.get("InvestigationId")),
-                *_place(row),
-                day(row.get("EndDate")),
-                record[2] or None,
-                utc(row.get("LastModifiedOn")),
-                _STATUS_OF[state],
-            ),
+            f"INSERT INTO record (record_id, source, source_record_id, {columns})"
+            f" VALUES (?, ?, ?{', ?' * len(of_the_index)})",
+            (record_id, source, record[1], *of_the_index.values()),
         )
         refs[int(row["nzgd_id"])] = (record_id, record)
     return refs

@@ -197,7 +197,7 @@ def ready_workspace(tmp_path: Path) -> Workspace:
             "deduplicate",
             {"skip_cpt": True, "skip_spt": True, "skip_quality_filter": True},
         ),
-        (["summary"], "summarise", {}),
+        (["summary"], "summarise_old_shape", {}),
     ],
 )
 def test_each_command_runs_its_step_on_the_locked_workspace(

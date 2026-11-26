@@ -1,0 +1,477 @@
+"""The summary: one row for each record of the index, from the databases."""
+
+import sqlite3
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from geotech_extract import summary
+from geotech_extract.config import load_defaults
+from geotech_extract.curate import run
+from geotech_extract.db import shape, site_context
+from geotech_extract.parameters import curation_parameters
+from tests.curate.making import BUILD, DEPTHS, Extracted, trace
+from tests.synthetic_workspace import (
+    AGS_BOREHOLE,
+    CPT,
+    CPT_COPY,
+    NO_FILES,
+    PDF_BOREHOLE,
+    SEISMIC_ONLY,
+)
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
+
+COLUMNS = [
+    "source_record_id",
+    "record_id",
+    "availability",
+    "source_status",
+    "merged_into_source_record_id",
+    "source_type",
+    "investigation_name",
+    "latitude",
+    "longitude",
+    "investigation_date",
+    "sounding_count",
+    "borehole_count",
+    "vs_profile_count",
+    "vp_profile_count",
+    "min_depth_m",
+    "max_depth_m",
+    "measured_gwl_m",
+    "measured_gwl_kind",
+    "assumed_gwl_m",
+    "assumed_gwl_kind",
+    "collapse_depth_m",
+    "predrill_depth_m",
+    "cone_area_ratio",
+    "termination_class",
+    "termination_as_written",
+    "hammer_efficiency_percent",
+    "borehole_diameter_mm",
+    "casing_diameter_mm",
+    "borehole_measured_gwl_m",
+    "source_files",
+    "region",
+    "district",
+    "city",
+    "suburb",
+    "westerhoff_2018_gwl",
+    "nlm_2025_gwl",
+    "nlm_2025_gwl_stddev",
+    "foster_2019_vs30",
+    "foster_2019_vs30_stddev",
+    "TypeDisplay",
+    "Northings",
+    "Eastings",
+    "EpsgCode",
+    "FinalDepth",
+    "GroundLevel",
+    "MethodOfGroundLevel",
+    "MethodOfGroundLevelDisplay",
+    "HasGroundImprovementConducted",
+    "HasReportedIssues",
+    "ElevationDatum",
+    "ElevationDatumDisplay",
+    "Remarks",
+    "LocationDescription",
+    "MethodOfLocation",
+    "MethodOfLocationDisplay",
+    "ProjectId",
+    "EndDate",
+    "nztm_y",
+    "nztm_x",
+]
+SETTINGS = curation_parameters(load_defaults()["parameters"])
+
+
+@pytest.fixture
+def table(built: SimpleNamespace, tmp_path: Path) -> pd.DataFrame:
+    """Write the summary of the synthetic workspace and read it back."""
+    path = tmp_path / "reports" / "record_summary.csv"
+    rows = summary.write_summary(
+        built.curated, built.site_context, built.record_index, path
+    )
+    frame = pd.read_csv(path)
+    assert rows == len(frame)
+    return frame.set_index("source_record_id", drop=False)
+
+
+def _given(row: pd.Series) -> dict[str, object]:
+    """Give what a row of the summary holds, without its empty cells."""
+    return {str(name): value for name, value in row.items() if not pd.isna(value)}
+
+
+def test_every_record_of_the_index_has_a_row(table: pd.DataFrame) -> None:
+    assert table["source_record_id"].tolist() == [
+        CPT,
+        CPT_COPY,
+        AGS_BOREHOLE,
+        PDF_BOREHOLE,
+        NO_FILES,
+        SEISMIC_ONLY,
+    ]
+    assert table["availability"].tolist() == [
+        "has data",
+        "merged",
+        "has data",
+        "has data",
+        "no data",
+        "has data",
+    ]
+    assert set(table["source_status"]) == {"listed"}
+    # The record that no file gave data of was never numbered.
+    assert pd.isna(table.loc[NO_FILES, "record_id"])
+    assert table["record_id"].notna().sum() == 5
+    assert table.loc[NO_FILES, "TypeDisplay"] == "Cone Penetration Test"
+    assert table.loc[NO_FILES, "source_type"] == "SCP"
+    assert table.loc[NO_FILES, "investigation_name"] == "CPT 5"
+    counts = [
+        "sounding_count",
+        "borehole_count",
+        "vs_profile_count",
+        "vp_profile_count",
+    ]
+    assert table.loc[NO_FILES, counts].tolist() == [0, 0, 0, 0]
+
+
+def test_the_columns_are_these_in_this_order(table: pd.DataFrame) -> None:
+    assert list(table.columns) == COLUMNS
+    assert COLUMNS[34:39] == [model.name for model in shape.MODELS]
+
+
+def test_a_record_with_data_says_what_it_holds(
+    built: SimpleNamespace, table: pd.DataFrame
+) -> None:
+    sounding = _given(table.loc[CPT])
+    carried = {
+        name for name in sounding if name[0].isupper() or name.startswith("nztm")
+    }
+
+    assert {name: sounding[name] for name in sounding if name not in carried} == {
+        "source_record_id": CPT,
+        "record_id": 10_000_001,
+        "availability": "has data",
+        "source_status": "listed",
+        "source_type": "SCP",
+        "investigation_name": "CPT 1",
+        "latitude": -43.5,
+        "longitude": 172.5,
+        "sounding_count": 1,
+        "borehole_count": 0,
+        "vs_profile_count": 1,
+        "vp_profile_count": 0,
+        "min_depth_m": 0.02,
+        "max_depth_m": 0.8,
+        "measured_gwl_m": 1.5,
+        "measured_gwl_kind": "stated",
+        "assumed_gwl_m": 2.0,
+        "assumed_gwl_kind": "assumed",
+        "termination_class": "target depth",
+        "termination_as_written": "Target Depth reached",
+        "source_files": "CPT_1_Raw01.xlsx; SCPT_1_Raw02.xlsx",
+        "region": sounding["region"],
+        "district": sounding["district"],
+        "city": sounding["city"],
+        "suburb": sounding["suburb"],
+        "westerhoff_2018_gwl": 1.0,
+        "nlm_2025_gwl": 2.0,
+        "nlm_2025_gwl_stddev": 3.0,
+        "foster_2019_vs30": 400.0,
+        "foster_2019_vs30_stddev": 0.5,
+    }
+    borehole = table.loc[AGS_BOREHOLE]
+    assert borehole[
+        [
+            "sounding_count",
+            "borehole_count",
+            "hammer_efficiency_percent",
+            "borehole_diameter_mm",
+            "casing_diameter_mm",
+            "borehole_measured_gwl_m",
+            "source_files",
+        ]
+    ].tolist() == [0, 1, 72.0, 100.0, 125.0, 2.5, "Borehole_3.ags"]
+    assert pd.isna(borehole["measured_gwl_m"])
+    assert table.loc[PDF_BOREHOLE, "source_files"] == "log_4.pdf"
+    seismic = table.loc[SEISMIC_ONLY]
+    assert seismic[["sounding_count", "vs_profile_count"]].tolist() == [0, 1]
+    assert seismic["source_files"] == "SCPT_6_Raw02.xlsx"
+    # What the summary says of a record is what the database says of it.
+    connection = sqlite3.connect(built.curated)
+    for number, record_id, source_type, name, latitude, longitude in connection.execute(
+        "select source_record_id, record_id, source_type, investigation_name,"
+        " latitude, longitude from record"
+    ):
+        row = table.loc[int(number)]
+        assert row[
+            ["record_id", "source_type", "investigation_name", "latitude", "longitude"]
+        ].tolist() == [record_id, source_type, name, latitude, longitude]
+    connection.close()
+
+
+def test_a_merged_record_names_its_survivor_and_holds_nothing(
+    table: pd.DataFrame,
+) -> None:
+    merged = table.loc[CPT_COPY]
+
+    assert merged["availability"] == "merged"
+    assert merged["merged_into_source_record_id"] == CPT
+    assert merged["record_id"] == 10_000_002
+    assert merged[
+        ["sounding_count", "borehole_count", "vs_profile_count", "vp_profile_count"]
+    ].tolist() == [0, 0, 0, 0]
+    assert (
+        merged[["max_depth_m", "measured_gwl_m", "termination_class", "source_files"]]
+        .isna()
+        .all()
+    )
+    # Its own name and place stay.
+    assert merged["investigation_name"] == "CPT 2"
+    assert table["merged_into_source_record_id"].notna().sum() == 1
+
+
+def test_the_place_names_and_models_are_from_the_site_context(
+    built: SimpleNamespace, table: pd.DataFrame
+) -> None:
+    connection = sqlite3.connect(built.site_context)
+    names = {
+        row[0]: row[1:]
+        for row in connection.execute(
+            "select record_id, region, district, city, suburb from record_place_name"
+        )
+    }
+    values = {
+        row[0]: row[1:]
+        for row in connection.execute("select * from record_model_values")
+    }
+    connection.close()
+    models = [model.name for model in shape.MODELS]
+
+    assert len(names) == 4
+    assert len(values) == 5
+    for _, row in table.iterrows():
+        of_the_names = [
+            None if pd.isna(value) else value
+            for value in row[["region", "district", "city", "suburb"]]
+        ]
+        of_the_models = [None if pd.isna(value) else value for value in row[models]]
+        known = None if pd.isna(row["record_id"]) else int(row["record_id"])
+        assert of_the_names == list(names.get(known, (None,) * 4))
+        assert of_the_models == list(values.get(known, (None,) * 5))
+    # The merged record is in the site context, and the record without data
+    # is not.
+    assert table.loc[CPT_COPY, "foster_2019_vs30"] == 400.0
+    assert pd.isna(table.loc[NO_FILES, "foster_2019_vs30"])
+
+
+# ------------------------------------------------- databases made by hand
+
+
+class Made:
+    """A curated database, its site context and an index, made row by row."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.extracted = Extracted(folder)
+        self.records: dict[int, int] = {}
+        self.index_rows: list[dict[str, object]] = []
+
+    def record(self, number: int, state: str = "Published", **given: object) -> int:
+        """Add a record to the index and to the database."""
+        record_id = self.extracted.record(number, **given)  # ty: ignore[invalid-argument-type]
+        self.records[number] = record_id
+        self.listed(number, state)
+        return record_id
+
+    def listed(self, number: int, state: str = "Published") -> None:
+        """Add a record to the index only."""
+        self.index_rows.append(
+            {
+                "nzgd_id": number,
+                "State": state,
+                "InvestigationId": "CPT-01",
+                "Type": "SCP",
+                "TypeDisplay": "Cone Penetration Test",
+                "Latitude": -43.5,
+                "Longitude": 172.6,
+                "EndDate": "2017-04-28T00:00:00+12:00",
+                "CreatedOn": "2019-03-01T10:00:00.0000000Z",
+                "LastModifiedOn": "2019-03-01T10:00:00.0000000Z",
+                "region": "Canterbury",
+                "district": "unclassified",
+                "city": "unclassified",
+                "suburb": "unclassified",
+                "position_origin": "listed latitude and longitude",
+            }
+        )
+
+    def summary(self) -> pd.DataFrame:
+        """Curate, write the site context and the summary, and read it."""
+        connection = self.extracted.connection
+        connection.executemany(
+            "insert into id_registry (kind, id, source, source_record_id,"
+            " reading_key, first_build_id, last_build_id)"
+            " values ('record', ?, 'nzgd', ?, '[]', 'b1', 'b1')",
+            [(record_id, str(number)) for number, record_id in self.records.items()],
+        )
+        connection.commit()
+        connection.close()
+        curated = self.folder / "curated.db"
+        run.curate(
+            self.extracted.path,
+            curated,
+            self.folder / "reports",
+            SETTINGS,
+            "0.9.0",
+            "a",
+        )
+        index = pd.DataFrame(self.index_rows)
+        index_path = self.folder / "index.csv"
+        index.to_csv(index_path, index=False)
+        context = self.folder / "site_context.db"
+        site_context.build(
+            context,
+            index,
+            {number: (record_id, ()) for number, record_id in self.records.items()},  # ty: ignore[invalid-argument-type]
+            {},
+            BUILD,
+        )
+        path = self.folder / "summary.csv"
+        summary.write_summary(curated, context, index_path, path)
+        return pd.read_csv(path).set_index("source_record_id", drop=False)
+
+
+@pytest.fixture
+def made(tmp_path: Path) -> Made:
+    return Made(tmp_path)
+
+
+def test_a_rejected_record_says_so(made: Made) -> None:
+    """Record 11 holds only a flat trace; 12 is no longer listed and has no data."""
+    seven = made.record(7)
+    made.extracted.sounding(seven, "CPT_7.csv", None, trace(DEPTHS))
+    eleven = made.record(11, latitude=-38.0)
+    flat = [(depth, 0.0, 0.01 * depth, 0.1) for depth in DEPTHS]
+    made.extracted.sounding(eleven, "CPT_11.csv", None, flat)
+    made.listed(12, state="no_longer_in_nzgd")
+
+    table = made.summary()
+
+    assert table["availability"].to_dict() == {
+        7: "has data",
+        11: "rejected",
+        12: "no data",
+    }
+    assert table["source_status"].to_dict() == {
+        7: "listed",
+        11: "listed",
+        12: "no longer listed",
+    }
+    rejected = table.loc[11]
+    assert rejected["record_id"] == eleven
+    assert rejected["sounding_count"] == 0
+    assert pd.isna(rejected["max_depth_m"])
+    assert pd.isna(rejected["source_files"])
+    assert pd.isna(table.loc[12, "record_id"])
+
+
+def test_the_values_of_a_record_are_chosen_among_its_soundings(made: Made) -> None:
+    """Three soundings of one record state their predrill depths."""
+    seven = made.record(7)
+    for file, factor, depth in (
+        ("a.csv", 1.0, 0.8),
+        ("b.csv", 2.0, 1.2),
+        ("c.csv", 3.0, 1.2),
+    ):
+        made.extracted.sounding(
+            seven, file, None, trace(DEPTHS, factor), predrill_depth_m=depth
+        )
+        made.extracted.finding(seven, file, None, "predrill depth", depth, "stated")
+    eight = made.record(8, latitude=-41.0)
+    for file, factor, depth in (("d.csv", 4.0, 0.0), ("e.csv", 5.0, 1.5)):
+        made.extracted.sounding(
+            eight, file, None, trace(DEPTHS, factor), predrill_depth_m=depth
+        )
+        made.extracted.finding(eight, file, None, "predrill depth", depth, "stated")
+
+    table = made.summary()
+
+    assert table["sounding_count"].to_dict() == {7: 3, 8: 2}
+    # The depth that most of the soundings state; and a depth before a 0.
+    assert table["predrill_depth_m"].to_dict() == {7: 1.2, 8: 1.5}
+    assert table.loc[7, "source_files"] == "a.csv; b.csv; c.csv"
+    assert table.loc[7, ["min_depth_m", "max_depth_m"]].tolist() == [0.1, 4.0]
+
+
+def test_a_record_without_a_sounding_gives_what_its_files_state(made: Made) -> None:
+    """The trace of record 9 was not read; a sheet of its file states two values."""
+    nine = made.record(9)
+    made.extracted.finding(nine, "CPT_9.xls", "Setup", "predrill depth", 1.2, "stated")
+    made.extracted.finding(
+        nine, "CPT_9.xls", "Setup", "groundwater level", 2.4, "measured"
+    )
+    seven = made.record(7, latitude=-41.0)
+    made.extracted.sounding(seven, "CPT_7.csv", None, trace(DEPTHS))
+    # A sheet beside the sounding of record 7 states a level that the
+    # sounding's own file does not.
+    made.extracted.finding(
+        seven, "CPT_7.xls", "Setup", "groundwater level", 1.1, "measured"
+    )
+
+    table = made.summary()
+
+    without = table.loc[9]
+    assert without["availability"] == "has data"
+    assert without["sounding_count"] == 0
+    assert without[
+        ["predrill_depth_m", "measured_gwl_m", "measured_gwl_kind"]
+    ].tolist() == [
+        1.2,
+        2.4,
+        "measured",
+    ]
+    assert pd.isna(without["max_depth_m"])
+    assert without["source_files"] == "CPT_9.xls"
+    # Curation gave the sounding the level of the record; the summary agrees.
+    assert table.loc[7, ["measured_gwl_m", "measured_gwl_kind"]].tolist() == [
+        1.1,
+        "measured",
+    ]
+    assert table.loc[7, "source_files"] == "CPT_7.csv; CPT_7.xls"
+
+
+def test_a_summary_is_not_made_of_another_database(
+    built: SimpleNamespace, tmp_path: Path
+) -> None:
+    path = tmp_path / "summary.csv"
+
+    with pytest.raises(summary.SummaryError, match="as extracted"):
+        summary.write_summary(
+            built.as_extracted, built.site_context, built.record_index, path
+        )
+    with pytest.raises(summary.SummaryError, match="site context"):
+        summary.write_summary(built.curated, built.curated, built.record_index, path)
+
+    assert not path.exists()
+
+
+def test_a_record_of_the_database_that_the_index_lacks_is_refused(
+    built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """The summary is of the index the databases were built from."""
+    index = pd.read_csv(built.record_index)
+    shorter = tmp_path / "index.csv"
+    index[index["nzgd_id"] != AGS_BOREHOLE].to_csv(shorter, index=False)
+
+    with pytest.raises(summary.SummaryError, match=f"{AGS_BOREHOLE}"):
+        summary.write_summary(
+            built.curated, built.site_context, shorter, tmp_path / "summary.csv"
+        )
+
+    assert not (tmp_path / "summary.csv").exists()

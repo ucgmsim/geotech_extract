@@ -1,0 +1,321 @@
+"""Write the summary of a build: one row for each record of the record index.
+
+The summary is a report for people and for the map of the records: what
+the curated database holds of each record of the source, with the place
+names and the model values of the site context, and the columns of the
+catalog beside them. A record of the index that the database holds no
+data of has a row that says so.
+"""
+
+from collections.abc import Sequence
+from pathlib import Path
+
+import pandas as pd
+
+from geotech_extract import read
+from geotech_extract.curate import picture, values
+from geotech_extract.curate.picture import VALUE_COLUMNS, Sheet, natural
+from geotech_extract.db import assemble, schema, shape
+from geotech_extract.db import records as index_records
+from geotech_extract.fileio import atomic_path
+
+HAS_DATA = "has data"
+MERGED = "merged"
+REJECTED = "rejected"
+NO_DATA = "no data"
+
+_OF_THE_RECORD = (
+    "source_type",
+    "investigation_name",
+    "latitude",
+    "longitude",
+    "investigation_date",
+)
+_COUNTS = ("sounding_count", "borehole_count", "vs_profile_count", "vp_profile_count")
+_OF_THE_BOREHOLE = {
+    "hammer_efficiency_percent": "hammer_efficiency_percent",
+    "borehole_diameter_mm": "borehole_diameter_mm",
+    "casing_diameter_mm": "casing_diameter_mm",
+    "borehole_measured_gwl_m": "measured_gwl_m",
+}
+"""The columns of the summary that are of a record's borehole, each with
+the column of ``borehole`` it is."""
+
+_PLACE_NAMES = tuple(
+    column.name
+    for column in shape.table("record_place_name").columns
+    if column.name != "record_id"
+)
+CARRIED = (
+    "TypeDisplay",
+    "Northings",
+    "Eastings",
+    "EpsgCode",
+    "FinalDepth",
+    "GroundLevel",
+    "MethodOfGroundLevel",
+    "MethodOfGroundLevelDisplay",
+    "HasGroundImprovementConducted",
+    "HasReportedIssues",
+    "ElevationDatum",
+    "ElevationDatumDisplay",
+    "Remarks",
+    "LocationDescription",
+    "MethodOfLocation",
+    "MethodOfLocationDisplay",
+    "ProjectId",
+    "EndDate",
+    "nztm_y",
+    "nztm_x",
+)
+"""The columns of the record index that the summary carries as they are."""
+
+COLUMNS = (
+    "source_record_id",
+    "record_id",
+    "availability",
+    "source_status",
+    "merged_into_source_record_id",
+    *_OF_THE_RECORD,
+    *_COUNTS,
+    "min_depth_m",
+    "max_depth_m",
+    *VALUE_COLUMNS,
+    *_OF_THE_BOREHOLE,
+    "source_files",
+    *_PLACE_NAMES,
+    *(model.name for model in shape.MODELS),
+    *CARRIED,
+)
+"""The columns of the summary, in their order."""
+
+
+class SummaryError(RuntimeError):
+    """Raised when the summary of the files given cannot be written."""
+
+
+def _plain(frame: pd.DataFrame) -> list[dict[str, object]]:
+    """Give the rows of a table with None for what is not given.
+
+    Parameters
+    ----------
+    frame : pd.DataFrame
+        A table read from a database.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        Its rows, by column.
+    """
+    return frame.astype(object).where(frame.notna(), None).to_dict("records")
+
+
+def _by_record(rows: Sequence[dict[str, object]]) -> dict[int, list[dict[str, object]]]:
+    """Group rows by their record.
+
+    Parameters
+    ----------
+    rows : Sequence[dict[str, object]]
+        Rows with a ``record_id``.
+
+    Returns
+    -------
+    dict[int, list[dict[str, object]]]
+        The rows of each record, in the order given.
+    """
+    grouped: dict[int, list[dict[str, object]]] = {}
+    for row in rows:
+        grouped.setdefault(int(row["record_id"]), []).append(row)  # ty: ignore[invalid-argument-type]
+    return grouped
+
+
+def _chosen(sheets: Sequence[Sheet]) -> dict[str, object]:
+    """Choose the values of a record among those of its sheets.
+
+    Parameters
+    ----------
+    sheets : Sequence[Sheet]
+        The sheets of one record, in the order of the source: its
+        soundings, and the sheets of its files that state values and gave
+        no trace.
+
+    Returns
+    -------
+    dict[str, object]
+        The value of each of ``VALUE_COLUMNS`` that a sheet states,
+        chosen as the extraction chooses among the files of a record.
+    """
+    chosen: dict[str, object] = {}
+    for choice in values.among(sheets, lambda sheet: sheet.values).values():
+        chosen.update(choice.values)
+    return chosen
+
+
+def write_summary(curated: Path, site_context: Path, index: Path, summary: Path) -> int:
+    """Write the summary of a build.
+
+    Parameters
+    ----------
+    curated : Path
+        The curated database.
+    site_context : Path
+        The site context of the same build.
+    index : Path
+        The record index the databases were built from.
+    summary : Path
+        The CSV file to write. One that is there is replaced when the new
+        one is complete.
+
+    Returns
+    -------
+    int
+        The rows written: one for each record of the index, in its order.
+        ``availability`` says whether the database holds data of the
+        record (``has data``), holds it under another record that is the
+        same investigation (``merged``, with that record's number), left
+        out every test of it (``rejected``), or has none (``no data``).
+        The counts and the depths are of the tests the record holds now.
+        The values beside a sounding are chosen among the sheets of the
+        record (its soundings, and the sheets that state values and gave
+        no trace) as the extraction chooses among the files of a record;
+        the files are those of its tests and of those sheets.
+
+    Raises
+    ------
+    SummaryError
+        If ``curated`` is not the curated database of a build, the site
+        context is not of the same build, the database holds records of
+        more than one source, or the index lacks a record that the
+        database holds. Nothing is written.
+    ValueError
+        If the index has a record in a state that is not known.
+    """
+    try:
+        found = schema.identity(curated)
+    except schema.IdentityError as error:
+        raise SummaryError(str(error)) from error
+    if found.role != shape.CURATED:
+        raise SummaryError(
+            f"{curated} is the {found.role} database of a build; the summary is "
+            "of the curated database"
+        )
+    try:
+        con = read.open_database(curated, site_context)
+    except read.ReadError as error:
+        raise SummaryError(str(error)) from error
+    try:
+        records = _plain(read.records(con))
+        soundings = _by_record(_plain(read.soundings(con)))
+        boreholes = _by_record(_plain(read.boreholes(con)))
+        profiles = _by_record(_plain(read.velocity_profiles(con)))
+        names = {row["record_id"]: row for row in _plain(read.place_names(con))}
+        models = {row["record_id"]: row for row in _plain(read.model_values(con))}
+        sheets: dict[int, list[Sheet]] = {}
+        for sheet in picture.read(con).sheets:
+            sheets.setdefault(sheet.record_id, []).append(sheet)
+        rejected = {
+            number: record_id
+            for number, record_id in con.execute(
+                "SELECT g.source_record_id, j.record_id FROM rejected_record j"
+                " JOIN id_registry g ON g.kind = 'record' AND g.id = j.record_id"
+            )
+        }
+    finally:
+        con.close()
+    sources = sorted({str(record["source"]) for record in records})
+    if len(sources) > 1:
+        raise SummaryError(
+            f"{curated} holds records of the sources {', '.join(sources)}; the "
+            "summary is of the index of one source"
+        )
+    by_number = {str(record["source_record_id"]): record for record in records}
+    listed = assemble.read_index(index)
+    missing = sorted(
+        set(by_number) - {str(int(number)) for number in listed["nzgd_id"]}, key=natural
+    )
+    if missing:
+        raise SummaryError(
+            f"{index} lacks records that {curated} holds, so it is not the index "
+            f"the database was built from: {', '.join(missing[:20])}"
+        )
+    carried = [column for column in CARRIED if column in listed.columns]
+    rows = []
+    for _, of_the_index in listed.iterrows():
+        number = str(int(of_the_index["nzgd_id"]))
+        described = index_records.described(of_the_index)
+        row: dict[str, object] = dict.fromkeys(COLUMNS)
+        row["source_record_id"] = number
+        row["availability"] = NO_DATA
+        row["source_status"] = described["source_status"]
+        row.update({column: described[column] for column in _OF_THE_RECORD})
+        row.update(dict.fromkeys(_COUNTS, 0))
+        row.update({column: of_the_index[column] for column in carried})
+        record = by_number.get(number)
+        if record is None and number in rejected:
+            row["record_id"] = rejected[number]
+            row["availability"] = REJECTED
+        if record is not None:
+            record_id = int(record["record_id"])  # ty: ignore[invalid-argument-type]
+            row["record_id"] = record_id
+            row["source_status"] = record["source_status"]
+            row.update({column: record[column] for column in _OF_THE_RECORD})
+            into = record["merged_into_source_record_id"]
+            row["availability"] = HAS_DATA if into is None else MERGED
+            row["merged_into_source_record_id"] = into
+            of_the_soundings = soundings.get(record_id, [])
+            of_the_boreholes = boreholes.get(record_id, [])
+            of_the_profiles = profiles.get(record_id, [])
+            row["sounding_count"] = len(of_the_soundings)
+            row["borehole_count"] = len(of_the_boreholes)
+            row["vs_profile_count"] = sum(
+                profile["wave_type"] == "S" for profile in of_the_profiles
+            )
+            row["vp_profile_count"] = sum(
+                profile["wave_type"] == "P" for profile in of_the_profiles
+            )
+            if of_the_soundings:
+                row["min_depth_m"] = min(
+                    sounding["min_depth_m"]  # ty: ignore[invalid-argument-type]
+                    for sounding in of_the_soundings
+                    if sounding["min_depth_m"] is not None
+                )
+                row["max_depth_m"] = max(
+                    sounding["max_depth_m"]  # ty: ignore[invalid-argument-type]
+                    for sounding in of_the_soundings
+                    if sounding["max_depth_m"] is not None
+                )
+            if into is None:
+                row.update(_chosen(sheets.get(record_id, [])))
+            if of_the_boreholes:
+                row.update(
+                    {
+                        column: of_the_boreholes[0][of]
+                        for column, of in _OF_THE_BOREHOLE.items()
+                    }
+                )
+            files = [
+                str(test["source_file"])
+                for test in (*of_the_soundings, *of_the_boreholes, *of_the_profiles)
+            ]
+            if into is None:
+                files.extend(sheet.source_file for sheet in sheets.get(record_id, []))
+            row["source_files"] = "; ".join(dict.fromkeys(files)) or None
+            if record_id in names:
+                row.update(
+                    {column: names[record_id][column] for column in _PLACE_NAMES}
+                )
+            if record_id in models:
+                row.update(
+                    {
+                        model.name: models[record_id][model.name]
+                        for model in shape.MODELS
+                    }
+                )
+        rows.append(row)
+    summary.parent.mkdir(parents=True, exist_ok=True)
+    table = pd.DataFrame(rows, columns=pd.Index(COLUMNS))
+    for column in ("record_id", *_COUNTS):
+        table[column] = table[column].astype("Int64")
+    with atomic_path(summary) as temporary:
+        table.to_csv(temporary, index=False)
+    return len(table)

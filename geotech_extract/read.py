@@ -216,6 +216,31 @@ def _with_the_record(table: str, counted: dict[str, str] | None = None) -> str:
     )
 
 
+def records(con: sqlite3.Connection) -> pd.DataFrame:
+    """Give every record of the database.
+
+    Parameters
+    ----------
+    con : sqlite3.Connection
+        A connection made by :func:`open_database`.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row for each record: the columns of ``record``, and for a
+        record that was merged into another the number of that other in
+        the source (``merged_into_source_record_id``). A record of which
+        every test was left out has no row.
+    """
+    return _frame(
+        con,
+        f"SELECT {_columns('record', 'r')},"
+        " i.source_record_id AS merged_into_source_record_id FROM record r"
+        " LEFT JOIN record i ON i.record_id = r.merged_into_record_id"
+        " ORDER BY r.record_id",
+    )
+
+
 def soundings(con: sqlite3.Connection) -> pd.DataFrame:
     """Give every sounding with its record.
 

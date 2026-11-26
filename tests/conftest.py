@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Generator
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,3 +22,58 @@ def isolated_secrets_and_logging(
     logs._installed_handlers.clear()
     logging.captureWarnings(False)
     root.setLevel(level)
+
+
+@pytest.fixture(scope="session")
+def built(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+    """Build the databases of the synthetic workspace, once for the session.
+
+    The commands and the pipeline make them from source files, as a user
+    would. Records 1 and 2 hold the same sounding and the same velocity
+    profile, so 2 is merged into 1; 3 and 4 are boreholes; 5 has no file;
+    6 has a velocity profile only. Nothing may write to these files.
+
+    Returns
+    -------
+    SimpleNamespace
+        ``workspace`` and the paths ``record_index``, ``as_extracted``,
+        ``curated``, ``site_context`` and ``combined``.
+    """
+    from typer.testing import CliRunner
+
+    from geotech_extract import pipeline
+    from geotech_extract.cli import app
+    from geotech_extract.config import load_config
+    from geotech_extract.curate import combine
+    from geotech_extract.pipeline import Layout
+    from tests import synthetic_workspace
+    from tests.velocity import synthetic as velocity_files
+
+    workspace = synthetic_workspace.make(tmp_path_factory.mktemp("built"))
+    for record_id in (
+        synthetic_workspace.CPT,
+        synthetic_workspace.CPT_COPY,
+        synthetic_workspace.SEISMIC_ONLY,
+    ):
+        velocity_files.write_workbook(
+            workspace.files_dir / str(record_id) / f"SCPT_{record_id}_Raw02.xlsx",
+            {"Seismic Data": velocity_files.SEISMIC},
+        )
+    runner = CliRunner()
+    for arguments in (["index", "--new-location-assignments"], ["extract"]):
+        result = runner.invoke(app, [arguments[0], str(workspace.root), *arguments[1:]])
+        assert result.exit_code == 0, result.output
+    config = load_config(workspace.config_path)
+    pipeline.build_databases(workspace, config, first_build=True)
+    pipeline.curate(workspace, config)
+    layout = Layout(workspace)
+    combined = layout.curated_db.parent / "combined.db"
+    combine.combine(layout.curated_db, [layout.site_context_db], combined)
+    return SimpleNamespace(
+        workspace=workspace,
+        record_index=layout.record_index,
+        as_extracted=layout.as_extracted_db,
+        curated=layout.curated_db,
+        site_context=layout.site_context_db,
+        combined=combined,
+    )

@@ -378,6 +378,17 @@ class Layout:
         return self.workspace.reports_dir / "dedup"
 
     @property
+    def record_summary(self) -> Path:
+        """The summary of a build: one row for each record of the index.
+
+        Returns
+        -------
+        Path
+            ``reports/record_summary.csv``.
+        """
+        return self.workspace.reports_dir / "record_summary.csv"
+
+    @property
     def metadata_summary(self) -> Path:
         """The one-row-per-record summary of the deduplicated database.
 
@@ -1128,6 +1139,44 @@ def deduplicate(
 
 
 def summarise(workspace: Workspace, config: RunConfig) -> None:
+    """Write the summary of the build: one row for each record of the index.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration; unused, and taken so that every step has the
+        same signature.
+
+    Raises
+    ------
+    PipelineError
+        If the record index, the curated database or the site context is
+        missing, or the databases are not what the summary is made of
+        (another role, another build, another version of the shape). No
+        summary is written.
+    """
+    layout = Layout(workspace)
+    _require(layout.record_index, "the record index", "gex index")
+    _require(layout.curated_db, "the curated database", "pipeline.curate")
+    _require(layout.site_context_db, "the site context", "pipeline.build_databases")
+
+    from geotech_extract import summary
+
+    try:
+        rows = summary.write_summary(
+            layout.curated_db,
+            layout.site_context_db,
+            layout.record_index,
+            layout.record_summary,
+        )
+    except summary.SummaryError as error:
+        raise PipelineError(str(error)) from error
+    print(f"{layout.record_summary.name}: {rows} records", flush=True)
+
+
+def summarise_old_shape(workspace: Workspace, config: RunConfig) -> None:
     """Write the one-row-per-record summary of the deduplicated database.
 
     Parameters

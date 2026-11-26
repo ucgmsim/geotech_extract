@@ -1,8 +1,9 @@
 """Reading the databases without writing SQL.
 
-The databases are made once, by the commands and the pipeline, from the
-synthetic source files of the end-to-end tests, so a change of the shape
-that breaks a function of the read module fails here. Each function is
+The databases are made once (the fixture ``built`` of ``conftest.py``), by
+the commands and the pipeline, from the synthetic source files of the
+end-to-end tests, so a change of the shape that breaks a function of the
+read module fails here. Each function is
 compared with the SQL it stands for.
 """
 
@@ -14,16 +15,12 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from typer.testing import CliRunner
 
-from geotech_extract import pipeline, read
-from geotech_extract.cli import app
-from geotech_extract.config import load_config, load_defaults
-from geotech_extract.curate import combine, run
+from geotech_extract import read
+from geotech_extract.config import load_defaults
+from geotech_extract.curate import run
 from geotech_extract.db import shape
 from geotech_extract.parameters import curation_parameters
-from geotech_extract.pipeline import Layout
-from tests import synthetic_workspace
 from tests.curate.making import DEPTHS, Extracted, trace
 from tests.synthetic_workspace import (
     AGS_BOREHOLE,
@@ -33,7 +30,6 @@ from tests.synthetic_workspace import (
     PDF_BOREHOLE,
     SEISMIC_ONLY,
 )
-from tests.velocity import synthetic as velocity_files
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
@@ -70,38 +66,6 @@ def _rows(frame: pd.DataFrame) -> list[tuple]:
     ]
 
 
-@pytest.fixture(scope="module")
-def built(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
-    """Build the databases of the synthetic workspace.
-
-    Records 1 and 2 hold the same sounding and the same velocity profile,
-    so 2 is merged into 1; 3 and 4 are boreholes; 5 has no file; 6 has a
-    velocity profile only.
-    """
-    workspace = synthetic_workspace.make(tmp_path_factory.mktemp("read"))
-    for record_id in (CPT, CPT_COPY, SEISMIC_ONLY):
-        velocity_files.write_workbook(
-            workspace.files_dir / str(record_id) / f"SCPT_{record_id}_Raw02.xlsx",
-            {"Seismic Data": velocity_files.SEISMIC},
-        )
-    runner = CliRunner()
-    for arguments in (["index", "--new-location-assignments"], ["extract"]):
-        result = runner.invoke(app, [arguments[0], str(workspace.root), *arguments[1:]])
-        assert result.exit_code == 0, result.output
-    config = load_config(workspace.config_path)
-    pipeline.build_databases(workspace, config, first_build=True)
-    pipeline.curate(workspace, config)
-    layout = Layout(workspace)
-    combined = layout.curated_db.parent / "combined.db"
-    combine.combine(layout.curated_db, [layout.site_context_db], combined)
-    return SimpleNamespace(
-        as_extracted=layout.as_extracted_db,
-        curated=layout.curated_db,
-        site_context=layout.site_context_db,
-        combined=combined,
-    )
-
-
 @pytest.fixture
 def con(built: SimpleNamespace) -> Iterator[sqlite3.Connection]:
     """Open the curated database with its site context."""
@@ -125,6 +89,35 @@ def test_the_fixture_holds_a_merged_record_and_a_folded_test(
     assert sorted(
         kind for (kind,) in _sql(built.curated, "select test_kind from merged_test")
     ) == ["cpt", "velocity_profile"]
+
+
+def test_records_gives_every_record_and_its_survivor(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    frame = read.records(con)
+
+    assert list(frame.columns) == [
+        *_columns("record"),
+        "merged_into_source_record_id",
+    ]
+    assert _rows(frame) == _sql(
+        built.curated,
+        f"select {', '.join('r.' + name for name in _columns('record'))},"
+        " i.source_record_id from record r"
+        " left join record i on i.record_id = r.merged_into_record_id"
+        " order by r.record_id",
+    )
+    assert frame["source_record_id"].tolist() == [
+        str(number)
+        for number in (CPT, CPT_COPY, AGS_BOREHOLE, PDF_BOREHOLE, SEISMIC_ONLY)
+    ]
+    assert frame["merged_into_source_record_id"].tolist() == [
+        None,
+        str(CPT),
+        None,
+        None,
+        None,
+    ]
 
 
 def test_soundings_gives_each_sounding_with_its_record(

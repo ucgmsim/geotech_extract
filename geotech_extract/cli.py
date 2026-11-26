@@ -324,7 +324,7 @@ def summary(workspace: WorkspaceArgument) -> None:
     workspace : Path
         The workspace directory.
     """
-    _run_step(workspace, pipeline.summarise)
+    _run_step(workspace, pipeline.summarise_old_shape)
 
 
 def _redacting_excepthook(

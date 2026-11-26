@@ -113,6 +113,37 @@ def test_only_a_record_with_data_has_a_row(
     assert schema.type_faults(connection) == []
 
 
+def test_what_the_index_says_of_a_record_is_what_its_row_holds(
+    connection: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A report of every record of the index describes them as the database does."""
+    index = _index(
+        {"nzgd_id": 7},
+        {"nzgd_id": 8, "Latitude": float("nan"), "State": "no_longer_in_nzgd"},
+        {"nzgd_id": 9, "Type": float("nan"), "InvestigationId": "  "},
+    )
+    _load(connection, tmp_path, index, {7, 8})
+    columns = (
+        "source_type, investigation_name, latitude, longitude, position_origin,"
+        " position_discrepancy_m, investigation_date, source_created_at,"
+        " source_modified_at, source_status"
+    )
+
+    described = [records.described(row) for _, row in index.iterrows()]
+
+    assert [list(of) for of in described] == [columns.split(", ")] * 3
+    assert [tuple(of.values()) for of in described[:2]] == connection.execute(
+        f"select {columns} from record order by record_id"
+    ).fetchall()
+    assert described[1]["source_status"] == "no longer listed"
+    assert described[1]["latitude"] is None
+    # A record without data may lack what a record with data must have.
+    assert described[2]["source_type"] is None
+    assert described[2]["investigation_name"] is None
+    with pytest.raises(ValueError, match="state that is not known"):
+        records.described(_index({"nzgd_id": 7, "State": "Draft"}).iloc[0])
+
+
 def test_a_record_placed_by_its_northing_and_easting_says_so(
     connection: sqlite3.Connection, tmp_path: Path
 ) -> None:
