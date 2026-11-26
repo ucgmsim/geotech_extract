@@ -1,0 +1,305 @@
+"""Boreholes go from the result files of the borehole stage into the new shape."""
+
+import sqlite3
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from geotech_extract.borehole import increments, results
+from geotech_extract.borehole.utils import SPTReport
+from geotech_extract.db import boreholes, schema, shape
+from geotech_extract.db.registry import Registry
+
+BUILD = schema.BuildInfo(
+    "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
+)
+RECORD = 7
+RECORDS = {RECORD: (10_000_001, ("nzgd", "7", "2019-03-01T00:00:00Z"))}
+NO_DENSITY = pd.DataFrame(
+    columns=pd.Index(["top_depth_m", "bottom_depth_m", "density_description"])
+)
+
+
+def _report(
+    tests: pd.DataFrame,
+    soil: pd.DataFrame | None = None,
+    density: pd.DataFrame | None = None,
+    name: str = "Borehole_7_AGS01.ags",
+    efficiency: float | None = None,
+) -> SPTReport:
+    return SPTReport(
+        borehole_id=RECORD,
+        nzgd_id=RECORD,
+        efficiency=efficiency,
+        extracted_gwl=2.3,
+        extracted_diameter=100.0,
+        extracted_casing_diameter=150.0,
+        source_file=Path(name),
+        spt_measurements=tests,
+        soil_measurements=pd.DataFrame({"top_depth": [], "soil_types": []})
+        if soil is None
+        else soil,
+        density_measurements=NO_DENSITY if density is None else density,
+    )
+
+
+def _ags_tests(**columns: list) -> pd.DataFrame:
+    """The table of tests of an AGS report, with what is not given left empty."""
+    length = len(columns["Depth"])
+    names = (
+        "Depth", "ISPT_MAIN", "ISPT_NVAL", "ISPT_REP", "main_as_written",
+        "nval_as_written", "reported_as_written", "increment_blows",
+        "increment_penetrations_mm", "main_drive_blows", "main_drive_penetration_mm",
+        "outcome", "energy_ratio_percent",
+    )  # fmt: skip
+    return pd.DataFrame({name: columns.get(name, [None] * length) for name in names})
+
+
+class Workspace:
+    """The result files of the borehole stage, in a temporary folder."""
+
+    def __init__(self, folder: Path) -> None:
+        self.results = folder / "any" / "results of boreholes"
+        self.database = folder / "new.db"
+        self.registry = folder / "ids.db"
+
+    def load(self, build_id: str = "b1") -> tuple[sqlite3.Connection, boreholes.Loaded]:
+        self.database.unlink(missing_ok=True)
+        schema.create(self.database, shape.AS_EXTRACTED, BUILD)
+        connection = sqlite3.connect(self.database)
+        connection.execute("pragma foreign_keys = on")
+        connection.execute(
+            "insert into record (record_id, source, source_record_id, source_type,"
+            " source_status) values (10000001, 'nzgd', '7', 'RC', 'listed')"
+        )
+        registry = Registry(self.registry)
+        loaded = boreholes.load(connection, self.results, RECORDS, registry, build_id)
+        registry.commit()
+        connection.commit()
+        return connection, loaded
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Workspace:
+    return Workspace(tmp_path)
+
+
+def test_each_result_is_one_borehole_reading(workspace: Workspace) -> None:
+    results.write(
+        _report(
+            _ags_tests(Depth=["1.5"], ISPT_MAIN=["12"], ISPT_NVAL=["12"]),
+            efficiency=72.0,
+        ),
+        "AGS",
+        workspace.results,
+    )
+    results.write(
+        _report(
+            pd.DataFrame({"Depth": [1.5], "N": [12.0]}),
+            name="Borehole_7_Rep01.pdf; Borehole_7_Rep02.pdf",
+        ),
+        "PDF",
+        workspace.results,
+    )
+
+    connection, loaded = workspace.load()
+
+    assert loaded.ids == {(RECORD, "AGS"): 30_000_001, (RECORD, "PDF"): 30_000_002}
+    assert connection.execute(
+        "select borehole_id, record_id, source_file, source_file_kind, spt_source_file,"
+        " soil_source_file, hammer_efficiency_percent, measured_gwl_m,"
+        " borehole_diameter_mm, casing_diameter_mm from borehole order by borehole_id"
+    ).fetchall() == [
+        (30_000_001, 10_000_001, "Borehole_7_AGS01.ags", "AGS", "Borehole_7_AGS01.ags", None, 72.0, 2.3, 100.0, 150.0),
+        (30_000_002, 10_000_001, "Borehole_7_Rep01.pdf; Borehole_7_Rep02.pdf", "PDF", "Borehole_7_Rep01.pdf; Borehole_7_Rep02.pdf", None, None, 2.3, 100.0, 150.0),
+    ]  # fmt: skip
+    assert schema.type_faults(connection) == []
+
+
+def test_the_tests_carry_the_reconciled_count_and_the_files_own_words(
+    workspace: Workspace,
+) -> None:
+    results.write(
+        _report(
+            _ags_tests(
+                Depth=["3.00", "1.50", "4.50"],
+                ISPT_MAIN=["28", "7", ""],
+                ISPT_NVAL=["28", "", "50"],
+                ISPT_REP=["", "", "N=50+"],
+                main_as_written=["4", "4", "0"],
+                nval_as_written=["28", None, "50"],
+                reported_as_written=[None, None, "N=50+"],
+                main_drive_blows=[28, 7, None],
+                main_drive_penetration_mm=[300.0, 300.0, None],
+                outcome=[
+                    increments.COMPLETE,
+                    increments.COMPLETE,
+                    increments.NO_MAIN_DRIVE,
+                ],
+            )
+        ),
+        "AGS",
+        workspace.results,
+    )
+
+    connection, _ = workspace.load()
+
+    # In order of depth, whatever the order of the file.
+    assert connection.execute(
+        "select test_number, depth_m, n_value, refusal, main_drive_blows,"
+        " main_drive_penetration_mm, main_as_written, nval_as_written,"
+        " reported_as_written from spt_test order by test_number"
+    ).fetchall() == [
+        (1, 1.5, 7, None, 7, 300.0, "4", None, None),
+        (2, 3.0, 28, None, 28, 300.0, "4", "28", None),
+        (3, 4.5, None, "in the seating drive", None, None, "0", "50", "N=50+"),
+    ]
+
+
+def test_text_in_a_total_is_kept_as_written_and_is_no_number(
+    workspace: Workspace,
+) -> None:
+    results.write(
+        _report(
+            _ags_tests(
+                Depth=["1.5"],
+                ISPT_NVAL=["50+"],
+                nval_as_written=["50+"],
+                reported_as_written=["50+"],
+            )
+        ),
+        "AGS",
+        workspace.results,
+    )
+
+    connection, _ = workspace.load()
+
+    assert connection.execute(
+        "select n_value, refusal, nval_as_written from spt_test"
+    ).fetchall() == [(None, "reported", "50+")]
+    assert schema.type_faults(connection) == []
+
+
+def test_the_count_of_a_pdf_is_its_n_value_and_what_it_writes(
+    workspace: Workspace,
+) -> None:
+    results.write(
+        _report(pd.DataFrame({"Depth": [1.5], "N": [23.0]}), name="log.pdf"),
+        "PDF",
+        workspace.results,
+    )
+
+    connection, _ = workspace.load()
+
+    assert connection.execute(
+        "select n_value, refusal, main_as_written, nval_as_written from spt_test"
+    ).fetchall() == [(23, None, "23", None)]
+
+
+def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:
+    results.write(
+        _report(_ags_tests(Depth=["1.5", ""], ISPT_MAIN=["12", "9"])),
+        "AGS",
+        workspace.results,
+    )
+
+    connection, loaded = workspace.load()
+
+    assert connection.execute("select depth_m, n_value from spt_test").fetchall() == [
+        (1.5, 12)
+    ]
+    assert loaded.tests_without_a_depth == 1
+
+
+def test_a_layer_with_two_soil_types_has_two_rows_of_types(
+    workspace: Workspace,
+) -> None:
+    soil = pd.DataFrame(
+        {
+            "top_depth": ["0.0", "1.2", "2.0"],
+            "bottom_depth": ["1.2", "2.0", ""],
+            "soil_types": [["SAND"], ["SILT", "CLAY", "SILT"], ["GRAVEL"]],
+        }
+    )
+    density = pd.DataFrame(
+        {
+            "top_depth_m": [0.0],
+            "bottom_depth_m": [1.2],
+            "density_description": ["loose"],
+        }
+    )
+    results.write(
+        _report(_ags_tests(Depth=[]), soil=soil, density=density),
+        "AGS",
+        workspace.results,
+    )
+
+    connection, _ = workspace.load()
+
+    assert connection.execute(
+        "select layer_number, top_depth_m, bottom_depth_m from soil_layer order by 1"
+    ).fetchall() == [(1, 0.0, 1.2), (2, 1.2, 2.0), (3, 2.0, None)]
+    # The types are the words of the vocabulary: lower case.
+    assert connection.execute(
+        "select layer_number, soil_type from soil_layer_type order by 1, 2"
+    ).fetchall() == [(1, "sand"), (2, "clay"), (2, "silt"), (3, "gravel")]
+    assert connection.execute(
+        "select layer_number, top_depth_m, bottom_depth_m, density_term from density_layer"
+    ).fetchall() == [(1, 0.0, 1.2, "loose")]
+    # The reading has layers and no tests.
+    assert connection.execute(
+        "select spt_source_file, soil_source_file from borehole"
+    ).fetchall() == [(None, "Borehole_7_AGS01.ags")]
+
+
+def test_the_holes_efficiency_is_empty_where_its_tests_give_two(
+    workspace: Workspace,
+) -> None:
+    results.write(
+        _report(
+            _ags_tests(
+                Depth=["1.5", "3.0"],
+                ISPT_MAIN=["12", "14"],
+                energy_ratio_percent=[72.0, 81.0],
+            ),
+            efficiency=72.0,
+        ),
+        "AGS",
+        workspace.results,
+    )
+
+    connection, _ = workspace.load()
+
+    assert connection.execute(
+        "select hammer_efficiency_percent from borehole"
+    ).fetchall() == [(None,)]
+    assert connection.execute(
+        "select hammer_efficiency_percent from spt_test order by test_number"
+    ).fetchall() == [(72.0,), (81.0,)]
+
+
+def test_two_builds_give_a_reading_the_same_id(workspace: Workspace) -> None:
+    tests = pd.DataFrame({"Depth": [1.5], "N": [12.0]})
+    results.write(_report(tests, name="Borehole_7_Rep01.pdf"), "PDF", workspace.results)
+    _, first = workspace.load("b1")
+    # The source renames the PDF, and an AGS file arrives.
+    results.write(_report(tests, name="BH_7_396417.pdf"), "PDF", workspace.results)
+    results.write(
+        _report(_ags_tests(Depth=["1.5"], ISPT_MAIN=["12"])), "AGS", workspace.results
+    )
+    _, second = workspace.load("b2")
+
+    assert second.ids[(RECORD, "PDF")] == first.ids[(RECORD, "PDF")] == 30_000_001
+    assert second.ids[(RECORD, "AGS")] == 30_000_002
+
+
+def test_a_result_of_a_record_that_is_not_known_stops_the_load(
+    workspace: Workspace,
+) -> None:
+    report = _report(pd.DataFrame({"Depth": [1.5], "N": [12.0]}))
+    report.nzgd_id = 8
+    results.write(report, "PDF", workspace.results)
+
+    with pytest.raises(KeyError, match="8"):
+        workspace.load()
