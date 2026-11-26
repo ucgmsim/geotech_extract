@@ -1,12 +1,13 @@
-"""Synthetic borehole source files, and a reader for the databases they fill."""
+"""Synthetic borehole source files, and readers of the results they give."""
 
-import contextlib
-import sqlite3
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from geotech_extract.borehole import results
 
 # An AGS4 file that logs two boreholes, BH01 and BH02. Which of them is mined
 # depends on the InvestigationId that the record index gives for the record.
@@ -393,25 +394,93 @@ def write_index(path: Path, rows: list[dict[str, Any]]) -> Path:
     return path
 
 
-def rows(db_path: Path, query: str) -> list[tuple[Any, ...]]:
-    """Return the rows a query selects from a database."""
-    with contextlib.closing(sqlite3.connect(db_path)) as connection:
-        return connection.execute(query).fetchall()
+def _total(text: str | None) -> float | str | None:
+    """Give a total of a test as a number where its text is one.
+
+    A result holds the totals as text, as the miner does; a test reads ``12``
+    and not ``"12"``. Words such as ``"N=R"`` stay as they are.
+    """
+    if text is None or not re.fullmatch(r"-?\d+(\.\d+)?", text):
+        return text
+    number = float(text)
+    return int(number) if number == int(number) else number
 
 
-SPT_REPORTS = "SELECT * FROM sptreport ORDER BY spt_id"
-SPT_MEASUREMENTS = (
-    "SELECT spt_id, depth_m, ISPT_MAIN, ISPT_NVAL, ISPT_REP FROM sptmeasurements "
-    "ORDER BY spt_id, depth_m"
-)
-SOIL_LAYERS = (
-    "SELECT m.spt_id, m.top_depth_m, m.bottom_depth_m, t.value "
-    "FROM soilmeasurements m "
-    "JOIN soilmeasurementsoiltype j ON j.soil_measurement_id = m.soil_measurement_id "
-    "JOIN soiltypes t ON t.id = j.soil_type_id "
-    "ORDER BY m.spt_id, m.top_depth_m, t.value"
-)
-DENSITY_LAYERS = (
-    "SELECT spt_id, top_depth_m, bottom_depth_m, density_keyword "
-    "FROM densitymeasurements ORDER BY spt_id, top_depth_m, density_keyword"
-)
+def _nothing_first(*cells: Any) -> tuple[Any, ...]:
+    """Make a key that orders rows by their cells, an empty cell before any other."""
+    return tuple((cell is not None, cell) for cell in cells)
+
+
+def spt_reports(folder: Path, kind: str) -> list[tuple[Any, ...]]:
+    """Return what the results of one kind of file say of each borehole as a whole.
+
+    A row for each result, in the order of the records: the record, the
+    hammer efficiency, the groundwater depth, the diameters of the borehole
+    and of its casing, and the name of the source file.
+    """
+    return [
+        (
+            result.record,
+            result.hammer_efficiency_percent,
+            result.measured_gwl_m,
+            result.borehole_diameter_mm,
+            result.casing_diameter_mm,
+            result.source_file,
+        )
+        for result in results.read(folder, kind)
+    ]
+
+
+def spt_tests(folder: Path, kind: str) -> list[tuple[Any, ...]]:
+    """Return the tests of the results of one kind of file.
+
+    A row for each test, in the order of the records and the depths: the
+    record, the depth, and the three totals (see :func:`_total`).
+    """
+    rows = [
+        (
+            result.record,
+            test["depth_m"],
+            _total(test["main"]),
+            _total(test["nval"]),
+            _total(test["reported"]),
+        )
+        for result in results.read(folder, kind)
+        for _, test in result.tests.iterrows()
+    ]
+    return sorted(rows, key=lambda row: _nothing_first(row[0], row[1]))
+
+
+def soil_layers(folder: Path, kind: str) -> list[tuple[Any, ...]]:
+    """Return the soil types of the layers of the results of one kind of file.
+
+    A row for each soil type of each layer, in the order of the records, the
+    tops of the layers and the names of the types: the record, the top and
+    the bottom of the layer, and the type.
+    """
+    rows = [
+        (result.record, layer["top_depth_m"], layer["bottom_depth_m"], soil_type)
+        for result in results.read(folder, kind)
+        for _, layer in result.soil_layers.iterrows()
+        for soil_type in layer["soil_types"]
+    ]
+    return sorted(rows, key=lambda row: _nothing_first(row[0], row[1], row[3]))
+
+
+def density_layers(folder: Path, kind: str) -> list[tuple[Any, ...]]:
+    """Return the stretches with a term of density of the results of one kind.
+
+    A row for each stretch, in the order of the records, the tops and the
+    terms: the record, the top and the bottom of the stretch, and the term.
+    """
+    rows = [
+        (
+            result.record,
+            stretch["top_depth_m"],
+            stretch["bottom_depth_m"],
+            stretch["density_term"],
+        )
+        for result in results.read(folder, kind)
+        for _, stretch in result.density_layers.iterrows()
+    ]
+    return sorted(rows, key=lambda row: _nothing_first(row[0], row[1], row[3]))

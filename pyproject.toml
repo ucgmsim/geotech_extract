@@ -19,7 +19,6 @@ dependencies = [
   "openpyxl",
   "pandas>=2.3",
   "pdfminer.six",
-  "peewee",
   "pyarrow",
   "python-AGS4",
   "rapidfuzz",
@@ -50,7 +49,7 @@ dev = ["deptry", "npdlint", "ruff", "ty"]
 # one at a time, with an equivalence run.
 constraint-dependencies = [
   "chardet==5.2.0", "geopandas==1.1.1", "natsort==8.4.0", "numpy==2.3.3",
-  "openpyxl==3.1.5", "pandas==2.3.2", "pdfminer.six==20250506", "peewee==3.18.2",
+  "openpyxl==3.1.5", "pandas==2.3.2", "pdfminer.six==20250506",
   "pyarrow==21.0.0", "pyogrio==0.11.1", "pyproj==3.7.2", "python-AGS4==1.1.0",
   "rapidfuzz==3.14.5", "rasterio==1.4.3", "scikit-learn==1.7.2",
   "scipy==1.16.2", "shapely==2.1.1", "tqdm==4.67.1", "xlrd==2.0.2",
@@ -101,7 +100,6 @@ known-first-party = ["geotech_extract"]
 # does not yet meet. These lists may only shrink.
 "geotech_extract/borehole/**.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
 "geotech_extract/cpt/**.py" = ["E722", "RUF015", "SIM102"]
-"geotech_extract/db/**.py" = ["N815"]
 "tests/context/test_build.py" = ["ANN001"]
 "tests/context/test_io_utils.py" = ["ANN001"]
 "tests/context/test_rasters.py" = ["ANN001"]

@@ -3,7 +3,7 @@
 import dataclasses
 import json
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -89,35 +89,40 @@ def test_the_single_file_command_reads_the_index_it_is_given(tmp_path: Path) -> 
     assert [row["LOCA_ID"] for row in mined["Measurements"]] == ["BH02"]
 
 
-def test_mining_an_ags_file_fills_the_database_and_writes_the_logs(
+def test_mining_an_ags_file_writes_its_result_and_the_logs(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
     index = _index_naming(tmp_path / "index.csv", "BH01")
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
     log = tmp_path / "logs" / "ags_log.csv"
     warnings_dir = tmp_path / "ags_warnings"
 
     readings = tmp_path / "logs" / "ags_groundwater_readings.csv"
 
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)], db, index, log, warnings_dir, readings, default_parameters
+        [(RECORD, ags_file)],
+        results_dir,
+        index,
+        log,
+        warnings_dir,
+        readings,
+        default_parameters,
     )
 
-    assert synthetic.rows(db, synthetic.SPT_REPORTS) == [
-        (RECORD, RECORD, 72.0, 2.5, 100.0, 125.0, "Borehole_7.ags")
+    assert synthetic.spt_reports(results_dir, "AGS") == [
+        (RECORD, 72.0, 2.5, 100.0, 125.0, "Borehole_7.ags")
     ]
-    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(results_dir, "AGS") == [
         (RECORD, 1.5, 12, 12, "2,3/3,3,3,3"),
         (RECORD, 3.0, 25, 25, "4,5/6,6,6,7"),
     ]
-    assert synthetic.rows(db, synthetic.SOIL_LAYERS) == [
+    assert synthetic.soil_layers(results_dir, "AGS") == [
         (RECORD, 0.0, 2.0, "SAND"),
         (RECORD, 2.0, 5.0, "GRAVEL"),
     ]
-    assert synthetic.rows(db, synthetic.DENSITY_LAYERS) == [
+    assert synthetic.density_layers(results_dir, "AGS") == [
         (RECORD, 0.0, 2.0, "loose"),
         (RECORD, 2.0, 5.0, "very dense"),
     ]
@@ -160,12 +165,11 @@ def test_mining_an_ags_file_fills_the_database_and_writes_the_logs(
 
 def test_worker_processes_use_the_parameters_they_are_given(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
     index = _index_naming(tmp_path / "index.csv", "BH01")
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
     # The file gives BH01 a groundwater level of 2.5 m, and its soil
     # descriptions hold "silty", which is not a density word by default.
     parameters = dataclasses.replace(
@@ -174,7 +178,7 @@ def test_worker_processes_use_the_parameters_they_are_given(
 
     ags_miner.mine_borehole_log(
         [(RECORD, ags_file)],
-        db,
+        results_dir,
         index,
         tmp_path / "ags_log.csv",
         tmp_path / "ags_warnings",
@@ -182,8 +186,8 @@ def test_worker_processes_use_the_parameters_they_are_given(
         parameters,
     )
 
-    assert synthetic.rows(db, "SELECT extracted_gwl_m FROM sptreport") == [(None,)]
-    assert synthetic.rows(db, synthetic.DENSITY_LAYERS) == [(RECORD, 0.0, 2.0, "silty")]
+    assert [row[2] for row in synthetic.spt_reports(results_dir, "AGS")] == [None]
+    assert synthetic.density_layers(results_dir, "AGS") == [(RECORD, 0.0, 2.0, "silty")]
 
 
 def test_the_groundwater_depth_is_the_earliest_usable_reading_of_the_borehole(
@@ -246,7 +250,6 @@ def test_another_boreholes_readings_are_not_used_and_do_not_change_the_log(
 
 def test_mining_writes_every_reading_to_the_groundwater_report(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     other_record = 5
@@ -259,12 +262,12 @@ def test_mining_writes_every_reading_to_the_groundwater_report(
             {"nzgd_id": other_record, "InvestigationId": "Site A [BH02]"},
         ],
     )
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
     readings = tmp_path / "spt" / "ags_groundwater_readings.csv"
 
     ags_miner.mine_borehole_log(
         [(RECORD, first_file), (other_record, second_file)],
-        db,
+        results_dir,
         index,
         tmp_path / "ags_log.csv",
         tmp_path / "ags_warnings",
@@ -272,9 +275,10 @@ def test_mining_writes_every_reading_to_the_groundwater_report(
         default_parameters,
     )
 
-    assert synthetic.rows(
-        db, "SELECT spt_id, extracted_gwl_m FROM sptreport ORDER BY spt_id"
-    ) == [(other_record, 0.8), (RECORD, 4.1)]
+    assert [(row[0], row[2]) for row in synthetic.spt_reports(results_dir, "AGS")] == [
+        (other_record, 0.8),
+        (RECORD, 4.1),
+    ]
     written = pd.read_csv(readings, dtype=str, keep_default_na=False)
     assert list(written.columns) == list(groundwater.REPORT_COLUMNS)
     assert written["nzgd_id"].tolist() == ["5", "7", "7", "7", "7", "7", "7"]
@@ -318,7 +322,6 @@ def test_mining_writes_every_reading_to_the_groundwater_report(
 
 def test_a_run_without_readings_writes_a_report_with_only_its_header(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     ags_file = synthetic.write_water_ags(tmp_path / "Borehole_7.ags")
@@ -326,12 +329,12 @@ def test_a_run_without_readings_writes_a_report_with_only_its_header(
     without_water = content[: content.index(b'"GROUP","WSTG"')]
     ags_file.write_bytes(without_water.replace(b'"75.00"', b'""'))
     index = _index_naming(tmp_path / "index.csv", "BH01")
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
     readings = tmp_path / "ags_groundwater_readings.csv"
 
     ags_miner.mine_borehole_log(
         [(RECORD, ags_file)],
-        db,
+        results_dir,
         index,
         tmp_path / "ags_log.csv",
         tmp_path / "ags_warnings",
@@ -339,7 +342,7 @@ def test_a_run_without_readings_writes_a_report_with_only_its_header(
         default_parameters,
     )
 
-    assert synthetic.rows(db, "SELECT extracted_gwl_m FROM sptreport") == [(None,)]
+    assert [row[2] for row in synthetic.spt_reports(results_dir, "AGS")] == [None]
     assert readings.read_text().splitlines() == [",".join(groundwater.REPORT_COLUMNS)]
 
 
@@ -390,18 +393,17 @@ def test_water_rows_that_cannot_be_read_do_not_cost_a_file_its_other_data(
 
 def test_an_efficiency_of_a_few_percent_in_an_ags_file_is_not_stored(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
     # BH01's energy ratio becomes 4 per cent.
     ags_file.write_bytes(ags_file.read_bytes().replace(b'"72"', b'"4"'))
     index = _index_naming(tmp_path / "index.csv", "BH01")
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
 
     ags_miner.mine_borehole_log(
         [(RECORD, ags_file)],
-        db,
+        results_dir,
         index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
@@ -409,14 +411,13 @@ def test_an_efficiency_of_a_few_percent_in_an_ags_file_is_not_stored(
         default_parameters,
     )
 
-    ((_, _, stored_efficiency, *_),) = synthetic.rows(db, synthetic.SPT_REPORTS)
+    ((_, stored_efficiency, *_),) = synthetic.spt_reports(results_dir, "AGS")
     assert stored_efficiency is None
-    assert len(synthetic.rows(db, synthetic.SPT_MEASUREMENTS)) == 2
+    assert len(synthetic.spt_tests(results_dir, "AGS")) == 2
 
 
 def _stored_efficiency_of_ags(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     parameters: BoreholeParameters,
     descriptions: dict[bytes, bytes],
 ) -> float | None:
@@ -428,11 +429,11 @@ def _stored_efficiency_of_ags(
         content = content.replace(description, replacement)
     ags_file.write_bytes(content)
     index = _index_naming(tmp_path / "index.csv", "BH01")
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
 
     ags_miner.mine_borehole_log(
         [(RECORD, ags_file)],
-        db,
+        results_dir,
         index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
@@ -440,18 +441,16 @@ def _stored_efficiency_of_ags(
         parameters,
     )
 
-    ((_, _, stored_efficiency, *_),) = synthetic.rows(db, synthetic.SPT_REPORTS)
+    ((_, stored_efficiency, *_),) = synthetic.spt_reports(results_dir, "AGS")
     return stored_efficiency
 
 
 def test_a_ratio_in_a_soil_description_of_an_ags_file_is_not_the_hammer_efficiency(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     stored = _stored_efficiency_of_ags(
         tmp_path,
-        create_database,
         default_parameters,
         {b"Loose silty SAND": b"SANDSTONE (65%), high ratio of broken faces"},
     )
@@ -461,12 +460,10 @@ def test_a_ratio_in_a_soil_description_of_an_ags_file_is_not_the_hammer_efficien
 
 def test_the_hammer_efficiency_of_an_ags_file_is_read_past_another_ratio(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     stored = _stored_efficiency_of_ags(
         tmp_path,
-        create_database,
         default_parameters,
         {
             b"Loose silty SAND": b"SANDSTONE (65%), high ratio of broken faces",
@@ -479,14 +476,12 @@ def test_the_hammer_efficiency_of_an_ags_file_is_read_past_another_ratio(
 
 def test_a_percentage_far_from_the_hammers_label_in_an_ags_file_is_not_its_efficiency(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     # The log names the hammer's efficiency without giving it; the only
     # percentage of the file is in a soil description far below.
     stored = _stored_efficiency_of_ags(
         tmp_path,
-        create_database,
         default_parameters,
         {
             b"Loose silty SAND": b"SAND. SPT hammer efficiency not known",
@@ -499,20 +494,19 @@ def test_a_percentage_far_from_the_hammers_label_in_an_ags_file_is_not_its_effic
 
 def _mine_increments(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     parameters: BoreholeParameters,
     with_the_test_that_has_its_n: bool = True,
 ) -> tuple[Path, Path]:
-    """Mine the file of SPTs by increment; return the database and the report."""
+    """Mine the file of SPTs by increment; return the results and the report."""
     ags_file = synthetic.write_increments_ags(
         tmp_path / "Borehole_7.ags", with_the_test_that_has_its_n
     )
     index = _index_naming(tmp_path / "index.csv", "BH01")
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
     report = tmp_path / "logs" / "ags_spt_increments.csv"
     ags_miner.mine_borehole_log(
         [(RECORD, ags_file)],
-        db,
+        results_dir,
         index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
@@ -520,17 +514,16 @@ def _mine_increments(
         parameters,
         increments_path=report,
     )
-    return db, report
+    return results_dir, report
 
 
 def test_an_spt_given_only_by_increment_gets_the_blows_of_its_main_drive(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
-    db, _ = _mine_increments(tmp_path, create_database, default_parameters)
+    results_dir, _ = _mine_increments(tmp_path, default_parameters)
 
-    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(results_dir, "AGS") == [
         # Driven the whole 300 mm: 3 + 4 + 4 + 5 is the N value.
         (RECORD, 1.5, 16, 16, None),
         # Stopped after 225 mm: 52 blows, and no N value.
@@ -544,17 +537,15 @@ def test_an_spt_given_only_by_increment_gets_the_blows_of_its_main_drive(
 
 def test_a_file_whose_spts_are_all_by_increment_is_mined(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
-    db, _ = _mine_increments(
+    results_dir, _ = _mine_increments(
         tmp_path,
-        create_database,
         default_parameters,
         with_the_test_that_has_its_n=False,
     )
 
-    assert [row[1:4] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
+    assert [row[1:4] for row in synthetic.spt_tests(results_dir, "AGS")] == [
         (1.5, 16, 16),
         (3.0, 52, None),
         (4.5, None, None),
@@ -563,10 +554,9 @@ def test_a_file_whose_spts_are_all_by_increment_is_mined(
 
 def test_each_spt_read_from_its_increments_is_listed_in_a_report(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
-    _, report = _mine_increments(tmp_path, create_database, default_parameters)
+    _, report = _mine_increments(tmp_path, default_parameters)
 
     rows = pd.read_csv(report, keep_default_na=False).to_dict("records")
     assert rows == [
@@ -620,18 +610,17 @@ _SIX_OF_75 = ("75",) * 6
 
 def _mine_spts(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     parameters: BoreholeParameters,
     tests: Sequence[Sequence[str]],
 ) -> tuple[Path, Path]:
-    """Mine a file that logs BH01 with the given SPTs; return the database and the report."""
+    """Mine a file that logs BH01 with the given SPTs; return the results and the report."""
     ags_file = synthetic.write_spt_ags(tmp_path / "Borehole_7.ags", tests)
     index = _index_naming(tmp_path / "index.csv", "BH01")
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
     report = tmp_path / "logs" / "ags_spt_increments.csv"
     ags_miner.mine_borehole_log(
         [(RECORD, ags_file)],
-        db,
+        results_dir,
         index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
@@ -639,7 +628,7 @@ def _mine_spts(
         parameters,
         increments_path=report,
     )
-    return db, report
+    return results_dir, report
 
 
 # A borehole whose file gives the number of increments driven as its totals:
@@ -695,14 +684,13 @@ _TOTALS_THAT_COUNT_INCREMENTS = [
 
 def test_totals_that_count_increments_are_replaced_by_the_blows_of_the_increments(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
-    db, _ = _mine_spts(
-        tmp_path, create_database, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS
+    results_dir, _ = _mine_spts(
+        tmp_path, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS
     )
 
-    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(results_dir, "AGS") == [
         (RECORD, 1.5, 7, 7, None),
         (RECORD, 3.0, 34, 34, None),
         # A main drive of 185 mm: its blows, and no N value.
@@ -717,12 +705,9 @@ def test_totals_that_count_increments_are_replaced_by_the_blows_of_the_increment
 
 def test_each_total_that_was_not_taken_is_listed_in_the_report(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
-    _, report = _mine_spts(
-        tmp_path, create_database, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS
-    )
+    _, report = _mine_spts(tmp_path, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS)
 
     rows = pd.read_csv(report, keep_default_na=False, dtype=str)
     assert set(rows["reason"]) == {"ISPT_MAIN of the file counts increments, not blows"}
@@ -749,14 +734,12 @@ def test_each_total_that_was_not_taken_is_listed_in_the_report(
 
 def test_a_total_of_half_the_main_drive_is_replaced_by_the_blows_of_both_halves(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     # Blows by 150 mm in the first, third and fifth columns; the file gives
     # the blows of the third alone as the blows of the main drive.
-    db, report = _mine_spts(
+    results_dir, report = _mine_spts(
         tmp_path,
-        create_database,
         default_parameters,
         [
             ("1.50", "4", "6", "16", "N=16", "4", "", "6", "", "10", "", *_SIX_OF_75),
@@ -797,7 +780,7 @@ def test_a_total_of_half_the_main_drive_is_replaced_by_the_blows_of_both_halves(
         ],
     )
 
-    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(results_dir, "AGS") == [
         (RECORD, 1.5, 16, 16, "N=16"),
         (RECORD, 3.0, 31, 31, "N=31"),
         (RECORD, 4.5, 50, 50, None),
@@ -825,12 +808,10 @@ def test_a_total_of_half_the_main_drive_is_replaced_by_the_blows_of_both_halves(
 
 def test_a_half_total_without_an_n_value_gets_the_one_of_the_increments(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
-    db, _ = _mine_spts(
+    results_dir, _ = _mine_spts(
         tmp_path,
-        create_database,
         default_parameters,
         [
             ("12.00", "9", "14", "", "", "9", "", "14", "", "18", "", *_SIX_OF_75),
@@ -839,7 +820,7 @@ def test_a_half_total_without_an_n_value_gets_the_one_of_the_increments(
         ],
     )
 
-    assert [row[1:4] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
+    assert [row[1:4] for row in synthetic.spt_tests(results_dir, "AGS")] == [
         (12.0, 32, 32),
         (13.5, 16, 16),
     ]
@@ -847,13 +828,11 @@ def test_a_half_total_without_an_n_value_gets_the_one_of_the_increments(
 
 def test_totals_that_are_lengths_are_replaced_by_the_blows_of_the_increments(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     # The lengths of the two drives in millimetres as their blows.
-    db, report = _mine_spts(
+    results_dir, report = _mine_spts(
         tmp_path,
-        create_database,
         default_parameters,
         [
             ("1.50", "150", "300", "6", "", "1", "1", "1", "2", "1", "2", *_SIX_OF_75),
@@ -886,7 +865,7 @@ def test_totals_that_are_lengths_are_replaced_by_the_blows_of_the_increments(
         ],
     )
 
-    assert [row[1:4] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
+    assert [row[1:4] for row in synthetic.spt_tests(results_dir, "AGS")] == [
         (1.5, 6, 6),
         (3.0, 43, 43),
         (4.5, 50, 50),
@@ -905,12 +884,10 @@ def test_totals_that_are_lengths_are_replaced_by_the_blows_of_the_increments(
 
 def test_a_zero_for_a_test_that_was_refused_is_not_stored(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
-    db, report = _mine_spts(
+    results_dir, report = _mine_spts(
         tmp_path,
-        create_database,
         default_parameters,
         [
             (
@@ -968,7 +945,7 @@ def test_a_zero_for_a_test_that_was_refused_is_not_stored(
         ],
     )
 
-    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(results_dir, "AGS") == [
         (RECORD, 1.5, 16, 16, "N=16"),
         # The blows of a main drive that was driven: none.
         (RECORD, 3.0, 0, 0, "N=0"),
@@ -998,14 +975,12 @@ def test_a_zero_for_a_test_that_was_refused_is_not_stored(
 
 def test_a_borehole_whose_every_test_was_refused_keeps_its_tests(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     # Two tests in rock, both stopped in the seating drive. The file gives
     # 0 for each main drive and no N value: no number is left to store.
-    db, report = _mine_spts(
+    results_dir, report = _mine_spts(
         tmp_path,
-        create_database,
         default_parameters,
         [
             (
@@ -1029,7 +1004,7 @@ def test_a_borehole_whose_every_test_was_refused_keeps_its_tests(
         ],
     )
 
-    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(results_dir, "AGS") == [
         (RECORD, 6.5, None, None, "(50/90mm) N* = 50+"),
         (RECORD, 8.0, None, None, "(26/0mm) N* = 50+"),
     ]
@@ -1089,14 +1064,12 @@ def test_each_test_is_read_from_its_own_increments_whatever_the_labels_of_the_ro
 
 def test_totals_are_kept_where_it_is_the_increments_that_are_wrong(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     # A file whose fourth increment is a copy of its third, while its totals
     # and its reported results are right.
-    db, report = _mine_spts(
+    results_dir, report = _mine_spts(
         tmp_path,
-        create_database,
         default_parameters,
         [
             (
@@ -1129,7 +1102,7 @@ def test_totals_are_kept_where_it_is_the_increments_that_are_wrong(
         ],
     )
 
-    assert [row[1:4] for row in synthetic.rows(db, synthetic.SPT_MEASUREMENTS)] == [
+    assert [row[1:4] for row in synthetic.spt_tests(results_dir, "AGS")] == [
         (1.5, 20, 20),
         (3.0, 14, 14),
         (4.5, 22, 22),
@@ -1139,7 +1112,6 @@ def test_totals_are_kept_where_it_is_the_increments_that_are_wrong(
 
 def test_tests_with_only_their_reported_result_are_still_stored(
     tmp_path: Path,
-    create_database: Callable[[Path], Path],
     default_parameters: BoreholeParameters,
 ) -> None:
     # A file whose SPT table has no column for the totals, and no increments.
@@ -1155,11 +1127,11 @@ def test_tests_with_only_their_reported_result_are_still_stored(
     ags_file = tmp_path / "Borehole_7.ags"
     ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
     index = _index_naming(tmp_path / "index.csv", "BH01")
-    db = create_database(tmp_path / "ags.db")
+    results_dir = tmp_path / "records"
 
     ags_miner.mine_borehole_log(
         [(RECORD, ags_file)],
-        db,
+        results_dir,
         index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
@@ -1167,7 +1139,7 @@ def test_tests_with_only_their_reported_result_are_still_stored(
         default_parameters,
     )
 
-    assert synthetic.rows(db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(results_dir, "AGS") == [
         (RECORD, 1.5, None, None, "N=R"),
         (RECORD, 3.0, None, None, "50 for 75mm"),
     ]

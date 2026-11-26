@@ -11,7 +11,6 @@ constraints = [
     { name = "openpyxl", specifier = "==3.1.5" },
     { name = "pandas", specifier = "==2.3.2" },
     { name = "pdfminer-six", specifier = "==20250506" },
-    { name = "peewee", specifier = "==3.18.2" },
     { name = "pyarrow", specifier = "==21.0.0" },
     { name = "pyogrio", specifier = "==0.11.1" },
     { name = "pyproj", specifier = "==3.7.2" },
@@ -601,7 +600,6 @@ dependencies = [
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "pdfminer-six" },
-    { name = "peewee" },
     { name = "pyarrow" },
     { name = "python-ags4" },
     { name = "rapidfuzz" },
@@ -641,7 +639,6 @@ requires-dist = [
     { name = "openpyxl" },
     { name = "pandas", specifier = ">=2.3" },
     { name = "pdfminer-six" },
-    { name = "peewee" },
     { name = "pyarrow" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=5" },
@@ -867,12 +864,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/78/46/5223d613ac4963e1f
 wheels = [
     { url = "https://files.pythonhosted.org/packages/73/16/7a432c0101fa87457e75cb12c879e1749c5870a786525e2e0f42871d6462/pdfminer_six-20250506-py3-none-any.whl", hash = "sha256:d81ad173f62e5f841b53a8ba63af1a4a355933cfc0ffabd608e568b9193909e3", size = 5620187, upload-time = "2025-05-06T16:16:58.669Z" },
 ]
-
-[[package]]
-name = "peewee"
-version = "3.18.2"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/04/89/76f6f1b744c8608e0d416b588b9d63c2a500ff800065ae610f7c80f532d6/peewee-3.18.2.tar.gz", hash = "sha256:77a54263eb61aff2ea72f63d2eeb91b140c25c1884148e28e4c0f7c4f64996a0", size = 949220, upload-time = "2025-07-08T12:52:03.941Z" }
 
 [[package]]
 name = "pluggy"

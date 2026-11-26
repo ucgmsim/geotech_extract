@@ -11,6 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from geotech_extract import pipeline, read
+from geotech_extract.borehole import results as borehole_results
 from geotech_extract.cli import app
 from geotech_extract.config import load_config
 from geotech_extract.db import schema
@@ -55,6 +56,11 @@ def _column(database: Path, query: str) -> list:
     """Return the first column of the rows a query selects."""
     with contextlib.closing(sqlite3.connect(database)) as connection:
         return [row[0] for row in connection.execute(query)]
+
+
+def _names(folder: Path) -> list[str]:
+    """Return the names of what a folder holds, in order."""
+    return sorted(path.name for path in folder.iterdir())
 
 
 def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stages(
@@ -114,16 +120,28 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stag
     assert of_records["groundwater_level"].to_dict() == {CPT: 1.5, CPT_COPY: 1.5}
     assert of_records["termination_reason_kind"].tolist() == ["target depth"] * 2
     assert pd.read_csv(layout.supplemental_unread).empty
-    assert _column(layout.spt_ags_db, "SELECT nzgd_id FROM sptreport") == [AGS_BOREHOLE]
-    assert _column(layout.spt_pdf_db, "SELECT nzgd_id FROM sptreport") == [PDF_BOREHOLE]
+    from_ags = list(borehole_results.read(layout.spt_results_dir, "AGS"))
+    from_pdf = list(borehole_results.read(layout.spt_results_dir, "PDF"))
+    assert [result.record for result in from_ags] == [AGS_BOREHOLE]
+    assert [result.record for result in from_pdf] == [PDF_BOREHOLE]
     # The AGS borehole's file gives 2.50 m against both of its SPTs.
     readings = pd.read_csv(layout.spt_ags_groundwater)
     assert readings["nzgd_id"].tolist() == [AGS_BOREHOLE, AGS_BOREHOLE]
     assert readings["depth_m"].tolist() == [2.5, 2.5]
     assert readings["adopted"].tolist() == [True, False]
-    assert _column(layout.spt_ags_db, "SELECT extracted_gwl_m FROM sptreport") == [2.5]
+    assert from_ags[0].measured_gwl_m == 2.5
     # Its SPTs have their totals, so none was read from its increments.
     assert pd.read_csv(layout.spt_ags_increments).empty
+    # The stage writes its results, their mark and its reports: no database.
+    assert _names(layout.spt_results_dir.parent) == [
+        "ags_groundwater_readings.csv",
+        "ags_log.csv",
+        "ags_spt_increments.csv",
+        "ags_warnings",
+        "pdf_pages.csv",
+        "records",
+    ]
+    assert _names(layout.spt_results_dir) == ["ags", "complete", "pdf"]
 
 
 def test_every_step_can_be_run_again_in_the_same_workspace(
@@ -190,11 +208,6 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
         "curated.db",
         "site_context.db",
     ]
-
-
-def _names(folder: Path) -> list[str]:
-    """Return the names of what a folder holds, in order."""
-    return sorted(path.name for path in folder.iterdir())
 
 
 def test_a_second_extraction_leaves_nothing_of_the_first(workspace: Workspace) -> None:

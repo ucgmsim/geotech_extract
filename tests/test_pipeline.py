@@ -49,8 +49,7 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
     assert layout.supplemental_record_values == values / "supplemental_values.csv"
     assert layout.supplemental_unread == values / "supplemental_unread.csv"
     assert not hasattr(layout, "supplemental_candidates")
-    assert layout.spt_ags_db == root / "results" / "spt" / "ags.db"
-    assert layout.spt_pdf_db == root / "results" / "spt" / "pdf.db"
+    assert layout.spt_results_dir == root / "results" / "spt" / "records"
     assert layout.spt_ags_log == root / "results" / "spt" / "ags_log.csv"
     assert layout.spt_ags_warnings_dir == root / "results" / "spt" / "ags_warnings"
     assert layout.spt_ags_groundwater == (
@@ -66,8 +65,16 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
     assert layout.velocity_measurements == (
         root / "results" / "velocity" / "velocity_measurements.csv"
     )
-    # Nothing of the old shape has a place.
-    for gone in ("main_db", "deduped_db", "dedup_reports_dir", "metadata_summary"):
+    # Nothing of the old shape has a place, nor the stores of the borehole
+    # stage that fed it.
+    for gone in (
+        "main_db",
+        "deduped_db",
+        "dedup_reports_dir",
+        "metadata_summary",
+        "spt_ags_db",
+        "spt_pdf_db",
+    ):
         assert not hasattr(layout, gone)
 
 
@@ -212,7 +219,7 @@ def test_extract_refuses_to_run_when_no_record_has_source_files(
         f"no record of the index has a folder of source files in {workspace.files_dir}"
     )
     assert not layout.cpt_trace_dir.exists()
-    assert not layout.spt_ags_db.exists()
+    assert not layout.spt_results_dir.parent.exists()
 
 
 def _one_cpt_record(workspace: Workspace) -> Layout:
@@ -344,7 +351,7 @@ def test_a_borehole_run_empties_the_results_of_an_earlier_run(
         pipeline.extract(workspace, config(), only=["spt"])
 
     assert not earlier.exists()
-    assert handed[-1] == layout.spt_results_dir
+    assert handed[2] == layout.spt_results_dir
     # A run that stops does not say that its results are whole.
     assert not layout.spt_results_complete.exists()
 

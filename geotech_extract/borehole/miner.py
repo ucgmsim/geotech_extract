@@ -5,7 +5,8 @@ page, with their places, go to :mod:`geotech_extract.borehole.pdf_log`,
 which finds the depth scale of the page and reads the SPT results and the
 soil descriptions against it. The hammer efficiency is read from the text
 alone. Of the PDF files of one borehole, one supplies its report (see
-:func:`reports_to_store`), and the reports go into the PDF database.
+:func:`reports_to_store`), and each report is written to a file of its own
+(see :mod:`geotech_extract.borehole.results`).
 """
 
 import csv
@@ -13,7 +14,6 @@ import dataclasses
 import functools
 import os
 import re
-import sqlite3
 import warnings
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -485,7 +485,7 @@ def reports_to_store(
 ) -> list[SPTReport]:
     """Choose the report to store for each borehole.
 
-    A borehole has one report in the database. Storing the rows of all its
+    A borehole has one report among the results. Storing the rows of all its
     files under it doubles the readings when the files are copies of one
     log, and mixes logs when they are versions of one log or logs of
     different boreholes. So one file supplies the report, and another file
@@ -832,115 +832,6 @@ def _size(report: SPTReport) -> tuple[int, int]:
     return len(report.spt_measurements), len(report.soil_measurements)
 
 
-def serialize_reports(reports: list[SPTReport], conn: sqlite3.Connection):
-    cursor = conn.cursor()
-
-    # Insert SPTReports
-    report_data = [
-        (
-            report.borehole_id,
-            report.borehole_id,
-            report.efficiency,
-            report.extracted_gwl,
-            report.source_file.name,
-        )
-        for report in reports
-    ]
-    cursor.executemany(
-        """
-        INSERT OR REPLACE INTO sptreport (spt_id, nzgd_id, efficiency, extracted_gwl_m, source_file)
-        VALUES (?, ?, ?, ?, ?)
-    """,
-        report_data,
-    )
-
-    cursor.execute("SELECT id, value FROM SoilTypes")
-    soil_type_id_map = {
-        value: soil_type_id for soil_type_id, value in cursor.fetchall()
-    }
-
-    # Insert DensityMeasurements (depth-specific from GEOL)
-    # Note: PDF extraction doesn't extract density data, so this will be empty
-    density_data = []
-    for report in reports:
-        for _, row in report.density_measurements.iterrows():
-            top_depth = row.get("top_depth_m")
-            bottom_depth = row.get("bottom_depth_m")
-            density_keyword = row.get("density_description")
-
-            # Store density keyword directly as text (no normalization)
-            density_keyword_str = None
-            if density_keyword and pd.notna(density_keyword):
-                density_keyword_str = str(density_keyword).strip()
-
-            # Ensure top_depth is not None (required field)
-            if top_depth is None or pd.isna(top_depth):
-                continue  # Skip rows without depth
-
-            density_data.append(
-                (
-                    report.borehole_id,
-                    float(top_depth),
-                    float(bottom_depth)
-                    if bottom_depth is not None and pd.notna(bottom_depth)
-                    else None,
-                    density_keyword_str,
-                )
-            )
-
-    if density_data:
-        cursor.executemany(
-            """
-            INSERT INTO densitymeasurements 
-            (spt_id, top_depth_m, bottom_depth_m, density_keyword)
-            VALUES (?, ?, ?, ?)
-        """,
-            density_data,
-        )
-
-    # Insert SPTMeasurements and SPTMeasurementSoilTypes
-    for report in reports:
-        # Only insert SPT measurements if the DataFrame is not empty
-        if not report.spt_measurements.empty:
-            for _, row in report.spt_measurements.iterrows():
-                # Handle NaN/None values by converting to None for SQLite
-                depth = row["Depth"] if pd.notna(row["Depth"]) else None
-                n_value = row["N"] if pd.notna(row["N"]) else None
-                cursor.execute(
-                    """
-                    INSERT INTO sptmeasurements (spt_id, depth_m, ISPT_MAIN)
-                    VALUES (?, ?, ?)
-                """,
-                    (report.borehole_id, depth, n_value),
-                )
-        # Only process soil measurements if the DataFrame is not empty
-        if not report.soil_measurements.empty:
-            for _, row in report.soil_measurements.iterrows():
-                # Handle NaN/None values for top_depth and bottom_depth
-                top_depth = row["top_depth"] if pd.notna(row["top_depth"]) else None
-                bottom_depth = None
-                if "bottom_depth" in row:
-                    bottom_depth = (
-                        row["bottom_depth"] if pd.notna(row["bottom_depth"]) else None
-                    )
-                cursor.execute(
-                    """
-                                   INSERT INTO soilmeasurements (spt_id, top_depth_m, bottom_depth_m)
-                                   VALUES (?, ?, ?)
-                               """,
-                    (report.borehole_id, top_depth, bottom_depth),
-                )
-                measurement_id = cursor.lastrowid
-                for soil_type in row["soil_types"]:
-                    if soil_type in soil_type_id_map:
-                        cursor.execute(
-                            """ INSERT INTO soilmeasurementsoiltype
-                                       VALUES (?, ?)
-                            """,
-                            (measurement_id, soil_type_id_map[soil_type]),
-                        )
-
-
 def _mine_files(
     file_tuples: Sequence[tuple[int, Path]],
     efficiency_bounds: tuple[float, float],
@@ -1082,12 +973,11 @@ def write_pages_report(
 
 def mine_borehole_log(
     input_file_tuples: Sequence[tuple[int, Path]],
-    output_path: Path,
+    results_dir: Path,
     parameters: BoreholeParameters,
     final_depths: Mapping[int, float] | None = None,
     names: Mapping[int, str] | None = None,
     pages_report_path: Path | None = None,
-    results_dir: Path | None = None,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -1097,8 +987,10 @@ def mine_borehole_log(
         Tuples of borehole ID and path to the borehole log PDF files. Of the
         files of one borehole, one supplies its report (see
         :func:`reports_to_store`).
-    output_path : Path
-        Path to the database to add the reports to.
+    results_dir : Path
+        The folder of the results of the stage, where each report is
+        written to a file of its own (see
+        :func:`geotech_extract.borehole.results.write`).
     parameters : BoreholeParameters
         The borehole mining parameters; their hammer efficiency bounds are
         used.
@@ -1112,10 +1004,6 @@ def mine_borehole_log(
     pages_report_path : Path or None
         Where to write what became of each page of each file (see
         :func:`write_pages_report`); None for no report.
-    results_dir : Path or None
-        The folder of the results of the stage, where each report is also
-        written to a file of its own (see
-        :func:`geotech_extract.borehole.results.write`); None writes none.
 
     """
     bounds = parameters.hammer_efficiency_bounds_percent
@@ -1123,10 +1011,7 @@ def mine_borehole_log(
     reports = reports_to_store(
         [report for report in mined if not gives_nothing(report)], final_depths
     )
-    with sqlite3.connect(output_path) as db:
-        serialize_reports(reports, db)
-    if results_dir is not None:
-        for report in reports:
-            results.write(report, "PDF", results_dir)
+    for report in reports:
+        results.write(report, "PDF", results_dir)
     if pages_report_path is not None:
         write_pages_report(pages_report_path, mined, reports)

@@ -1,7 +1,6 @@
 """Mining every borehole record of an index."""
 
 import dataclasses
-from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -18,8 +17,8 @@ NO_FILES = 10
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, create_database: Callable[[Path], Path]) -> Path:
-    """Build an index, the files of its records and the two empty databases."""
+def workspace(tmp_path: Path) -> Path:
+    """Build an index and the files of its records."""
     synthetic.write_index(
         tmp_path / "index.csv",
         [
@@ -51,24 +50,20 @@ def workspace(tmp_path: Path, create_database: Callable[[Path], Path]) -> Path:
     synthetic.write_two_borehole_ags(source / str(OTHER_TYPE) / "Borehole_8.ags")
     synthetic.write_pdf_log(source / str(OTHER_TYPE) / "log_8.pdf")
     synthetic.write_pdf_log(source / str(PDF_BOREHOLE) / "log_9.PDF")
-    create_database(tmp_path / "spt" / "ags.db")
-    create_database(tmp_path / "spt" / "pdf.db")
     return tmp_path
 
 
 def _mine(workspace: Path, parameters: BoreholeParameters) -> None:
     run.mine_boreholes(
-        index_path=workspace / "index.csv",
+        record_index=workspace / "index.csv",
         source_dir=workspace / "source",
-        ags_db_path=workspace / "spt" / "ags.db",
-        pdf_db_path=workspace / "spt" / "pdf.db",
-        ags_log_path=workspace / "spt" / "ags_log.csv",
-        ags_warnings_dir=workspace / "spt" / "ags_warnings",
-        ags_groundwater_path=workspace / "spt" / "ags_groundwater_readings.csv",
-        ags_increments_path=workspace / "spt" / "ags_spt_increments.csv",
-        pdf_pages_path=workspace / "spt" / "pdf_pages.csv",
-        parameters=parameters,
         results_dir=workspace / "spt" / "records",
+        ags_log=workspace / "spt" / "ags_log.csv",
+        warnings_dir=workspace / "spt" / "ags_warnings",
+        groundwater=workspace / "spt" / "ags_groundwater_readings.csv",
+        increments=workspace / "spt" / "ags_spt_increments.csv",
+        pdf_pages=workspace / "spt" / "pdf_pages.csv",
+        parameters=parameters,
     )
 
 
@@ -77,19 +72,18 @@ def test_the_borehole_records_of_the_index_are_mined(
 ) -> None:
     _mine(workspace, default_parameters)
 
-    ags_db = workspace / "spt" / "ags.db"
-    pdf_db = workspace / "spt" / "pdf.db"
-    assert synthetic.rows(ags_db, synthetic.SPT_REPORTS) == [
-        (AGS_BOREHOLE, AGS_BOREHOLE, 72.0, 2.5, 100.0, 125.0, "Borehole_7.ags")
+    records = workspace / "spt" / "records"
+    assert synthetic.spt_reports(records, "AGS") == [
+        (AGS_BOREHOLE, 72.0, 2.5, 100.0, 125.0, "Borehole_7.ags")
     ]
-    assert synthetic.rows(ags_db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(records, "AGS") == [
         (AGS_BOREHOLE, 1.5, 12, 12, "2,3/3,3,3,3"),
         (AGS_BOREHOLE, 3.0, 25, 25, "4,5/6,6,6,7"),
     ]
-    assert synthetic.rows(pdf_db, synthetic.SPT_REPORTS) == [
-        (PDF_BOREHOLE, PDF_BOREHOLE, 72.0, None, None, None, "log_9.PDF")
+    assert synthetic.spt_reports(records, "PDF") == [
+        (PDF_BOREHOLE, 72.0, None, None, None, "log_9.PDF")
     ]
-    assert synthetic.rows(pdf_db, synthetic.SPT_MEASUREMENTS) == [
+    assert synthetic.spt_tests(records, "PDF") == [
         (PDF_BOREHOLE, 1.0, 12, None, None),
         (PDF_BOREHOLE, 2.0, 25, None, None),
     ]
@@ -115,19 +109,19 @@ def test_the_record_types_mined_are_the_ones_given(
 
     _mine(workspace, parameters)
 
-    assert synthetic.rows(workspace / "spt" / "ags.db", synthetic.SPT_REPORTS) == [
-        (OTHER_TYPE, OTHER_TYPE, 68.0, 3.5, 150.0, 175.0, "Borehole_8.ags")
+    assert synthetic.spt_reports(workspace / "spt" / "records", "AGS") == [
+        (OTHER_TYPE, 68.0, 3.5, 150.0, 175.0, "Borehole_8.ags")
     ]
-    assert synthetic.rows(workspace / "spt" / "pdf.db", synthetic.SPT_REPORTS) == [
-        (OTHER_TYPE, OTHER_TYPE, 72.0, None, None, None, "log_8.pdf")
+    assert synthetic.spt_reports(workspace / "spt" / "records", "PDF") == [
+        (OTHER_TYPE, 72.0, None, None, None, "log_8.pdf")
     ]
 
 
 def _mined_ags_files(workspace: Path) -> list[tuple[int, str]]:
-    return synthetic.rows(
-        workspace / "spt" / "ags.db",
-        "SELECT nzgd_id, source_file FROM sptreport ORDER BY nzgd_id",
-    )
+    return [
+        (result.record, result.source_file)
+        for result in results.read(workspace / "spt" / "records", "AGS")
+    ]
 
 
 def test_a_stray_copy_of_another_records_file_is_not_mined(
@@ -157,9 +151,10 @@ def test_a_stray_copy_of_another_records_file_is_not_mined(
     log = pd.read_csv(workspace / "spt" / "ags_log.csv")
     assert list(log["AGS_file_name"]) == ["Borehole_7_AGS01.ags"]
     # The record's own file gives 2.50 m of water; the strays would give 4.10 m.
-    assert synthetic.rows(
-        workspace / "spt" / "ags.db", "SELECT extracted_gwl_m FROM sptreport"
-    ) == [(2.5,)]
+    assert [
+        result.measured_gwl_m
+        for result in results.read(workspace / "spt" / "records", "AGS")
+    ] == [2.5]
 
 
 def test_of_two_files_named_for_a_record_the_plainer_name_is_mined(
@@ -266,11 +261,11 @@ def test_an_earlier_named_log_beside_a_records_current_one_is_not_mined(
 
     _mine(workspace, default_parameters)
 
-    pdf_db = workspace / "spt" / "pdf.db"
-    assert [row[-1] for row in synthetic.rows(pdf_db, synthetic.SPT_REPORTS)] == [
+    records = workspace / "spt" / "records"
+    assert [row[-1] for row in synthetic.spt_reports(records, "PDF")] == [
         "Borehole_9_Rep01.pdf"
     ]
-    assert [row[1:3] for row in synthetic.rows(pdf_db, synthetic.SPT_MEASUREMENTS)] == [
+    assert [row[1:3] for row in synthetic.spt_tests(records, "PDF")] == [
         (1.0, 12),
         (2.0, 25),
         (3.0, 30),
@@ -288,9 +283,9 @@ def test_a_record_whose_current_pdf_gives_nothing_is_not_read_from_its_other_pdf
 
     _mine(workspace, default_parameters)
 
-    pdf_db = workspace / "spt" / "pdf.db"
-    assert synthetic.rows(pdf_db, synthetic.SPT_REPORTS) == []
-    assert synthetic.rows(pdf_db, synthetic.SPT_MEASUREMENTS) == []
+    records = workspace / "spt" / "records"
+    assert synthetic.spt_reports(records, "PDF") == []
+    assert synthetic.spt_tests(records, "PDF") == []
 
 
 def test_the_final_depth_in_the_index_bounds_the_parts_of_a_pdf_log(
@@ -307,8 +302,8 @@ def test_the_final_depth_in_the_index_bounds_the_parts_of_a_pdf_log(
 
     _mine(workspace, default_parameters)
 
-    pdf_db = workspace / "spt" / "pdf.db"
-    assert [row[1:3] for row in synthetic.rows(pdf_db, synthetic.SPT_MEASUREMENTS)] == [
+    records = workspace / "spt" / "records"
+    assert [row[1:3] for row in synthetic.spt_tests(records, "PDF")] == [
         (1.0, 12),
         (2.0, 25),
     ]
@@ -328,7 +323,7 @@ def test_a_run_reports_the_spts_it_read_from_their_increments(
     assert report["depth_m"].tolist() == [1.5, 3.0, 4.5]
 
 
-def test_mining_writes_a_result_for_each_report_beside_the_old_stores(
+def test_mining_writes_a_result_for_each_report(
     workspace: Path, default_parameters: BoreholeParameters
 ) -> None:
     _mine(workspace, default_parameters)
@@ -340,16 +335,41 @@ def test_mining_writes_a_result_for_each_report_beside_the_old_stores(
     assert [result.record for result in from_pdf] == [PDF_BOREHOLE]
     assert from_ags[0].source_file == "Borehole_7.ags"
     assert from_pdf[0].source_file == "log_9.PDF"
-    # The tests of a result are those of the old store, one for one.
-    for database, result in (("ags.db", from_ags[0]), ("pdf.db", from_pdf[0])):
-        stored = synthetic.rows(
-            workspace / "spt" / database,
-            "SELECT depth_m, ISPT_MAIN FROM sptmeasurements ORDER BY spt_measurement_id",
-        )
-        assert len(stored) > 0
-        assert [
-            (depth, None if main is None else int(main))
-            for depth, main in zip(
-                result.tests["depth_m"], result.tests["main"], strict=True
-            )
-        ] == stored
+    # A result holds the totals of its tests as text, as the miner does.
+    assert from_ags[0].tests[["depth_m", "main"]].values.tolist() == [
+        [1.5, "12"],
+        [3.0, "25"],
+    ]
+    assert from_pdf[0].tests[["depth_m", "main"]].values.tolist() == [
+        [1.0, "12"],
+        [2.0, "25"],
+    ]
+
+
+def test_a_borehole_run_writes_no_database(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    """The result files and the reports are all that the stage writes."""
+    _mine(workspace, default_parameters)
+
+    written = sorted(
+        str(path.relative_to(workspace / "spt"))
+        for path in (workspace / "spt").rglob("*")
+        if path.is_file()
+    )
+    assert written == [
+        "ags_groundwater_readings.csv",
+        "ags_log.csv",
+        "ags_spt_increments.csv",
+        "ags_warnings/all_spt_ags_extraction_status.csv",
+        "pdf_pages.csv",
+        f"records/ags/{AGS_BOREHOLE}.json",
+        f"records/pdf/{PDF_BOREHOLE}.json",
+    ]
+    # Nor beside the folder of the stage, nor among the source files.
+    assert sorted(path.name for path in workspace.iterdir()) == [
+        "index.csv",
+        "source",
+        "spt",
+    ]
+    assert not list(workspace.rglob("*.db"))

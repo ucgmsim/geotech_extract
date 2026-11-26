@@ -162,28 +162,6 @@ class Layout:
         return self.supplemental_dir / "supplemental_unread.csv"
 
     @property
-    def spt_ags_db(self) -> Path:
-        """The database of borehole data mined from AGS files.
-
-        Returns
-        -------
-        Path
-            ``results/spt/ags.db``.
-        """
-        return self.workspace.results_dir / "spt" / "ags.db"
-
-    @property
-    def spt_pdf_db(self) -> Path:
-        """The database of borehole data mined from PDF files.
-
-        Returns
-        -------
-        Path
-            ``results/spt/pdf.db``.
-        """
-        return self.workspace.results_dir / "spt" / "pdf.db"
-
-    @property
     def spt_results_dir(self) -> Path:
         """The folder of the borehole results, one file for each report of a record.
 
@@ -707,18 +685,8 @@ def extract(
         )
 
     if "spt" in wanted:
-        import pandas as pd
-
         from geotech_extract.borehole.run import mine_boreholes
-        from geotech_extract.db.create import create_database
 
-        # The miners write into databases that already hold the support
-        # tables, so both are made afresh before mining starts.
-        index = pd.read_csv(layout.record_index)
-        layout.spt_ags_db.parent.mkdir(parents=True, exist_ok=True)
-        for database in (layout.spt_pdf_db, layout.spt_ags_db):
-            database.unlink(missing_ok=True)
-            create_database(database, index)
         _empty_folder(layout.spt_ags_warnings_dir)
         # A record gets a result only if a file of it gives a report, so
         # what an earlier run wrote must not stay.
@@ -737,15 +705,13 @@ def extract(
         mine_boreholes(
             layout.record_index,
             source_dir,
-            layout.spt_ags_db,
-            layout.spt_pdf_db,
+            layout.spt_results_dir,
             layout.spt_ags_log,
             layout.spt_ags_warnings_dir,
             layout.spt_ags_groundwater,
             layout.spt_ags_increments,
             layout.spt_pdf_pages,
             borehole,
-            layout.spt_results_dir,
         )
         layout.spt_results_complete.write_text("the borehole stage ended\n")
 

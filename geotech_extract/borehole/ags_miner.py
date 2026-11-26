@@ -46,7 +46,6 @@ Notes
 import json
 import os
 import re
-import sqlite3
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -1824,154 +1823,6 @@ def _row_value_or_none(row: pd.Series, col: str) -> Any:
     return row[col]
 
 
-def serialize_reports(reports: list[SPTReport], conn: sqlite3.Connection):
-    """Persist extracted borehole data into the SQLite schema.
-
-    Parameters
-    ----------
-    reports : list of SPTReport
-        Collection of parsed borehole reports containing SPT measurements,
-        soil classifications, and optional efficiency/groundwater metadata.
-    conn : sqlite3.Connection
-        Open database connection pointing at the NZGD extraction database.
-
-    Notes
-    -----
-    The function performs the following steps:
-
-    1. Upsert each `SPTReport` into the `sptreport` table.
-    2. Collate all unique soil types, ensuring that supporting lookups exist.
-    3. Insert SPT measurements while normalising missing numeric values.
-    4. Insert geology intervals and link them to their soil classifications.
-    """
-    cursor = conn.cursor()
-
-    # Insert SPTReports
-    report_data = [
-        (
-            report.borehole_id,
-            report.borehole_id,
-            report.efficiency,
-            report.extracted_gwl,
-            report.extracted_diameter,
-            report.extracted_casing_diameter,
-            report.source_file.name,
-        )
-        for report in reports
-    ]
-    cursor.executemany(
-        """
-        INSERT OR REPLACE INTO sptreport (spt_id, nzgd_id, efficiency, extracted_gwl_m, borehole_diameter, casing_diameter, source_file)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """,
-        report_data,
-    )
-
-    # Insert SoilTypes and retrieve their IDs
-    soil_type_data = set()
-    for report in reports:
-        for _, row in report.soil_measurements.iterrows():
-            for soil_type in row["soil_types"]:
-                soil_type_data.add((soil_type,))
-
-    cursor.execute("SELECT id, value FROM SoilTypes")
-    soil_type_id_map = {
-        value: soil_type_id for soil_type_id, value in cursor.fetchall()
-    }
-
-    # Insert DensityMeasurements (depth-specific from GEOL)
-    density_data = []
-    for report in reports:
-        for _, row in report.density_measurements.iterrows():
-            top_depth = row.get("top_depth_m")
-            bottom_depth = row.get("bottom_depth_m")
-            density_keyword = row.get("density_description")
-
-            # Store density keyword directly as text (no normalization)
-            density_keyword_str = None
-            if density_keyword and pd.notna(density_keyword):
-                density_keyword_str = str(density_keyword).strip()
-
-            # Ensure top_depth is not None (required field)
-            if top_depth is None or pd.isna(top_depth):
-                continue  # Skip rows without depth (shouldn't happen for GEOL data)
-
-            density_data.append(
-                (
-                    report.borehole_id,
-                    float(top_depth),
-                    float(bottom_depth)
-                    if bottom_depth is not None and pd.notna(bottom_depth)
-                    else None,
-                    density_keyword_str,
-                )
-            )
-
-    if density_data:
-        cursor.executemany(
-            """
-            INSERT INTO densitymeasurements 
-            (spt_id, top_depth_m, bottom_depth_m, density_keyword)
-            VALUES (?, ?, ?, ?)
-        """,
-            density_data,
-        )
-
-    # Insert SPTMeasurements and SPTMeasurementSoilTypes
-    for report in reports:
-        # Only insert SPT measurements if the DataFrame is not empty
-        if not report.spt_measurements.empty:
-            for _, row in report.spt_measurements.iterrows():
-                # Handle NaN/None values by converting to None for SQLite
-                depth = row["Depth"] if pd.notna(row["Depth"]) else None
-
-                ispt_main_n = _row_value_or_none(row, "ISPT_MAIN")
-                ispt_nval = _row_value_or_none(row, "ISPT_NVAL")
-                ispt_rep = _row_value_or_none(row, "ISPT_REP")
-
-                cursor.execute(
-                    """
-                    INSERT INTO sptmeasurements (spt_id, depth_m, ISPT_MAIN, ISPT_NVAL, ISPT_REP)
-                    VALUES (?, ?, ?, ?, ?)
-                """,
-                    (
-                        report.borehole_id,
-                        depth,
-                        ispt_main_n,
-                        ispt_nval,
-                        ispt_rep,
-                    ),
-                )
-
-        # Only process soil measurements if the DataFrame is not empty
-        if not report.soil_measurements.empty:
-            for _, row in report.soil_measurements.iterrows():
-                if not row["soil_types"]:
-                    continue
-                # Handle NaN/None values for top_depth and bottom_depth
-                top_depth = _row_value_or_none(row, "top_depth")
-                bottom_depth = None
-                if "bottom_depth" in row:
-                    bottom_depth = _row_value_or_none(row, "bottom_depth")
-
-                cursor.execute(
-                    """
-                                   INSERT INTO soilmeasurements (spt_id, top_depth_m, bottom_depth_m)
-                                   VALUES (?, ?, ?)
-                               """,
-                    (report.borehole_id, top_depth, bottom_depth),
-                )
-                measurement_id = cursor.lastrowid
-                for soil_type in row["soil_types"]:
-                    if soil_type in soil_type_id_map:
-                        cursor.execute(
-                            """ INSERT OR IGNORE INTO soilmeasurementsoiltype
-                                       VALUES (?, ?)
-                            """,
-                            (measurement_id, soil_type_id_map[soil_type]),
-                        )
-
-
 @app.command(
     help="Mine an individual borehole AGS and output a JSON file.",
     name="single",
@@ -2050,14 +1901,13 @@ def mine_individual_borehole(
 
 def mine_borehole_log(
     input_file_tuples: list[tuple[int, Path]],
-    output_path: Path,
+    results_dir: Path,
     index_path: Path,
     log_path: Path,
     warnings_dir: Path,
     groundwater_path: Path,
     parameters: BoreholeParameters,
     increments_path: Path | None = None,
-    results_dir: Path | None = None,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -2065,9 +1915,10 @@ def mine_borehole_log(
     ----------
     input_file_tuples : list[tuple[int, Path]]
         List of tuples of borehole ID and path to the borehole log AGS files.
-    output_path : Path
-        Path to the output SQLite database. It must already exist and hold
-        the support tables.
+    results_dir : Path
+        The folder of the results of the stage, where each report is
+        written to a file of its own (see
+        :func:`geotech_extract.borehole.results.write`).
     index_path : Path
         The record index file, from which each borehole's InvestigationId is
         read.
@@ -2088,10 +1939,6 @@ def mine_borehole_log(
         Path of the CSV report of the SPTs that were read from their blows
         by increment: what each was given. Its parent folder is created.
         None writes no such report.
-    results_dir : Path or None
-        The folder of the results of the stage, where each report is also
-        written to a file of its own (see
-        :func:`geotech_extract.borehole.results.write`); None writes none.
 
     """
     # Ensure warnings directory exists
@@ -2117,11 +1964,8 @@ def mine_borehole_log(
     reports = [result.report for result in results]
     log_rows = [result.log_row for result in results]
 
-    with sqlite3.connect(output_path) as db:
-        serialize_reports(reports, db)
-    if results_dir is not None:
-        for report in reports:
-            write_result(report, "AGS", results_dir)
+    for report in reports:
+        write_result(report, "AGS", results_dir)
 
     log_df = pd.DataFrame(log_rows, columns=LOG_COLUMNS)
     log_df.sort_values(by=["nzgd_id", "AGS_file_name"], inplace=True, ignore_index=True)
