@@ -183,8 +183,10 @@ def process_borehole(
         document = PDFDocument(parser)
 
         if not document.is_extractable:
+            # The message goes into the report of the pages, which others
+            # read: it names the file, not where it lies on this machine.
             raise PDFTextExtractionNotAllowed(
-                f"Text extraction not allowed in {report}",
+                f"Text extraction not allowed in {report.name}",
             )
 
         rsrcmgr = PDFResourceManager()
@@ -434,11 +436,14 @@ def process_borehole_no_exceptions(
         )
     except Exception as e:
         warnings.warn(f"Failed to data_extraction {report}: {e}")
+        # The note goes into the report of the pages, which others read:
+        # an error that gives the path of the file is noted with its name.
+        why = str(e).replace(str(report), report.name)
         return _report_of(
             report,
             borehole_id,
             None,
-            pdf_log.LogReading([], [], [], [], f"the file could not be read: {e}"),
+            pdf_log.LogReading([], [], [], [], f"the file could not be read: {why}"),
         )
 
 

@@ -787,3 +787,49 @@ def test_a_file_that_cannot_be_read_is_in_the_report_of_the_pages(
         [RECORD, "Borehole_9_Rep01.pdf", False]
     ]
     assert pages["note"][0].startswith("the file could not be read")
+
+
+def test_a_file_that_forbids_reading_its_text_is_named_without_its_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    default_parameters: BoreholeParameters,
+) -> None:
+    """The note goes into a report that others read: it does not say where
+    the files lie on the machine that read them."""
+    log = synthetic.write_pdf_log(tmp_path / "Borehole_9_Rep01.pdf")
+
+    class Forbidding(miner.PDFDocument):
+        def __init__(self, parser: miner.PDFParser) -> None:
+            super().__init__(parser)
+            self.is_extractable = False
+
+    monkeypatch.setattr(miner, "PDFDocument", Forbidding)
+
+    with pytest.warns(UserWarning, match="Borehole_9_Rep01.pdf"):
+        report = miner.process_borehole_no_exceptions(
+            (RECORD, log, None, None),
+            default_parameters.hammer_efficiency_bounds_percent,
+        )
+
+    assert report.note == (
+        "the file could not be read: "
+        "Text extraction not allowed in Borehole_9_Rep01.pdf"
+    )
+
+
+def test_an_error_that_gives_the_path_of_the_file_is_noted_with_its_name_only(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    """The system's own errors give the whole path of the file they failed on."""
+    missing = tmp_path / "Borehole_9_Rep01.pdf"
+
+    with pytest.warns(UserWarning, match="Borehole_9_Rep01.pdf"):
+        report = miner.process_borehole_no_exceptions(
+            (RECORD, missing, None, None),
+            default_parameters.hammer_efficiency_bounds_percent,
+        )
+
+    assert report.note.startswith("the file could not be read: ")
+    assert "Borehole_9_Rep01.pdf" in report.note
+    assert str(tmp_path) not in report.note
