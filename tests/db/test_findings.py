@@ -174,6 +174,37 @@ def test_a_finding_of_a_sheet_without_a_trace_is_kept_and_not_linked(
     assert connection.execute("select count(*) from value_source").fetchone() == (0,)
 
 
+def test_a_finding_keeps_the_name_of_its_sheet_as_the_stage_writes_it(
+    tmp_path: Path, connection: sqlite3.Connection
+) -> None:
+    """A sheet named with a space at its end keeps it, as its sounding does."""
+    connection.execute(
+        "insert into cpt (cpt_id, record_id, source_file, source_sheet, trace_origin,"
+        " reading_count, predrill_depth_m) values (20000002, 10000001, ?, 'Header ',"
+        " 'file of the investigation', 2, 1.2)",
+        (FILE,),
+    )
+    rows = [
+        (54605, FILE, "Header ", "predrill_depth", 1.2, "stated", "Pre-Drill (m):", "1.2", 13, 0, None),
+    ]  # fmt: skip
+
+    findings.load_cpt(
+        connection,
+        _findings_file(tmp_path, rows),
+        RECORDS,
+        {**CPT_IDS, (54605, FILE, "Header "): 20_000_002},
+    )
+
+    assert connection.execute(
+        "select f.source_sheet, c.cpt_id from finding f"
+        " left join cpt c on c.record_id = f.record_id"
+        " and c.source_file = f.source_file and c.source_sheet = f.source_sheet"
+    ).fetchall() == [("Header ", 20_000_002)]
+    assert connection.execute(
+        "select test_id, quantity from value_source"
+    ).fetchall() == [(20_000_002, "predrill depth")]
+
+
 def test_a_water_reading_of_a_borehole_is_a_finding(
     tmp_path: Path, connection: sqlite3.Connection
 ) -> None:

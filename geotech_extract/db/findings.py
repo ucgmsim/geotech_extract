@@ -239,7 +239,9 @@ def load_cpt(
                 _record_id(records, number),
                 "cpt",
                 str(row["file_name"]),
-                _text(row["sheet_name"]),
+                # As the stage writes it, a space at its end and all: it is
+                # the name its sounding has, and the two are joined on it.
+                str(row["sheet_name"]) or None,
                 _whole(row["row"]),
                 _whole(row["column"]),
                 finding["quantity"],
