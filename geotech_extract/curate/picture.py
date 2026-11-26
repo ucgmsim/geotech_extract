@@ -622,7 +622,7 @@ class Readings:
         return hashlib.blake2b(trace.tobytes(), digest_size=16).digest()
 
     def tests(self, borehole_id: int) -> list[tuple]:
-        """Give the SPT tests of a reading of a borehole, as its file writes them.
+        """Give the SPT tests of a reading of a borehole, to compare it with another.
 
         Parameters
         ----------
@@ -632,17 +632,30 @@ class Readings:
         Returns
         -------
         list[tuple]
-            For each test, in order of depth: the depth, and the blows of
-            the main drive, the N value and the reported result as
-            written. A cell that is a number is that number; one that is
-            words is its text.
+            For each test, in order of depth: the depth; the blows of the
+            main drive as the reader best knows them (the N value, else
+            the blows the increments give for a drive that stopped short,
+            else the total as written); and the N value and the reported
+            result as the file writes them. A cell that is a number is
+            that number; one that is words is its text.
+
+        Notes
+        -----
+        The blows are not taken as written first: in some files the total
+        counts increments and is 4 in every test, so that two boreholes
+        would look the same test for test.
         """
         return [
-            (depth, *(_number_or_words(cell) for cell in written))
-            for depth, *written in self._connection.execute(
-                "SELECT depth_m, main_as_written, nval_as_written,"
-                " reported_as_written FROM spt_test WHERE borehole_id = ?"
-                " ORDER BY depth_m, test_number",
+            (
+                depth,
+                float(blows) if blows is not None else _number_or_words(main),
+                _number_or_words(nval),
+                _number_or_words(reported),
+            )
+            for depth, blows, main, nval, reported in self._connection.execute(
+                "SELECT depth_m, coalesce(n_value, main_drive_blows), main_as_written,"
+                " nval_as_written, reported_as_written FROM spt_test"
+                " WHERE borehole_id = ? ORDER BY depth_m, test_number",
                 (borehole_id,),
             )
         ]

@@ -206,17 +206,43 @@ def test_the_fingerprint_of_a_trace_is_of_its_readings_in_order_of_depth(
     assert emptied.fingerprint(one) == emptied.fingerprint(without_u)
 
 
-def test_the_tests_of_a_reading_are_as_written_in_order_of_depth(
+def test_the_tests_of_a_reading_are_compared_by_the_blows_the_reader_made_of_them(
     extracted: Extracted,
 ) -> None:
+    """Not by a total as written: in some files that counts increments, not blows."""
     record = extracted.record(8, source_type="RC")
     hole = extracted.borehole(
         record, "AGS", tests=[(3.0, "50", "50", "N=50+"), (1.5, "12.0", None, None)]
+    )
+    connection = extracted.connection
+    # A file whose totals are 4 for every test: the N values are of its increments.
+    counts = extracted.borehole(
+        record, "AGS", tests=[(1.5, "4"), (3.0, "4"), (4.5, "4")]
+    )
+    connection.execute(
+        "update spt_test set n_value = 24 where borehole_id = ? and depth_m = 1.5",
+        (counts,),
+    )
+    # A main drive that stopped short has no N value: its blows are what is known.
+    connection.execute(
+        "update spt_test set n_value = null, refusal = 'in the main drive',"
+        " main_drive_blows = 46 where borehole_id = ? and depth_m = 3.0",
+        (counts,),
+    )
+    # Where the reader made nothing of the test, the total as written is all there is.
+    connection.execute(
+        "update spt_test set n_value = null where borehole_id = ? and depth_m = 4.5",
+        (counts,),
     )
     readings = extracted.readings()
 
     # A cell that is a number is the number, however it is written.
     assert readings.tests(hole) == [(1.5, 12.0, None, None), (3.0, 50.0, 50.0, "N=50+")]
+    assert readings.tests(counts) == [
+        (1.5, 24.0, None, None),
+        (3.0, 46.0, None, None),
+        (4.5, 4.0, None, None),
+    ]
     array = readings.test_array(hole)
     assert array[:, :2].tolist() == [[1.5, 12.0], [3.0, 50.0]]
     assert np.isnan(array[0, 2]) and np.isnan(array[1, 3])
