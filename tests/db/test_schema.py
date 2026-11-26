@@ -261,3 +261,109 @@ def test_the_type_check_names_a_column_that_holds_another_type(tmp_path: Path) -
         ("spt_test", "depth_m", "text", 1),
         ("spt_test", "n_value", "text", 1),
     ]
+
+
+def test_an_id_outside_the_range_of_its_kind_is_refused(tmp_path: Path) -> None:
+    """An id says what kind of thing it is: a sounding is never number 7."""
+    connection = _new(tmp_path)
+    with pytest.raises(sqlite3.IntegrityError):
+        _a_record(connection, 7)
+    _a_record(connection)
+    for statement in (
+        (
+            "insert into cpt (cpt_id, record_id, source_file, trace_origin, reading_count)"
+            " values (30000001, 10000001, 'a.csv', 'file of the investigation', 1)"
+        ),
+        (
+            "insert into borehole (borehole_id, record_id, source_file, source_file_kind)"
+            " values (20000001, 10000001, 'a.ags', 'AGS')"
+        ),
+        (
+            "insert into velocity_profile (velocity_profile_id, record_id, wave_type,"
+            " depth_kind, sounding_match, source_file) values (50000001, 10000001, 'S',"
+            " 'point', 'only', 'a.xlsx')"
+        ),
+    ):
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(statement)
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("source_created_at", "yesterday"),
+        ("source_created_at", "2019-03-01T10:00:00+12:00"),
+        ("source_created_at", "2019-03-01 10:00:00Z"),
+        ("source_modified_at", "2019-03-01"),
+        ("investigation_date", "2019-03-01T10:00:00Z"),
+        ("investigation_date", "1 March 2019"),
+    ],
+)
+def test_a_time_or_a_day_in_another_form_is_refused(
+    tmp_path: Path, column: str, value: str
+) -> None:
+    connection = _new(tmp_path)
+    _a_record(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(f"update record set {column} = ?", (value,))
+
+
+def test_a_time_and_a_day_in_their_form_are_taken(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_record(connection)
+
+    connection.execute(
+        "update record set source_created_at = '2019-03-01T10:00:00Z',"
+        " investigation_date = '2019-03-01'"
+    )
+
+
+def test_a_source_lists_a_number_once(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_record(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        _a_record(connection, 10_000_002)
+
+
+def test_a_soil_type_of_a_layer_that_does_not_exist_is_refused(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_record(connection)
+    connection.execute(
+        "insert into borehole (borehole_id, record_id, source_file, source_file_kind)"
+        " values (30000001, 10000001, 'a.ags', 'AGS')"
+    )
+    connection.execute(
+        "insert into soil_layer (borehole_id, layer_number, top_depth_m)"
+        " values (30000001, 1, 0.0)"
+    )
+    connection.execute(
+        "insert into soil_layer_type (borehole_id, layer_number, soil_type)"
+        " values (30000001, 1, 'sand')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "insert into soil_layer_type (borehole_id, layer_number, soil_type)"
+            " values (30000001, 2, 'sand')"
+        )
+
+
+def test_a_test_does_not_have_an_n_value_and_a_refusal(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_record(connection)
+    connection.execute(
+        "insert into borehole (borehole_id, record_id, source_file, source_file_kind)"
+        " values (30000001, 10000001, 'a.ags', 'AGS')"
+    )
+    connection.execute(
+        "insert into spt_test (borehole_id, test_number, depth_m, n_value)"
+        " values (30000001, 1, 1.5, 50)"
+    )
+    connection.execute(
+        "insert into spt_test (borehole_id, test_number, depth_m, refusal)"
+        " values (30000001, 2, 3.0, 'in the main drive')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "insert into spt_test (borehole_id, test_number, depth_m, n_value, refusal)"
+            " values (30000001, 3, 4.5, 50, 'in the main drive')"
+        )

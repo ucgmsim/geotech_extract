@@ -10,7 +10,7 @@ is used, in which each test stands once (``curated``), and its companion,
 which holds every reading of every file (``as extracted``).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from geotech_extract import constants
 from geotech_extract.cpt import supplemental_labels as labels
@@ -79,6 +79,11 @@ NEAR_IDENTICAL_READINGS = "near-identical readings"
 SAME_SOUNDING_IN_ONE_RECORD = "same sounding in one record"
 AGS_AND_PDF_OF_ONE_BOREHOLE = "AGS and PDF of one borehole"
 SAME_TEST_IN_A_MERGED_RECORD = "same test in a merged record"
+SAME_PROFILE_IN_ONE_RECORD = "same profile in one record"
+
+CONSTANT_COLUMN = "constant column"
+EVERY_TEST_REJECTED = "every test rejected"
+PORE_PRESSURE = "pore pressure"
 
 READING_NOT_IN_THIS_BUILD = "reading not in this build"
 RECORD_SUPERSEDED = "record superseded at the source"
@@ -110,6 +115,14 @@ class Column:
     words : tuple[str, ...]
         The closed set of words a text column may hold; empty for a column
         that is not limited to a set.
+    form : str
+        ``time`` for a text column that holds a time in UTC
+        (``YYYY-MM-DDTHH:MM:SSZ``), ``day`` for one that holds a day
+        (``YYYY-MM-DD``); empty otherwise. The database refuses another
+        form.
+    id_of : str
+        For the column that gives a record or a test its id: the kind
+        (a key of ``ID_RANGES``), in whose range the database holds it.
     """
 
     name: str
@@ -118,6 +131,8 @@ class Column:
     unit: str = ""
     nullable: bool = True
     words: tuple[str, ...] = ()
+    form: str = ""
+    id_of: str = ""
 
 
 @dataclass(frozen=True)
@@ -139,9 +154,15 @@ class Table:
         number of their own: the rows of one test then lie together.
     references : tuple[tuple[str, str, str], ...]
         For each column that names a row of another table: the column, that
-        table and its column.
+        table and its column. Where two columns together name a row, each
+        side lists both, separated by a comma.
     indexes : tuple[tuple[str, ...], ...]
         The columns of each index beside the key.
+    unique : tuple[tuple[str, ...], ...]
+        Each set of columns, beside the key, that no two rows may share.
+    conditions : tuple[str, ...]
+        What must hold between the columns of a row, each as a condition
+        in SQL.
     """
 
     name: str
@@ -151,6 +172,8 @@ class Table:
     without_rowid: bool = False
     references: tuple[tuple[str, str, str], ...] = ()
     indexes: tuple[tuple[str, ...], ...] = ()
+    unique: tuple[tuple[str, ...], ...] = ()
+    conditions: tuple[str, ...] = ()
 
 
 def _integer(
@@ -265,7 +288,8 @@ _RECORD = Table(
     ),
     key=("record_id",),
     references=(("merged_into_record_id", "record", "record_id"),),
-    indexes=(("source", "source_record_id"), ("merged_into_record_id",)),
+    indexes=(("merged_into_record_id",),),
+    unique=(("source", "source_record_id"),),
 )
 
 _CPT = Table(
@@ -509,6 +533,7 @@ _SPT_TEST = Table(
     key=("borehole_id", "test_number"),
     without_rowid=True,
     references=(("borehole_id", "borehole", "borehole_id"),),
+    conditions=("n_value IS NULL OR refusal IS NULL",),
 )
 
 _SOIL_LAYER = Table(
@@ -545,7 +570,9 @@ _SOIL_LAYER_TYPE = Table(
     ),
     key=("borehole_id", "layer_number", "soil_type"),
     without_rowid=True,
-    references=(("borehole_id", "borehole", "borehole_id"),),
+    references=(
+        ("borehole_id, layer_number", "soil_layer", "borehole_id, layer_number"),
+    ),
 )
 
 _DENSITY_LAYER = Table(
@@ -794,6 +821,7 @@ _MERGED_TEST = Table(
                 SAME_SOUNDING_IN_ONE_RECORD,
                 AGS_AND_PDF_OF_ONE_BOREHOLE,
                 SAME_TEST_IN_A_MERGED_RECORD,
+                SAME_PROFILE_IN_ONE_RECORD,
             ),
         ),
         _text("evidence", "What the rule compared, as JSON."),
@@ -810,7 +838,9 @@ _REJECTED_TEST = Table(
         _text("test_kind", "The kind of test.", nullable=False, words=KINDS_OF_TEST),
         _integer("test_id", "The number of the reading.", nullable=False),
         _integer("record_id", "The record it is of.", nullable=False),
-        _text("reason", "Why it was left out.", nullable=False),
+        _text(
+            "reason", "Why it was left out.", nullable=False, words=(CONSTANT_COLUMN,)
+        ),
         _text("detail", "What was found, as JSON."),
     ),
     key=("test_kind", "test_id"),
@@ -824,12 +854,42 @@ _REJECTED_RECORD = Table(
     "its readings was left out.",
     (
         _integer("record_id", "The record.", nullable=False),
-        _text("reason", "Why it has no row.", nullable=False),
+        _text(
+            "reason",
+            "Why it has no row.",
+            nullable=False,
+            words=(EVERY_TEST_REJECTED,),
+        ),
         _integer(
             "tests_rejected", "How many of its readings were left out.", nullable=False
         ),
     ),
     key=("record_id",),
+)
+
+_EMPTIED_CHANNEL = Table(
+    "emptied_channel",
+    "A channel of a sounding that the curated database holds empty, because "
+    "every reading of it had one value: it was not measured.",
+    (
+        _integer("cpt_id", "The sounding.", nullable=False),
+        _text(
+            "channel",
+            "The channel that is empty.",
+            nullable=False,
+            words=(PORE_PRESSURE,),
+        ),
+        _real(
+            "constant_value_mpa",
+            "The one value every reading of the channel had.",
+            "MPa",
+            nullable=False,
+        ),
+        _integer("reading_count", "How many readings had that value.", nullable=False),
+    ),
+    key=("cpt_id", "channel"),
+    without_rowid=True,
+    references=(("cpt_id", "cpt", "cpt_id"),),
 )
 
 _RETIRED_ID = Table(
@@ -959,30 +1019,78 @@ _VOCABULARY = Table(
     without_rowid=True,
 )
 
-TABLES: tuple[Table, ...] = (
-    _RECORD,
-    _CPT,
-    _CPT_READING,
-    _CPT_TRACE_SOURCE,
-    _BOREHOLE,
-    _SPT_TEST,
-    _SOIL_LAYER,
-    _SOIL_LAYER_TYPE,
-    _DENSITY_LAYER,
-    _VELOCITY_PROFILE,
-    _VELOCITY_READING,
-    _FINDING,
-    _VALUE_SOURCE,
-    _CURATION_RUN,
-    _MERGED_RECORD,
-    _MERGED_TEST,
-    _REJECTED_TEST,
-    _REJECTED_RECORD,
-    _RETIRED_ID,
-    _ID_REGISTRY,
-    _BUILD_INFO,
-    _DATA_DICTIONARY,
-    _VOCABULARY,
+_TIMES = (
+    ("record", "source_created_at"),
+    ("record", "source_modified_at"),
+    ("curation_run", "started_at"),
+    ("curation_run", "finished_at"),
+    ("id_registry", "source_created_at"),
+    ("build_info", "built_at"),
+)
+"""The columns that hold a time in UTC."""
+
+_DAYS = (("record", "investigation_date"),)
+"""The columns that hold a day."""
+
+_IDS = {
+    ("record", "record_id"): "record",
+    ("cpt", "cpt_id"): "cpt",
+    ("borehole", "borehole_id"): "borehole",
+    ("velocity_profile", "velocity_profile_id"): "velocity_profile",
+}
+"""The columns that give a record or a test its id, and the kind of each."""
+
+
+def _marked(declared: Table) -> Table:
+    """Mark the columns of a table that hold a time, a day or an id.
+
+    Parameters
+    ----------
+    declared : Table
+        A table as it is declared above.
+
+    Returns
+    -------
+    Table
+        The table with ``form`` and ``id_of`` set on those of its columns
+        that ``_TIMES``, ``_DAYS`` and ``_IDS`` name.
+    """
+    columns = []
+    for column in declared.columns:
+        place = (declared.name, column.name)
+        form = "time" if place in _TIMES else "day" if place in _DAYS else ""
+        columns.append(replace(column, form=form, id_of=_IDS.get(place, "")))
+    return replace(declared, columns=tuple(columns))
+
+
+TABLES: tuple[Table, ...] = tuple(
+    _marked(declared)
+    for declared in (
+        _RECORD,
+        _CPT,
+        _CPT_READING,
+        _CPT_TRACE_SOURCE,
+        _BOREHOLE,
+        _SPT_TEST,
+        _SOIL_LAYER,
+        _SOIL_LAYER_TYPE,
+        _DENSITY_LAYER,
+        _VELOCITY_PROFILE,
+        _VELOCITY_READING,
+        _FINDING,
+        _VALUE_SOURCE,
+        _CURATION_RUN,
+        _MERGED_RECORD,
+        _MERGED_TEST,
+        _REJECTED_TEST,
+        _REJECTED_RECORD,
+        _EMPTIED_CHANNEL,
+        _RETIRED_ID,
+        _ID_REGISTRY,
+        _BUILD_INFO,
+        _DATA_DICTIONARY,
+        _VOCABULARY,
+    )
 )
 """The tables, in an order in which each can be made after those it names."""
 
@@ -1143,8 +1251,22 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "record are readings of the same borehole.",
             SAME_TEST_IN_A_MERGED_RECORD: "The reading is of a record that "
             "was merged into another, which holds the same test.",
+            SAME_PROFILE_IN_ONE_RECORD: "Two files or sheets of one record "
+            "hold the same velocity profile.",
         },
         ("rejected_test", "test_kind"): _KIND_OF_TEST,
+        ("rejected_test", "reason"): {
+            CONSTANT_COLUMN: "The depth, the cone resistance or the sleeve "
+            "friction has one value in every reading: the trace was not read "
+            "rightly, or is no measurement.",
+        },
+        ("rejected_record", "reason"): {
+            EVERY_TEST_REJECTED: "Every reading of the record was left out, "
+            "and its files give nothing else.",
+        },
+        ("emptied_channel", "channel"): {
+            PORE_PRESSURE: "The pore pressure (u2_mpa of cpt_reading).",
+        },
         ("retired_id", "kind"): _KIND_OF_ID,
         ("retired_id", "reason"): {
             READING_NOT_IN_THIS_BUILD: "The files of this build did not give "

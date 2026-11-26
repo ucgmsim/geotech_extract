@@ -116,6 +116,7 @@ def test_the_tables_of_the_design_are_all_declared() -> None:
         "merged_test",
         "rejected_test",
         "rejected_record",
+        "emptied_channel",
         "retired_id",
         "id_registry",
         "build_info",
@@ -198,15 +199,20 @@ def test_every_key_column_exists_and_is_never_empty() -> None:
 def test_every_reference_points_at_a_column_that_exists() -> None:
     for table in shape.TABLES:
         own = {column.name for column in table.columns}
-        for column, other, other_column in table.references:
-            assert column in own, (table.name, column)
-            assert other_column in _columns(other), (table.name, other, other_column)
+        for columns, other, other_columns in table.references:
+            # Two columns that together name a row are listed with a comma.
+            named, named_there = columns.split(", "), other_columns.split(", ")
+            assert len(named) == len(named_there), (table.name, columns)
+            assert set(named) <= own, (table.name, columns)
+            assert set(named_there) <= set(_columns(other)), (table.name, other)
+            # What is named is the key of the other table, or it could not be.
+            assert tuple(named_there) == shape.table(other).key, (table.name, other)
 
 
 def test_every_index_is_of_columns_that_exist() -> None:
     for table in shape.TABLES:
         own = {column.name for column in table.columns}
-        for index in table.indexes:
+        for index in (*table.indexes, *table.unique):
             assert set(index) <= own, (table.name, index)
 
 
@@ -226,3 +232,41 @@ def test_the_dictionary_says_what_an_n_value_without_a_refusal_can_be() -> None:
     assert "does not say that the main drive was completed" in (
         columns["refusal"].description
     )
+
+
+def test_curation_has_a_table_for_a_channel_it_empties() -> None:
+    table = shape.table("emptied_channel")
+
+    assert table.key == ("cpt_id", "channel")
+    assert _columns("emptied_channel") == [
+        "cpt_id", "channel", "constant_value_mpa", "reading_count",
+    ]  # fmt: skip
+    columns = {column.name: column for column in table.columns}
+    assert columns["channel"].words == (shape.PORE_PRESSURE,)
+    assert not columns["constant_value_mpa"].nullable
+    assert ("cpt_id", "cpt", "cpt_id") in table.references
+
+
+def test_the_reasons_and_rules_of_curation_are_closed_sets() -> None:
+    def words(table: str, column: str) -> tuple[str, ...]:
+        return next(c.words for c in shape.table(table).columns if c.name == column)
+
+    assert words("rejected_test", "reason") == (shape.CONSTANT_COLUMN,)
+    assert words("rejected_record", "reason") == (shape.EVERY_TEST_REJECTED,)
+    assert words("merged_test", "rule") == (
+        shape.SAME_SOUNDING_IN_ONE_RECORD,
+        shape.AGS_AND_PDF_OF_ONE_BOREHOLE,
+        shape.SAME_TEST_IN_A_MERGED_RECORD,
+        shape.SAME_PROFILE_IN_ONE_RECORD,
+    )
+    assert words("merged_record", "rule") == (
+        shape.IDENTICAL_READINGS,
+        shape.NEAR_IDENTICAL_READINGS,
+    )
+    for key in (
+        ("rejected_test", "reason", shape.CONSTANT_COLUMN),
+        ("rejected_record", "reason", shape.EVERY_TEST_REJECTED),
+        ("merged_test", "rule", shape.SAME_PROFILE_IN_ONE_RECORD),
+        ("emptied_channel", "channel", shape.PORE_PRESSURE),
+    ):
+        assert shape.WORDS[key].strip(), key

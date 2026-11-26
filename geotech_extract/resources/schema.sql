@@ -1,6 +1,6 @@
 -- An investigation record of a source: one upload to it, which may hold several tests.
 CREATE TABLE record (
-    record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
+    record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer' AND record_id BETWEEN 10000001 AND 20000000),
     source TEXT NOT NULL CHECK (typeof(source) = 'text' AND length(source) > 0),
     source_record_id TEXT NOT NULL CHECK (typeof(source_record_id) = 'text' AND length(source_record_id) > 0),
     source_type TEXT NOT NULL CHECK (typeof(source_type) = 'text' AND length(source_type) > 0),
@@ -9,22 +9,21 @@ CREATE TABLE record (
     longitude REAL CHECK (longitude IS NULL OR (typeof(longitude) = 'real')),
     position_origin TEXT CHECK (position_origin IS NULL OR (typeof(position_origin) = 'text' AND length(position_origin) > 0 AND position_origin IN ('listed latitude and longitude', 'listed northing and easting'))),
     position_discrepancy_m REAL CHECK (position_discrepancy_m IS NULL OR (typeof(position_discrepancy_m) = 'real')),
-    investigation_date TEXT CHECK (investigation_date IS NULL OR (typeof(investigation_date) = 'text' AND length(investigation_date) > 0)),
-    source_created_at TEXT CHECK (source_created_at IS NULL OR (typeof(source_created_at) = 'text' AND length(source_created_at) > 0)),
-    source_modified_at TEXT CHECK (source_modified_at IS NULL OR (typeof(source_modified_at) = 'text' AND length(source_modified_at) > 0)),
+    investigation_date TEXT CHECK (investigation_date IS NULL OR (typeof(investigation_date) = 'text' AND length(investigation_date) > 0 AND investigation_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')),
+    source_created_at TEXT CHECK (source_created_at IS NULL OR (typeof(source_created_at) = 'text' AND length(source_created_at) > 0 AND source_created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z')),
+    source_modified_at TEXT CHECK (source_modified_at IS NULL OR (typeof(source_modified_at) = 'text' AND length(source_modified_at) > 0 AND source_modified_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z')),
     source_status TEXT NOT NULL CHECK (typeof(source_status) = 'text' AND length(source_status) > 0 AND source_status IN ('listed', 'no longer listed')),
     merged_into_record_id INTEGER CHECK (merged_into_record_id IS NULL OR (typeof(merged_into_record_id) = 'integer')),
     PRIMARY KEY (record_id),
+    UNIQUE (source, source_record_id),
     FOREIGN KEY (merged_into_record_id) REFERENCES record (record_id)
 );
-
-CREATE INDEX record_by_source_and_source_record_id ON record (source, source_record_id);
 
 CREATE INDEX record_by_merged_into_record_id ON record (merged_into_record_id);
 
 -- A sounding: one cone penetration test, with the values its files give beside the trace.
 CREATE TABLE cpt (
-    cpt_id INTEGER NOT NULL CHECK (typeof(cpt_id) = 'integer'),
+    cpt_id INTEGER NOT NULL CHECK (typeof(cpt_id) = 'integer' AND cpt_id BETWEEN 20000001 AND 30000000),
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
     source_file TEXT NOT NULL CHECK (typeof(source_file) = 'text' AND length(source_file) > 0),
     source_sheet TEXT CHECK (source_sheet IS NULL OR (typeof(source_sheet) = 'text' AND length(source_sheet) > 0)),
@@ -84,7 +83,7 @@ CREATE TABLE cpt_trace_source (
 
 -- A borehole: its standard penetration tests and the layers of its log.
 CREATE TABLE borehole (
-    borehole_id INTEGER NOT NULL CHECK (typeof(borehole_id) = 'integer'),
+    borehole_id INTEGER NOT NULL CHECK (typeof(borehole_id) = 'integer' AND borehole_id BETWEEN 30000001 AND 40000000),
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
     source_file TEXT NOT NULL CHECK (typeof(source_file) = 'text' AND length(source_file) > 0),
     source_file_kind TEXT NOT NULL CHECK (typeof(source_file_kind) = 'text' AND length(source_file_kind) > 0 AND source_file_kind IN ('AGS', 'PDF')),
@@ -113,6 +112,7 @@ CREATE TABLE spt_test (
     nval_as_written TEXT CHECK (nval_as_written IS NULL OR (typeof(nval_as_written) = 'text' AND length(nval_as_written) > 0)),
     reported_as_written TEXT CHECK (reported_as_written IS NULL OR (typeof(reported_as_written) = 'text' AND length(reported_as_written) > 0)),
     hammer_efficiency_percent REAL CHECK (hammer_efficiency_percent IS NULL OR (typeof(hammer_efficiency_percent) = 'real')),
+    CHECK (n_value IS NULL OR refusal IS NULL),
     PRIMARY KEY (borehole_id, test_number),
     FOREIGN KEY (borehole_id) REFERENCES borehole (borehole_id)
 ) WITHOUT ROWID;
@@ -133,7 +133,7 @@ CREATE TABLE soil_layer_type (
     layer_number INTEGER NOT NULL CHECK (typeof(layer_number) = 'integer'),
     soil_type TEXT NOT NULL CHECK (typeof(soil_type) = 'text' AND length(soil_type) > 0 AND soil_type IN ('ash', 'asphalt', 'basalt', 'boulders', 'clay', 'cobbles', 'concrete', 'gravel', 'peat', 'sand', 'sandstone', 'silt', 'siltstone', 'topsoil')),
     PRIMARY KEY (borehole_id, layer_number, soil_type),
-    FOREIGN KEY (borehole_id) REFERENCES borehole (borehole_id)
+    FOREIGN KEY (borehole_id, layer_number) REFERENCES soil_layer (borehole_id, layer_number)
 ) WITHOUT ROWID;
 
 -- A stretch of a borehole's log for which it gives a term of density or consistency.
@@ -149,7 +149,7 @@ CREATE TABLE density_layer (
 
 -- A measured profile of wave velocity: the velocity of one wave from one column of one sheet.
 CREATE TABLE velocity_profile (
-    velocity_profile_id INTEGER NOT NULL CHECK (typeof(velocity_profile_id) = 'integer'),
+    velocity_profile_id INTEGER NOT NULL CHECK (typeof(velocity_profile_id) = 'integer' AND velocity_profile_id BETWEEN 40000001 AND 50000000),
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
     wave_type TEXT NOT NULL CHECK (typeof(wave_type) = 'text' AND length(wave_type) > 0 AND wave_type IN ('S', 'P')),
     depth_kind TEXT NOT NULL CHECK (typeof(depth_kind) = 'text' AND length(depth_kind) > 0 AND depth_kind IN ('interval', 'point')),
@@ -214,8 +214,8 @@ CREATE INDEX value_source_by_finding_id ON value_source (finding_id);
 -- The run that made the curated database from its companion.
 CREATE TABLE curation_run (
     run_id INTEGER NOT NULL CHECK (typeof(run_id) = 'integer'),
-    started_at TEXT NOT NULL CHECK (typeof(started_at) = 'text' AND length(started_at) > 0),
-    finished_at TEXT CHECK (finished_at IS NULL OR (typeof(finished_at) = 'text' AND length(finished_at) > 0)),
+    started_at TEXT NOT NULL CHECK (typeof(started_at) = 'text' AND length(started_at) > 0 AND started_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'),
+    finished_at TEXT CHECK (finished_at IS NULL OR (typeof(finished_at) = 'text' AND length(finished_at) > 0 AND finished_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z')),
     package_version TEXT NOT NULL CHECK (typeof(package_version) = 'text' AND length(package_version) > 0),
     git_commit TEXT NOT NULL CHECK (typeof(git_commit) = 'text' AND length(git_commit) > 0),
     settings TEXT NOT NULL CHECK (typeof(settings) = 'text' AND length(settings) > 0),
@@ -241,7 +241,7 @@ CREATE TABLE merged_test (
     test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'velocity_profile')),
     merged_test_id INTEGER NOT NULL CHECK (typeof(merged_test_id) = 'integer'),
     into_test_id INTEGER NOT NULL CHECK (typeof(into_test_id) = 'integer'),
-    rule TEXT NOT NULL CHECK (typeof(rule) = 'text' AND length(rule) > 0 AND rule IN ('same sounding in one record', 'AGS and PDF of one borehole', 'same test in a merged record')),
+    rule TEXT NOT NULL CHECK (typeof(rule) = 'text' AND length(rule) > 0 AND rule IN ('same sounding in one record', 'AGS and PDF of one borehole', 'same test in a merged record', 'same profile in one record')),
     evidence TEXT CHECK (evidence IS NULL OR (typeof(evidence) = 'text' AND length(evidence) > 0)),
     PRIMARY KEY (test_kind, merged_test_id)
 ) WITHOUT ROWID;
@@ -253,7 +253,7 @@ CREATE TABLE rejected_test (
     test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'velocity_profile')),
     test_id INTEGER NOT NULL CHECK (typeof(test_id) = 'integer'),
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
-    reason TEXT NOT NULL CHECK (typeof(reason) = 'text' AND length(reason) > 0),
+    reason TEXT NOT NULL CHECK (typeof(reason) = 'text' AND length(reason) > 0 AND reason IN ('constant column')),
     detail TEXT CHECK (detail IS NULL OR (typeof(detail) = 'text' AND length(detail) > 0)),
     PRIMARY KEY (test_kind, test_id)
 ) WITHOUT ROWID;
@@ -263,10 +263,20 @@ CREATE INDEX rejected_test_by_record_id ON rejected_test (record_id);
 -- A record that has no row in the curated database, because every one of its readings was left out.
 CREATE TABLE rejected_record (
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
-    reason TEXT NOT NULL CHECK (typeof(reason) = 'text' AND length(reason) > 0),
+    reason TEXT NOT NULL CHECK (typeof(reason) = 'text' AND length(reason) > 0 AND reason IN ('every test rejected')),
     tests_rejected INTEGER NOT NULL CHECK (typeof(tests_rejected) = 'integer'),
     PRIMARY KEY (record_id)
 );
+
+-- A channel of a sounding that the curated database holds empty, because every reading of it had one value: it was not measured.
+CREATE TABLE emptied_channel (
+    cpt_id INTEGER NOT NULL CHECK (typeof(cpt_id) = 'integer'),
+    channel TEXT NOT NULL CHECK (typeof(channel) = 'text' AND length(channel) > 0 AND channel IN ('pore pressure')),
+    constant_value_mpa REAL NOT NULL CHECK (typeof(constant_value_mpa) = 'real'),
+    reading_count INTEGER NOT NULL CHECK (typeof(reading_count) = 'integer'),
+    PRIMARY KEY (cpt_id, channel),
+    FOREIGN KEY (cpt_id) REFERENCES cpt (cpt_id)
+) WITHOUT ROWID;
 
 -- An id that an earlier build gave to a record or a reading that is not in this build.
 CREATE TABLE retired_id (
@@ -285,7 +295,7 @@ CREATE TABLE id_registry (
     id INTEGER NOT NULL CHECK (typeof(id) = 'integer'),
     source TEXT NOT NULL CHECK (typeof(source) = 'text' AND length(source) > 0),
     source_record_id TEXT NOT NULL CHECK (typeof(source_record_id) = 'text' AND length(source_record_id) > 0),
-    source_created_at TEXT CHECK (source_created_at IS NULL OR (typeof(source_created_at) = 'text' AND length(source_created_at) > 0)),
+    source_created_at TEXT CHECK (source_created_at IS NULL OR (typeof(source_created_at) = 'text' AND length(source_created_at) > 0 AND source_created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z')),
     reading_key TEXT NOT NULL CHECK (typeof(reading_key) = 'text' AND length(reading_key) > 0),
     fingerprint TEXT CHECK (fingerprint IS NULL OR (typeof(fingerprint) = 'text' AND length(fingerprint) > 0)),
     first_build_id TEXT NOT NULL CHECK (typeof(first_build_id) = 'text' AND length(first_build_id) > 0),
@@ -300,7 +310,7 @@ CREATE TABLE build_info (
     schema_version INTEGER NOT NULL CHECK (typeof(schema_version) = 'integer'),
     package_version TEXT NOT NULL CHECK (typeof(package_version) = 'text' AND length(package_version) > 0),
     git_commit TEXT NOT NULL CHECK (typeof(git_commit) = 'text' AND length(git_commit) > 0),
-    built_at TEXT NOT NULL CHECK (typeof(built_at) = 'text' AND length(built_at) > 0),
+    built_at TEXT NOT NULL CHECK (typeof(built_at) = 'text' AND length(built_at) > 0 AND built_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'),
     catalog TEXT NOT NULL CHECK (typeof(catalog) = 'text' AND length(catalog) > 0),
     settings TEXT NOT NULL CHECK (typeof(settings) = 'text' AND length(settings) > 0),
     PRIMARY KEY (build_id)

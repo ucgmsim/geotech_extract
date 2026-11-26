@@ -60,6 +60,15 @@ def _literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+_DIGIT = "[0-9]"
+_DAY = f"{_DIGIT * 4}-{_DIGIT * 2}-{_DIGIT * 2}"
+_FORMS = {
+    "day": _DAY,
+    "time": f"{_DAY}T{_DIGIT * 2}:{_DIGIT * 2}:{_DIGIT * 2}Z",
+}
+"""The pattern (of GLOB) that a column of each form holds."""
+
+
 def _column_sql(column: shape.Column) -> str:
     stored = column.type.lower()
     holds = f"typeof({column.name}) = '{stored}'"
@@ -68,6 +77,11 @@ def _column_sql(column: shape.Column) -> str:
     if column.words:
         words = ", ".join(_literal(word) for word in column.words)
         holds += f" AND {column.name} IN ({words})"
+    if column.form:
+        holds += f" AND {column.name} GLOB {_literal(_FORMS[column.form])}"
+    if column.id_of:
+        first = shape.ID_RANGES[column.id_of]
+        holds += f" AND {column.name} BETWEEN {first} AND {first + shape.ID_SPAN - 1}"
     if column.nullable:
         return f"{column.name} {column.type} CHECK ({column.name} IS NULL OR ({holds}))"
     return f"{column.name} {column.type} NOT NULL CHECK ({holds})"
@@ -75,7 +89,9 @@ def _column_sql(column: shape.Column) -> str:
 
 def _table_sql(table: shape.Table) -> str:
     lines = [_column_sql(column) for column in table.columns]
+    lines.extend(f"CHECK ({condition})" for condition in table.conditions)
     lines.append(f"PRIMARY KEY ({', '.join(table.key)})")
+    lines.extend(f"UNIQUE ({', '.join(columns)})" for columns in table.unique)
     lines.extend(
         f"FOREIGN KEY ({column}) REFERENCES {other} ({other_column})"
         for column, other, other_column in table.references
