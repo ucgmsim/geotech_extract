@@ -1,0 +1,657 @@
+"""Reading the databases without writing SQL.
+
+The databases are made once, by the commands and the pipeline, from the
+synthetic source files of the end-to-end tests, so a change of the shape
+that breaks a function of the read module fails here. Each function is
+compared with the SQL it stands for.
+"""
+
+import shutil
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+from typer.testing import CliRunner
+
+from geotech_extract import pipeline, read
+from geotech_extract.cli import app
+from geotech_extract.config import load_config, load_defaults
+from geotech_extract.curate import combine, run
+from geotech_extract.db import shape
+from geotech_extract.parameters import curation_parameters
+from geotech_extract.pipeline import Layout
+from tests import synthetic_workspace
+from tests.curate.making import DEPTHS, Extracted, trace
+from tests.synthetic_workspace import (
+    AGS_BOREHOLE,
+    CPT,
+    CPT_COPY,
+    NO_FILES,
+    PDF_BOREHOLE,
+    SEISMIC_ONLY,
+)
+from tests.velocity import synthetic as velocity_files
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
+
+OF_THE_RECORD = [
+    "source",
+    "source_record_id",
+    "source_type",
+    "investigation_name",
+    "latitude",
+    "longitude",
+    "investigation_date",
+]
+
+
+def _columns(table: str) -> list[str]:
+    return [column.name for column in shape.table(table).columns]
+
+
+def _sql(database: Path, query: str, *arguments: object) -> list[tuple]:
+    connection = sqlite3.connect(database)
+    try:
+        return connection.execute(query, arguments).fetchall()
+    finally:
+        connection.close()
+
+
+def _rows(frame: pd.DataFrame) -> list[tuple]:
+    """Give the rows of a table as SQLite gives them: None for nothing."""
+    return [
+        tuple(None if pd.isna(value) else value for value in row)
+        for row in frame.itertuples(index=False, name=None)
+    ]
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+    """Build the databases of the synthetic workspace.
+
+    Records 1 and 2 hold the same sounding and the same velocity profile,
+    so 2 is merged into 1; 3 and 4 are boreholes; 5 has no file; 6 has a
+    velocity profile only.
+    """
+    workspace = synthetic_workspace.make(tmp_path_factory.mktemp("read"))
+    for record_id in (CPT, CPT_COPY, SEISMIC_ONLY):
+        velocity_files.write_workbook(
+            workspace.files_dir / str(record_id) / f"SCPT_{record_id}_Raw02.xlsx",
+            {"Seismic Data": velocity_files.SEISMIC},
+        )
+    runner = CliRunner()
+    for arguments in (["index", "--new-location-assignments"], ["extract"]):
+        result = runner.invoke(app, [arguments[0], str(workspace.root), *arguments[1:]])
+        assert result.exit_code == 0, result.output
+    config = load_config(workspace.config_path)
+    pipeline.build_databases(workspace, config, first_build=True)
+    pipeline.curate(workspace, config)
+    layout = Layout(workspace)
+    combined = layout.curated_db.parent / "combined.db"
+    combine.combine(layout.curated_db, [layout.site_context_db], combined)
+    return SimpleNamespace(
+        as_extracted=layout.as_extracted_db,
+        curated=layout.curated_db,
+        site_context=layout.site_context_db,
+        combined=combined,
+    )
+
+
+@pytest.fixture
+def con(built: SimpleNamespace) -> Iterator[sqlite3.Connection]:
+    """Open the curated database with its site context."""
+    connection = read.open_database(built.curated, built.site_context)
+    yield connection
+    connection.close()
+
+
+# ---------------------------------------------------------------- the tests
+
+
+def test_the_fixture_holds_a_merged_record_and_a_folded_test(
+    built: SimpleNamespace,
+) -> None:
+    assert _sql(
+        built.curated,
+        "select m.source_record_id, i.source_record_id from merged_record d"
+        " join record m on m.record_id = d.merged_record_id"
+        " join record i on i.record_id = d.into_record_id",
+    ) == [(str(CPT_COPY), str(CPT))]
+    assert sorted(
+        kind for (kind,) in _sql(built.curated, "select test_kind from merged_test")
+    ) == ["cpt", "velocity_profile"]
+
+
+def test_soundings_gives_each_sounding_with_its_record(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    frame = read.soundings(con)
+
+    assert list(frame.columns) == [*_columns("cpt"), *OF_THE_RECORD]
+    assert _rows(frame) == _sql(
+        built.curated,
+        f"select {', '.join('c.' + name for name in _columns('cpt'))},"
+        f" {', '.join('r.' + name for name in OF_THE_RECORD)}"
+        " from cpt c join record r using (record_id) order by c.cpt_id",
+    )
+    # The sounding of the two records stands once, under the survivor.
+    assert frame["source_record_id"].tolist() == [str(CPT)]
+    assert frame["measured_gwl_m"].tolist() == [1.5]
+
+
+def test_boreholes_counts_the_tests_and_the_layers(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    frame = read.boreholes(con)
+
+    assert list(frame.columns) == [
+        *_columns("borehole"),
+        *OF_THE_RECORD,
+        "spt_test_count",
+        "soil_layer_count",
+    ]
+    assert _rows(frame) == _sql(
+        built.curated,
+        f"select {', '.join('b.' + name for name in _columns('borehole'))},"
+        f" {', '.join('r.' + name for name in OF_THE_RECORD)},"
+        " (select count(*) from spt_test t where t.borehole_id = b.borehole_id),"
+        " (select count(*) from soil_layer l where l.borehole_id = b.borehole_id)"
+        " from borehole b join record r using (record_id) order by b.borehole_id",
+    )
+    assert frame["source_record_id"].tolist() == [str(AGS_BOREHOLE), str(PDF_BOREHOLE)]
+    assert frame["spt_test_count"].sum() == 4
+    assert frame["soil_layer_count"].sum() == 4
+
+
+def test_velocity_profiles_gives_each_profile_with_its_record(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    frame = read.velocity_profiles(con)
+
+    assert list(frame.columns) == [
+        *_columns("velocity_profile"),
+        *OF_THE_RECORD,
+        "reading_count",
+    ]
+    assert _rows(frame) == _sql(
+        built.curated,
+        f"select {', '.join('p.' + name for name in _columns('velocity_profile'))},"
+        f" {', '.join('r.' + name for name in OF_THE_RECORD)},"
+        " (select count(*) from velocity_reading v"
+        "  where v.velocity_profile_id = p.velocity_profile_id)"
+        " from velocity_profile p join record r using (record_id)"
+        " order by p.velocity_profile_id",
+    )
+    assert frame["source_record_id"].tolist() == [str(CPT), str(SEISMIC_ONLY)]
+    assert frame["reading_count"].tolist() == [3, 3]
+
+
+def test_cpt_readings_of_a_sounding_and_of_a_record(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    ((cpt_id,),) = _sql(built.curated, "select cpt_id from cpt")
+    expected = _sql(
+        built.curated,
+        f"select {', '.join(_columns('cpt_reading'))} from cpt_reading"
+        " where cpt_id = ? order by reading_number",
+        cpt_id,
+    )
+
+    by_id = read.cpt_readings(con, cpt_id=cpt_id)
+    by_record = read.cpt_readings(con, source_record_id=str(CPT))
+
+    assert list(by_id.columns) == _columns("cpt_reading")
+    assert _rows(by_id) == expected
+    assert len(expected) == 40
+    assert _rows(by_record) == expected
+    # The number of a record may be given as a number.
+    assert _rows(read.cpt_readings(con, source_record_id=CPT)) == expected
+
+
+def test_spt_tests_of_a_borehole_and_of_a_record(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    ((borehole_id,),) = _sql(
+        built.curated,
+        "select borehole_id from borehole join record using (record_id)"
+        " where source_record_id = ?",
+        str(AGS_BOREHOLE),
+    )
+    expected = _sql(
+        built.curated,
+        f"select {', '.join(_columns('spt_test'))} from spt_test"
+        " where borehole_id = ? order by test_number",
+        borehole_id,
+    )
+
+    assert expected
+    assert list(read.spt_tests(con, borehole_id=borehole_id).columns) == _columns(
+        "spt_test"
+    )
+    assert _rows(read.spt_tests(con, borehole_id=borehole_id)) == expected
+    assert _rows(read.spt_tests(con, source_record_id=AGS_BOREHOLE)) == expected
+
+
+def test_soil_layers_joins_the_soil_types(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    frame = read.soil_layers(con, source_record_id=PDF_BOREHOLE)
+
+    assert list(frame.columns) == [*_columns("soil_layer"), "soil_types"]
+    layers = _sql(
+        built.curated,
+        "select l.borehole_id, l.layer_number, l.top_depth_m, l.bottom_depth_m"
+        " from soil_layer l join borehole b using (borehole_id)"
+        " join record r using (record_id) where r.source_record_id = ?"
+        " order by l.borehole_id, l.layer_number",
+        str(PDF_BOREHOLE),
+    )
+    assert layers
+    expected = []
+    for layer in layers:
+        types = _sql(
+            built.curated,
+            "select soil_type from soil_layer_type where borehole_id = ?"
+            " and layer_number = ? order by soil_type",
+            *layer[:2],
+        )
+        expected.append((*layer, ", ".join(name for (name,) in types) or None))
+    assert _rows(frame) == expected
+    assert frame["soil_types"].notna().all()
+    ((borehole_id, *_),) = {layer[:1] for layer in layers}
+    assert _rows(read.soil_layers(con, borehole_id=borehole_id)) == expected
+
+
+def test_density_layers_of_a_record(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    expected = _sql(
+        built.curated,
+        f"select {', '.join(_columns('density_layer'))} from density_layer"
+        " order by borehole_id, layer_number",
+    )
+    frames = [
+        read.density_layers(con, source_record_id=number)
+        for number in (AGS_BOREHOLE, PDF_BOREHOLE)
+    ]
+
+    assert list(frames[0].columns) == _columns("density_layer")
+    assert len(expected) == 2
+    assert sorted(_rows(frames[0]) + _rows(frames[1])) == expected
+
+
+def test_velocity_readings_of_a_profile_and_of_a_record(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    ((profile_id,),) = _sql(
+        built.curated,
+        "select velocity_profile_id from velocity_profile join record"
+        " using (record_id) where source_record_id = ?",
+        str(SEISMIC_ONLY),
+    )
+    expected = _sql(
+        built.curated,
+        f"select {', '.join(_columns('velocity_reading'))} from velocity_reading"
+        " where velocity_profile_id = ? order by reading_number",
+        profile_id,
+    )
+
+    by_id = read.velocity_readings(con, velocity_profile_id=profile_id)
+
+    assert list(by_id.columns) == _columns("velocity_reading")
+    assert _rows(by_id) == expected
+    assert by_id["velocity_m_per_s"].tolist() == [150, 180, 210]
+    assert _rows(read.velocity_readings(con, source_record_id=SEISMIC_ONLY)) == expected
+
+
+def test_a_merged_record_gives_the_tests_of_its_survivor(
+    con: sqlite3.Connection,
+) -> None:
+    of_the_survivor = read.cpt_readings(con, source_record_id=CPT)
+
+    assert len(of_the_survivor) == 40
+    assert _rows(read.cpt_readings(con, source_record_id=CPT_COPY)) == _rows(
+        of_the_survivor
+    )
+    assert _rows(read.velocity_readings(con, source_record_id=CPT_COPY)) == _rows(
+        read.velocity_readings(con, source_record_id=CPT)
+    )
+    assert _rows(read.findings(con, source_record_id=CPT_COPY)) == _rows(
+        read.findings(con, source_record_id=CPT)
+    )
+
+
+def test_a_folded_sounding_resolves_to_the_one_that_stands(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    ((folded, stands, rule),) = _sql(
+        built.curated,
+        "select merged_test_id, into_test_id, rule from merged_test"
+        " where test_kind = 'cpt'",
+    )
+    ((record_id,),) = _sql(
+        built.curated, "select record_id from cpt where cpt_id = ?", stands
+    )
+
+    assert read.resolve(con, "cpt", folded) == {
+        "status": "merged",
+        "kind": "cpt",
+        "id": folded,
+        "record_id": record_id,
+        "into_id": stands,
+        "rule": rule,
+        "reason": None,
+    }
+    assert rule == "same test in a merged record"
+    assert read.resolve(con, "cpt", stands) == {
+        "status": "row",
+        "kind": "cpt",
+        "id": stands,
+        "record_id": record_id,
+        "into_id": None,
+        "rule": None,
+        "reason": None,
+    }
+    # Its readings are those of the sounding that stands.
+    assert _rows(read.cpt_readings(con, cpt_id=folded)) == _rows(
+        read.cpt_readings(con, cpt_id=stands)
+    )
+    assert read.cpt_readings(con, cpt_id=folded)["cpt_id"].unique().tolist() == [stands]
+
+
+def test_a_record_resolves_to_itself_or_to_its_survivor(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    ids = dict(_sql(built.curated, "select source_record_id, record_id from record"))
+
+    assert read.resolve_record(con, str(CPT)) == {
+        "status": "row",
+        "source": "local",
+        "source_record_id": str(CPT),
+        "record_id": ids[str(CPT)],
+        "into_record_id": None,
+        "into_source_record_id": None,
+        "rule": None,
+        "reason": None,
+    }
+    assert read.resolve_record(con, CPT_COPY, source="local") == {
+        "status": "merged",
+        "source": "local",
+        "source_record_id": str(CPT_COPY),
+        "record_id": ids[str(CPT_COPY)],
+        "into_record_id": ids[str(CPT)],
+        "into_source_record_id": str(CPT),
+        "rule": "identical readings",
+        "reason": None,
+    }
+
+
+def test_an_id_that_was_never_given_is_unknown(con: sqlite3.Connection) -> None:
+    assert read.resolve(con, "cpt", 29_999_999)["status"] == "unknown"
+    assert read.resolve(con, "borehole", 20_000_001)["status"] == "unknown"
+    # A record of the catalog that no file gave data of was never numbered.
+    assert read.resolve_record(con, NO_FILES)["status"] == "unknown"
+    assert read.resolve_record(con, CPT, source="elsewhere")["status"] == "unknown"
+    assert read.cpt_readings(con, cpt_id=29_999_999).empty
+    assert list(read.cpt_readings(con, source_record_id=NO_FILES).columns) == _columns(
+        "cpt_reading"
+    )
+    with pytest.raises(ValueError, match="kind"):
+        read.resolve(con, "sounding", 20_000_001)
+
+
+def test_the_findings_say_which_was_chosen(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    ((cpt_id, record_id),) = _sql(built.curated, "select cpt_id, record_id from cpt")
+
+    frame = read.findings(con, cpt_id=cpt_id)
+
+    assert list(frame.columns) == [*_columns("finding"), "is_chosen"]
+    # The findings of the record and of the record merged into it.
+    assert _rows(frame) == _sql(
+        built.curated,
+        f"select {', '.join('f.' + name for name in _columns('finding'))},"
+        " exists (select 1 from value_source v where v.test_kind = 'cpt'"
+        "  and v.test_id = ? and v.finding_id = f.finding_id)"
+        " from finding f join record r using (record_id)"
+        " where f.test_kind = 'cpt' and ? in (r.record_id, r.merged_into_record_id)"
+        " order by f.finding_id",
+        cpt_id,
+        record_id,
+    )
+    assert set(frame["is_chosen"]) == {0, 1}
+    chosen = frame[frame["is_chosen"] == 1]
+    assert sorted(chosen["quantity"]) == [
+        "groundwater level",
+        "groundwater level",
+        "termination reason",
+    ]
+    of_the_borehole = read.findings(con, source_record_id=AGS_BOREHOLE)
+    assert set(of_the_borehole["test_kind"]) == {"borehole"}
+    assert of_the_borehole["is_chosen"].sum() == 2
+
+
+def test_place_names_and_model_values_of_the_records(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    names = read.place_names(con)
+    values = read.model_values(con)
+
+    assert list(names.columns) == [
+        "record_id",
+        "source",
+        "source_record_id",
+        "region",
+        "district",
+        "city",
+        "suburb",
+    ]
+    ids = dict(_sql(built.curated, "select record_id, source_record_id from record"))
+    assert _rows(names) == [
+        (row[0], "local", ids[row[0]], *row[1:])
+        for row in _sql(
+            built.site_context,
+            "select record_id, region, district, city, suburb from record_place_name"
+            " order by record_id",
+        )
+    ]
+    assert list(values.columns) == [
+        "record_id",
+        "source",
+        "source_record_id",
+        *(model.name for model in shape.MODELS),
+    ]
+    assert _rows(values) == [
+        (row[0], "local", ids[row[0]], *row[1:])
+        for row in _sql(
+            built.site_context,
+            "select * from record_model_values order by record_id",
+        )
+    ]
+    assert values["foster_2019_vs30"].tolist() == [400.0] * 5
+
+
+def test_the_place_names_need_the_site_context(built: SimpleNamespace) -> None:
+    alone = read.open_database(built.curated)
+    try:
+        with pytest.raises(read.ReadError, match="site_context"):
+            read.place_names(alone)
+        with pytest.raises(read.ReadError, match="site_context"):
+            read.model_values(alone)
+        # Everything else is read without it.
+        assert len(read.soundings(alone)) == 1
+    finally:
+        alone.close()
+
+
+def test_a_combined_file_reads_its_own_site_context(
+    built: SimpleNamespace, con: sqlite3.Connection
+) -> None:
+    combined = read.open_database(built.combined)
+    try:
+        assert _rows(read.place_names(combined)) == _rows(read.place_names(con))
+        assert _rows(read.model_values(combined)) == _rows(read.model_values(con))
+        assert _rows(read.soundings(combined)) == _rows(read.soundings(con))
+    finally:
+        combined.close()
+    with pytest.raises(read.ReadError, match="combined"):
+        read.open_database(built.combined, built.site_context)
+
+
+def test_the_as_extracted_database_is_read_the_same_way(
+    built: SimpleNamespace,
+) -> None:
+    every_reading = read.open_database(built.as_extracted, built.site_context)
+    try:
+        assert read.soundings(every_reading)["source_record_id"].tolist() == [
+            str(CPT),
+            str(CPT_COPY),
+        ]
+        own = read.cpt_readings(every_reading, source_record_id=CPT_COPY)
+        assert len(own) == 40
+        assert read.resolve_record(every_reading, CPT_COPY)["status"] == "row"
+        assert len(read.place_names(every_reading)) == 4
+    finally:
+        every_reading.close()
+
+
+def test_a_file_that_is_no_database_of_ours_is_refused(
+    built: SimpleNamespace, tmp_path: Path
+) -> None:
+    text = tmp_path / "notes.db"
+    text.write_text("not a database")
+    empty = tmp_path / "empty.db"
+    sqlite3.connect(empty).close()
+
+    for path in (text, empty, tmp_path / "nowhere.db"):
+        with pytest.raises(read.ReadError, match=path.name):
+            read.open_database(path)
+        with pytest.raises(read.ReadError, match=path.name):
+            read.open_database(built.curated, path)
+    assert not (tmp_path / "nowhere.db").exists()
+
+
+def test_a_database_in_the_wrong_place_is_refused(built: SimpleNamespace) -> None:
+    with pytest.raises(read.ReadError, match="site_context"):
+        read.open_database(built.site_context)
+    with pytest.raises(read.ReadError, match="site context"):
+        read.open_database(built.curated, built.as_extracted)
+
+
+def test_a_database_of_another_schema_version_is_refused(
+    built: SimpleNamespace, tmp_path: Path
+) -> None:
+    older = tmp_path / "older.db"
+    shutil.copy(built.curated, older)
+    connection = sqlite3.connect(older)
+    connection.execute("update build_info set schema_version = schema_version - 1")
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(read.ReadError, match="schema version"):
+        read.open_database(older)
+
+
+def test_a_site_context_of_another_build_is_refused(
+    built: SimpleNamespace, tmp_path: Path
+) -> None:
+    other = tmp_path / "site_context.db"
+    shutil.copy(built.site_context, other)
+    connection = sqlite3.connect(other)
+    connection.execute("update build_info set build_id = 'another build'")
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(read.ReadError, match="another build"):
+        read.open_database(built.curated, other)
+
+
+def test_the_database_is_opened_read_only(con: sqlite3.Connection) -> None:
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        con.execute("delete from cpt")
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        con.execute("delete from context.model")
+
+
+def test_asking_by_both_or_by_neither_is_refused(con: sqlite3.Connection) -> None:
+    with pytest.raises(ValueError, match="cpt_id or source_record_id"):
+        read.cpt_readings(con)
+    with pytest.raises(ValueError, match="cpt_id or source_record_id"):
+        read.cpt_readings(con, cpt_id=20_000_001, source_record_id=CPT)
+    with pytest.raises(ValueError, match="borehole_id or source_record_id"):
+        read.spt_tests(con)
+    with pytest.raises(ValueError, match="cpt_id, borehole_id or source_record_id"):
+        read.findings(con)
+
+
+def test_a_rejected_test_and_a_retired_id_say_so(tmp_path: Path) -> None:
+    """Record 7 holds a sounding; 11 only a flat trace, so it is rejected whole."""
+    made = Extracted(tmp_path)
+    seven = made.record(7)
+    made.sounding(seven, "CPT_7.csv", None, trace(DEPTHS))
+    eleven = made.record(11, latitude=-38.0)
+    flat = made.sounding(
+        eleven,
+        "CPT_11.csv",
+        None,
+        [(depth, 0.0, 0.01 * depth, 0.1) for depth in DEPTHS],
+    )
+    # A database made by a build knows every id it gave: the number of a
+    # record that has no row is found there.
+    made.connection.executemany(
+        "insert into id_registry (kind, id, source, source_record_id, reading_key,"
+        " first_build_id, last_build_id) values ('record', ?, 'nzgd', ?, '[]',"
+        " 'b1', 'b1')",
+        [(seven, "7"), (eleven, "11")],
+    )
+    made.connection.commit()
+    made.connection.close()
+    curated = tmp_path / "curated.db"
+    settings = curation_parameters(load_defaults()["parameters"])
+    run.curate(made.path, curated, tmp_path / "reports", settings, "0.9.0", "abc1234")
+    writing = sqlite3.connect(curated)
+    writing.execute(
+        "insert into retired_id (kind, id, record_id, was, last_build_id, reason)"
+        " values ('cpt', 20000009, ?, 'CPT_7_old.csv', 'b0',"
+        " 'reading not in this build')",
+        (seven,),
+    )
+    writing.commit()
+    writing.close()
+
+    connection = read.open_database(curated)
+    try:
+        assert read.resolve(connection, "cpt", flat) == {
+            "status": "rejected",
+            "kind": "cpt",
+            "id": flat,
+            "record_id": eleven,
+            "into_id": None,
+            "rule": None,
+            "reason": "constant column",
+        }
+        assert read.resolve(connection, "cpt", 20_000_009) == {
+            "status": "retired",
+            "kind": "cpt",
+            "id": 20_000_009,
+            "record_id": seven,
+            "into_id": None,
+            "rule": None,
+            "reason": "reading not in this build",
+        }
+        rejected = read.resolve_record(connection, "11")
+        assert rejected["status"] == "rejected"
+        assert rejected["record_id"] == eleven
+        assert rejected["reason"] == "every test rejected"
+        assert rejected["source"] == "nzgd"
+        assert read.resolve_record(connection, 7)["status"] == "row"
+        assert read.cpt_readings(connection, source_record_id=11).empty
+        assert read.cpt_readings(connection, cpt_id=flat).empty
+    finally:
+        connection.close()
