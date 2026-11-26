@@ -1046,15 +1046,33 @@ record index samples."""
 
 _RECORD_PLACE_NAME = Table(
     "record_place_name",
-    "The names of the place of a record, from the boundaries the build was "
-    "given. A space, an apostrophe, a comma or a slash in a name is written "
-    "as an underscore.",
+    "The names of the place of a record, as the boundary files that the "
+    "build was given write them (those of Land Information New Zealand for "
+    "the records of New Zealand).",
     (
         _integer("record_id", "The record.", nullable=False),
-        _text("region", "The region."),
-        _text("district", "The district."),
-        _text("city", "The city or town."),
-        _text("suburb", "The suburb or locality."),
+        _text(
+            "region",
+            "The land district the record lies in (North Auckland, Canterbury): "
+            "a district of the land register, not the region of a regional "
+            "council.",
+        ),
+        _text(
+            "district",
+            "The territorial authority of the locality the record lies in "
+            "(Christchurch City), with its macrons; where the locality lies in "
+            "several, all of them, joined by a comma and a space.",
+        ),
+        _text(
+            "city",
+            "The major locality that the locality of the record belongs to "
+            "(Christchurch), in the spelling without macrons.",
+        ),
+        _text(
+            "suburb",
+            "The suburb or locality the record lies in (Aranui), in the "
+            "spelling without macrons.",
+        ),
     ),
     key=("record_id",),
 )

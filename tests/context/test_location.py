@@ -7,7 +7,6 @@ from shapely.geometry import Polygon
 from geotech_extract.context.location import (
     classify_locations,
     coords_outside_nz,
-    replace_chars,
 )
 
 
@@ -41,13 +40,13 @@ def _toy_gdfs() -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
 
 
 def test_classify_point_inside_polygons():
-    """A point inside both polygons gets all four names, sanitized."""
+    """A point inside both polygons gets all four names, as the files write them."""
     district_gdf, suburbs_gdf = _toy_gdfs()
     points = pd.DataFrame({"nzgd_id": [10], "Latitude": [-43.5], "Longitude": [172.5]})
     out = classify_locations(points, district_gdf, suburbs_gdf)
     row = out.iloc[0]
-    assert row["region"] == "Canterbury_Land_District"
-    assert row["district"] == "Christchurch_City"
+    assert row["region"] == "Canterbury Land District"
+    assert row["district"] == "Christchurch City"
     assert row["city"] == "Christchurch"
     assert row["suburb"] == "Aranui"
 
@@ -63,9 +62,25 @@ def test_classify_point_outside_is_unclassified():
     assert out["nzgd_id"].tolist() == [1, 2]
 
 
-def test_replace_chars():
-    """Spaces, apostrophes, commas, and slashes become underscores."""
-    assert replace_chars("Hawke's Bay, NZ/Aotearoa") == "Hawke_s_Bay__NZ_Aotearoa"
+def test_a_name_is_kept_as_the_boundary_file_writes_it():
+    """Spaces, apostrophes, commas, slashes and macrons stay as they are."""
+    district_gdf, suburbs_gdf = _toy_gdfs()
+    district_gdf["name"] = ["Hawke's Bay"]
+    suburbs_gdf["territoria"] = ["Ōpōtiki District, Whakatane District"]
+    suburbs_gdf["major_na_2"] = ["Arthur's Pass"]
+    suburbs_gdf["name_ascii"] = ["Saint Kilda/Tainui"]
+    points = pd.DataFrame({"nzgd_id": [10], "Latitude": [-43.5], "Longitude": [172.5]})
+
+    out = classify_locations(points, district_gdf, suburbs_gdf)
+
+    assert out[["region", "district", "city", "suburb"]].values.tolist() == [
+        [
+            "Hawke's Bay",
+            "Ōpōtiki District, Whakatane District",
+            "Arthur's Pass",
+            "Saint Kilda/Tainui",
+        ]
+    ]
 
 
 def test_coords_outside_nz():

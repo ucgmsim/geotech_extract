@@ -92,10 +92,10 @@ def test_builds_the_index_and_extends_the_assignments(
         "ManualSuburb",
     ]
     assert locations.loc[2].tolist() == [
-        "Toy_Land_District",
-        "Toy_City",
+        "Toy Land District",
+        "Toy City",
         "Toytown",
-        "Toy_Suburb",
+        "Toy Suburb",
     ]
     assert (locations.loc[[3, 4]] == "unclassified").all().all()
     # Every record with coordinates gets its model values from the named rasters.
@@ -115,7 +115,7 @@ def test_builds_the_index_and_extends_the_assignments(
     assert assignments["nzgd_id"].tolist() == [1, 2, 3, 4]
     assert assignments["region"].tolist() == [
         "ManualRegion",
-        "Toy_Land_District",
+        "Toy Land District",
         "unclassified",
         "unclassified",
     ]
@@ -152,10 +152,10 @@ def test_a_record_listed_at_zero_is_indexed_at_its_northing_and_easting(
 
     index = pd.read_csv(inputs.index).set_index("nzgd_id")
     assert index.loc[3, ["region", "district", "city", "suburb"]].tolist() == [
-        "Toy_Land_District",
-        "Toy_City",
+        "Toy Land District",
+        "Toy City",
         "Toytown",
-        "Toy_Suburb",
+        "Toy Suburb",
     ]
     assert -44.0 < index.loc[3, "Latitude"] < -43.0
     assert 172.0 < index.loc[3, "Longitude"] < 173.0
@@ -196,7 +196,7 @@ def test_a_record_that_gains_a_place_gains_its_location(
     _write_catalog(inputs.catalog, {2: INSIDE, 3: INSIDE, 4: OUTSIDE})
     assert inputs.build() == 0
 
-    toy = ["Toy_Land_District", "Toy_City", "Toytown", "Toy_Suburb"]
+    toy = ["Toy Land District", "Toy City", "Toytown", "Toy Suburb"]
     index = pd.read_csv(inputs.index).set_index("nzgd_id")
     assert index.loc[3, ["region", "district", "city", "suburb"]].tolist() == toy
     assignments = pd.read_csv(inputs.assignments).set_index("nzgd_id")

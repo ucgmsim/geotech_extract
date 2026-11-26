@@ -350,6 +350,18 @@ def test_a_hyphen_in_the_name_of_a_sheet_is_said_to_be_an_underscore() -> None:
         assert "hyphen" in description, table
 
 
-def test_the_place_names_are_said_to_be_written_with_underscores() -> None:
-    """The record index writes "Hawke_s_Bay"; the database says that it does."""
-    assert "underscore" in shape.table("record_place_name").description
+def test_the_place_names_say_what_each_of_them_is() -> None:
+    """The four names are not what their columns' names alone would say."""
+    table = shape.table("record_place_name")
+    described = {column.name: column.description for column in table.columns}
+
+    assert "as the boundary files" in table.description
+    assert "underscore" not in table.description
+    assert "land district" in described["region"]
+    assert "territorial authority" in described["district"]
+    assert "comma" in described["district"]
+    assert "major locality" in described["city"]
+    assert "locality" in described["suburb"]
+    assert "macron" in described["district"]
+    assert "macron" in described["city"]
+    assert "macron" in described["suburb"]

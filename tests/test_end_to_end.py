@@ -85,7 +85,7 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stag
 
     index = pd.read_csv(layout.record_index).set_index("nzgd_id")
     assert index.index.tolist() == list(RECORDS)
-    assert index.loc[CPT, "district"] == "Toy_City"
+    assert index.loc[CPT, "district"] == "Toy City"
     assert index.loc[PDF_BOREHOLE, "district"] == "unclassified"
     assert index.loc[CPT, "model_vs30_foster_2019_m_per_s"] == 400.0
     # A workspace starts with no location assignments; the first index build

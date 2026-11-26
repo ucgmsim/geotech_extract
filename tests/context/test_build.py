@@ -155,12 +155,12 @@ def test_update_sidecar_appends_only_missing_ids():
     assert combined.loc[combined["nzgd_id"] == 1, "region"].item() == "ManualRegion"
     assert (
         combined.loc[combined["nzgd_id"] == 2, "region"].item()
-        == "Canterbury_Land_District"
+        == "Canterbury Land District"
     )
 
 
 NAMES = ["region", "district", "city", "suburb"]
-ARANUI = ["Canterbury_Land_District", "Christchurch_City", "Christchurch", "Aranui"]
+ARANUI = ["Canterbury Land District", "Christchurch City", "Christchurch", "Aranui"]
 
 
 def _assignments(rows: dict[int, list[str]]) -> pd.DataFrame:

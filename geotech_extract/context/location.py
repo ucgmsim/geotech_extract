@@ -1,9 +1,8 @@
 """Classify NZGD record locations against local LINZ shapefiles.
 
 Port of an earlier per-row `find_region` implementation, vectorized with a single spatial join instead of a per-row pool.
+A name is kept as the boundary file writes it.
 """
-
-import re
 
 import geopandas as gpd
 import pandas as pd
@@ -14,15 +13,6 @@ UNCLASSIFIED = "unclassified"
 # All of New Zealand has negative latitude; anything outside this box is suspect.
 NZ_LAT_BOUNDS = (-48.5, -33.5)
 NZ_LON_BOUNDS = (165.0, 180.0)
-
-
-def replace_chars(old_string: str) -> str:
-    """Replace space, apostrophe, comma, and slash with underscores.
-
-    Matches the sanitization used when the legacy classifications were built,
-    so new classifications stay vocabulary-compatible with seeded ones.
-    """
-    return re.sub(r"[ ',/]", "_", old_string)
 
 
 def coords_outside_nz(df: pd.DataFrame) -> pd.Series:
@@ -59,8 +49,8 @@ def classify_locations(
     Returns
     -------
     pd.DataFrame
-        One row per input row: `nzgd_id` plus the four sanitized location
-        columns, in input order.
+        One row per input row: `nzgd_id` plus the four location columns,
+        each name as the boundary file writes it, in input order.
     """
     points = gpd.GeoDataFrame(
         points_df[["nzgd_id"]].copy(),
@@ -96,5 +86,5 @@ def classify_locations(
         how="left",
     )
     for col in LOCATION_COLUMNS:
-        out[col] = out[col].fillna(UNCLASSIFIED).astype(str).map(replace_chars)
+        out[col] = out[col].fillna(UNCLASSIFIED).astype(str)
     return out

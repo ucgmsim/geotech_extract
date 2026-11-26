@@ -278,7 +278,7 @@ CREATE TABLE emptied_channel (
     FOREIGN KEY (cpt_id) REFERENCES cpt (cpt_id)
 ) WITHOUT ROWID;
 
--- The names of the place of a record, from the boundaries the build was given. A space, an apostrophe, a comma or a slash in a name is written as an underscore.
+-- The names of the place of a record, as the boundary files that the build was given write them (those of Land Information New Zealand for the records of New Zealand).
 CREATE TABLE record_place_name (
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
     region TEXT CHECK (region IS NULL OR (typeof(region) = 'text' AND length(region) > 0)),
