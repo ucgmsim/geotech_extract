@@ -1,0 +1,268 @@
+"""Make a database of the declared shape, and check that one holds to it.
+
+The SQL is written from the tables declared in
+:mod:`geotech_extract.db.shape`; the copy of it that ships with the package
+(``resources/schema.sql``) is there to be read, and a test keeps it equal to
+what is written here. Nothing in the SQL is newer than ``WITHOUT ROWID``
+tables, so that any SQLite of the last ten years opens a database.
+"""
+
+import json
+import re
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+
+from geotech_extract.db import shape
+
+SCHEMA_VERSION = 2
+"""The version of the shape. The databases of the shape before this one
+(``nzgdrecord``, ``cptreport``, ...) carried no version; they count as 1."""
+
+ROLES = (shape.AS_EXTRACTED, shape.CURATED, shape.SITE_CONTEXT)
+"""The databases a build makes."""
+
+_UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_ABSOLUTE_PATH = re.compile(r"^(/|~|[A-Za-z]:[\\/]|\\\\)")
+
+
+@dataclass(frozen=True)
+class BuildInfo:
+    """What a database says about how it was built.
+
+    Attributes
+    ----------
+    build_id : str
+        The id of the build, shared by the databases of one build.
+    package_version : str
+        The version of the package that built it.
+    git_commit : str
+        The commit of the package that built it.
+    built_at : str
+        When it was built, in UTC (``YYYY-MM-DDTHH:MM:SSZ``).
+    catalog : str
+        The catalog of records the build is based on: its file name and
+        SHA-256, never its path.
+    settings : str
+        The settings of the build as JSON. No value of it may be an
+        absolute path.
+    """
+
+    build_id: str
+    package_version: str
+    git_commit: str
+    built_at: str
+    catalog: str
+    settings: str
+
+
+def _literal(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _column_sql(column: shape.Column) -> str:
+    stored = column.type.lower()
+    holds = f"typeof({column.name}) = '{stored}'"
+    if column.type == "TEXT":
+        holds += f" AND length({column.name}) > 0"
+    if column.words:
+        words = ", ".join(_literal(word) for word in column.words)
+        holds += f" AND {column.name} IN ({words})"
+    if column.nullable:
+        return f"{column.name} {column.type} CHECK ({column.name} IS NULL OR ({holds}))"
+    return f"{column.name} {column.type} NOT NULL CHECK ({holds})"
+
+
+def _table_sql(table: shape.Table) -> str:
+    lines = [_column_sql(column) for column in table.columns]
+    lines.append(f"PRIMARY KEY ({', '.join(table.key)})")
+    lines.extend(
+        f"FOREIGN KEY ({column}) REFERENCES {other} ({other_column})"
+        for column, other, other_column in table.references
+    )
+    body = ",\n".join(f"    {line}" for line in lines)
+    ending = " WITHOUT ROWID" if table.without_rowid else ""
+    return f"-- {table.description}\nCREATE TABLE {table.name} (\n{body}\n){ending};"
+
+
+def statements() -> list[str]:
+    """Write the SQL that makes the tables and indexes of a database.
+
+    Returns
+    -------
+    list[str]
+        One statement for each table, in an order in which each table comes
+        after those it names, each followed by the statements of its
+        indexes.
+    """
+    made = []
+    for table in shape.TABLES:
+        made.append(_table_sql(table))
+        made.extend(
+            f"CREATE INDEX {table.name}_by_{'_and_'.join(index)}"
+            f" ON {table.name} ({', '.join(index)});"
+            for index in table.indexes
+        )
+    return made
+
+
+def _absolute_path_in(value: object) -> str | None:
+    if isinstance(value, str):
+        return value if _ABSOLUTE_PATH.match(value) else None
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            found = _absolute_path_in(item)
+            if found is not None:
+                return found
+    return None
+
+
+def _refuse_a_bad_build(role: str, build: BuildInfo) -> None:
+    if role not in ROLES:
+        raise ValueError(
+            f"unknown role {role!r} of a database; expected one of {', '.join(ROLES)}"
+        )
+    if not _UTC.fullmatch(build.built_at):
+        raise ValueError(
+            f"the time of building {build.built_at!r} is not a time in UTC "
+            "written YYYY-MM-DDTHH:MM:SSZ"
+        )
+    try:
+        settings = json.loads(build.settings)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"the settings of the build are not JSON: {error}") from error
+    path = _absolute_path_in(settings)
+    if path is not None:
+        raise ValueError(
+            "the settings of the build hold an absolute path, which a database "
+            f"must not: {path!r}"
+        )
+
+
+def create(path: Path, role: str, build: BuildInfo) -> None:
+    """Make an empty database that describes itself.
+
+    Every table and index is made, and three tables are filled: what the
+    database is and how it was built (``build_info``), what every column
+    holds (``data_dictionary``) and what every word of a closed set means
+    (``vocabulary``).
+
+    Parameters
+    ----------
+    path : Path
+        Where to make the database. No file may be there.
+    role : str
+        Which of the databases of a build it is, from ``ROLES``.
+    build : BuildInfo
+        What it says about how it was built.
+
+    Raises
+    ------
+    ValueError
+        If the role is not one of ``ROLES``, the time of building is not
+        written in UTC, or the settings are not JSON or hold an absolute
+        path. Nothing is made.
+    FileExistsError
+        If a file is at ``path``.
+    """
+    _refuse_a_bad_build(role, build)
+    if path.exists():
+        raise FileExistsError(f"a file is already at {path}")
+    connection = sqlite3.connect(path)
+    try:
+        with connection:
+            for statement in statements():
+                connection.execute(statement)
+            connection.execute(
+                "INSERT INTO build_info (build_id, role, schema_version,"
+                " package_version, git_commit, built_at, catalog, settings)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    build.build_id,
+                    role,
+                    SCHEMA_VERSION,
+                    build.package_version,
+                    build.git_commit,
+                    build.built_at,
+                    build.catalog,
+                    build.settings,
+                ),
+            )
+            connection.executemany(
+                "INSERT INTO data_dictionary (table_name, column_name,"
+                " declared_type, unit, description) VALUES (?, ?, ?, ?, ?)",
+                [
+                    (
+                        table.name,
+                        column.name,
+                        column.type,
+                        column.unit or None,
+                        column.description,
+                    )
+                    for table in shape.TABLES
+                    for column in table.columns
+                ],
+            )
+            connection.executemany(
+                "INSERT INTO vocabulary (table_name, column_name, word, meaning)"
+                " VALUES (?, ?, ?, ?)",
+                [(*key, meaning) for key, meaning in shape.WORDS.items()],
+            )
+    except BaseException:
+        connection.close()
+        path.unlink(missing_ok=True)
+        raise
+    connection.close()
+
+
+def type_faults(connection: sqlite3.Connection) -> list[tuple[str, str, str, int]]:
+    """Find the columns of a database that hold another type than declared.
+
+    A database made by :func:`create` cannot have any: its tables refuse
+    them. This is the check for a database that was written to in another
+    way, and the proof at the end of a build that none slipped in.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+
+    Returns
+    -------
+    list[tuple[str, str, str, int]]
+        For each fault the table, the column, the type that is stored
+        (``null`` in a column that may not be empty) and the number of rows
+        that hold it, in the order of the declared tables and columns. Empty
+        if every column holds its declared type. A declared table or column
+        that the database does not have is passed over.
+    """
+    present = {
+        name
+        for (name,) in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+    faults = []
+    for table in shape.TABLES:
+        if table.name not in present:
+            continue
+        columns = {
+            row[1] for row in connection.execute(f"PRAGMA table_info({table.name})")
+        }
+        for column in table.columns:
+            if column.name not in columns:
+                continue
+            allowed = {column.type.lower()}
+            if column.nullable:
+                allowed.add("null")
+            faults.extend(
+                (table.name, column.name, stored, rows)
+                for stored, rows in connection.execute(
+                    f"SELECT typeof({column.name}), count(*) FROM {table.name}"
+                    " GROUP BY 1 ORDER BY 1"
+                )
+                if stored not in allowed
+            )
+    return faults

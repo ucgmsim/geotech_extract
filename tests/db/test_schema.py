@@ -1,0 +1,263 @@
+"""A database of the new shape is made from the declared tables and describes itself."""
+
+import sqlite3
+from dataclasses import replace
+from importlib import resources
+from pathlib import Path
+
+import pytest
+
+from geotech_extract.db import schema, shape
+
+BUILD = schema.BuildInfo(
+    build_id="2026-11-26T01:02:03Z-abc1234",
+    package_version="0.9.0",
+    git_commit="abc1234",
+    built_at="2026-11-26T01:02:03Z",
+    catalog="catalog.csv.gz sha256:0f0f",
+    settings='{"parameters": {"cpt": {}}}',
+)
+
+
+def _new(tmp_path: Path, role: str = shape.AS_EXTRACTED) -> sqlite3.Connection:
+    path = tmp_path / "a.db"
+    schema.create(path, role, BUILD)
+    connection = sqlite3.connect(path)
+    connection.execute("pragma foreign_keys = on")
+    return connection
+
+
+def _a_record(connection: sqlite3.Connection, record_id: int = 10_000_001) -> None:
+    connection.execute(
+        "insert into record (record_id, source, source_record_id, source_type,"
+        " source_status) values (?, 'nzgd', '7', 'CPT', 'listed')",
+        (record_id,),
+    )
+
+
+def _a_sounding(connection: sqlite3.Connection, cpt_id: int = 20_000_001) -> None:
+    _a_record(connection)
+    connection.execute(
+        "insert into cpt (cpt_id, record_id, source_file, trace_origin, reading_count)"
+        " values (?, 10000001, 'a.csv', 'file of the investigation', 1)",
+        (cpt_id,),
+    )
+
+
+def test_the_sql_in_the_package_is_the_sql_of_the_shape() -> None:
+    packaged = (
+        resources.files("geotech_extract.resources")
+        .joinpath("schema.sql")
+        .read_text(encoding="utf-8")
+    )
+    assert packaged == "\n\n".join(schema.statements()) + "\n"
+
+
+def test_no_statement_uses_a_feature_newer_than_without_rowid() -> None:
+    text = "\n".join(schema.statements()).upper()
+    assert " STRICT" not in text
+    assert "GENERATED ALWAYS" not in text
+    assert "RETURNING" not in text
+
+
+def test_every_declared_table_is_made_with_its_columns_in_order(
+    tmp_path: Path,
+) -> None:
+    connection = _new(tmp_path)
+    made = {
+        name
+        for (name,) in connection.execute(
+            "select name from sqlite_master where type = 'table'"
+        )
+    }
+    assert made == {table.name for table in shape.TABLES}
+    for table in shape.TABLES:
+        columns = [
+            row[1] for row in connection.execute(f"pragma table_info({table.name})")
+        ]
+        assert columns == [column.name for column in table.columns], table.name
+
+
+def test_a_new_database_describes_itself(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    assert connection.execute(
+        "select role, schema_version, build_id, package_version, git_commit,"
+        " built_at, catalog, settings from build_info"
+    ).fetchall() == [
+        (
+            "as extracted",
+            2,
+            BUILD.build_id,
+            "0.9.0",
+            "abc1234",
+            "2026-11-26T01:02:03Z",
+            "catalog.csv.gz sha256:0f0f",
+            '{"parameters": {"cpt": {}}}',
+        )
+    ]
+    documented = set(
+        connection.execute("select table_name, column_name from data_dictionary")
+    )
+    assert documented == {
+        (table.name, column.name) for table in shape.TABLES for column in table.columns
+    }
+    assert connection.execute(
+        "select declared_type, unit, description from data_dictionary"
+        " where table_name = 'cpt_reading' and column_name = 'qc_mpa'"
+    ).fetchall() == [("REAL", "MPa", "The cone resistance.")]
+    assert connection.execute(
+        "select unit from data_dictionary"
+        " where table_name = 'cpt' and column_name = 'source_file'"
+    ).fetchall() == [(None,)]
+    words = set(
+        connection.execute("select table_name, column_name, word from vocabulary")
+    )
+    assert words == set(shape.WORDS)
+    assert ("cpt", "termination_class", "target depth") in words
+
+
+def test_a_database_of_each_role_can_be_made(tmp_path: Path) -> None:
+    for number, role in enumerate(schema.ROLES):
+        path = tmp_path / f"{number}.db"
+        schema.create(path, role, BUILD)
+        assert sqlite3.connect(path).execute(
+            "select role from build_info"
+        ).fetchall() == [(role,)]
+
+
+def test_a_role_that_does_not_exist_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="role"):
+        schema.create(tmp_path / "a.db", "main", BUILD)
+
+
+def test_a_database_is_not_made_over_a_file_that_is_there(tmp_path: Path) -> None:
+    schema.create(tmp_path / "a.db", shape.CURATED, BUILD)
+    with pytest.raises(FileExistsError):
+        schema.create(tmp_path / "a.db", shape.CURATED, BUILD)
+
+
+def test_a_number_column_refuses_text(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_sounding(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "insert into cpt_reading (cpt_id, reading_number, depth_m, qc_mpa)"
+            " values (20000001, 1, 0.5, '1.0x')"
+        )
+
+
+def test_a_whole_number_column_refuses_a_number_with_a_fraction(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_sounding(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute("update cpt set reading_count = 1.5")
+
+
+def test_a_real_column_takes_a_whole_number_as_a_real(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_sounding(connection)
+    connection.execute(
+        "insert into cpt_reading (cpt_id, reading_number, depth_m) values (20000001, 1, 2)"
+    )
+    assert connection.execute("select typeof(depth_m) from cpt_reading").fetchall() == [
+        ("real",)
+    ]
+
+
+def test_a_text_column_refuses_a_number(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_record(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "insert into borehole (borehole_id, record_id, source_file,"
+            " source_file_kind) values (30000001, 10000001, x'00', 'AGS')"
+        )
+
+
+def test_a_column_that_may_not_be_empty_refuses_nothing(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_sounding(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "insert into cpt_reading (cpt_id, reading_number, depth_m)"
+            " values (20000001, 1, null)"
+        )
+
+
+def test_a_word_outside_its_closed_set_is_refused(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_sounding(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute("update cpt set termination_class = 'ran out of rods'")
+    connection.execute("update cpt set termination_class = 'target depth'")
+
+
+def test_an_empty_text_is_refused_where_empty_means_not_given(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_sounding(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute("update cpt set source_sheet = ''")
+    connection.execute("update cpt set source_sheet = null")
+
+
+def test_a_row_of_a_record_that_does_not_exist_is_refused(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "insert into cpt (cpt_id, record_id, source_file, trace_origin,"
+            " reading_count) values (20000001, 10000009, 'a.csv', 'AGS file', 1)"
+        )
+
+
+def test_the_readings_of_a_sounding_are_told_apart_by_their_number(
+    tmp_path: Path,
+) -> None:
+    connection = _new(tmp_path)
+    _a_sounding(connection)
+    connection.execute(
+        "insert into cpt_reading (cpt_id, reading_number, depth_m) values (20000001, 1, 0.1)"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "insert into cpt_reading (cpt_id, reading_number, depth_m)"
+            " values (20000001, 1, 0.2)"
+        )
+
+
+def test_settings_with_an_absolute_path_are_refused(tmp_path: Path) -> None:
+    for settings in ('{"files": "/srv/files"}', '{"files": "C:\\\\data"}'):
+        with pytest.raises(ValueError, match="absolute path"):
+            schema.create(
+                tmp_path / "a.db", shape.CURATED, replace(BUILD, settings=settings)
+            )
+    assert not (tmp_path / "a.db").exists()
+
+
+def test_a_time_of_building_that_is_not_in_utc_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="UTC"):
+        schema.create(
+            tmp_path / "a.db",
+            shape.CURATED,
+            replace(BUILD, built_at="2026-11-26T14:02:03+13:00"),
+        )
+
+
+def test_a_sound_database_has_no_fault_of_type(tmp_path: Path) -> None:
+    connection = _new(tmp_path)
+    _a_sounding(connection)
+    assert schema.type_faults(connection) == []
+
+
+def test_the_type_check_names_a_column_that_holds_another_type(tmp_path: Path) -> None:
+    # A table of the right name made by hand, without the checks of the
+    # schema: as a database changed by another tool would be.
+    connection = sqlite3.connect(tmp_path / "by_hand.db")
+    connection.execute(
+        "create table spt_test (borehole_id, test_number, depth_m, n_value)"
+    )
+    connection.execute("insert into spt_test values (30000001, 1, 1.5, 'N=50+')")
+    connection.execute("insert into spt_test values (30000001, 2, '', 12)")
+    assert schema.type_faults(connection) == [
+        ("spt_test", "depth_m", "text", 1),
+        ("spt_test", "n_value", "text", 1),
+    ]
