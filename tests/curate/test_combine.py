@@ -31,6 +31,30 @@ class Files:
         self.seven = made.record(7)
         made.sounding(self.seven, "CPT_7_Raw01.xlsx", "Data", trace(DEPTHS))
         made.sounding(self.seven, "CPT_7_Raw01.csv", None, trace(DEPTHS))
+        # A dilatometer test with the level its file assumes, and a profile.
+        test = made.dilatometer(
+            self.seven,
+            "SDMT_7_Raw01.xlsx",
+            [
+                (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
+                (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
+            ],
+            assumed_gwl_m=3.0,
+            assumed_gwl_kind="assumed",
+        )
+        level = made.finding(
+            self.seven, "SDMT_7_Raw01.xlsx", "DMT Setup", "groundwater level", 3.0,
+            "assumed", test_kind="dilatometer",
+        )  # fmt: skip
+        made.link("dilatometer", test, level)
+        made.profile(
+            self.seven,
+            "SDMT_7_AGS01.ags",
+            [(1.0, 150.0), (2.0, 160.0)],
+            "DMTT",
+            source_kind="AGS file",
+            location="SDMT-07, test 1",
+        )
         self.eight = made.record(8, latitude=-41.0)
         self.nine = made.record(9, latitude=-41.0)
         made.sounding(self.eight, "CPT_8.csv", None, trace(DEPTHS, 2.0))
@@ -109,6 +133,25 @@ def test_the_combined_file_has_the_tests_and_the_place_names(files: Files) -> No
     assert schema.type_faults(connection) == []
     assert connection.execute("pragma foreign_key_check").fetchall() == []
     assert connection.execute("pragma quick_check").fetchall() == [("ok",)]
+
+
+def test_the_combined_file_has_the_dilatometer_tests(files: Files) -> None:
+    counts = files.combine()
+
+    assert _query(
+        files.combined,
+        "select r.source_record_id, d.source_file, d.assumed_gwl_m, f.kind,"
+        " (select count(*) from dilatometer_reading g"
+        "  where g.dilatometer_id = d.dilatometer_id)"
+        " from dilatometer d join record r using (record_id)"
+        " join value_source v on v.test_kind = 'dilatometer'"
+        " and v.test_id = d.dilatometer_id join finding f using (finding_id)",
+    ) == [("7", "SDMT_7_Raw01.xlsx", 3.0, "assumed", 2)]
+    assert (counts["dilatometer"], counts["dilatometer_reading"]) == (1, 2)
+    assert _query(
+        files.combined,
+        "select source_kind, source_location from velocity_profile",
+    ) == [("AGS file", "SDMT-07, test 1")]
 
 
 def test_every_table_of_the_curated_database_is_copied_whole(files: Files) -> None:

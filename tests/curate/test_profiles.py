@@ -68,3 +68,24 @@ def test_profiles_that_differ_in_one_reading_are_two() -> None:
 
     assert len(state.profiles_of(A)) == 2
     assert state.folded == {}
+
+
+def test_a_profile_of_a_file_of_the_investigation_stands_over_one_of_an_ags_file() -> (
+    None
+):
+    state = State(
+        a_picture(
+            [a_record(A), a_record(B)],
+            profiles=[
+                # A's own profile is of its AGS file; B's is of a workbook.
+                a_profile(1, A, "SDMT_1_AGS01.ags", READINGS, "DMTT", "DMTT_SWV", "AGS file"),
+                a_profile(2, B, "SDMT_2_Raw01.xlsx", READINGS),
+            ],
+        )
+    )  # fmt: skip
+    state.merge(B, A, "identical readings", {})
+
+    profiles.consolidate(state)
+
+    assert [profile.velocity_profile_id for profile in state.profiles_of(A)] == [2]
+    assert state.folded["velocity_profile", 1].into == 2

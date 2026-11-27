@@ -12,7 +12,11 @@ is new (the readings of a borehole within a record):
 5. the readings of a borehole that a record holds (its own and those of
    the records merged into it) become one borehole;
 6. a sounding that lacks a value takes the one its record agrees on;
-7. each velocity profile is kept once under the record that stands.
+7. each velocity profile is kept once under the record that stands;
+8. each dilatometer test is kept once under the record that stands.
+
+No record is merged or left out for its velocity profiles or its
+dilatometer tests: they follow their record.
 
 Nothing is written until every pass has ended.
 """
@@ -27,6 +31,7 @@ from typing import Any
 from geotech_extract.config import canonical_json
 from geotech_extract.curate import (
     boreholes,
+    dilatometers,
     identical,
     near,
     picture,
@@ -198,6 +203,7 @@ def curate(
         )
         values.record_wide(state, conflicts)
         profiles.consolidate(state)
+        dilatometers.consolidate(state)
     finally:
         connection.close()
     counts = write.write(
@@ -228,7 +234,8 @@ def curate(
         )
     print(
         f"{database.name}: {counts['record']} records, {counts['cpt']} soundings,"
-        f" {counts['borehole']} boreholes, {counts['velocity_profile']} profiles",
+        f" {counts['borehole']} boreholes, {counts['velocity_profile']} profiles,"
+        f" {counts['dilatometer']} dilatometer tests",
         flush=True,
     )
     return counts

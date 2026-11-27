@@ -1,9 +1,9 @@
 """What curation reads of the as-extracted database.
 
 Curation decides on a picture of the database held in memory: its records,
-the sheets of its soundings, the readings of its boreholes and its velocity
-profiles. The readings themselves (77 million of them in the soundings) are
-read when a pass asks for a trace.
+the sheets of its soundings, the readings of its boreholes, its velocity
+profiles and its dilatometer tests. The readings of the soundings (77
+million of them) are read when a pass asks for a trace.
 
 A *sheet* is what the passes weigh for a sounding: a sheet with a trace (a
 sounding, with the values of its own sheet as its row holds them), or a
@@ -23,6 +23,7 @@ from natsort import natsort_keygen
 
 from geotech_extract.cpt import supplemental
 from geotech_extract.curate.traces import coerce_to_float
+from geotech_extract.db import shape
 from geotech_extract.db.findings import QUANTITY_OF
 from geotech_extract.db.soundings import as_stored
 
@@ -210,6 +211,9 @@ class Profile:
         Its readings in order, each without its number.
     source_column : str or None
         The column of its sheet that it was read from.
+    source_kind : str
+        What kind of file it was read from: a file of the investigation,
+        or an AGS file.
     """
 
     velocity_profile_id: int
@@ -220,6 +224,43 @@ class Profile:
     source_sheet: str | None
     readings: tuple[tuple, ...]
     source_column: str | None = None
+    source_kind: str = shape.FILE_OF_THE_INVESTIGATION
+
+
+@dataclass(frozen=True)
+class Dilatometer:
+    """A dilatometer test.
+
+    Attributes
+    ----------
+    dilatometer_id : int
+        Its id.
+    record_id : int
+        The record it was read under.
+    source_file : str
+        Its file.
+    source_sheet : str or None
+        Its sheet; the group of readings of an AGS file.
+    readings : tuple[tuple, ...]
+        Its readings in order, each without its number: the depth, the
+        readings A, B and C, and the corrected pressures p0, p1 and p2.
+    source_kind : str
+        What kind of file it was read from: a file of the investigation,
+        or an AGS file.
+    test_name : str or None
+        The name its file gives it; the location of an AGS file.
+    push : str or None
+        Its push; the test number of an AGS file.
+    """
+
+    dilatometer_id: int
+    record_id: int
+    source_file: str
+    source_sheet: str | None
+    readings: tuple[tuple, ...]
+    source_kind: str = shape.FILE_OF_THE_INVESTIGATION
+    test_name: str | None = None
+    push: str | None = None
 
 
 @dataclass(frozen=True)
@@ -236,12 +277,15 @@ class Picture:
         The readings of boreholes, in the order of the source.
     profiles : Sequence[Profile]
         The velocity profiles, in the order of the source.
+    dilatometers : Sequence[Dilatometer]
+        The dilatometer tests, in the order of the source.
     """
 
     records: Mapping[int, Record]
     sheets: Sequence[Sheet]
     holes: Sequence[Hole]
     profiles: Sequence[Profile]
+    dilatometers: Sequence[Dilatometer] = ()
 
 
 def source_order(record: Record, file: str = "", sheet: str | None = "") -> tuple:
@@ -499,6 +543,7 @@ def _profiles(
             sheet,
             tuple(readings.get(profile_id, ())),
             column,
+            source_kind,
         )
         for (
             profile_id,
@@ -508,10 +553,11 @@ def _profiles(
             file,
             sheet,
             column,
+            source_kind,
         ) in connection.execute(
             "SELECT velocity_profile_id, record_id, wave_type, depth_kind,"
-            " source_file, source_sheet, source_column FROM velocity_profile"
-            " ORDER BY velocity_profile_id"
+            " source_file, source_sheet, source_column, source_kind"
+            " FROM velocity_profile ORDER BY velocity_profile_id"
         )
     ]
     profiles.sort(
@@ -525,6 +571,64 @@ def _profiles(
     return profiles
 
 
+def _dilatometers(
+    connection: sqlite3.Connection, records: Mapping[int, Record]
+) -> list[Dilatometer]:
+    """Read the dilatometer tests with their readings.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+    records : Mapping[int, Record]
+        The records.
+
+    Returns
+    -------
+    list[Dilatometer]
+        The tests, in the order of the source: by record, file and sheet,
+        then by the name and the push of the test.
+    """
+    readings: dict[int, list[tuple]] = {}
+    for dilatometer_id, *reading in connection.execute(
+        "SELECT dilatometer_id, depth_m, a_kpa, b_kpa, c_kpa, p0_kpa, p1_kpa, p2_kpa"
+        " FROM dilatometer_reading ORDER BY dilatometer_id, reading_number"
+    ):
+        readings.setdefault(dilatometer_id, []).append(tuple(reading))
+    tests = [
+        Dilatometer(
+            dilatometer_id,
+            record_id,
+            file,
+            sheet,
+            tuple(readings.get(dilatometer_id, ())),
+            source_kind,
+            name,
+            push,
+        )
+        for (
+            dilatometer_id,
+            record_id,
+            file,
+            sheet,
+            source_kind,
+            name,
+            push,
+        ) in connection.execute(
+            "SELECT dilatometer_id, record_id, source_file, source_sheet,"
+            " source_kind, test_name, push FROM dilatometer ORDER BY dilatometer_id"
+        )
+    ]
+    tests.sort(
+        key=lambda test: (
+            source_order(records[test.record_id], test.source_file, test.source_sheet),
+            natural(test.test_name or ""),
+            natural(test.push or ""),
+        )
+    )
+    return tests
+
+
 def read(connection: sqlite3.Connection) -> Picture:
     """Read the picture of an as-extracted database.
 
@@ -536,10 +640,10 @@ def read(connection: sqlite3.Connection) -> Picture:
     Returns
     -------
     Picture
-        Its records, sheets, readings of boreholes and velocity profiles.
-        A sheet that only gives values is among the sheets if its findings
-        give a value: one for each file and sheet of the findings of a
-        sounding's record that no sounding is of.
+        Its records, sheets, readings of boreholes, velocity profiles and
+        dilatometer tests. A sheet that only gives values is among the
+        sheets if its findings give a value: one for each file and sheet
+        of the findings of a sounding's record that no sounding is of.
     """
     records = _records(connection)
     return Picture(
@@ -547,6 +651,7 @@ def read(connection: sqlite3.Connection) -> Picture:
         tuple(_sheets(connection, records)),
         tuple(_holes(connection, records)),
         tuple(_profiles(connection, records)),
+        tuple(_dilatometers(connection, records)),
     )
 
 

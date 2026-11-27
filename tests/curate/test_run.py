@@ -121,6 +121,47 @@ def test_each_decision_is_in_its_table(extracted: Extracted) -> None:
     ) == [(1, 72.0)]
 
 
+def test_the_dilatometer_tests_are_kept_once_under_the_records_that_stand(
+    extracted: Extracted, capsys: pytest.CaptureFixture[str]
+) -> None:
+    readings = [
+        (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
+        (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
+    ]
+    # A record with nothing but a dilatometer test, which two of its files hold.
+    twelve = extracted.record(12, "SDMT-01", source_type="DMT", latitude=-37.0)
+    stands = extracted.dilatometer(twelve, "SDMT_12_Raw01.xlsx", readings)
+    copy = extracted.dilatometer(twelve, "SDMT_12_Raw02.xlsx", readings)
+    # Record 8, which is merged into record 9, holds a test of its own.
+    [(eight,)] = extracted.connection.execute(
+        "select record_id from record where source_record_id = '8'"
+    ).fetchall()
+    moved = extracted.dilatometer(eight, "SDMT_8_Raw01.xlsx", readings[:1])
+    # Record 11, whose only sounding is flat, holds one too and keeps its row.
+    [(eleven,)] = extracted.connection.execute(
+        "select record_id from record where source_record_id = '11'"
+    ).fetchall()
+    kept = extracted.dilatometer(eleven, "SDMT_11_Raw01.xlsx", readings[1:])
+    extracted.connection.commit()
+
+    database, counts = _curate(extracted)
+
+    assert _query(
+        database,
+        "select d.dilatometer_id, r.source_record_id from dilatometer d"
+        " join record r using (record_id) order by 1",
+    ) == [(stands, "12"), (moved, "9"), (kept, "11")]
+    assert _query(
+        database,
+        "select merged_test_id, into_test_id, rule from merged_test"
+        " where test_kind = 'dilatometer'",
+    ) == [(copy, stands, "same dilatometer test in one record")]
+    assert _query(database, "select count(*) from rejected_record") == [(0,)]
+    # Two readings, one and one: the copy has no row.
+    assert (counts["dilatometer"], counts["dilatometer_reading"]) == (3, 4)
+    assert "3 dilatometer tests" in capsys.readouterr().out
+
+
 def test_a_second_run_gives_the_same_database(extracted: Extracted) -> None:
     first, _ = _curate(extracted)
     second, _ = _curate(extracted, "again.db")

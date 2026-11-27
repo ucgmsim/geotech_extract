@@ -25,8 +25,9 @@ def consolidate(state: State) -> None:
     -----
     Two profiles a record holds are the same if they are of the same
     wave, give their depths in the same way and have the same readings.
-    Of copies, the record's own stands before one that came by a merge,
-    then the first in the order of the source.
+    Of copies, one read from a file of the investigation stands before
+    one read from an AGS file, then the record's own before one that came
+    by a merge, then the first in the order of the source.
     """
     for record in state.records_with(PROFILE):
         same: dict[tuple, list[Profile]] = defaultdict(list)
@@ -42,7 +43,11 @@ def consolidate(state: State) -> None:
                 for profile in copies
             }
             stands, *others = sorted(
-                copies, key=lambda profile: not own[profile.velocity_profile_id]
+                copies,
+                key=lambda profile: (
+                    profile.source_kind != shape.FILE_OF_THE_INVESTIGATION,
+                    not own[profile.velocity_profile_id],
+                ),
             )
             for profile in others:
                 both_its_own = (

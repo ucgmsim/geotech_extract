@@ -518,7 +518,8 @@ or `assumed_gwl_m` with how the file gives the level, `collapse_depth_m`,
 `predrill_depth_m`) and are findings like those of a sounding
 (`finding.test_kind` is `dilatometer`, and `value_source` names the finding
 that gave each value). What the tables report beside a reading is in no
-database. The curated database does not hold the tests yet.
+database. `gex curate` keeps each test once under the record that stands
+(see "What curation decides").
 
 ## The databases
 
@@ -527,13 +528,12 @@ They are of one build: `build_info.build_id` is the same in each.
 
 - `curated.db` has one row for each physical test: a sounding (`cpt`, with
   its readings in `cpt_reading`), a borehole (`borehole`, with `spt_test`,
-  `soil_layer`, `soil_layer_type` and `density_layer`) and a measured
-  velocity profile (`velocity_profile`, `velocity_reading`), each under its
+  `soil_layer`, `soil_layer_type` and `density_layer`), a measured
+  velocity profile (`velocity_profile`, `velocity_reading`) and a flat
+  dilatometer test (`dilatometer`, `dilatometer_reading`), each under its
   record (`record`). This is the database to use.
 - `as_extracted.db` holds every reading of every file, before anything was
   merged or left out, under the same ids. It is there to check a decision.
-  It also holds the flat dilatometer tests (`dilatometer`,
-  `dilatometer_reading`).
 - `site_context.db` holds the names of each record's place
   (`record_place_name`) and the value of each model at it (`model`,
   `record_model_value`, and the view `record_model_values` with a column for
@@ -618,7 +618,17 @@ databases of two builds.
   whose traces are nearly the same are merged too (rule `near-identical
   readings`), unless their investigations ended more than 90 days apart.
 - A velocity profile follows its record through a merge, and a copy of a
-  profile is folded like a copy of a sounding.
+  profile is folded like a copy of a sounding. Of a profile that a workbook
+  and an AGS file both give, the workbook's stands.
+- A dilatometer test follows its record through a merge too. The same test
+  in two files of a record, or in a record and one merged into it, is one
+  test (`merged_test`, rule `same dilatometer test in one record` or `same
+  test in a merged record`): two tests are the same if every reading of
+  them is (depth, A, B, C, p0, p1, p2), and the one read from a file of the
+  investigation stands before one read from an AGS file. No dilatometer
+  test is left out for its data, and no two records are merged because
+  their dilatometer tests are alike. A record that holds nothing but a
+  dilatometer test or a velocity profile is a record with data.
 
 The thresholds are under `[parameters.curation]` and are recorded with each
 run in `curation_run`.
@@ -638,6 +648,11 @@ read.spt_tests(con, source_record_id=3)
 read.findings(
     con, cpt_id=20000001
 )  # what was read beside a sounding, and what was chosen
+read.velocity_profiles(con)  # every velocity profile with its record
+read.velocity_readings(con, source_record_id=6)
+read.dilatometer_tests(con)  # every dilatometer test with its record
+read.dilatometer_readings(con, source_record_id=7)  # depth, A, B, C, p0, p1, p2
+read.findings(con, dilatometer_id=50000001)  # the water level and predrill beside it
 read.resolve(con, "cpt", 20000002)  # what became of an id
 read.place_names(con)
 read.model_values(con)
@@ -662,9 +677,13 @@ of the source's catalog, with or without data. `availability` says whether
 the database holds data of the record (`has data`), holds it under another
 record (`merged`, with that record's number), left out every test of it
 (`rejected`) or has none (`no data`); `source_status` says whether the
-source lists the record still. The row also has what the record holds, the
-values chosen for it, its place names and model values, and the columns of
-the catalog. The reports of curation are in `reports/curation/`.
+source lists the record still. The row also has what the record holds
+(`sounding_count`, `borehole_count`, `vs_profile_count`, `vp_profile_count`,
+`dilatometer_test_count`), the values chosen for its soundings, its place
+names and model values, and the columns of the catalog. A record that holds
+nothing but a dilatometer test `has data`; the water level and the predrill
+depth of a dilatometer test are on its row of `dilatometer`, not in the
+summary. The reports of curation are in `reports/curation/`.
 
 ### Earlier versions
 

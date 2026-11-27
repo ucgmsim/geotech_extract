@@ -283,7 +283,7 @@ CREATE TABLE merged_test (
     test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'velocity_profile', 'dilatometer')),
     merged_test_id INTEGER NOT NULL CHECK (typeof(merged_test_id) = 'integer'),
     into_test_id INTEGER NOT NULL CHECK (typeof(into_test_id) = 'integer'),
-    rule TEXT NOT NULL CHECK (typeof(rule) = 'text' AND length(rule) > 0 AND rule IN ('same sounding in one record', 'AGS and PDF of one borehole', 'same test in a merged record', 'same profile in one record')),
+    rule TEXT NOT NULL CHECK (typeof(rule) = 'text' AND length(rule) > 0 AND rule IN ('same sounding in one record', 'AGS and PDF of one borehole', 'same test in a merged record', 'same profile in one record', 'same dilatometer test in one record')),
     evidence TEXT CHECK (evidence IS NULL OR (typeof(evidence) = 'text' AND length(evidence) > 0)),
     PRIMARY KEY (test_kind, merged_test_id)
 ) WITHOUT ROWID;

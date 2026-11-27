@@ -244,12 +244,12 @@ def test_a_second_extraction_leaves_nothing_of_the_first(workspace: Workspace) -
     assert _names(layout.spt_ags_warnings_dir) == ["all_spt_ags_extraction_status.csv"]
 
 
-def test_dilatometer_tests_go_from_source_files_to_the_as_extracted_database(
-    workspace: Workspace,
-) -> None:
-    layout = Layout(workspace)
-    # One record has the workbook of its test, with the shear wave velocities
-    # on a sheet beside it; the other has nothing but an AGS file.
+def _write_the_dilatometer_files(workspace: Workspace) -> None:
+    """Give the two dilatometer records of the workspace their files.
+
+    One record has the workbook of its test, with the shear wave velocities
+    on a sheet beside it; the other has nothing but an AGS file.
+    """
     velocity_files.write_workbook(
         workspace.files_dir / str(DILATOMETER) / "SDMT_7_Raw01.xlsx",
         {
@@ -262,6 +262,13 @@ def test_dilatometer_tests_go_from_source_files_to_the_as_extracted_database(
     of_the_ags_file.write_text(
         dilatometer_files.ags4(dilatometer_files.point_groups("SDMT-02"))
     )
+
+
+def test_dilatometer_tests_go_from_source_files_to_the_as_extracted_database(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    _write_the_dilatometer_files(workspace)
 
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root, "--workers", 2)
@@ -331,6 +338,102 @@ def test_dilatometer_tests_go_from_source_files_to_the_as_extracted_database(
         50_000_001,
         50_000_002,
     ]
+
+
+def test_dilatometer_tests_go_from_the_as_extracted_database_to_the_summary(
+    workspace: Workspace,
+) -> None:
+    """The steps after the build carry the tests, their values and their profiles."""
+    layout = Layout(workspace)
+    _write_the_dilatometer_files(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root, "--workers", 2)
+    _gex("build-db", workspace.root, "--first-build")
+
+    assert "2 dilatometer tests" in _gex("curate", workspace.root)
+    _gex("combine", workspace.root)
+    _gex("summary", workspace.root)
+
+    tests = (
+        "select r.source_record_id, d.dilatometer_id, d.source_kind, d.assumed_gwl_m,"
+        " d.measured_gwl_m, d.predrill_depth_m,"
+        " (select count(*) from dilatometer_reading g"
+        "  where g.dilatometer_id = d.dilatometer_id)"
+        " from dilatometer d join record r using (record_id) order by 2"
+    )
+    links = (
+        "select v.test_id, f.quantity, f.kind, f.value from value_source v"
+        " join finding f using (finding_id) where v.test_kind = 'dilatometer'"
+        " order by v.test_id, f.finding_id"
+    )
+    profiles = (
+        "select r.source_record_id, p.source_kind, p.source_location,"
+        " (select count(*) from velocity_reading g"
+        "  where g.velocity_profile_id = p.velocity_profile_id)"
+        " from velocity_profile p join record r using (record_id)"
+        " order by p.velocity_profile_id"
+    )
+    count = len(dilatometer_files.READINGS)
+    for database in (layout.as_extracted_db, layout.curated_db, layout.combined_db):
+        with contextlib.closing(sqlite3.connect(database)) as connection:
+            assert connection.execute(tests).fetchall() == [
+                ("7", 50_000_001, "file of the investigation", 3.0, None, 1.5, count),
+                ("8", 50_000_002, "AGS file", None, 0.8, 1.5, count),
+            ], database.name
+            assert connection.execute(links).fetchall() == [
+                (50_000_001, "predrill depth", "stated", 1.5),
+                (50_000_001, "groundwater level", "assumed", 3.0),
+                (50_000_002, "predrill depth", "stated", 1.5),
+                (50_000_002, "groundwater level", "measured", 0.8),
+            ], database.name
+            assert connection.execute(profiles).fetchall() == [
+                ("7", "file of the investigation", None, 3),
+                ("8", "AGS file", "SDMT-02, test 1", count),
+            ], database.name
+            assert schema.type_faults(connection) == [], database.name
+            assert connection.execute("pragma foreign_key_check").fetchall() == []
+    # Nothing was decided about them: no test is a copy, none is left out.
+    assert _column(
+        layout.curated_db,
+        "select count(*) from merged_test where test_kind = 'dilatometer'",
+    ) == [0]
+    assert _column(layout.curated_db, "select count(*) from rejected_record") == [0]
+
+    summary = pd.read_csv(layout.record_summary).set_index("source_record_id")
+    of_the_two = summary.loc[[DILATOMETER, DILATOMETER_AGS]]
+    assert of_the_two["availability"].tolist() == ["has data", "has data"]
+    assert of_the_two["dilatometer_test_count"].tolist() == [1, 1]
+    assert of_the_two["vs_profile_count"].tolist() == [1, 1]
+    assert of_the_two["sounding_count"].tolist() == [0, 0]
+    assert of_the_two["source_files"].tolist() == [
+        "SDMT_7_Raw01.xlsx",
+        "SDMT_8_AGS01.ags",
+    ]
+    assert summary["dilatometer_test_count"].sum() == 2
+
+    con = read.open_database(layout.curated_db, layout.site_context_db)
+    try:
+        found = read.dilatometer_tests(con)
+        assert found["source_record_id"].tolist() == ["7", "8"]
+        assert found["reading_count"].tolist() == [count, count]
+        of_the_ags_file = read.dilatometer_readings(con, source_record_id=8)
+        assert of_the_ags_file["depth_m"].tolist() == [
+            reading[0] for reading in dilatometer_files.READINGS
+        ]
+        assert of_the_ags_file["p0_kpa"].tolist() == [
+            reading[4] for reading in dilatometer_files.READINGS
+        ]
+        chosen = read.findings(con, dilatometer_id=50_000_002)
+        assert chosen[chosen["is_chosen"] == 1]["quantity"].tolist() == [
+            "predrill depth",
+            "groundwater level",
+        ]
+        of_the_profile = read.velocity_readings(con, source_record_id=8)
+        # The AGS file has a velocity beside every reading.
+        assert of_the_profile["velocity_m_per_s"].tolist() == [160, 170, 180]
+        assert read.resolve(con, "dilatometer", 50_000_001)["status"] == "row"
+    finally:
+        con.close()
 
 
 def test_velocity_profiles_go_from_source_files_to_the_databases(

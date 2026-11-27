@@ -15,13 +15,27 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from geotech_extract.curate.picture import TRACE_COLUMNS, SheetKey
-from geotech_extract.curate.state import BOREHOLE, CPT, PROFILE, State
+from geotech_extract.curate.state import (
+    BOREHOLE,
+    CPT,
+    DILATOMETER,
+    PROFILE,
+    State,
+)
 from geotech_extract.db import findings, schema, shape
 from geotech_extract.db.soundings import as_stored
 from geotech_extract.fileio import atomic_path
 
 _CHANNEL_OF = {"u2_mpa": shape.PORE_PRESSURE}
 """The channel that each column of the readings that may be emptied is."""
+
+_TESTS = (
+    (CPT, "cpt", "cpt_id"),
+    (BOREHOLE, "borehole", "borehole_id"),
+    (PROFILE, "velocity_profile", "velocity_profile_id"),
+    (DILATOMETER, "dilatometer", "dilatometer_id"),
+)
+"""Each kind of test with its table and the column of its id."""
 
 _VALUES_WITH_A_FINDING = (
     "measured_gwl_m",
@@ -349,6 +363,69 @@ def _copy_the_profiles(connection: sqlite3.Connection, state: State) -> None:
     )
 
 
+def _copy_the_dilatometers(connection: sqlite3.Connection, state: State) -> None:
+    """Write the dilatometer tests that stand, with their readings.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``.
+    state : State
+        The decisions.
+    """
+    connection.execute(
+        "CREATE TEMP TABLE standing_dilatometer (dilatometer_id INTEGER PRIMARY KEY,"
+        " record_id INTEGER)"
+    )
+    connection.executemany(
+        "INSERT INTO standing_dilatometer VALUES (?, ?)",
+        [
+            (number, state.holder((DILATOMETER, number)))
+            for test in state.picture.dilatometers
+            if state.standing((DILATOMETER, number := test.dilatometer_id))
+        ],
+    )
+    columns = _columns("dilatometer", ("dilatometer_id", "record_id"))
+    connection.execute(
+        f"INSERT INTO dilatometer (dilatometer_id, record_id, {', '.join(columns)})"
+        f" SELECT d.dilatometer_id, s.record_id,"
+        f" {', '.join(f'd.{name}' for name in columns)} FROM source.dilatometer d"
+        " JOIN standing_dilatometer s USING (dilatometer_id)"
+    )
+    columns = _columns("dilatometer_reading")
+    connection.execute(
+        f"INSERT INTO dilatometer_reading ({', '.join(columns)})"
+        f" SELECT {', '.join(f'r.{name}' for name in columns)}"
+        " FROM source.dilatometer_reading r JOIN standing_dilatometer s"
+        " USING (dilatometer_id)"
+    )
+
+
+def _link_the_dilatometers(connection: sqlite3.Connection) -> None:
+    """Link each value beside a dilatometer test to the finding that gave it.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The new database, with the as-extracted one attached as ``source``,
+        after the dilatometer tests and the findings are written.
+
+    Notes
+    -----
+    A test that stands holds the values its own file gave it, so the links
+    that the as-extracted database has for it are carried as they are. The
+    links of a test that another stands for are not: what its file states
+    stays a finding.
+    """
+    connection.execute(
+        "INSERT INTO value_source (test_kind, test_id, finding_id, quantity)"
+        " SELECT v.test_kind, v.test_id, v.finding_id, v.quantity"
+        " FROM source.value_source v JOIN standing_dilatometer s"
+        " ON s.dilatometer_id = v.test_id WHERE v.test_kind = ?",
+        (DILATOMETER,),
+    )
+
+
 def _copy_the_findings(connection: sqlite3.Connection, state: State) -> None:
     """Write every finding of a record that has a row, and link the values.
 
@@ -532,11 +609,7 @@ def _unresolved(connection: sqlite3.Connection) -> list[tuple[str, int, int]]:
         a test that is no row.
     """
     faults = []
-    for kind, table, column in (
-        (CPT, "cpt", "cpt_id"),
-        (BOREHOLE, "borehole", "borehole_id"),
-        (PROFILE, "velocity_profile", "velocity_profile_id"),
-    ):
+    for kind, table, column in _TESTS:
         faults.extend(
             connection.execute(
                 f"SELECT ?, s.{column}, (r.{column} IS NOT NULL)"
@@ -577,11 +650,7 @@ def _unresolved(connection: sqlite3.Connection) -> list[tuple[str, int, int]]:
             " WHERE r.merged_into_record_id IS NOT m.into_record_id"
         ).fetchall()
     )
-    for kind, table, column in (
-        (CPT, "cpt", "cpt_id"),
-        (BOREHOLE, "borehole", "borehole_id"),
-        (PROFILE, "velocity_profile", "velocity_profile_id"),
-    ):
+    for kind, table, column in _TESTS:
         # No test is left under a record that is merged into another.
         faults.extend(
             connection.execute(
@@ -661,8 +730,10 @@ def write(
                 _copy_the_soundings(connection, state)
                 _copy_the_boreholes(connection, state)
                 _copy_the_profiles(connection, state)
+                _copy_the_dilatometers(connection, state)
                 _copy_the_findings(connection, state)
                 _link_the_boreholes(connection)
+                _link_the_dilatometers(connection)
                 _write_the_decisions(connection, state, run)
             unresolved = _unresolved(connection)
             counts = {

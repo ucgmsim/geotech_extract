@@ -32,7 +32,13 @@ _OF_THE_RECORD = (
     "longitude",
     "investigation_date",
 )
-_COUNTS = ("sounding_count", "borehole_count", "vs_profile_count", "vp_profile_count")
+_COUNTS = (
+    "sounding_count",
+    "borehole_count",
+    "vs_profile_count",
+    "vp_profile_count",
+    "dilatometer_test_count",
+)
 _OF_THE_BOREHOLE = {
     "hammer_efficiency_percent": "hammer_efficiency_percent",
     "borehole_diameter_mm": "borehole_diameter_mm",
@@ -172,10 +178,12 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
     int
         The rows written: one for each record of the index, in its order.
         ``availability`` says whether the database holds data of the
-        record (``has data``), holds it under another record that is the
-        same investigation (``merged``, with that record's number), left
-        out every test of it (``rejected``), or has none (``no data``).
-        The counts and the depths are of the tests the record holds now.
+        record (``has data``: a sounding, a borehole, a velocity profile,
+        a dilatometer test, or a value stated in its files), holds it
+        under another record that is the same investigation (``merged``,
+        with that record's number), left out every test of it
+        (``rejected``), or has none (``no data``). The counts are of the
+        tests the record holds now, and the depths of its soundings.
         The values beside a sounding are chosen among the sheets of the
         record (its soundings, and the sheets that state values and gave
         no trace) as the extraction chooses among the files of a record;
@@ -211,6 +219,7 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         soundings = _by_record(_plain(read.soundings(con)))
         boreholes = _by_record(_plain(read.boreholes(con)))
         profiles = _by_record(_plain(read.velocity_profiles(con)))
+        dilatometers = _by_record(_plain(read.dilatometer_tests(con)))
         names = {row["record_id"]: row for row in _plain(read.place_names(con))}
         models = {row["record_id"]: row for row in _plain(read.model_values(con))}
         # A sounding that curation left out has no row, and its findings
@@ -282,6 +291,7 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
             of_the_soundings = soundings.get(record_id, [])
             of_the_boreholes = boreholes.get(record_id, [])
             of_the_profiles = profiles.get(record_id, [])
+            of_the_dilatometers = dilatometers.get(record_id, [])
             row["sounding_count"] = len(of_the_soundings)
             row["borehole_count"] = len(of_the_boreholes)
             row["vs_profile_count"] = sum(
@@ -290,6 +300,7 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
             row["vp_profile_count"] = sum(
                 profile["wave_type"] == "P" for profile in of_the_profiles
             )
+            row["dilatometer_test_count"] = len(of_the_dilatometers)
             if of_the_soundings:
                 row["min_depth_m"] = min(
                     sounding["min_depth_m"]  # ty: ignore[invalid-argument-type]
@@ -312,7 +323,12 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
                 )
             files = [
                 str(test["source_file"])
-                for test in (*of_the_soundings, *of_the_boreholes, *of_the_profiles)
+                for test in (
+                    *of_the_soundings,
+                    *of_the_boreholes,
+                    *of_the_profiles,
+                    *of_the_dilatometers,
+                )
             ]
             if into is None:
                 files.extend(sheet.source_file for sheet in sheets.get(record_id, []))

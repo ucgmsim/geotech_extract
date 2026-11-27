@@ -43,6 +43,7 @@ COLUMNS = [
     "borehole_count",
     "vs_profile_count",
     "vp_profile_count",
+    "dilatometer_test_count",
     "min_depth_m",
     "max_depth_m",
     "measured_gwl_m",
@@ -143,13 +144,14 @@ def test_every_record_of_the_index_has_a_row(table: pd.DataFrame) -> None:
         "borehole_count",
         "vs_profile_count",
         "vp_profile_count",
+        "dilatometer_test_count",
     ]
-    assert table.loc[NO_FILES, counts].tolist() == [0, 0, 0, 0]
+    assert table.loc[NO_FILES, counts].tolist() == [0, 0, 0, 0, 0]
 
 
 def test_the_columns_are_these_in_this_order(table: pd.DataFrame) -> None:
     assert list(table.columns) == COLUMNS
-    assert COLUMNS[34:39] == [model.name for model in shape.MODELS]
+    assert COLUMNS[35:40] == [model.name for model in shape.MODELS]
 
 
 def test_a_record_with_data_says_what_it_holds(
@@ -173,6 +175,7 @@ def test_a_record_with_data_says_what_it_holds(
         "borehole_count": 0,
         "vs_profile_count": 1,
         "vp_profile_count": 0,
+        "dilatometer_test_count": 0,
         "min_depth_m": 0.02,
         "max_depth_m": 0.8,
         "measured_gwl_m": 1.5,
@@ -386,6 +389,52 @@ def test_a_rejected_record_says_so(made: Made) -> None:
     assert pd.isna(rejected["max_depth_m"])
     assert pd.isna(rejected["source_files"])
     assert pd.isna(table.loc[12, "record_id"])
+
+
+DILATOMETER_READINGS = [
+    (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
+    (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
+]
+
+
+def test_a_record_with_nothing_but_a_dilatometer_test_has_data(made: Made) -> None:
+    """Record 7 holds one test in two of its files; 8 a flat trace and a test."""
+    seven = made.record(7, source_type="DMT")
+    made.extracted.dilatometer(seven, "SDMT_7_Raw01.xlsx", DILATOMETER_READINGS)
+    made.extracted.dilatometer(seven, "SDMT_7_Raw02.xlsx", DILATOMETER_READINGS)
+    eight = made.record(8, latitude=-38.0)
+    flat = [(depth, 0.0, 0.01 * depth, 0.1) for depth in DEPTHS]
+    made.extracted.sounding(eight, "CPT_8.csv", None, flat)
+    made.extracted.dilatometer(eight, "SDMT_8_Raw01.xlsx", DILATOMETER_READINGS[:1])
+
+    table = made.summary()
+
+    assert table["availability"].to_dict() == {7: "has data", 8: "has data"}
+    assert table["dilatometer_test_count"].to_dict() == {7: 1, 8: 1}
+    assert table["sounding_count"].to_dict() == {7: 0, 8: 0}
+    assert table["source_files"].to_dict() == {
+        7: "SDMT_7_Raw01.xlsx",
+        8: "SDMT_8_Raw01.xlsx",
+    }
+    assert table.loc[7, "record_id"] == seven
+
+
+def test_the_dilatometer_tests_of_a_merged_record_are_counted_with_its_survivor(
+    made: Made,
+) -> None:
+    """Records 8 and 9 hold the same sounding; 8 also holds a dilatometer test."""
+    eight = made.record(8)
+    made.extracted.sounding(eight, "CPT_8.csv", None, trace(DEPTHS))
+    made.extracted.dilatometer(eight, "SDMT_8_Raw01.xlsx", DILATOMETER_READINGS)
+    nine = made.record(9)
+    made.extracted.sounding(nine, "CPT_9.csv", None, trace(DEPTHS))
+    made.extracted.sounding(nine, "CPT_9_b.csv", None, trace(DEPTHS, 5.0))
+
+    table = made.summary()
+
+    assert table["availability"].to_dict() == {8: "merged", 9: "has data"}
+    assert table["dilatometer_test_count"].to_dict() == {8: 0, 9: 1}
+    assert "SDMT_8_Raw01.xlsx" in table.loc[9, "source_files"]
 
 
 def test_the_values_of_a_record_are_chosen_among_its_soundings(made: Made) -> None:

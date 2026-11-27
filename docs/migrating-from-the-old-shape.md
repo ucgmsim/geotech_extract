@@ -22,7 +22,7 @@ is the same in each):
 
 | File | What it holds | Who it is for |
 | --- | --- | --- |
-| `curated.db` | One row for each sounding, borehole and velocity profile, with its readings | Everyone: this is the database to use |
+| `curated.db` | One row for each sounding, borehole, velocity profile and dilatometer test, with its readings | Everyone: this is the database to use |
 | `site_context.db` | The region, district, city and suburb of each record, and the value of each model (groundwater depth, Vs30) at its place | Whoever wants them; it joins to the others by `record_id` |
 | `as_extracted.db` | Every reading of every file before anything was merged or left out, with the same ids | Whoever wants to check a decision |
 

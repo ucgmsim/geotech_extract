@@ -246,3 +246,64 @@ def test_the_tests_of_a_reading_are_compared_by_the_blows_the_reader_made_of_the
     array = readings.test_array(hole)
     assert array[:, :2].tolist() == [[1.5, 12.0], [3.0, 50.0]]
     assert np.isnan(array[0, 2]) and np.isnan(array[1, 3])
+
+
+def test_a_profile_says_what_kind_of_file_it_is_from(extracted: Extracted) -> None:
+    record = extracted.record(7, source_type="DMT")
+    extracted.profile(record, "s.xlsx", [(1.5, 180.0), (2.5, 210.0)])
+    extracted.profile(
+        record,
+        "t.ags",
+        [(1.0, 150.0), (2.0, 160.0)],
+        "DMTT",
+        source_kind="AGS file",
+        location="SDMT-01, test 1",
+    )
+
+    made = extracted.picture().profiles
+
+    assert [(profile.source_file, profile.source_kind) for profile in made] == [
+        ("s.xlsx", "file of the investigation"),
+        ("t.ags", "AGS file"),
+    ]
+
+
+def test_a_dilatometer_test_comes_with_its_readings(extracted: Extracted) -> None:
+    record = extracted.record(7, source_type="DMT")
+    readings = [
+        (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
+        (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
+    ]
+    test = extracted.dilatometer(
+        record, "D.ags", readings, "DMTT", "SDMT-01", "2", "AGS file"
+    )
+
+    [made] = extracted.picture().dilatometers
+
+    assert (made.dilatometer_id, made.record_id) == (test, record)
+    assert (made.source_file, made.source_sheet) == ("D.ags", "DMTT")
+    assert (made.source_kind, made.test_name, made.push) == (
+        "AGS file",
+        "SDMT-01",
+        "2",
+    )
+    assert made.readings == tuple(readings)
+
+
+def test_the_dilatometer_tests_are_in_the_order_of_the_source(
+    extracted: Extracted,
+) -> None:
+    reading = [(0.2, 120.0, 310.0, None, 125.0, 270.0, None)]
+    later = extracted.record(8, source_type="DMT")
+    earlier = extracted.record(7, source_type="DMT")
+    extracted.dilatometer(later, "DMT_8_Raw01.xlsx", reading)
+    extracted.dilatometer(earlier, "DMT_7_Raw10.xlsx", reading)
+    extracted.dilatometer(earlier, "DMT_7_Raw9.xlsx", reading)
+
+    made = extracted.picture().dilatometers
+
+    assert [test.source_file for test in made] == [
+        "DMT_7_Raw9.xlsx",
+        "DMT_7_Raw10.xlsx",
+        "DMT_8_Raw01.xlsx",
+    ]

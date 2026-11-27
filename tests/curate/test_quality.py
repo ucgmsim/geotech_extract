@@ -119,6 +119,22 @@ def test_a_record_left_with_a_profile_keeps_its_row(extracted: Extracted) -> Non
     assert state.rejected_records == {}
 
 
+def test_a_record_left_with_a_dilatometer_test_keeps_its_row(
+    extracted: Extracted,
+) -> None:
+    record = extracted.record(7)
+    extracted.sounding(record, "a.csv", None, _flat_qc(DEPTHS))
+    test = extracted.dilatometer(
+        record, "d.xlsx", [(0.2, 120.0, 310.0, None, 125.0, 270.0, None)]
+    )
+
+    state = _applied(extracted)
+
+    assert len(state.rejected) == 1
+    assert state.rejected_records == {}
+    assert state.standing(("dilatometer", test))
+
+
 def test_a_record_left_with_a_sheet_that_gives_a_value_keeps_its_row(
     extracted: Extracted,
 ) -> None:

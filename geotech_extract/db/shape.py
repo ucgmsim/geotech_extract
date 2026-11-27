@@ -81,6 +81,7 @@ SAME_SOUNDING_IN_ONE_RECORD = "same sounding in one record"
 AGS_AND_PDF_OF_ONE_BOREHOLE = "AGS and PDF of one borehole"
 SAME_TEST_IN_A_MERGED_RECORD = "same test in a merged record"
 SAME_PROFILE_IN_ONE_RECORD = "same profile in one record"
+SAME_DILATOMETER_TEST_IN_ONE_RECORD = "same dilatometer test in one record"
 
 CONSTANT_COLUMN = "constant column"
 EVERY_TEST_REJECTED = "every test rejected"
@@ -1045,6 +1046,7 @@ _MERGED_TEST = Table(
                 AGS_AND_PDF_OF_ONE_BOREHOLE,
                 SAME_TEST_IN_A_MERGED_RECORD,
                 SAME_PROFILE_IN_ONE_RECORD,
+                SAME_DILATOMETER_TEST_IN_ONE_RECORD,
             ),
         ),
         _text("evidence", "What the rule compared, as JSON."),
@@ -1701,6 +1703,8 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "was merged into another, which holds the same test.",
             SAME_PROFILE_IN_ONE_RECORD: "Two files or sheets of one record "
             "hold the same velocity profile.",
+            SAME_DILATOMETER_TEST_IN_ONE_RECORD: "Two files or sheets of one "
+            "record hold the same dilatometer test.",
         },
         ("rejected_test", "test_kind"): _KIND_OF_TEST,
         ("rejected_test", "reason"): {

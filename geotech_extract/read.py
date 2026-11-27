@@ -10,6 +10,12 @@ its records were found to be one investigation.
 >>> con = read.open_database("curated.db", "site_context.db")  # doctest: +SKIP
 >>> read.soundings(con)  # doctest: +SKIP
 >>> read.cpt_readings(con, source_record_id="1234")  # doctest: +SKIP
+
+A database holds four kinds of test: soundings (:func:`soundings`,
+:func:`cpt_readings`), boreholes (:func:`boreholes`, :func:`spt_tests`,
+:func:`soil_layers`, :func:`density_layers`), velocity profiles
+(:func:`velocity_profiles`, :func:`velocity_readings`) and dilatometer
+tests (:func:`dilatometer_tests`, :func:`dilatometer_readings`).
 """
 
 import math
@@ -36,6 +42,7 @@ _ID_OF = {
     "cpt": ("cpt", "cpt_id"),
     "borehole": ("borehole", "borehole_id"),
     "velocity_profile": ("velocity_profile", "velocity_profile_id"),
+    "dilatometer": ("dilatometer", "dilatometer_id"),
 }
 """The table and the id column of each kind of test."""
 
@@ -365,6 +372,27 @@ def velocity_profiles(con: sqlite3.Connection) -> pd.DataFrame:
     )
 
 
+def dilatometer_tests(con: sqlite3.Connection) -> pd.DataFrame:
+    """Give every dilatometer test with its record.
+
+    Parameters
+    ----------
+    con : sqlite3.Connection
+        A connection made by :func:`open_database`.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row for each test: the columns of ``dilatometer`` (its file,
+        sheet, name and push, the membrane calibrations and the values
+        stated beside it), those of its record as in :func:`soundings`,
+        and the number of its readings (``reading_count``).
+    """
+    return _frame(
+        con, _with_the_record("dilatometer", {"reading_count": "dilatometer_reading"})
+    )
+
+
 def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, object]:
     """Say what became of the id of a test.
 
@@ -373,7 +401,7 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
     con : sqlite3.Connection
         A connection made by :func:`open_database`.
     kind : str
-        ``cpt``, ``borehole`` or ``velocity_profile``.
+        ``cpt``, ``borehole``, ``velocity_profile`` or ``dilatometer``.
     test_id : int
         The id.
 
@@ -391,7 +419,7 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
     Raises
     ------
     ValueError
-        If the kind is not one of the three.
+        If the kind is not one of the four.
     TypeError
         If the id is not a whole number.
     ReadError
@@ -911,11 +939,51 @@ def velocity_readings(
     )
 
 
+def dilatometer_readings(
+    con: sqlite3.Connection,
+    *,
+    dilatometer_id: int | None = None,
+    source_record_id: str | float | None = None,
+) -> pd.DataFrame:
+    """Give the readings of a dilatometer test, or of the tests of a record.
+
+    Parameters
+    ----------
+    con : sqlite3.Connection
+        A connection made by :func:`open_database`.
+    dilatometer_id : int or None, optional
+        The id of a test; a copy gives the readings of what it is a copy
+        of.
+    source_record_id : str or float or None, optional
+        The number of a record in its source; a merged record gives the
+        tests of its survivor.
+
+    Returns
+    -------
+    pd.DataFrame
+        The columns of ``dilatometer_reading`` (the depth, the readings A,
+        B and C and the corrected pressures p0, p1 and p2), by test and
+        down the hole.
+
+    Raises
+    ------
+    ValueError
+        If not exactly one of ``dilatometer_id`` and ``source_record_id``
+        is given.
+    """
+    return _rows_of(
+        con,
+        "dilatometer_reading",
+        _tests(con, "dilatometer", dilatometer_id, source_record_id),
+    )
+
+
 def findings(
     con: sqlite3.Connection,
     *,
     cpt_id: int | None = None,
     borehole_id: int | None = None,
+    dilatometer_id: int | None = None,
     source_record_id: str | float | None = None,
 ) -> pd.DataFrame:
     """Give the values found beside a test, and which of them were chosen.
@@ -933,6 +1001,8 @@ def findings(
         The id of a sounding: the findings weighed for it.
     borehole_id : int or None, optional
         The id of a borehole: the findings weighed for it.
+    dilatometer_id : int or None, optional
+        The id of a dilatometer test: the findings weighed for it.
     source_record_id : str or float or None, optional
         The number of a record in its source: the findings of every test
         of the record that holds its data now.
@@ -947,27 +1017,32 @@ def findings(
     Raises
     ------
     ValueError
-        If not exactly one of the three is given.
+        If not exactly one of the four is given.
     """
+    of_a_test = {
+        "cpt_id": ("cpt", cpt_id),
+        "borehole_id": ("borehole", borehole_id),
+        "dilatometer_id": ("dilatometer", dilatometer_id),
+    }
     given = [
         name
         for name, value in (
-            ("cpt_id", cpt_id),
-            ("borehole_id", borehole_id),
+            *((name, test_id) for name, (_, test_id) in of_a_test.items()),
             ("source_record_id", source_record_id),
         )
         if value is not None
     ]
     if len(given) != 1:
         raise ValueError(
-            "give cpt_id, borehole_id or source_record_id, one of the three"
+            "give cpt_id, borehole_id, dilatometer_id or source_record_id, one "
+            "of the four"
         )
-    kind = {"cpt_id": "cpt", "borehole_id": "borehole"}.get(given[0])
+    kind, test_id = of_a_test.get(given[0], (None, None))
     if kind is None:
         record_id = _holder(con, source_record_id)  # ty: ignore[invalid-argument-type]
         of_the_test, arguments = "", (record_id, record_id)
     else:
-        found = resolve(con, kind, cpt_id if kind == "cpt" else borehole_id)  # ty: ignore[invalid-argument-type]
+        found = resolve(con, kind, test_id)  # ty: ignore[invalid-argument-type]
         stands = found["into_id"] if found["status"] == "merged" else found["id"]
         record_id = found["record_id"] if found["status"] in ("row", "merged") else None
         of_the_test = " AND v.test_kind = ? AND v.test_id = ?"

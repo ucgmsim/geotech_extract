@@ -625,8 +625,14 @@ def test_asking_by_both_or_by_neither_is_refused(con: sqlite3.Connection) -> Non
         read.cpt_readings(con, cpt_id=20_000_001, source_record_id=CPT)
     with pytest.raises(ValueError, match="borehole_id or source_record_id"):
         read.spt_tests(con)
-    with pytest.raises(ValueError, match="cpt_id, borehole_id or source_record_id"):
+    with pytest.raises(
+        ValueError, match="cpt_id, borehole_id, dilatometer_id or source_record_id"
+    ):
         read.findings(con)
+    with pytest.raises(ValueError, match="dilatometer_id or source_record_id"):
+        read.dilatometer_readings(con)
+    with pytest.raises(ValueError, match="one of the four"):
+        read.findings(con, cpt_id=20_000_001, dilatometer_id=50_000_001)
 
 
 def test_a_rejected_test_and_a_retired_id_say_so(tmp_path: Path) -> None:
@@ -694,3 +700,183 @@ def test_a_rejected_test_and_a_retired_id_say_so(tmp_path: Path) -> None:
         assert read.cpt_readings(connection, cpt_id=flat).empty
     finally:
         connection.close()
+
+
+# ----------------------------------------------------- the dilatometer tests
+
+DILATOMETER_READINGS = [
+    (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
+    (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
+]
+
+
+@pytest.fixture
+def dilatometers(tmp_path: Path) -> Iterator[SimpleNamespace]:
+    """A curated database with dilatometer tests, made by hand.
+
+    Record 7 holds one test in two of its files, with the level and the
+    predrill its first file states; records 8 and 9 hold the same sounding,
+    and 8 a dilatometer test of an AGS file beside it.
+    """
+    made = Extracted(tmp_path)
+    seven = made.record(7, "SDMT-01", source_type="DMT")
+    stands = made.dilatometer(
+        seven,
+        "SDMT_7_Raw01.xlsx",
+        DILATOMETER_READINGS,
+        "DMT Data",
+        "SDMT-01",
+        "1",
+        assumed_gwl_m=3.0,
+        assumed_gwl_kind="assumed",
+        predrill_depth_m=1.5,
+    )
+    copy = made.dilatometer(seven, "SDMT_7_Raw02.xlsx", DILATOMETER_READINGS)
+    level = made.finding(
+        seven, "SDMT_7_Raw01.xlsx", "DMT Setup", "groundwater level", 3.0, "assumed",
+        test_kind="dilatometer",
+    )  # fmt: skip
+    predrill = made.finding(
+        seven, "SDMT_7_Raw01.xlsx", "DMT Setup", "predrill depth", 1.5, "stated",
+        test_kind="dilatometer",
+    )  # fmt: skip
+    unlinked = made.finding(
+        seven, "SDMT_7_Raw02.xlsx", "Notes", "groundwater level", 0.2, "assumed",
+        test_kind="dilatometer",
+    )  # fmt: skip
+    made.link("dilatometer", stands, level)
+    made.link("dilatometer", stands, predrill)
+    eight = made.record(8, latitude=-41.0)
+    nine = made.record(9, latitude=-41.0)
+    made.sounding(eight, "CPT_8.csv", None, trace(DEPTHS, 2.0))
+    made.sounding(nine, "CPT_9.csv", None, trace(DEPTHS, 2.0))
+    made.sounding(nine, "CPT_9_b.csv", None, trace(DEPTHS, 5.0))
+    moved = made.dilatometer(
+        eight, "SDMT_8_AGS01.ags", DILATOMETER_READINGS[:1], "DMTT", "SDMT-08", "2",
+        "AGS file",
+    )  # fmt: skip
+    made.connection.executemany(
+        "insert into id_registry (kind, id, source, source_record_id, reading_key,"
+        " first_build_id, last_build_id) values ('record', ?, 'nzgd', ?, '[]',"
+        " 'b1', 'b1')",
+        [(seven, "7"), (eight, "8"), (nine, "9")],
+    )
+    made.connection.commit()
+    made.connection.close()
+    curated = tmp_path / "curated.db"
+    settings = curation_parameters(load_defaults()["parameters"])
+    run.curate(made.path, curated, tmp_path / "reports", settings, "0.9.0", "abc1234")
+    connection = read.open_database(curated)
+    yield SimpleNamespace(
+        con=connection,
+        curated=curated,
+        seven=seven,
+        nine=nine,
+        stands=stands,
+        copy=copy,
+        moved=moved,
+        level=level,
+        predrill=predrill,
+        unlinked=unlinked,
+    )
+    connection.close()
+
+
+def test_dilatometer_tests_gives_each_test_with_its_record(
+    dilatometers: SimpleNamespace,
+) -> None:
+    frame = read.dilatometer_tests(dilatometers.con)
+
+    assert list(frame.columns) == [
+        *_columns("dilatometer"),
+        *OF_THE_RECORD,
+        "reading_count",
+    ]
+    assert _rows(frame) == _sql(
+        dilatometers.curated,
+        f"select {', '.join('d.' + name for name in _columns('dilatometer'))},"
+        f" {', '.join('r.' + name for name in OF_THE_RECORD)},"
+        " (select count(*) from dilatometer_reading g"
+        "  where g.dilatometer_id = d.dilatometer_id)"
+        " from dilatometer d join record r using (record_id)"
+        " order by d.dilatometer_id",
+    )
+    # The copy has no row, and the test of the merged record is its survivor's.
+    assert frame["dilatometer_id"].tolist() == [dilatometers.stands, dilatometers.moved]
+    assert frame["source_record_id"].tolist() == ["7", "9"]
+    assert frame["reading_count"].tolist() == [2, 1]
+    assert frame["source_kind"].tolist() == ["file of the investigation", "AGS file"]
+
+
+def test_dilatometer_readings_of_a_test_and_of_a_record(
+    dilatometers: SimpleNamespace,
+) -> None:
+    con = dilatometers.con
+    expected = _sql(
+        dilatometers.curated,
+        f"select {', '.join(_columns('dilatometer_reading'))} from dilatometer_reading"
+        " where dilatometer_id = ? order by reading_number",
+        dilatometers.stands,
+    )
+
+    by_id = read.dilatometer_readings(con, dilatometer_id=dilatometers.stands)
+
+    assert list(by_id.columns) == _columns("dilatometer_reading")
+    assert _rows(by_id) == expected
+    assert by_id["p0_kpa"].tolist() == [125.0, 152.0]
+    assert pd.isna(by_id["c_kpa"].iloc[0])
+    assert _rows(read.dilatometer_readings(con, source_record_id=7)) == expected
+    # A merged record gives the tests of its survivor.
+    of_the_survivor = read.dilatometer_readings(con, source_record_id=9)
+    assert of_the_survivor["dilatometer_id"].tolist() == [dilatometers.moved]
+    assert _rows(read.dilatometer_readings(con, source_record_id=8)) == _rows(
+        of_the_survivor
+    )
+
+
+def test_a_folded_dilatometer_test_resolves_to_the_one_that_stands(
+    dilatometers: SimpleNamespace,
+) -> None:
+    con = dilatometers.con
+
+    assert read.resolve(con, "dilatometer", dilatometers.copy) == {
+        "status": "merged",
+        "kind": "dilatometer",
+        "id": dilatometers.copy,
+        "record_id": dilatometers.seven,
+        "into_id": dilatometers.stands,
+        "rule": "same dilatometer test in one record",
+        "reason": None,
+    }
+    assert read.resolve(con, "dilatometer", dilatometers.moved) == {
+        "status": "row",
+        "kind": "dilatometer",
+        "id": dilatometers.moved,
+        "record_id": dilatometers.nine,
+        "into_id": None,
+        "rule": None,
+        "reason": None,
+    }
+    assert read.resolve(con, "dilatometer", 50_000_099)["status"] == "unknown"
+    # Its readings are those of the test that stands.
+    assert _rows(read.dilatometer_readings(con, dilatometer_id=dilatometers.copy)) == (
+        _rows(read.dilatometer_readings(con, dilatometer_id=dilatometers.stands))
+    )
+
+
+def test_the_findings_of_a_dilatometer_test_say_which_was_chosen(
+    dilatometers: SimpleNamespace,
+) -> None:
+    con = dilatometers.con
+
+    frame = read.findings(con, dilatometer_id=dilatometers.stands)
+
+    assert list(frame.columns) == [*_columns("finding"), "is_chosen"]
+    assert frame[["finding_id", "test_kind", "is_chosen"]].to_numpy().tolist() == [
+        [dilatometers.level, "dilatometer", 1],
+        [dilatometers.predrill, "dilatometer", 1],
+        [dilatometers.unlinked, "dilatometer", 0],
+    ]
+    # The copy gives the findings weighed for the test that stands for it.
+    assert _rows(read.findings(con, dilatometer_id=dilatometers.copy)) == _rows(frame)
+    assert _rows(read.findings(con, source_record_id=7)) == _rows(frame)

@@ -14,6 +14,7 @@ from typing import Any
 
 from geotech_extract.curate.distance import haversine_m
 from geotech_extract.curate.picture import (
+    Dilatometer,
     Hole,
     Picture,
     Profile,
@@ -25,9 +26,11 @@ from geotech_extract.curate.picture import (
 )
 
 Test = tuple[str, int]
-"""A test: its kind (``cpt``, ``borehole``, ``velocity_profile``) and its id."""
+"""A test: its kind (``cpt``, ``borehole``, ``velocity_profile``,
+``dilatometer``) and its id."""
 
 CPT, BOREHOLE, PROFILE = "cpt", "borehole", "velocity_profile"
+DILATOMETER = "dilatometer"
 
 
 @dataclass(frozen=True)
@@ -142,6 +145,7 @@ class State:
         self._sheets: dict[int, list[Sheet]] = {}
         self._holes: dict[int, list[Hole]] = {}
         self._profiles: dict[int, list[Profile]] = {}
+        self._dilatometers: dict[int, list[Dilatometer]] = {}
         self._holder: dict[Test, int] = {}
         self._read_under: dict[Test, int] = {}
         self._sounding: dict[int, Sheet] = {}
@@ -167,6 +171,9 @@ class State:
         for profile in picture.profiles:
             self._profiles.setdefault(profile.record_id, []).append(profile)
             self._begin((PROFILE, profile.velocity_profile_id), profile.record_id)
+        for test in picture.dilatometers:
+            self._dilatometers.setdefault(test.record_id, []).append(test)
+            self._begin((DILATOMETER, test.dilatometer_id), test.record_id)
 
     def _begin(self, test: Test, record_id: int) -> None:
         """Put a test under the record it was read under.
@@ -283,6 +290,29 @@ class State:
             ),
         )
 
+    def dilatometers_of(self, record_id: int) -> list[Dilatometer]:
+        """Give the dilatometer tests a record holds now.
+
+        Parameters
+        ----------
+        record_id : int
+            The record.
+
+        Returns
+        -------
+        list[Dilatometer]
+            Those that stand, in the order of the source: by file and
+            sheet, then by the name and the push of the test.
+        """
+        return sorted(
+            self._dilatometers.get(record_id, []),
+            key=lambda test: (
+                self._order(test.record_id, test.source_file, test.source_sheet),
+                natural(test.test_name or ""),
+                natural(test.push or ""),
+            ),
+        )
+
     def sounding(self, cpt_id: int) -> Sheet:
         """Give the sheet of a sounding.
 
@@ -306,12 +336,17 @@ class State:
         record_id : int
             The record.
         kind : str
-            ``cpt``, ``borehole`` or ``velocity_profile``.
+            ``cpt``, ``borehole``, ``velocity_profile`` or ``dilatometer``.
 
         Returns
         -------
         list[Test]
             The tests, in the order of the source.
+
+        Raises
+        ------
+        ValueError
+            If the kind is none of the four.
         """
         if kind == CPT:
             return [
@@ -321,10 +356,17 @@ class State:
             ]
         if kind == BOREHOLE:
             return [(BOREHOLE, hole.borehole_id) for hole in self.holes_of(record_id)]
-        return [
-            (PROFILE, profile.velocity_profile_id)
-            for profile in self.profiles_of(record_id)
-        ]
+        if kind == PROFILE:
+            return [
+                (PROFILE, profile.velocity_profile_id)
+                for profile in self.profiles_of(record_id)
+            ]
+        if kind == DILATOMETER:
+            return [
+                (DILATOMETER, test.dilatometer_id)
+                for test in self.dilatometers_of(record_id)
+            ]
+        raise ValueError(f"unknown kind {kind!r} of a test")
 
     def standing(self, test: Test) -> bool:
         """Say whether a test stands.
@@ -416,7 +458,7 @@ class State:
         Parameters
         ----------
         kind : str
-            ``cpt``, ``borehole`` or ``velocity_profile``.
+            ``cpt``, ``borehole``, ``velocity_profile`` or ``dilatometer``.
 
         Returns
         -------
@@ -501,11 +543,17 @@ class State:
             self._holes[record_id] = [
                 hole for hole in self._holes[record_id] if hole.borehole_id != number
             ]
-        else:
+        elif kind == PROFILE:
             self._profiles[record_id] = [
                 profile
                 for profile in self._profiles[record_id]
                 if profile.velocity_profile_id != number
+            ]
+        else:
+            self._dilatometers[record_id] = [
+                test
+                for test in self._dilatometers[record_id]
+                if test.dilatometer_id != number
             ]
         return record_id
 
@@ -614,6 +662,7 @@ class State:
             self._sheets.get(record_id)
             or self._holes.get(record_id)
             or self._profiles.get(record_id)
+            or self._dilatometers.get(record_id)
         ):
             raise ValueError(f"record {record_id} still holds a test or a value")
         self.rejected_records[record_id] = tests_rejected
@@ -663,6 +712,9 @@ class State:
         self._sheets.setdefault(into, []).extend(moved)
         self._holes.setdefault(into, []).extend(self._holes.pop(record_id, []))
         self._profiles.setdefault(into, []).extend(self._profiles.pop(record_id, []))
+        self._dilatometers.setdefault(into, []).extend(
+            self._dilatometers.pop(record_id, [])
+        )
         for test, holder in self._holder.items():
             if holder == record_id:
                 self._holder[test] = into

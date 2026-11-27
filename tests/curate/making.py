@@ -7,6 +7,7 @@ import numpy as np
 
 from geotech_extract.curate.picture import (
     VALUE_COLUMNS,
+    Dilatometer,
     Hole,
     Picture,
     Profile,
@@ -26,8 +27,9 @@ class Extracted:
     """An as-extracted database that a test fills row by row.
 
     Records are numbered from 10,000,001, soundings from 20,000,001,
-    boreholes from 30,000,001 and profiles from 40,000,001 in the order
-    they are added, unless an id is given.
+    boreholes from 30,000,001, profiles from 40,000,001 and dilatometer
+    tests from 50,000,001 in the order they are added, unless an id is
+    given.
     """
 
     def __init__(self, folder: Path) -> None:
@@ -36,7 +38,8 @@ class Extracted:
         self.connection = sqlite3.connect(self.path)
         self.connection.execute("pragma foreign_keys = on")
         self._next = {"record": 10_000_001, "cpt": 20_000_001, "borehole": 30_000_001,
-                      "velocity_profile": 40_000_001, "finding": 1}  # fmt: skip
+                      "velocity_profile": 40_000_001, "dilatometer": 50_000_001,
+                      "finding": 1}  # fmt: skip
 
     def _id(self, kind: str, given: int | None) -> int:
         number = self._next[kind] if given is None else given
@@ -188,15 +191,17 @@ class Extracted:
         sheet: str | None = "S",
         wave: str = "S",
         profile_id: int | None = None,
+        source_kind: str = "file of the investigation",
+        location: str | None = None,
     ) -> int:
         """Add a velocity profile; a reading is (depth, velocity)."""
         profile_id = self._id("velocity_profile", profile_id)
         self.connection.execute(
             "insert into velocity_profile (velocity_profile_id, record_id, wave_type,"
             " depth_kind, sounding_match, source_file, source_sheet, source_column,"
-            " source_kind) values (?, ?, ?, 'point', 'only', ?, ?, 'Vs',"
-            " 'file of the investigation')",
-            (profile_id, record_id, wave, file, sheet),
+            " source_location, source_kind) values (?, ?, ?, 'point', 'only', ?, ?,"
+            " 'Vs', ?, ?)",
+            (profile_id, record_id, wave, file, sheet, location, source_kind),
         )
         self.connection.executemany(
             "insert into velocity_reading (velocity_profile_id, reading_number,"
@@ -207,6 +212,47 @@ class Extracted:
             ],
         )
         return profile_id
+
+    def dilatometer(
+        self,
+        record_id: int,
+        file: str,
+        readings: list[tuple],
+        sheet: str | None = "DMT Data",
+        name: str | None = None,
+        push: str | None = None,
+        source_kind: str = "file of the investigation",
+        dilatometer_id: int | None = None,
+        **values: object,
+    ) -> int:
+        """Add a dilatometer test; a reading is (depth, A, B, C, p0, p1, p2)."""
+        dilatometer_id = self._id("dilatometer", dilatometer_id)
+        columns = "".join(f", {column}" for column in values)
+        self.connection.execute(
+            "insert into dilatometer (dilatometer_id, record_id, sounding_match,"
+            f" source_file, source_sheet, test_name, push, source_kind{columns})"
+            " values (?, ?, 'only', ?, ?, ?, ?, ?" + ", ?" * len(values) + ")",
+            (dilatometer_id, record_id, file, sheet, name, push, source_kind,
+             *values.values()),
+        )  # fmt: skip
+        self.connection.executemany(
+            "insert into dilatometer_reading (dilatometer_id, reading_number,"
+            " depth_m, a_kpa, b_kpa, c_kpa, p0_kpa, p1_kpa, p2_kpa)"
+            " values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (dilatometer_id, at, *reading)
+                for at, reading in enumerate(readings, start=1)
+            ],
+        )
+        return dilatometer_id
+
+    def link(self, test_kind: str, test_id: int, finding_id: int) -> None:
+        """Say that a finding gave a value of a test."""
+        self.connection.execute(
+            "insert into value_source (test_kind, test_id, finding_id, quantity)"
+            " select ?, ?, finding_id, quantity from finding where finding_id = ?",
+            (test_kind, test_id, finding_id),
+        )
 
     def picture(self) -> Picture:
         self.connection.commit()
@@ -288,8 +334,27 @@ def a_profile(
     readings: tuple[tuple, ...] = ((1.5, 180.0),),
     sheet: str | None = "S",
     column: str | None = "Vs",
+    source_kind: str = "file of the investigation",
 ) -> Profile:
-    return Profile(profile_id, record_id, "S", "point", file, sheet, readings, column)
+    return Profile(
+        profile_id, record_id, "S", "point", file, sheet, readings, column, source_kind
+    )
+
+
+def a_dilatometer(
+    dilatometer_id: int,
+    record_id: int,
+    file: str = "d.xlsx",
+    readings: tuple[tuple, ...] = ((0.2, 120.0, 310.0, None, 125.0, 270.0, None),),
+    sheet: str | None = "DMT Data",
+    source_kind: str = "file of the investigation",
+    name: str | None = None,
+    push: str | None = None,
+) -> Dilatometer:
+    """A dilatometer test made by hand; a reading is (depth, A, B, C, p0, p1, p2)."""
+    return Dilatometer(
+        dilatometer_id, record_id, file, sheet, readings, source_kind, name, push
+    )
 
 
 def a_picture(
@@ -297,6 +362,7 @@ def a_picture(
     sheets: list[Sheet] = (),  # ty: ignore[invalid-parameter-default]
     holes: list[Hole] = (),  # ty: ignore[invalid-parameter-default]
     profiles: list[Profile] = (),  # ty: ignore[invalid-parameter-default]
+    dilatometers: list[Dilatometer] = (),  # ty: ignore[invalid-parameter-default]
 ) -> Picture:
     """A picture made by hand, in the order given."""
     return Picture(
@@ -304,6 +370,7 @@ def a_picture(
         tuple(sheets),
         tuple(holes),
         tuple(profiles),
+        tuple(dilatometers),
     )
 
 

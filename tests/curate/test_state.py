@@ -3,7 +3,14 @@
 import pytest
 
 from geotech_extract.curate.state import State
-from tests.curate.making import a_hole, a_picture, a_profile, a_record, a_sheet
+from tests.curate.making import (
+    a_dilatometer,
+    a_hole,
+    a_picture,
+    a_profile,
+    a_record,
+    a_sheet,
+)
 
 A, B, C = 10_000_001, 10_000_002, 10_000_003
 RULE = "identical readings"
@@ -293,3 +300,70 @@ def test_the_profiles_of_a_sheet_are_in_the_order_of_their_columns_whatever_the_
     )
 
     assert [profile.velocity_profile_id for profile in state.profiles_of(A)] == [9, 7]
+
+
+def _with_dilatometer_tests() -> State:
+    """Record A with two dilatometer tests of one file, record B with one."""
+    return State(
+        a_picture(
+            [a_record(A), a_record(B)],
+            dilatometers=[
+                a_dilatometer(
+                    50_000_003, A, "D.ags", sheet="DMTT", name="S1", push="2"
+                ),
+                a_dilatometer(
+                    50_000_002, A, "D.ags", sheet="DMTT", name="S1", push="1"
+                ),
+                a_dilatometer(50_000_001, B, "d.xlsx"),
+            ],
+        )
+    )
+
+
+def test_a_record_holds_its_dilatometer_tests_in_the_order_of_their_pushes() -> None:
+    state = _with_dilatometer_tests()
+
+    assert state.tests_of(A, "dilatometer") == [
+        ("dilatometer", 50_000_002),
+        ("dilatometer", 50_000_003),
+    ]
+    assert [record.record_id for record in state.records_with("dilatometer")] == [A, B]
+    assert state.holder(("dilatometer", 50_000_001)) == B
+
+
+def test_a_merge_moves_the_dilatometer_tests_to_the_survivor() -> None:
+    state = _with_dilatometer_tests()
+
+    state.merge(B, A, RULE, {})
+
+    assert [test.dilatometer_id for test in state.dilatometers_of(A)] == [
+        50_000_002,
+        50_000_003,
+        50_000_001,
+    ]
+    assert state.dilatometers_of(B) == []
+    assert state.holder(("dilatometer", 50_000_001)) == A
+    assert not state.is_own(("dilatometer", 50_000_001))
+
+
+def test_a_folded_dilatometer_test_stands_no_longer() -> None:
+    state = _with_dilatometer_tests()
+
+    state.fold(("dilatometer", 50_000_003), 50_000_002, "same test", {})
+
+    assert [test.dilatometer_id for test in state.dilatometers_of(A)] == [50_000_002]
+    assert not state.standing(("dilatometer", 50_000_003))
+    # The other kinds of test of the record are as they were.
+    assert state.profiles_of(A) == []
+
+
+def test_a_record_that_holds_a_dilatometer_test_is_not_rejected() -> None:
+    state = _with_dilatometer_tests()
+
+    with pytest.raises(ValueError, match="holds"):
+        state.reject_record(B, 0)
+
+
+def test_the_tests_of_a_kind_that_is_not_known_are_refused() -> None:
+    with pytest.raises(ValueError, match="unknown kind 'pressuremeter'"):
+        _state().tests_of(A, "pressuremeter")

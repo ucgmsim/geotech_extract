@@ -399,6 +399,7 @@ def test_the_reasons_and_rules_of_curation_are_closed_sets() -> None:
         shape.AGS_AND_PDF_OF_ONE_BOREHOLE,
         shape.SAME_TEST_IN_A_MERGED_RECORD,
         shape.SAME_PROFILE_IN_ONE_RECORD,
+        shape.SAME_DILATOMETER_TEST_IN_ONE_RECORD,
     )
     assert words("merged_record", "rule") == (
         shape.IDENTICAL_READINGS,
@@ -408,6 +409,7 @@ def test_the_reasons_and_rules_of_curation_are_closed_sets() -> None:
         ("rejected_test", "reason", shape.CONSTANT_COLUMN),
         ("rejected_record", "reason", shape.EVERY_TEST_REJECTED),
         ("merged_test", "rule", shape.SAME_PROFILE_IN_ONE_RECORD),
+        ("merged_test", "rule", shape.SAME_DILATOMETER_TEST_IN_ONE_RECORD),
         ("emptied_channel", "channel", shape.PORE_PRESSURE),
     ):
         assert shape.WORDS[key].strip(), key

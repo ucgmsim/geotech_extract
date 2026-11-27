@@ -496,3 +496,185 @@ def test_the_evidence_is_json_with_sorted_keys(case: Case) -> None:
     [(evidence,)] = case.query("select evidence from merged_record")
     assert evidence == '{"name_sim":null,"spatial_m":3.5,"trace_score":0.001}'
     assert json.loads(evidence) == likeness
+
+
+# A reading of a dilatometer test is (depth, A, B, C, p0, p1, p2).
+DILATOMETER_READINGS = [
+    (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
+    (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
+]
+
+
+def _whole(database: Path, table: str, key: str) -> list[tuple]:
+    connection = sqlite3.connect(database)
+    try:
+        return connection.execute(f"select * from {table} order by {key}").fetchall()
+    finally:
+        connection.close()
+
+
+def test_a_standing_dilatometer_test_is_copied_with_its_readings_and_its_links(
+    case: Case,
+) -> None:
+    record = case.extracted.record(7, "SDMT-01", source_type="DMT")
+    test = case.extracted.dilatometer(
+        record,
+        "SDMT_7_Raw01.xlsx",
+        DILATOMETER_READINGS,
+        "DMT Data",
+        "SDMT-01",
+        "1",
+        membrane_calibration_a_kpa=15.0,
+        membrane_calibration_b_kpa=40.0,
+        test_comment="Natural Soil",
+        assumed_gwl_m=3.0,
+        assumed_gwl_kind="assumed",
+        predrill_depth_m=1.5,
+    )
+    level = case.extracted.finding(
+        record, "SDMT_7_Raw01.xlsx", "DMT Setup", "groundwater level", 3.0, "assumed",
+        test_kind="dilatometer",
+    )  # fmt: skip
+    predrill = case.extracted.finding(
+        record, "SDMT_7_Raw01.xlsx", "DMT Setup", "predrill depth", 1.5, "stated",
+        test_kind="dilatometer",
+    )  # fmt: skip
+    # A finding that no test took: a row with no link.
+    case.extracted.finding(
+        record, "SDMT_7_Raw01.xlsx", "Other", "groundwater level", 0.2, "assumed",
+        test_kind="dilatometer",
+    )  # fmt: skip
+    case.extracted.link("dilatometer", test, level)
+    case.extracted.link("dilatometer", test, predrill)
+
+    counts = case.write()
+
+    # Every column of the test and of its readings is as it was read.
+    assert _whole(case.database, "dilatometer", "1") == _whole(
+        case.extracted.path, "dilatometer", "1"
+    )
+    assert _whole(case.database, "dilatometer_reading", "1, 2") == _whole(
+        case.extracted.path, "dilatometer_reading", "1, 2"
+    )
+    assert case.query(
+        "select dilatometer_id, record_id, assumed_gwl_m, predrill_depth_m,"
+        " test_comment from dilatometer"
+    ) == [(test, record, 3.0, 1.5, "Natural Soil")]
+    assert case.query(
+        "select test_kind, test_id, finding_id, quantity from value_source order by 3"
+    ) == [
+        ("dilatometer", test, level, "groundwater level"),
+        ("dilatometer", test, predrill, "predrill depth"),
+    ]
+    assert case.query("select count(*) from finding") == [(3,)]
+    assert (counts["dilatometer"], counts["dilatometer_reading"]) == (1, 2)
+
+
+def test_a_folded_dilatometer_test_has_no_row_and_resolves_through_merged_test(
+    case: Case,
+) -> None:
+    record = case.extracted.record(7, "SDMT-01", source_type="DMT")
+    stands = case.extracted.dilatometer(record, "a.xlsx", DILATOMETER_READINGS)
+    copy = case.extracted.dilatometer(
+        record, "b.xlsx", DILATOMETER_READINGS, predrill_depth_m=1.5
+    )
+    finding = case.extracted.finding(
+        record, "b.xlsx", "DMT Setup", "predrill depth", 1.5, "stated",
+        test_kind="dilatometer",
+    )  # fmt: skip
+    case.extracted.link("dilatometer", copy, finding)
+    case.state.fold(
+        ("dilatometer", copy), stands, "same dilatometer test in one record", {}
+    )
+
+    case.write()
+
+    assert case.query("select dilatometer_id from dilatometer") == [(stands,)]
+    assert case.query("select distinct dilatometer_id from dilatometer_reading") == [
+        (stands,)
+    ]
+    assert case.query("select * from merged_test") == [
+        ("dilatometer", copy, stands, "same dilatometer test in one record", None)
+    ]
+    # What the copy's file states stays a finding; no test holds its value.
+    assert case.query("select finding_id from finding") == [(finding,)]
+    assert case.query("select count(*) from value_source") == [(0,)]
+
+
+def test_a_dilatometer_test_of_a_merged_record_is_under_the_survivor(
+    case: Case,
+) -> None:
+    stands = case.extracted.record(7)
+    merged = case.extracted.record(8, "SDMT-01", source_type="DMT")
+    one = case.extracted.sounding(stands, "CPT_7.csv", None, trace(DEPTHS))
+    copy = case.extracted.sounding(merged, "CPT_8.csv", None, trace(DEPTHS))
+    test = case.extracted.dilatometer(
+        merged, "SDMT_8_Raw01.xlsx", DILATOMETER_READINGS, predrill_depth_m=1.5
+    )
+    finding = case.extracted.finding(
+        merged, "SDMT_8_Raw01.xlsx", "DMT Setup", "predrill depth", 1.5, "stated",
+        test_kind="dilatometer",
+    )  # fmt: skip
+    case.extracted.link("dilatometer", test, finding)
+    state = case.state
+    state.fold(("cpt", copy), one, "same test in a merged record", {})
+    state.merge(merged, stands, "identical readings", {})
+
+    case.write()
+
+    assert case.query("select dilatometer_id, record_id from dilatometer") == [
+        (test, stands)
+    ]
+    # The finding says where it was read; its link says what it gave.
+    assert case.query("select finding_id, record_id from finding") == [
+        (finding, merged)
+    ]
+    assert case.query("select test_kind, test_id, finding_id from value_source") == [
+        ("dilatometer", test, finding)
+    ]
+
+
+def test_a_dilatometer_test_left_under_a_merged_record_is_refused(case: Case) -> None:
+    stands = case.extracted.record(7)
+    merged = case.extracted.record(8, source_type="DMT")
+    case.extracted.sounding(stands, "CPT_7.csv", None, trace(DEPTHS))
+    case.extracted.dilatometer(merged, "d.xlsx", DILATOMETER_READINGS)
+    # A merge that did not take the test with it.
+    case.state.merged[merged] = Merged(stands, "identical readings", 0.0, {})
+
+    with pytest.raises(write.CurationError, match="dilatometer under a merged record"):
+        case.write()
+
+
+def test_a_dilatometer_test_without_a_decision_is_refused(case: Case) -> None:
+    record = case.extracted.record(7, source_type="DMT")
+    case.extracted.dilatometer(record, "a.xlsx", DILATOMETER_READINGS)
+    lost = case.extracted.dilatometer(record, "b.xlsx", DILATOMETER_READINGS[:1])
+    # A test that neither stands nor has a decision: its id would not resolve.
+    case.state._let_go(("dilatometer", lost))
+
+    with pytest.raises(write.CurationError, match=rf"'dilatometer', {lost}, 0"):
+        case.write()
+
+
+def test_what_a_velocity_profile_says_of_its_file_is_copied(case: Case) -> None:
+    record = case.extracted.record(7, "SDMT-01", source_type="DMT")
+    case.extracted.profile(record, "s.xlsx", [(1.5, 180.0), (2.5, 210.0)])
+    case.extracted.profile(
+        record,
+        "SDMT_7_AGS01.ags",
+        [(1.0, 150.0), (2.0, 160.0)],
+        "DMTT",
+        source_kind="AGS file",
+        location="SDMT-01, test 1",
+    )
+
+    case.write()
+
+    assert case.query(
+        "select source_file, source_sheet, source_kind, source_location"
+        " from velocity_profile order by velocity_profile_id"
+    ) == [
+        ("s.xlsx", "S", "file of the investigation", None),
+        ("SDMT_7_AGS01.ags", "DMTT", "AGS file", "SDMT-01, test 1"),
+    ]

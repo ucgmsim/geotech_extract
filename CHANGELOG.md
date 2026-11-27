@@ -663,8 +663,7 @@ Changes that alter what the package produces or how it is used.
   the next, and the values beside it are findings (`finding.test_kind`
   `dilatometer`) linked by `value_source`. `velocity_profile` has the new
   columns `source_kind` (`file of the investigation` or `AGS file`) and
-  `source_location` (the location and test of an AGS file). The curated
-  database does not hold the tests yet.
+  `source_location` (the location and test of an AGS file).
   - The shape of the databases is now version 3
     (`build_info.schema_version`). `gex curate`, `gex combine` and
     `geotech_extract.read` refuse a database of version 2 and say so; a
@@ -674,8 +673,25 @@ Changes that alter what the package produces or how it is used.
     `gex build-db` before a database is begun, with what to run: `gex
     extract --only dilatometer` (it has no dilatometer results) and `gex
     extract --only velocity` (its velocity results lack the new columns).
+- `gex curate` carries the dilatometer tests into `curated.db`, and `gex
+  combine` into the combined file: each test once, under the record that
+  stands, with its readings and the links of its values to their findings.
+  The same test in two files of a record, or in a record and one merged
+  into it, is one test (`merged_test`, with the new rule `same dilatometer
+  test in one record`); a test read from a file of the investigation stands
+  before one read from an AGS file, and the same now holds for a velocity
+  profile that a workbook and an AGS file both give. No dilatometer test is
+  left out for its data, no records are merged for their dilatometer tests,
+  and a record whose only sounding is left out keeps its row if it holds a
+  dilatometer test.
+- `reports/record_summary.csv` has the new column `dilatometer_test_count`
+  (after `vp_profile_count`); the files of a record's dilatometer tests are
+  among its `source_files`.
 - `geotech_extract.read`: the databases as pandas tables, following merged
-  records and folded copies to the row that holds the data.
+  records and folded copies to the row that holds the data. For the
+  dilatometer tests: `read.dilatometer_tests`, `read.dilatometer_readings`,
+  `read.findings(con, dilatometer_id=...)` and `read.resolve(con,
+  "dilatometer", id)`.
 - `gex combine`: the curated database and the site context in one file.
 - `gex restore-registry`: the registry of ids made again from the
   as-extracted database.

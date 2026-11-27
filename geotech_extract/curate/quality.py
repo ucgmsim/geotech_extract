@@ -153,6 +153,7 @@ def apply(
             state.sheets_of(record_id)
             or state.holes_of(record_id)
             or state.profiles_of(record_id)
+            or state.dilatometers_of(record_id)
         )
         if not left:
             state.reject_record(record_id, rejected)
