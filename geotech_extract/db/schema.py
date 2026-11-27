@@ -15,9 +15,10 @@ from pathlib import Path
 
 from geotech_extract.db import shape
 
-SCHEMA_VERSION = 2
-"""The version of the shape. The databases of the shape before this one
-carried no version; they count as 1."""
+SCHEMA_VERSION = 3
+"""The version of the shape. The databases of the shape before the redesign
+carried no version; they count as 1. Version 2 had no dilatometer test and
+did not say what kind of file gave a velocity profile."""
 
 ROLES = (shape.AS_EXTRACTED, shape.CURATED, shape.SITE_CONTEXT, shape.COMBINED)
 """The databases a build makes, and the one that combines them."""

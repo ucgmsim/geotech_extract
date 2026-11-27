@@ -20,6 +20,7 @@ ID_RANGES = {
     "cpt": 20_000_001,
     "borehole": 30_000_001,
     "velocity_profile": 40_000_001,
+    "dilatometer": 50_000_001,
 }
 """The first id of each kind. Each kind has a range of its own, far above
 the numbers of a source and the ids of the databases of the old shape, so
@@ -29,8 +30,8 @@ ID_SPAN = 10_000_000
 """How many ids a kind has before it would reach the next kind's."""
 
 KINDS_OF_ID = tuple(ID_RANGES)
-KINDS_OF_TEST = ("cpt", "borehole", "velocity_profile")
-KINDS_OF_TEST_WITH_FINDINGS = ("cpt", "borehole")
+KINDS_OF_TEST = ("cpt", "borehole", "velocity_profile", "dilatometer")
+KINDS_OF_TEST_WITH_FINDINGS = ("cpt", "borehole", "dilatometer")
 
 FILE_OF_THE_INVESTIGATION = "file of the investigation"
 AGS_FILE = "AGS file"
@@ -682,7 +683,7 @@ _DENSITY_LAYER = Table(
 _VELOCITY_PROFILE = Table(
     "velocity_profile",
     "A measured profile of wave velocity: the velocity of one wave from one "
-    "column of one sheet.",
+    "column of one sheet, or from one test of an AGS file.",
     (
         _integer(
             "velocity_profile_id",
@@ -707,12 +708,24 @@ _VELOCITY_PROFILE = Table(
         _text("source_file", "The file the profile was read from.", nullable=False),
         _text(
             "source_sheet",
-            "The sheet the profile was read from; empty for a file without sheets.",
+            "The sheet the profile was read from; empty for a file without "
+            "sheets; the group of readings of an AGS file.",
         ),
         _text(
             "source_column",
             "The header of the column of velocities, as the file writes it.",
             nullable=False,
+        ),
+        _text(
+            "source_location",
+            "The location and the test within an AGS file, as the file names "
+            "them; empty for a profile of a sheet.",
+        ),
+        _text(
+            "source_kind",
+            "What kind of file the profile was read from.",
+            nullable=False,
+            words=(FILE_OF_THE_INVESTIGATION, AGS_FILE),
         ),
         _text(
             "test_comment",
@@ -757,6 +770,134 @@ _VELOCITY_READING = Table(
     references=(("velocity_profile_id", "velocity_profile", "velocity_profile_id"),),
 )
 
+_DILATOMETER = Table(
+    "dilatometer",
+    "A flat dilatometer test: the readings of one push of the blade, with the "
+    "values its file gives beside them.",
+    (
+        _integer(
+            "dilatometer_id",
+            "The number of the test, given once and never given again.",
+            nullable=False,
+        ),
+        _integer("record_id", "The record the test is of.", nullable=False),
+        _text(
+            "sounding_match",
+            "Whether the test is known to be of the record's own investigation.",
+            nullable=False,
+            words=("matched", "only", "unmatched"),
+        ),
+        _text("source_file", "The file the test was read from.", nullable=False),
+        _text(
+            "source_sheet",
+            "The sheet the readings were read from, as the file names it; the "
+            "group of readings of an AGS file.",
+        ),
+        _text(
+            "test_name",
+            "The name the file gives the test, as written; the location of an "
+            "AGS file.",
+        ),
+        _text(
+            "push",
+            "Which push of the test the readings are of, as the file writes "
+            "it, where the file numbers them; the test of an AGS file.",
+        ),
+        _text(
+            "source_kind",
+            "What kind of file the test was read from.",
+            nullable=False,
+            words=(FILE_OF_THE_INVESTIGATION, AGS_FILE),
+        ),
+        _real(
+            "membrane_calibration_a_kpa",
+            "The calibration of the membrane for the reading A (delta A).",
+            "kPa",
+        ),
+        _real(
+            "membrane_calibration_b_kpa",
+            "The calibration of the membrane for the reading B (delta B).",
+            "kPa",
+        ),
+        _text(
+            "test_comment",
+            "The comment the file gives about its test, word for word.",
+        ),
+        _real(
+            "measured_gwl_m",
+            "The depth of the groundwater that was measured, derived or "
+            "stated; never one that was assumed or estimated.",
+            "m",
+        ),
+        _text(
+            "measured_gwl_kind",
+            "How the file gives measured_gwl_m.",
+            words=labels.LEVEL_KINDS,
+        ),
+        _real(
+            "assumed_gwl_m",
+            "The depth of the groundwater that the investigators assumed or estimated.",
+            "m",
+        ),
+        _text(
+            "assumed_gwl_kind",
+            "How the file gives assumed_gwl_m.",
+            words=labels.ASSUMED_KINDS,
+        ),
+        _real(
+            "collapse_depth_m",
+            "The depth at which the hole was found collapsed.",
+            "m",
+        ),
+        _real(
+            "predrill_depth_m",
+            "The depth to which the ground was drilled out before the test.",
+            "m",
+        ),
+    ),
+    key=("dilatometer_id",),
+    references=(("record_id", "record", "record_id"),),
+    indexes=(("record_id",),),
+)
+
+_DILATOMETER_READING = Table(
+    "dilatometer_reading",
+    "One reading of a dilatometer test: what was read at one depth, and the "
+    "pressures the file corrects it to.",
+    (
+        _integer("dilatometer_id", "The test.", nullable=False),
+        _integer(
+            "reading_number",
+            "The place of the reading in the test, from 1 in the order of the "
+            "file; not kept from one build to the next.",
+            nullable=False,
+        ),
+        _real("depth_m", "The depth of the reading.", "m", nullable=False),
+        _real(
+            "a_kpa",
+            "The reading A: the pressure at which the membrane lifts off.",
+            "kPa",
+        ),
+        _real(
+            "b_kpa",
+            "The reading B: the pressure at which the centre of the membrane "
+            "has moved 1.1 mm.",
+            "kPa",
+        ),
+        _real(
+            "c_kpa",
+            "The reading C: the pressure at which the membrane closes again.",
+            "kPa",
+        ),
+        _real("p0_kpa", "The corrected first reading, as the file gives it.", "kPa"),
+        _real("p1_kpa", "The corrected second reading, as the file gives it.", "kPa"),
+        _real("p2_kpa", "The corrected third reading, as the file gives it.", "kPa"),
+    ),
+    key=("dilatometer_id", "reading_number"),
+    without_rowid=True,
+    references=(("dilatometer_id", "dilatometer", "dilatometer_id"),),
+)
+
 _FINDING = Table(
     "finding",
     "A value that a reader found beside a test, whether or not it became the "
@@ -778,8 +919,9 @@ _FINDING = Table(
         _text("source_file", "The file it was read from.", nullable=False),
         _text(
             "source_sheet",
-            "The sheet it was read from; empty for a file without sheets. A "
-            "hyphen in the name of a sheet is written as an underscore.",
+            "The sheet it was read from; empty for a file without sheets; the "
+            "group of an AGS file. For a finding of a sounding, a hyphen in "
+            "the name of a sheet is written as an underscore.",
         ),
         _integer(
             "label_row",
@@ -826,7 +968,11 @@ _VALUE_SOURCE = Table(
             nullable=False,
             words=KINDS_OF_TEST_WITH_FINDINGS,
         ),
-        _integer("test_id", "The cpt_id or borehole_id of the test.", nullable=False),
+        _integer(
+            "test_id",
+            "The cpt_id, borehole_id or dilatometer_id of the test.",
+            nullable=False,
+        ),
         _integer("finding_id", "The finding.", nullable=False),
         _text("quantity", "What the value is of.", nullable=False, words=QUANTITIES),
     ),
@@ -1258,6 +1404,7 @@ _IDS = {
     ("cpt", "cpt_id"): "cpt",
     ("borehole", "borehole_id"): "borehole",
     ("velocity_profile", "velocity_profile_id"): "velocity_profile",
+    ("dilatometer", "dilatometer_id"): "dilatometer",
 }
 """The columns that give a record or a test its id, and the kind of each."""
 
@@ -1298,6 +1445,8 @@ TABLES: tuple[Table, ...] = tuple(
         _DENSITY_LAYER,
         _VELOCITY_PROFILE,
         _VELOCITY_READING,
+        _DILATOMETER,
+        _DILATOMETER_READING,
         _FINDING,
         _VALUE_SOURCE,
         _CURATION_RUN,
@@ -1391,11 +1540,13 @@ _KIND_OF_ID = {
     "cpt": "A reading of a sounding.",
     "borehole": "A reading of a borehole.",
     "velocity_profile": "A velocity profile.",
+    "dilatometer": "A dilatometer test.",
 }
 _KIND_OF_TEST = {
     "cpt": "A sounding.",
     "borehole": "A borehole.",
     "velocity_profile": "A velocity profile.",
+    "dilatometer": "A dilatometer test.",
 }
 _KIND_OF_LEVEL = {
     labels.MEASURED: "The file says the level was measured (dipped).",
@@ -1501,6 +1652,29 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "has a profile.",
             "unmatched": "The name says nothing and other sheets of the file "
             "have profiles too.",
+        },
+        ("velocity_profile", "source_kind"): {
+            FILE_OF_THE_INVESTIGATION: "A spreadsheet or text file of the "
+            "investigation.",
+            AGS_FILE: "An AGS file, read because no spreadsheet of the record "
+            "gave a shear wave profile.",
+        },
+        ("dilatometer", "sounding_match"): {
+            "matched": "The name of the sheet, or the name the file gives the "
+            "test, agrees with the record's investigation name.",
+            "only": "The names say nothing and the file gives no other test.",
+            "unmatched": "The names say nothing and the file gives other tests too.",
+        },
+        ("dilatometer", "source_kind"): {
+            FILE_OF_THE_INVESTIGATION: "A workbook of the investigation.",
+            AGS_FILE: "An AGS file, read because no workbook of the record "
+            "gave a test.",
+        },
+        ("dilatometer", "measured_gwl_kind"): {
+            word: _KIND_OF_LEVEL[word] for word in labels.LEVEL_KINDS
+        },
+        ("dilatometer", "assumed_gwl_kind"): {
+            word: _KIND_OF_LEVEL[word] for word in labels.ASSUMED_KINDS
         },
         ("finding", "test_kind"): {
             word: _KIND_OF_TEST[word] for word in KINDS_OF_TEST_WITH_FINDINGS

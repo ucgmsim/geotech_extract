@@ -432,7 +432,11 @@ a row of the report has `source_kind` `AGS file` (a column of a sheet has
 `file of the investigation`), the group `DMTT` as its sheet, the `location`
 and the `test` of the file, and no column number; the location's name is
 compared with the investigation's as a sheet's is. The AGS files of other
-records are not opened by this stage.
+records are not opened by this stage. In the databases such a profile has
+`velocity_profile.source_kind` `AGS file` (a profile of a sheet has `file
+of the investigation`), the group as `source_sheet`, the heading as
+`source_column`, and the location and test of the file in
+`source_location` (`SDMT-211, test 2`).
 Velocities given only in PDF reports are not read.
 
 Flat dilatometer tests are read from the workbooks of the records the source
@@ -505,8 +509,16 @@ or the corrected pressures is refused. A test is told by its location
 
 A test of shear wave velocities alone (`1 VS` beside `2 DMT`) is no
 dilatometer test; its velocities are the velocity stage's. The fields of an
-AGS file that name the crew or hold remarks are not read. The databases do
-not hold these tests yet.
+AGS file that name the crew or hold remarks are not read.
+
+`gex build-db` puts the tests into `as_extracted.db`: a row of
+`dilatometer` for each test and a row of `dilatometer_reading` for each
+reading. The values found beside a test fill its columns (`measured_gwl_m`
+or `assumed_gwl_m` with how the file gives the level, `collapse_depth_m`,
+`predrill_depth_m`) and are findings like those of a sounding
+(`finding.test_kind` is `dilatometer`, and `value_source` names the finding
+that gave each value). What the tables report beside a reading is in no
+database. The curated database does not hold the tests yet.
 
 ## The databases
 
@@ -520,6 +532,8 @@ They are of one build: `build_info.build_id` is the same in each.
   record (`record`). This is the database to use.
 - `as_extracted.db` holds every reading of every file, before anything was
   merged or left out, under the same ids. It is there to check a decision.
+  It also holds the flat dilatometer tests (`dilatometer`,
+  `dilatometer_reading`).
 - `site_context.db` holds the names of each record's place
   (`record_place_name`) and the value of each model at it (`model`,
   `record_model_value`, and the view `record_model_values` with a column for
@@ -546,11 +560,12 @@ number there (`source_record_id`, as text).
 
 ### Ids
 
-Every record, sounding, borehole reading and velocity profile has an id that
-it keeps from one build to the next, in both databases: records from
-10,000,001, soundings from 20,000,001, boreholes from 30,000,001 and
-velocity profiles from 40,000,001. The ids are kept in a registry,
-`state/id_registry.db`, which each build reads and extends.
+Every record, sounding, borehole reading, velocity profile and dilatometer
+test has an id that it keeps from one build to the next, in both databases:
+records from 10,000,001, soundings from 20,000,001, boreholes from
+30,000,001, velocity profiles from 40,000,001 and dilatometer tests from
+50,000,001. The ids are kept in a registry, `state/id_registry.db`, which
+each build reads and extends.
 
 - The first build of a workspace is told that it is the first:
   `gex build-db my-workspace --first-build`. Every later build needs the

@@ -635,8 +635,7 @@ Changes that alter what the package produces or how it is used.
   beside each reading (the indices and the interpreted soil properties, as
   written), and a report of every sheet. Three layouts are read, each by
   its exact row of names; any other table is refused and reported. `gex
-  extract` without `--only` runs this kind too, after the others. The
-  databases do not hold the tests yet.
+  extract` without `--only` runs this kind too, after the others.
   - Where no workbook of a record gives a test, the groups `DMTG` and
     `DMTT` of its AGS file are read, and such a test is marked
     (`source_kind` `AGS file`). Readings that a file heads bar are stored
@@ -655,9 +654,26 @@ Changes that alter what the package produces or how it is used.
   `source_kind` (`file of the investigation` or `AGS file`), `location` and
   `test`, and `velocity_measurements.csv` the new columns `location` and
   `test`; a profile of an AGS file has no column number or header row. The
-  stage reads the record's type from the index (`Type`). The databases are
-  not built from these columns yet: run `gex extract --only velocity` again
-  before the next `gex build-db` of a later version.
+  stage reads the record's type from the index (`Type`).
+- `gex build-db` puts the dilatometer tests into `as_extracted.db`: the
+  tables `dilatometer` (a row a test, with the membrane calibrations, the
+  comment of its file and the water level, collapse depth and predrill
+  depth found beside it) and `dilatometer_reading` (depth, A, B, C, p0, p1,
+  p2). A test has an id from 50,000,001 that it keeps from one build to
+  the next, and the values beside it are findings (`finding.test_kind`
+  `dilatometer`) linked by `value_source`. `velocity_profile` has the new
+  columns `source_kind` (`file of the investigation` or `AGS file`) and
+  `source_location` (the location and test of an AGS file). The curated
+  database does not hold the tests yet.
+  - The shape of the databases is now version 3
+    (`build_info.schema_version`). `gex curate`, `gex combine` and
+    `geotech_extract.read` refuse a database of version 2 and say so; a
+    build with the registry of a build of version 2 gives every record,
+    sounding, borehole and velocity profile the id it had.
+  - A workspace that was extracted by an earlier version is refused by
+    `gex build-db` before a database is begun, with what to run: `gex
+    extract --only dilatometer` (it has no dilatometer results) and `gex
+    extract --only velocity` (its velocity results lack the new columns).
 - `geotech_extract.read`: the databases as pandas tables, following merged
   records and folded copies to the row that holds the data.
 - `gex combine`: the curated database and the site context in one file.

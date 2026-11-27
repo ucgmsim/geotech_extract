@@ -850,8 +850,10 @@ def build_databases(
     Raises
     ------
     PipelineError
-        If an extraction result the database needs is missing, or the
-        borehole stage did not end (no database is begun); if the build
+        If an extraction result the database needs is missing (for the
+        results of the dilatometer stage, which an earlier version of the
+        extraction did not write, the error names the kind to extract), or
+        the borehole stage did not end (no database is begun); if the build
         cannot number its readings as the builds before it did (there is
         no registry of ids and this is not said to be the first build, a
         registry is there and it is, or the registry is behind the
@@ -884,6 +886,14 @@ def build_databases(
     _require(layout.spt_ags_groundwater, "the report of water readings", "gex extract")
     _require(layout.velocity_columns, "the report of velocity columns", "gex extract")
     _require(layout.velocity_measurements, "the velocity readings", "gex extract")
+    # A workspace extracted before there was a dilatometer stage has every
+    # result but these: it is told the one kind of extraction that is owed.
+    for path, what in (
+        (layout.dilatometer_tests, "the dilatometer tests"),
+        (layout.dilatometer_readings, "the readings of the dilatometer tests"),
+        (layout.dilatometer_findings, "the findings of the dilatometer tests"),
+    ):
+        _require(path, what, "gex extract --only dilatometer")
 
     from datetime import UTC, datetime
 
@@ -950,6 +960,9 @@ def build_databases(
                 groundwater_readings=layout.spt_ags_groundwater,
                 velocity_columns=layout.velocity_columns,
                 velocity_readings=layout.velocity_measurements,
+                dilatometer_tests=layout.dilatometer_tests,
+                dilatometer_readings=layout.dilatometer_readings,
+                dilatometer_findings=layout.dilatometer_findings,
             ),
             info,
             config.source,

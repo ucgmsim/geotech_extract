@@ -421,3 +421,301 @@ def test_a_finding_of_a_record_that_is_not_known_stops_the_load(
 
     with pytest.raises(InputError, match="9"):
         findings.load_cpt(connection, _findings_file(tmp_path, rows), RECORDS, CPT_IDS)
+
+
+# The findings of the dilatometer stage: the columns of the CPT findings, and
+# the sheet, name and push of the test each is of.
+DILATOMETER_COLUMNS = [*FINDING_COLUMNS, "test_sheet_name", "test_name", "push"]
+WORKBOOK = "SDMT_54605_Raw01.xlsx"
+AGS = "SDMT_54605_AGS01.ags"
+OF_THE_WORKBOOK = ("DMT Data", "SDMT-02", "1")
+OF_THE_AGS_FILE = ("DMTT", "SDMT-211", "2")
+DILATOMETER_IDS = {
+    (54605, WORKBOOK, *OF_THE_WORKBOOK): 50_000_001,
+    (54605, AGS, *OF_THE_AGS_FILE): 50_000_002,
+}
+
+
+@pytest.fixture
+def with_tests(connection: sqlite3.Connection) -> sqlite3.Connection:
+    """The database with two dilatometer tests of record 54605, no value beside them."""
+    for (_, file, sheet, name, push), number in DILATOMETER_IDS.items():
+        connection.execute(
+            "insert into dilatometer (dilatometer_id, record_id, sounding_match,"
+            " source_file, source_sheet, test_name, push, source_kind)"
+            " values (?, 10000001, 'matched', ?, ?, ?, ?, ?)",
+            (
+                number,
+                file,
+                sheet,
+                name,
+                push,
+                "AGS file" if file == AGS else "file of the investigation",
+            ),
+        )
+    return connection
+
+
+def _of_a_dilatometer(tmp_path: Path, rows: list[tuple]) -> Path:
+    path = tmp_path / "dilatometer findings.csv"
+    pd.DataFrame(rows, columns=pd.Index(DILATOMETER_COLUMNS)).to_csv(path, index=False)
+    return path
+
+
+def _beside(connection: sqlite3.Connection, dilatometer_id: int) -> tuple:
+    return connection.execute(
+        "select measured_gwl_m, measured_gwl_kind, assumed_gwl_m, assumed_gwl_kind,"
+        " collapse_depth_m, predrill_depth_m from dilatometer where dilatometer_id = ?",
+        (dilatometer_id,),
+    ).fetchone()
+
+
+def test_a_finding_of_a_dilatometer_test_is_a_row_with_where_it_was_read(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    rows = [
+        (54605, WORKBOOK, "DMT-Setup ", "predrill_depth", 0.0, "stated", "Predrill (m)", "0", 0, 0, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "DMT-Setup ", "groundwater_level", 1.5, "assumed", "Water Level (m)", "1.5", 0, 1, None, *OF_THE_WORKBOOK),
+        (54605, AGS, "DMTG", "groundwater_level", 6.0, "stated", "DMTG_WAT", "6.00", None, None, None, *OF_THE_AGS_FILE),
+    ]  # fmt: skip
+
+    written = findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert written == 3
+    # The name of a sheet is kept as the file has it, hyphen and space and all.
+    assert with_tests.execute(
+        "select finding_id, record_id, test_kind, source_file, source_sheet, label_row,"
+        " label_column, quantity, value, kind, label_as_written, value_as_written, note"
+        " from finding order by finding_id"
+    ).fetchall() == [
+        (1, 10_000_001, "dilatometer", WORKBOOK, "DMT-Setup ", 0, 0, "predrill depth", 0.0, "stated", "Predrill (m)", "0", None),
+        (2, 10_000_001, "dilatometer", WORKBOOK, "DMT-Setup ", 0, 1, "groundwater level", 1.5, "assumed", "Water Level (m)", "1.5", None),
+        (3, 10_000_001, "dilatometer", AGS, "DMTG", None, None, "groundwater level", 6.0, "stated", "DMTG_WAT", "6.00", None),
+    ]  # fmt: skip
+    assert schema.type_faults(with_tests) == []
+    assert with_tests.execute("pragma foreign_key_check").fetchall() == []
+
+
+def test_a_finding_fills_the_column_of_its_dilatometer_test_and_is_linked(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    rows = [
+        (54605, WORKBOOK, "DMT Setup", "predrill_depth", 0.0, "stated", "Predrill (m)", "0", 0, 0, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "DMT Setup", "groundwater_level", 1.5, "assumed", "Water Level (m)", "1.5", 0, 1, None, *OF_THE_WORKBOOK),
+        (54605, AGS, "DMTG", "groundwater_level", 6.0, "stated", "DMTG_WAT", "6.00", None, None, None, *OF_THE_AGS_FILE),
+        (54605, AGS, "DMTG", "collapse_depth", 2.5, "stated", "DMTG_COLL", "2.5", None, None, None, *OF_THE_AGS_FILE),
+    ]  # fmt: skip
+
+    findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    # A predrill of 0 is a predrill depth of 0, not an empty cell.
+    assert _beside(with_tests, 50_000_001) == (None, None, 1.5, "assumed", None, 0.0)
+    assert _beside(with_tests, 50_000_002) == (6.0, "stated", None, None, 2.5, None)
+    assert with_tests.execute(
+        "select test_kind, test_id, finding_id, quantity from value_source"
+        " order by finding_id"
+    ).fetchall() == [
+        ("dilatometer", 50_000_001, 1, "predrill depth"),
+        ("dilatometer", 50_000_001, 2, "groundwater level"),
+        ("dilatometer", 50_000_002, 3, "groundwater level"),
+        ("dilatometer", 50_000_002, 4, "collapse depth"),
+    ]
+    assert schema.type_faults(with_tests) == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("measured", (0.8, "measured", None, None, None, None)),
+        ("derived", (0.8, "derived", None, None, None, None)),
+        ("stated", (0.8, "stated", None, None, None, None)),
+        ("assumed", (None, None, 0.8, "assumed", None, None)),
+        ("estimated", (None, None, 0.8, "estimated", None, None)),
+    ],
+)
+def test_a_level_of_a_dilatometer_test_is_kept_apart_by_how_the_file_gives_it(
+    tmp_path: Path, with_tests: sqlite3.Connection, kind: str, expected: tuple
+) -> None:
+    rows = [
+        (54605, WORKBOOK, "DMT Setup", "groundwater_level", 0.8, kind, "Water Level (m)", "0.8", 0, 1, None, *OF_THE_WORKBOOK),
+    ]  # fmt: skip
+
+    findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert _beside(with_tests, 50_000_001) == expected
+
+
+def test_a_measured_and_an_assumed_level_of_one_dilatometer_test_are_both_held(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    rows = [
+        (54605, WORKBOOK, "DMT Setup", "groundwater_level", 0.8, "measured", "Water Level (m)", "0.8", 0, 1, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "Information", "groundwater_level", 1.0, "assumed", "Assumed GWL:", "1", 15, 0, None, *OF_THE_WORKBOOK),
+    ]  # fmt: skip
+
+    findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert _beside(with_tests, 50_000_001) == (0.8, "measured", 1.0, "assumed", None, None)  # fmt: skip
+    assert len(_links(with_tests)) == 2
+
+
+def test_of_two_findings_for_one_column_of_a_dilatometer_test_the_first_holds(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    """As for a sounding: the first in the order of the stage; the other stays a finding."""
+    rows = [
+        (54605, WORKBOOK, "DMT Setup", "groundwater_level", 0.8, "measured", "Water Level (m)", "0.8", 0, 1, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "Seismic Setup", "groundwater_level", 1.2, "stated", "Water Level (m)", "1.2", 0, 3, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "Seismic Setup", "groundwater_level", 0.8, "measured", "Water Level (m)", "0.8", 0, 3, None, *OF_THE_WORKBOOK),
+    ]  # fmt: skip
+
+    written = findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert written == 3
+    assert _beside(with_tests, 50_000_001)[:2] == (0.8, "measured")
+    assert _links(with_tests) == [
+        (50_000_001, "groundwater level", "measured", 0.8, "0.8")
+    ]
+    assert with_tests.execute("select finding_id from value_source").fetchall() == [
+        (1,)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "kind", "note"),
+    [
+        (None, "not given", "its origin is said to be unknown"),
+        (None, "refused", "not a number"),
+    ],
+)
+def test_a_finding_that_there_is_no_value_of_a_dilatometer_test_fills_nothing(
+    tmp_path: Path,
+    with_tests: sqlite3.Connection,
+    value: float | None,
+    kind: str,
+    note: str,
+) -> None:
+    rows = [
+        (54605, WORKBOOK, "DMT Setup", "groundwater_level", value, kind, "Water Level (m)", "about 2", 0, 1, note, *OF_THE_WORKBOOK),
+    ]  # fmt: skip
+
+    findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert with_tests.execute("select kind, value, note from finding").fetchall() == [
+        (kind, None, note)
+    ]
+    assert _beside(with_tests, 50_000_001) == (None,) * 6
+    assert _links(with_tests) == []
+
+
+def test_a_finding_of_no_dilatometer_test_is_kept_and_not_linked(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    """A sheet of details that names none of the tests of its workbook."""
+    rows = [
+        (54605, WORKBOOK, "Test Information", "groundwater_level", 0.2, "assumed", "Assumed GWL:", "0.2", 15, 0, None, None, None, None),
+    ]  # fmt: skip
+
+    written = findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert written == 1
+    assert with_tests.execute(
+        "select record_id, test_kind, value from finding"
+    ).fetchall() == [(10_000_001, "dilatometer", 0.2)]
+    assert _links(with_tests) == []
+    assert _beside(with_tests, 50_000_001) == (None,) * 6
+    assert _beside(with_tests, 50_000_002) == (None,) * 6
+
+
+def test_a_value_that_a_dilatometer_test_has_no_column_for_is_a_finding_without_a_link(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    rows = [
+        (54605, WORKBOOK, "DMT Setup", "cone_area_ratio", 0.8, "stated", "Area ratio", "0.8", 0, 4, None, *OF_THE_WORKBOOK),
+    ]  # fmt: skip
+
+    findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert with_tests.execute("select count(*) from finding").fetchall() == [(1,)]
+    assert _links(with_tests) == []
+
+
+def test_the_findings_of_the_dilatometer_tests_are_numbered_on(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    findings.load_cpt(with_tests, _findings_file(tmp_path, OF_54605), RECORDS, CPT_IDS)
+    rows = [
+        (54605, WORKBOOK, "DMT Setup", "predrill_depth", 1.5, "stated", "Predrill (m)", "1.5", 0, 0, None, *OF_THE_WORKBOOK),
+    ]  # fmt: skip
+
+    findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert with_tests.execute(
+        "select max(finding_id), count(*) from finding"
+    ).fetchone() == (6, 6)
+    assert with_tests.execute(
+        "select test_kind, test_id from value_source where finding_id = 6"
+    ).fetchall() == [("dilatometer", 50_000_001)]
+
+
+def test_a_finding_of_a_dilatometer_test_that_has_no_row_stops_the_load(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    """The findings and the tests are then not of one run of the stage."""
+    rows = [
+        (54605, WORKBOOK, "DMT Setup", "predrill_depth", 1.5, "stated", "Predrill (m)", "1.5", 0, 0, None, "DMT Data", "SDMT-03", "1"),
+    ]  # fmt: skip
+
+    with pytest.raises(InputError, match="gex extract --only dilatometer") as refused:
+        findings.load_dilatometer(
+            with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+        )
+
+    assert "SDMT-03" in str(refused.value)
+
+
+def test_a_dilatometer_finding_of_a_record_that_is_not_known_stops_the_load(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    rows = [
+        (9, "a.xlsx", "DMT Setup", "predrill_depth", 0.0, "stated", "Predrill (m)", "0", 0, 0, None, None, None, None),
+    ]  # fmt: skip
+
+    with pytest.raises(InputError, match="9"):
+        findings.load_dilatometer(
+            with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+        )
+
+
+def test_a_file_of_dilatometer_findings_without_the_test_of_each_is_refused(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    path = _of_a_dilatometer(tmp_path, [])
+    pd.read_csv(path).drop(columns="push").to_csv(path, index=False)
+
+    with pytest.raises(InputError, match="gex extract --only dilatometer"):
+        findings.load_dilatometer(with_tests, path, RECORDS, DILATOMETER_IDS)
+
+
+def test_the_dilatometer_stage_writes_the_columns_the_findings_are_read_by() -> None:
+    from geotech_extract.dilatometer.run import FINDINGS_COLUMNS
+
+    assert list(FINDINGS_COLUMNS) == DILATOMETER_COLUMNS

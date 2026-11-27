@@ -147,7 +147,7 @@ CREATE TABLE density_layer (
     FOREIGN KEY (borehole_id) REFERENCES borehole (borehole_id)
 ) WITHOUT ROWID;
 
--- A measured profile of wave velocity: the velocity of one wave from one column of one sheet.
+-- A measured profile of wave velocity: the velocity of one wave from one column of one sheet, or from one test of an AGS file.
 CREATE TABLE velocity_profile (
     velocity_profile_id INTEGER NOT NULL CHECK (typeof(velocity_profile_id) = 'integer' AND velocity_profile_id BETWEEN 40000001 AND 50000000),
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
@@ -157,6 +157,8 @@ CREATE TABLE velocity_profile (
     source_file TEXT NOT NULL CHECK (typeof(source_file) = 'text' AND length(source_file) > 0),
     source_sheet TEXT CHECK (source_sheet IS NULL OR (typeof(source_sheet) = 'text' AND length(source_sheet) > 0)),
     source_column TEXT NOT NULL CHECK (typeof(source_column) = 'text' AND length(source_column) > 0),
+    source_location TEXT CHECK (source_location IS NULL OR (typeof(source_location) = 'text' AND length(source_location) > 0)),
+    source_kind TEXT NOT NULL CHECK (typeof(source_kind) = 'text' AND length(source_kind) > 0 AND source_kind IN ('file of the investigation', 'AGS file')),
     test_comment TEXT CHECK (test_comment IS NULL OR (typeof(test_comment) = 'text' AND length(test_comment) > 0)),
     PRIMARY KEY (velocity_profile_id),
     FOREIGN KEY (record_id) REFERENCES record (record_id)
@@ -178,11 +180,51 @@ CREATE TABLE velocity_reading (
     FOREIGN KEY (velocity_profile_id) REFERENCES velocity_profile (velocity_profile_id)
 ) WITHOUT ROWID;
 
+-- A flat dilatometer test: the readings of one push of the blade, with the values its file gives beside them.
+CREATE TABLE dilatometer (
+    dilatometer_id INTEGER NOT NULL CHECK (typeof(dilatometer_id) = 'integer' AND dilatometer_id BETWEEN 50000001 AND 60000000),
+    record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
+    sounding_match TEXT NOT NULL CHECK (typeof(sounding_match) = 'text' AND length(sounding_match) > 0 AND sounding_match IN ('matched', 'only', 'unmatched')),
+    source_file TEXT NOT NULL CHECK (typeof(source_file) = 'text' AND length(source_file) > 0),
+    source_sheet TEXT CHECK (source_sheet IS NULL OR (typeof(source_sheet) = 'text' AND length(source_sheet) > 0)),
+    test_name TEXT CHECK (test_name IS NULL OR (typeof(test_name) = 'text' AND length(test_name) > 0)),
+    push TEXT CHECK (push IS NULL OR (typeof(push) = 'text' AND length(push) > 0)),
+    source_kind TEXT NOT NULL CHECK (typeof(source_kind) = 'text' AND length(source_kind) > 0 AND source_kind IN ('file of the investigation', 'AGS file')),
+    membrane_calibration_a_kpa REAL CHECK (membrane_calibration_a_kpa IS NULL OR (typeof(membrane_calibration_a_kpa) = 'real')),
+    membrane_calibration_b_kpa REAL CHECK (membrane_calibration_b_kpa IS NULL OR (typeof(membrane_calibration_b_kpa) = 'real')),
+    test_comment TEXT CHECK (test_comment IS NULL OR (typeof(test_comment) = 'text' AND length(test_comment) > 0)),
+    measured_gwl_m REAL CHECK (measured_gwl_m IS NULL OR (typeof(measured_gwl_m) = 'real')),
+    measured_gwl_kind TEXT CHECK (measured_gwl_kind IS NULL OR (typeof(measured_gwl_kind) = 'text' AND length(measured_gwl_kind) > 0 AND measured_gwl_kind IN ('measured', 'derived', 'stated'))),
+    assumed_gwl_m REAL CHECK (assumed_gwl_m IS NULL OR (typeof(assumed_gwl_m) = 'real')),
+    assumed_gwl_kind TEXT CHECK (assumed_gwl_kind IS NULL OR (typeof(assumed_gwl_kind) = 'text' AND length(assumed_gwl_kind) > 0 AND assumed_gwl_kind IN ('estimated', 'assumed'))),
+    collapse_depth_m REAL CHECK (collapse_depth_m IS NULL OR (typeof(collapse_depth_m) = 'real')),
+    predrill_depth_m REAL CHECK (predrill_depth_m IS NULL OR (typeof(predrill_depth_m) = 'real')),
+    PRIMARY KEY (dilatometer_id),
+    FOREIGN KEY (record_id) REFERENCES record (record_id)
+);
+
+CREATE INDEX dilatometer_by_record_id ON dilatometer (record_id);
+
+-- One reading of a dilatometer test: what was read at one depth, and the pressures the file corrects it to.
+CREATE TABLE dilatometer_reading (
+    dilatometer_id INTEGER NOT NULL CHECK (typeof(dilatometer_id) = 'integer'),
+    reading_number INTEGER NOT NULL CHECK (typeof(reading_number) = 'integer'),
+    depth_m REAL NOT NULL CHECK (typeof(depth_m) = 'real'),
+    a_kpa REAL CHECK (a_kpa IS NULL OR (typeof(a_kpa) = 'real')),
+    b_kpa REAL CHECK (b_kpa IS NULL OR (typeof(b_kpa) = 'real')),
+    c_kpa REAL CHECK (c_kpa IS NULL OR (typeof(c_kpa) = 'real')),
+    p0_kpa REAL CHECK (p0_kpa IS NULL OR (typeof(p0_kpa) = 'real')),
+    p1_kpa REAL CHECK (p1_kpa IS NULL OR (typeof(p1_kpa) = 'real')),
+    p2_kpa REAL CHECK (p2_kpa IS NULL OR (typeof(p2_kpa) = 'real')),
+    PRIMARY KEY (dilatometer_id, reading_number),
+    FOREIGN KEY (dilatometer_id) REFERENCES dilatometer (dilatometer_id)
+) WITHOUT ROWID;
+
 -- A value that a reader found beside a test, whether or not it became the value of the test.
 CREATE TABLE finding (
     finding_id INTEGER NOT NULL CHECK (typeof(finding_id) = 'integer'),
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
-    test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole')),
+    test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'dilatometer')),
     source_file TEXT NOT NULL CHECK (typeof(source_file) = 'text' AND length(source_file) > 0),
     source_sheet TEXT CHECK (source_sheet IS NULL OR (typeof(source_sheet) = 'text' AND length(source_sheet) > 0)),
     label_row INTEGER CHECK (label_row IS NULL OR (typeof(label_row) = 'integer')),
@@ -201,7 +243,7 @@ CREATE INDEX finding_by_record_id ON finding (record_id);
 
 -- The finding that gave a value of a test: one finding can give its value to several tests of a record.
 CREATE TABLE value_source (
-    test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole')),
+    test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'dilatometer')),
     test_id INTEGER NOT NULL CHECK (typeof(test_id) = 'integer'),
     finding_id INTEGER NOT NULL CHECK (typeof(finding_id) = 'integer'),
     quantity TEXT NOT NULL CHECK (typeof(quantity) = 'text' AND length(quantity) > 0 AND quantity IN ('groundwater level', 'collapse depth', 'predrill depth', 'cone area ratio', 'termination reason', 'hammer efficiency')),
@@ -238,7 +280,7 @@ CREATE INDEX merged_record_by_into_record_id ON merged_record (into_record_id);
 
 -- A reading that is not a row of its own, because another reading stands for the same test.
 CREATE TABLE merged_test (
-    test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'velocity_profile')),
+    test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'velocity_profile', 'dilatometer')),
     merged_test_id INTEGER NOT NULL CHECK (typeof(merged_test_id) = 'integer'),
     into_test_id INTEGER NOT NULL CHECK (typeof(into_test_id) = 'integer'),
     rule TEXT NOT NULL CHECK (typeof(rule) = 'text' AND length(rule) > 0 AND rule IN ('same sounding in one record', 'AGS and PDF of one borehole', 'same test in a merged record', 'same profile in one record')),
@@ -250,7 +292,7 @@ CREATE INDEX merged_test_by_test_kind_and_into_test_id ON merged_test (test_kind
 
 -- A reading that was left out of the curated database for a fault of its data.
 CREATE TABLE rejected_test (
-    test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'velocity_profile')),
+    test_kind TEXT NOT NULL CHECK (typeof(test_kind) = 'text' AND length(test_kind) > 0 AND test_kind IN ('cpt', 'borehole', 'velocity_profile', 'dilatometer')),
     test_id INTEGER NOT NULL CHECK (typeof(test_id) = 'integer'),
     record_id INTEGER NOT NULL CHECK (typeof(record_id) = 'integer'),
     reason TEXT NOT NULL CHECK (typeof(reason) = 'text' AND length(reason) > 0 AND reason IN ('constant column')),
@@ -310,7 +352,7 @@ CREATE TABLE record_model_value (
 
 -- An id that an earlier build gave to a record or a reading that is not in this build.
 CREATE TABLE retired_id (
-    kind TEXT NOT NULL CHECK (typeof(kind) = 'text' AND length(kind) > 0 AND kind IN ('record', 'cpt', 'borehole', 'velocity_profile')),
+    kind TEXT NOT NULL CHECK (typeof(kind) = 'text' AND length(kind) > 0 AND kind IN ('record', 'cpt', 'borehole', 'velocity_profile', 'dilatometer')),
     id INTEGER NOT NULL CHECK (typeof(id) = 'integer'),
     record_id INTEGER CHECK (record_id IS NULL OR (typeof(record_id) = 'integer')),
     was TEXT NOT NULL CHECK (typeof(was) = 'text' AND length(was) > 0),
@@ -321,7 +363,7 @@ CREATE TABLE retired_id (
 
 -- Every id ever given, with what it was given to: a copy of the registry from which the next build numbers.
 CREATE TABLE id_registry (
-    kind TEXT NOT NULL CHECK (typeof(kind) = 'text' AND length(kind) > 0 AND kind IN ('record', 'cpt', 'borehole', 'velocity_profile')),
+    kind TEXT NOT NULL CHECK (typeof(kind) = 'text' AND length(kind) > 0 AND kind IN ('record', 'cpt', 'borehole', 'velocity_profile', 'dilatometer')),
     id INTEGER NOT NULL CHECK (typeof(id) = 'integer'),
     source TEXT NOT NULL CHECK (typeof(source) = 'text' AND length(source) > 0),
     source_record_id TEXT NOT NULL CHECK (typeof(source_record_id) = 'text' AND length(source_record_id) > 0),

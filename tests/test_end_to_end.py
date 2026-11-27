@@ -19,10 +19,13 @@ from geotech_extract.pipeline import Layout, PipelineError
 from geotech_extract.workspace import Workspace
 from tests import synthetic_workspace
 from tests.cpt import synthetic as cpt_files
+from tests.dilatometer import synthetic as dilatometer_files
 from tests.synthetic_workspace import (
     AGS_BOREHOLE,
     CPT,
     CPT_COPY,
+    DILATOMETER,
+    DILATOMETER_AGS,
     NO_FILES,
     PDF_BOREHOLE,
     RECORDS,
@@ -241,6 +244,95 @@ def test_a_second_extraction_leaves_nothing_of_the_first(workspace: Workspace) -
     assert _names(layout.spt_ags_warnings_dir) == ["all_spt_ags_extraction_status.csv"]
 
 
+def test_dilatometer_tests_go_from_source_files_to_the_as_extracted_database(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    # One record has the workbook of its test, with the shear wave velocities
+    # on a sheet beside it; the other has nothing but an AGS file.
+    velocity_files.write_workbook(
+        workspace.files_dir / str(DILATOMETER) / "SDMT_7_Raw01.xlsx",
+        {
+            **dilatometer_files.newer_workbook("SDMT-01"),
+            "Seismic Data": velocity_files.SEISMIC,
+        },
+    )
+    of_the_ags_file = workspace.files_dir / str(DILATOMETER_AGS) / "SDMT_8_AGS01.ags"
+    of_the_ags_file.parent.mkdir(parents=True)
+    of_the_ags_file.write_text(
+        dilatometer_files.ags4(dilatometer_files.point_groups("SDMT-02"))
+    )
+
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root, "--workers", 2)
+    built = _gex("build-db", workspace.root, "--first-build")
+
+    assert "dilatometers=2" in built
+    extracted = layout.as_extracted_db
+    with contextlib.closing(sqlite3.connect(extracted)) as connection:
+        tests = connection.execute(
+            "select r.source_record_id, r.source_type, d.dilatometer_id,"
+            " d.source_kind, d.source_sheet, d.test_name, d.push, d.sounding_match,"
+            " d.membrane_calibration_a_kpa, d.membrane_calibration_b_kpa,"
+            " d.measured_gwl_m, d.measured_gwl_kind, d.assumed_gwl_m,"
+            " d.assumed_gwl_kind, d.predrill_depth_m,"
+            " (select count(*) from dilatometer_reading g"
+            "  where g.dilatometer_id = d.dilatometer_id)"
+            " from dilatometer d join record r using (record_id) order by 3"
+        ).fetchall()
+        readings = connection.execute(
+            "select depth_m, a_kpa, b_kpa, c_kpa, p0_kpa, p1_kpa, p2_kpa"
+            " from dilatometer_reading where dilatometer_id = 50000001"
+            " order by reading_number"
+        ).fetchall()
+        linked = connection.execute(
+            "select v.test_id, f.quantity, f.kind, f.value, f.source_sheet"
+            " from value_source v join finding f using (finding_id)"
+            " where v.test_kind = 'dilatometer' order by v.test_id, f.finding_id"
+        ).fetchall()
+        profiles = connection.execute(
+            "select r.source_record_id, p.source_kind, p.source_sheet,"
+            " p.source_column, p.source_location from velocity_profile p"
+            " join record r using (record_id) order by p.velocity_profile_id"
+        ).fetchall()
+        faults = schema.type_faults(connection)
+        orphans = connection.execute("pragma foreign_key_check").fetchall()
+    count = len(dilatometer_files.READINGS)
+    assert tests == [
+        ("7", "DMT", 50_000_001, "file of the investigation", "DMT Data", "SDMT-01", "1", "matched", dilatometer_files.DELTA_A, dilatometer_files.DELTA_B, None, None, 3.0, "assumed", 1.5, count),
+        ("8", "DMT", 50_000_002, "AGS file", "DMTT", "SDMT-02", "1", "matched", dilatometer_files.DELTA_A, dilatometer_files.DELTA_B, 0.8, "measured", None, None, 1.5, count),
+    ]  # fmt: skip
+    # Each reading as the workbook has it: an empty cell is empty.
+    assert readings == [
+        tuple(None if cell is None else float(cell) for cell in reading)
+        for reading in dilatometer_files.READINGS
+    ]
+    assert linked == [
+        (50_000_001, "predrill depth", "stated", 1.5, "DMT Setup"),
+        (50_000_001, "groundwater level", "assumed", 3.0, "DMT Setup"),
+        (50_000_002, "predrill depth", "stated", 1.5, "DMTG"),
+        (50_000_002, "groundwater level", "measured", 0.8, "DMTG"),
+    ]
+    # The workbook gives its record a profile; the AGS file gives one where
+    # no workbook does, and says where in the file it is.
+    assert profiles == [
+        ("7", "file of the investigation", "Seismic Data", "Vs (m/s)", None),
+        ("8", "AGS file", "DMTT", "DMTT_SWV", "SDMT-02, test 1"),
+    ]
+    assert (faults, orphans) == ([], [])
+    # No person of the workbook or of the AGS file is in the database.
+    dump = "\n".join(sqlite3.connect(extracted).iterdump())
+    for person in dilatometer_files.PEOPLE:
+        assert person not in dump
+
+    # A second build gives every test the id it had.
+    _gex("build-db", workspace.root)
+    assert _column(extracted, "select dilatometer_id from dilatometer order by 1") == [
+        50_000_001,
+        50_000_002,
+    ]
+
+
 def test_velocity_profiles_go_from_source_files_to_the_databases(
     workspace: Workspace,
 ) -> None:
@@ -308,6 +400,8 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
         PDF_BOREHOLE: 0,
         NO_FILES: 0,
         SEISMIC_ONLY: 1,
+        DILATOMETER: 0,
+        DILATOMETER_AGS: 0,
     }
     assert summary["vp_profile_count"].sum() == 0
 
@@ -458,7 +552,9 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     assert "as_extracted.db" in _gex("build-db", workspace.root, "--first-build")
     assert "curated.db" in _gex("curate", workspace.root)
     _gex("combine", workspace.root)
-    assert "record_summary.csv: 6 records" in _gex("summary", workspace.root)
+    assert f"record_summary.csv: {len(RECORDS)} records" in _gex(
+        "summary", workspace.root
+    )
     # A combined file is not written over, and another name is taken.
     refused = runner.invoke(app, ["combine", str(workspace.root)])
     assert refused.exit_code == 1
@@ -505,6 +601,8 @@ def test_the_whole_chain_from_source_files_to_the_summary(
         PDF_BOREHOLE: "has data",
         NO_FILES: "no data",
         SEISMIC_ONLY: "no data",
+        DILATOMETER: "no data",
+        DILATOMETER_AGS: "no data",
     }
 
     # A registry that is lost is made again from the database, and the
@@ -540,3 +638,54 @@ def test_results_that_a_build_cannot_use_are_refused_in_one_line(
     assert not layout.as_extracted_db.exists()
     assert not layout.site_context_db.exists()
     assert not layout.id_registry.exists()
+
+
+def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(
+    workspace: Workspace,
+) -> None:
+    """Its velocity results lack what the stage now writes, and it has no dilatometer results."""
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+    _gex("build-db", workspace.root, "--first-build")
+    before = (layout.as_extracted_db.read_bytes(), layout.id_registry.read_bytes())
+    # As the extraction of the version before left the workspace.
+    for path, columns in (
+        (layout.velocity_columns, ["source_kind", "location", "test"]),
+        (layout.velocity_measurements, ["location", "test"]),
+    ):
+        pd.read_csv(path).drop(columns=columns).to_csv(path, index=False)
+    kept = layout.dilatometer_tests.parent.rename(workspace.root / "set aside")
+
+    refused = runner.invoke(app, ["build-db", str(workspace.root)])
+
+    assert refused.exit_code == 1
+    assert "the dilatometer tests not found" in refused.output
+    assert "`gex extract --only dilatometer` first" in refused.output
+    assert "Traceback" not in refused.output
+
+    kept.rename(layout.dilatometer_tests.parent)
+    refused = runner.invoke(app, ["build-db", str(workspace.root)])
+
+    assert refused.exit_code == 1
+    assert refused.output.startswith("Error: the databases were not built: ")
+    assert "velocity_columns.csv lacks the columns" in refused.output
+    assert "gex extract --only velocity" in refused.output
+    assert "Traceback" not in refused.output
+    # The databases and the registry of the build before stay as they were,
+    # and nothing is left beside them.
+    assert (
+        layout.as_extracted_db.read_bytes(),
+        layout.id_registry.read_bytes(),
+    ) == before
+    assert not [
+        path.name
+        for path in layout.as_extracted_db.parent.iterdir()
+        if path.name.endswith(".part")
+    ]
+
+    # What it is told to run makes the build go through, with every id as it was.
+    ids = _column(layout.as_extracted_db, "select cpt_id from cpt order by 1")
+    _gex("extract", workspace.root, "--only", "velocity")
+    _gex("build-db", workspace.root)
+    assert _column(layout.as_extracted_db, "select cpt_id from cpt order by 1") == ids

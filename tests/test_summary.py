@@ -17,6 +17,8 @@ from tests.synthetic_workspace import (
     AGS_BOREHOLE,
     CPT,
     CPT_COPY,
+    DILATOMETER,
+    DILATOMETER_AGS,
     NO_FILES,
     PDF_BOREHOLE,
     SEISMIC_ONLY,
@@ -115,7 +117,10 @@ def test_every_record_of_the_index_has_a_row(table: pd.DataFrame) -> None:
         PDF_BOREHOLE,
         NO_FILES,
         SEISMIC_ONLY,
+        DILATOMETER,
+        DILATOMETER_AGS,
     ]
+    # The two dilatometer records of the workspace have no file.
     assert table["availability"].tolist() == [
         "has data",
         "merged",
@@ -123,6 +128,8 @@ def test_every_record_of_the_index_has_a_row(table: pd.DataFrame) -> None:
         "has data",
         "no data",
         "has data",
+        "no data",
+        "no data",
     ]
     assert set(table["source_status"]) == {"listed"}
     # The record that no file gave data of was never numbered.

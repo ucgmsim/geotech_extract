@@ -53,6 +53,16 @@ def test_the_sql_in_the_package_is_the_sql_of_the_shape() -> None:
     assert packaged == "\n\n".join(schema.statements()) + "\n"
 
 
+def test_the_shape_with_the_dilatometer_tests_has_a_version_of_its_own() -> None:
+    """A database of the shape before has no table of them, and says so by its version.
+
+    Version 2 had no dilatometer test and did not say what kind of file gave
+    a velocity profile: a step of this version that read such a database
+    would look for columns that it does not have.
+    """
+    assert schema.SCHEMA_VERSION == 3
+
+
 def test_no_statement_uses_a_feature_newer_than_without_rowid() -> None:
     text = "\n".join(schema.statements()).upper()
     assert " STRICT" not in text
@@ -86,7 +96,7 @@ def test_a_new_database_describes_itself(tmp_path: Path) -> None:
     ).fetchall() == [
         (
             "as extracted",
-            2,
+            schema.SCHEMA_VERSION,
             BUILD.build_id,
             "0.9.0",
             "abc1234",

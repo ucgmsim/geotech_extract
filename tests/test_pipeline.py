@@ -516,6 +516,29 @@ def test_build_databases_names_the_first_missing_input(workspace: Workspace) -> 
     (layout.spt_results_dir / "ags").mkdir(parents=True)
     with pytest.raises(PipelineError, match="the borehole stage ended.*gex extract"):
         pipeline.build_databases(workspace, config())
+
+    # A workspace whose extraction ran before there was a dilatometer stage
+    # has every other result: it is told the one command that is owed.
+    for output in (
+        layout.spt_results_complete,
+        layout.spt_ags_groundwater,
+        layout.velocity_columns,
+        layout.velocity_measurements,
+    ):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"")
+    for output, what in (
+        (layout.dilatometer_tests, "the dilatometer tests"),
+        (layout.dilatometer_readings, "the readings of the dilatometer tests"),
+        (layout.dilatometer_findings, "the findings of the dilatometer tests"),
+    ):
+        with pytest.raises(
+            PipelineError,
+            match=f"{what} not found.*`gex extract --only dilatometer` first",
+        ):
+            pipeline.build_databases(workspace, config())
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"")
     assert not layout.as_extracted_db.exists()
     assert not layout.site_context_db.exists()
 
@@ -534,6 +557,9 @@ def test_build_databases_names_a_raster_that_is_not_there(
         layout.spt_ags_groundwater,
         layout.velocity_columns,
         layout.velocity_measurements,
+        layout.dilatometer_tests,
+        layout.dilatometer_readings,
+        layout.dilatometer_findings,
     ):
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"")
@@ -560,6 +586,9 @@ def _with_the_results_in_place(workspace: Workspace) -> Layout:
         layout.spt_ags_groundwater,
         layout.velocity_columns,
         layout.velocity_measurements,
+        layout.dilatometer_tests,
+        layout.dilatometer_readings,
+        layout.dilatometer_findings,
     ):
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"")
@@ -646,11 +675,12 @@ def test_summarise_writes_a_row_for_each_record_of_the_index(
     pipeline.summarise(built.workspace, config())
 
     written = pd.read_csv(layout.record_summary)
-    assert written["source_record_id"].tolist() == [1, 2, 3, 4, 5, 6]
+    # The two dilatometer records of the workspace have no file.
+    assert written["source_record_id"].tolist() == [1, 2, 3, 4, 5, 6, 7, 8]
     assert written["availability"].value_counts().to_dict() == {
         "has data": 4,
         "merged": 1,
-        "no data": 1,
+        "no data": 3,
     }
 
 

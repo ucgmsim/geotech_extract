@@ -12,6 +12,7 @@ _SUFFIX_OF_A_UNIT = {
     "m": "_m",
     "mm": "_mm",
     "MPa": "_mpa",
+    "kPa": "_kpa",
     "m/s": "_m_per_s",
     "%": "_percent",
 }
@@ -94,6 +95,7 @@ def test_the_ranges_of_the_ids() -> None:
         "cpt": 20_000_001,
         "borehole": 30_000_001,
         "velocity_profile": 40_000_001,
+        "dilatometer": 50_000_001,
     }
     assert shape.ID_SPAN == 10_000_000
 
@@ -111,6 +113,8 @@ def test_the_tables_of_the_design_are_all_declared() -> None:
         "density_layer",
         "velocity_profile",
         "velocity_reading",
+        "dilatometer",
+        "dilatometer_reading",
         "finding",
         "value_source",
         "curation_run",
@@ -145,6 +149,138 @@ def test_the_sounding_keeps_the_measured_level_apart_from_the_assumed() -> None:
     ):
         assert name in names
     assert "has_cpt_data" not in names
+
+
+def test_a_dilatometer_test_has_the_columns_of_the_design() -> None:
+    assert _columns("dilatometer") == [
+        "dilatometer_id",
+        "record_id",
+        "sounding_match",
+        "source_file",
+        "source_sheet",
+        "test_name",
+        "push",
+        "source_kind",
+        "membrane_calibration_a_kpa",
+        "membrane_calibration_b_kpa",
+        "test_comment",
+        "measured_gwl_m",
+        "measured_gwl_kind",
+        "assumed_gwl_m",
+        "assumed_gwl_kind",
+        "collapse_depth_m",
+        "predrill_depth_m",
+    ]
+    table = shape.table("dilatometer")
+    columns = {column.name: column for column in table.columns}
+    assert table.key == ("dilatometer_id",)
+    assert columns["dilatometer_id"].id_of == "dilatometer"
+    assert ("record_id", "record", "record_id") in table.references
+    assert ("record_id",) in table.indexes
+    assert columns["sounding_match"].words == ("matched", "only", "unmatched")
+    assert columns["measured_gwl_kind"].words == labels.LEVEL_KINDS
+    assert set(columns["assumed_gwl_kind"].words) == set(labels.ASSUMED_KINDS)
+    # The push is the file's own word for it, a number or not (`2 DMT`).
+    assert columns["push"].type == "TEXT"
+    for name in ("dilatometer_id", "record_id", "sounding_match", "source_file"):
+        assert not columns[name].nullable, name
+
+
+def test_a_reading_of_a_dilatometer_holds_what_was_measured_and_nothing_derived() -> (
+    None
+):
+    table = shape.table("dilatometer_reading")
+    columns = {column.name: column for column in table.columns}
+
+    assert list(columns) == [
+        "dilatometer_id",
+        "reading_number",
+        "depth_m",
+        "a_kpa",
+        "b_kpa",
+        "c_kpa",
+        "p0_kpa",
+        "p1_kpa",
+        "p2_kpa",
+    ]
+    assert table.key == ("dilatometer_id", "reading_number")
+    assert table.without_rowid
+    assert ("dilatometer_id", "dilatometer", "dilatometer_id") in table.references
+    assert not columns["depth_m"].nullable
+    for name in ("a_kpa", "b_kpa", "c_kpa", "p0_kpa", "p1_kpa", "p2_kpa"):
+        assert columns[name].nullable, name
+        assert columns[name].unit == "kPa", name
+        assert columns[name].type == "REAL", name
+
+
+@pytest.mark.parametrize("table", ["dilatometer", "velocity_profile"])
+def test_a_test_says_whether_a_file_of_the_investigation_or_an_ags_file_gave_it(
+    table: str,
+) -> None:
+    columns = {column.name: column for column in shape.table(table).columns}
+
+    assert columns["source_kind"].words == (
+        shape.FILE_OF_THE_INVESTIGATION,
+        shape.AGS_FILE,
+    )
+    assert not columns["source_kind"].nullable
+
+
+def test_a_velocity_profile_of_an_ags_file_says_where_in_the_file_it_is() -> None:
+    assert _columns("velocity_profile") == [
+        "velocity_profile_id",
+        "record_id",
+        "wave_type",
+        "depth_kind",
+        "sounding_match",
+        "source_file",
+        "source_sheet",
+        "source_column",
+        "source_location",
+        "source_kind",
+        "test_comment",
+    ]
+    columns = {
+        column.name: column for column in shape.table("velocity_profile").columns
+    }
+    assert columns["source_location"].nullable
+    assert not columns["source_location"].words
+
+
+def test_a_dilatometer_is_a_kind_of_test_that_has_findings() -> None:
+    assert shape.KINDS_OF_TEST == ("cpt", "borehole", "velocity_profile", "dilatometer")
+    assert shape.KINDS_OF_TEST_WITH_FINDINGS == ("cpt", "borehole", "dilatometer")
+    assert shape.KINDS_OF_ID == (
+        "record",
+        "cpt",
+        "borehole",
+        "velocity_profile",
+        "dilatometer",
+    )
+    for table in ("finding", "value_source"):
+        kinds = next(c for c in shape.table(table).columns if c.name == "test_kind")
+        assert "dilatometer" in kinds.words, table
+    test_id = next(
+        c for c in shape.table("value_source").columns if c.name == "test_id"
+    )
+    assert "dilatometer_id" in test_id.description
+
+
+def test_the_tables_of_a_dilatometer_come_after_the_record_and_before_the_findings() -> (
+    None
+):
+    names = [table.name for table in shape.tables_of(shape.AS_EXTRACTED)]
+
+    assert (
+        names.index("record")
+        < names.index("dilatometer")
+        < names.index("dilatometer_reading")
+        < names.index("finding")
+    )
+    assert "dilatometer" in [table.name for table in shape.tables_of(shape.CURATED)]
+    assert "dilatometer" not in [
+        table.name for table in shape.tables_of(shape.SITE_CONTEXT)
+    ]
 
 
 def test_the_kinds_of_level_and_the_classes_of_reason_are_the_readers() -> None:
@@ -348,6 +484,20 @@ def test_a_hyphen_in_the_name_of_a_sheet_is_said_to_be_an_underscore() -> None:
             if column.name == "source_sheet"
         )
         assert "hyphen" in description, table
+    # Only a sounding's sheet is so written: the dilatometer stage keeps a
+    # name as its file has it, and the dictionary must not say otherwise.
+    of_a_finding = next(
+        column.description
+        for column in shape.table("finding").columns
+        if column.name == "source_sheet"
+    )
+    assert "sounding" in of_a_finding
+    of_a_test = next(
+        column.description
+        for column in shape.table("dilatometer").columns
+        if column.name == "source_sheet"
+    )
+    assert "hyphen" not in of_a_test
 
 
 def test_the_place_names_say_what_each_of_them_is() -> None:

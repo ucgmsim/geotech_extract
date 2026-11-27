@@ -12,13 +12,18 @@ from geotech_extract.borehole import results
 from geotech_extract.borehole.utils import SPTReport
 from geotech_extract.db import assemble, boreholes, schema, shape
 from geotech_extract.db.registry import Registry, RegistryError
+from geotech_extract.dilatometer import run as dilatometer_stage
 from geotech_extract.inputs import InputError
+from geotech_extract.velocity import run as velocity_stage
 from tests.db.test_soundings import SHEET_COLUMNS, VALUE_COLUMNS
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "index.csv sha256:0", "{}"
 )
 CPT, BOREHOLE, VALUES_ONLY, SEISMIC, NOTHING = 7, 8, 9, 10, 11
+# Two records of flat dilatometer tests, which have data only in the tests
+# that give them some: one with a workbook, one with an AGS file.
+DILATOMETER, DILATOMETER_AGS = 12, 13
 
 
 def _trace(file: str, sheet: str, depths: list[float]) -> pd.DataFrame:
@@ -62,7 +67,9 @@ class Workspace:
 
     Record 7 is a CPT with a workbook of two sheets, 8 a borehole read from
     an AGS file and a PDF, 9 a CPT whose only file gave values and no trace,
-    10 a record with a velocity profile, 11 a record without data.
+    10 a record with a velocity profile, 11 a record without data. Records
+    12 and 13 are of dilatometer tests; the stage found none until
+    :meth:`add_dilatometer_tests` says it did.
     """
 
     def __init__(self, folder: Path) -> None:
@@ -78,16 +85,35 @@ class Workspace:
             groundwater_readings=results_dir / "water.csv",
             velocity_columns=results_dir / "velocity columns.csv",
             velocity_readings=results_dir / "velocity readings.csv",
+            dilatometer_tests=results_dir / "dilatometer tests.csv",
+            dilatometer_readings=results_dir / "dilatometer readings.csv",
+            dilatometer_findings=results_dir / "dilatometer findings.csv",
         )
         self.database = folder / "databases" / "as_extracted.db"
         self.registry = folder / "state" / "ids.db"
         self.inputs.trace_dir.mkdir(parents=True)
         pd.DataFrame(
             {
-                "nzgd_id": [CPT, BOREHOLE, VALUES_ONLY, SEISMIC, NOTHING],
+                "nzgd_id": [
+                    CPT,
+                    BOREHOLE,
+                    VALUES_ONLY,
+                    SEISMIC,
+                    NOTHING,
+                    DILATOMETER,
+                    DILATOMETER_AGS,
+                ],
                 "State": "Published",
-                "InvestigationId": ["CPT-01", "BH-01", "CPT-02", "SCPT-01", "CPT-03"],
-                "Type": ["SCP", "RC", "SCP", "SCP", "SCP"],
+                "InvestigationId": [
+                    "CPT-01",
+                    "BH-01",
+                    "CPT-02",
+                    "SCPT-01",
+                    "CPT-03",
+                    "SDMT-01",
+                    "SDMT-02",
+                ],
+                "Type": ["SCP", "RC", "SCP", "SCP", "SCP", "DMT", "DMT"],
                 "Latitude": -43.5,
                 "Longitude": 172.6,
                 "Remarks": "see Bob at /home/bob",
@@ -144,17 +170,92 @@ class Workspace:
             {"nzgd_id": [BOREHOLE], "AGS_file_name": ["Borehole_8.ags"], "source": ["WSTG_DPTH"], "raw_value": ["2.30"], "depth_m": [2.3], "usable": [True], "rejection_reason": [""], "adopted": [True], "adoption_basis": ["only usable reading"]}
         ).to_csv(self.inputs.groundwater_readings, index=False)  # fmt: skip
         pd.DataFrame(
-            [(SEISMIC, "s.xlsx", "SCPT-01", 4, 1, "Vs (m/s)", "S", "point", 1, "accepted", "matched", "")],
+            [(SEISMIC, "s.xlsx", "SCPT-01", 4, 1, "Vs (m/s)", "S", "point", 1, "accepted", "matched", "file of the investigation", "", "", "")],
             columns=pd.Index(
-                ["nzgd_id", "file_name", "sheet_name", "column_number", "header_row", "header", "wave_type", "depth_kind", "readings", "decision", "sounding_match", "source_note"]
+                ["nzgd_id", "file_name", "sheet_name", "column_number", "header_row", "header", "wave_type", "depth_kind", "readings", "decision", "sounding_match", "source_kind", "location", "test", "source_note"]
             ),
         ).to_csv(self.inputs.velocity_columns, index=False)  # fmt: skip
         pd.DataFrame(
-            [(SEISMIC, "s.xlsx", "SCPT-01", 4, 1, "S", "", "", "1.5", "180", "", "")],
+            [(SEISMIC, "s.xlsx", "SCPT-01", 4, 1, "", "", "S", "", "", "1.5", "180", "", "")],
             columns=pd.Index(
-                ["nzgd_id", "file_name", "sheet_name", "column_number", "header_row", "wave_type", "top_depth_m", "bottom_depth_m", "depth_m", "velocity_m_per_s", "lower_bound_m_per_s", "upper_bound_m_per_s"]
+                ["nzgd_id", "file_name", "sheet_name", "column_number", "header_row", "location", "test", "wave_type", "top_depth_m", "bottom_depth_m", "depth_m", "velocity_m_per_s", "lower_bound_m_per_s", "upper_bound_m_per_s"]
             ),
         ).to_csv(self.inputs.velocity_readings, index=False)  # fmt: skip
+        # The dilatometer stage ran and found no test: its files have only
+        # their headers, as the stage writes them.
+        for path, columns in (
+            (self.inputs.dilatometer_tests, dilatometer_stage.TESTS_COLUMNS),
+            (self.inputs.dilatometer_readings, dilatometer_stage.READINGS_COLUMNS),
+            (self.inputs.dilatometer_findings, dilatometer_stage.FINDINGS_COLUMNS),
+        ):
+            pd.DataFrame(columns=pd.Index(columns)).to_csv(path, index=False)
+
+    def add_dilatometer_tests(self) -> None:
+        """Say that the stage found a test in a workbook and one in an AGS file.
+
+        The workbook's test has a predrill depth and an assumed level; its
+        workbook also gives a level that it says is of no test. The test
+        of the AGS file has a level of no stated origin, and the velocity
+        stage found its shear wave velocities in the same file.
+        """
+        workbook = {"nzgd_id": DILATOMETER, "file_name": "d.xlsx", "sheet_name": "DMT Data", "test_name": "SDMT-01", "push": "1"}  # fmt: skip
+        ags = {"nzgd_id": DILATOMETER_AGS, "file_name": "d.ags", "sheet_name": "DMTT", "test_name": "SDMT-02", "push": "1"}  # fmt: skip
+        pd.DataFrame(
+            [
+                workbook | {"layout": "newer template", "source_kind": "file of the investigation", "sounding_match": "matched", "membrane_calibration_a_kpa": 15.0, "membrane_calibration_b_kpa": 40.0, "readings": 2},
+                ags | {"layout": "AGS", "source_kind": "AGS file", "sounding_match": "matched", "readings": 2},
+            ],
+            columns=pd.Index(dilatometer_stage.TESTS_COLUMNS),
+        ).to_csv(self.inputs.dilatometer_tests, index=False)  # fmt: skip
+        pd.DataFrame(
+            [
+                workbook | {"reading_number": 1, "depth_m": 0.2, "a_kpa": 135, "b_kpa": 405, "p0_kpa": 143, "p1_kpa": 365},
+                workbook | {"reading_number": 2, "depth_m": 0.4, "a_kpa": 125, "b_kpa": 382, "p0_kpa": 133, "p1_kpa": 342},
+                ags | {"reading_number": 1, "depth_m": 1.0, "p0_kpa": 140, "p1_kpa": 266},
+                ags | {"reading_number": 2, "depth_m": 1.5, "p0_kpa": 112, "p1_kpa": 151},
+            ],
+            columns=pd.Index(dilatometer_stage.READINGS_COLUMNS),
+        ).to_csv(self.inputs.dilatometer_readings, index=False)  # fmt: skip
+        of_the_workbook = {"test_sheet_name": "DMT Data", "test_name": "SDMT-01", "push": "1"}  # fmt: skip
+        pd.DataFrame(
+            [
+                {"nzgd_id": DILATOMETER, "file_name": "d.xlsx", "sheet_name": "DMT Setup", "quantity": "predrill_depth", "value": 1.5, "kind": "stated", "label": "Predrill (m)", "written": "1.5", "row": 0, "column": 0} | of_the_workbook,
+                {"nzgd_id": DILATOMETER, "file_name": "d.xlsx", "sheet_name": "DMT Setup", "quantity": "groundwater_level", "value": 3.0, "kind": "assumed", "label": "Water Level (m)", "written": "3", "row": 0, "column": 1} | of_the_workbook,
+                {"nzgd_id": DILATOMETER, "file_name": "d.xlsx", "sheet_name": "Test Information", "quantity": "groundwater_level", "value": 0.2, "kind": "assumed", "label": "Assumed GWL:", "written": "0.2", "row": 15, "column": 0},
+                {"nzgd_id": DILATOMETER_AGS, "file_name": "d.ags", "sheet_name": "DMTG", "quantity": "groundwater_level", "value": 6.0, "kind": "stated", "label": "DMTG_WAT", "written": "6.00", "test_sheet_name": "DMTT", "test_name": "SDMT-02", "push": "1"},
+            ],
+            columns=pd.Index(dilatometer_stage.FINDINGS_COLUMNS),
+        ).astype({"row": "Int64", "column": "Int64"}).to_csv(
+            self.inputs.dilatometer_findings, index=False
+        )  # fmt: skip
+        of_the_ags_file = {"nzgd_id": DILATOMETER_AGS, "file_name": "d.ags", "sheet_name": "DMTT", "location": "SDMT-02", "test": "1", "wave_type": "S"}  # fmt: skip
+        report = pd.read_csv(
+            self.inputs.velocity_columns, dtype=str, keep_default_na=False
+        )
+        pd.concat(
+            [
+                report,
+                pd.DataFrame(
+                    [of_the_ags_file | {"header": "DMTT_SWV", "depth_kind": "point", "readings": 2, "decision": "accepted", "sounding_match": "matched", "source_kind": "AGS file"}],
+                    dtype=object,
+                ),
+            ]
+        ).reindex(columns=report.columns).to_csv(self.inputs.velocity_columns, index=False)  # fmt: skip
+        readings = pd.read_csv(
+            self.inputs.velocity_readings, dtype=str, keep_default_na=False
+        )
+        pd.concat(
+            [
+                readings,
+                pd.DataFrame(
+                    [
+                        of_the_ags_file | {"depth_m": "1.0", "velocity_m_per_s": "412"},
+                        of_the_ags_file | {"depth_m": "1.5", "velocity_m_per_s": "221"},
+                    ],
+                    dtype=object,
+                ),
+            ]
+        ).reindex(columns=readings.columns).to_csv(self.inputs.velocity_readings, index=False)  # fmt: skip
 
     def build(
         self,
@@ -203,7 +304,8 @@ class Workspace:
             "record": [row[0] for row in self.query("select record_id from record order by 1")],
             "cpt": [row[0] for row in self.query("select cpt_id from cpt order by 1")],
             "borehole": [row[0] for row in self.query("select borehole_id from borehole order by 1")],
-            "profile": [row[0] for row in self.query("select velocity_profile_id from velocity_profile")],
+            "profile": [row[0] for row in self.query("select velocity_profile_id from velocity_profile order by 1")],
+            "dilatometer": [row[0] for row in self.query("select dilatometer_id from dilatometer order by 1")],
         }  # fmt: skip
 
 
@@ -220,6 +322,7 @@ def test_a_workspace_of_results_becomes_a_database(workspace: Workspace) -> None
         soundings=2,
         boreholes=2,
         profiles=1,
+        dilatometers=0,
         findings=5,
         retired=0,
         tests_without_a_depth=0,
@@ -245,6 +348,7 @@ def test_a_workspace_of_results_becomes_a_database(workspace: Workspace) -> None
         "cpt": [20_000_001, 20_000_002],
         "borehole": [30_000_001, 30_000_002],
         "profile": [40_000_001],
+        "dilatometer": [],
     }
     # The registry of the build is in the database, whole.
     assert workspace.query("select kind, count(*) from id_registry group by 1 order by 1") == [
@@ -285,7 +389,7 @@ def test_the_values_and_findings_of_a_sounding_meet_across_the_spelling_of_its_s
 def test_an_investigation_named_na_keeps_its_name(workspace: Workspace) -> None:
     """Pandas reads the text NA as a missing value unless told otherwise."""
     index = pd.read_csv(workspace.inputs.record_index)
-    index["InvestigationId"] = ["NA", "None", "CPT-02", "nan", "CPT-03"]
+    index["InvestigationId"] = ["NA", "None", "CPT-02", "nan", "CPT-03", "A", "B"]
     index.to_csv(workspace.inputs.record_index, index=False)
 
     workspace.build()
@@ -528,6 +632,14 @@ def test_results_of_a_record_that_the_index_does_not_hold_stop_the_build(
         ("groundwater_readings", "adoption_basis", "spt"),
         ("velocity_columns", "sounding_match", "velocity"),
         ("velocity_readings", "lower_bound_m_per_s", "velocity"),
+        # What the velocity stage wrote before it read AGS files.
+        ("velocity_columns", "source_kind", "velocity"),
+        ("velocity_columns", "location", "velocity"),
+        ("velocity_readings", "test", "velocity"),
+        ("dilatometer_tests", "push", "dilatometer"),
+        ("dilatometer_tests", "source_kind", "dilatometer"),
+        ("dilatometer_readings", "p2_kpa", "dilatometer"),
+        ("dilatometer_findings", "test_sheet_name", "dilatometer"),
     ],
 )
 def test_a_result_file_without_a_column_that_is_read_is_refused(
@@ -562,3 +674,186 @@ def test_a_borehole_result_that_is_cut_short_is_refused_by_its_name(
     assert str(cut) in str(raised.value)
     assert "gex extract --only spt" in str(raised.value)
     assert not workspace.database.exists()
+
+
+def test_the_velocity_files_of_these_tests_have_the_columns_the_stage_writes(
+    workspace: Workspace,
+) -> None:
+    """So that a column the stage gains or loses is noticed here too."""
+    report = list(pd.read_csv(workspace.inputs.velocity_columns, nrows=0).columns)
+    readings = list(pd.read_csv(workspace.inputs.velocity_readings, nrows=0).columns)
+
+    assert set(report) <= set(velocity_stage.COLUMN_REPORT_COLUMNS)
+    assert readings == list(velocity_stage.MEASUREMENT_COLUMNS)
+
+
+@pytest.mark.parametrize(
+    ("file", "column"),
+    [
+        ("velocity_columns", "source_kind"),
+        ("velocity_readings", "test"),
+        ("dilatometer_tests", "push"),
+        ("dilatometer_readings", "depth_m"),
+        ("dilatometer_findings", "test_name"),
+    ],
+)
+def test_results_of_an_earlier_version_are_refused_before_a_database_is_begun(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, file: str, column: str
+) -> None:
+    """Not even the temporary file of the new database is made."""
+    workspace.build("b1")
+    before = (workspace.database.read_bytes(), Registry(workspace.registry).rows())
+    path = getattr(workspace.inputs, file)
+    table = pd.read_csv(path, dtype=str, keep_default_na=False)
+    table.drop(columns=[column]).to_csv(path, index=False)
+
+    def never(*arguments: object, **options: object) -> None:
+        raise AssertionError("a database was begun")
+
+    monkeypatch.setattr(schema, "create", never)
+    with pytest.raises(InputError, match="gex extract --only"):
+        workspace.build("b2")
+
+    assert (
+        workspace.database.read_bytes(),
+        Registry(workspace.registry).rows(),
+    ) == before
+
+
+def test_the_dilatometer_tests_of_the_stage_are_in_the_database(
+    workspace: Workspace,
+) -> None:
+    workspace.add_dilatometer_tests()
+
+    summary = workspace.build()
+
+    assert (summary.records, summary.dilatometers, summary.profiles) == (6, 2, 2)
+    # The five findings of the other stages, and the four of this one.
+    assert summary.findings == 9
+    assert workspace.query(
+        "select d.dilatometer_id, r.source_record_id, r.source_type, d.source_kind,"
+        " d.source_sheet, d.test_name, d.push, d.membrane_calibration_a_kpa,"
+        " d.assumed_gwl_m, d.assumed_gwl_kind, d.measured_gwl_m, d.measured_gwl_kind,"
+        " d.predrill_depth_m from dilatometer d join record r using (record_id)"
+        " order by 1"
+    ) == [
+        (50_000_001, "12", "DMT", "file of the investigation", "DMT Data", "SDMT-01", "1", 15.0, 3.0, "assumed", None, None, 1.5),
+        (50_000_002, "13", "DMT", "AGS file", "DMTT", "SDMT-02", "1", None, None, None, 6.0, "stated", None),
+    ]  # fmt: skip
+    assert workspace.query(
+        "select dilatometer_id, reading_number, depth_m, a_kpa, p0_kpa, p1_kpa"
+        " from dilatometer_reading order by 1, 2"
+    ) == [
+        (50_000_001, 1, 0.2, 135.0, 143.0, 365.0),
+        (50_000_001, 2, 0.4, 125.0, 133.0, 342.0),
+        (50_000_002, 1, 1.0, None, 140.0, 266.0),
+        (50_000_002, 2, 1.5, None, 112.0, 151.0),
+    ]
+    # The level that the workbook gives to none of its tests is a finding
+    # of the record, linked to nothing.
+    assert workspace.query(
+        "select f.finding_id, f.source_sheet, f.value, v.test_id from finding f"
+        " left join value_source v using (finding_id)"
+        " where f.test_kind = 'dilatometer' order by 1"
+    ) == [
+        (6, "DMT Setup", 1.5, 50_000_001),
+        (7, "DMT Setup", 3.0, 50_000_001),
+        (8, "Test Information", 0.2, None),
+        (9, "DMTG", 6.0, 50_000_002),
+    ]
+    assert workspace.query(
+        "select velocity_profile_id, source_kind, source_location from"
+        " velocity_profile order by 1"
+    ) == [
+        (40_000_001, "file of the investigation", None),
+        (40_000_002, "AGS file", "SDMT-02, test 1"),
+    ]
+    assert workspace.query(
+        "select kind, count(*) from id_registry group by 1 order by 1"
+    ) == [
+        ("borehole", 2), ("cpt", 2), ("dilatometer", 2), ("record", 6), ("velocity_profile", 2),
+    ]  # fmt: skip
+    assert workspace.query("pragma foreign_key_check") == []
+
+
+def test_the_first_build_with_dilatometer_tests_changes_nothing_of_the_build_before(
+    workspace: Workspace,
+) -> None:
+    """As when the stage is new: every id and every finding of before stands."""
+    workspace.build("b1")
+    ids = workspace.ids()
+    tables = (
+        "record",
+        "cpt",
+        "borehole",
+        "velocity_reading",
+        "finding",
+        "value_source",
+    )
+    before = {
+        name: workspace.query(f"select * from {name} order by 1, 2") for name in tables
+    }
+    workspace.add_dilatometer_tests()
+
+    summary = workspace.build("b2")
+
+    assert summary.retired == 0
+    now = workspace.ids()
+    assert now["record"][:4] == ids["record"] and len(now["record"]) == 6
+    assert (now["cpt"], now["borehole"]) == (ids["cpt"], ids["borehole"])
+    assert now["profile"] == [*ids["profile"], 40_000_002]
+    assert now["dilatometer"] == [50_000_001, 50_000_002]
+    for name in tables:
+        rows = workspace.query(f"select * from {name} order by 1, 2")
+        assert rows[: len(before[name])] == before[name], name
+
+
+def test_a_later_build_gives_every_dilatometer_test_the_id_it_had(
+    workspace: Workspace,
+) -> None:
+    workspace.add_dilatometer_tests()
+    workspace.build("b1")
+    first = workspace.ids()
+
+    workspace.build("b2")
+
+    assert workspace.ids() == first
+    assert first["dilatometer"] == [50_000_001, 50_000_002]
+
+
+def test_dilatometer_tests_that_are_gone_are_retired(workspace: Workspace) -> None:
+    workspace.add_dilatometer_tests()
+    workspace.build("b1")
+    tests = pd.read_csv(
+        workspace.inputs.dilatometer_tests, dtype=str, keep_default_na=False
+    )
+    tests[tests["nzgd_id"] != str(DILATOMETER_AGS)].to_csv(
+        workspace.inputs.dilatometer_tests, index=False
+    )
+    for path in (
+        workspace.inputs.dilatometer_readings,
+        workspace.inputs.dilatometer_findings,
+    ):
+        rows = pd.read_csv(path, dtype=str, keep_default_na=False)
+        rows[rows["nzgd_id"] != str(DILATOMETER_AGS)].to_csv(path, index=False)
+
+    workspace.build("b2")
+
+    assert workspace.query(
+        "select kind, id, was, reason from retired_id where kind = 'dilatometer'"
+    ) == [
+        ("dilatometer", 50_000_002, "nzgd 13: d.ags | DMTT | SDMT-02 | 1", "reading not in this build")
+    ]  # fmt: skip
+    assert workspace.ids()["dilatometer"] == [50_000_001]
+
+
+def test_a_record_with_nothing_but_a_dilatometer_test_has_a_row(
+    workspace: Workspace,
+) -> None:
+    workspace.add_dilatometer_tests()
+
+    workspace.build()
+
+    assert workspace.query(
+        "select source_record_id from record where source_type = 'DMT' order by 1"
+    ) == [("12",), ("13",)]

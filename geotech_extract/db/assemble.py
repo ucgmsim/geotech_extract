@@ -2,7 +2,8 @@
 
 The database holds every reading of every file, before curation: each
 record that has data, each trace, each reading of a borehole, each velocity
-profile, and every value found beside a test. It is built whole under a
+profile, each dilatometer test, and every value found beside a test. It is
+built whole under a
 temporary name and takes its place only when it is complete and has passed
 its own checks, so a build that fails leaves the database and the registry
 of ids as they were. The registry is written just before the database
@@ -20,6 +21,7 @@ import pandas as pd
 from geotech_extract.borehole import results
 from geotech_extract.db import (
     boreholes,
+    dilatometers,
     findings,
     records,
     schema,
@@ -30,6 +32,7 @@ from geotech_extract.db import (
 from geotech_extract.db.registry import Registry, RegistryError
 from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.fileio import atomic_path
+from geotech_extract.inputs import columns_of
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,12 @@ class Inputs:
         The velocity stage's report of velocity columns.
     velocity_readings : Path
         The readings of the accepted velocity profiles.
+    dilatometer_tests : Path
+        The dilatometer stage's file of tests.
+    dilatometer_readings : Path
+        The readings of those tests.
+    dilatometer_findings : Path
+        The values the dilatometer stage found beside its tests.
     """
 
     record_index: Path
@@ -68,6 +77,9 @@ class Inputs:
     groundwater_readings: Path
     velocity_columns: Path
     velocity_readings: Path
+    dilatometer_tests: Path
+    dilatometer_readings: Path
+    dilatometer_findings: Path
 
 
 @dataclass(frozen=True)
@@ -84,6 +96,8 @@ class Summary:
         The readings of boreholes.
     profiles : int
         The velocity profiles.
+    dilatometers : int
+        The dilatometer tests.
     findings : int
         The findings.
     retired : int
@@ -102,6 +116,7 @@ class Summary:
     soundings: int
     boreholes: int
     profiles: int
+    dilatometers: int
     findings: int
     retired: int
     tests_without_a_depth: int
@@ -148,8 +163,8 @@ def records_with_data(inputs: Inputs) -> set[int]:
     -------
     set[int]
         The numbers, in their source, of the records that have a file of
-        traces, a borehole result, an accepted velocity profile, or a
-        finding.
+        traces, a borehole result, an accepted velocity profile, a
+        dilatometer test, or a finding.
     """
     found = {int(path.stem) for path in inputs.trace_dir.glob("*.parquet")}
     found |= {
@@ -158,6 +173,7 @@ def records_with_data(inputs: Inputs) -> set[int]:
         for path in (inputs.borehole_results / kind.lower()).glob("*.json")
     }
     found |= _numbers(inputs.findings) | _numbers(inputs.groundwater_readings)
+    found |= _numbers(inputs.dilatometer_tests) | _numbers(inputs.dilatometer_findings)
     columns = pd.read_csv(inputs.velocity_columns, dtype=str, keep_default_na=False)
     accepted = columns[columns["decision"] == "accepted"]["nzgd_id"]
     return found | {int(float(number)) for number in accepted if number}
@@ -165,6 +181,39 @@ def records_with_data(inputs: Inputs) -> set[int]:
 
 MOST_RETIRED_SHARE = 0.05
 """The share of the ids of a kind that one build may retire unasked."""
+
+
+def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
+    """Refuse the results that a stage wrote before it wrote what a build reads.
+
+    The velocity stage did not always say what kind of file gave a profile,
+    and there was not always a dilatometer stage. A workspace whose results
+    are of before is refused here, before a database is begun, with the
+    command that makes them again.
+
+    Parameters
+    ----------
+    inputs : Inputs
+        The result files.
+
+    Raises
+    ------
+    InputError
+        If a file of the velocity or the dilatometer stage lacks a column
+        that the build reads.
+    """
+    for path, needed, kind in (
+        (inputs.velocity_columns, velocities.OF_A_PROFILE, "velocity"),
+        (inputs.velocity_readings, velocities.OF_A_READING, "velocity"),
+        (inputs.dilatometer_tests, dilatometers.OF_A_TEST, dilatometers.KIND),
+        (inputs.dilatometer_readings, dilatometers.OF_A_READING, dilatometers.KIND),
+        (
+            inputs.dilatometer_findings,
+            findings.OF_A_DILATOMETER_FINDING,
+            dilatometers.KIND,
+        ),
+    ):
+        columns_of(path, needed, kind)
 
 
 def read_index(path: Path) -> pd.DataFrame:
@@ -329,9 +378,13 @@ def build(
         exist; or if the build would retire more than
         ``most_retired_share`` of the ids of a kind. The database that
         was there stays, and the registry.
-    KeyError
-        If a result is of a record that the index does not hold.
+    InputError
+        If a result is one that the build cannot use: written by an
+        earlier version of its stage (for the velocity and the dilatometer
+        stage this is found before a database is begun), cut short, or of
+        a record that the index does not hold.
     """
+    refuse_results_of_an_earlier_version(inputs)
     registry = _registry(database, registry_path, first_build)
     index = read_index(inputs.record_index)
     database.parent.mkdir(parents=True, exist_ok=True)
@@ -373,6 +426,14 @@ def build(
                     registry,
                     build.build_id,
                 )
+                tests = dilatometers.load(
+                    connection,
+                    inputs.dilatometer_tests,
+                    inputs.dilatometer_readings,
+                    refs,
+                    registry,
+                    build.build_id,
+                )
                 found = findings.load_cpt(connection, inputs.findings, refs, cpt_ids)
                 found += findings.load_borehole(
                     connection,
@@ -384,6 +445,11 @@ def build(
                     ),
                     refs,
                     holes.ids,
+                )
+                # Last, so that a finding of a sounding or of a borehole has
+                # the number it had before there were dilatometer tests.
+                found += findings.load_dilatometer(
+                    connection, inputs.dilatometer_findings, refs, tests
                 )
                 _refuse_a_mass_retirement(registry, build.build_id, most_retired_share)
                 retired = registry.retired(build.build_id)
@@ -411,6 +477,7 @@ def build(
         soundings=len(cpt_ids),
         boreholes=len(holes.ids),
         profiles=profiles,
+        dilatometers=len(tests),
         findings=found,
         retired=len(retired),
         tests_without_a_depth=holes.tests_without_a_depth,

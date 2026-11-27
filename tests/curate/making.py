@@ -193,8 +193,9 @@ class Extracted:
         profile_id = self._id("velocity_profile", profile_id)
         self.connection.execute(
             "insert into velocity_profile (velocity_profile_id, record_id, wave_type,"
-            " depth_kind, sounding_match, source_file, source_sheet, source_column)"
-            " values (?, ?, ?, 'point', 'only', ?, ?, 'Vs')",
+            " depth_kind, sounding_match, source_file, source_sheet, source_column,"
+            " source_kind) values (?, ?, ?, 'point', 'only', ?, ?, 'Vs',"
+            " 'file of the investigation')",
             (profile_id, record_id, wave, file, sheet),
         )
         self.connection.executemany(

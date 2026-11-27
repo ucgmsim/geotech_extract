@@ -3,12 +3,14 @@
 A finding is a value that a reader found beside a test, with where it was
 read, whether or not it became the value of the test: the findings of the
 reader of the values beside a CPT trace, the water readings of the AGS file
-of a borehole, and the hammer efficiency a borehole's file states.
+of a borehole, the hammer efficiency a borehole's file states, and the
+values the dilatometer stage finds beside a test.
 
 ``value_source`` says which finding gave each value of a test. Here, in the
 database that holds every reading as extracted, a sounding is linked to the
-findings of its own sheet that hold its values, and a borehole reading to
-the water reading that was adopted and to its own efficiency.
+findings of its own sheet that hold its values, a borehole reading to the
+water reading that was adopted and to its own efficiency, and a dilatometer
+test to the findings that fill its columns.
 """
 
 import math
@@ -86,6 +88,25 @@ _OF_A_FINDING = (
     "note",
 )
 """The columns that are read of the report of the findings of the CPT sheets."""
+
+OF_A_DILATOMETER_FINDING = (*_OF_A_FINDING, "test_sheet_name", "test_name", "push")
+"""The columns that are read of the findings of the dilatometer stage: those
+of a finding of a CPT sheet, and the sheet, name and push of the test the
+finding is of (all empty where the file does not say whose it is)."""
+
+_KIND_COLUMN = {
+    "measured_gwl_m": "measured_gwl_kind",
+    "assumed_gwl_m": "assumed_gwl_kind",
+}
+"""The column that says how the file gives a level, for each column of levels."""
+
+_OF_A_DILATOMETER = (
+    "measured_gwl_m",
+    "assumed_gwl_m",
+    "collapse_depth_m",
+    "predrill_depth_m",
+)
+"""The columns of ``dilatometer`` that a finding can fill."""
 
 _OF_A_WATER_READING = (
     "nzgd_id",
@@ -296,10 +317,7 @@ def is_the_value_of(sounding: Mapping[str, Any], finding: Mapping[str, Any]) -> 
         )
     if finding["value"] is None or abs(sounding[column] - finding["value"]) > _SAME:
         return False
-    kind_column = {
-        "measured_gwl_m": "measured_gwl_kind",
-        "assumed_gwl_m": "assumed_gwl_kind",
-    }.get(column)
+    kind_column = _KIND_COLUMN.get(column)
     return kind_column is None or sounding[kind_column] == finding["kind"]
 
 
@@ -381,6 +399,120 @@ def load_cpt(
         if is_the_value_of(soundings[cpt_id], finding):
             connection.execute(_LINK, ("cpt", cpt_id, finding_id, finding["quantity"]))
             linked.add((cpt_id, column))
+    return written
+
+
+def load_dilatometer(
+    connection: sqlite3.Connection,
+    findings_path: Path,
+    records: RecordRefs,
+    dilatometer_ids: Mapping[tuple[int, str, str, str, str], int],
+) -> int:
+    """Write the findings of the dilatometer stage, and the values they give.
+
+    Every finding is a row. The stage's file of tests holds no value beside
+    a test, so the findings fill the columns of ``dilatometer`` here: a
+    level by its kind (measured, derived or stated; or assumed or
+    estimated), the depth of a collapse and the predrill depth. Of several
+    findings for one column of one test the first holds, in the order of
+    the stage, as the first is linked for a sounding; the others stay
+    findings without a link.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to a database of the new shape that holds the records
+        and the dilatometer tests. The caller commits.
+    findings_path : Path
+        The stage's file of findings.
+    records : RecordRefs
+        The ``record_id`` of each record.
+    dilatometer_ids : Mapping[tuple[int, str, str, str, str], int]
+        The ``dilatometer_id`` of each test, by the record's number and the
+        file, sheet, name and push of the test as the stage writes them.
+
+    Returns
+    -------
+    int
+        The number of findings written. A finding of no test (its sheet
+        names none of the tests of its workbook) is a row without a link,
+        as is one that there is no value, and one that was refused.
+
+    Raises
+    ------
+    InputError
+        If the file lacks a column that is read; if a finding is of a
+        record that ``records`` does not hold, or of a test that has no
+        row, as when the findings and the tests are not of one run.
+    """
+    next_id = _next_id(connection)
+    written = 0
+    filled: set[tuple[int, str]] = set()
+    rows = _as_text(findings_path, OF_A_DILATOMETER_FINDING, "dilatometer")
+    for _, row in rows.iterrows():
+        number = int(float(row["nzgd_id"]))
+        quantity = QUANTITY_OF[str(row["quantity"])]
+        value, kind = _number(row["value"]), str(row["kind"])
+        finding_id = next_id + written
+        connection.execute(
+            _INSERT,
+            (
+                finding_id,
+                _record_id(records, number),
+                "dilatometer",
+                str(row["file_name"]),
+                # As the file has it: no test is joined on this name.
+                str(row["sheet_name"]) or None,
+                _whole(row["row"]),
+                _whole(row["column"]),
+                quantity,
+                value,
+                kind,
+                _text(row["label"]),
+                _text(row["written"]),
+                _text(row["note"]),
+            ),
+        )
+        written += 1
+        of_a_test = (
+            str(row["test_sheet_name"]),
+            str(row["test_name"]),
+            str(row["push"]),
+        )
+        if not any(of_a_test):
+            continue
+        dilatometer_id = dilatometer_ids.get(
+            (number, str(row["file_name"]), *of_a_test)
+        )
+        if dilatometer_id is None:
+            named = " | ".join(part for part in of_a_test if part)
+            raise InputError(
+                f"{findings_path.name} has a finding of a test of record {number} "
+                f"that has no row ({row['file_name']}: {named}). The findings and "
+                "the tests are not of one run: run `gex extract --only "
+                "dilatometer` again."
+            )
+        column = column_of(quantity, kind)
+        if (
+            column not in _OF_A_DILATOMETER
+            or value is None
+            or (dilatometer_id, column) in filled
+        ):
+            continue
+        kind_column = _KIND_COLUMN.get(column)
+        if kind_column is None:
+            connection.execute(
+                f"UPDATE dilatometer SET {column} = ? WHERE dilatometer_id = ?",
+                (value, dilatometer_id),
+            )
+        else:
+            connection.execute(
+                f"UPDATE dilatometer SET {column} = ?, {kind_column} = ?"
+                " WHERE dilatometer_id = ?",
+                (value, kind, dilatometer_id),
+            )
+        connection.execute(_LINK, ("dilatometer", dilatometer_id, finding_id, quantity))
+        filled.add((dilatometer_id, column))
     return written
 
 

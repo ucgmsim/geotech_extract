@@ -14,6 +14,7 @@ from tests.context.synthetic import INSIDE, OUTSIDE, write_boundaries, write_ras
 from tests.cpt import synthetic as cpt_files
 
 CPT, CPT_COPY, AGS_BOREHOLE, PDF_BOREHOLE, NO_FILES, SEISMIC_ONLY = 1, 2, 3, 4, 5, 6
+DILATOMETER, DILATOMETER_AGS = 7, 8
 RECORDS = {
     CPT: ("SCP", "Cone Penetration Test", "CPT 1", INSIDE),
     CPT_COPY: ("SCP", "Cone Penetration Test", "CPT 2", INSIDE),
@@ -23,6 +24,15 @@ RECORDS = {
     # A seismic CPT whose files, in the test that gives it any, hold a
     # velocity profile and no CPT trace.
     SEISMIC_ONLY: ("SCP", "Cone Penetration Test", "sCPT 6", INSIDE),
+    # Two flat dilatometer tests, which have files only in the test that
+    # gives them some: a workbook for the one, an AGS file for the other.
+    DILATOMETER: ("DMT", "Flat Plate Dilatometer (Includes SDMT)", "SDMT-01", INSIDE),
+    DILATOMETER_AGS: (
+        "DMT",
+        "Flat Plate Dilatometer (Includes SDMT)",
+        "SDMT-02",
+        INSIDE,
+    ),
 }
 runner = CliRunner()
 
@@ -54,7 +64,8 @@ def make(folder: Path) -> Workspace:
     Workspace
         The workspace: two CPT records with the same trace, a borehole
         with an AGS file, a borehole with a PDF log, a record without
-        files and a seismic CPT without files.
+        files, a seismic CPT without files and two dilatometer records
+        without files.
     """
     target = Workspace(folder / "workspace")
     assert runner.invoke(app, ["init", str(target.root)]).exit_code == 0

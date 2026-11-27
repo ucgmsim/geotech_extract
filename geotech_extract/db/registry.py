@@ -9,9 +9,9 @@ later database.
 A record is known by its source, its id in the source and the time the
 source says it was created: a source that gives an old number to a new
 investigation makes a new record. A reading (the trace of a sounding, the
-reading of a borehole, a velocity profile) is known by its record and a key
-within it, and by a fingerprint of its content, through which it keeps its
-id when the source renames its file.
+reading of a borehole, a velocity profile, a dilatometer test) is known by
+its record and a key within it, and by a fingerprint of its content, through
+which it keeps its id when the source renames its file.
 
 Nothing is written until :meth:`Registry.commit`, so a build that fails
 leaves the registry as it was. A build commits the registry before its
@@ -61,7 +61,8 @@ class Reading:
     Attributes
     ----------
     kind : str
-        ``record``, ``cpt``, ``borehole`` or ``velocity_profile``.
+        ``record``, ``cpt``, ``borehole``, ``velocity_profile`` or
+        ``dilatometer``.
     record : tuple[str, str, str]
         What its record is known by: the source, the record's id in the
         source, and the time the source says the record was created (empty
@@ -70,7 +71,9 @@ class Reading:
         What tells it from the other readings of its kind in its record.
         Empty for a record; the file, sheet and location of a trace; the
         kind of file of a borehole reading; the file, sheet, column number
-        and header row of a velocity profile.
+        and header row of a velocity profile of a sheet, and the file,
+        group, location and test of one of an AGS file; the file, sheet,
+        name and push of a dilatometer test.
     fingerprint : str
         A fingerprint of its content, by which it is known under another
         key; empty for a record, and for a reading that is known by its
