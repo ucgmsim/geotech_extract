@@ -20,10 +20,20 @@ Of each reading the depth, the readings A, B and C and the corrected
 pressures p0, p1 and p2 are taken as numbers. Everything else the table
 reports beside a reading (the stresses, the indices, the interpreted soil
 properties) is kept as the file writes it, for the file of what is reported.
+
+Some workbooks have the readings under the headings of the corrected
+pressures and the other way round. The values show it: a corrected pressure
+p1 is its B reading less the stiffness of the membrane, so that a p1 above
+its B in every reading cannot be. Such a test is stored under what its
+values are where, so read, they keep the equations of the membrane with one
+pair of calibrations through the test, and is refused where they do not
+(:func:`under_what_they_are`).
 """
 
+import dataclasses
 import itertools
 import math
+import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -64,6 +74,25 @@ HEADER_NOT_KNOWN = "header not known"
 UNITS_NOT_KNOWN = "units not known"
 DEPTH_LESS_THAN_THE_ONE_BEFORE = "a depth is less than the one before"
 NO_READING = "no reading"
+HEADINGS_CONTRADICTED = (
+    "the headings of the readings and corrected pressures are contradicted by "
+    "the values"
+)
+
+UNDER_EACH_OTHERS_HEADINGS = (
+    "the readings and the corrected pressures stand under each other's headings "
+    "in the file (as headed, p1 is above B in every reading, and the other way "
+    "round they keep the membrane equations with one pair of calibrations): "
+    "stored under what they are"
+)
+C_AND_P2_NOT_TOLD_APART = (
+    "C and p2 do not keep the membrane equations the other way round as the "
+    "other readings do: not stored"
+)
+
+TOLERANCE_KPA = 1.0
+"""How far a pressure may lie from what the equations of the membrane give:
+the files round their pressures to 1 kPa."""
 
 SHORT_ROW_OF_UNITS = (
     "the row of units is one column short from Ud on: the units are the layout's"
@@ -78,6 +107,13 @@ _DELTA_B = "calibration_b"
 
 # How far down a sheet the row of names is looked for.
 _HEADER_SEARCH_ROWS = 60
+
+# The fewest readings with B and p1 that can show the headings to be wrong.
+_FEWEST_TO_CONTRADICT = 3
+
+# The names of the corrected pressures p0 and p1 in the rows of names, folded.
+_NAMES_OF_P0 = frozenset({"po", "p0", "p0 (kpa)"})
+_NAMES_OF_P1 = frozenset({"p1", "p1 (kpa)"})
 
 _SUBSCRIPTS = str.maketrans("₀₁₂", "012")
 
@@ -584,9 +620,15 @@ def _looks_like_a_table(names: Sequence[str]) -> bool:
     -------
     bool
         True if the row names the three indices of the test (``Id``, ``Kd``
-        and ``Ed``) or the ``Material Index``.
+        and ``Ed``), the ``Material Index``, or both corrected pressures p0
+        and p1.
     """
-    return {"id", "kd", "ed"} <= set(names) or "material index" in names
+    named = set(names)
+    return (
+        {"id", "kd", "ed"} <= named
+        or "material index" in named
+        or bool(named & _NAMES_OF_P0 and named & _NAMES_OF_P1)
+    )
 
 
 def counted(count: int, what: str) -> str:
@@ -605,6 +647,141 @@ def counted(count: int, what: str) -> str:
         ``1 reading``, ``2 readings``.
     """
     return f"{count} {what}" if count == 1 else f"{count} {what}s"
+
+
+def _p1_of_0(count: int) -> str:
+    """Remark on the corrected pressures p1 of 0 that are left empty.
+
+    Parameters
+    ----------
+    count : int
+        In how many readings.
+
+    Returns
+    -------
+    str
+        The remark.
+    """
+    return f"p1 of 0 in {counted(count, 'reading')}: left empty"
+
+
+def _one_value(values: Sequence[float]) -> bool:
+    """Say whether numbers are one value through a test.
+
+    Parameters
+    ----------
+    values : Sequence[float]
+        What a calibration of the membrane comes to in each reading.
+
+    Returns
+    -------
+    bool
+        True if there is at least one and each lies within ``TOLERANCE_KPA``
+        of their median.
+    """
+    if not values:
+        return False
+    median = statistics.median(values)
+    return all(abs(value - median) <= TOLERANCE_KPA + 1e-9 for value in values)
+
+
+def under_what_they_are(table: Table) -> Table:
+    """Store the readings and corrected pressures of a test under what they are.
+
+    The corrected pressure p1 is the B reading less the stiffness of the
+    membrane (ΔB, above 0), so that a p1 above its B reading cannot be.
+    Where it is so in every reading of a test, the headings of the file are
+    contradicted by its values: some workbooks have the readings under the
+    headings of the corrected pressures and the other way round.
+
+    Parameters
+    ----------
+    table : Table
+        The table of a test, its values under the headings of the file and
+        in kPa.
+
+    Returns
+    -------
+    Table
+        The table as it is, if it is refused already, if fewer than three
+        of its readings have both B and p1, or if p1 is not above B in every
+        one of those.
+
+        Otherwise the values are tried the other way round: A with p0, B
+        with p1 and C with p2 exchanged, a p1 of 0 left empty as in any
+        table. They are stored so, with the remark
+        ``UNDER_EACH_OTHERS_HEADINGS``, if B − p1 is then within 1 kPa of
+        its median in every reading that has both, and ΔA = (p0 + 0.05 p1)
+        / 1.05 − A is within 1 kPa of its median in every reading that has
+        the three, at least one having them. C and p2 are exchanged with
+        them if p2 − C is then within 1 kPa of that median ΔA in every
+        reading that has both; where it is not, or no reading has both and
+        one has either, C and p2 are left empty (``C_AND_P2_NOT_TOLD_APART``).
+        A reading left with no value is left out and counted.
+
+        If the values do not keep the equations the other way round either,
+        the test is refused (``HEADINGS_CONTRADICTED``), its readings as
+        headed.
+    """
+    if table.refusal:
+        return table
+    as_headed = [reading.measured for reading in table.readings]
+    of_b_and_p1 = [
+        (b, p1) for _, b, _, _, p1, _ in as_headed if b is not None and p1 is not None
+    ]
+    if len(of_b_and_p1) < _FEWEST_TO_CONTRADICT or not all(
+        p1 > b for b, p1 in of_b_and_p1
+    ):
+        return table
+
+    no_p1 = 0
+    exchanged: list[tuple[float | None, ...]] = []
+    for p0, p1, p2, a, b, c in as_headed:
+        if p1 == 0:
+            p1 = None
+            no_p1 += 1
+        exchanged.append((a, b, c, p0, p1, p2))
+    stiffness = [
+        b - p1 for _, b, _, _, p1, _ in exchanged if b is not None and p1 is not None
+    ]
+    delta_a = [
+        (p0 + 0.05 * p1) / 1.05 - a
+        for a, _, _, p0, p1, _ in exchanged
+        if a is not None and p0 is not None and p1 is not None
+    ]
+    if not (_one_value(stiffness) and _one_value(delta_a)):
+        return dataclasses.replace(table, refusal=HEADINGS_CONTRADICTED)
+
+    notes = [*table.notes, UNDER_EACH_OTHERS_HEADINGS]
+    given = statistics.median(delta_a)
+    of_c_and_p2 = [
+        p2 - c for _, _, c, _, _, p2 in exchanged if c is not None and p2 is not None
+    ]
+    either = any(c is not None or p2 is not None for _, _, c, _, _, p2 in exchanged)
+    told_apart = (
+        all(abs(lift - given) <= TOLERANCE_KPA + 1e-9 for lift in of_c_and_p2)
+        if of_c_and_p2
+        else not either
+    )
+    if not told_apart:
+        exchanged = [(a, b, None, p0, p1, None) for a, b, _, p0, p1, _ in exchanged]
+        notes.append(C_AND_P2_NOT_TOLD_APART)
+    if no_p1:
+        notes.append(_p1_of_0(no_p1))
+    readings = tuple(
+        dataclasses.replace(reading, measured=values)
+        for reading, values in zip(table.readings, exchanged, strict=True)
+        if any(value is not None for value in values)
+    )
+    left_out = len(table.readings) - len(readings)
+    if left_out:
+        notes.append(f"{counted(left_out, 'reading')} left with no value left out")
+    return dataclasses.replace(
+        table,
+        readings=readings,
+        refusal="" if readings else NO_READING,
+        notes=tuple(notes),
+    )
 
 
 def _name_above(grid: Grid, header_row: int, depth_column: int) -> str:
@@ -682,9 +859,10 @@ class Rows:
         if values["b_kpa"] == 0 and values["p1_kpa"] == 0:
             values["b_kpa"] = values["p1_kpa"] = None
             self.no_b += 1
-        elif values["p1_kpa"] == 0 and values["b_kpa"]:
+        elif values["p1_kpa"] == 0:
             # A B reading that the software did not correct (it lies too
-            # near the A reading): it writes 0 for p1 and no index.
+            # near the A reading): it writes 0 for p1 and no index, also in
+            # a table that does not give the B reading itself.
             values["p1_kpa"] = None
             self.no_p1 += 1
         if all(value is None for value in values.values()):
@@ -738,10 +916,7 @@ class Rows:
         if self.no_b:
             notes.append(f"B and p1 of 0 in {counted(self.no_b, 'reading')}: not taken")
         if self.no_p1:
-            notes.append(
-                "p1 of 0 beside a B reading in "
-                f"{counted(self.no_p1, 'reading')}: left empty"
-            )
+            notes.append(_p1_of_0(self.no_p1))
         if self.without_a_pressure:
             notes.append(
                 f"{counted(self.without_a_pressure, 'row')} with a depth and no "
@@ -825,7 +1000,9 @@ class _RowsOfATable(Rows):
         -------
         Table
             What :meth:`Rows.table` gives, with the calibrations the table
-            itself gives where they are one value through the test.
+            itself gives where they are one value through the test, and
+            with its readings and corrected pressures under what they are
+            (:func:`under_what_they_are`).
         """
         calibration_a = calibration_b = None
         unit = ""
@@ -837,7 +1014,9 @@ class _RowsOfATable(Rows):
                 unit = "kPa"
             elif given:
                 remarked.append("the calibrations change through the test: not taken")
-        return self.table(test_name, push, calibration_a, calibration_b, unit, remarked)
+        return under_what_they_are(
+            self.table(test_name, push, calibration_a, calibration_b, unit, remarked)
+        )
 
 
 def read_sheet(grid: Grid) -> Sheet:

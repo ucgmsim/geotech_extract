@@ -108,6 +108,14 @@ _OF_A_DILATOMETER = (
 )
 """The columns of ``dilatometer`` that a finding can fill."""
 
+_RANK_OF_A_KIND = {
+    kind: rank
+    for kinds in (labels.LEVEL_KINDS, labels.ASSUMED_KINDS)
+    for rank, kind in enumerate(kinds)
+}
+"""Which of several findings for one column holds: a level that was measured
+before one derived, before one stated; one estimated before one assumed."""
+
 _OF_A_WATER_READING = (
     "nzgd_id",
     "AGS_file_name",
@@ -414,9 +422,12 @@ def load_dilatometer(
     a test, so the findings fill the columns of ``dilatometer`` here: a
     level by its kind (measured, derived or stated; or assumed or
     estimated), the depth of a collapse and the predrill depth. Of several
-    findings for one column of one test the first holds, in the order of
-    the stage, as the first is linked for a sounding; the others stay
-    findings without a link.
+    findings for one column of one test the one of the best kind holds, as
+    the values of a sounding are chosen: a level that was measured before
+    one that was derived, before one that was stated; one that was
+    estimated before one that was assumed. Among findings of one kind the
+    first holds, in the order of the stage. The others stay findings
+    without a link.
 
     Parameters
     ----------
@@ -447,7 +458,9 @@ def load_dilatometer(
     """
     next_id = _next_id(connection)
     written = 0
-    filled: set[tuple[int, str]] = set()
+    # For each column of each test, the findings that could fill it: the
+    # rank of the kind, the finding, its value, kind and quantity.
+    could_fill: dict[tuple[int, str], list[tuple[int, int, float, str, str]]] = {}
     rows = _as_text(findings_path, OF_A_DILATOMETER_FINDING, "dilatometer")
     for _, row in rows.iterrows():
         number = int(float(row["nzgd_id"]))
@@ -493,12 +506,13 @@ def load_dilatometer(
                 "dilatometer` again."
             )
         column = column_of(quantity, kind)
-        if (
-            column not in _OF_A_DILATOMETER
-            or value is None
-            or (dilatometer_id, column) in filled
-        ):
+        if column not in _OF_A_DILATOMETER or value is None:
             continue
+        could_fill.setdefault((dilatometer_id, column), []).append(
+            (_RANK_OF_A_KIND.get(kind, 0), finding_id, value, kind, quantity)
+        )
+    for (dilatometer_id, column), found in could_fill.items():
+        _, finding_id, value, kind, quantity = min(found)
         kind_column = _KIND_COLUMN.get(column)
         if kind_column is None:
             connection.execute(
@@ -512,7 +526,6 @@ def load_dilatometer(
                 (value, kind, dilatometer_id),
             )
         connection.execute(_LINK, ("dilatometer", dilatometer_id, finding_id, quantity))
-        filled.add((dilatometer_id, column))
     return written
 
 

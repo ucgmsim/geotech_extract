@@ -41,6 +41,7 @@ from geotech_extract.dilatometer.layouts import (
     Table,
     counted,
     number_of,
+    under_what_they_are,
 )
 
 TESTS_GROUP = "DMTG"
@@ -170,16 +171,25 @@ def _units_of_ags_3(path: Path) -> dict[str, list[str]] | None:
         For each group its row of units as the file writes it, the mark
         ``<UNITS>`` in the place of the first heading. None for a file that
         is not of version 3 (no group is named with ``**``).
+
+    Raises
+    ------
+    AgsError
+        If a row of the file cannot be read (a field longer than the reader
+        of rows takes).
     """
     lines = path.read_bytes().decode("latin-1").splitlines()
     units: dict[str, list[str]] = {}
     group = None
-    for row in csv.reader(lines):
-        first = row[0].strip() if row else ""
-        if first.startswith("**"):
-            group = first.lstrip("*")
-        elif first == _MARK_OF_UNITS and group is not None and group not in units:
-            units[group] = [cell.strip() for cell in row]
+    try:
+        for row in csv.reader(lines):
+            first = row[0].strip() if row else ""
+            if first.startswith("**"):
+                group = first.lstrip("*")
+            elif first == _MARK_OF_UNITS and group is not None and group not in units:
+                units[group] = [cell.strip() for cell in row]
+    except csv.Error as error:
+        raise AgsError(f"{type(error).__name__}: {error}") from error
     return units if group is not None else None
 
 
@@ -645,7 +655,10 @@ def judged(test: AgsTest) -> Judged:
         headed kPa, where it has no row with a reading or a pressure (a
         test of shear wave velocities alone), and where one of its depths
         is less than the one before. A 0 that stands for a reading that was
-        not taken is left empty, as in a workbook. What the file reports
+        not taken is left empty, as in a workbook, and readings and
+        corrected pressures that stand under each other's headings are
+        stored under what they are or the test refused, as in a workbook
+        (once the readings are in kPa). What the file reports
         beside a reading is taken where its heading states the unit of its
         column.
     """
@@ -720,12 +733,19 @@ def judged(test: AgsTest) -> Judged:
     if table.refusal:
         return Judged(table, (), velocities)
     readings, told = _in_kpa(test, table.readings, calibration_b)
+    settled = under_what_they_are(
+        dataclasses.replace(
+            table, readings=readings, notes=(*table.notes, *([told] if told else []))
+        )
+    )
+    if settled.refusal:
+        return Judged(settled, (), velocities)
     readings = tuple(
         reading
-        for reading in readings
+        for reading in settled.readings
         if any(value is not None for value in reading.measured)
     )
-    notes = (*table.notes, *([told] if told else []))
+    notes = settled.notes
     if not readings:
         return Judged(
             dataclasses.replace(

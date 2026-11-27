@@ -421,3 +421,14 @@ def test_the_readings_that_do_not_follow_from_one_another_are_counted() -> None:
         "B not above A in 1 reading",
         "p1 not above p0 in 1 reading",
     )
+
+
+def test_a_p1_above_its_b_reading_is_counted() -> None:
+    readings = (
+        # p1 above B, which the membrane does not do.
+        layouts.Reading(0.2, (100.0, 300.0, None, 107.75, 310.0, None), ()),
+        READINGS[1],
+        READINGS[2],
+    )
+
+    assert setup.remarks(readings, None, None) == ("p1 above B in 1 reading",)

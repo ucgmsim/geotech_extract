@@ -547,7 +547,8 @@ def test_a_database_of_another_schema_version_is_refused(
     connection.commit()
     connection.close()
 
-    with pytest.raises(read.ReadError, match="schema version"):
+    # The refusal says what to do with such a database.
+    with pytest.raises(read.ReadError, match="schema version.*build_info.*SQL"):
         read.open_database(older)
 
 
@@ -730,6 +731,7 @@ def dilatometers(tmp_path: Path) -> Iterator[SimpleNamespace]:
         assumed_gwl_m=3.0,
         assumed_gwl_kind="assumed",
         predrill_depth_m=1.5,
+        reader_marks="p1 of 0 in 1 reading: left empty",
     )
     copy = made.dilatometer(seven, "SDMT_7_Raw02.xlsx", DILATOMETER_READINGS)
     level = made.finding(

@@ -198,6 +198,17 @@ def test_a_file_that_cannot_be_opened_is_an_error_of_its_own(tmp_path: Path) -> 
         ags.read_tests(tmp_path / "SDMT_5_AGS01.ags")
 
 
+def test_a_field_too_long_to_read_is_an_error_of_the_file(tmp_path: Path) -> None:
+    # The reader of rows refuses a field of more than 131,072 characters.
+    text = synthetic.ags4(synthetic.ags_groups("SDMT-01"))
+    text += (
+        '"GROUP","FILE"\r\n"HEADING","FILE_FSET"\r\n"DATA","' + "x" * 140_000 + '"\r\n'
+    )
+
+    with pytest.raises(ags.AgsError):
+        ags.read_tests(written(tmp_path, text))
+
+
 @pytest.mark.parametrize("group", ["DMTG", "DMTP"])
 def test_a_group_that_names_its_tests_otherwise_is_not_read(
     tmp_path: Path, group: str

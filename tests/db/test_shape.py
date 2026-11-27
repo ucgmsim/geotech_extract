@@ -164,6 +164,7 @@ def test_a_dilatometer_test_has_the_columns_of_the_design() -> None:
         "membrane_calibration_a_kpa",
         "membrane_calibration_b_kpa",
         "test_comment",
+        "reader_marks",
         "measured_gwl_m",
         "measured_gwl_kind",
         "assumed_gwl_m",
@@ -517,3 +518,15 @@ def test_the_place_names_say_what_each_of_them_is() -> None:
     assert "macron" in described["district"]
     assert "macron" in described["city"]
     assert "macron" in described["suburb"]
+
+
+def test_the_words_that_serve_dilatometer_tests_too_say_so() -> None:
+    # The predrill of a finding is that of a sounding or of a dilatometer test.
+    for table in ("finding", "value_source"):
+        assert "dilatometer test" in shape.WORDS[table, "quantity", "predrill depth"]
+    # An AGS file has locations where a workbook has sheets and tests: a
+    # file with one location and two tests of it gives both as ``only``.
+    for table in ("dilatometer", "velocity_profile"):
+        for word in ("only", "unmatched"):
+            assert "location" in shape.WORDS[table, "sounding_match", word]
+    assert "location" in shape.WORDS["velocity_profile", "sounding_match", "matched"]

@@ -8,6 +8,7 @@ twice in one record's files is one profile too.
 
 from collections import defaultdict
 
+from geotech_extract.curate import identical
 from geotech_extract.curate.picture import Profile
 from geotech_extract.curate.state import PROFILE, State
 from geotech_extract.db import shape
@@ -61,3 +62,36 @@ def consolidate(state: State) -> None:
                     else shape.SAME_TEST_IN_A_MERGED_RECORD,
                     {},
                 )
+
+
+def same_in_two_records(state: State) -> list[dict]:
+    """Tell of the velocity profiles that two records hold with the same readings.
+
+    Parameters
+    ----------
+    state : State
+        What stands, once the copies within each record are folded.
+
+    Returns
+    -------
+    list[dict]
+        A row of the report of what is the same and not merged
+        (``identical.NOT_MERGED_COLUMNS``) for each pair of standing
+        profiles of two records that are of the same wave, give their
+        depths in the same way and have the same readings. Both profiles
+        stand.
+    """
+    return identical.same_in_two_records(
+        state,
+        PROFILE,
+        (
+            (
+                record.record_id,
+                profile.velocity_profile_id,
+                (profile.wave_type, profile.depth_kind, profile.readings),
+                len(profile.readings),
+            )
+            for record in state.records_with(PROFILE)
+            for profile in state.profiles_of(record.record_id)
+        ),
+    )

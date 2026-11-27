@@ -15,6 +15,7 @@ from geotech_extract.borehole import results as borehole_results
 from geotech_extract.cli import app
 from geotech_extract.config import load_config
 from geotech_extract.db import schema
+from geotech_extract.dilatometer import setup as dilatometer_setup
 from geotech_extract.pipeline import Layout, PipelineError
 from geotech_extract.workspace import Workspace
 from tests import synthetic_workspace
@@ -380,6 +381,11 @@ def test_dilatometer_tests_go_from_the_as_extracted_database_to_the_summary(
                 ("7", 50_000_001, "file of the investigation", 3.0, None, 1.5, count),
                 ("8", 50_000_002, "AGS file", None, 0.8, 1.5, count),
             ], database.name
+            # What the reader remarked of a test goes with it: the AGS file
+            # states no unit for its calibrations.
+            assert connection.execute(
+                "select reader_marks from dilatometer order by dilatometer_id"
+            ).fetchall() == [(None,), (dilatometer_setup.NO_UNIT_HOLD_AS_KPA,)]
             assert connection.execute(links).fetchall() == [
                 (50_000_001, "predrill depth", "stated", 1.5),
                 (50_000_001, "groundwater level", "assumed", 3.0),
@@ -415,6 +421,10 @@ def test_dilatometer_tests_go_from_the_as_extracted_database_to_the_summary(
     try:
         found = read.dilatometer_tests(con)
         assert found["source_record_id"].tolist() == ["7", "8"]
+        assert found["reader_marks"].tolist() == [
+            None,
+            dilatometer_setup.NO_UNIT_HOLD_AS_KPA,
+        ]
         assert found["reading_count"].tolist() == [count, count]
         of_the_ags_file = read.dilatometer_readings(con, source_record_id=8)
         assert of_the_ags_file["depth_m"].tolist() == [

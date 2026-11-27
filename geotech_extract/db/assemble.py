@@ -3,13 +3,12 @@
 The database holds every reading of every file, before curation: each
 record that has data, each trace, each reading of a borehole, each velocity
 profile, each dilatometer test, and every value found beside a test. It is
-built whole under a
-temporary name and takes its place only when it is complete and has passed
-its own checks, so a build that fails leaves the database and the registry
-of ids as they were. The registry is written just before the database
-takes its place: should the build die between the two, the registry is
-ahead of the database (it knows ids of a database that never came), never
-behind it, and no id is given twice.
+built whole under a temporary name and takes its place only when it is
+complete and has passed its own checks, so a build that fails leaves the
+database and the registry of ids as they were. The registry is written just
+before the database takes its place: should the build die between the two,
+the registry is ahead of the database (it knows ids of a database that
+never came), never behind it, and no id is given twice.
 """
 
 import sqlite3

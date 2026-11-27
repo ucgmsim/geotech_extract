@@ -141,10 +141,7 @@ def _identity(path: Path) -> schema.Identity:
     except schema.IdentityError as error:
         raise ReadError(str(error)) from error
     if found.schema_version != schema.SCHEMA_VERSION:
-        raise ReadError(
-            f"{path} was made with schema version {found.schema_version}; this "
-            f"version of gex reads schema version {schema.SCHEMA_VERSION}"
-        )
+        raise ReadError(schema.of_another_version(path, found.schema_version))
     return found
 
 
@@ -1002,7 +999,8 @@ def findings(
     borehole_id : int or None, optional
         The id of a borehole: the findings weighed for it.
     dilatometer_id : int or None, optional
-        The id of a dilatometer test: the findings weighed for it.
+        The id of a dilatometer test: every dilatometer finding of the
+        record that holds it, also those of its other tests.
     source_record_id : str or float or None, optional
         The number of a record in its source: the findings of every test
         of the record that holds its data now.

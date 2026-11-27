@@ -647,6 +647,18 @@ Changes that alter what the package produces or how it is used.
     refuses a test.
   - The membrane calibrations of a file that states no unit for them are
     stored where the readings show the unit, as those of a stated unit are.
+  - A test whose readings stand under the headings of the corrected
+    pressures and the other way round (as headed, p1 is above B in every
+    reading, which the membrane does not allow) is stored under what its
+    values are where, so read, they keep the equations of the membrane with
+    one pair of calibrations through the test, and its `notes` say so; a
+    test whose values keep them neither way is refused. A p1 above B in
+    some readings is counted in the `notes`.
+  - A corrected pressure p1 of 0 is left empty wherever it stands, also in
+    a table that does not give the B reading beside it.
+  - A table that names both corrected pressures (p0 and p1) and is no
+    listed row of names is refused and reported, as one that names the
+    indices is.
 - The shear wave velocities of the AGS file of a seismic dilatometer record
   (`DMTT_SWV`) are read by `gex extract --only velocity` where none of the
   record's spreadsheets gives a shear wave profile: one profile for each
@@ -664,9 +676,18 @@ Changes that alter what the package produces or how it is used.
   `dilatometer`) linked by `value_source`. `velocity_profile` has the new
   columns `source_kind` (`file of the investigation` or `AGS file`) and
   `source_location` (the location and test of an AGS file).
+  - `dilatometer.reader_marks` holds what the stage remarked of a test or
+    did to its values (the `notes` of `dilatometer_tests.csv`): placeholders
+    left empty, a unit other than headed, values stored under other
+    headings than the file's.
+  - Of several findings for one column of a dilatometer test a measured
+    level holds before a derived and a stated one, and an estimated before
+    an assumed one; among findings of one kind the first.
   - The shape of the databases is now version 3
     (`build_info.schema_version`). `gex curate`, `gex combine` and
-    `geotech_extract.read` refuse a database of version 2 and say so; a
+    `geotech_extract.read` refuse a database of version 2 and say what to
+    do with it (read it with the gex that made it, named by `git_commit` in
+    its `build_info`, or with SQL, or build it again); a
     build with the registry of a build of version 2 gives every record,
     sounding, borehole and velocity profile the id it had.
   - A workspace that was extracted by an earlier version is refused by
@@ -684,6 +705,11 @@ Changes that alter what the package produces or how it is used.
   left out for its data, no records are merged for their dilatometer tests,
   and a record whose only sounding is left out keeps its row if it holds a
   dilatometer test.
+  - `reports/curation/not_merged.csv` now also lists the velocity profiles
+    and the dilatometer tests that two records hold with the same readings
+    (kind `velocity_profile` or `dilatometer`, reason `records are not
+    merged for this kind of test`): both stand, and a count takes such a
+    one twice.
 - `reports/record_summary.csv` has the new column `dilatometer_test_count`
   (after `vp_profile_count`); the files of a record's dilatometer tests are
   among its `source_files`.

@@ -32,6 +32,7 @@ from geotech_extract.cpt import supplemental
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.supplemental import Finding
 from geotech_extract.dilatometer.layouts import (
+    TOLERANCE_KPA,
     Grid,
     Reading,
     counted,
@@ -88,7 +89,6 @@ _UNKNOWN = "unknown"
 
 # How far a corrected pressure may lie from what the readings and the
 # calibrations give, in kPa: the files write whole kilopascals.
-_TOLERANCE_KPA = 1.0
 _KPA_OF = {"kpa": 1.0, "bar": 100.0}
 
 
@@ -424,7 +424,7 @@ def gives_p1(readings: Sequence[Reading], calibration_b_kpa: float) -> bool | No
     ]
     if not pairs:
         return None
-    return all(abs(p1 - (b - calibration_b_kpa)) <= _TOLERANCE_KPA for b, p1 in pairs)
+    return all(abs(p1 - (b - calibration_b_kpa)) <= TOLERANCE_KPA for b, p1 in pairs)
 
 
 def calibrations_borne_out(
@@ -507,29 +507,34 @@ def remarks(
     Returns
     -------
     tuple[str, ...]
-        In how many readings B is not above A; p1 is not above p0; and,
-        where the test has its calibrations, p1 is not B − ΔB or p0 is not
-        1.05 (A + ΔA) − 0.05 (B − ΔB) within 1 kPa.
+        In how many readings B is not above A; p1 is not above p0; p1 is
+        above B (in some or too few readings to show the headings wrong:
+        see :func:`geotech_extract.dilatometer.layouts.under_what_they_are`);
+        and, where the test has its calibrations, p1 is not B − ΔB or p0 is
+        not 1.05 (A + ΔA) − 0.05 (B − ΔB) within 1 kPa.
     """
-    b_low = p1_low = unlike = 0
+    b_low = p1_low = p1_high = unlike = 0
     for reading in readings:
         a, b, _, p0, p1, _ = reading.measured
         b_low += a is not None and b is not None and b <= a
         p1_low += p0 is not None and p1 is not None and p1 <= p0
+        p1_high += b is not None and p1 is not None and p1 > b
         if calibration_a_kpa is None or calibration_b_kpa is None:
             continue
         if b is None or p1 is None:
             continue
-        follows = abs(p1 - (b - calibration_b_kpa)) <= _TOLERANCE_KPA
+        follows = abs(p1 - (b - calibration_b_kpa)) <= TOLERANCE_KPA
         if a is not None and p0 is not None:
             given = 1.05 * (a + calibration_a_kpa) - 0.05 * (b - calibration_b_kpa)
-            follows = follows and abs(p0 - given) <= _TOLERANCE_KPA
+            follows = follows and abs(p0 - given) <= TOLERANCE_KPA
         unlike += not follows
     told = []
     if b_low:
         told.append(f"B not above A in {counted(b_low, 'reading')}")
     if p1_low:
         told.append(f"p1 not above p0 in {counted(p1_low, 'reading')}")
+    if p1_high:
+        told.append(f"p1 above B in {counted(p1_high, 'reading')}")
     if unlike:
         told.append(
             "p0 or p1 does not follow from A, B and the calibrations within 1 kPa "

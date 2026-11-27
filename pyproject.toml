@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "geotech-extract"
 authors = [{ name = "ucgmsim" }]
-description = "Extract, standardise and curate geotechnical investigation data (CPT and borehole/SPT) from heterogeneous source files"
+description = "Extract, standardise and curate geotechnical investigation data (CPT, borehole/SPT, velocity profiles and dilatometer tests) from heterogeneous source files"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"

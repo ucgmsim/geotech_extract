@@ -162,6 +162,51 @@ def test_the_dilatometer_tests_are_kept_once_under_the_records_that_stand(
     assert "3 dilatometer tests" in capsys.readouterr().out
 
 
+def test_tests_of_two_records_with_the_same_readings_are_in_the_report(
+    extracted: Extracted,
+) -> None:
+    readings = [
+        (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
+        (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
+    ]
+    velocities = [(1.5, 180.0), (2.5, 210.0)]
+    # One test and its profile, listed by the source as two records.
+    twelve = extracted.record(12, "SDMT2", source_type="DMT", latitude=-37.0)
+    thirteen = extracted.record(13, "Report", source_type="DMT", latitude=-37.0004)
+    tests = [
+        extracted.dilatometer(record, f"SDMT_{number}_Raw01.xls", readings)
+        for number, record in ((12, twelve), (13, thirteen))
+    ]
+    profiles = [
+        extracted.profile(record, f"SDMT_{number}_Raw01.xls", velocities)
+        for number, record in ((12, twelve), (13, thirteen))
+    ]
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    with (extracted.path.parent / "reports" / "not_merged.csv").open() as file:
+        told = [
+            (row["kind"], row["source_record_id_a"], row["source_record_id_b"],
+             int(row["test_id_a"]), int(row["test_id_b"]), row["n_readings"],
+             row["reason"])
+            for row in csv.DictReader(file)
+            if row["kind"] in ("dilatometer", "velocity_profile")
+        ]  # fmt: skip
+    reason = "records are not merged for this kind of test"
+    assert told == [
+        ("velocity_profile", "12", "13", *profiles, "2", reason),
+        ("dilatometer", "12", "13", *tests, "2", reason),
+    ]
+    # Both records and both tests stand: only the report tells of them.
+    assert _query(database, "select count(*) from dilatometer") == [(2,)]
+    assert _query(
+        database,
+        f"select count(*) from merged_record where merged_record_id in ({twelve},"
+        f" {thirteen}) or into_record_id in ({twelve}, {thirteen})",
+    ) == [(0,)]
+
+
 def test_a_second_run_gives_the_same_database(extracted: Extracted) -> None:
     first, _ = _curate(extracted)
     second, _ = _curate(extracted, "again.db")
@@ -208,6 +253,20 @@ def test_a_curation_that_fails_leaves_no_database(
 
     assert not (extracted.path.parent / "curated.db").exists()
     assert not (extracted.path.parent / "reports").exists()
+
+
+def test_a_database_of_another_schema_version_is_refused_with_what_to_do(
+    extracted: Extracted,
+) -> None:
+    extracted.connection.execute(
+        "update build_info set schema_version = schema_version - 1"
+    )
+    extracted.connection.commit()
+
+    with pytest.raises(run.CurationError, match="schema version.*build_info.*SQL"):
+        _curate(extracted)
+
+    assert not (extracted.path.parent / "curated.db").exists()
 
 
 def test_a_database_that_is_not_as_extracted_is_refused(extracted: Extracted) -> None:

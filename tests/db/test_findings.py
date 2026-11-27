@@ -570,7 +570,7 @@ def test_a_measured_and_an_assumed_level_of_one_dilatometer_test_are_both_held(
 def test_of_two_findings_for_one_column_of_a_dilatometer_test_the_first_holds(
     tmp_path: Path, with_tests: sqlite3.Connection
 ) -> None:
-    """As for a sounding: the first in the order of the stage; the other stays a finding."""
+    """Among findings of one kind the first in the order of the stage; the others stay findings."""
     rows = [
         (54605, WORKBOOK, "DMT Setup", "groundwater_level", 0.8, "measured", "Water Level (m)", "0.8", 0, 1, None, *OF_THE_WORKBOOK),
         (54605, WORKBOOK, "Seismic Setup", "groundwater_level", 1.2, "stated", "Water Level (m)", "1.2", 0, 3, None, *OF_THE_WORKBOOK),
@@ -589,6 +589,30 @@ def test_of_two_findings_for_one_column_of_a_dilatometer_test_the_first_holds(
     assert with_tests.execute("select finding_id from value_source").fetchall() == [
         (1,)
     ]
+
+
+def test_of_findings_of_several_kinds_for_one_column_the_best_kind_holds(
+    tmp_path: Path, with_tests: sqlite3.Connection
+) -> None:
+    """A measured level before a stated one, an estimated before an assumed one,
+    whichever the stage read first: as the values of a sounding are chosen."""
+    rows = [
+        (54605, WORKBOOK, "Seismic Setup", "groundwater_level", 1.2, "stated", "Water Level (m)", "1.2", 0, 3, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "DMT Setup", "groundwater_level", 0.8, "measured", "Water Level (m)", "0.8", 0, 1, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "Information", "groundwater_level", 3.0, "assumed", "Assumed GWL:", "3", 15, 0, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "Notes", "groundwater_level", 2.5, "estimated", "Estimated GWL:", "2.5", 4, 0, None, *OF_THE_WORKBOOK),
+        (54605, WORKBOOK, "Other", "groundwater_level", 0.9, "measured", "Water Level (m)", "0.9", 0, 1, None, *OF_THE_WORKBOOK),
+    ]  # fmt: skip
+
+    findings.load_dilatometer(
+        with_tests, _of_a_dilatometer(tmp_path, rows), RECORDS, DILATOMETER_IDS
+    )
+
+    assert _beside(with_tests, 50_000_001)[:4] == (0.8, "measured", 2.5, "estimated")
+    # Of two measured levels the first holds.
+    assert with_tests.execute(
+        "select finding_id from value_source order by finding_id"
+    ).fetchall() == [(2,), (4,)]
 
 
 @pytest.mark.parametrize(

@@ -109,7 +109,9 @@ def curate(
         when the new one is complete and has passed its checks.
     report_dir : Path
         The folder of the reports of what no table holds: the readings
-        that are the same and not merged (``not_merged.csv``), the
+        that are the same and not merged (``not_merged.csv``: boreholes
+        that a rule keeps apart, and the velocity profiles and dilatometer
+        tests that two records hold alike, for which no record is merged), the
         readings of one borehole whose tests lie apart
         (``borehole_readings_apart.csv``), the values that the sheets of
         a record state differently (``value_conflicts.csv``), and what
@@ -149,9 +151,7 @@ def curate(
         )
     if found.schema_version != schema.SCHEMA_VERSION:
         raise CurationError(
-            f"{as_extracted} was made with schema version {found.schema_version}; "
-            f"this version of gex reads schema version {schema.SCHEMA_VERSION}: "
-            "build the as-extracted database again"
+            schema.of_another_version(as_extracted, found.schema_version)
         )
     try:
         quality.check(settings.get("quality_filter", {}))
@@ -204,6 +204,10 @@ def curate(
         values.record_wide(state, conflicts)
         profiles.consolidate(state)
         dilatometers.consolidate(state)
+        # Records are not merged for these two kinds of test: what two
+        # records hold alike stands twice, and the report says so.
+        not_merged.extend(profiles.same_in_two_records(state))
+        not_merged.extend(dilatometers.same_in_two_records(state))
     finally:
         connection.close()
     counts = write.write(

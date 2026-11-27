@@ -274,7 +274,7 @@ def test_a_database_of_another_schema_version_is_refused(files: Files) -> None:
     connection.commit()
     connection.close()
 
-    with pytest.raises(combine.CombineError, match="schema version"):
+    with pytest.raises(combine.CombineError, match="schema version.*build_info.*SQL"):
         combine.combine(older, [files.site_context], files.combined)
 
 

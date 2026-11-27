@@ -1,8 +1,9 @@
 # geotech_extract
 
 Tools for extracting Cone Penetration Test (CPT) traces, borehole and SPT
-data and measured velocity profiles from heterogeneous investigation source
-files (XLS, XLSX, CSV, TXT, AGS and PDF) into standardised SQLite databases. The package is not tied to one data
+data, measured velocity profiles and flat dilatometer tests from heterogeneous
+investigation source files (XLS, XLSX, CSV, TXT, AGS and PDF) into
+standardised SQLite databases. The package is not tied to one data
 provider: the [New Zealand Geotechnical Database](https://www.nzgd.org.nz/)
 is one supported data source, and a plain folder of files is another.
 
@@ -446,15 +447,17 @@ The table of a test is found by its row of names, which must be one of the
 rows the three layouts in use have, with their units: the two-block layout
 of the instrument's older software, the newer template with `Test Name` and
 `Push` on every row, and the output of the instrument's newer program. A
-table whose names are not a listed row is refused and reported, not read by
-the place of its columns. The files are in `results/dilatometer/`:
+table whose names are not a listed row (a row that names the indices of the
+test, or both corrected pressures p0 and p1) is refused and reported, not
+read by the place of its columns. The files are in `results/dilatometer/`:
 
 - `dilatometer_tests.csv` has a row for each test, and
   `dilatometer_readings.csv` its readings: the depth, the readings A, B and
   C and the corrected pressures p0, p1 and p2, as the file gives them. Where
   a reading was not taken the older software and the template write 0 for
-  it and for its corrected pressure; these are left empty, and the test's
-  `notes` count them.
+  it and for its corrected pressure; these are left empty, as is a p1 of 0
+  (a B reading the software did not correct), and the test's `notes` count
+  them.
 - `dilatometer_findings.csv` has the values that stand beside a test, each
   with the cell it was read from: the predrill depth, and the water level
   with what the file says of it (assumed, measured; beside a hole that
@@ -478,6 +481,18 @@ only where the readings bear them out (p1 = B − ΔB in every reading, within
 them kPa and hold bar. A test with a depth that is less than the one before
 is refused; two readings at one depth are both kept, in the order of the
 file, and the test's `notes` count them.
+
+Some workbooks have the readings under the headings of the corrected
+pressures and the other way round. The values show it: p1 is the B reading
+less the stiffness of the membrane, so a p1 above its B reading cannot be.
+Where it is so in every reading of a test (at least three), the values are
+tried the other way round (A with p0, B with p1, C with p2). They are stored
+under what they are if they then keep the equations of the membrane with
+one pair of calibrations through the test (B − p1, and (p0 + 0.05 p1) / 1.05
+− A, each within 1 kPa of its median; C and p2 with them if p2 − C is that
+same ΔA, else left empty), and the test's `notes` say so; a test whose
+values keep them neither way is refused. A p1 above B in some readings, or
+in fewer than three, is counted in the `notes` and nothing is changed.
 
 The AGS files of a record are read only if none of its workbooks gives a
 test (the rule for CPT traces), and a test read from one has `source_kind`
@@ -513,11 +528,17 @@ AGS file that name the crew or hold remarks are not read.
 
 `gex build-db` puts the tests into `as_extracted.db`: a row of
 `dilatometer` for each test and a row of `dilatometer_reading` for each
-reading. The values found beside a test fill its columns (`measured_gwl_m`
+reading. What the stage remarked of a test or did to its values (the
+`notes` of `dilatometer_tests.csv`: placeholders left empty, a unit that
+the readings showed to be another than headed, values stored under other
+headings than the file's) is the test's `reader_marks`. The values found
+beside a test fill its columns (`measured_gwl_m`
 or `assumed_gwl_m` with how the file gives the level, `collapse_depth_m`,
 `predrill_depth_m`) and are findings like those of a sounding
 (`finding.test_kind` is `dilatometer`, and `value_source` names the finding
-that gave each value). What the tables report beside a reading is in no
+that gave each value; of several findings for one column a measured level
+holds before a derived and a stated one, an estimated before an assumed
+one, and among equals the first). What the tables report beside a reading is in no
 database. `gex curate` keeps each test once under the record that stands
 (see "What curation decides").
 
@@ -629,6 +650,12 @@ databases of two builds.
   test is left out for its data, and no two records are merged because
   their dilatometer tests are alike. A record that holds nothing but a
   dilatometer test or a velocity profile is a record with data.
+- Where two records hold the same velocity profile or the same dilatometer
+  test, both stand, since no record is merged for these kinds of test: a
+  count of the profiles or tests of the database takes such a one twice.
+  Each pair is listed in `reports/curation/not_merged.csv` (kind
+  `velocity_profile` or `dilatometer`, reason `records are not merged for
+  this kind of test`).
 
 The thresholds are under `[parameters.curation]` and are recorded with each
 run in `curation_run`.

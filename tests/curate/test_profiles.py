@@ -89,3 +89,39 @@ def test_a_profile_of_a_file_of_the_investigation_stands_over_one_of_an_ags_file
 
     assert [profile.velocity_profile_id for profile in state.profiles_of(A)] == [2]
     assert state.folded["velocity_profile", 1].into == 2
+
+
+def test_the_same_profile_under_two_records_is_told_and_nothing_is_merged() -> None:
+    state = State(
+        a_picture(
+            [a_record(A, name="XH03"), a_record(B, name="XH14", latitude=None)],
+            profiles=[
+                a_profile(1, A, "a.xlsx", READINGS),
+                a_profile(2, B, "b.xlsx", READINGS),
+                # The same depths and another velocity: another profile.
+                a_profile(3, B, "b.xlsx", ((1.5, 180.0), (2.5, 215.0)), column="Vs 2"),
+            ],
+        )
+    )
+
+    profiles.consolidate(state)
+    told = profiles.same_in_two_records(state)
+
+    assert (state.folded, state.merged) == ({}, {})
+    assert told == [
+        {
+            "kind": "velocity_profile",
+            "source_record_id_a": "1",
+            "source_record_id_b": "2",
+            "record_id_a": A,
+            "record_id_b": B,
+            "test_id_a": 1,
+            "test_id_b": 2,
+            "investigation_name_a": "XH03",
+            "investigation_name_b": "XH14",
+            # The second record has no place.
+            "distance_m": None,
+            "n_readings": 2,
+            "reason": "records are not merged for this kind of test",
+        }
+    ]

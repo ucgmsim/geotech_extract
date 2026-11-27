@@ -527,6 +527,7 @@ def test_a_standing_dilatometer_test_is_copied_with_its_readings_and_its_links(
         membrane_calibration_a_kpa=15.0,
         membrane_calibration_b_kpa=40.0,
         test_comment="Natural Soil",
+        reader_marks="p1 of 0 in 1 reading: left empty",
         assumed_gwl_m=3.0,
         assumed_gwl_kind="assumed",
         predrill_depth_m=1.5,
@@ -558,8 +559,8 @@ def test_a_standing_dilatometer_test_is_copied_with_its_readings_and_its_links(
     )
     assert case.query(
         "select dilatometer_id, record_id, assumed_gwl_m, predrill_depth_m,"
-        " test_comment from dilatometer"
-    ) == [(test, record, 3.0, 1.5, "Natural Soil")]
+        " test_comment, reader_marks from dilatometer"
+    ) == [(test, record, 3.0, 1.5, "Natural Soil", "p1 of 0 in 1 reading: left empty")]
     assert case.query(
         "select test_kind, test_id, finding_id, quantity from value_source order by 3"
     ) == [

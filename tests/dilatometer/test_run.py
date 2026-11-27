@@ -1036,6 +1036,59 @@ def test_readings_at_one_depth_of_an_ags_test_are_both_kept(tmp_path: Path) -> N
     ]
 
 
+def test_readings_under_the_headings_of_the_pressures_are_stored_as_what_they_are(
+    tmp_path: Path,
+) -> None:
+    # A workbook of the newer template and an AGS file of the same export,
+    # each with the readings where the corrected pressures belong.
+    exchanged = synthetic.under_each_other_s_headings(synthetic.READINGS)
+    workbook = tmp_path / "workbook" / "5"
+    workbook.mkdir(parents=True)
+    write_workbook(
+        workbook / "SDMT_5_Raw01.xlsx",
+        {"DMT Data": synthetic.newer_data(readings=exchanged)},
+    )
+    file = ags_record(tmp_path / "ags", synthetic.point_groups(tests={"1": exchanged}))
+
+    for folder in (workbook, file):
+        result = run.record_tests(folder, "SDMT-01")
+
+        (test,) = result.tests
+        assert measured(result) == [
+            (0.2, 100.0, 300.0, None, 107.75, 260.0, None),
+            (0.4, 150.0, 400.0, 20.0, 155.25, 360.0, 35.0),
+            (0.6, 200.0, 520.0, None, 201.75, 480.0, None),
+        ]
+        # The report and the row of the test say what was done.
+        assert layouts.UNDER_EACH_OTHERS_HEADINGS in test["notes"]
+        assert layouts.UNDER_EACH_OTHERS_HEADINGS in result.sheets[-1]["notes"]
+        assert "p1 above B" not in test["notes"]
+
+
+def test_a_test_whose_headings_the_values_contradict_either_way_is_refused(
+    tmp_path: Path,
+) -> None:
+    readings = (
+        (0.2, 100, 300, None, 107.75, 310, None),
+        (0.4, 150, 400, None, 155.25, 450, None),
+        (0.6, 200, 520, None, 201.75, 700, None),
+    )
+    folder = tmp_path / "5"
+    folder.mkdir()
+    write_workbook(
+        folder / "SDMT_5_Raw01.xlsx",
+        {"DMT Data": synthetic.newer_data(readings=readings)},
+    )
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    assert result.tests == []
+    assert result.readings == []
+    assert decisions(result) == [
+        ("DMT Data", "SDMT-01", run.REFUSED, layouts.HEADINGS_CONTRADICTED)
+    ]
+
+
 @pytest.mark.parametrize(
     ("heading", "unit", "told"),
     [

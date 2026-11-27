@@ -9,7 +9,7 @@ same tests, and a log can be filed a second time far away.
 
 import math
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from itertools import combinations
 from typing import Any
 
@@ -39,8 +39,66 @@ NOT_MERGED_COLUMNS = (
 """The columns of the report of readings that are the same and not merged."""
 
 _IN_A_GROUP_NOT_MERGED = "in a group with boreholes that are not merged"
+NOT_MERGED_FOR_THIS_KIND = "records are not merged for this kind of test"
 
 Pair = tuple[Test, Test]
+
+
+def same_in_two_records(
+    state: State, kind: str, held: Iterable[tuple[int, int, Hashable, int]]
+) -> list[dict]:
+    """Tell of the tests of a kind that two records hold with the same readings.
+
+    Records are merged for the soundings and the boreholes they share, not
+    for their velocity profiles or dilatometer tests. Where two records
+    hold the same profile or test, both stand, and the report of what is
+    the same and not merged says so: who counts the tests of the database
+    counts such a one twice.
+
+    Parameters
+    ----------
+    state : State
+        What stands.
+    kind : str
+        The kind of the tests: ``velocity_profile`` or ``dilatometer``.
+    held : Iterable[tuple[int, int, Hashable, int]]
+        The standing tests of the kind, in the order of the source: the
+        record that holds each, its id, what it is the same by, and the
+        number of its readings.
+
+    Returns
+    -------
+    list[dict]
+        A row (``NOT_MERGED_COLUMNS``) for each pair of tests of two
+        records that are the same.
+    """
+    records = state.picture.records
+    same: dict[Hashable, list[tuple[int, int, int]]] = defaultdict(list)
+    for record_id, test_id, content, count in held:
+        same[content].append((record_id, test_id, count))
+    rows = []
+    for alike in same.values():
+        for (one, test_id, count), (other, other_id, _) in combinations(alike, 2):
+            if one == other:
+                continue
+            apart = state.distance_m(one, other)
+            rows.append(
+                {
+                    "kind": kind,
+                    "source_record_id_a": records[one].number,
+                    "source_record_id_b": records[other].number,
+                    "record_id_a": one,
+                    "record_id_b": other,
+                    "test_id_a": test_id,
+                    "test_id_b": other_id,
+                    "investigation_name_a": records[one].name,
+                    "investigation_name_b": records[other].name,
+                    "distance_m": None if apart is None else round(apart, 1),
+                    "n_readings": count,
+                    "reason": NOT_MERGED_FOR_THIS_KIND,
+                }
+            )
+    return rows
 
 
 _NO_PLACE = "one of the two has no place"

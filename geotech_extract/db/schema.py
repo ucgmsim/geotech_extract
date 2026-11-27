@@ -23,6 +23,32 @@ did not say what kind of file gave a velocity profile."""
 ROLES = (shape.AS_EXTRACTED, shape.CURATED, shape.SITE_CONTEXT, shape.COMBINED)
 """The databases a build makes, and the one that combines them."""
 
+
+def of_another_version(path: Path, found: int) -> str:
+    """Say that a database is of another version of the shape, and what to do.
+
+    Parameters
+    ----------
+    path : Path
+        The database.
+    found : int
+        The version of the shape it was made with.
+
+    Returns
+    -------
+    str
+        The refusal: this version of the package reads and writes one
+        version of the shape. A database of another is read with the
+        version of the package that made it or with SQL, or built again.
+    """
+    return (
+        f"{path} was made with schema version {found}; this version of gex "
+        f"reads and writes schema version {SCHEMA_VERSION}. Read it with the "
+        "version of gex that made it (git_commit in its table build_info) or "
+        "with SQL, or build it again with this one"
+    )
+
+
 _UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _ABSOLUTE_PATH = re.compile(r"^(/|~|[A-Za-z]:[\\/]|\\\\)")
 

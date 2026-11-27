@@ -193,6 +193,7 @@ CREATE TABLE dilatometer (
     membrane_calibration_a_kpa REAL CHECK (membrane_calibration_a_kpa IS NULL OR (typeof(membrane_calibration_a_kpa) = 'real')),
     membrane_calibration_b_kpa REAL CHECK (membrane_calibration_b_kpa IS NULL OR (typeof(membrane_calibration_b_kpa) = 'real')),
     test_comment TEXT CHECK (test_comment IS NULL OR (typeof(test_comment) = 'text' AND length(test_comment) > 0)),
+    reader_marks TEXT CHECK (reader_marks IS NULL OR (typeof(reader_marks) = 'text' AND length(reader_marks) > 0)),
     measured_gwl_m REAL CHECK (measured_gwl_m IS NULL OR (typeof(measured_gwl_m) = 'real')),
     measured_gwl_kind TEXT CHECK (measured_gwl_kind IS NULL OR (typeof(measured_gwl_kind) = 'text' AND length(measured_gwl_kind) > 0 AND measured_gwl_kind IN ('measured', 'derived', 'stated'))),
     assumed_gwl_m REAL CHECK (assumed_gwl_m IS NULL OR (typeof(assumed_gwl_m) = 'real')),

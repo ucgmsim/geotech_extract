@@ -229,7 +229,8 @@ def load(
         The record index.
     with_data : Collection[int]
         The numbers, in the source, of the records of which a file gave a
-        trace, a borehole, a velocity profile or a finding.
+        trace, a borehole, a velocity profile, a dilatometer test or a
+        finding.
     registry : Registry
         The registry that numbers the records. A record is known by its
         source, its number in it and the time the source says it was

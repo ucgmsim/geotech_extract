@@ -5,9 +5,10 @@ all written from what is declared here (:mod:`geotech_extract.db.schema`),
 so that none of them can say something the others do not.
 
 A database holds one row for each physical test: a sounding (``cpt``), a
-borehole, a velocity profile. Two databases have these tables: the one that
-is used, in which each test stands once (``curated``), and its companion,
-which holds every reading of every file (``as extracted``).
+borehole, a velocity profile, a dilatometer test. Two databases have these
+tables: the one that is used, in which each test stands once (``curated``),
+and its companion, which holds every reading of every file (``as
+extracted``).
 """
 
 from dataclasses import dataclass, replace
@@ -824,6 +825,12 @@ _DILATOMETER = Table(
             "test_comment",
             "The comment the file gives about its test, word for word.",
         ),
+        _text(
+            "reader_marks",
+            "What the reader remarked of the test or did to its values, such "
+            "as readings stored in another unit than headed, or under other "
+            "headings than the file's.",
+        ),
         _real(
             "measured_gwl_m",
             "The depth of the groundwater that was measured, derived or "
@@ -1575,7 +1582,7 @@ _QUANTITY = {
     GROUNDWATER_LEVEL: "The depth of the groundwater.",
     COLLAPSE_DEPTH: "The depth at which the hole was found collapsed.",
     PREDRILL_DEPTH: "The depth to which the ground was drilled out before the "
-    "sounding.",
+    "sounding or the dilatometer test.",
     CONE_AREA_RATIO: "The net area ratio of the cone.",
     TERMINATION_REASON: "The reason the sounding ended.",
     HAMMER_EFFICIENCY: "The energy ratio of the hammer, in percent.",
@@ -1648,12 +1655,12 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "point": "Each reading has the one depth the file gives.",
         },
         ("velocity_profile", "sounding_match"): {
-            "matched": "The name of the sheet agrees with the record's "
-            "investigation name.",
+            "matched": "The name of the sheet, or of the location of an AGS "
+            "file, agrees with the record's investigation name.",
             "only": "The name says nothing and no other sheet of the file "
-            "has a profile.",
+            "has a profile (in an AGS file: no other location).",
             "unmatched": "The name says nothing and other sheets of the file "
-            "have profiles too.",
+            "have profiles too (in an AGS file: other locations).",
         },
         ("velocity_profile", "source_kind"): {
             FILE_OF_THE_INVESTIGATION: "A spreadsheet or text file of the "
@@ -1664,8 +1671,10 @@ def _meanings() -> dict[tuple[str, str, str], str]:
         ("dilatometer", "sounding_match"): {
             "matched": "The name of the sheet, or the name the file gives the "
             "test, agrees with the record's investigation name.",
-            "only": "The names say nothing and the file gives no other test.",
-            "unmatched": "The names say nothing and the file gives other tests too.",
+            "only": "The names say nothing and the file gives no other test "
+            "(an AGS file: the tests of no other location).",
+            "unmatched": "The names say nothing and the file gives other tests "
+            "too (an AGS file: those of other locations).",
         },
         ("dilatometer", "source_kind"): {
             FILE_OF_THE_INVESTIGATION: "A workbook of the investigation.",

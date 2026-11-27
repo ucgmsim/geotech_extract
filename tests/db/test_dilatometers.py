@@ -103,6 +103,8 @@ def test_a_test_of_the_stage_is_a_row_with_its_readings_in_the_order_of_the_file
         membrane_calibration_a_kpa=17.5,
         membrane_calibration_b_kpa=54.5,
         test_comment="Natural Soil",
+        # What the stage remarked of the test, or did to its values.
+        notes="p1 of 0 in 1 reading: left empty",
     )
 
     ids = _load(connection, tmp_path, [test], _readings(test, TWO))
@@ -112,6 +114,7 @@ def test_a_test_of_the_stage_is_a_row_with_its_readings_in_the_order_of_the_file
         (
             50_000_001, 10_000_001, "matched", WORKBOOK, "SDMT-01", "SDMT-01", None,
             "file of the investigation", 17.5, 54.5, "Natural Soil",
+            "p1 of 0 in 1 reading: left empty",
             None, None, None, None, None, None,
         )
     ]  # fmt: skip
@@ -136,8 +139,8 @@ def test_a_cell_the_stage_leaves_empty_is_empty_in_the_database(
 
     assert connection.execute(
         "select source_sheet, test_name, push, membrane_calibration_a_kpa,"
-        " membrane_calibration_b_kpa, test_comment from dilatometer"
-    ).fetchall() == [(None, None, None, None, None, None)]
+        " membrane_calibration_b_kpa, test_comment, reader_marks from dilatometer"
+    ).fetchall() == [(None, None, None, None, None, None, None)]
     assert connection.execute(
         "select a_kpa, b_kpa, c_kpa, p0_kpa, p1_kpa, p2_kpa from dilatometer_reading"
     ).fetchall() == [(None, None, None, 143.0, None, None)]

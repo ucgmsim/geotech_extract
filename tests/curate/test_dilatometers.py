@@ -1,6 +1,6 @@
 """A dilatometer test is kept once, under the record that stands."""
 
-from geotech_extract.curate import dilatometers
+from geotech_extract.curate import dilatometers, identical
 from geotech_extract.curate.state import State
 from tests.curate.making import a_dilatometer, a_picture, a_record
 
@@ -143,3 +143,63 @@ def test_two_pushes_of_one_location_of_an_ags_file_are_two_tests() -> None:
 
     assert _ids(state, A) == [1, 2]
     assert state.folded == {}
+
+
+def test_the_same_test_under_two_records_is_told_and_nothing_is_merged() -> None:
+    state = State(
+        a_picture(
+            [
+                a_record(A, name="SDMT-01"),
+                a_record(B, name="Ground Improvement Report", latitude=-43.5004),
+            ],
+            dilatometers=[
+                a_dilatometer(1, A, "a.xlsx", READINGS),
+                a_dilatometer(2, B, "b.xlsx", READINGS),
+                # Another test of the second record, which is no one's copy.
+                a_dilatometer(3, B, "c.xlsx", OTHER),
+            ],
+        )
+    )
+
+    dilatometers.consolidate(state)
+    told = dilatometers.same_in_two_records(state)
+
+    apart = state.distance_m(A, B)
+    assert apart is not None
+    assert 40 < apart < 50
+    assert (state.folded, state.merged) == ({}, {})
+    assert told == [
+        {
+            "kind": "dilatometer",
+            "source_record_id_a": "1",
+            "source_record_id_b": "2",
+            "record_id_a": A,
+            "record_id_b": B,
+            "test_id_a": 1,
+            "test_id_b": 2,
+            "investigation_name_a": "SDMT-01",
+            "investigation_name_b": "Ground Improvement Report",
+            "distance_m": round(apart, 1),
+            "n_readings": 2,
+            "reason": "records are not merged for this kind of test",
+        }
+    ]
+    assert set(told[0]) == set(identical.NOT_MERGED_COLUMNS)
+
+
+def test_a_test_that_one_record_holds_twice_is_not_told_as_of_two_records() -> None:
+    state = State(
+        a_picture(
+            [a_record(A), a_record(B)],
+            dilatometers=[
+                a_dilatometer(1, A, "a.xlsx", READINGS),
+                a_dilatometer(2, B, "b.xlsx", READINGS),
+            ],
+        )
+    )
+    # The two records are one: the test of the one merged away is a copy.
+    state.merge(B, A, "identical readings", {})
+
+    dilatometers.consolidate(state)
+
+    assert dilatometers.same_in_two_records(state) == []

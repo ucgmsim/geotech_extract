@@ -54,10 +54,7 @@ def _identity(path: Path, role: str) -> schema.Identity:
             "database is needed here"
         )
     if found.schema_version != schema.SCHEMA_VERSION:
-        raise CombineError(
-            f"{path} was made with schema version {found.schema_version}; this "
-            f"version of gex reads and writes schema version {schema.SCHEMA_VERSION}"
-        )
+        raise CombineError(schema.of_another_version(path, found.schema_version))
     return found
 
 

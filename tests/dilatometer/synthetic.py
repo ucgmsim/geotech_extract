@@ -21,6 +21,15 @@ READINGS = (
     (0.6, 200, 520, None, 201.75, 480, None),
 )
 
+
+def under_each_other_s_headings(readings: Sequence[Sequence[object]]) -> Rows:
+    """Return readings with A, B and C where p0, p1 and p2 belong and the other
+    way round, as some workbooks of the newer template have them."""
+    return tuple(
+        (depth, p0, p1, p2, a, b, c) for depth, a, b, c, p0, p1, p2 in readings
+    )
+
+
 # What the made-up people of a workbook are called: no result may hold one.
 # The address is put together here, so that this file holds none: the check
 # of the repository takes any address in a tracked file for a real one.

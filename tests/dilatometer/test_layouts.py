@@ -253,7 +253,159 @@ def test_a_zero_that_stands_for_a_reading_not_taken_is_left_empty(
     ]
     assert "C and p2 of 0 in 2 readings: not taken" in test.notes
     assert "B and p1 of 0 in 1 reading: not taken" in test.notes
-    assert "p1 of 0 beside a B reading in 1 reading: left empty" in test.notes
+    assert "p1 of 0 in 1 reading: left empty" in test.notes
+
+
+def test_a_p1_of_0_in_a_table_without_the_readings_is_left_empty(
+    grid_of: synthetic.GridOf,
+) -> None:
+    # The short table has no B reading beside the p1 that the software did
+    # not work out.
+    rows = [list(row) for row in synthetic.short_two_block()]
+    rows[8][7] = 0
+
+    (test,) = layouts.read_sheet(grid_of(rows)).tests
+
+    assert measured(test) == [
+        (0.2, None, None, None, 107.75, 260.0, None),
+        (0.4, None, None, None, 155.25, None, None),
+        (0.6, None, None, None, 201.75, 480.0, None),
+    ]
+    assert "p1 of 0 in 1 reading: left empty" in test.notes
+
+
+# A fourth made-up reading, with the calibrations of the others.
+FOUR_READINGS = (*synthetic.READINGS, (0.8, 250, 600, None, 250.25, 560, None))
+
+
+@pytest.mark.parametrize("layout", [layouts.NEWER_TEMPLATE, layouts.TWO_BLOCK])
+def test_readings_and_pressures_under_each_other_s_headings_are_stored_as_what_they_are(
+    grid_of: synthetic.GridOf, layout: str
+) -> None:
+    # As headed, p1 is above B in every reading, which cannot be: the
+    # corrected pressure is the reading less the stiffness of the membrane.
+    readings = synthetic.under_each_other_s_headings(synthetic.READINGS)
+    rows = (
+        synthetic.newer_data(readings=readings)
+        if layout == layouts.NEWER_TEMPLATE
+        else synthetic.two_block(readings=readings)
+    )
+
+    (test,) = layouts.read_sheet(grid_of(rows)).tests
+
+    assert test.refusal == ""
+    assert measured(test) == [
+        (0.2, 100.0, 300.0, None, 107.75, 260.0, None),
+        (0.4, 150.0, 400.0, 20.0, 155.25, 360.0, 35.0),
+        (0.6, 200.0, 520.0, None, 201.75, 480.0, None),
+    ]
+    assert layouts.UNDER_EACH_OTHERS_HEADINGS in test.notes
+
+
+def test_a_placeholder_of_a_test_stored_the_other_way_round_is_left_empty(
+    grid_of: synthetic.GridOf,
+) -> None:
+    readings = [list(row) for row in FOUR_READINGS]
+    # The software did not work out the p1 of the second reading.
+    readings[1][5] = 0
+    rows = synthetic.newer_data(
+        readings=synthetic.under_each_other_s_headings(readings)
+    )
+
+    (test,) = layouts.read_sheet(grid_of(rows)).tests
+
+    assert test.refusal == ""
+    assert measured(test)[1] == (0.4, 150.0, 400.0, 20.0, 155.25, None, 35.0)
+    assert layouts.UNDER_EACH_OTHERS_HEADINGS in test.notes
+    assert "p1 of 0 in 1 reading: left empty" in test.notes
+
+
+def test_headings_that_the_values_contradict_either_way_refuse_the_test(
+    grid_of: synthetic.GridOf,
+) -> None:
+    # p1 above B in every reading, and the other way round B less p1 is not
+    # one stiffness of a membrane through the test.
+    readings = (
+        (0.2, 100, 300, None, 107.75, 310, None),
+        (0.4, 150, 400, None, 155.25, 450, None),
+        (0.6, 200, 520, None, 201.75, 700, None),
+    )
+
+    (test,) = layouts.read_sheet(grid_of(synthetic.newer_data(readings=readings))).tests
+
+    assert test.refusal == layouts.HEADINGS_CONTRADICTED
+    assert len(test.readings) == 3
+
+
+def test_a_p0_that_does_not_follow_the_other_way_round_refuses_the_test(
+    grid_of: synthetic.GridOf,
+) -> None:
+    readings = [
+        list(row) for row in synthetic.under_each_other_s_headings(FOUR_READINGS)
+    ]
+    # What stands for the A reading of the third reading is 30 kPa out.
+    readings[2][4] = 230
+
+    (test,) = layouts.read_sheet(grid_of(synthetic.newer_data(readings=readings))).tests
+
+    assert test.refusal == layouts.HEADINGS_CONTRADICTED
+
+
+def test_c_and_p2_that_cannot_be_told_apart_the_other_way_round_are_left_empty(
+    grid_of: synthetic.GridOf,
+) -> None:
+    readings = [
+        list(row) for row in synthetic.under_each_other_s_headings(FOUR_READINGS)
+    ]
+    # C and p2 of the second reading stand under their own headings: read
+    # the other way round, p2 is below C, which the membrane does not do.
+    readings[1][3], readings[1][6] = 20, 35
+
+    (test,) = layouts.read_sheet(grid_of(synthetic.newer_data(readings=readings))).tests
+
+    assert test.refusal == ""
+    assert measured(test)[1] == (0.4, 150.0, 400.0, None, 155.25, 360.0, None)
+    assert layouts.UNDER_EACH_OTHERS_HEADINGS in test.notes
+    assert layouts.C_AND_P2_NOT_TOLD_APART in test.notes
+
+
+@pytest.mark.parametrize("contradicted", [1, 2])
+def test_p1_above_b_in_too_few_readings_leaves_the_test_as_headed(
+    grid_of: synthetic.GridOf, contradicted: int
+) -> None:
+    # Two readings in all: too few to say that the headings are wrong. Or
+    # four of which one has p1 above B: not every reading.
+    readings = (
+        synthetic.under_each_other_s_headings(synthetic.READINGS[:2])
+        if contradicted == 2
+        else (*FOUR_READINGS[:3], (0.8, 250, 600, None, 250.25, 610, None))
+    )
+
+    (test,) = layouts.read_sheet(grid_of(synthetic.newer_data(readings=readings))).tests
+
+    assert test.refusal == ""
+    assert layouts.UNDER_EACH_OTHERS_HEADINGS not in test.notes
+    assert [reading[1:] for reading in measured(test)] == [
+        tuple(layouts.number_of(cell) for cell in reading[1:]) for reading in readings
+    ]
+
+
+def test_a_row_that_names_the_corrected_pressures_and_is_not_listed_is_refused(
+    grid_of: synthetic.GridOf,
+) -> None:
+    # A table of the readings and pressures without the indices of the test.
+    rows = (
+        ("SDMT-01",),
+        ("Z", "A", "B", "C", "Po", "P1", "P2"),
+        ("(m)", "(kPa)", "(kPa)", "(kPa)", "(kPa)", "(kPa)", "(kPa)"),
+        *synthetic.READINGS,
+    )
+
+    sheet = layouts.read_sheet(grid_of(rows))
+
+    assert sheet.tests == ()
+    assert sheet.refusal == layouts.HEADER_NOT_KNOWN
+    assert any("P1" in note for note in sheet.notes)
 
 
 def _at_depths(depths: tuple[float, ...]) -> list[tuple[object, ...]]:

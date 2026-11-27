@@ -33,6 +33,7 @@ OF_A_TEST = (
     "membrane_calibration_b_kpa",
     "test_comment",
     "readings",
+    "notes",
 )
 """The columns that are read of the stage's file of tests."""
 
@@ -129,7 +130,8 @@ def load(
         A connection to a database of the new shape that holds the records.
         The caller commits.
     tests_path : Path
-        The stage's file of tests, one row each.
+        The stage's file of tests, one row each. What the stage remarked of
+        a test (its ``notes``) is the test's ``reader_marks``.
     readings_path : Path
         The stage's file of the readings of those tests.
     records : RecordRefs
@@ -219,8 +221,8 @@ def load(
         connection.execute(
             "INSERT INTO dilatometer (dilatometer_id, record_id, sounding_match,"
             " source_file, source_sheet, test_name, push, source_kind,"
-            " membrane_calibration_a_kpa, membrane_calibration_b_kpa, test_comment)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " membrane_calibration_a_kpa, membrane_calibration_b_kpa, test_comment,"
+            " reader_marks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 dilatometer_id,
                 records[int(test["nzgd_id"])][0],
@@ -233,6 +235,7 @@ def load(
                 _number(test["membrane_calibration_a_kpa"]),
                 _number(test["membrane_calibration_b_kpa"]),
                 test["test_comment"] or None,
+                test["notes"] or None,
             ),
         )
         connection.executemany(
