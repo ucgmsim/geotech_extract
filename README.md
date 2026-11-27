@@ -424,10 +424,20 @@ about its test (`velocity_profile.test_comment`). For a crosshole test it says w
 between the boreholes cross: many of these tests were ground improvement
 trials, and a velocity measured across or between improvements is not a
 velocity of natural ground.
+The record of a seismic dilatometer (type `DMT`) whose spreadsheets give no
+shear wave profile has the velocities of its AGS file read instead (the
+heading `DMTT_SWV`, which must state `m/s`): one profile for each test of
+the file that has at least two velocities, judged by the same bounds. Such
+a row of the report has `source_kind` `AGS file` (a column of a sheet has
+`file of the investigation`), the group `DMTT` as its sheet, the `location`
+and the `test` of the file, and no column number; the location's name is
+compared with the investigation's as a sheet's is. The AGS files of other
+records are not opened by this stage.
 Velocities given only in PDF reports are not read.
 
 Flat dilatometer tests are read from the workbooks of the records the source
-files as dilatometer tests (type `DMT`; `gex extract --only dilatometer`).
+files as dilatometer tests (type `DMT`; `gex extract --only dilatometer`),
+from its workbooks, and from its AGS file where no workbook gives a test.
 The table of a test is found by its row of names, which must be one of the
 rows the three layouts in use have, with their units: the two-block layout
 of the instrument's older software, the newer template with `Test Name` and
@@ -459,9 +469,44 @@ the place of its columns. The files are in `results/dilatometer/`:
 A test on a sheet named for another sounding is not taken, by the rule for
 velocity profiles; where the sheet's name says nothing (`Sheet1`), the name
 the sheet gives its test is compared. The membrane calibrations are stored
-only where the readings bear them out (p1 = B − ΔB in every reading), in
-kPa: some workbooks head them kPa and hold bar. A test whose depths do not
-increase is refused. The databases do not hold these tests yet.
+only where the readings bear them out (p1 = B − ΔB in every reading, within
+1 kPa), in kPa, whatever unit the file states or none: some workbooks head
+them kPa and hold bar. A test with a depth that is less than the one before
+is refused; two readings at one depth are both kept, in the order of the
+file, and the test's `notes` count them.
+
+The AGS files of a record are read only if none of its workbooks gives a
+test (the rule for CPT traces), and a test read from one has `source_kind`
+`AGS file` and the layout `AGS`; beside a workbook's tests the AGS file is
+listed as `not read`. The groups `DMTG` and `DMTT` are read by their
+headings, in either set in use (`LOCA_ID`, `DMTG_TESN`, `DMTT_DPTH`, or
+`PointID`, `ItemKey`, `Depth`); a group that lacks a heading of the readings
+or the corrected pressures is refused. A test is told by its location
+(`test_name`) and what the file calls it there (`push`), and its sheet is
+`DMTT`. The units decide what is stored:
+
+- The corrected pressures must be headed kPa and the depths m (the heading
+  `Depth` states no unit and is in metres), or the test is refused.
+- Readings headed kPa are stored. Some files head the readings bar and hold
+  kPa: readings headed bar are stored, as they are or converted, only where
+  p1 = B − ΔB holds in every reading under exactly one of the two units.
+  Otherwise A, B and C are left empty and the corrected pressures stand
+  alone; the test's `notes` say which.
+- The water level (`DMTG_WAT`) is `stated` where the file gives no origin,
+  and what `DMTG_WATA` says where it has that heading; the predrill depth is
+  `DMTG_PDRL`. These findings have the group `DMTG` as their sheet and no
+  row or column.
+- What the file reports beside a reading (`DMTT_EGAM`, `DMTT_ISPP`,
+  `DMTT_EEFS`, and the group `DMTP` of the source's export) goes to
+  `dilatometer_as_reported.csv` where its heading states the unit of its
+  column. The heading of the total vertical stress (`DMTP_ETVS`) is not
+  taken: where it is filled it holds what the other values of its row make
+  the effective stress.
+
+A test of shear wave velocities alone (`1 VS` beside `2 DMT`) is no
+dilatometer test; its velocities are the velocity stage's. The fields of an
+AGS file that name the crew or hold remarks are not read. The databases do
+not hold these tests yet.
 
 ## The databases
 

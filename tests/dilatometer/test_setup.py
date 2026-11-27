@@ -370,10 +370,31 @@ def test_calibrations_that_cannot_be_checked_are_not_stored() -> None:
 
 def test_a_test_without_stated_calibrations_has_none() -> None:
     assert setup.calibrations_borne_out(None, None, "", READINGS) == (None, None, "")
+
+
+def test_calibrations_with_no_stated_unit_are_judged_by_the_readings() -> None:
     assert setup.calibrations_borne_out(15.0, 40.0, "", READINGS) == (
+        15.0,
+        40.0,
+        setup.NO_UNIT_HOLD_AS_KPA,
+    )
+    assert setup.calibrations_borne_out(0.15, 0.4, "", READINGS) == (
+        15.0,
+        40.0,
+        setup.NO_UNIT_HOLD_AS_BAR,
+    )
+    assert setup.calibrations_borne_out(15.0, 55.0, "", READINGS) == (
         None,
         None,
-        setup.NO_UNIT,
+        setup.NOT_BORNE_OUT,
+    )
+
+
+def test_calibrations_in_a_unit_that_is_not_known_are_not_stored() -> None:
+    assert setup.calibrations_borne_out(15.0, 40.0, "psi", READINGS) == (
+        None,
+        None,
+        "the calibrations are headed psi: not stored",
     )
 
 

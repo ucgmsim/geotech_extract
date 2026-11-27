@@ -637,6 +637,27 @@ Changes that alter what the package produces or how it is used.
   its exact row of names; any other table is refused and reported. `gex
   extract` without `--only` runs this kind too, after the others. The
   databases do not hold the tests yet.
+  - Where no workbook of a record gives a test, the groups `DMTG` and
+    `DMTT` of its AGS file are read, and such a test is marked
+    (`source_kind` `AGS file`). Readings that a file heads bar are stored
+    only where its own corrected pressures show which unit they hold (p1 =
+    B − ΔB under exactly one of kPa and bar); otherwise A, B and C are left
+    empty.
+  - A test with two readings at one depth is taken, both readings in the
+    order of the file; only a depth that is less than the one before
+    refuses a test.
+  - The membrane calibrations of a file that states no unit for them are
+    stored where the readings show the unit, as those of a stated unit are.
+- The shear wave velocities of the AGS file of a seismic dilatometer record
+  (`DMTT_SWV`) are read by `gex extract --only velocity` where none of the
+  record's spreadsheets gives a shear wave profile: one profile for each
+  test of the file. `velocity_columns.csv` has the new columns
+  `source_kind` (`file of the investigation` or `AGS file`), `location` and
+  `test`, and `velocity_measurements.csv` the new columns `location` and
+  `test`; a profile of an AGS file has no column number or header row. The
+  stage reads the record's type from the index (`Type`). The databases are
+  not built from these columns yet: run `gex extract --only velocity` again
+  before the next `gex build-db` of a later version.
 - `geotech_extract.read`: the databases as pandas tables, following merged
   records and folded copies to the row that holds the data.
 - `gex combine`: the curated database and the site context in one file.

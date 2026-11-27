@@ -22,6 +22,7 @@ reports beside a reading (the stresses, the indices, the interpreted soil
 properties) is kept as the file writes it, for the file of what is reported.
 """
 
+import itertools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -61,7 +62,7 @@ states none for the dilatometer modulus, so that its unit has a column."""
 
 HEADER_NOT_KNOWN = "header not known"
 UNITS_NOT_KNOWN = "units not known"
-DEPTHS_NOT_INCREASING = "the depths do not increase"
+DEPTH_LESS_THAN_THE_ONE_BEFORE = "a depth is less than the one before"
 NO_READING = "no reading"
 
 SHORT_ROW_OF_UNITS = (
@@ -633,40 +634,44 @@ def _name_above(grid: Grid, header_row: int, depth_column: int) -> str:
     return next((label(cell) for cell in first if label(cell)), "")
 
 
-class _Rows:
+class Rows:
     """The rows of one test, as they are read one after another.
 
-    Parameters
-    ----------
-    combination : _Combination
-        What the columns of the table are.
+    The rows of a table of a workbook and those of a test of an AGS file
+    are taken in the same way: a cell that holds no number is empty, a 0
+    that stands for a reading that was not taken is empty, and a row without
+    a reading or a pressure is left out.
     """
 
-    def __init__(self, combination: _Combination) -> None:
-        self.combination = combination
+    def __init__(self) -> None:
+        """Begin with no row."""
         self.readings: list[Reading] = []
-        self.calibrations: list[tuple[float | None, float | None]] = []
         self.text_cells = 0
         self.without_a_pressure = 0
         self.no_c = 0
         self.no_b = 0
         self.no_p1 = 0
 
-    def add(self, depth: float, row: Sequence[Any]) -> None:
+    def take(
+        self, depth: float, cells: Mapping[str, Any], reported: Sequence[Any]
+    ) -> None:
         """Read one row that has a depth.
 
         Parameters
         ----------
         depth : float
             The depth of the row.
-        row : Sequence[Any]
-            Its cells.
+        cells : Mapping[str, Any]
+            The cells of its readings and corrected pressures, by the names
+            of ``MEASURED_COLUMNS``, as the file holds them.
+        reported : Sequence[Any]
+            What the file reports beside the reading, in the order of
+            ``REPORTED_COLUMNS``.
         """
-        cell = self.combination.cell
         values: dict[str, float | None] = {}
         for what in MEASURED_COLUMNS:
-            values[what] = number_of(cell(row, what))
-            if values[what] is None and text_of(cell(row, what)):
+            values[what] = number_of(cells.get(what))
+            if values[what] is None and text_of(cells.get(what)):
                 self.text_cells += 1
         # A 0 in both a reading and its corrected pressure is what the
         # older software and the template write where the reading was not
@@ -682,28 +687,24 @@ class _Rows:
             # near the A reading): it writes 0 for p1 and no index.
             values["p1_kpa"] = None
             self.no_p1 += 1
-        self.calibrations.append(
-            (number_of(cell(row, _DELTA_A)), number_of(cell(row, _DELTA_B)))
-        )
         if all(value is None for value in values.values()):
             self.without_a_pressure += 1
             return
-        reported = []
-        for what in REPORTED_COLUMNS:
-            if what == "dilatometer_modulus_ed_unit":
-                modulus = _as_written(cell(row, "dilatometer_modulus_ed"))
-                reported.append(
-                    None if modulus is None else self.combination.modulus_unit
-                )
-            else:
-                reported.append(_as_written(cell(row, what)))
         self.readings.append(
             Reading(
                 depth, tuple(values[what] for what in MEASURED_COLUMNS), tuple(reported)
             )
         )
 
-    def table(self, test_name: str, push: str) -> Table:
+    def table(
+        self,
+        test_name: str,
+        push: str,
+        calibration_a: float | None = None,
+        calibration_b: float | None = None,
+        calibration_unit: str = "",
+        remarked: Sequence[str] = (),
+    ) -> Table:
         """Give the table of the test the rows are of.
 
         Parameters
@@ -712,14 +713,22 @@ class _Rows:
             The name of the test.
         push : str
             Its push.
+        calibration_a : float or None, optional
+            The membrane calibration ΔA that the rows themselves give.
+        calibration_b : float or None, optional
+            The membrane calibration ΔB, likewise.
+        calibration_unit : str, optional
+            The unit the file states for them.
+        remarked : Sequence[str], optional
+            What else was remarked of the test.
 
         Returns
         -------
         Table
-            The readings, the calibrations the table itself gives (one
-            value through the test), what was remarked, and why the test
-            is refused if it is: it has no reading, or its depths do not
-            increase.
+            The readings, in the order of the file, with what was remarked
+            and why the test is refused if it is: it has no reading, or one
+            of its depths is less than the one before. Two readings at one
+            depth are both kept, and counted.
         """
         notes = []
         if self.text_cells:
@@ -738,33 +747,97 @@ class _Rows:
                 f"{counted(self.without_a_pressure, 'row')} with a depth and no "
                 "pressure left out"
             )
-        calibration_a = calibration_b = None
-        unit = ""
-        if _DELTA_A in self.combination.columns:
-            given = set(self.calibrations)
-            if len(given) == 1:
-                ((calibration_a, calibration_b),) = given
-                unit = "kPa"
-            elif given:
-                notes.append("the calibrations change through the test: not taken")
-        refusal = ""
-        if not self.readings:
-            refusal = NO_READING
-        for one, other in zip(self.readings, self.readings[1:], strict=False):
-            if other.depth_m <= one.depth_m:
-                refusal = DEPTHS_NOT_INCREASING
+        notes.extend(remarked)
+        refusal = "" if self.readings else NO_READING
+        at_the_same_depth = 0
+        for one, other in itertools.pairwise(self.readings):
+            if other.depth_m < one.depth_m:
+                refusal = DEPTH_LESS_THAN_THE_ONE_BEFORE
                 notes.append(f"the depth {other.depth_m:g} m follows {one.depth_m:g} m")
                 break
+            at_the_same_depth += other.depth_m == one.depth_m
+        if at_the_same_depth and not refusal:
+            notes.append(
+                f"{counted(at_the_same_depth, 'reading')} at the depth of the one before"
+            )
         return Table(
             test_name,
             push,
             tuple(self.readings),
             calibration_a,
             calibration_b,
-            unit,
+            calibration_unit,
             refusal,
             tuple(notes),
         )
+
+
+class _RowsOfATable(Rows):
+    """The rows of one test of a listed table of a workbook.
+
+    Parameters
+    ----------
+    combination : _Combination
+        What the columns of the table are.
+    """
+
+    def __init__(self, combination: _Combination) -> None:
+        super().__init__()
+        self.combination = combination
+        self.calibrations: list[tuple[float | None, float | None]] = []
+
+    def add(self, depth: float, row: Sequence[Any]) -> None:
+        """Read one row that has a depth.
+
+        Parameters
+        ----------
+        depth : float
+            The depth of the row.
+        row : Sequence[Any]
+            Its cells.
+        """
+        cell = self.combination.cell
+        self.calibrations.append(
+            (number_of(cell(row, _DELTA_A)), number_of(cell(row, _DELTA_B)))
+        )
+        reported = []
+        for what in REPORTED_COLUMNS:
+            if what == "dilatometer_modulus_ed_unit":
+                modulus = _as_written(cell(row, "dilatometer_modulus_ed"))
+                reported.append(
+                    None if modulus is None else self.combination.modulus_unit
+                )
+            else:
+                reported.append(_as_written(cell(row, what)))
+        self.take(depth, {what: cell(row, what) for what in MEASURED_COLUMNS}, reported)
+
+    def table_of_the_sheet(self, test_name: str, push: str) -> Table:
+        """Give the table of the test the rows are of.
+
+        Parameters
+        ----------
+        test_name : str
+            The name of the test.
+        push : str
+            Its push.
+
+        Returns
+        -------
+        Table
+            What :meth:`Rows.table` gives, with the calibrations the table
+            itself gives where they are one value through the test.
+        """
+        calibration_a = calibration_b = None
+        unit = ""
+        remarked = []
+        if _DELTA_A in self.combination.columns:
+            given = set(self.calibrations)
+            if len(given) == 1:
+                ((calibration_a, calibration_b),) = given
+                unit = "kPa"
+            elif given:
+                remarked.append("the calibrations change through the test: not taken")
+        return self.table(test_name, push, calibration_a, calibration_b, unit, remarked)
 
 
 def read_sheet(grid: Grid) -> Sheet:
@@ -827,7 +900,7 @@ def _read_table(grid: Grid, header_row: int, combination: _Combination) -> Sheet
         first += 1
     depth_column = combination.columns.index(_DEPTH)
     names_its_tests = _TEST_NAME in combination.columns
-    by_test: dict[tuple[str, str], _Rows] = {}
+    by_test: dict[tuple[str, str], _RowsOfATable] = {}
     for row in grid[first:]:
         depth = number_of(row[depth_column]) if depth_column < len(row) else None
         if depth is None:
@@ -839,15 +912,15 @@ def _read_table(grid: Grid, header_row: int, combination: _Combination) -> Sheet
                 label(combination.cell(row, _PUSH)),
             )
         if test not in by_test:
-            by_test[test] = _Rows(combination)
+            by_test[test] = _RowsOfATable(combination)
         by_test[test].add(depth, row)
     if not by_test:
-        by_test["", ""] = _Rows(combination)
+        by_test["", ""] = _RowsOfATable(combination)
     name_above = "" if names_its_tests else _name_above(grid, header_row, depth_column)
     return Sheet(
         combination.layout,
         tuple(
-            rows.table(test_name or name_above, push)
+            rows.table_of_the_sheet(test_name or name_above, push)
             for (test_name, push), rows in by_test.items()
         ),
         notes=notes,

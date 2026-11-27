@@ -6,9 +6,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from geotech_extract.db import shape
+from geotech_extract.dilatometer import layouts
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.velocity import run
 from geotech_extract.velocity.profiles import velocity_columns
+from tests.dilatometer import synthetic as dilatometer
 from tests.velocity import synthetic
 
 PARAMETERS = VelocityParameters(0.1, (10.0, 5000.0), (100.0, 10000.0))
@@ -59,6 +62,9 @@ def test_a_records_measured_profile_is_extracted_and_its_estimate_is_not(
         "decision": "rejected",
         "reason": "a value on nearly every CPT row: an estimate",
         "sounding_match": None,
+        "source_kind": run.FILE_OF_THE_INVESTIGATION,
+        "location": None,
+        "test": None,
         "source_note": None,
     }
     assert report[1]["sheet_name"] == "Seismic Data"
@@ -73,6 +79,8 @@ def test_a_records_measured_profile_is_extracted_and_its_estimate_is_not(
         "sheet_name": "Seismic Data",
         "column_number": 2,
         "header_row": 1,
+        "location": None,
+        "test": None,
         "wave_type": "S",
         "top_depth_m": None,
         "bottom_depth_m": None,
@@ -454,6 +462,8 @@ def test_whole_numbers_are_written_as_whole_numbers(source: Path) -> None:
     assert unreadable[:2] == ["5", "CPT_5_Raw00.xlsx"]
     assert unreadable[2:17] == [""] * 15
     assert unreadable[17] == "unreadable file"
+    # Only a column of a sheet and a test of an AGS file have a kind of source.
+    assert unreadable[run.COLUMN_REPORT_COLUMNS.index("source_kind")] == ""
     assert estimate[:5] == ["5", "SCPT_5_Raw01.xlsx", "CPT Data", "3", "1"]
     assert estimate[9:14] == ["False", "60", "0", "0", "60"]
 
@@ -513,3 +523,328 @@ def test_the_first_sheet_with_a_comment_gives_the_workbooks_comment(
     report, _ = run.record_profiles(record_dir, None, PARAMETERS)
 
     assert [row["source_note"] for row in report] == ["Unimproved ground."]
+
+
+def ags_file(
+    record_dir: Path, groups: dilatometer.AgsGroups, version_3: bool = False
+) -> Path:
+    """Write the AGS file of a record."""
+    record_dir.mkdir(parents=True, exist_ok=True)
+    path = record_dir / f"SDMT_{record_dir.name}_AGS01.ags"
+    path.write_text(dilatometer.ags3(groups) if version_3 else dilatometer.ags4(groups))
+    return path
+
+
+def test_the_words_for_the_kind_of_source_are_the_databases() -> None:
+    assert run.FILE_OF_THE_INVESTIGATION == shape.FILE_OF_THE_INVESTIGATION
+    assert run.AGS_FILE == shape.AGS_FILE
+
+
+@pytest.mark.parametrize("version_3", [False, True])
+def test_a_dilatometer_record_without_a_workbook_gets_the_velocities_of_its_ags_file(
+    tmp_path: Path, version_3: bool
+) -> None:
+    record_dir = tmp_path / str(RECORD)
+    # A velocity at the first and the third depth of the blade: the row
+    # between them has none.
+    ags_file(record_dir, dilatometer.ags_groups("SDMT-01"), version_3)
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    assert report == [
+        {
+            "nzgd_id": RECORD,
+            "file_name": "SDMT_5_AGS01.ags",
+            "sheet_name": "DMTT",
+            "column_number": None,
+            "header_row": None,
+            "header": "DMTT_SWV",
+            "wave_type": "S",
+            "depth_kind": "point",
+            "depth_headers": "DMTT_DPTH",
+            "depths_negated": False,
+            "values": 2,
+            "out_of_bounds": 0,
+            "ignored_below": 0,
+            "readings": 2,
+            "median_spacing_m": pytest.approx(0.4),
+            "min_velocity_m_per_s": 150.0,
+            "max_velocity_m_per_s": 180.0,
+            "decision": "accepted",
+            "reason": None,
+            "sounding_match": "matched",
+            "source_kind": run.AGS_FILE,
+            "location": "SDMT-01",
+            "test": "1",
+            "source_note": None,
+        }
+    ]
+    assert [list(row) for row in measurements] == [list(run.MEASUREMENT_COLUMNS)] * 2
+    assert measurements[1] == {
+        "nzgd_id": RECORD,
+        "file_name": "SDMT_5_AGS01.ags",
+        "sheet_name": "DMTT",
+        "column_number": None,
+        "header_row": None,
+        "location": "SDMT-01",
+        "test": "1",
+        "wave_type": "S",
+        "top_depth_m": None,
+        "bottom_depth_m": None,
+        "depth_m": 0.6,
+        "velocity_m_per_s": 180.0,
+        "lower_bound_m_per_s": None,
+        "upper_bound_m_per_s": None,
+    }
+
+
+def test_each_test_of_a_location_of_an_ags_file_is_a_profile(tmp_path: Path) -> None:
+    deeper = [(5.0 + place, *row[1:]) for place, row in enumerate(dilatometer.READINGS)]
+    groups = dilatometer.point_groups(
+        "SDMT-211", {"1": dilatometer.READINGS[:2], "2": deeper}
+    )
+    ags_file(tmp_path / str(RECORD), groups)
+
+    named = run.record_profiles(tmp_path / str(RECORD), "sDMT211", PARAMETERS, "DMT")
+    plain = run.record_profiles(tmp_path / str(RECORD), "A bridge", PARAMETERS, "DMT")
+
+    report, measurements = named
+    assert [
+        (row["location"], row["test"], row["readings"], row["depth_headers"])
+        for row in report
+    ] == [("SDMT-211", "1", 2, "Depth"), ("SDMT-211", "2", 3, "Depth")]
+    assert [row["sounding_match"] for row in report] == ["matched", "matched"]
+    assert [(row["test"], row["depth_m"]) for row in measurements] == [
+        ("1", 0.2),
+        ("1", 0.4),
+        ("2", 5.0),
+        ("2", 6.0),
+        ("2", 7.0),
+    ]
+    # The tests of the one location of a file are that file's only sounding.
+    assert [row["sounding_match"] for row in plain[0]] == ["only", "only"]
+
+
+def test_a_test_with_one_velocity_is_no_profile(tmp_path: Path) -> None:
+    record_dir = tmp_path / str(RECORD)
+    ags_file(
+        record_dir, dilatometer.ags_groups("SDMT-01", velocities=(150, None, None))
+    )
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    assert decisions(report) == [
+        ("SDMT_5_AGS01.ags", "DMTT", "rejected", "fewer than two readings")
+    ]
+    assert report[0]["sounding_match"] is None
+    assert measurements == []
+
+
+def test_a_test_without_a_velocity_has_no_row(tmp_path: Path) -> None:
+    record_dir = tmp_path / str(RECORD)
+    ags_file(
+        record_dir, dilatometer.ags_groups("SDMT-01", velocities=(None, None, None))
+    )
+
+    assert run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT") == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("heading", "unit", "reason"),
+    [
+        ("DMTT_SWV", "km/s", "the velocities are headed km/s"),
+        ("DMTT_SWV", "", "the velocities are headed with no unit"),
+        ("DMTT_DPTH", "ft", "the depths are headed ft"),
+    ],
+)
+def test_velocities_whose_units_are_not_the_listed_ones_are_refused(
+    tmp_path: Path, heading: str, unit: str, reason: str
+) -> None:
+    groups = dict(dilatometer.ags_groups("SDMT-01"))
+    headings, units, rows = groups["DMTT"]
+    at = headings.index(heading)
+    groups["DMTT"] = (headings, (*units[:at], unit, *units[at + 1 :]), rows)
+    record_dir = tmp_path / str(RECORD)
+    ags_file(record_dir, groups)
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    assert decisions(report) == [("SDMT_5_AGS01.ags", "DMTT", "rejected", reason)]
+    assert measurements == []
+
+
+def test_velocities_outside_the_bounds_are_counted_and_left_out(tmp_path: Path) -> None:
+    record_dir = tmp_path / str(RECORD)
+    ags_file(record_dir, dilatometer.ags_groups("SDMT-01", velocities=(150, 9999, 180)))
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    (row,) = report
+    assert (row["values"], row["out_of_bounds"], row["readings"]) == (3, 1, 2)
+    assert [reading["velocity_m_per_s"] for reading in measurements] == [150.0, 180.0]
+
+
+def test_the_velocities_below_where_the_depths_of_a_test_turn_back_are_not_taken(
+    tmp_path: Path,
+) -> None:
+    readings = [
+        (depth, *reading[1:])
+        for depth, reading in zip((0.2, 0.6, 0.4), dilatometer.READINGS, strict=True)
+    ]
+    record_dir = tmp_path / str(RECORD)
+    ags_file(
+        record_dir,
+        dilatometer.ags_groups("SDMT-01", readings, velocities=(150, 180, 210)),
+    )
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    (row,) = report
+    assert (row["values"], row["ignored_below"], row["readings"]) == (2, 1, 2)
+    assert [reading["depth_m"] for reading in measurements] == [0.2, 0.6]
+
+
+def test_the_ags_file_is_not_read_where_a_workbook_gives_a_shear_wave_profile(
+    tmp_path: Path,
+) -> None:
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(
+        record_dir / "SDMT_5_Raw01.xlsx", {"SDMT-01": synthetic.SEISMIC}
+    )
+    ags_file(record_dir, dilatometer.ags_groups("SDMT-01"))
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    assert decisions(report) == [("SDMT_5_Raw01.xlsx", "SDMT-01", "accepted", None)]
+    assert {row["file_name"] for row in measurements} == {"SDMT_5_Raw01.xlsx"}
+
+
+def test_the_ags_file_is_read_where_no_shear_wave_profile_of_a_workbook_is_accepted(
+    tmp_path: Path,
+) -> None:
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(
+        record_dir / "SDMT_5_Raw01.xlsx",
+        {
+            "SDMT-02": synthetic.SEISMIC,
+            "Crosshole": (("Depth (m)", "Vp (m/s)"), (1, 1500), (2, 1600)),
+        },
+    )
+    ags_file(record_dir, dilatometer.ags_groups("SDMT-01"))
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    assert decisions(report) == [
+        ("SDMT_5_Raw01.xlsx", "SDMT-02", "rejected", "another sounding's sheet"),
+        ("SDMT_5_Raw01.xlsx", "Crosshole", "accepted", None),
+        ("SDMT_5_AGS01.ags", "DMTT", "accepted", None),
+    ]
+    assert [row["source_kind"] for row in report] == [
+        run.FILE_OF_THE_INVESTIGATION,
+        run.FILE_OF_THE_INVESTIGATION,
+        run.AGS_FILE,
+    ]
+    assert {row["file_name"] for row in measurements if row["wave_type"] == "S"} == {
+        "SDMT_5_AGS01.ags"
+    }
+
+
+@pytest.mark.parametrize("record_type", ["SCP", None])
+def test_the_ags_file_of_a_record_of_another_type_is_not_opened(
+    tmp_path: Path, record_type: str | None
+) -> None:
+    record_dir = tmp_path / str(RECORD)
+    # Not an AGS file at all: opening it would be reported.
+    record_dir.mkdir()
+    (record_dir / "CPT_5_AGS01.ags").write_bytes(b"\x00\x01 not text")
+
+    assert run.record_profiles(record_dir, "CPT-01", PARAMETERS, record_type) == (
+        [],
+        [],
+    )
+    assert run.record_profiles(record_dir, "CPT-01", PARAMETERS) == ([], [])
+
+
+def test_the_velocities_of_another_soundings_location_are_refused(
+    tmp_path: Path,
+) -> None:
+    record_dir = tmp_path / str(RECORD)
+    ags_file(record_dir, dilatometer.ags_groups("SDMT-211"))
+
+    report, measurements = run.record_profiles(
+        record_dir, "sDMT211A", PARAMETERS, "DMT"
+    )
+
+    assert decisions(report) == [
+        ("SDMT_5_AGS01.ags", "DMTT", "rejected", "another sounding's location")
+    ]
+    assert measurements == []
+
+
+def test_an_ags_file_whose_headings_are_not_listed_is_reported(tmp_path: Path) -> None:
+    groups = dict(dilatometer.ags_groups("SDMT-01"))
+    headings, units, rows = groups["DMTT"]
+    groups["DMTT"] = (headings[2:], units[2:], [row[2:] for row in rows])
+    record_dir = tmp_path / str(RECORD)
+    ags_file(record_dir, groups)
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    assert decisions(report) == [
+        ("SDMT_5_AGS01.ags", "DMTT", "rejected", layouts.HEADER_NOT_KNOWN)
+    ]
+    assert measurements == []
+
+
+def test_the_profiles_of_ags_files_are_written_beside_those_of_sheets(
+    source: Path,
+) -> None:
+    index = pd.read_csv(source / "index.csv")
+    more = pd.DataFrame(
+        {"nzgd_id": [8, 10], "Type": ["DMT", "SCP"], "InvestigationId": ["SDMT-01"] * 2}
+    )
+    pd.concat([index, more]).to_csv(source / "index.csv", index=False)
+    for number in (8, 10):
+        ags_file(source / "files" / str(number), dilatometer.ags_groups("SDMT-01"))
+    columns = source / "out" / "velocity_columns.csv"
+    measurements = source / "out" / "velocity_measurements.csv"
+
+    run.extract_velocity_profiles(
+        source / "index.csv", source / "files", columns, measurements, PARAMETERS, 2
+    )
+
+    report = pd.read_csv(columns, dtype=str, keep_default_na=False)
+    wanted = ["nzgd_id", "sheet_name", "column_number", "source_kind", "location"]
+    assert report[wanted].to_numpy().tolist() == [
+        ["5", "CPT Data", "3", run.FILE_OF_THE_INVESTIGATION, ""],
+        ["5", "Seismic", "2", run.FILE_OF_THE_INVESTIGATION, ""],
+        ["7", "S", "2", run.FILE_OF_THE_INVESTIGATION, ""],
+        ["8", "DMTT", "", run.AGS_FILE, "SDMT-01"],
+        ["9", "SCPT-01", "2", run.FILE_OF_THE_INVESTIGATION, ""],
+        ["9", "SCPT-02", "2", run.FILE_OF_THE_INVESTIGATION, ""],
+    ]
+    readings = pd.read_csv(measurements, dtype=str, keep_default_na=False)
+    key = ["nzgd_id", "sheet_name", "column_number", "header_row", "location", "test"]
+    assert readings[key].drop_duplicates().to_numpy().tolist() == [
+        ["5", "Seismic", "2", "1", "", ""],
+        ["7", "S", "2", "1", "", ""],
+        ["8", "DMTT", "", "", "SDMT-01", "1"],
+        ["9", "SCPT-02", "2", "1", "", ""],
+    ]
+
+
+def test_an_index_without_the_type_reads_no_ags_file(tmp_path: Path) -> None:
+    pd.DataFrame({"nzgd_id": [8]}).to_csv(tmp_path / "index.csv", index=False)
+    ags_file(tmp_path / "files" / "8", dilatometer.ags_groups("SDMT-01"))
+    columns = tmp_path / "velocity_columns.csv"
+
+    run.extract_velocity_profiles(
+        tmp_path / "index.csv",
+        tmp_path / "files",
+        columns,
+        tmp_path / "velocity_measurements.csv",
+        PARAMETERS,
+        1,
+    )
+
+    assert columns.read_text().splitlines() == [",".join(run.COLUMN_REPORT_COLUMNS)]

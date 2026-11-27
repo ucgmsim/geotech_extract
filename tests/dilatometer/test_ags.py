@@ -1,0 +1,311 @@
+"""Reading the dilatometer groups of an AGS file."""
+
+from pathlib import Path
+
+import pytest
+
+from geotech_extract.dilatometer import ags
+from tests.dilatometer import synthetic
+
+
+def written(tmp_path: Path, text: str) -> Path:
+    """Write the text of an AGS file."""
+    path = tmp_path / "SDMT_5_AGS01.ags"
+    path.write_text(text)
+    return path
+
+
+def test_the_first_set_of_headings_is_read(tmp_path: Path) -> None:
+    path = written(tmp_path, synthetic.ags4(synthetic.ags_groups("SDMT-01")))
+
+    (test,) = ags.read_tests(path)
+
+    assert (test.location, test.test, test.depth_heading) == (
+        "SDMT-01",
+        "1",
+        "DMTT_DPTH",
+    )
+    assert [row["DMTT_DPTH"] for row in test.rows] == ["0.20", "0.40", "0.60"]
+    assert test.rows[1] == {
+        "DMTT_DPTH": "0.40",
+        "DMTT_PTA": "150.00",
+        "DMTT_PTB": "400.00",
+        "DMTT_PTC": "20.00",
+        "DMTT_APTA": "155.25",
+        "DMTT_APTB": "360",
+        "DMTT_APTC": "35",
+        "DMTT_SWV": "",
+        "DMTT_EGAM": "17.50",
+        "DMTT_ISPP": "0",
+        "DMTT_EEFS": "12",
+    }
+    assert {
+        heading: test.units[heading]
+        for heading in ("DMTT_DPTH", "DMTT_PTA", "DMTT_APTA", "DMTT_SWV", "DMTG_BCVB")
+    } == {
+        "DMTT_DPTH": "m",
+        "DMTT_PTA": "bar",
+        "DMTT_APTA": "kPa",
+        "DMTT_SWV": "m/s",
+        "DMTG_BCVB": "bar",
+    }
+    assert test.setup == {
+        "DMTG_WAT": "6.00",
+        "DMTG_BCVA": "0.15",
+        "DMTG_BCVB": "0.40",
+    }
+
+
+def test_the_second_set_of_headings_is_read_with_what_was_worked_out(
+    tmp_path: Path,
+) -> None:
+    path = written(tmp_path, synthetic.ags4(synthetic.point_groups("SDMT-01")))
+
+    (test,) = ags.read_tests(path)
+
+    assert (test.location, test.test, test.depth_heading) == ("SDMT-01", "1", "Depth")
+    assert test.units["Depth"] == ""
+    assert test.units["DMTT_PTA"] == "kPa"
+    assert test.units["DMTG_BCVA"] == ""
+    assert test.setup == {
+        "DMTG_PDRL": "1.50",
+        "DMTG_WAT": "0.80",
+        "DMTG_WATA": "Measured",
+        "DMTG_BCVA": "15.00",
+        "DMTG_BCVB": "40.00",
+    }
+    row = test.rows[0]
+    assert (row["Depth"], row["DMTT_PTA"], row["DMTT_SWV"]) == ("0.20", "100.00", "160")
+    # What the group of worked-out values holds at the depth of the reading.
+    assert (row["DMTP_DSD"], row["DMTP_DMID"], row["DMTP_DOCR"]) == (
+        "SILT",
+        "1.80",
+        "<0.8",
+    )
+    assert test.units["DMTP_DED"] == "MPa"
+
+
+def test_an_ags_3_file_is_read_with_each_unit_under_its_heading(
+    tmp_path: Path,
+) -> None:
+    path = written(tmp_path, synthetic.ags3(synthetic.ags_groups("SDMT9001")))
+
+    (test,) = ags.read_tests(path)
+
+    assert (test.location, test.test) == ("SDMT9001", "1")
+    assert [row["DMTT_DPTH"] for row in test.rows] == ["0.20", "0.40", "0.60"]
+    assert {
+        heading: test.units[heading]
+        for heading in (
+            "DMTT_DPTH",
+            "DMTT_PTA",
+            "DMTT_PTC",
+            "DMTT_APTA",
+            "DMTT_APTC",
+            "DMTT_SWV",
+            "DMTT_EGAM",
+            "DMTG_WAT",
+            "DMTG_BCVA",
+        )
+    } == {
+        "DMTT_DPTH": "m",
+        "DMTT_PTA": "bar",
+        "DMTT_PTC": "bar",
+        "DMTT_APTA": "kPa",
+        "DMTT_APTC": "kPa",
+        "DMTT_SWV": "m/s",
+        "DMTT_EGAM": "kN/m3",
+        "DMTG_WAT": "m",
+        "DMTG_BCVA": "bar",
+    }
+    assert test.setup["DMTG_WAT"] == "6.00"
+
+
+def test_two_tests_of_one_location_are_two_tests(tmp_path: Path) -> None:
+    groups = synthetic.point_groups(
+        "SDMT-211",
+        {"1": synthetic.READINGS[:2], "2": synthetic.READINGS[2:]},
+    )
+
+    one, other = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    assert (one.location, one.test, len(one.rows)) == ("SDMT-211", "1", 2)
+    assert (other.location, other.test, len(other.rows)) == ("SDMT-211", "2", 1)
+    assert other.rows[0]["Depth"] == "0.60"
+    assert other.setup["DMTG_WAT"] == "0.80"
+
+
+def test_a_test_of_velocities_alone_is_a_test_of_the_file(tmp_path: Path) -> None:
+    groups = dict(synthetic.ags_groups("SDMT9001"))
+    velocities = [
+        ("SDMT9001", "1 VS", depth, *(None,) * 7, velocity, *(None,) * 5)
+        for depth, velocity in ((1.0, 508), (1.5, 198))
+    ]
+    pressures = [("SDMT9001", "2 DMT", *row[2:]) for row in groups["DMTT"][2]]
+    groups["DMTT"] = (*groups["DMTT"][:2], [*velocities, *pressures])
+    groups["DMTG"] = (
+        *groups["DMTG"][:2],
+        [("SDMT9001", name, *(None,) * 7) for name in ("1 VS", "2 DMT")],
+    )
+
+    seismic, blade = ags.read_tests(written(tmp_path, synthetic.ags3(groups)))
+
+    assert (seismic.test, blade.test) == ("1 VS", "2 DMT")
+    assert [(row["DMTT_DPTH"], row["DMTT_SWV"]) for row in seismic.rows] == [
+        ("1.00", "508"),
+        ("1.50", "198"),
+    ]
+    assert seismic.setup == {"DMTG_WAT": "", "DMTG_BCVA": "", "DMTG_BCVB": ""}
+    assert len(blade.rows) == 3
+
+
+def test_a_file_without_the_group_of_readings_has_no_test(tmp_path: Path) -> None:
+    groups = {"PROJ": synthetic.ags_groups()["PROJ"]}
+
+    assert ags.read_tests(written(tmp_path, synthetic.ags4(groups))) == []
+
+
+@pytest.mark.parametrize("missing", ["DMTT_APTB", "DMTT_DPTH", "DMTG_TESN"])
+def test_a_group_without_a_listed_heading_is_not_read(
+    tmp_path: Path, missing: str
+) -> None:
+    groups = dict(synthetic.ags_groups())
+    headings, units, rows = groups["DMTT"]
+    at = headings.index(missing)
+    groups["DMTT"] = (
+        (*headings[:at], *headings[at + 1 :]),
+        (*units[:at], *units[at + 1 :]),
+        [(*row[:at], *row[at + 1 :]) for row in rows],
+    )
+
+    with pytest.raises(ags.AgsError, match="headings"):
+        ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+
+@pytest.mark.parametrize("make", [synthetic.ags4, synthetic.ags3])
+def test_no_field_that_names_people_is_read(tmp_path: Path, make) -> None:  # noqa: ANN001
+    for groups in (synthetic.ags_groups(), synthetic.point_groups()):
+        if make is synthetic.ags3 and "DMTP" in groups:
+            continue
+        tests = ags.read_tests(written(tmp_path, make(groups)))
+
+        assert tests
+        assert not [person for person in synthetic.PEOPLE if person in repr(tests)]
+
+
+def test_a_file_that_cannot_be_opened_is_an_error_of_its_own(tmp_path: Path) -> None:
+    with pytest.raises(ags.AgsError):
+        ags.read_tests(tmp_path / "SDMT_5_AGS01.ags")
+
+
+@pytest.mark.parametrize("group", ["DMTG", "DMTP"])
+def test_a_group_that_names_its_tests_otherwise_is_not_read(
+    tmp_path: Path, group: str
+) -> None:
+    groups = dict(synthetic.point_groups())
+    headings, units, rows = groups[group]
+    groups[group] = (("LOCA_ID", *headings[1:]), units, rows)
+
+    with pytest.raises(ags.HeadingsError, match=group):
+        ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+
+def test_a_continuation_line_of_version_3_is_not_read(tmp_path: Path) -> None:
+    text = synthetic.ags3(synthetic.ags_groups("SDMT9001"))
+    lines = text.split("\r\n")
+    first_reading = next(
+        place
+        for place, line in enumerate(lines)
+        if line.startswith('"SDMT9001","1","0.20"')
+    )
+    lines.insert(first_reading + 1, '"<CONT>","more"')
+
+    with pytest.raises(ags.AgsError, match="rows that are not read: CONT"):
+        ags.read_tests(written(tmp_path, "\r\n".join(lines)))
+
+
+def test_a_row_of_units_of_version_3_that_is_not_as_long_as_its_headings_is_not_read(
+    tmp_path: Path,
+) -> None:
+    text = synthetic.ags3(synthetic.ags_groups("SDMT9001"))
+    lines = [
+        line + ',"m"' if line.startswith('"<UNITS>","","m"') else line
+        for line in text.split("\r\n")
+    ]
+
+    with pytest.raises(ags.AgsError, match="row of units of the group DMTT"):
+        ags.read_tests(written(tmp_path, "\r\n".join(lines)))
+
+
+def test_two_rows_of_one_depth_of_what_was_worked_out_are_joined_to_no_reading(
+    tmp_path: Path,
+) -> None:
+    groups = dict(synthetic.point_groups())
+    headings, units, rows = groups["DMTP"]
+    groups["DMTP"] = (headings, units, [*rows, rows[0]])
+
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    assert "DMTP_DSD" not in test.rows[0]
+    assert test.rows[1]["DMTP_DSD"] == "SILT"
+
+
+def test_a_row_without_a_depth_is_left_out_and_counted(tmp_path: Path) -> None:
+    groups = dict(synthetic.ags_groups())
+    headings, units, rows = groups["DMTT"]
+    groups["DMTT"] = (headings, units, [*rows, (*rows[0][:2], None, *rows[0][3:])])
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    table = ags.judged(test).table
+
+    assert len(table.readings) == 3
+    assert "1 row without a depth left out" in table.notes
+
+
+def test_readings_under_a_unit_that_is_not_known_are_left_empty(tmp_path: Path) -> None:
+    groups = dict(synthetic.ags_groups())
+    headings, units, rows = groups["DMTT"]
+    at = headings.index("DMTT_PTA")
+    groups["DMTT"] = (headings, (*units[:at], *("psi",) * 3, *units[at + 3 :]), rows)
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    table = ags.judged(test).table
+
+    assert [reading.measured for reading in table.readings] == [
+        (None, None, None, 107.75, 260.0, None),
+        (None, None, None, 155.25, 360.0, 35.0),
+        (None, None, None, 201.75, 480.0, None),
+    ]
+    assert "the readings are headed psi: A, B and C not stored" in table.notes
+
+
+def test_a_test_of_readings_alone_whose_unit_nothing_shows_is_refused(
+    tmp_path: Path,
+) -> None:
+    readings = [(*reading[:4], None, None, None) for reading in synthetic.READINGS]
+    groups = synthetic.ags_groups(readings=readings)
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    of_the_test = ags.judged(test)
+
+    assert of_the_test.table.refusal == "units not known"
+    assert of_the_test.table.readings == ()
+    assert ags.CANNOT_BE_CHECKED in of_the_test.table.notes
+    assert of_the_test.findings == ()
+
+
+def test_a_reading_left_with_nothing_is_left_out_and_counted(tmp_path: Path) -> None:
+    # The first reading has A and B alone, and p1 is B less the calibration
+    # in neither unit, so that A, B and C are not stored.
+    readings = [
+        (0.2, 100, 300, None, None, None, None),
+        (0.4, 150, 400, None, 155.25, 222, None),
+        (0.6, 200, 520, None, 201.75, 222, None),
+    ]
+    groups = synthetic.ags_groups(readings=readings)
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    table = ags.judged(test).table
+
+    assert [reading.depth_m for reading in table.readings] == [0.4, 0.6]
+    assert "1 reading with A, B or C alone left out" in table.notes

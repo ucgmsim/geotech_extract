@@ -51,7 +51,13 @@ NOT_BORNE_OUT = "the calibrations do not give p1 from B in kPa or in bar: not st
 CANNOT_BE_CHECKED = (
     "the unit of the calibrations cannot be checked against the readings: not stored"
 )
-NO_UNIT = "the calibrations have no stated unit: not stored"
+NO_UNIT_HOLD_AS_KPA = (
+    "the calibrations have no stated unit and give p1 from B only as kPa: kept"
+)
+NO_UNIT_HOLD_AS_BAR = (
+    "the calibrations have no stated unit and give p1 from B only as bar: "
+    "converted to kPa"
+)
 NOT_A_NUMBER = "is not a number"
 
 _INFORMATION_TITLE = "tabulated sdmt data"
@@ -137,7 +143,7 @@ def _cell(row: Sequence[Any], column: int) -> Any:
     return row[column] if column < len(row) else None
 
 
-def _depth(
+def depth_finding(
     quantity: str, kind: str, written_label: str, cell: Any, place: tuple[int, int]
 ) -> Finding | None:
     """Make the finding of a depth under a label.
@@ -218,7 +224,7 @@ def read_information(grid: Grid) -> Details | None:
             comment = comment or None
         elif name in {"pre-drill:", "assumed gwl:"}:
             level = name == "assumed gwl:"
-            finding = _depth(
+            finding = depth_finding(
                 labels.GROUNDWATER_LEVEL if level else labels.PREDRILL_DEPTH,
                 labels.ASSUMED if level else labels.STATED,
                 written_label,
@@ -264,17 +270,25 @@ def looks_like_a_setup(grid: Grid) -> bool:
     return bool(grid) and any("calibration" in fold(cell) for cell in grid[0])
 
 
-def _level(cell: Any, origin_cell: Any, place: tuple[int, int]) -> Finding | None:
-    """Make the finding of the water level of a test of the setup sheet.
+def level_finding(
+    cell: Any,
+    origin_cell: Any,
+    place: tuple[int, int],
+    written_label: str = _SETUP[1],
+) -> Finding | None:
+    """Make the finding of the water level of a test that gives its origin.
 
     Parameters
     ----------
     cell : Any
         The cell of the level.
     origin_cell : Any
-        The cell of its origin.
+        The cell of its origin; empty where the file gives none.
     place : tuple[int, int]
         The row and the column of the label of the level.
+    written_label : str, optional
+        The label of the level as written: that of the setup sheet, or the
+        heading of an AGS file.
 
     Returns
     -------
@@ -286,7 +300,6 @@ def _level(cell: Any, origin_cell: Any, place: tuple[int, int]) -> Finding | Non
         refusal for an origin that is not understood. None for an empty
         cell whose origin gives no word either.
     """
-    written_label = _SETUP[1]
     origin = text_of(origin_cell)
     written = text_of(cell)
 
@@ -315,7 +328,7 @@ def _level(cell: Any, origin_cell: Any, place: tuple[int, int]) -> Finding | Non
     collapsed = origin.lower() == _COLLAPSED
     quantity = labels.COLLAPSE_DEPTH if collapsed else labels.GROUNDWATER_LEVEL
     kind = labels.STATED if collapsed else _KIND_OF_AN_ORIGIN.get(origin.lower())
-    finding = _depth(quantity, kind or "", written_label, cell, place)
+    finding = depth_finding(quantity, kind or "", written_label, cell, place)
     if collapsed and (finding is None or finding.value == 0):
         return none(supplemental.COLLAPSED)
     if finding is None or finding.value is None:
@@ -351,10 +364,10 @@ def read_setup(grid: Grid) -> tuple[Details, ...] | None:
         if not test_name and not push:
             continue
         findings = (
-            _depth(
+            depth_finding(
                 labels.PREDRILL_DEPTH, labels.STATED, _SETUP[0], _cell(row, 0), (0, 0)
             ),
-            _level(_cell(row, 1), _cell(row, 2), (0, 1)),
+            level_finding(_cell(row, 1), _cell(row, 2), (0, 1)),
         )
         tests.append(
             Details(
@@ -369,7 +382,7 @@ def read_setup(grid: Grid) -> tuple[Details, ...] | None:
     return tuple(tests)
 
 
-def _scaled(value: float, factor: float) -> float:
+def scaled(value: float, factor: float) -> float:
     """Convert a value of a file to another unit.
 
     Parameters
@@ -388,7 +401,7 @@ def _scaled(value: float, factor: float) -> float:
     return float(Decimal(repr(value)) * Decimal(repr(factor)))
 
 
-def _gives_p1(readings: Sequence[Reading], calibration_b_kpa: float) -> bool | None:
+def gives_p1(readings: Sequence[Reading], calibration_b_kpa: float) -> bool | None:
     """Say whether a calibration ΔB gives the corrected pressure p1 from B.
 
     Parameters
@@ -443,31 +456,33 @@ def calibrations_borne_out(
     tuple[float or None, float or None, str]
         ΔA and ΔB in kPa, and what is remarked. They are kept where p1 =
         B − ΔB holds within 1 kPa in every reading under exactly one of
-        kPa and bar, whichever the file states, with a note where that is
-        not kPa as stated. They are not
-        stored, with the reason, where the file states no unit, where no
-        reading has both B and p1 or both units hold, and where neither
-        holds. Nothing for a test without both calibrations.
+        kPa and bar, whichever the file states or if it states none, with
+        a note where that is not kPa as stated. They are not stored, with
+        the reason, where the file states another unit, where no reading
+        has both B and p1 or both units hold, and where neither holds.
+        Nothing for a test without both calibrations.
     """
     if calibration_a is None or calibration_b is None:
         return None, None, ""
     stated = _KPA_OF.get(unit.lower())
-    if stated is None:
-        return None, None, NO_UNIT
+    if stated is None and unit:
+        return None, None, f"the calibrations are headed {unit}: not stored"
     holding = [
         factor
         for factor in _KPA_OF.values()
-        if _gives_p1(readings, _scaled(calibration_b, factor))
+        if gives_p1(readings, scaled(calibration_b, factor))
     ]
     if len(holding) != 1:
-        checked = _gives_p1(readings, calibration_b) is not None and not holding
+        checked = gives_p1(readings, calibration_b) is not None and not holding
         return None, None, NOT_BORNE_OUT if checked else CANNOT_BE_CHECKED
     (factor,) = holding
-    if factor == stated:
+    if stated is None:
+        note = NO_UNIT_HOLD_AS_KPA if factor == 1.0 else NO_UNIT_HOLD_AS_BAR
+    elif factor == stated:
         note = "" if factor == 1.0 else CONVERTED_FROM_BAR
     else:
         note = HOLD_AS_BAR if factor > stated else HOLD_AS_KPA
-    return _scaled(calibration_a, factor), _scaled(calibration_b, factor), note
+    return scaled(calibration_a, factor), scaled(calibration_b, factor), note
 
 
 def remarks(

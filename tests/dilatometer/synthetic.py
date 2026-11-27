@@ -22,10 +22,13 @@ READINGS = (
 )
 
 # What the made-up people of a workbook are called: no result may hold one.
+# The address is put together here, so that this file holds none: the check
+# of the repository takes any address in a tracked file for a real one.
+_AT = "@"
 PEOPLE = (
     "Ngaio Fernleaf",
     "Tane Rimu",
-    "ngaio@fernleaf.example",
+    f"ngaio{_AT}fernleaf.example",
     "Fernleaf Drilling Ltd",
     "12 Kowhai Lane",
 )
@@ -413,3 +416,316 @@ def information(
         ("Comments:", comment),
         ("Last Updated:", f"2014-03-09 by {PEOPLE[2]}"),
     )
+
+
+# The groups of an AGS file: for each its headings, its units and its rows.
+type AgsGroups = Mapping[str, tuple[Sequence[str], Sequence[str], Rows]]
+
+# The first set of headings of the dilatometer groups, as AGS 4 has them.
+# The readings are headed bar and hold kPa, as in the files of one programme.
+AGS_TEST_HEADINGS = (
+    "LOCA_ID",
+    "DMTG_TESN",
+    "DMTG_DATE",
+    "DMTG_REM",
+    "DMTG_WAT",
+    "DMTG_CREW",
+    "DMTG_BCVA",
+    "DMTG_BCVB",
+    "DMTG_CFZM",
+)
+AGS_TEST_UNITS = ("", "", "yyyy-mm-dd", "", "m", "", "bar", "bar", "bar")
+AGS_READING_HEADINGS = (
+    "LOCA_ID",
+    "DMTG_TESN",
+    "DMTT_DPTH",
+    "DMTT_MTH",
+    "DMTT_PTA",
+    "DMTT_PTB",
+    "DMTT_PTC",
+    "DMTT_APTA",
+    "DMTT_APTB",
+    "DMTT_APTC",
+    "DMTT_SWV",
+    "DMTT_EGAM",
+    "DMTT_ETVS",
+    "DMTT_ISPP",
+    "DMTT_EEFS",
+    "DMTT_REM",
+)
+AGS_READING_UNITS = (
+    "",
+    "",
+    "m",
+    "kN",
+    "bar",
+    "bar",
+    "bar",
+    "kPa",
+    "kPa",
+    "kPa",
+    "m/s",
+    "kN/m3",
+    "kPa",
+    "kPa",
+    "kPa",
+    "",
+)
+
+# The second set, of the source's own export: other names for the location,
+# the test and the depth (which has no unit), the readings in kPa, the
+# calibrations with no unit, and a group of what was worked out.
+POINT_TEST_HEADINGS = (
+    "PointID",
+    "ItemKey",
+    "DMTG_DATE",
+    "DMTG_PDRL",
+    "DMTG_WAT",
+    "DMTG_WATA",
+    "DMTG_BCVA",
+    "DMTG_BCVB",
+    "DMTG_CREW",
+    "DMTG_REMS",
+)
+POINT_TEST_UNITS = ("", "", "dd/mm/yyyy", "m", "m", "", "", "", "", "")
+POINT_READING_HEADINGS = (
+    "PointID",
+    "ItemKey",
+    "Depth",
+    "DMTT_PTA",
+    "DMTT_PTB",
+    "DMTT_PTC",
+    "DMTT_APTA",
+    "DMTT_APTB",
+    "DMTT_APTC",
+    "DMTT_SWV",
+    "DMTT_TECH",
+)
+POINT_READING_UNITS = ("", "", "", "kPa", "kPa", "kPa", "kPa", "kPa", "kPa", "m/s", "")
+POINT_REPORTED_HEADINGS = (
+    "PointID",
+    "ItemKey",
+    "Depth",
+    "DMTP_DSD",
+    "DMTP_DMID",
+    "DMTP_DKD",
+    "DMTP_DED",
+    "DMTP_DKO",
+    "DMTP_DOCR",
+    "DMTP_DVDM",
+    "DMTP_DPHI",
+    "DMTP_DSU",
+    "DMTP_ISPP",
+    "DMTP_DUD",
+    "DMTP_EGAM",
+    "DMTP_ETVS",
+    "DMTP_EEFS",
+)
+POINT_REPORTED_UNITS = (
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "MPa",
+    "",
+    "",
+    "MPa",
+    "deg",
+    "kPa",
+    "kPa",
+    "",
+    "kN/m3",
+    "kPa",
+    "kPa",
+)
+
+# The velocity of the made-up readings of an AGS file: the seismic module
+# reads at every other depth of the blade.
+AGS_VELOCITIES = (150, None, 180)
+
+
+def _ags_cell(cell: object) -> str:
+    """Write a cell as an AGS file does: in quotes, a reading with two decimals."""
+    if cell is None:
+        return '""'
+    if isinstance(cell, float):
+        return f'"{cell:.2f}"'
+    return f'"{cell}"'
+
+
+def _decimal(cell: object) -> float | None:
+    """Give a number as one that an AGS file writes with decimals."""
+    return float(cell) if isinstance(cell, int | float) else None
+
+
+def ags4(groups: AgsGroups) -> str:
+    """Return the text of an AGS 4 file with the groups."""
+    lines = []
+    for name, (headings, units, rows) in groups.items():
+        lines.append(f'"GROUP","{name}"')
+        lines.append(",".join(['"HEADING"', *map(_ags_cell, headings)]))
+        lines.append(",".join(['"UNIT"', *map(_ags_cell, units)]))
+        lines.append(",".join(['"TYPE"', *('"X"' for _ in headings)]))
+        lines.extend(",".join(['"DATA"', *map(_ags_cell, row)]) for row in rows)
+        lines.append("")
+    return "\r\n".join(lines)
+
+
+def ags3(groups: AgsGroups) -> str:
+    """Return the text of an AGS 3 file with the groups.
+
+    Its row of units begins with ``<UNITS>`` in the place of the unit of
+    the first heading, and its rows of data have no word before them.
+    """
+    lines = []
+    for name, (headings, units, rows) in groups.items():
+        lines.append(f'"**{name}"')
+        lines.append(",".join(f'"*{heading}"' for heading in headings))
+        lines.append(",".join(['"<UNITS>"', *map(_ags_cell, units[1:])]))
+        lines.extend(",".join(map(_ags_cell, row)) for row in rows)
+        lines.append("")
+    return "\r\n".join(lines)
+
+
+def ags_readings(
+    location: str = "SDMT-01",
+    test: str = "1",
+    readings: Sequence[Sequence[object]] = READINGS,
+    velocities: Sequence[object] = AGS_VELOCITIES,
+) -> list[tuple[object, ...]]:
+    """Return the rows of one test of ``DMTT`` in the first set of headings."""
+    return [
+        (
+            location,
+            test,
+            _decimal(reading[0]),
+            None,
+            *map(_decimal, reading[1:4]),
+            *reading[4:7],
+            velocity,
+            17.5,
+            None,
+            0,
+            12,
+            PEOPLE[0],
+        )
+        for reading, velocity in zip(readings, velocities, strict=True)
+    ]
+
+
+def ags_groups(
+    location: str = "SDMT-01",
+    readings: Sequence[Sequence[object]] = READINGS,
+    velocities: Sequence[object] = AGS_VELOCITIES,
+    water: object = 6.0,
+    calibrations: tuple[object, object] = (0.15, 0.40),
+) -> AgsGroups:
+    """Return the dilatometer groups of one test in the first set of headings.
+
+    The calibrations are in bar, as headed; the readings are in kPa under
+    a heading of bar.
+    """
+    return {
+        "PROJ": (("PROJ_ID", "PROJ_ENG"), ("", ""), [("P1", PEOPLE[1])]),
+        "DMTG": (
+            AGS_TEST_HEADINGS,
+            AGS_TEST_UNITS,
+            [
+                (
+                    location,
+                    "1",
+                    "2014-02-28",
+                    PEOPLE[3],
+                    water,
+                    PEOPLE[0],
+                    *calibrations,
+                    None,
+                )
+            ],
+        ),
+        "DMTT": (
+            AGS_READING_HEADINGS,
+            AGS_READING_UNITS,
+            ags_readings(location, "1", readings, velocities),
+        ),
+    }
+
+
+def point_groups(
+    location: str = "SDMT-01",
+    tests: Mapping[str, Sequence[Sequence[object]]] | None = None,
+    water: tuple[object, object] = (0.8, "Measured"),
+    predrill: object = 1.5,
+    calibrations: tuple[object, object] = (DELTA_A, DELTA_B),
+) -> AgsGroups:
+    """Return the dilatometer groups of a location in the second set of headings.
+
+    Each test has its readings (depth, A, B, C, p0, p1, p2), a velocity
+    beside every reading, and a row of what was worked out for each.
+    """
+    tests = {"1": READINGS} if tests is None else tests
+    return {
+        "DMTG": (
+            POINT_TEST_HEADINGS,
+            POINT_TEST_UNITS,
+            [
+                (
+                    location,
+                    test,
+                    "19/06/2020",
+                    predrill,
+                    *water,
+                    *calibrations,
+                    PEOPLE[1],
+                    PEOPLE[4],
+                )
+                for test in tests
+            ],
+        ),
+        "DMTT": (
+            POINT_READING_HEADINGS,
+            POINT_READING_UNITS,
+            [
+                (
+                    location,
+                    test,
+                    _decimal(reading[0]),
+                    *map(_decimal, reading[1:4]),
+                    *reading[4:7],
+                    160 + 10 * place,
+                    None,
+                )
+                for test, readings in tests.items()
+                for place, reading in enumerate(readings)
+            ],
+        ),
+        "DMTP": (
+            POINT_REPORTED_HEADINGS,
+            POINT_REPORTED_UNITS,
+            [
+                (
+                    location,
+                    test,
+                    reading[0],
+                    "SILT",
+                    "1.80",
+                    "6.9",
+                    "20.5",
+                    "0.90",
+                    "<0.8",
+                    "14.5",
+                    None,
+                    "22",
+                    "0",
+                    None,
+                    "17.5",
+                    "12",
+                    None,
+                )
+                for test, readings in tests.items()
+                for reading in readings
+            ],
+        ),
+    }

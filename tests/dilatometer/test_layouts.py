@@ -256,20 +256,37 @@ def test_a_zero_that_stands_for_a_reading_not_taken_is_left_empty(
     assert "p1 of 0 beside a B reading in 1 reading: left empty" in test.notes
 
 
-@pytest.mark.parametrize("depths", [(0.2, 0.6, 0.4), (0.2, 0.4, 0.4)])
-def test_depths_that_do_not_increase_refuse_the_test(
-    grid_of: synthetic.GridOf, depths: tuple[float, ...]
-) -> None:
-    readings = [
+def _at_depths(depths: tuple[float, ...]) -> list[tuple[object, ...]]:
+    return [
         (depth, *reading[1:])
         for depth, reading in zip(depths, synthetic.READINGS, strict=True)
     ]
 
-    sheet = layouts.read_sheet(grid_of(synthetic.two_block(readings=readings)))
 
-    (test,) = sheet.tests
-    assert test.refusal == layouts.DEPTHS_NOT_INCREASING
-    assert any("0.4" in note for note in test.notes)
+def test_a_depth_less_than_the_one_before_refuses_the_test(
+    grid_of: synthetic.GridOf,
+) -> None:
+    rows = synthetic.two_block(readings=_at_depths((0.2, 0.6, 0.4)))
+
+    (test,) = layouts.read_sheet(grid_of(rows)).tests
+
+    assert test.refusal == layouts.DEPTH_LESS_THAN_THE_ONE_BEFORE
+    assert "the depth 0.4 m follows 0.6 m" in test.notes
+
+
+def test_two_readings_at_one_depth_are_both_kept_and_counted(
+    grid_of: synthetic.GridOf,
+) -> None:
+    # A reading taken again at the depth of the one before, as an operator
+    # does at the end of a test.
+    rows = synthetic.two_block(readings=_at_depths((0.2, 0.4, 0.4)))
+
+    (test,) = layouts.read_sheet(grid_of(rows)).tests
+
+    assert test.refusal == ""
+    assert [reading.depth_m for reading in test.readings] == [0.2, 0.4, 0.4]
+    assert [reading.measured[0] for reading in test.readings] == [100, 150, 200]
+    assert "1 reading at the depth of the one before" in test.notes
 
 
 def test_a_table_without_a_reading_is_refused(grid_of: synthetic.GridOf) -> None:

@@ -1,4 +1,10 @@
-"""Extract the velocity profiles of every record that has source files."""
+"""Extract the velocity profiles of every record that has source files.
+
+The spreadsheets of every record are searched for columns of velocities.
+The record of a seismic dilatometer whose spreadsheets give no shear wave
+profile has the velocities of its AGS file read instead (the heading
+``DMTT_SWV`` of its dilatometer tests), and such a profile is marked.
+"""
 
 import functools
 import os
@@ -9,6 +15,9 @@ from typing import Any
 import pandas as pd
 from tqdm import tqdm
 
+from geotech_extract.dilatometer import ags
+from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
+from geotech_extract.dilatometer.run import RECORD_TYPE as DILATOMETER_RECORD
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import worker_pool
 from geotech_extract.sounding_names import sheet_relation
@@ -16,8 +25,12 @@ from geotech_extract.velocity import sheets
 from geotech_extract.velocity.profiles import (
     VelocityColumn,
     comment,
+    profile_of_rows,
     velocity_columns,
 )
+
+FILE_OF_THE_INVESTIGATION = "file of the investigation"
+AGS_FILE = "AGS file"
 
 COLUMN_REPORT_COLUMNS = (
     "nzgd_id",
@@ -40,9 +53,16 @@ COLUMN_REPORT_COLUMNS = (
     "decision",
     "reason",
     "sounding_match",
+    "source_kind",
+    "location",
+    "test",
     "source_note",
 )
-"""The columns of the report of velocity columns, in order."""
+"""The columns of the report of velocity columns, in order. A column of a
+sheet has the kind of source ``FILE_OF_THE_INVESTIGATION``. The velocities
+of a test of an AGS file have ``AGS_FILE``, the group of readings as their
+sheet, the heading as their header, the location and the test of the file,
+and no column number or header row."""
 
 MEASUREMENT_COLUMNS = (
     "nzgd_id",
@@ -50,6 +70,8 @@ MEASUREMENT_COLUMNS = (
     "sheet_name",
     "column_number",
     "header_row",
+    "location",
+    "test",
     "wave_type",
     "top_depth_m",
     "bottom_depth_m",
@@ -59,7 +81,9 @@ MEASUREMENT_COLUMNS = (
     "upper_bound_m_per_s",
 )
 """The columns of the file of readings of the accepted profiles, in order.
-The first five identify the profile a reading belongs to."""
+The first seven identify the profile a reading belongs to: a profile of a
+sheet by its column number and header row, one of an AGS file by its
+location and test."""
 
 # The report's columns of whole numbers. They are empty in the row of a file
 # that could not be read, and must still be written as whole numbers.
@@ -71,7 +95,10 @@ _WHOLE_NUMBER_COLUMNS = [
     "ignored_below",
     "readings",
 ]
+_MEASUREMENT_WHOLE_NUMBERS = ["column_number", "header_row"]
 _RECORDS_PER_TASK = 20
+_AGS_SUFFIX = ".ags"
+_UNIT_OF_A_VELOCITY = "m/s"
 
 
 def _sounding_outcomes(
@@ -117,10 +144,158 @@ def _sounding_outcomes(
     return outcomes
 
 
-def record_profiles(
-    record_dir: Path, investigation_id: str | None, parameters: VelocityParameters
+def _report_cells(column: VelocityColumn) -> dict[str, Any]:
+    """Give what the report says of a profile whatever it was read from.
+
+    Parameters
+    ----------
+    column : VelocityColumn
+        A velocity column of a sheet, or the velocities of a test of an AGS
+        file.
+
+    Returns
+    -------
+    dict[str, Any]
+        The cells of its row of the report that are counted or measured
+        from it.
+    """
+    velocities = [reading.velocity_m_per_s for reading in column.readings]
+    return {
+        "header": column.header,
+        "wave_type": column.wave_type,
+        "depth_kind": column.depth_kind,
+        "depth_headers": " ; ".join(column.depth_headers),
+        "depths_negated": column.depths_negated,
+        "values": column.values,
+        "out_of_bounds": column.out_of_bounds,
+        "ignored_below": column.ignored_below,
+        "readings": len(column.readings),
+        "median_spacing_m": column.median_spacing_m,
+        "min_velocity_m_per_s": min(velocities, default=None),
+        "max_velocity_m_per_s": max(velocities, default=None),
+    }
+
+
+def _ags_profiles(
+    path: Path, investigation_id: str | None, parameters: VelocityParameters
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Find the velocity profiles in the spreadsheets of one record.
+    """Find the shear wave profiles of the dilatometer tests of one AGS file.
+
+    Parameters
+    ----------
+    path : Path
+        An AGS file of a record of a dilatometer test.
+    investigation_id : str or None
+        The name the index gives the record's investigation.
+    parameters : VelocityParameters
+        The parameters for judging a velocity column.
+
+    Returns
+    -------
+    tuple[list[dict[str, Any]], list[dict[str, Any]]]
+        The rows of the column report and the readings, as
+        :func:`record_profiles` gives them: a row for each test that has a
+        shear wave velocity, and one for a file that could not be read or
+        whose groups are not the listed ones. The velocities of a test are
+        a profile if they are headed ``m/s``, their depths are in metres,
+        and at least two of them are within the bounds, as in a column of a
+        sheet. A test whose location is named for another sounding is
+        rejected; one whose location agrees with the investigation is
+        ``matched``; where the location says nothing the profiles are
+        ``only`` if the file has one location with a profile, and
+        ``unmatched`` otherwise.
+    """
+    record_id = int(path.parent.name)
+    row: dict[str, Any] = dict.fromkeys(COLUMN_REPORT_COLUMNS)
+    row.update(nzgd_id=record_id, file_name=path.name)
+    try:
+        tests = ags.read_tests(path)
+    except ags.HeadingsError as error:
+        return [
+            row
+            | {
+                "sheet_name": ags.READINGS_GROUP,
+                "decision": "rejected",
+                "reason": HEADER_NOT_KNOWN,
+                "source_note": str(error),
+            }
+        ], []
+    except ags.AgsError as error:
+        return [row | {"decision": "unreadable file", "reason": str(error)}], []
+
+    found: list[tuple[ags.AgsTest, VelocityColumn, str | None]] = []
+    for test in tests:
+        rows = [
+            (number_of(cells[test.depth_heading]), velocity)
+            for cells in test.rows
+            if (velocity := number_of(cells.get(ags.VELOCITY))) is not None
+        ]
+        if not rows:
+            continue
+        column = profile_of_rows(ags.VELOCITY, test.depth_heading, rows, parameters)
+        unit = test.units[ags.VELOCITY]
+        reason = column.rejection_reason
+        if unit.replace(" ", "").lower() != _UNIT_OF_A_VELOCITY:
+            reason = f"the velocities are headed {ags.headed(unit)}"
+        elif not ags.depths_in_metres(test):
+            depth_unit = test.units.get(test.depth_heading, "")
+            reason = f"the depths are headed {ags.headed(depth_unit)}"
+        found.append((test, column, reason))
+
+    # As for the sheets of a workbook: the locations that hold a profile,
+    # whoever's they are.
+    locations = {test.location for test, _, reason in found if reason is None}
+    report: list[dict[str, Any]] = []
+    measurements: list[dict[str, Any]] = []
+    for test, column, judged in found:
+        reason, match = judged, None
+        if reason is None:
+            relation = sheet_relation(test.location, investigation_id)
+            if relation == "conflicts":
+                reason = "another sounding's location"
+            elif relation == "agrees":
+                match = "matched"
+            else:
+                match = "only" if len(locations) == 1 else "unmatched"
+        report.append(
+            row
+            | _report_cells(column)
+            | {
+                "sheet_name": ags.READINGS_GROUP,
+                "decision": "accepted" if reason is None else "rejected",
+                "reason": reason,
+                "sounding_match": match,
+                "source_kind": AGS_FILE,
+                "location": test.location,
+                "test": test.test,
+            }
+        )
+        if reason is not None:
+            continue
+        measurements.extend(
+            dict.fromkeys(MEASUREMENT_COLUMNS)
+            | {
+                "nzgd_id": record_id,
+                "file_name": path.name,
+                "sheet_name": ags.READINGS_GROUP,
+                "location": test.location,
+                "test": test.test,
+                "wave_type": column.wave_type,
+                "depth_m": reading.depth_m,
+                "velocity_m_per_s": reading.velocity_m_per_s,
+            }
+            for reading in column.readings
+        )
+    return report, measurements
+
+
+def record_profiles(
+    record_dir: Path,
+    investigation_id: str | None,
+    parameters: VelocityParameters,
+    record_type: str | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Find the velocity profiles in the files of one record.
 
     Parameters
     ----------
@@ -131,16 +306,23 @@ def record_profiles(
         the record's own sheet from another sounding's.
     parameters : VelocityParameters
         The parameters for judging a velocity column.
+    record_type : str or None, optional
+        The type the index gives the record. The AGS files of a record of
+        a dilatometer test (``DMT``) are read if none of its spreadsheets
+        gives a shear wave profile that is accepted; those of any other
+        record are not opened.
 
     Returns
     -------
     tuple[list[dict[str, Any]], list[dict[str, Any]]]
         The rows of the column report (``COLUMN_REPORT_COLUMNS``): one for
-        each velocity column that holds a value, and one for each file that
-        could not be read. Each column's row carries the comment its file
-        gives about its test (``source_note``), if it gives one. Then the readings of the accepted profiles
-        (``MEASUREMENT_COLUMNS``). Files are taken in the order of their
-        names.
+        each velocity column that holds a value, one for each file that
+        could not be read, and, where the AGS files of the record are read,
+        one for each of their tests that has a shear wave velocity. Each
+        column's row carries the comment its file gives about its test
+        (``source_note``), if it gives one. Then the readings of the
+        accepted profiles (``MEASUREMENT_COLUMNS``). Files are taken in the
+        order of their names, the spreadsheets before the AGS files.
     """
     record_id = int(record_dir.name)
     report: list[dict[str, Any]] = []
@@ -164,28 +346,17 @@ def record_profiles(
         ]
         outcomes = _sounding_outcomes(found, investigation_id)
         for (sheet_name, column), (reason, match) in zip(found, outcomes, strict=True):
-            velocities = [reading.velocity_m_per_s for reading in column.readings]
             report.append(
                 row
+                | _report_cells(column)
                 | {
                     "sheet_name": sheet_name,
                     "column_number": column.column_index + 1,
                     "header_row": column.header_row + 1,
-                    "header": column.header,
-                    "wave_type": column.wave_type,
-                    "depth_kind": column.depth_kind,
-                    "depth_headers": " ; ".join(column.depth_headers),
-                    "depths_negated": column.depths_negated,
-                    "values": column.values,
-                    "out_of_bounds": column.out_of_bounds,
-                    "ignored_below": column.ignored_below,
-                    "readings": len(column.readings),
-                    "median_spacing_m": column.median_spacing_m,
-                    "min_velocity_m_per_s": min(velocities, default=None),
-                    "max_velocity_m_per_s": max(velocities, default=None),
                     "decision": "accepted" if reason is None else "rejected",
                     "reason": reason,
                     "sounding_match": match,
+                    "source_kind": FILE_OF_THE_INVESTIGATION,
                 }
             )
             if reason is not None:
@@ -197,6 +368,8 @@ def record_profiles(
                     "sheet_name": sheet_name,
                     "column_number": column.column_index + 1,
                     "header_row": column.header_row + 1,
+                    "location": None,
+                    "test": None,
                     "wave_type": column.wave_type,
                     "top_depth_m": reading.top_depth_m,
                     "bottom_depth_m": reading.bottom_depth_m,
@@ -207,18 +380,27 @@ def record_profiles(
                 }
                 for reading in column.readings
             )
+    has_a_shear_wave_profile = any(
+        line["decision"] == "accepted" and line["wave_type"] == "S" for line in report
+    )
+    if record_type == DILATOMETER_RECORD and not has_a_shear_wave_profile:
+        for path in sorted(record_dir.iterdir()):
+            if path.is_file() and path.suffix.lower() == _AGS_SUFFIX:
+                of_the_file = _ags_profiles(path, investigation_id, parameters)
+                report.extend(of_the_file[0])
+                measurements.extend(of_the_file[1])
     return report, measurements
 
 
 def _profiles_of(
-    task: tuple[Path, str | None], parameters: VelocityParameters
+    task: tuple[Path, str | None, str | None], parameters: VelocityParameters
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Run :func:`record_profiles` for one task of a worker process.
 
     Parameters
     ----------
-    task : tuple[Path, str or None]
-        A record's folder and the name of its investigation.
+    task : tuple[Path, str or None, str or None]
+        A record's folder, the name of its investigation and its type.
     parameters : VelocityParameters
         The parameters for judging a velocity column.
 
@@ -227,8 +409,8 @@ def _profiles_of(
     tuple[list[dict[str, Any]], list[dict[str, Any]]]
         What :func:`record_profiles` returns for the record.
     """
-    record_dir, investigation_id = task
-    return record_profiles(record_dir, investigation_id, parameters)
+    record_dir, investigation_id, record_type = task
+    return record_profiles(record_dir, investigation_id, parameters, record_type)
 
 
 def extract_velocity_profiles(
@@ -244,13 +426,16 @@ def extract_velocity_profiles(
     The spreadsheets and text files of each record of the index that has a
     folder in ``source_dir`` are searched for shear and pressure wave
     velocity columns, whatever the record's type: seismic CPTs are CPT
-    records, and crosshole tests are filed as boreholes.
+    records, and crosshole tests are filed as boreholes. The AGS files of a
+    record are read only for a record of a dilatometer test whose
+    spreadsheets give no shear wave profile.
 
     Parameters
     ----------
     index_path : Path
         The record index, a CSV file with the column ``nzgd_id`` and,
-        optionally, ``InvestigationId``.
+        optionally, ``InvestigationId`` and ``Type``. Without the type no
+        record is taken as that of a dilatometer test.
     source_dir : Path
         The folder of source files, holding one folder per record that is
         named with the record's ID.
@@ -269,10 +454,18 @@ def extract_velocity_profiles(
     """
     index = pd.read_csv(index_path, low_memory=False)
     records = index.sort_values("nzgd_id")
-    names = records.get("InvestigationId", pd.Series(pd.NA, index=records.index))
+    nothing = pd.Series(pd.NA, index=records.index)
+    names = records.get("InvestigationId", nothing)
+    types = records.get("Type", nothing)
     tasks = [
-        (source_dir / str(record_id), None if pd.isna(name) else str(name))
-        for record_id, name in zip(records["nzgd_id"], names, strict=True)
+        (
+            source_dir / str(record_id),
+            None if pd.isna(name) else str(name),
+            None if pd.isna(record_type) else str(record_type),
+        )
+        for record_id, name, record_type in zip(
+            records["nzgd_id"], names, types, strict=True
+        )
         if (source_dir / str(record_id)).is_dir()
     ]
 
@@ -295,6 +488,10 @@ def extract_velocity_profiles(
     measurement_frame = pd.DataFrame(
         measurements, columns=pd.Index(MEASUREMENT_COLUMNS)
     )
+    # The readings of an AGS file have no column number or header row.
+    measurement_frame[_MEASUREMENT_WHOLE_NUMBERS] = measurement_frame[
+        _MEASUREMENT_WHOLE_NUMBERS
+    ].astype("Int64")
     for path, frame in (
         (columns_path, report_frame),
         (measurements_path, measurement_frame),

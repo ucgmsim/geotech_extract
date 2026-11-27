@@ -8,7 +8,7 @@ import pytest
 
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.db import shape
-from geotech_extract.dilatometer import layouts, run, setup
+from geotech_extract.dilatometer import ags, layouts, run, setup
 from tests.dilatometer import synthetic
 from tests.velocity.synthetic import write_workbook
 
@@ -306,7 +306,8 @@ def test_every_record_of_the_type_has_a_row_in_the_report_of_sheets(
         ["6", "", "", run.NO_FILE, run.NO_FOLDER, ""],
         ["8", "SDMT_8_Raw01.xlsx", "DMT Data", run.TAKEN, "", "3"],
     ]
-    assert ["10", "", "", run.NO_FILE, run.NO_SPREADSHEET, ""] in rows
+    # Record 10 has an AGS file without the dilatometer groups.
+    assert ["10", "SDMT_10_AGS01.ags", "", run.NO_TABLE, run.NO_GROUP, ""] in rows
     assert ["11", "Other_11_Raw01.xlsx", "DMT-01 - Diss", run.NO_TABLE, "", ""] in rows
     unreadable = sheets[sheets["decision"] == run.UNREADABLE].iloc[0]
     assert (unreadable["nzgd_id"], unreadable["file_name"]) == (
@@ -495,8 +496,11 @@ def test_the_information_sheet_of_a_workbook_of_several_tests_is_the_one_it_name
     assert {row["test_sheet_name"] for row in result.findings} == {"SDMT-03"}
 
 
-def test_a_test_whose_depths_do_not_increase_is_refused(tmp_path: Path) -> None:
-    readings = [(0.4, *reading[1:]) for reading in synthetic.READINGS]
+def test_a_test_whose_depths_go_back_is_refused(tmp_path: Path) -> None:
+    readings = [
+        (depth, *reading[1:])
+        for depth, reading in zip((0.2, 0.6, 0.4), synthetic.READINGS, strict=True)
+    ]
     folder = record(tmp_path, {"SDMT-01": synthetic.two_block("SDMT-01", readings)})
 
     result = run.record_tests(folder, "SDMT-01")
@@ -505,9 +509,31 @@ def test_a_test_whose_depths_do_not_increase_is_refused(tmp_path: Path) -> None:
     (row,) = result.sheets
     assert (row["decision"], row["reason"]) == (
         run.REFUSED,
-        layouts.DEPTHS_NOT_INCREASING,
+        layouts.DEPTH_LESS_THAN_THE_ONE_BEFORE,
     )
     assert "0.4" in row["notes"]
+
+
+def test_readings_at_one_depth_are_stored_in_the_order_of_the_file(
+    tmp_path: Path,
+) -> None:
+    readings = [
+        (depth, *reading[1:])
+        for depth, reading in zip((0.2, 0.4, 0.4), synthetic.READINGS, strict=True)
+    ]
+    folder = record(tmp_path, {"SDMT-01": synthetic.two_block("SDMT-01", readings)})
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    (test,) = result.tests
+    assert test["readings"] == 3
+    assert "1 reading at the depth of the one before" in test["notes"]
+    assert [(row["reading_number"], row["depth_m"]) for row in result.readings] == [
+        (1, 0.2),
+        (2, 0.4),
+        (3, 0.4),
+    ]
+    assert [row["a_kpa"] for row in result.readings] == [100, 150, 200]
 
 
 def test_a_table_whose_header_is_not_listed_is_refused_with_its_header(
@@ -580,3 +606,516 @@ def test_what_is_remarked_of_a_test_is_in_its_notes(tmp_path: Path) -> None:
         "B not above A in 1 reading",
         "p1 not above p0 in 1 reading",
     ]
+
+
+def ags_record(
+    tmp_path: Path,
+    groups: synthetic.AgsGroups,
+    number: int = 5,
+    version_3: bool = False,
+) -> Path:
+    """Make the folder of a record with one AGS file."""
+    folder = tmp_path / str(number)
+    folder.mkdir(parents=True, exist_ok=True)
+    text = synthetic.ags3(groups) if version_3 else synthetic.ags4(groups)
+    (folder / f"SDMT_{number}_AGS01.ags").write_text(text)
+    return folder
+
+
+def measured(result: run.Results) -> list[tuple[object, ...]]:
+    return [
+        tuple(row[name] for name in ("depth_m", *layouts.MEASURED_COLUMNS))
+        for row in result.readings
+    ]
+
+
+def test_a_record_with_neither_a_spreadsheet_nor_an_ags_file_has_its_row(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "5").mkdir()
+    (tmp_path / "5" / "SDMT_5_Rep01.pdf").write_bytes(b"%PDF-1.4")
+
+    result = run.record_tests(tmp_path / "5", "SDMT-01")
+
+    assert decisions(result) == [(None, "", run.NO_FILE, run.NOTHING_TO_READ)]
+
+
+@pytest.mark.parametrize("version_3", [False, True])
+def test_the_tests_of_an_ags_file_are_taken_where_no_workbook_gives_one(
+    tmp_path: Path, version_3: bool
+) -> None:
+    folder = ags_record(tmp_path, synthetic.ags_groups("SDMT-01"), version_3=version_3)
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    (test,) = result.tests
+    assert [test[name] for name in run.TEST_KEY] == [
+        5,
+        "SDMT_5_AGS01.ags",
+        "DMTT",
+        "SDMT-01",
+        "1",
+    ]
+    assert (test["layout"], test["source_kind"], test["sounding_match"]) == (
+        run.AGS,
+        run.AGS_FILE,
+        "matched",
+    )
+    assert (test["readings"], test["min_depth_m"], test["max_depth_m"]) == (3, 0.2, 0.6)
+    # The readings are headed bar and hold kPa, which the corrected
+    # pressures and the calibration of the test show.
+    assert measured(result) == [
+        (0.2, 100, 300, None, 107.75, 260, None),
+        (0.4, 150, 400, 20, 155.25, 360, 35),
+        (0.6, 200, 520, None, 201.75, 480, None),
+    ]
+    assert [row["reading_number"] for row in result.readings] == [1, 2, 3]
+    assert ags.HOLD_AS_KPA in test["notes"]
+    assert (
+        test["membrane_calibration_a_kpa"],
+        test["membrane_calibration_b_kpa"],
+    ) == (15, 40)
+    assert setup.CONVERTED_FROM_BAR in test["notes"]
+    assert decisions(result) == [("DMTT", "SDMT-01", run.TAKEN, "")]
+    assert result.sheets[0]["push"] == "1"
+
+
+def test_readings_that_hold_bar_as_headed_are_converted(tmp_path: Path) -> None:
+    readings = [
+        (depth, a / 100, b / 100, None if c is None else c / 100, p0, p1, p2)
+        for depth, a, b, c, p0, p1, p2 in synthetic.READINGS
+    ]
+    folder = ags_record(tmp_path, synthetic.ags_groups("SDMT-01", readings))
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    (test,) = result.tests
+    assert measured(result)[1] == (0.4, 150, 400, 20, 155.25, 360, 35)
+    assert ags.CONVERTED_FROM_BAR in test["notes"]
+
+
+def test_readings_whose_unit_the_pressures_do_not_show_are_left_empty(
+    tmp_path: Path,
+) -> None:
+    # p1 is B less the calibration in neither unit.
+    readings = [(*reading[:5], 222, reading[6]) for reading in synthetic.READINGS]
+    folder = ags_record(tmp_path, synthetic.ags_groups("SDMT-01", readings))
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    (test,) = result.tests
+    assert measured(result) == [
+        (0.2, None, None, None, 107.75, 222, None),
+        (0.4, None, None, None, 155.25, 222, 35),
+        (0.6, None, None, None, 201.75, 222, None),
+    ]
+    assert ags.NOT_BORNE_OUT in test["notes"]
+    assert test["membrane_calibration_b_kpa"] is None
+
+
+def test_readings_headed_bar_without_a_calibration_are_left_empty(
+    tmp_path: Path,
+) -> None:
+    groups = synthetic.ags_groups("SDMT-01", calibrations=(None, None))
+
+    result = run.record_tests(ags_record(tmp_path, groups), "SDMT-01")
+
+    (test,) = result.tests
+    assert measured(result)[0] == (0.2, None, None, None, 107.75, 260, None)
+    assert ags.CANNOT_BE_CHECKED in test["notes"]
+
+
+def test_a_test_of_corrected_pressures_alone_is_taken(tmp_path: Path) -> None:
+    readings = [
+        (depth, None, None, None, p0, p1, p2)
+        for depth, *_, p0, p1, p2 in synthetic.READINGS
+    ]
+    groups = synthetic.ags_groups(
+        "SDMT9002", readings, water=None, calibrations=(None, None)
+    )
+
+    result = run.record_tests(
+        ags_record(tmp_path, groups, version_3=True), "Site - SDMT9002 - (AGD745)"
+    )
+
+    (test,) = result.tests
+    assert measured(result)[1] == (0.4, None, None, None, 155.25, 360, 35)
+    assert test["notes"] == ""
+    assert result.findings == []
+
+
+def test_the_tests_of_an_ags_file_are_not_taken_beside_a_workbooks(
+    tmp_path: Path,
+) -> None:
+    folder = record(tmp_path, {"SDMT-01": synthetic.two_block("SDMT-01")})
+    ags_record(tmp_path, synthetic.ags_groups("SDMT-01"))
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    (test,) = result.tests
+    assert test["source_kind"] == run.FILE_OF_THE_INVESTIGATION
+    assert decisions(result) == [
+        ("SDMT-01", "SDMT-01", run.TAKEN, ""),
+        (None, "", run.NOT_READ, run.A_WORKBOOK_GIVES_THE_TESTS),
+    ]
+    assert result.sheets[1]["file_name"] == "SDMT_5_AGS01.ags"
+
+
+def test_the_ags_file_is_read_where_the_workbook_has_velocities_alone(
+    tmp_path: Path,
+) -> None:
+    folder = record(tmp_path, {"Vs": (("Depth (m)", "Vs (m/s)"), (1, 150), (1.5, 180))})
+    ags_record(tmp_path, synthetic.ags_groups("SDMT-01"))
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    (test,) = result.tests
+    assert test["source_kind"] == run.AGS_FILE
+    assert decisions(result) == [
+        ("Vs", "", run.NO_TABLE, ""),
+        ("DMTT", "SDMT-01", run.TAKEN, ""),
+    ]
+
+
+def test_the_water_level_of_an_ags_test_without_an_origin_is_stated(
+    tmp_path: Path,
+) -> None:
+    folder = ags_record(tmp_path, synthetic.ags_groups("SDMT-01", water=6.0))
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    assert result.findings == [
+        {
+            "nzgd_id": 5,
+            "file_name": "SDMT_5_AGS01.ags",
+            "sheet_name": "DMTG",
+            "quantity": labels.GROUNDWATER_LEVEL,
+            "value": 6.0,
+            "kind": labels.STATED,
+            "label": "DMTG_WAT",
+            "written": "6.00",
+            "row": None,
+            "column": None,
+            "note": "",
+            "test_sheet_name": "DMTT",
+            "test_name": "SDMT-01",
+            "push": "1",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("water", "kind", "value"),
+    [
+        ((0.8, "Measured"), labels.MEASURED, 0.8),
+        ((3.0, "Assumed"), labels.ASSUMED, 3.0),
+        ((0.0, "Measured"), labels.MEASURED, 0.0),
+        ((0.0, "Assumed"), labels.NOT_GIVEN, None),
+        ((2.0, "Dowsed"), labels.REFUSED, None),
+    ],
+)
+def test_the_water_level_of_an_ags_test_is_what_its_origin_says(
+    tmp_path: Path, water: tuple[object, object], kind: str, value: float | None
+) -> None:
+    groups = synthetic.point_groups("SDMT-01", water=water, predrill=1.5)
+
+    result = run.record_tests(ags_record(tmp_path, groups), "SDMT-01")
+
+    predrill, level = result.findings
+    assert (predrill["quantity"], predrill["value"], predrill["kind"]) == (
+        labels.PREDRILL_DEPTH,
+        1.5,
+        labels.STATED,
+    )
+    assert (predrill["label"], predrill["sheet_name"]) == ("DMTG_PDRL", "DMTG")
+    assert (level["quantity"], level["kind"], level["value"]) == (
+        labels.GROUNDWATER_LEVEL,
+        kind,
+        value,
+    )
+    assert level["label"] == "DMTG_WAT"
+
+
+def test_a_depth_of_a_test_in_another_unit_than_metres_is_refused(
+    tmp_path: Path,
+) -> None:
+    groups = dict(synthetic.point_groups("SDMT-01"))
+    headings, units, rows = groups["DMTG"]
+    groups["DMTG"] = (headings, ("", "", "", "ft", "ft", *units[5:]), rows)
+
+    result = run.record_tests(ags_record(tmp_path, groups), "SDMT-01")
+
+    assert [(row["kind"], row["value"], row["note"]) for row in result.findings] == [
+        (labels.REFUSED, None, "its unit is not known: ft"),
+        (labels.REFUSED, None, "its unit is not known: ft"),
+    ]
+
+
+def test_calibrations_of_an_ags_file_with_no_unit_are_judged_by_the_readings(
+    tmp_path: Path,
+) -> None:
+    folder = ags_record(tmp_path, synthetic.point_groups("SDMT-01"))
+
+    result = run.record_tests(folder, "SDMT-01")
+
+    (test,) = result.tests
+    assert (
+        test["membrane_calibration_a_kpa"],
+        test["membrane_calibration_b_kpa"],
+    ) == (15, 40)
+    assert test["notes"] == setup.NO_UNIT_HOLD_AS_KPA
+    assert measured(result)[1] == (0.4, 150, 400, 20, 155.25, 360, 35)
+
+
+def test_what_an_ags_file_reports_beside_a_reading_is_kept_as_written(
+    tmp_path: Path,
+) -> None:
+    result = run.record_tests(
+        ags_record(tmp_path, synthetic.ags_groups("SDMT-01")), "SDMT-01"
+    )
+
+    row = result.as_reported[1]
+    assert [row[name] for name in (*run.TEST_KEY, "reading_number", "depth_m")] == [
+        5,
+        "SDMT_5_AGS01.ags",
+        "DMTT",
+        "SDMT-01",
+        "1",
+        2,
+        0.4,
+    ]
+    assert {
+        name: cell
+        for name in layouts.REPORTED_COLUMNS
+        if (cell := row[name]) is not None
+    } == {
+        "unit_weight_kn_per_m3": "17.50",
+        "effective_vertical_stress_kpa": "12",
+        "pore_pressure_kpa": "0",
+    }
+
+
+def test_what_an_ags_file_worked_out_is_kept_as_written(tmp_path: Path) -> None:
+    result = run.record_tests(
+        ags_record(tmp_path, synthetic.point_groups("SDMT-01")), "SDMT-01"
+    )
+
+    row = result.as_reported[0]
+    assert {
+        name: cell
+        for name in layouts.REPORTED_COLUMNS
+        if (cell := row[name]) is not None
+    } == {
+        "unit_weight_kn_per_m3": "17.5",
+        "pore_pressure_kpa": "0",
+        "material_index_id": "1.80",
+        "horizontal_stress_index_kd": "6.9",
+        "dilatometer_modulus_ed": "20.5",
+        "dilatometer_modulus_ed_unit": "MPa",
+        "k0": "0.90",
+        "ocr": "<0.8",
+        "constrained_modulus_m_mpa": "14.5",
+        "undrained_shear_strength_cu_kpa": "22",
+        "soil_description": "SILT",
+    }
+
+
+def test_a_reported_heading_in_another_unit_is_not_taken_and_remarked(
+    tmp_path: Path,
+) -> None:
+    groups = dict(synthetic.point_groups("SDMT-01"))
+    headings, units, rows = groups["DMTP"]
+    at = headings.index("DMTP_DSU")
+    groups["DMTP"] = (headings, (*units[:at], "MPa", *units[at + 1 :]), rows)
+
+    result = run.record_tests(ags_record(tmp_path, groups), "SDMT-01")
+
+    assert result.as_reported[0]["undrained_shear_strength_cu_kpa"] is None
+    assert "DMTP_DSU is headed MPa: not taken" in result.tests[0]["notes"]
+
+
+def test_an_ags_test_of_velocities_alone_is_not_a_dilatometer_test(
+    tmp_path: Path,
+) -> None:
+    groups = dict(synthetic.ags_groups("SDMT9001"))
+    velocities = [
+        ("SDMT9001", "1 VS", depth, *(None,) * 7, velocity, *(None,) * 5)
+        for depth, velocity in ((1.0, 508), (1.5, 198))
+    ]
+    pressures = [("SDMT9001", "2 DMT", *row[2:]) for row in groups["DMTT"][2]]
+    groups["DMTT"] = (*groups["DMTT"][:2], [*velocities, *pressures])
+
+    result = run.record_tests(ags_record(tmp_path, groups, version_3=True), "SDMT9001")
+
+    (test,) = result.tests
+    assert (test["test_name"], test["push"], test["readings"]) == (
+        "SDMT9001",
+        "2 DMT",
+        3,
+    )
+    assert decisions(result) == [
+        ("DMTT", "SDMT9001", run.NO_TABLE, run.VELOCITIES_ALONE),
+        ("DMTT", "SDMT9001", run.TAKEN, ""),
+    ]
+    assert [row["push"] for row in result.sheets] == ["1 VS", "2 DMT"]
+
+
+def test_two_tests_of_one_location_of_an_ags_file_are_two_tests(
+    tmp_path: Path,
+) -> None:
+    groups = synthetic.point_groups(
+        "SDMT-211", {"1": synthetic.READINGS[:2], "2": synthetic.READINGS[2:]}
+    )
+
+    named = run.record_tests(ags_record(tmp_path, groups), "sDMT211")
+    plain = run.record_tests(ags_record(tmp_path, groups), "Cycle Bridge")
+
+    assert [(row["push"], row["readings"]) for row in named.tests] == [
+        ("1", 2),
+        ("2", 1),
+    ]
+    assert [row["sounding_match"] for row in named.tests] == ["matched", "matched"]
+    # The tests of the one location of a file are that file's only sounding.
+    assert [row["sounding_match"] for row in plain.tests] == ["only", "only"]
+    assert [(row["push"], row["quantity"]) for row in named.findings] == [
+        ("1", labels.PREDRILL_DEPTH),
+        ("1", labels.GROUNDWATER_LEVEL),
+        ("2", labels.PREDRILL_DEPTH),
+        ("2", labels.GROUNDWATER_LEVEL),
+    ]
+
+
+def test_the_test_of_another_soundings_location_is_refused(tmp_path: Path) -> None:
+    folder = ags_record(tmp_path, synthetic.ags_groups("SDMT-211"))
+
+    result = run.record_tests(folder, "sDMT211A")
+
+    assert result.tests == [] and result.findings == []
+    assert decisions(result) == [
+        ("DMTT", "SDMT-211", run.REFUSED, run.ANOTHER_SOUNDING)
+    ]
+
+
+def test_two_locations_whose_names_say_nothing_are_kept_and_marked(
+    tmp_path: Path,
+) -> None:
+    groups = dict(synthetic.ags_groups("North"))
+    other = synthetic.ags_groups("South")
+    groups["DMTG"] = (*groups["DMTG"][:2], [*groups["DMTG"][2], *other["DMTG"][2]])
+    groups["DMTT"] = (*groups["DMTT"][:2], [*groups["DMTT"][2], *other["DMTT"][2]])
+
+    result = run.record_tests(ags_record(tmp_path, groups), "SDMT-01")
+
+    assert [(row["test_name"], row["sounding_match"]) for row in result.tests] == [
+        ("North", "unmatched"),
+        ("South", "unmatched"),
+    ]
+
+
+def test_readings_at_one_depth_of_an_ags_test_are_both_kept(tmp_path: Path) -> None:
+    readings = [
+        (depth, *reading[1:])
+        for depth, reading in zip((0.2, 0.4, 0.4), synthetic.READINGS, strict=True)
+    ]
+    back = [
+        (depth, *reading[1:])
+        for depth, reading in zip((0.2, 0.6, 0.4), synthetic.READINGS, strict=True)
+    ]
+
+    kept = run.record_tests(
+        ags_record(tmp_path, synthetic.ags_groups("SDMT-01", readings)), "SDMT-01"
+    )
+    refused = run.record_tests(
+        ags_record(tmp_path, synthetic.ags_groups("SDMT-01", back)), "SDMT-01"
+    )
+
+    assert [row["depth_m"] for row in kept.readings] == [0.2, 0.4, 0.4]
+    assert "1 reading at the depth of the one before" in kept.tests[0]["notes"]
+    assert decisions(refused) == [
+        ("DMTT", "SDMT-01", run.REFUSED, layouts.DEPTH_LESS_THAN_THE_ONE_BEFORE)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("heading", "unit", "told"),
+    [
+        ("DMTT_DPTH", "ft", "the depths are headed ft"),
+        ("DMTT_APTB", "bar", "the corrected pressures are headed bar"),
+    ],
+)
+def test_an_ags_test_whose_units_are_not_the_listed_ones_is_refused(
+    tmp_path: Path, heading: str, unit: str, told: str
+) -> None:
+    groups = dict(synthetic.ags_groups("SDMT-01"))
+    headings, units, rows = groups["DMTT"]
+    at = headings.index(heading)
+    groups["DMTT"] = (headings, (*units[:at], unit, *units[at + 1 :]), rows)
+
+    result = run.record_tests(ags_record(tmp_path, groups), "SDMT-01")
+
+    assert result.tests == [] and result.readings == []
+    (row,) = result.sheets
+    assert (row["decision"], row["reason"]) == (run.REFUSED, layouts.UNITS_NOT_KNOWN)
+    assert told in row["notes"]
+
+
+def test_an_ags_file_whose_headings_are_not_listed_is_refused(tmp_path: Path) -> None:
+    groups = dict(synthetic.ags_groups("SDMT-01"))
+    headings, units, rows = groups["DMTT"]
+    groups["DMTT"] = (headings[:-7], units[:-7], [row[:-7] for row in rows])
+
+    result = run.record_tests(ags_record(tmp_path, groups), "SDMT-01")
+
+    assert result.tests == []
+    (row,) = result.sheets
+    assert (row["file_name"], row["sheet_name"]) == ("SDMT_5_AGS01.ags", "DMTT")
+    assert (row["decision"], row["reason"]) == (run.REFUSED, layouts.HEADER_NOT_KNOWN)
+    assert "DMTT_PTA" in row["notes"]
+
+
+def test_no_result_holds_a_person_of_an_ags_file(tmp_path: Path) -> None:
+    pd.DataFrame(
+        {"nzgd_id": [5, 6], "Type": ["DMT", "DMT"], "InvestigationId": ["A", "B"]}
+    ).to_csv(tmp_path / "index.csv", index=False)
+    ags_record(tmp_path / "files", synthetic.ags_groups("SDMT-01"), 5)
+    ags_record(tmp_path / "files", synthetic.point_groups("SDMT-02"), 6)
+
+    out = extract(tmp_path, workers=1)
+
+    assert list(out["tests"]["nzgd_id"]) == ["5", "6"]
+    for name in OUTPUTS:
+        written = (tmp_path / "out" / f"dilatometer_{name}.csv").read_text()
+        assert not [person for person in synthetic.PEOPLE if person in written], name
+    # The findings of an AGS file have no cell of a sheet.
+    assert set(out["findings"]["row"]) == {""}
+    assert set(out["findings"]["sheet_name"]) == {"DMTG"}
+
+
+def test_calibrations_of_an_ags_file_headed_with_two_units_are_not_stored(
+    tmp_path: Path,
+) -> None:
+    groups = dict(synthetic.point_groups("SDMT-01"))
+    headings, units, rows = groups["DMTG"]
+    at = headings.index("DMTG_BCVA")
+    groups["DMTG"] = (headings, (*units[:at], "bar", "kPa", *units[at + 2 :]), rows)
+
+    result = run.record_tests(ags_record(tmp_path, groups), "SDMT-01")
+
+    (test,) = result.tests
+    assert test["membrane_calibration_a_kpa"] is None
+    assert test["notes"] == "the calibrations are headed bar and kPa: not stored"
+
+
+def test_an_ags_file_that_cannot_be_told_to_its_headings_is_reported(
+    tmp_path: Path,
+) -> None:
+    folder = ags_record(tmp_path, synthetic.ags_groups("SDMT9001"), version_3=True)
+    path = folder / "SDMT_5_AGS01.ags"
+    path.write_text(path.read_text() + '"<CONT>","more"\r\n')
+
+    result = run.record_tests(folder, "SDMT9001")
+
+    assert result.tests == []
+    (row,) = result.sheets
+    assert (row["file_name"], row["decision"]) == ("SDMT_5_AGS01.ags", run.UNREADABLE)
+    assert "rows that are not read: CONT" in row["reason"]

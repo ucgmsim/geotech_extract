@@ -782,3 +782,81 @@ def velocity_columns(
                 )
             )
     return found
+
+
+NO_SHEET = -1
+"""The header row and the column of a profile that was not read from a
+sheet (the velocities of a test of an AGS file)."""
+
+
+def profile_of_rows(
+    header: str,
+    depth_header: str,
+    rows: Sequence[tuple[float | None, float]],
+    parameters: VelocityParameters,
+) -> VelocityColumn:
+    """Judge shear wave velocities that a file gives row by row, outside a sheet.
+
+    The velocities are judged as a shear wave column of a sheet with one
+    column of depths is: by the same bounds, with the same end where the
+    depths turn back, and with the same reasons for not being a measured
+    profile.
+
+    Parameters
+    ----------
+    header : str
+        What the file calls the velocities.
+    depth_header : str
+        What it calls their depths.
+    rows : Sequence[tuple[float or None, float]]
+        The depth and the velocity of each row that has a velocity, in the
+        order of the file. The depth is None where the row gives none.
+    parameters : VelocityParameters
+        The bounds of a usable shear wave velocity, and the reading spacing
+        below which the velocities are an estimate.
+
+    Returns
+    -------
+    VelocityColumn
+        The profile, a point profile of the shear wave. Its header row and
+        its column are ``NO_SHEET``.
+    """
+    low, high = parameters.s_wave_bounds_m_per_s
+    readings = []
+    values = out_of_bounds = ignored_below = 0
+    previous: float | None = None
+    direction = 0.0
+    for depth, velocity in rows:
+        step = 0.0 if depth is None or previous is None else depth - previous
+        if ignored_below or step * direction < 0:
+            # The depths have turned back: what follows is not this profile.
+            ignored_below += 1
+            continue
+        if depth is not None:
+            previous = depth
+            direction = direction or step
+        values += 1
+        if not low <= velocity <= high:
+            out_of_bounds += 1
+            continue
+        if depth is None:
+            continue
+        readings.append(Reading(None, None, depth, velocity, None, None))
+    spacing = _median_spacing(
+        [reading.depth_m for reading in readings if reading.depth_m is not None]
+    )
+    return VelocityColumn(
+        header_row=NO_SHEET,
+        column_index=NO_SHEET,
+        header=header,
+        wave_type="S",
+        depth_kind="point",
+        depth_headers=(depth_header,),
+        depths_negated=False,
+        readings=tuple(readings),
+        values=values,
+        out_of_bounds=out_of_bounds,
+        ignored_below=ignored_below,
+        median_spacing_m=spacing,
+        rejection_reason=_rejection_reason(header, "point", spacing, False, parameters),
+    )

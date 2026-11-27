@@ -32,7 +32,7 @@ from typing import Any
 import pandas as pd
 from tqdm import tqdm
 
-from geotech_extract.dilatometer import layouts, setup
+from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
 from geotech_extract.pools import worker_pool
 from geotech_extract.sounding_names import sheet_relation
@@ -43,6 +43,11 @@ RECORD_TYPE = "DMT"
 
 FILE_OF_THE_INVESTIGATION = "file of the investigation"
 AGS_FILE = "AGS file"
+
+AGS = "AGS"
+"""The layout of a test that was read from an AGS file."""
+
+AGS_SUFFIX = ".ags"
 
 TEST_KEY = ("nzgd_id", "file_name", "sheet_name", "test_name", "push")
 """What tells one test from another, in every file of the stage. The name
@@ -109,10 +114,14 @@ REFUSED = "refused"
 NO_TABLE = "no dilatometer table"
 UNREADABLE = "unreadable file"
 NO_FILE = "no file with a table"
+NOT_READ = "not read"
 
 ANOTHER_SOUNDING = "another sounding's test"
 NO_FOLDER = "no folder of source files"
-NO_SPREADSHEET = "no spreadsheet among the files"
+NOTHING_TO_READ = "no spreadsheet or AGS file among the files"
+A_WORKBOOK_GIVES_THE_TESTS = "a workbook of the record gives its tests"
+NO_GROUP = f"no group {ags.READINGS_GROUP}"
+VELOCITIES_ALONE = "shear wave velocities and no pressure"
 
 DETAILS_READ = "the details of the tests of the workbook are read here"
 SETUP_NOT_KNOWN = "a setup sheet whose names are not the listed ones: not read"
@@ -421,8 +430,9 @@ def _add_test(
     file_name: str,
     test: _Found,
     details: setup.Details | None,
+    source_kind: str = FILE_OF_THE_INVESTIGATION,
 ) -> None:
-    """Write the rows of one test of a workbook.
+    """Write the rows of one test of a workbook or of an AGS file.
 
     Parameters
     ----------
@@ -438,6 +448,8 @@ def _add_test(
         The test, with what was decided of it.
     details : setup.Details or None
         What a sheet of details says of the test, if one does.
+    source_kind : str, optional
+        ``FILE_OF_THE_INVESTIGATION`` or ``AGS_FILE``.
     """
     table = test.table
     key = {
@@ -478,7 +490,7 @@ def _add_test(
         key
         | {
             "layout": test.sheet.layout,
-            "source_kind": FILE_OF_THE_INVESTIGATION,
+            "source_kind": source_kind,
             "sounding_match": test.sounding_match,
             "membrane_calibration_a_kpa": calibration_a,
             "membrane_calibration_b_kpa": calibration_b,
@@ -509,8 +521,115 @@ def _add_test(
     )
 
 
+def _read_ags(record_id: int, path: Path, investigation_id: str | None) -> Results:
+    """Find the dilatometer tests of one AGS file.
+
+    Parameters
+    ----------
+    record_id : int
+        The number of the record.
+    path : Path
+        The AGS file.
+    investigation_id : str or None
+        The name the index gives the record's investigation.
+
+    Returns
+    -------
+    Results
+        The rows of the file. A test is told by its location and what the
+        file calls it there; its sheet is the group of readings. A test
+        whose location is named for another sounding is not taken; one
+        whose location agrees with the investigation is ``matched``; where
+        the location says nothing the tests are ``only`` if the file has
+        one location, and ``unmatched`` otherwise. A test of shear wave
+        velocities alone is no dilatometer test, and the report says so.
+        The findings of a test stand under the group of tests, without the
+        place of a cell.
+    """
+    result = Results()
+    about = {"file_name": path.name}
+    try:
+        tests = ags.read_tests(path)
+    except ags.HeadingsError as error:
+        result.sheets.append(
+            _sheet_row(
+                record_id,
+                **about,
+                sheet_name=ags.READINGS_GROUP,
+                decision=REFUSED,
+                reason=layouts.HEADER_NOT_KNOWN,
+                notes=str(error),
+            )
+        )
+        return result
+    except ags.AgsError as error:
+        result.sheets.append(
+            _sheet_row(record_id, **about, decision=UNREADABLE, reason=str(error))
+        )
+        return result
+    if not tests:
+        result.sheets.append(
+            _sheet_row(record_id, **about, decision=NO_TABLE, reason=NO_GROUP)
+        )
+        return result
+
+    judged = [(test, ags.judged(test)) for test in tests]
+    locations = {test.location for test, of in judged if not of.table.refusal}
+    sheet = layouts.Sheet(layout=AGS)
+    for test, of in judged:
+        table = of.table
+        if table.refusal == layouts.NO_READING:
+            result.sheets.append(
+                _sheet_row(
+                    record_id,
+                    **about,
+                    sheet_name=ags.READINGS_GROUP,
+                    test_name=test.location,
+                    push=test.test,
+                    layout=AGS,
+                    decision=NO_TABLE,
+                    reason=VELOCITIES_ALONE if of.velocities else layouts.NO_READING,
+                    notes="; ".join(table.notes),
+                )
+            )
+            continue
+        match, reason = None, table.refusal
+        if not reason:
+            relation = sheet_relation(test.location, investigation_id)
+            if relation == "conflicts":
+                reason = ANOTHER_SOUNDING
+            elif relation == "agrees":
+                match = "matched"
+            else:
+                match = "only" if len(locations) == 1 else "unmatched"
+        found = _Found(ags.READINGS_GROUP, sheet, table, match, reason)
+        _add_test(result, record_id, path.name, found, None, AGS_FILE)
+        if match is None:
+            continue
+        result.findings.extend(
+            {
+                "nzgd_id": record_id,
+                "file_name": path.name,
+                "sheet_name": ags.TESTS_GROUP,
+                "quantity": finding.quantity,
+                "value": finding.value,
+                "kind": finding.kind,
+                "label": finding.label,
+                "written": finding.written,
+                "row": None,
+                "column": None,
+                "note": finding.note,
+                "test_sheet_name": ags.READINGS_GROUP,
+                "test_name": test.location,
+                "push": test.test,
+            }
+            for finding in of.findings
+        )
+    return result
+
+
 def record_tests(record_dir: Path, investigation_id: str | None) -> Results:
-    """Find the dilatometer tests in the spreadsheets of one record.
+    """Find the dilatometer tests in the files of one record.
 
     Parameters
     ----------
@@ -525,19 +644,20 @@ def record_tests(record_dir: Path, investigation_id: str | None) -> Results:
     Results
         The rows of the record for the five files of the stage. Files are
         taken in the order of their names, and the sheets of a workbook in
-        its own order. A file that cannot be read has a row in the report
-        of sheets, as has a record without a spreadsheet.
+        its own order. The AGS files of the record are read only if none of
+        its workbooks gives a test, and a test read from one is marked;
+        beside a workbook's tests they are listed as not read. A file that
+        cannot be read has a row in the report of sheets, as has a record
+        with neither a spreadsheet nor an AGS file.
     """
     record_id = int(record_dir.name)
     result = Results()
-    paths = sorted(
-        path
-        for path in record_dir.iterdir()
-        if path.is_file() and path.suffix.lower() in sheets.SUFFIXES
-    )
-    if not paths:
+    files = sorted(path for path in record_dir.iterdir() if path.is_file())
+    paths = [path for path in files if path.suffix.lower() in sheets.SUFFIXES]
+    ags_paths = [path for path in files if path.suffix.lower() == AGS_SUFFIX]
+    if not paths and not ags_paths:
         result.sheets.append(
-            _sheet_row(record_id, decision=NO_FILE, reason=NO_SPREADSHEET)
+            _sheet_row(record_id, decision=NO_FILE, reason=NOTHING_TO_READ)
         )
     for path in paths:
         try:
@@ -553,6 +673,19 @@ def record_tests(record_dir: Path, investigation_id: str | None) -> Results:
             )
             continue
         result.extend(_read_workbook(record_id, path.name, grids, investigation_id))
+    given_by_a_workbook = bool(result.tests)
+    for path in ags_paths:
+        if given_by_a_workbook:
+            result.sheets.append(
+                _sheet_row(
+                    record_id,
+                    file_name=path.name,
+                    decision=NOT_READ,
+                    reason=A_WORKBOOK_GIVES_THE_TESTS,
+                )
+            )
+        else:
+            result.extend(_read_ags(record_id, path, investigation_id))
     return result
 
 
