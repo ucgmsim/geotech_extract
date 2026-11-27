@@ -411,7 +411,11 @@ so.
 `results/velocity/velocity_columns.csv` lists every velocity column that
 holds a value, with the decision made about it. A sheet named for a different
 sounding than the record's (`SCPT7006` in the workbook of `SCPT7007`) is not
-taken. Each profile says how sure its ownership is: `matched` when its
+taken. The whole of a label is compared: every number joined by `_` or `-`
+and a one-letter suffix, so `SDMT18_103` is not `SDMT18_101A`, nor `SDMT-211`
+the sounding `sDMT211A`. A sheet named with a number alone of three or more
+digits (`1047`) is compared with the numbers of the investigation's labels
+(`[sDMT1047]`). Each profile says how sure its ownership is: `matched` when its
 sheet's name agrees with the record's investigation name, `only` when the
 name says nothing and no other sheet of the file has a profile, and
 `unmatched` when the name says nothing and other sheets have profiles too.

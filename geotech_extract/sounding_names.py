@@ -3,6 +3,18 @@
 import itertools
 import re
 
+_TOKEN = re.compile(r"[a-z]+|\d+")
+# What may stand between two numbers of one label, and between its last
+# number and its suffix.
+_JOINERS = frozenset({"_", "-"})
+# A sheet named with a number alone. One or two digits may as well be the
+# place of the sheet in its workbook as the number of a sounding, and say
+# nothing.
+_BARE_NUMBER = re.compile(r"\s*(\d{3,})[_-]?([a-z])?\s*")
+
+type _Identity = tuple[tuple[int, ...], str]
+"""What tells one sounding of a label from another: its numbers and suffix."""
+
 
 def _sounding_labels(name: str) -> dict[str, set[str]]:
     """Find the labels of soundings in a name.
@@ -59,5 +71,109 @@ def sounding_relation(name: str | None, other_name: str | None) -> str:
     if not shared_letters:
         return "neutral"
     if any(not labels[letters] & other_labels[letters] for letters in shared_letters):
+        return "conflicts"
+    return "agrees"
+
+
+def _whole_labels(name: str) -> dict[str, set[_Identity]]:
+    """Find the labels of soundings in a name, each with all its numbers.
+
+    Parameters
+    ----------
+    name : str
+        The name of a sheet or of an investigation.
+
+    Returns
+    -------
+    dict[str, set[_Identity]]
+        For each run of letters that is followed by a number, in lower
+        case, what follows it: the number, every further number joined to
+        the one before by ``_`` or ``-`` alone, and the suffix. The suffix
+        is one letter that follows the last number directly or after ``_``
+        or ``-``, is not part of a longer run of letters and is not itself
+        followed by a number; it is empty if there is none. Numbers are
+        without leading zeros: ``SDMT18_101A`` gives
+        ``{"sdmt": {((18, 101), "a")}}``.
+    """
+    text = name.lower()
+    found = list(_TOKEN.finditer(text))
+    tokens = [match.group() for match in found]
+    # What stands between each token and the next.
+    gaps = [text[one.end() : other.start()] for one, other in itertools.pairwise(found)]
+    # Padded, so that the two places after the last token can be asked about.
+    is_number = [*(token.isdigit() for token in tokens), False, False]
+
+    labels: dict[str, set[_Identity]] = {}
+    place = 0
+    while place < len(tokens) - 1:
+        if not tokens[place].isalpha() or not is_number[place + 1]:
+            place += 1
+            continue
+        last = place + 1
+        numbers = [int(tokens[last])]
+        while is_number[last + 1] and gaps[last] in _JOINERS:
+            last += 1
+            numbers.append(int(tokens[last]))
+        suffix = ""
+        if (
+            last + 1 < len(tokens)
+            and tokens[last + 1].isalpha()
+            and len(tokens[last + 1]) == 1
+            and gaps[last] in {"", *_JOINERS}
+            and not is_number[last + 2]
+        ):
+            suffix = tokens[last + 1]
+        labels.setdefault(tokens[place], set()).add((tuple(numbers), suffix))
+        place = last + 1
+    return labels
+
+
+def sheet_relation(sheet_name: str | None, investigation_name: str | None) -> str:
+    """Say whether a sheet is of the sounding its record's investigation names.
+
+    The rule is stricter than :func:`sounding_relation`: a label is taken
+    with all its numbers and its suffix, so that ``SDMT18_103`` is not the
+    sounding ``SDMT18_101A``, nor ``SDMT-211`` the sounding ``sDMT211A``. It
+    is for matching a sheet of a workbook, or a location of an AGS file, to
+    the investigation of the record it was filed under.
+
+    Parameters
+    ----------
+    sheet_name : str or None
+        The name of the sheet, or of the location within a file.
+    investigation_name : str or None
+        The name the index gives the record's investigation.
+
+    Returns
+    -------
+    str
+        ``agrees``, ``conflicts`` or ``neutral``, as
+        :func:`sounding_relation` gives them, with the whole of a label
+        compared: its letters, every number joined by ``_`` or ``-``, and a
+        one-letter suffix. A sheet named with nothing but a number of three
+        or more digits and at most a one-letter suffix (``1047``,
+        ``1079b``) is compared with the numbers and suffixes of the
+        investigation's labels whatever their letters: it ``agrees`` if one
+        of them is the same, ``conflicts`` if the investigation has labels
+        and none is, and is ``neutral`` if the investigation has no label.
+        A sheet named with a shorter number alone (``2``) is ``neutral``.
+    """
+    investigation_labels = _whole_labels(investigation_name or "")
+    bare_number = _BARE_NUMBER.fullmatch((sheet_name or "").lower())
+    if bare_number is not None:
+        if not investigation_labels:
+            return "neutral"
+        identity = ((int(bare_number[1]),), bare_number[2] or "")
+        if any(identity in found for found in investigation_labels.values()):
+            return "agrees"
+        return "conflicts"
+    labels = _whole_labels(sheet_name or "")
+    shared_letters = labels.keys() & investigation_labels.keys()
+    if not shared_letters:
+        return "neutral"
+    if any(
+        not labels[letters] & investigation_labels[letters]
+        for letters in shared_letters
+    ):
         return "conflicts"
     return "agrees"

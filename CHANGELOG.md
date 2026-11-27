@@ -444,6 +444,18 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A sheet is matched to its record by the whole of its label. In a workbook
+  that holds every sounding of a series, a velocity profile on the sheet
+  `SDMT18_103` was taken under the record `SDMT18_101A`, because only the
+  first number of a label was compared. Now every number of a label that
+  is joined by `_` or `-`, and a one-letter suffix, must agree (`SDMT-211`
+  is not `sDMT211A`), and a sheet named with a number alone of three or
+  more digits (`1047`, `1079b`) is compared with the numbers of the
+  investigation's labels. No profile of the build of 27 November 2026
+  changes. The names of two records are compared as before.
+- A column headed `Vs Repeatability` or `Var Coeff.` (how well a velocity
+  repeats from one shot to the next) is no longer taken as a velocity
+  profile.
 - A groundwater level whose cell of origin says `Unknown` is not stored
   (`not given`). It was stored as a stated level. The program that writes
   that origin fills the field of the level with the depth of the hole: so

@@ -11,7 +11,7 @@ from tqdm import tqdm
 
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import worker_pool
-from geotech_extract.sounding_names import sounding_relation
+from geotech_extract.sounding_names import sheet_relation
 from geotech_extract.velocity import sheets
 from geotech_extract.velocity.profiles import (
     VelocityColumn,
@@ -90,7 +90,8 @@ def _sounding_outcomes(
     -------
     list[tuple[str or None, str or None]]
         For each column, why it is rejected (or None) and its sounding
-        match (or None). The decision is made for a sheet as a whole. A
+        match (or None). The decision is made for a sheet as a whole, by
+        :func:`~geotech_extract.sounding_names.sheet_relation`. A
         profile on a sheet whose name conflicts with the investigation's
         is rejected as another sounding's, even if it is the only one in
         the file. One on a sheet whose name agrees is ``matched``. One on
@@ -102,7 +103,7 @@ def _sounding_outcomes(
     }
     outcomes: list[tuple[str | None, str | None]] = []
     for sheet_name, column in found:
-        relation = sounding_relation(sheet_name, investigation_id)
+        relation = sheet_relation(sheet_name, investigation_id)
         if not column.accepted:
             outcomes.append((column.rejection_reason, None))
         elif relation == "conflicts":

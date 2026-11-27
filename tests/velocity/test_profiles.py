@@ -199,6 +199,36 @@ def test_a_column_that_is_not_a_wave_velocity_is_left_alone(header: str) -> None
     assert find([["Depth (m)", header], [1, 150], [2, 180], [3, 200]]) == []
 
 
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Vs Repeatability (m/s)",
+        "Vs Var Coeff (%)",
+        "Vs Var. Coeff. (m/s)",
+        "Vs Var Coefficient (m/s)",
+    ],
+)
+def test_how_well_a_velocity_repeats_is_not_a_velocity(header: str) -> None:
+    assert find([["Depth (m)", header], [1, 150], [2, 180], [3, 200]]) == []
+
+
+def test_a_repeatability_column_is_not_a_velocity() -> None:
+    # A seismic dilatometer sheet: beside the velocity, the values of the
+    # repeated shots where there were any, and their spread.
+    grid = [
+        ["Z", "Vs", "Go", "Rho", "Vs Repeatability", "Var Coeff."],
+        ["[m]", "[m/s]", "[MPa]", "[kg/m3]", "[m/s]", "[%]"],
+        [1.0, 150, 40, 1800, "151,149", 0.9],
+        [1.5, 180, 58, 1800, 44, 0.4],
+        [2.0, 210, 79, 1800, 45, 0.2],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.column_index == 1
+    assert [reading.velocity_m_per_s for reading in column.readings] == [150, 180, 210]
+
+
 def test_a_value_on_every_cpt_row_is_an_estimate() -> None:
     rows = [[round(0.02 * step, 2), 5.0, 120 + step] for step in range(1, 400)]
     grid = [["Depth (m)", "qc (MPa)", "Vs (m/s)"], *rows]

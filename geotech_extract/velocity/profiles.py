@@ -54,10 +54,12 @@ _WORDS = {
 }
 _CALLED_A_VELOCITY = re.compile(r"veloc|m\s*/\s*s", re.IGNORECASE)
 # A header that names a wave but is not its velocity in metres per second:
-# the cone's push speed, a derived quantity, or a detail of the test set-up.
+# the cone's push speed, a derived quantity, a detail of the test set-up, or
+# how well the velocity repeats from one shot to the next.
 _NOT_A_VELOCITY = re.compile(
     r"mm\s*/\s*s|cm\s*/\s*s|mm_s|cm_s|modul|strength|source|offset|densit|time"
-    r"|ratio|v\s?[ps]\s*/\s*v\s?[ps]|kpa|mpa|\(v\)|volt",
+    r"|ratio|v\s?[ps]\s*/\s*v\s?[ps]|kpa|mpa|\(v\)|volt"
+    r"|repeatab|var\.?\s*coeff",
     re.IGNORECASE,
 )
 _ESTIMATE = re.compile(

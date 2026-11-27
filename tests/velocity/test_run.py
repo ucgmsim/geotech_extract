@@ -227,6 +227,53 @@ def test_a_sheet_named_for_the_record_is_matched(tmp_path: Path) -> None:
     ]
 
 
+def test_a_sheet_of_another_sounding_of_one_series_is_refused(tmp_path: Path) -> None:
+    # One workbook for every sounding of a series: the first number of each
+    # name is the series, and only the whole label tells the soundings apart.
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(
+        record_dir / "SDMT_5_Raw01.xlsx",
+        {
+            "SDMT18_101A": synthetic.seismic(101),
+            "SDMT18-101": synthetic.seismic(102),
+            "SDMT18_103": synthetic.seismic(103),
+        },
+    )
+
+    report, measurements = run.record_profiles(record_dir, "SDMT18_101A", PARAMETERS)
+
+    assert [
+        (row["sheet_name"], row["decision"], row["reason"], row["sounding_match"])
+        for row in report
+    ] == [
+        ("SDMT18_101A", "accepted", None, "matched"),
+        ("SDMT18-101", "rejected", "another sounding's sheet", None),
+        ("SDMT18_103", "rejected", "another sounding's sheet", None),
+    ]
+    assert {row["sheet_name"] for row in measurements} == {"SDMT18_101A"}
+
+
+def test_a_sheet_named_with_a_bare_number_is_matched_by_it(tmp_path: Path) -> None:
+    record_dir = tmp_path / str(RECORD)
+    synthetic.write_workbook(
+        record_dir / "SDMT_5_Raw01.xlsx",
+        {"1047": synthetic.seismic(101), "1079b": synthetic.seismic(102)},
+    )
+
+    report, measurements = run.record_profiles(
+        record_dir, "An Expressway - One Section [sDMT1047]", PARAMETERS
+    )
+
+    assert [
+        (row["sheet_name"], row["decision"], row["reason"], row["sounding_match"])
+        for row in report
+    ] == [
+        ("1047", "accepted", None, "matched"),
+        ("1079b", "rejected", "another sounding's sheet", None),
+    ]
+    assert {row["sheet_name"] for row in measurements} == {"1047"}
+
+
 def test_every_wave_of_another_soundings_sheet_is_left_out(tmp_path: Path) -> None:
     record_dir = tmp_path / str(RECORD)
     both_waves = [["Depth (m)", "Vs (m/s)", "Vp (m/s)"], [1, 150, 1500], [2, 180, 1600]]
@@ -305,7 +352,7 @@ def test_two_tables_in_the_same_columns_are_two_profiles(tmp_path: Path) -> None
 def test_what_a_sheets_name_says_about_whose_profile_it_holds(
     sheet_name: str, investigation_id: str | None, relation: str
 ) -> None:
-    assert run.sounding_relation(sheet_name, investigation_id) == relation
+    assert run.sheet_relation(sheet_name, investigation_id) == relation
 
 
 def test_the_cells_a_workbook_reader_gives_are_understood() -> None:
