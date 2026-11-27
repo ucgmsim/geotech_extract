@@ -222,6 +222,11 @@ def ready_workspace(tmp_path: Path) -> Workspace:
             {"only": ["velocity"], "workers": None},
         ),
         (
+            ["extract", "--only", "dilatometer", "--workers", "2"],
+            "extract",
+            {"only": ["dilatometer"], "workers": 2},
+        ),
+        (
             ["build-db"],
             "build_databases",
             {"first_build": False, "allow_mass_retirement": False},

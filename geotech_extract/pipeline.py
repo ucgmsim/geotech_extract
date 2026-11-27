@@ -16,7 +16,7 @@ from geotech_extract import parameters
 from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.workspace import Workspace
 
-EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt", "velocity")
+EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt", "velocity", "dilatometer")
 _MODEL_KEYS = (
     "westerhoff_2018_gwl",
     "nlm_2025_gwd",
@@ -261,6 +261,65 @@ class Layout:
             ``results/velocity/velocity_measurements.csv``.
         """
         return self.workspace.results_dir / "velocity" / "velocity_measurements.csv"
+
+    @property
+    def dilatometer_tests(self) -> Path:
+        """The dilatometer tests found in the workbooks of the records.
+
+        Returns
+        -------
+        Path
+            ``results/dilatometer/dilatometer_tests.csv``.
+        """
+        return self.workspace.results_dir / "dilatometer" / "dilatometer_tests.csv"
+
+    @property
+    def dilatometer_readings(self) -> Path:
+        """The readings of the dilatometer tests.
+
+        Returns
+        -------
+        Path
+            ``results/dilatometer/dilatometer_readings.csv``.
+        """
+        return self.workspace.results_dir / "dilatometer" / "dilatometer_readings.csv"
+
+    @property
+    def dilatometer_findings(self) -> Path:
+        """The values found beside the dilatometer tests.
+
+        Returns
+        -------
+        Path
+            ``results/dilatometer/dilatometer_findings.csv``.
+        """
+        return self.workspace.results_dir / "dilatometer" / "dilatometer_findings.csv"
+
+    @property
+    def dilatometer_as_reported(self) -> Path:
+        """What the tables of the dilatometer tests report beside each reading.
+
+        No database is built from this file.
+
+        Returns
+        -------
+        Path
+            ``results/dilatometer/dilatometer_as_reported.csv``.
+        """
+        return (
+            self.workspace.results_dir / "dilatometer" / "dilatometer_as_reported.csv"
+        )
+
+    @property
+    def dilatometer_sheets(self) -> Path:
+        """The report of the sheets searched for dilatometer tests.
+
+        Returns
+        -------
+        Path
+            ``results/dilatometer/dilatometer_sheets.csv``.
+        """
+        return self.workspace.results_dir / "dilatometer" / "dilatometer_sheets.csv"
 
     @property
     def as_extracted_db(self) -> Path:
@@ -729,6 +788,24 @@ def extract(
             layout.velocity_measurements,
             velocity,
             **worker_option,
+        )
+
+    if "dilatometer" in wanted:
+        from geotech_extract.dilatometer import run as dilatometer
+
+        outputs = (
+            layout.dilatometer_tests,
+            layout.dilatometer_readings,
+            layout.dilatometer_findings,
+            layout.dilatometer_as_reported,
+            layout.dilatometer_sheets,
+        )
+        # The files are written when the search ends, so those of an
+        # earlier run must not outlive a run that stops before then.
+        for output in outputs:
+            output.unlink(missing_ok=True)
+        dilatometer.extract_dilatometer_tests(
+            layout.record_index, source_dir, *outputs, **worker_option
         )
 
 

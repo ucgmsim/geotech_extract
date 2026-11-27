@@ -12,6 +12,8 @@ from geotech_extract.db.registry import Registry
 from geotech_extract.inputs import InputError
 from geotech_extract.pipeline import Layout, PipelineError
 from geotech_extract.workspace import Workspace
+from tests.dilatometer import synthetic as dilatometer_files
+from tests.velocity.synthetic import write_workbook
 
 MODELS = {
     "westerhoff_2018_gwl": "models/westerhoff.tif",
@@ -66,6 +68,14 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
     assert layout.velocity_measurements == (
         root / "results" / "velocity" / "velocity_measurements.csv"
     )
+    dilatometer = root / "results" / "dilatometer"
+    assert layout.dilatometer_tests == dilatometer / "dilatometer_tests.csv"
+    assert layout.dilatometer_readings == dilatometer / "dilatometer_readings.csv"
+    assert layout.dilatometer_findings == dilatometer / "dilatometer_findings.csv"
+    assert layout.dilatometer_as_reported == (
+        dilatometer / "dilatometer_as_reported.csv"
+    )
+    assert layout.dilatometer_sheets == dilatometer / "dilatometer_sheets.csv"
     # Nothing of the old shape has a place, nor the stores of the borehole
     # stage that fed it.
     for gone in (
@@ -308,6 +318,97 @@ def test_a_borehole_run_that_stops_leaves_no_report_of_an_earlier_run(
         pipeline.extract(workspace, config(), only=["spt"])
 
     assert [report.exists() for report in earlier_reports] == [False] * 4
+
+
+def _one_dilatometer_record(workspace: Workspace) -> Layout:
+    """Give a workspace an index of one dilatometer record and its workbook."""
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {"nzgd_id": [1], "Type": ["DMT"], "InvestigationId": ["SDMT-01"]}
+    ).to_csv(layout.record_index, index=False)
+    write_workbook(
+        workspace.files_dir / "1" / "SDMT_1_Raw01.xlsx",
+        {
+            "SDMT-01": dilatometer_files.two_block("SDMT-01"),
+            "Test Information": dilatometer_files.information("SDMT-01"),
+        },
+    )
+    return layout
+
+
+def _dilatometer_outputs(layout: Layout) -> tuple[Path, ...]:
+    return (
+        layout.dilatometer_tests,
+        layout.dilatometer_readings,
+        layout.dilatometer_findings,
+        layout.dilatometer_as_reported,
+        layout.dilatometer_sheets,
+    )
+
+
+def test_the_kinds_of_extraction_are_run_in_this_order() -> None:
+    assert pipeline.EXTRACT_KINDS == (
+        "cpt-traces",
+        "cpt-supplemental",
+        "spt",
+        "velocity",
+        "dilatometer",
+    )
+
+
+def test_the_dilatometer_tests_are_extracted_into_their_own_folder(
+    workspace: Workspace,
+) -> None:
+    layout = _one_dilatometer_record(workspace)
+
+    pipeline.extract(workspace, config(), only=["dilatometer"], workers=1)
+
+    assert sorted(path.name for path in layout.dilatometer_tests.parent.iterdir()) == [
+        "dilatometer_as_reported.csv",
+        "dilatometer_findings.csv",
+        "dilatometer_readings.csv",
+        "dilatometer_sheets.csv",
+        "dilatometer_tests.csv",
+    ]
+    tests = pd.read_csv(layout.dilatometer_tests)
+    assert tests[["nzgd_id", "sheet_name", "sounding_match", "readings"]].to_dict(
+        "records"
+    ) == [
+        {
+            "nzgd_id": 1,
+            "sheet_name": "SDMT-01",
+            "sounding_match": "matched",
+            "readings": 3,
+        }
+    ]
+    assert len(pd.read_csv(layout.dilatometer_readings)) == 3
+    assert len(pd.read_csv(layout.dilatometer_findings)) == 2
+    # No other kind was run.
+    assert not layout.cpt_trace_dir.exists()
+    assert not layout.velocity_columns.exists()
+
+
+def test_a_dilatometer_run_that_stops_leaves_no_file_of_an_earlier_run(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = _one_dilatometer_record(workspace)
+    earlier = _dilatometer_outputs(layout)
+    for output in earlier:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text("nzgd_id\n99\n")
+
+    def stop(*arguments: object, **options: object) -> None:
+        raise RuntimeError("the search stopped")
+
+    monkeypatch.setattr(
+        "geotech_extract.dilatometer.run.extract_dilatometer_tests", stop
+    )
+
+    with pytest.raises(RuntimeError, match="the search stopped"):
+        pipeline.extract(workspace, config(), only=["dilatometer"])
+
+    assert [output.exists() for output in earlier] == [False] * 5
 
 
 def test_extract_checks_its_parameters_before_doing_any_work(

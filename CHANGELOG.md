@@ -627,6 +627,16 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- `gex extract --only dilatometer`: the flat dilatometer tests of the
+  records of type `DMT` are read from their workbooks into
+  `results/dilatometer/`: the tests, their readings (depth, the readings A,
+  B and C, the corrected pressures p0, p1 and p2), the water level and
+  predrill depth found beside a test, a file of what the tables report
+  beside each reading (the indices and the interpreted soil properties, as
+  written), and a report of every sheet. Three layouts are read, each by
+  its exact row of names; any other table is refused and reported. `gex
+  extract` without `--only` runs this kind too, after the others. The
+  databases do not hold the tests yet.
 - `geotech_extract.read`: the databases as pandas tables, following merged
   records and folded copies to the row that holds the data.
 - `gex combine`: the curated database and the site context in one file.

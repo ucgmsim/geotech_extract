@@ -18,7 +18,7 @@ choosing, outside the package.
 ```bash
 gex init my-workspace       # create the directory and a starter config.toml
 gex index my-workspace      # build the record index from the source's catalog
-gex extract my-workspace    # CPT traces and values, borehole data, velocity profiles
+gex extract my-workspace    # CPT traces and values, borehole data, velocity profiles, dilatometer tests
 gex build-db my-workspace --first-build   # every reading of every file, and the site context
 gex curate my-workspace     # one row for each physical test: the database to use
 gex combine my-workspace    # optional: the curated database and the site context in one file
@@ -425,6 +425,43 @@ between the boreholes cross: many of these tests were ground improvement
 trials, and a velocity measured across or between improvements is not a
 velocity of natural ground.
 Velocities given only in PDF reports are not read.
+
+Flat dilatometer tests are read from the workbooks of the records the source
+files as dilatometer tests (type `DMT`; `gex extract --only dilatometer`).
+The table of a test is found by its row of names, which must be one of the
+rows the three layouts in use have, with their units: the two-block layout
+of the instrument's older software, the newer template with `Test Name` and
+`Push` on every row, and the output of the instrument's newer program. A
+table whose names are not a listed row is refused and reported, not read by
+the place of its columns. The files are in `results/dilatometer/`:
+
+- `dilatometer_tests.csv` has a row for each test, and
+  `dilatometer_readings.csv` its readings: the depth, the readings A, B and
+  C and the corrected pressures p0, p1 and p2, as the file gives them. Where
+  a reading was not taken the older software and the template write 0 for
+  it and for its corrected pressure; these are left empty, and the test's
+  `notes` count them.
+- `dilatometer_findings.csv` has the values that stand beside a test, each
+  with the cell it was read from: the predrill depth, and the water level
+  with what the file says of it (assumed, measured; beside a hole that
+  collapsed the depth is that of the collapse, and a 0 there is no depth).
+  Only these cells of a sheet of details are read, and the line of comments
+  of the older layout, which says whether the ground was improved; the
+  fields that name people are not.
+- `dilatometer_as_reported.csv` has what the tables report beside each
+  reading and rests on assumptions (unit weight, stresses, the indices Id,
+  Kd, Ed and Ud, and the interpreted K0, OCR, modulus, strength and friction
+  angle), each cell as written (`<0.8` stays text). No database is built
+  from this file.
+- `dilatometer_sheets.csv` lists every sheet that was looked at, and every
+  record of the type that has no table, with the reason.
+
+A test on a sheet named for another sounding is not taken, by the rule for
+velocity profiles; where the sheet's name says nothing (`Sheet1`), the name
+the sheet gives its test is compared. The membrane calibrations are stored
+only where the readings bear them out (p1 = B − ΔB in every reading), in
+kPa: some workbooks head them kPa and hold bar. A test whose depths do not
+increase is refused. The databases do not hold these tests yet.
 
 ## The databases
 
