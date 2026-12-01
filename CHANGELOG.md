@@ -21,6 +21,15 @@ Changes that alter what the package produces or how it is used.
   record's (none if neither its name nor its depth tells which), of the same
   log twice one copy, and of a log split over several files the parts
   joined.
+- Of two PDF reports of a borehole that hold as many SPT tests and soil
+  layers, the one stored is the first by file name with the numbers in the
+  names read as numbers. NZGD names many files by the number the old site
+  gave each document, and the old site put a record's documents in the
+  order of those numbers; letter by letter they come in another order.
+  Record 47834, named for boreholes BH 1 and BH 2, holds a log of each, of
+  one size: its report was read from BH 1 while the files bore the old
+  site's names, would have been read from BH 2 under NZGD's names, and is
+  read from BH 1 again.
 - An unknown key under `[source]` in `config.toml` is now refused, with the
   known ones listed: `name`, `root`, `types`, `files_dir`,
   `investigation_catalog` and `sync` (a table of `max_archived_files`,

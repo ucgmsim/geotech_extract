@@ -511,8 +511,11 @@ def reports_to_store(
     list[SPTReport]
         One report for each borehole, in the order of the borehole IDs. It
         is the borehole's report with the most SPT readings, then with the
-        most soil layers, then with the first file name, each without its
-        repeated rows. The borehole's other reports are then taken in the
+        most soil layers, then with the first file name, the numbers in the
+        names read as numbers, each without its repeated rows (two files of
+        one size may be two versions of a log, or the logs of two boreholes
+        that one record names, so the one that comes first is taken). The
+        borehole's other reports are then taken in the
         same order, and one is added to it if its depths lie above or below
         those of every report taken so far. A report put together from
         several files has the rows of its parts, part after part in the
@@ -598,7 +601,7 @@ def _one_report(reports: list[SPTReport], final_depth: float | None) -> SPTRepor
         key=lambda report: (
             -len(report.spt_measurements),
             -len(report.soil_measurements),
-            report.source_file.name,
+            _in_the_order_of_names(report.source_file.name),
         ),
     )
     first = largest_first[0]
@@ -644,6 +647,33 @@ def _one_report(reports: list[SPTReport], final_depth: float | None) -> SPTRepor
                 f"from {stored.source_file.name}, does not"
             )
     return stored
+
+
+def _in_the_order_of_names(name: str) -> tuple[tuple[str | int, ...], str]:
+    """Give the key that puts file names in order, their numbers read as numbers.
+
+    NZGD names many files by the number the old site gave each document,
+    and the old site put the documents of a record in the order of those
+    numbers: ``RC_9_58079.pdf`` came before ``RC_9_301833.pdf``, though it
+    comes after it letter by letter.
+
+    Parameters
+    ----------
+    name : str
+        The name of a file.
+
+    Returns
+    -------
+    tuple[tuple[str | int, ...], str]
+        The runs of the name, each run of digits as its number, then the
+        name itself, so that names whose numbers are equal ("Rep1" and
+        "Rep01") still have one order.
+    """
+    runs = re.split(r"(\d+)", name)
+    return (
+        tuple(int(run) if place % 2 else run for place, run in enumerate(runs)),
+        name,
+    )
 
 
 def _with_the_efficiency_of_another_file(

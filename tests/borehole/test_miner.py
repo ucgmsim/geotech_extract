@@ -96,6 +96,39 @@ def test_the_log_with_the_most_readings_gives_a_records_report(
     ]
 
 
+def test_of_two_logs_of_one_size_the_first_by_name_counts_its_numbers_as_numbers(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Two logs that NZGD names by the numbers the old site gave its
+    # documents; the old site put 58079 before 301833 (record 47834: the
+    # logs of BH 1 and BH 2, of a record named for both).
+    other_counts = tuple(
+        (x, y, text.replace("12", "13").replace("25", "26"))
+        for x, y, text in synthetic.PDF_LOG_WITHOUT_HAMMER
+    )
+    files = [
+        (
+            RECORD,
+            synthetic.write_pdf_log(tmp_path / "RC_9_301833.pdf", only=other_counts),
+        ),
+        (
+            RECORD,
+            synthetic.write_pdf_log(
+                tmp_path / "RC_9_58079.pdf", only=synthetic.PDF_LOG_WITHOUT_HAMMER
+            ),
+        ),
+    ]
+    results_dir = tmp_path / "records"
+
+    miner.mine_borehole_log(files, results_dir, default_parameters)
+
+    assert spt_rows(results_dir) == [(1.0, 12), (2.0, 25)]
+    assert [row[-1] for row in synthetic.spt_reports(results_dir, "PDF")] == [
+        "RC_9_58079.pdf"
+    ]
+
+
 def test_a_reading_printed_twice_in_a_log_is_stored_once(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
