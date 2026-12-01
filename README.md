@@ -661,6 +661,79 @@ the mirror (when `source.root` is set), so the two never run at once, and
 a second `gex sync run` is refused with the name of the one that holds
 the lock.
 
+### Adopting files you already hold
+
+`gex sync baseline` plans, once, how a folder of NZGD's files gathered
+before the sync becomes the mirror, so that what is held need not be
+fetched again. It is for a sync store that knows no record yet:
+
+```bash
+export NZGD_API_KEY='<your key>'
+gex sync baseline my-workspace --mirror /srv/old_downloads \
+    --other-names other_names.tsv --earlier-catalog earlier_catalog.csv.gz
+```
+
+It lists every record of NZGD as a run does, matches each file of the
+folder to a file NZGD lists, and writes a plan (`plan.tsv`) and a report
+(`report.txt`) into `state/runs/<run>/`. **This version makes the dry run
+only**: nothing in the folder or the mirror is changed. `--apply`, which
+is to carry the plan out, is not built in this version and is refused.
+
+Its inputs:
+
+- `--mirror` (required): the folder of files held, a folder for each
+  record named by its id, with files only in it. It must be outside the
+  source's folder (`<root>/nzgd/`) and must not hold it, and it must be on
+  the same filesystem, since the plan is carried out by renames.
+- `--other-names` (optional): other names files were held under, for a
+  copy kept under a name NZGD does not list. UTF-8 text, tab-separated,
+  the header `record`, `file_id`, `name`, then a line a name:
+
+  ```text
+  record	file_id	name
+  1234	0a1b2c3d-0000-4000-8000-000000000001	an older name.pdf
+  ```
+
+- `--earlier-catalog` (optional): an earlier catalog of the records, as
+  `gex sync` writes one (gzipped CSV, the 26 fields of the catalog, `Id`
+  first). It gives the records NZGD no longer lists, whose files go to the
+  archive. Each record that is `Published` there and that the listing
+  lacks is asked for directly: one that NZGD still gives stops the
+  baseline, for a person to look, and if there are more of them than
+  `max_records_gone` it stops before any is asked (a baseline has no
+  `--allow-large-plan`: raise the limit in `config.toml` to let them all be
+  asked for).
+
+A file is matched within its record's folder, by the name NZGD lists for
+it or one of its other names. Of several copies of a file the newest is
+kept, under the name NZGD lists (renamed if it has another), and the
+others go to the archive; so do an empty copy of a file that is not
+empty, a file that answers to two listed files, a file its record does
+not list, every file of a record no longer listed, and every file of a
+folder of no record known (or directly in the folder). A listed file of
+which no copy is kept is to fetch, by the first `gex sync run` after the
+baseline. The folder is checked before anything is asked: a folder inside
+a record's folder, or a name a plan cannot hold, stops the command.
+
+The report is for the person who decides on the plan. It names the
+baseline and when its listing was made, the folder and the two files, the
+counts of records NZGD gave, and a table of what adopting the folder would
+do (files that stay, files renamed, files to the archive by reason, files
+to fetch) with its total; then the records no longer listed whose folder
+holds files, the first 20 lines of each kind of action and reason as
+`from → to`, what it would cost on disk (nothing: renames on one
+filesystem) and what is left to fetch, with its size as listed.
+
+The baseline is left unfinished at its plan. Another `gex sync baseline`
+takes it up whatever its age, since its listing is asked for once: when
+the listing is complete and the records it had to ask for were asked, it
+asks nothing and needs no key, and makes the plan again from the folder as
+it is then. It may be given another folder or other files; the report's
+events say so. A baseline begun under other `types` is not taken up: it
+stops the command until `types` is set back. A listing short of NZGD's
+counts ends the baseline, and the next lists again. While a baseline is
+unfinished, `gex sync run` is refused, and the other way round.
+
 ## The databases
 
 `gex build-db` and `gex curate` write three SQLite files into `databases/`.

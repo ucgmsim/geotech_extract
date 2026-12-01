@@ -479,8 +479,9 @@ sync_app = typer.Typer(
     add_completion=False,
     help="Keep a mirror of the data source's files equal to what the source lists. "
     "This version makes the plan (gex sync run --plan-only): it lists the source, "
-    "compares the listing with what is held and writes what it would do; it "
-    "changes nothing in the mirror.",
+    "compares the listing with what is held and writes what it would do; and the "
+    "dry run of adopting a folder of files held before the sync (gex sync "
+    "baseline). It changes nothing in the mirror.",
     pretty_exceptions_enable=False,
 )
 app.add_typer(sync_app, name="sync")
@@ -545,6 +546,94 @@ def sync_run_command(
         config = load_config(target.config_path)
         sync_run.run(
             target, config, plan_only=plan_only, allow_large_plan=allow_large_plan
+        )
+
+
+@sync_app.command(
+    "baseline",
+    short_help="Plan the adoption of a folder of files held before the sync.",
+    help="Plan, once, how a folder of files held before the sync becomes the "
+    "mirror: list every record of NZGD with its files (or take up the listing "
+    "a dry run made before), match each file of the folder to a listed file, "
+    "and write a plan and a report into state/runs/ under the source's root. "
+    "The plan renames each kept file to the name NZGD lists, takes every other "
+    "file to the archive, and names the files to fetch. This is a dry run: it "
+    "changes nothing in the folder or the mirror. Only for a sync store that "
+    "knows no record yet. The API key is read from NZGD_API_KEY, and only when "
+    "a request must be made.",
+)
+def sync_baseline_command(
+    workspace: WorkspaceArgument,
+    mirror: Annotated[
+        Path,
+        typer.Option(
+            "--mirror",
+            help="The folder of files held before the sync: a folder for each "
+            "record, named by its id. It must be outside the source's folder "
+            "and on its filesystem.",
+        ),
+    ],
+    other_names: Annotated[
+        Path | None,
+        typer.Option(
+            "--other-names",
+            help="A file of other names the files were held under: UTF-8, "
+            "tab-separated, its header record, file_id, name, then a line a "
+            "name.",
+        ),
+    ] = None,
+    earlier_catalog: Annotated[
+        Path | None,
+        typer.Option(
+            "--earlier-catalog",
+            help="An earlier catalog of records, as gex sync writes one "
+            "(gzipped CSV of the 26 fields): it gives the records NZGD no "
+            "longer lists. Those Published there that the listing lacks are "
+            "asked for one by one.",
+        ),
+    ] = None,
+    apply: Annotated[
+        bool,
+        typer.Option(
+            "--apply",
+            help="Carry the plan out: not built in this version, and refused.",
+        ),
+    ] = False,
+) -> None:
+    """Plan the adoption of a folder of files held before the sync.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory; its configuration names the source.
+    mirror : Path
+        The folder of files held before the sync.
+    other_names : Path or None
+        A file of other names the files were held under, if any.
+    earlier_catalog : Path or None
+        An earlier catalog of records, if any.
+    apply : bool
+        Carry the plan out (refused in this version).
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after printing a one-line message, if the
+        configuration is missing or cannot be used, the folder or a file
+        cannot be used, the source is held by another, the key is needed and
+        not set, the baseline stops, or the store, the network or the
+        filesystem fails (see :func:`_sync_errors`).
+    """
+    target = Workspace(workspace)
+    with _sync_errors():
+        config = load_config(target.config_path)
+        sync_run.baseline(
+            target,
+            config,
+            mirror=mirror,
+            other_names=other_names,
+            earlier_catalog=earlier_catalog,
+            apply=apply,
         )
 
 

@@ -711,6 +711,23 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- `gex sync baseline <workspace> --mirror <folder> [--other-names <file>]
+  [--earlier-catalog <file>]` plans, once, how a folder of files held
+  before the sync becomes the mirror, for a sync store that knows no record
+  yet. It lists NZGD as a run does, asks for each record of the earlier
+  catalog that is `Published` there and that the listing lacks, matches
+  each file of the folder to a listed file within its record's folder (by
+  the listed name or an other name; the newest copy kept), and writes a
+  plan and a report into `state/runs/<run>/`: the table of what adopting
+  the folder would do with its total, the records no longer listed whose
+  folder holds files, the first 20 lines of each kind of action as `from →
+  to`, and what is left to fetch. It is a dry run: nothing in the folder
+  or the mirror changes, and `--apply` is not built in this version. The
+  folder must be outside the source's folder and on its filesystem. The
+  baseline is left unfinished at its plan and taken up whatever its age,
+  so its listing is asked for once; a second dry run asks nothing, and the
+  key is read only when a request must be made. See "Adopting files you
+  already hold" in the README.
 - `gex sync run <workspace> --plan-only` lists every record of NZGD with
   its files through NZGD's API, compares the listing with the sync's store
   and the mirror under `source.root`, and writes a plan (`plan.tsv`), a
