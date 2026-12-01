@@ -21,6 +21,11 @@ _CHUNK_BYTES = 1 << 20
 # What a filesystem that cannot flush a folder answers to the attempt.
 _NO_FOLDER_FLUSH = frozenset({errno.EINVAL, errno.ENOTSUP})
 
+# Whether os.link must be left to follow a symbolic link: only where the
+# platform cannot be asked not to. Linux's link(2) never follows one, but
+# that is the platform's way, not a promise of os.link's default.
+_LINK_FOLLOWS = os.link not in os.supports_follow_symlinks
+
 
 @contextmanager
 def atomic_path(
@@ -80,7 +85,8 @@ def move_new(source: Path, target: Path) -> None:
     The file is linked at ``target`` and the target's folder flushed to disk
     before ``source`` is removed and its folder flushed, so that a crash at
     any moment leaves the file under at least one of its names. No folder is
-    made.
+    made. A symbolic link is moved as the link it is, not followed, where the
+    platform can be asked so (Linux and macOS can).
 
     Parameters
     ----------
@@ -101,7 +107,7 @@ def move_new(source: Path, target: Path) -> None:
         hard links, or a step fails otherwise. If a step after the link
         fails, the file is left under both names.
     """
-    os.link(source, target)
+    os.link(source, target, follow_symlinks=_LINK_FOLLOWS)
     flush_folder(target.parent)
     os.unlink(source)
     flush_folder(source.parent)

@@ -144,6 +144,47 @@ def test_move_new_flushes_the_target_folder_then_the_source_folder(
     assert flushed == [(target.parent, {"b.bin"}), (source.parent, set())]
 
 
+@pytest.mark.parametrize("pointing_at", ["real.bin", "nowhere.bin"])
+def test_move_new_moves_a_symbolic_link_as_the_link_it_is(
+    tmp_path: Path, pointing_at: str
+) -> None:
+    real = tmp_path / "real.bin"
+    real.write_bytes(b"data")
+    source = tmp_path / "link"
+    source.symlink_to(pointing_at)
+    target = tmp_path / "moved"
+
+    move_new(source, target)
+
+    assert not os.path.lexists(source)
+    assert target.is_symlink()
+    assert os.readlink(target) == pointing_at
+    # The file the link points at is untouched: no second name was given it.
+    assert real.read_bytes() == b"data"
+    assert real.stat().st_nlink == 1
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["moved", "real.bin"]
+
+
+def test_move_new_asks_not_to_follow_a_link_where_the_platform_can(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[bool] = []
+    real_link = os.link
+
+    def link(source: Path, target: Path, *, follow_symlinks: bool = True) -> None:
+        asked.append(follow_symlinks)
+        real_link(source, target, follow_symlinks=follow_symlinks)
+
+    supported = os.link in os.supports_follow_symlinks
+    monkeypatch.setattr(fileio.os, "link", link)
+    source = tmp_path / "a.bin"
+    source.write_bytes(b"data")
+
+    move_new(source, tmp_path / "b.bin")
+
+    assert asked == [not supported]
+
+
 def test_move_new_makes_no_folder(tmp_path: Path) -> None:
     source = tmp_path / "a.bin"
     source.write_bytes(b"data")
