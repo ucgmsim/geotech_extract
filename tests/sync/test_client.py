@@ -204,8 +204,8 @@ def test_record_exists_is_true_for_a_record_and_false_for_a_404(
     assert api.record_exists(2) is True
     assert api.record_exists(4) is False
     assert [request.url for request in fake.requests] == [
-        f"{BASE_URL}/Investigation/2?$select=Id",
-        f"{BASE_URL}/Investigation/4?$select=Id",
+        f"{BASE_URL}/Investigation/2",
+        f"{BASE_URL}/Investigation/4",
     ]
 
 
@@ -298,14 +298,33 @@ def test_an_address_that_is_not_https_is_refused(store: Store) -> None:
 # Rate limits.
 
 
-def test_a_429_waits_what_retry_after_says_when_that_is_longer(store: Store) -> None:
+@pytest.mark.parametrize("seconds", [400, 3600])
+def test_a_429_waits_what_retry_after_says_when_that_is_longer(
+    store: Store, seconds: int
+) -> None:
     fake = FakeNzgd(_records(3))
-    fake.answer(1, 429, {"Retry-After": "400"})
+    fake.answer(1, 429, {"Retry-After": str(seconds)})
     time = FakeTime()
 
     assert make_api(fake, store, time).count() == 3
-    assert time.sleeps == [400]
+    assert time.sleeps == [seconds]
     assert len(fake.requests) == 2
+
+
+@pytest.mark.parametrize("seconds", ["3601", "86400", "99999999999999999999999"])
+def test_a_429_that_asks_for_more_than_an_hour_stops(
+    store: Store, seconds: str
+) -> None:
+    fake = FakeNzgd(_records(3))
+    fake.answer(1, 429, {"Retry-After": seconds})
+    time = FakeTime()
+
+    with pytest.raises(SyncStop, match=f"to wait {seconds} s") as raised:
+        make_api(fake, store, time).count()
+
+    assert "3600" in str(raised.value)
+    assert time.sleeps == []
+    assert len(fake.requests) == 1
 
 
 @pytest.mark.parametrize(
@@ -316,6 +335,10 @@ def test_a_429_waits_what_retry_after_says_when_that_is_longer(store: Store) -> 
         {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"},
         {"Retry-After": "-500"},
         {"Retry-After": "4e5"},
+        {"Retry-After": "12.5"},
+        {"Retry-After": "7200.0"},
+        {"Retry-After": "made-up rubbish"},
+        {"Retry-After": ""},
     ],
 )
 def test_a_429_waits_300_s_otherwise(store: Store, headers: dict[str, str]) -> None:
@@ -488,18 +511,25 @@ def test_a_page_after_no_id_is_not_asked(store: Store, after: Any) -> None:
 # What an error says.
 
 
+NO_ANSWER = None
+LONG_WAIT = "a 429 that asks for two hours"
+
+
 def _errors(store: Store) -> list[BaseException]:
     """Make every error the client raises, each from a fresh client."""
     errors: list[BaseException] = []
 
     def scripted(
-        *scripts: tuple[int, int | None], ask: Callable[[NzgdApi], object]
+        *scripts: tuple[int, int | str | None], ask: Callable[[NzgdApi], object]
     ) -> None:
         fake = FakeNzgd(_records(60))
         for n, status in scripts:
-            if status is None:
+            if status is NO_ANSWER:
                 fake.fail(n)
+            elif status == LONG_WAIT:
+                fake.answer(n, 429, {"Retry-After": "7200"})
             else:
+                assert isinstance(status, int)
                 fake.answer(n, status, body=b"not json")
         api = make_api(fake, store, FakeTime())
         with pytest.raises(RuntimeError) as raised:
@@ -516,8 +546,9 @@ def _errors(store: Store) -> list[BaseException]:
         scripted((1, 401), ask=ask)
         scripted((1, 403), ask=ask)
         scripted((1, 429), (2, 429), (3, 429), ask=ask)
+        scripted((1, LONG_WAIT), ask=ask)
         scripted(*((n, 503) for n in range(1, 11)), ask=ask)
-        scripted(*((n, None) for n in range(1, 11)), ask=ask)
+        scripted(*((n, NO_ANSWER) for n in range(1, 11)), ask=ask)
         scripted((1, 200), ask=ask)
         scripted((1, 302), ask=ask)
         scripted((1, 400), ask=ask)

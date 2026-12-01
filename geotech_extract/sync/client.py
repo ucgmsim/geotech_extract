@@ -18,8 +18,10 @@ What an answer means:
   an answer must be found (the count, a page) it is :class:`UnexpectedAnswer`.
 - 401 and 403 are :class:`Refused`: the key is refused. Nothing more is
   asked by that client.
-- 429 waits 300 s, or what ``Retry-After`` says in seconds if that is longer,
-  and asks again; the third 429 of one client is :class:`SyncStop`.
+- 429 waits 300 s, or what ``Retry-After`` says in whole seconds if that is
+  longer, and asks again; the third 429 of one client is :class:`SyncStop`,
+  and so is a 429 that asks for more than an hour (the run holds the
+  source's lock: a person should look).
 - A 5xx, or no answer at all (:class:`TransportError`), waits 2, 4, 8, ...
   seconds (at most 300) and asks again; the tenth such failure in a row is
   :class:`SyncStop`. Any answer ends the row.
@@ -59,6 +61,8 @@ _RATE_LIMIT_WAIT = 300.0
 """How long to wait after a 429, in seconds, unless ``Retry-After`` says longer."""
 _MOST_RATE_LIMITS = 3
 """The 429 of a client that stops it."""
+_LONGEST_RETRY_AFTER = 3600.0
+"""The longest wait a 429 may ask for, in seconds; a longer one stops."""
 _LONGEST_BACKOFF = 300.0
 """The longest wait after a failure, in seconds."""
 _MOST_FAILURES = 10
@@ -514,7 +518,7 @@ def _refuse_constant(name: str) -> NoReturn:
     raise ValueError(f"{name} is not JSON")
 
 
-def _retry_after(value: str | None) -> float:
+def _retry_after(value: str | None) -> int:
     """Read how long a 429 says to wait.
 
     Parameters
@@ -524,13 +528,14 @@ def _retry_after(value: str | None) -> float:
 
     Returns
     -------
-    float
-        Its seconds; 0 if it gives none (a date, or anything else).
+    int
+        Its seconds, if it is a whole number of them; 0 if it is anything
+        else (absent, a date, a fraction, a sign, rubbish).
     """
     text = (value or "").strip()
     if text.isascii() and text.isdigit():
-        return float(text)
-    return 0.0
+        return int(text)
+    return 0
 
 
 class NzgdApi:
@@ -688,7 +693,7 @@ class NzgdApi:
         return rows
 
     def record_exists(self, record_id: int) -> bool:
-        """Ask whether a record is there (``Investigation/<id>?$select=Id``).
+        """Ask whether a record is there (``Investigation/<id>``).
 
         Parameters
         ----------
@@ -709,9 +714,7 @@ class NzgdApi:
             If the limiter's store cannot be read or written.
         """
         try:
-            request, body = self._ask(
-                f"/Investigation/{record_id}", (("$select", "Id"),)
-            )
+            request, body = self._ask(f"/Investigation/{record_id}")
         except NotFound:
             return False
         answer = _json(request, body)
@@ -823,7 +826,7 @@ class NzgdApi:
                 )
 
     def _rate_limited(self, request: str, retry_after: str | None) -> None:
-        """Wait after a 429, or stop at the third.
+        """Wait after a 429, or stop at the third or at one that asks too much.
 
         Parameters
         ----------
@@ -835,7 +838,8 @@ class NzgdApi:
         Raises
         ------
         SyncStop
-            At the third 429 of this client.
+            At the third 429 of this client, or at one whose ``Retry-After``
+            asks for more than 3600 s.
         """
         self._rate_limits += 1
         if self._rate_limits >= _MOST_RATE_LIMITS:
@@ -843,7 +847,13 @@ class NzgdApi:
                 f"{request}: 429; the API has asked this client to slow down"
                 f" {self._rate_limits} times"
             )
-        delay = max(_RATE_LIMIT_WAIT, _retry_after(retry_after))
+        asked = _retry_after(retry_after)
+        if asked > _LONGEST_RETRY_AFTER:
+            raise SyncStop(
+                f"{request}: 429; the API asks this client to wait {asked} s,"
+                f" more than the {_LONGEST_RETRY_AFTER:.0f} s it waits"
+            )
+        delay = max(_RATE_LIMIT_WAIT, asked)
         _log.warning("%s: 429; asking again in %.0f s", request, delay)
         self._sleep(delay)
 

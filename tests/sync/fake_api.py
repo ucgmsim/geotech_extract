@@ -9,8 +9,8 @@ that answers as the API does, from rows a test makes with :func:`record` and
 - ``GET <base>/Investigation?$top=<n>&$orderby=Id asc&$filter=Id gt <id>
   &$expand=Files``: 200, ``{"@odata.context": ..., "value": [...]}``, the
   rows above ``<id>`` by ``Id``, at most ``<n>`` (which must be 1 to 50).
-- ``GET <base>/Investigation/<id>`` (also with ``$select=Id``): 200, the row
-  (or only its ``Id``), or 404 for a record it does not have.
+- ``GET <base>/Investigation/<id>``, without parameters: 200, the row, or 404
+  for a record it does not have.
 - A request without the key header, or with another key: 401.
 
 It records every request, and can be told to answer the n-th request (from
@@ -312,15 +312,13 @@ class FakeNzgd:
             return self._page(query, url)
         match = _RECORD_PATH.fullmatch(path)
         assert match is not None, f"the made-up API has no {path}"
-        assert query in ({}, {"$select": "Id"}), url
+        assert not query, url
         record_id = int(match[1])
         row = next((row for row in self.records if row["Id"] == record_id), None)
         if row is None:
             return _json_answer(
                 404, {"statusCode": 404, "message": "made up: not found"}
             )
-        if query:
-            return _json_answer(200, {"@odata.context": _CONTEXT, "Id": record_id})
         return _json_answer(200, {"@odata.context": _CONTEXT, **row})
 
     def _page(self, query: Mapping[str, str], url: str) -> FakeResponse:
