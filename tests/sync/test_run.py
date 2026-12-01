@@ -350,6 +350,8 @@ def test_an_unfinished_run_is_taken_up_within_a_day_and_abandoned_after(
             (2, model.PLANNED, ""),
         ]
         assert site.events(2)[0] == "abandoned run"
+        log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+        assert "was not taken up after 24 hours: ended as abandoned" in log
     else:
         assert site.runs() == [(1, model.PLANNED, "")]
         assert site.events(1)[0] == "taken up"
@@ -396,6 +398,8 @@ def test_a_run_unfinished_under_other_types_is_ended_and_a_new_one_begun(
         (2, model.PLANNED, ""),
     ]
     assert site.events(2)[0] == "types changed"
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert "the configured types are now CPT" in log
     assert site.plan() == []
     assert "Safeguards: none is tripped" in _flat(site.report())
     with Store(site.layout.store) as store:
@@ -624,6 +628,43 @@ def test_one_line_on_standard_output_names_the_plan_and_the_report(
     assert "10 actions" in lines[0]
     assert str(site.run_dir() / "plan.tsv") in lines[0]
     assert str(site.run_dir() / "report.txt") in lines[0]
+
+
+@pytest.mark.parametrize("level", [logging.WARNING, logging.ERROR])
+def test_the_runs_log_has_its_info_lines_whatever_the_caller_set(
+    tmp_path: Path, level: int
+) -> None:
+    logger = logging.getLogger("geotech_extract.sync")
+    before = logger.level
+    handlers = list(logger.handlers)
+    logger.setLevel(level)
+    try:
+        site = _site(tmp_path, _rows())
+        site.run()
+        assert logger.level == level
+    finally:
+        logger.setLevel(before)
+
+    assert logger.handlers == handlers
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert " INFO geotech_extract.sync.listing: listing the records of NZGD" in log
+    assert "wrote a plan of 10 actions" in log
+    assert " DEBUG " not in log
+
+
+def test_the_runs_log_has_no_debug_lines_and_the_callers_debug_stays(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="geotech_extract.sync")
+    site = _site(tmp_path, _rows())
+
+    site.run()
+
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert " DEBUG " not in log
+    assert "listing the records of NZGD" in log
+    assert any(record.levelno == logging.DEBUG for record in caplog.records)
+    assert logging.getLogger("geotech_extract.sync").level == logging.DEBUG
 
 
 def test_the_run_logs_to_its_folder_and_takes_its_handler_away(

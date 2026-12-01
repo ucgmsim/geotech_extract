@@ -627,8 +627,10 @@ on the disk than twice the bytes to fetch. A plan-only run is not stopped
 by them; `--allow-large-plan` is only noted in its report.
 
 The client asks NZGD's API one request at a time, at most 250 in any
-300 seconds. The times of recent requests are kept in the store, so that
-the limit holds across a restart. A refused key (401, 403) stops the
+300 seconds, so a listing of all of NZGD (some 4,500 pages of 50
+records) takes about 90 minutes; the run's log says how far it has come
+every 100 pages. The times of recent requests are kept in the store, so
+that the limit holds across a restart. A refused key (401, 403) stops the
 run; a request to slow down (429) waits 300 seconds, or longer if NZGD
 asks, and the third stops the run, as does one that asks for more than
 an hour. That wait is kept in the store too, so a run begun right after

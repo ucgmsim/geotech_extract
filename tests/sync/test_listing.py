@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
@@ -449,3 +450,19 @@ def test_a_record_is_listed_whatever_its_state(store: Store) -> None:
         ListedRecord(1, "CPT", parse_record(fake.records[0], TYPES).fields, ()),
         ListedRecord(2, "XYZ", parse_record(fake.records[1], TYPES).fields, ()),
     ]
+
+
+def test_the_listing_says_how_far_it_has_come_every_100_pages(
+    store: Store, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="geotech_extract.sync")
+    # 5,050 records: 101 full pages, then an empty one.
+    fake = FakeNzgd([record(n, "BH") for n in range(1, 5051)])
+
+    _list(fake, store, _run(store))
+
+    assert fake.pages_asked()[-1] == 5050
+    progress = [
+        message for message in caplog.messages if message.startswith("listed so far")
+    ]
+    assert progress == ["listed so far: 5000 records of the 5050 counted"]

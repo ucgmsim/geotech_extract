@@ -33,8 +33,10 @@ The phases, each of which a run taken up goes on from:
    as :data:`~geotech_extract.sync.model.PLANNED`. A run taken up here makes
    its plan again.
 
-While the run works, everything the loggers of ``geotech_extract.sync`` let
-through also goes to ``run.log`` in the run's folder, redacted. A run that
+While the run works, the records of level INFO and above of the loggers of
+``geotech_extract.sync`` go to ``run.log`` in the run's folder, redacted,
+whatever level the caller set; a run ended to begin another is said there
+too. The listing logs how far it has come every 100 pages. A run that
 stops is left unfinished at its phase, so that the next run takes it up; an
 event of kind ``stopped`` records why, where the store can still be written,
 and the exception goes on to the caller.
@@ -209,7 +211,7 @@ def run(
                     " it, since both write the plan and, later, the mirror; nothing"
                     " was asked"
                 )
-            current = _current_run(store, clock, types)
+            current, ended = _current_run(store, clock, types)
             planning = _Planning(
                 api=api,
                 store=store,
@@ -223,6 +225,8 @@ def run(
             run_dir = layout.run_dir(current.name)
             run_dir.mkdir(exist_ok=True)
             with _run_log(run_dir / LOG_FILE):
+                if ended is not None:
+                    _log.warning("%s", ended)
                 _log.info(
                     "run %s of %s, at phase %s, by gex %s",
                     current.name,
@@ -255,7 +259,7 @@ def _actions(count: int) -> str:
 
 def _current_run(
     store: Store, clock: Callable[[], float], types: Collection[str]
-) -> Run:
+) -> tuple[Run, str | None]:
     """Take up the run not ended, or begin one.
 
     Parameters
@@ -269,10 +273,12 @@ def _current_run(
 
     Returns
     -------
-    Run
+    tuple[Run, str or None]
         The run not ended, if it began less than 24 hours ago and keeps the
         files of the configured types; else a new run, after the one not
-        ended (if any) is ended as stopped, abandoned or for its types.
+        ended (if any) is ended as stopped, abandoned or for its types. And
+        the warning that says so, for the new run's log; None if no run was
+        ended.
 
     Raises
     ------
@@ -292,19 +298,19 @@ def _current_run(
             " left as it is"
         )
     if unfinished is None:
-        return store.begin_run(
+        begun = store.begin_run(
             model.KIND_RUN,
             geotech_extract.__version__,
             times.utc_text(now),
             types=wanted,
         )
+        return begun, None
     if now - times.utc_seconds(unfinished.started_at) >= ABANDONED_AFTER:
         note, kind = "abandoned", EVENT_ABANDONED
         words = "was ended as abandoned"
-        _log.warning(
-            "run %s, begun at %s, was not taken up after 24 hours: ended as abandoned",
-            unfinished.name,
-            unfinished.started_at,
+        warning = (
+            f"run {unfinished.name}, begun at {unfinished.started_at}, was not"
+            " taken up after 24 hours: ended as abandoned"
         )
     elif unfinished.types != wanted:
         note, kind = "the configured types changed", EVENT_TYPES_CHANGED
@@ -312,13 +318,10 @@ def _current_run(
             f"kept the files of the types {_listed(unfinished.types)}, and was"
             f" ended: the configured types are now {_listed(wanted)}"
         )
-        _log.warning(
-            "run %s, begun at %s, kept the files of the types %s; the configured"
-            " types are now %s: it is ended, and a new run begun",
-            unfinished.name,
-            unfinished.started_at,
-            _listed(unfinished.types),
-            _listed(wanted),
+        warning = (
+            f"run {unfinished.name}, begun at {unfinished.started_at}, kept the"
+            f" files of the types {_listed(unfinished.types)}; the configured types"
+            f" are now {_listed(wanted)}: it is ended, and a new run begun"
         )
     else:
         store.add_event(
@@ -327,7 +330,7 @@ def _current_run(
             f"at phase {unfinished.phase}",
             now=times.utc_text(now),
         )
-        return unfinished
+        return unfinished, None
     store.end_run(unfinished.run_id, model.STOPPED, times.utc_text(now), note=note)
     current = store.begin_run(
         model.KIND_RUN, geotech_extract.__version__, times.utc_text(now), types=wanted
@@ -339,7 +342,7 @@ def _current_run(
         f" unfinished at phase {unfinished.phase}, {words}",
         now=times.utc_text(now),
     )
-    return current
+    return current, warning
 
 
 def _listed(types: Collection[str]) -> str:
@@ -362,6 +365,10 @@ def _listed(types: Collection[str]) -> str:
 def _run_log(path: Path) -> Generator[None]:
     """Send the records of the sync's loggers to a run's log for a block.
 
+    The log takes the records of level INFO and above, whatever the caller
+    set: the logger ``geotech_extract.sync`` is set to INFO for the block if
+    it lets less through, and its level is put back after.
+
     Parameters
     ----------
     path : Path
@@ -373,15 +380,20 @@ def _run_log(path: Path) -> Generator[None]:
         Control, while the records go to the log.
     """
     handler = logging.FileHandler(path, encoding="utf-8")
+    handler.setLevel(logging.INFO)
     formatter = RedactingFormatter(_LOG_FORMAT, datefmt=times.UTC_FORMAT)
     formatter.converter = time.gmtime
     handler.setFormatter(formatter)
     logger = logging.getLogger(_LOGGER)
+    level = logger.level
+    if logger.getEffectiveLevel() > logging.INFO:
+        logger.setLevel(logging.INFO)
     logger.addHandler(handler)
     try:
         yield
     finally:
         logger.removeHandler(handler)
+        logger.setLevel(level)
         handler.close()
 
 

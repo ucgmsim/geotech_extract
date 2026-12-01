@@ -61,6 +61,9 @@ order, with ``Id`` for ``nzgd_id``; written out here, and checked against it
 by a test, so that the sync does not need the libraries of the site context.
 """
 
+PROGRESS_PAGES = 100
+"""How many pages the listing asks between two lines of progress in the log."""
+
 EVENT_RESUMED = "listing resumed"
 """The kind of the event of a listing that goes on after a stop."""
 EVENT_LISTED = "listed"
@@ -250,6 +253,8 @@ def list_all(
     for a run that has none), each added to the store whole or not at all,
     until a page is empty; then the count after is asked. An event records
     the end of the listing, and another a listing that goes on after a stop.
+    Every :data:`PROGRESS_PAGES` pages a line of the log says how many
+    records the run's listing holds, of how many counted.
 
     Parameters
     ----------
@@ -290,6 +295,8 @@ def list_all(
             now=now(),
         )
     _log.info("listing the records of NZGD after record %d", after_id)
+    listed_so_far = store.listed_count(run_id)
+    pages = 0
     while rows := api.page(after_id):
         records = [parse_record(row, types) for row in rows]
         last = after_id
@@ -303,6 +310,12 @@ def list_all(
         store.add_listed_page(run_id, records)
         after_id = last
         _log.debug("listed the records to %d", after_id)
+        listed_so_far += len(records)
+        pages += 1
+        if pages % PROGRESS_PAGES == 0:
+            _log.info(
+                "listed so far: %d records of the %d counted", listed_so_far, before
+            )
     after = api.count()
     store.set_counts(run_id, after=after)
     listed_count = store.listed_count(run_id)
