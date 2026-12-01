@@ -28,9 +28,81 @@ def test_minimal_config(tmp_path: Path) -> None:
     assert cfg.parameters == load_defaults()["parameters"]
 
 
-def test_other_source_keys_become_options(tmp_path: Path) -> None:
+def test_a_known_source_key_becomes_an_option(tmp_path: Path) -> None:
     cfg = load_config(write(tmp_path, '[source]\nname = "local"\nroot = "/data/x"\n'))
     assert cfg.source_options == {"root": "/data/x"}
+
+
+def test_an_unknown_source_key_is_refused(tmp_path: Path) -> None:
+    text = '[source]\nname = "nzgd"\nfile_dir = "x"\n'
+    with pytest.raises(
+        ConfigError, match=r"source\.file_dir is not a known setting"
+    ) as info:
+        load_config(write(tmp_path, text))
+    for known in ("root", "types", "files_dir", "investigation_catalog", "sync"):
+        assert known in str(info.value)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'types = "SCP"',
+        "types = []",
+        'types = ["SCP", ""]',
+        'types = ["SCP", "SCP"]',
+        "types = [1]",
+    ],
+)
+def test_source_types_must_be_a_list_of_names(tmp_path: Path, line: str) -> None:
+    with pytest.raises(ConfigError, match=r"source\.types"):
+        load_config(write(tmp_path, f'[source]\nname = "nzgd"\n{line}\n'))
+
+
+@pytest.mark.parametrize("line", ['root = ""', "root = 3"])
+def test_source_root_must_be_a_non_empty_string(tmp_path: Path, line: str) -> None:
+    with pytest.raises(ConfigError, match=r"source\.root"):
+        load_config(write(tmp_path, f'[source]\nname = "nzgd"\n{line}\n'))
+
+
+@pytest.mark.parametrize(
+    ("line", "key"),
+    [
+        ("max_archived_files = -1", "max_archived_files"),
+        ("max_records_gone = 1.5", "max_records_gone"),
+        ("max_archived_files = true", "max_archived_files"),
+        ("max_fetched_files = 1\nmax_fetched = 2", "max_fetched"),
+    ],
+)
+def test_source_sync_takes_only_its_limits(tmp_path: Path, line: str, key: str) -> None:
+    text = f'[source]\nname = "nzgd"\n[source.sync]\n{line}\n'
+    with pytest.raises(ConfigError, match=rf"source\.sync\.{key}"):
+        load_config(write(tmp_path, text))
+
+
+def test_source_sync_must_be_a_table(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match=r"source\.sync"):
+        load_config(write(tmp_path, '[source]\nname = "nzgd"\nsync = 3\n'))
+
+
+def test_known_source_keys_are_kept(tmp_path: Path) -> None:
+    text = (
+        '[source]\nname = "nzgd"\nroot = "/data/x"\ntypes = ["SCP", "CPT"]\n'
+        'files_dir = "f"\ninvestigation_catalog = "c.csv"\n'
+        "[source.sync]\nmax_archived_files = 0\nmax_records_gone = 5\n"
+        "max_fetched_files = 100\n"
+    )
+    cfg = load_config(write(tmp_path, text))
+    assert cfg.source_options == {
+        "root": "/data/x",
+        "types": ["SCP", "CPT"],
+        "files_dir": "f",
+        "investigation_catalog": "c.csv",
+        "sync": {
+            "max_archived_files": 0,
+            "max_records_gone": 5,
+            "max_fetched_files": 100,
+        },
+    }
 
 
 def test_parameter_overrides_merge_over_defaults(
@@ -157,9 +229,15 @@ def test_missing_file_and_invalid_toml(tmp_path: Path) -> None:
 
 
 def test_digest_ignores_key_order_and_tracks_values(tmp_path: Path) -> None:
-    one = load_config(write(tmp_path, '[source]\nname = "local"\na = 1\nb = 2\n'))
-    two = load_config(write(tmp_path, '[source]\nb = 2\na = 1\nname = "local"\n'))
-    three = load_config(write(tmp_path, '[source]\nname = "local"\na = 1\nb = 3\n'))
+    one = load_config(
+        write(tmp_path, '[source]\nname = "local"\nroot = "a"\nfiles_dir = "b"\n')
+    )
+    two = load_config(
+        write(tmp_path, '[source]\nfiles_dir = "b"\nroot = "a"\nname = "local"\n')
+    )
+    three = load_config(
+        write(tmp_path, '[source]\nname = "local"\nroot = "a"\nfiles_dir = "c"\n')
+    )
     assert one.digest() == two.digest()
     assert one.digest() != three.digest()
     assert len(one.digest()) == 64

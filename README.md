@@ -34,7 +34,10 @@ database will find what moved where in
 
 `config.toml` names the data source and, under `[source]`, where its files are
 (`files_dir`; the workspace's own `files/` folder by default, with one
-sub-folder per record) and its catalog of records (`investigation_catalog`).
+sub-folder per record) and its catalog of records (`investigation_catalog`). The known keys of `[source]` are `name`, `root`,
+`types`, `files_dir`, `investigation_catalog` and a `sync` table of limits
+(`max_archived_files`, `max_records_gone`, `max_fetched_files`); any other key
+is refused, so that a typo cannot send a command to a wrong folder.
 Secrets never go in this file.
 
 Any algorithm parameter can be overridden under `[parameters]`; the defaults

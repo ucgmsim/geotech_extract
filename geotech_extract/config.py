@@ -28,6 +28,9 @@ _DEDUP_IS_NOW_CURATION = (
     "The columns of quality_filter are now lists of the columns of cpt_reading, "
     "under their names there: depth_m, qc_mpa, fs_mpa, u2_mpa."
 )
+# The settings that ``[source]`` knows besides ``name``; any other is refused.
+_SOURCE_KEYS = ("root", "types", "files_dir", "investigation_catalog", "sync")
+_SYNC_LIMITS = ("max_archived_files", "max_records_gone", "max_fetched_files")
 _SECRET_NAMES = frozenset({"key", "auth", "authorization"})
 _SECRET_SUFFIXES = (
     "_key",
@@ -330,6 +333,55 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
     return None
 
 
+def _source_problem(table: Mapping[str, Any]) -> str | None:
+    """Find the first setting of ``[source]`` that is unknown or of the wrong kind.
+
+    Parameters
+    ----------
+    table : Mapping[str, Any]
+        The ``[source]`` table, whose ``name`` has already been checked.
+
+    Returns
+    -------
+    str or None
+        A description of the first problem, naming the dotted key, or None if
+        there is none. A relative ``root`` is accepted here.
+    """
+    for key in table:
+        if key != "name" and key not in _SOURCE_KEYS:
+            return (
+                f"source.{key} is not a known setting; "
+                f"the known ones are {', '.join(_SOURCE_KEYS)}"
+            )
+    root = table.get("root", "x")
+    if not isinstance(root, str) or not root:
+        return "source.root must be a non-empty string"
+    types = table.get("types", ["x"])
+    if (
+        not isinstance(types, list)
+        or not types
+        or not all(isinstance(item, str) and item for item in types)
+        or len(set(types)) != len(types)
+    ):
+        return "source.types must be a list of distinct, non-empty names"
+    for key in ("files_dir", "investigation_catalog"):
+        value = table.get(key, "x")
+        if not isinstance(value, str) or not value:
+            return f"source.{key} must be a non-empty string"
+    sync = table.get("sync", {})
+    if not isinstance(sync, dict):
+        return "source.sync must be a table"
+    for key, value in sync.items():
+        if key not in _SYNC_LIMITS:
+            return (
+                f"source.sync.{key} is not a known setting; "
+                f"the known ones are {', '.join(_SYNC_LIMITS)}"
+            )
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            return f"source.sync.{key} must be a whole number, 0 or more"
+    return None
+
+
 def load_config(path: Path) -> RunConfig:
     """Read and validate a workspace's run configuration file.
 
@@ -339,7 +391,10 @@ def load_config(path: Path) -> RunConfig:
         The TOML file. It has a required ``[source]`` table whose ``name`` is
         the data source and whose other keys are that source's options, an
         optional ``[parameters]`` table of overrides for the packaged
-        algorithm defaults, and an optional ``[context]`` table.
+        algorithm defaults, and an optional ``[context]`` table. Besides
+        ``name``, ``[source]`` may hold only ``root``, ``types``,
+        ``files_dir``, ``investigation_catalog`` and a ``sync`` table of
+        limits.
 
     Returns
     -------
@@ -351,7 +406,8 @@ def load_config(path: Path) -> RunConfig:
     ------
     ConfigError
         If the file is missing or is not valid TOML, has a top-level key other
-        than the three tables, has a missing or empty ``source.name``,
+        than the three tables, has a missing or empty ``source.name``, has a
+        ``[source]`` setting that is unknown or of the wrong kind,
         contains a key or a value that looks like a secret, contains a
         date, a time or a non-finite number, overrides a parameter that
         does not exist or with a value of another kind than its default, or
@@ -385,6 +441,10 @@ def load_config(path: Path) -> RunConfig:
     name = source_table.get("name")
     if not isinstance(name, str) or not name:
         raise ConfigError(f"{path}: source.name must be a non-empty string")
+
+    problem = _source_problem(source_table)
+    if problem is not None:
+        raise ConfigError(f"{path}: {problem}")
 
     defaults = load_defaults().get("parameters", {})
     overrides = raw.get("parameters", {})

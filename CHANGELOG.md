@@ -6,6 +6,11 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- An unknown key under `[source]` in `config.toml` is now refused, with the
+  known ones listed: `name`, `root`, `types`, `files_dir`,
+  `investigation_catalog` and `sync` (a table of `max_archived_files`,
+  `max_records_gone` and `max_fetched_files`).
+
 - **The database has a new shape, and the old one is gone.** Three files
   take the place of the main database and its deduplicated copy:
   `curated.db` with one row for each physical test (a sounding, a borehole,
