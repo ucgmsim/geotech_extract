@@ -801,6 +801,33 @@ def test_a_file_without_a_log_is_in_the_report_of_the_pages(
     assert pages["note"][0] == "no page has a depth scale"
 
 
+def test_a_log_whose_font_lacks_its_endobj_is_read(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Record 181666: the objects of the fonts end without "endobj". Read on
+    # into the next object, a font is lost, every character has no width
+    # and no line of text is left on the page.
+    pdf_file = synthetic.write_pdf_log(tmp_path / "log.pdf")
+    whole = pdf_file.read_bytes()
+    font_ends = b"/BaseFont /Helvetica >>\nendobj\n"
+    assert whole.count(font_ends) == 1
+    # Blanks in place of the word keep every object where the table of
+    # cross references says it is.
+    pdf_file.write_bytes(
+        whole.replace(font_ends, font_ends.replace(b"endobj", b" " * 6))
+    )
+    results_dir = tmp_path / "records"
+
+    miner.mine_borehole_log([(RECORD, pdf_file)], results_dir, default_parameters)
+
+    assert spt_rows(results_dir) == [(1.0, 12), (2.0, 25)]
+    assert [row[-1] for row in synthetic.soil_layers(results_dir, "PDF")] == [
+        "SAND",
+        "CLAY",
+    ]
+
+
 def test_a_file_that_cannot_be_read_is_in_the_report_of_the_pages(
     tmp_path: Path,
     default_parameters: BoreholeParameters,

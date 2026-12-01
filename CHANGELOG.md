@@ -481,6 +481,14 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A PDF log whose objects end without `endobj` is read. `pdfminer` read
+  such an object on into the next ones and put something else in its
+  place; where the objects were the file's fonts, every character had no
+  width, no line of text was found and the file gave "no page has a depth
+  scale". The copy of record 181666's log that NZGD lists is such a file
+  (the old site's re-written copy of it was not): it now gives the nine
+  soil layers that copy gave. Of the 41,833 PDFs of the borehole records of
+  a view of the cleaned mirror, it is the only one with the fault.
 - A sheet is matched to its record by the whole of its label. In a workbook
   that holds every sounding of a series, a velocity profile on the sheet
   `SDMT18_103` was taken under the record `SDMT18_101A`, because only the

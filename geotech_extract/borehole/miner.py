@@ -34,6 +34,7 @@ from pdfminer.pdfdocument import PDFDocument
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.pdfpage import PDFPage, PDFTextExtractionNotAllowed
 from pdfminer.pdfparser import PDFParser
+from pdfminer.psparser import KWD, PSKeyword
 
 from geotech_extract.borehole import pdf_log, results
 from geotech_extract.borehole.utils import (
@@ -140,6 +141,39 @@ def _blocks(
             yield from _blocks(obj._objs)
 
 
+_KEYWORD_OBJ = KWD(b"obj")
+
+
+class _ParserOfUnendedObjects(PDFParser):
+    """A parser of PDF files that ends an object where the next one begins.
+
+    An object of a PDF file ends with ``endobj``. Some files leave it out
+    (record 181666: the objects of its fonts). ``pdfminer`` then reads the
+    object on into the next ones and gives something else in its place: a
+    font so lost gives every character no width, and no line of text is
+    found on the page. This parser ends such an object where the next one
+    begins, with its number, its generation and ``obj``.
+    """
+
+    def do_keyword(self, pos: int, token: PSKeyword) -> None:
+        """Handle a keyword, and end an object that the next one follows.
+
+        Parameters
+        ----------
+        pos : int
+            Where the keyword stands in the file.
+        token : PSKeyword
+            The keyword.
+        """
+        if token is _KEYWORD_OBJ and not self.context and len(self.curstack) > 2:
+            *read, (_, number), (_, generation) = self.curstack
+            if isinstance(number, int) and isinstance(generation, int):
+                self.curstack = []
+                self.add_results(*read)
+                return
+        super().do_keyword(pos, token)
+
+
 def process_borehole(
     report: Path,
     borehole_id: int,
@@ -179,7 +213,7 @@ def process_borehole(
     text_objects = []
     lines = []
     with report.open("rb") as file:
-        parser = PDFParser(file)
+        parser = _ParserOfUnendedObjects(file)
         document = PDFDocument(parser)
 
         if not document.is_extractable:
