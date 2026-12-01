@@ -1,9 +1,9 @@
 """Stores prepared for the sync's tests: a listing, and known records and files.
 
-No method of :class:`~geotech_extract.sync.store.Store` writes the tables
-``record`` and ``file`` (the baseline and applying a plan will); these
-helpers write their rows with plain SQL through ``connection_for_tests``, as
-the baseline will, and a run's listing through ``add_listed_page``.
+These helpers write rows of the tables ``record`` and ``file`` with plain SQL
+through ``connection_for_tests``, setting only the columns a test needs (the
+store's own writers, ``put_records`` and ``put_files``, take every column),
+and a run's listing through ``add_listed_page``.
 
 - :func:`listed_file` and :func:`listed_record` make a file and a record as
   a listing gives them; a record's fields are the 26 of the catalog, as

@@ -24,20 +24,28 @@ The tables and their columns are described in
 :mod:`geotech_extract.sync.schema`.
 
 The methods of this module write the runs, events, requests, listings,
-misses and plans. A run that has ended takes no more listing, misses, plan
-or counts, but events; a plan of which an action is done is not replaced.
-The rows of ``record`` and ``file`` are written by the baseline and by
-applying a plan; tests write them through :attr:`Store.connection_for_tests`.
+misses, plans and the progress of a plan, and the rows of ``record`` and
+``file`` (:meth:`Store.put_records`, :meth:`Store.put_files`, a file's hash).
+A run that has ended takes no more listing, misses, plan, counts, records
+or marks of actions done, but events; a plan of which an action is done is
+not replaced, and an action done is not marked again.
 """
 
 import json
 import logging
 import sqlite3
-from collections.abc import Collection, Generator, Iterator, Sequence
+from collections.abc import (
+    Collection,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import Any, Self
 
 from geotech_extract.credentials import redact
 from geotech_extract.sync import model
@@ -72,6 +80,10 @@ _KNOWN_FILE_COLUMNS = (
 """The columns of ``file``, in the order of ``KnownFile``'s fields."""
 _RUN_COLUMNS = "run_id, kind, phase, started_at, types"
 """The columns of ``run`` that :func:`_run` reads."""
+_KNOWN_FILE_NAMES = tuple(name.strip() for name in _KNOWN_FILE_COLUMNS.split(","))
+"""The columns of ``file``, which are also the names of ``KnownFile``'s fields."""
+_PAGE = 1000
+"""How many files :meth:`Store.files_without_hash` reads at a time."""
 
 
 _UNHOLDABLE = (OverflowError, UnicodeEncodeError)
@@ -81,6 +93,98 @@ number of more than 64 bits, a text that is not UTF-8."""
 
 class StoreError(RuntimeError):
     """Raised when the store cannot be opened, or refuses what it is given."""
+
+
+def _known_file(row: tuple[Any, ...]) -> KnownFile:
+    """Make a known file of a row of ``file``.
+
+    Parameters
+    ----------
+    row : tuple[Any, ...]
+        The row's columns, in the order of ``_KNOWN_FILE_COLUMNS``.
+
+    Returns
+    -------
+    KnownFile
+        The file.
+    """
+    (
+        file_id,
+        of_record,
+        listed_name,
+        listed_size,
+        last_modified_on,
+        listed,
+        stored_name,
+        status,
+        length,
+        sha256,
+        etag,
+        origin,
+        held_modified_at,
+        checked_at,
+        place,
+        original_name,
+        created_on,
+        is_deleted,
+        fetched_at,
+    ) = row
+    return KnownFile(
+        file_id=file_id,
+        record_id=of_record,
+        listed_name=listed_name,
+        listed_size=listed_size,
+        last_modified_on=last_modified_on,
+        listed=bool(listed),
+        stored_name=stored_name,
+        status=status,
+        bytes=length,
+        sha256=sha256,
+        etag=etag,
+        origin=origin,
+        held_modified_at=held_modified_at,
+        checked_at=checked_at,
+        place=place,
+        original_name=original_name,
+        created_on=created_on,
+        is_deleted=bool(is_deleted),
+        fetched_at=fetched_at,
+    )
+
+
+def _fields_json(record_id: int, fields: Mapping[str, object], refusal: str) -> str:
+    """Write a record's fields as JSON.
+
+    Parameters
+    ----------
+    record_id : int
+        The record.
+    fields : Mapping[str, object]
+        Its fields.
+    refusal : str
+        What the store says, before why, if they cannot be written.
+
+    Returns
+    -------
+    str
+        The fields as one JSON object.
+
+    Raises
+    ------
+    StoreError
+        If they are not a mapping of JSON values.
+    """
+    try:
+        return json.dumps(
+            dict(fields),
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError) as error:
+        raise StoreError(
+            f"{refusal}: the fields of record {record_id} are not JSON: {error}"
+        ) from error
 
 
 def _sqlite_says(error: sqlite3.Error) -> str:
@@ -1143,48 +1247,157 @@ class Store:
                 " ORDER BY file_id",
                 (record_id,),
             )
-        for (
-            file_id,
-            of_record,
-            listed_name,
-            listed_size,
-            last_modified_on,
-            listed,
-            stored_name,
-            status,
-            length,
-            sha256,
-            etag,
-            origin,
-            held_modified_at,
-            checked_at,
-            place,
-            original_name,
-            created_on,
-            is_deleted,
-            fetched_at,
-        ) in rows:
-            yield KnownFile(
-                file_id=file_id,
-                record_id=of_record,
-                listed_name=listed_name,
-                listed_size=listed_size,
-                last_modified_on=last_modified_on,
-                listed=bool(listed),
-                stored_name=stored_name,
-                status=status,
-                bytes=length,
-                sha256=sha256,
-                etag=etag,
-                origin=origin,
-                held_modified_at=held_modified_at,
-                checked_at=checked_at,
-                place=place,
-                original_name=original_name,
-                created_on=created_on,
-                is_deleted=bool(is_deleted),
-                fetched_at=fetched_at,
+        for row in rows:
+            yield _known_file(row)
+
+    def put_records(self, run_id: int, records: Iterable[KnownRecord]) -> None:
+        """Write records as a run knows them, in place of the rows they had.
+
+        Every column ``KnownRecord`` carries is written, but the runs that
+        saw a record. A record ``LISTED`` was seen by this run: its
+        ``last_seen_run`` becomes ``run_id``, and its ``first_seen_run`` stays
+        the row's own if it has one, else becomes ``run_id``. A record ``NOT
+        LISTED`` keeps the row's own runs where it has them, else takes those
+        it carries (none, for a record known only from an older catalog).
+
+        Parameters
+        ----------
+        run_id : int
+            The run that writes them.
+        records : Iterable[KnownRecord]
+            The records, read once; each once.
+
+        Raises
+        ------
+        StoreError
+            If there is no such run, or it has ended, or a record's fields
+            are not JSON, or a value is one its column refuses. None of the
+            records is kept.
+        """
+        refusal = f"cannot put records for run {run_id}"
+        listed = model.LISTED
+        with self._transaction(refusal) as connection:
+            self._require_unfinished(run_id)
+            connection.executemany(
+                "INSERT INTO record (record_id, type, fields, created_at, status,"
+                " first_seen_run, last_seen_run, first_missed_run)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (record_id) DO UPDATE SET type = excluded.type,"
+                " fields = excluded.fields, created_at = excluded.created_at,"
+                " status = excluded.status,"
+                " first_seen_run = coalesce(record.first_seen_run,"
+                " excluded.first_seen_run),"
+                f" last_seen_run = CASE WHEN excluded.status = '{listed}'"
+                " THEN excluded.last_seen_run"
+                " ELSE coalesce(record.last_seen_run, excluded.last_seen_run) END,"
+                " first_missed_run = excluded.first_missed_run",
+                (
+                    (
+                        record.record_id,
+                        record.type,
+                        _fields_json(record.record_id, record.fields, refusal),
+                        record.created_at,
+                        record.status,
+                        run_id if record.status == listed else record.first_seen_run,
+                        run_id if record.status == listed else record.last_seen_run,
+                        record.first_missed_run,
+                    )
+                    for record in records
+                ),
             )
+
+    def put_files(self, files: Iterable[KnownFile]) -> None:
+        """Write files as known, in place of the rows they had.
+
+        Parameters
+        ----------
+        files : Iterable[KnownFile]
+            The files, read once; each once. Every column ``KnownFile``
+            carries is written.
+
+        Raises
+        ------
+        StoreError
+            If a file's record is not known, or a value is one its column
+            refuses. None of the files is kept.
+        """
+        names = ", ".join(_KNOWN_FILE_NAMES)
+        marks = ", ".join("?" for _ in _KNOWN_FILE_NAMES)
+        updates = ", ".join(
+            f"{name} = excluded.{name}" for name in _KNOWN_FILE_NAMES[1:]
+        )
+        with self._transaction("cannot put files") as connection:
+            connection.executemany(
+                f"INSERT INTO file ({names}) VALUES ({marks})"
+                f" ON CONFLICT (file_id) DO UPDATE SET {updates}",
+                (
+                    tuple(getattr(known, name) for name in _KNOWN_FILE_NAMES)
+                    for known in files
+                ),
+            )
+
+    def set_file_hash(self, file_id: str, *, bytes: int, sha256: str) -> None:
+        """Record the length and the SHA-256 of our copy of a file.
+
+        Parameters
+        ----------
+        file_id : str
+            The file.
+        bytes : int
+            The length of our copy.
+        sha256 : str
+            Its SHA-256, 64 small hexadecimal digits.
+
+        Raises
+        ------
+        StoreError
+            If the store does not know the file, or a value is one its column
+            refuses.
+        """
+        refusal = f"cannot set the hash of file {file_id}"
+        with self._transaction(refusal) as connection:
+            changed = connection.execute(
+                "UPDATE file SET bytes = ?, sha256 = ? WHERE file_id = ?",
+                (bytes, sha256, file_id),
+            ).rowcount
+            if changed != 1:
+                raise StoreError(f"{refusal}: there is no file {file_id}")
+
+    def files_without_hash(self) -> Iterator[KnownFile]:
+        """Read the held files whose copy has no SHA-256 recorded.
+
+        They are read a page at a time, each page whole before it is
+        yielded, so that :meth:`set_file_hash` may be called while
+        iterating: no read is open between two files.
+
+        Yields
+        ------
+        KnownFile
+            Each file ``HELD`` whose ``sha256`` is NULL, by record and then by
+            file id.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        after: tuple[int, str] = (0, "")
+        while True:
+            with self._refusing(
+                self._cannot_read("the files without a hash")
+            ) as connection:
+                rows = connection.execute(
+                    f"SELECT {_KNOWN_FILE_COLUMNS} FROM file WHERE status = ?"
+                    " AND sha256 IS NULL AND (record_id, file_id) > (?, ?)"
+                    " ORDER BY record_id, file_id LIMIT ?",
+                    (model.HELD, *after, _PAGE),
+                ).fetchall()
+            if not rows:
+                return
+            for row in rows:
+                yield _known_file(row)
+            last = rows[-1]
+            after = (last[1], last[0])
 
     def note_miss(self, run_id: int, record_id: int, answered: bool) -> None:
         """Note that a run's listing lacked a record, and how it was asked.
@@ -1323,3 +1536,73 @@ class Store:
                     (run_id,),
                 )
             ]
+
+    def pending_actions(self, run_id: int) -> list[tuple[int, Action]]:
+        """Read the actions of a run's plan that are not done.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        list[tuple[int, Action]]
+            Each action not done, with its place in the plan (from 1), in
+            order.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        refusal = self._cannot_read(f"the plan of run {run_id}")
+        with self._refusing(refusal) as connection:
+            return [
+                (seq, Action(*rest))
+                for seq, *rest in connection.execute(
+                    "SELECT seq, kind, record_id, file_id, source, target, reason"
+                    " FROM action WHERE run_id = ? AND done_at IS NULL ORDER BY seq",
+                    (run_id,),
+                )
+            ]
+
+    def mark_actions_done(self, run_id: int, seqs: Sequence[int], now: str) -> None:
+        """Record that actions of a run's plan were carried out, all or none.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        seqs : Sequence[int]
+            The actions' places in the plan.
+        now : str
+            The time, in UTC.
+
+        Raises
+        ------
+        StoreError
+            If there is no such run, or it has ended, or an action is not in
+            its plan, or is done already (also when named twice), or the time
+            is not written in UTC. None is marked.
+        """
+        refusal = f"cannot mark actions of run {run_id} done"
+        with self._transaction(refusal) as connection:
+            self._require_unfinished(run_id)
+            for seq in seqs:
+                changed = connection.execute(
+                    "UPDATE action SET done_at = ?"
+                    " WHERE run_id = ? AND seq = ? AND done_at IS NULL",
+                    (now, run_id, seq),
+                ).rowcount
+                if changed == 1:
+                    continue
+                there = connection.execute(
+                    "SELECT 1 FROM action WHERE run_id = ? AND seq = ?",
+                    (run_id, seq),
+                ).fetchone()
+                if there is None:
+                    raise StoreError(f"{refusal}: run {run_id} has no action {seq}")
+                raise StoreError(
+                    f"{refusal}: action {seq} of run {run_id} is done already"
+                )
