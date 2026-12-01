@@ -38,17 +38,6 @@ class Workspace:
         return self.root / "config.toml"
 
     @property
-    def state_path(self) -> Path:
-        """The sync state store.
-
-        Returns
-        -------
-        Path
-            ``root / "state.sqlite"``.
-        """
-        return self.root / "state.sqlite"
-
-    @property
     def files_dir(self) -> Path:
         """The directory of downloaded source files.
 

@@ -11,7 +11,7 @@ from geotech_extract.workspace import Workspace, WorkspaceLockedError
 def test_paths(tmp_path: Path) -> None:
     ws = Workspace(tmp_path)
     assert ws.config_path == tmp_path / "config.toml"
-    assert ws.state_path == tmp_path / "state.sqlite"
+    assert not hasattr(ws, "state_path")
     assert ws.files_dir == tmp_path / "files"
     assert ws.results_dir == tmp_path / "results"
     assert ws.databases_dir == tmp_path / "databases"

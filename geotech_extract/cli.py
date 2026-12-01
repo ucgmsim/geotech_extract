@@ -1,5 +1,6 @@
 """The ``gex`` command."""
 
+import contextlib
 import enum
 import functools
 import re
@@ -18,7 +19,9 @@ from geotech_extract import pipeline
 from geotech_extract.config import ConfigError, RunConfig, load_config
 from geotech_extract.credentials import redact
 from geotech_extract.fileio import atomic_path
+from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
+from geotech_extract.sync.layout import has_root, source_layout
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
 
 _SUMMARY = "Extract, standardise and curate geotechnical investigation data."
@@ -162,7 +165,12 @@ WorkspaceArgument = Annotated[
 ]
 
 
-def _run_step(workspace: Path, step: Callable[[Workspace, RunConfig], None]) -> None:
+def _run_step(
+    workspace: Path,
+    step: Callable[[Workspace, RunConfig], None],
+    *,
+    reads_source: bool = False,
+) -> None:
     """Run one pipeline step on a workspace, holding the workspace's lock.
 
     Parameters
@@ -171,20 +179,35 @@ def _run_step(workspace: Path, step: Callable[[Workspace, RunConfig], None]) -> 
         The workspace directory.
     step : Callable[[Workspace, RunConfig], None]
         The step, called with the workspace and its configuration.
+    reads_source : bool
+        True if the step reads the source's mirror: when ``source.root`` is
+        set, the source's lock is then held shared around the step, so that
+        a sync cannot move files under it.
 
     Raises
     ------
     typer.Exit
         With status 1, after printing a one-line message, if the
         configuration is missing or invalid, another run holds the
-        workspace, or the step cannot do its work.
+        workspace or the source, or the step cannot do its work.
     """
     target = Workspace(workspace)
     try:
         config = load_config(target.config_path)
-        with target.lock():
+        with target.lock(), contextlib.ExitStack() as stack:
+            if reads_source and has_root(config):
+                layout = source_layout(target, config)
+                layout.state.mkdir(parents=True, exist_ok=True)
+                stack.enter_context(
+                    hold(layout.lock, shared=True, holder=f"gex extract {workspace}")
+                )
             step(target, config)
-    except (ConfigError, WorkspaceLockedError, pipeline.PipelineError) as error:
+    except (
+        ConfigError,
+        WorkspaceLockedError,
+        LockHeldError,
+        pipeline.PipelineError,
+    ) as error:
         typer.echo(redact(f"Error: {error}"), err=True)
         raise typer.Exit(code=1) from error
 
@@ -260,6 +283,7 @@ def extract(
             only=[kind.value for kind in only or []],
             workers=workers,
         ),
+        reads_source=True,
     )
 
 

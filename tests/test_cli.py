@@ -7,10 +7,11 @@ import pytest
 from typer.testing import CliRunner
 
 import geotech_extract
-from geotech_extract import cli, logs, pipeline
+from geotech_extract import cli, locks, logs, pipeline
 from geotech_extract.cli import app
 from geotech_extract.config import load_config
 from geotech_extract.credentials import get_secret
+from geotech_extract.sync.layout import SourceLayout, source_layout
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
 
 runner = CliRunner()
@@ -306,3 +307,67 @@ def test_a_command_refuses_a_workspace_that_is_in_use(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "is in use by another run" in result.output
+
+
+def _workspace_with_a_source_root(tmp_path: Path) -> tuple[Workspace, SourceLayout]:
+    ws = ready_workspace(tmp_path)
+    (ws.root / "data").mkdir()
+    with ws.config_path.open("a", encoding="utf-8") as config_file:
+        config_file.write('root = "data"\n')
+    return ws, source_layout(ws, load_config(ws.config_path))
+
+
+def test_extract_is_refused_while_the_source_is_held_exclusively(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, layout = _workspace_with_a_source_root(tmp_path)
+    layout.state.mkdir(parents=True)
+    ran = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+
+    with locks.hold(layout.lock, shared=False, holder="gex sync somewhere"):
+        result = runner.invoke(app, ["extract", str(ws.root)])
+
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: ")
+    assert "gex sync somewhere" in result.output
+    assert "Traceback" not in result.output
+    assert not ran
+
+
+def test_extract_holds_the_source_shared_while_it_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, layout = _workspace_with_a_source_root(tmp_path)
+    seen = []
+
+    def fake_extract(workspace: Workspace, config: object, **given: object) -> None:
+        with locks.hold(layout.lock, shared=True, holder="another reader"):
+            seen.append("shared is allowed")
+        with (
+            pytest.raises(locks.LockHeldError),
+            locks.hold(layout.lock, shared=False, holder="a writer"),
+        ):
+            pass
+        seen.append("exclusive is refused")
+
+    monkeypatch.setattr(pipeline, "extract", fake_extract)
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    assert result.exit_code == 0, result.output
+    assert seen == ["shared is allowed", "exclusive is refused"]
+    with locks.hold(layout.lock, shared=False, holder="after"):
+        pass
+
+
+def test_extract_without_a_source_root_takes_no_source_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = ready_workspace(tmp_path)
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: None)
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    assert result.exit_code == 0, result.output
+    assert not any(ws.root.rglob("lock*"))
