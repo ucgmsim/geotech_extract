@@ -26,7 +26,8 @@ _SIGNATURE = re.compile(
     # The separator: `=` as written or escaped, or the end of a quoted name
     # followed by the opening quote of its value.
     rf"(?:=|{_ENCODED_EQUALS}|\\u003D"
-    r"|\\?[\"']\s*[:,]\s*[\[(]?\s*\\?[\"'])"
+    # No two runs of white space may meet: their splits are tried one by one.
+    r"|\\?[\"']\s*[:,]\s*(?:[\[(]\s*)?\\?[\"'])"
     r")"
     # The value runs to the next delimiter.
     rf"(?:(?!{_ENCODED_AMPERSAND})[^&;\s\"'<>\\])+"

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from geotech_extract.credentials import MissingSecretError, get_secret, redact
@@ -80,6 +82,27 @@ def test_redact_removes_a_signature_percent_encoded_twice() -> None:
     twice = "MADEUPsig123%252Bx%253D"
     form = "https://h/c/f.pdf%253Fsv%253D1%2526sig%253D{V}%2526se%253D2"
     assert redact(form.replace("{V}", twice)) == form.replace("{V}", "***")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A quoted sig, its separator and no value: once took time in the
+        # square of the length of the white space.
+        ('"sig":' + " " * 100_000 + "x", None),
+        ('"sig": [' + " " * 100_000 + "x", None),
+        ('"sig"' + " " * 100_000 + "x", None),
+        (('"sig":' + " " * 94 + "x") * 1_000, None),
+        ("%" + "25" * 50_000 + "x", None),
+        ("%26sig%" + "25" * 50_000 + "x", None),
+        ("?sig=a%" + "25" * 50_000 + "x", "?sig=***"),
+    ],
+)
+def test_redact_takes_little_time_on_long_runs(text: str, expected: str | None) -> None:
+    started = time.perf_counter()
+    redacted = redact(text)
+    assert time.perf_counter() - started < 1
+    assert redacted == (text if expected is None else expected)
 
 
 @pytest.mark.parametrize("text", ["design=3", "signal=1", "?assignment=2"])
