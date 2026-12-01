@@ -722,7 +722,14 @@ not list, every file of a record no longer listed, and every file of a
 folder of no record known (or directly in the folder). A listed file of
 which no copy is kept is to fetch, by the first `gex sync run` after the
 baseline. The folder is checked before anything is asked: a folder inside
-a record's folder, or a name a plan cannot hold, stops the command.
+a record's folder, or a name a plan cannot hold, stops the command. Once
+the plan is made, it is looked at as `--apply` will carry it out, the
+folder standing for the mirror: a folder that cannot be adopted as it is
+stops the dry run, which names the entry (an entry that is neither a file
+nor a symbolic link, such as a named pipe; a folder named `_loose` beside a
+file of the same name directly in the folder, whose places in the archive
+would be one). The plan is left in `plan.tsv` for a person to read; once
+the folder is mended, the next dry run makes it again, asking nothing.
 
 The report is for the person who decides on the plan. It names the
 baseline and when its listing was made, the folder and the two files, the
@@ -743,7 +750,10 @@ listing is left as it is. It may be given another folder or other files; the rep
 events say so. A baseline begun under other `types` is not taken up: it
 stops the command until `types` is set back. A listing short of NZGD's
 counts ends the baseline, and the next lists again. While a baseline is
-unfinished, `gex sync run` is refused, and the other way round.
+unfinished, `gex sync run` is refused, and the other way round. Once
+`--apply` has begun, and after it, a dry run is refused with the words of
+where the baseline is (being applied, or applied), whatever `--mirror`
+names: the folder has gone into the mirror.
 
 #### Carrying the plan out
 
@@ -754,13 +764,18 @@ gex sync baseline my-workspace --mirror /srv/old_downloads \
 ```
 
 `--apply` makes no request and needs no key. It takes the inputs of the
-dry run that made the plan, and is refused with others, since it makes the
-plan again from them and the folder as it is: if the folder changed after
-the dry run (a file added, removed or renamed), the plan comes out other,
-and the apply stops before anything is moved; a dry run then makes the plan
-again, for a person to read. It is refused, too, while a record of the
-earlier catalog that the listing lacks answered when it was asked for. Then,
-in order:
+dry run that made the plan, and is refused with others, since every
+`--apply` until the folder has moved makes the plan again from them and
+the folder as it is, and has it looked at as the dry run did: if the
+folder changed after the dry run (a file added, removed or renamed, a copy
+made newer), the plan comes out other, and the apply stops before anything
+is moved. At the first `--apply`, a dry run then makes the plan again, for
+a person to read. Once an `--apply` has begun to carry the plan out (one
+stopped before the folder moved: a rename refused, say), the plan is no
+longer made anew: the folder must be put back as the plan has it, and
+`--apply` given again. It is refused, too, while a record of the earlier
+catalog that the listing lacks answered when it was asked for. Then, in
+order:
 
 1. The folder itself becomes `<root>/nzgd/mirror`, by one rename, onto a
    mirror that is absent or empty; no link is left at its old path, so that
@@ -773,8 +788,8 @@ in order:
    it went, its file id and its length. Then every empty folder of the
    mirror is removed.
 3. The store learns every record and every file, held or to fetch, once
-   each held file is checked to be where the plan puts it, of the length the
-   dry run saw.
+   each held file is checked to be where the plan puts it, of the length
+   the apply's own matching saw, made last before the folder moved.
 4. Every held file is hashed (SHA-256) into the store, one at a time; the
    run's log says how far it is every 5,000 files.
 5. The catalog of the records the store knows,

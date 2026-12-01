@@ -6,7 +6,10 @@ are. Nothing is deleted and nothing is overwritten: every move is made by
 :func:`~geotech_extract.fileio.move_new`, which refuses a name that exists;
 a file leaves the mirror only into the archive, at :func:`archive_place`;
 the only thing removed is a record's folder left empty. A symbolic link is
-moved as the link it is, never followed.
+moved as the link it is, never followed. :func:`check_plan` makes the same
+look at a plan as :func:`carry_out` makes before its first move, changing
+nothing, with any folder standing for ``mirror/``: a plan can be judged
+against a folder before it is moved in.
 
 **What is accepted.** An archive's source is ``mirror/<record>/<name>``, or,
 for a file of no record (:data:`~geotech_extract.sync.folder.NO_RECORD`),
@@ -645,10 +648,18 @@ class _Carrier:
         The source's folders.
     now : Callable[[], str]
         Gives the time, in UTC.
+    mirror : Path or None
+        The folder a plan's ``mirror/`` names; the source's mirror if None.
     """
 
     def __init__(
-        self, store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]
+        self,
+        store: Store,
+        run: Run,
+        layout: SourceLayout,
+        now: Callable[[], str],
+        *,
+        mirror: Path | None = None,
     ) -> None:
         """Begin.
 
@@ -662,10 +673,15 @@ class _Carrier:
             The source's folders.
         now : Callable[[], str]
             Gives the time, in UTC.
+        mirror : Path or None
+            The folder a plan's ``mirror/`` names; the source's mirror if
+            None. Every other path (the archive's) is under the source's
+            folder.
         """
         self.store = store
         self.run = run
         self.root = layout.root
+        self.mirror = layout.mirror if mirror is None else mirror
         self.now = now
         self.manifest = layout.archive_dir(run.name) / MANIFEST
         self.moves_made = 0
@@ -674,7 +690,7 @@ class _Carrier:
         self.torn: tuple[int, int] | None = None
 
     def path(self, relative: str) -> Path:
-        """Find a plan's path under the source's folder.
+        """Find a plan's path, its words checked.
 
         Parameters
         ----------
@@ -684,9 +700,33 @@ class _Carrier:
         Returns
         -------
         Path
-            It, under the source's folder.
+            It, as :meth:`place` finds it.
+
+        Raises
+        ------
+        SyncStop
+            If the path is not one of the source's folder
+            (:func:`~geotech_extract.sync.folder.resolve`).
         """
-        return folder.resolve(self.root, relative)
+        folder.resolve(self.root, relative)
+        return self.place(relative)
+
+    def place(self, relative: str) -> Path:
+        """Find a path of the source's folder, ``mirror/`` being the carrier's mirror.
+
+        Parameters
+        ----------
+        relative : str
+            The path, relative to the source's folder (``mirror`` alone too).
+
+        Returns
+        -------
+        Path
+            Under the carrier's mirror if its first part is ``mirror``; else
+            under the source's folder.
+        """
+        top, *rest = relative.split("/")
+        return (self.mirror if top == "mirror" else self.root / top).joinpath(*rest)
 
     def step(
         self, move: _Move, source: str, target: str, *, completes: bool = True
@@ -875,6 +915,26 @@ class _Carrier:
             records.append(record)
         return records
 
+    def look(self) -> list[_Record]:
+        """Check the plan, judge it from the folder, and read the manifest.
+
+        Nothing is changed: no folder is made, the manifest is not cut or
+        written, and nothing is marked.
+
+        Returns
+        -------
+        list[_Record]
+            The records, by id, with their chains and rings (:meth:`survey`).
+
+        Raises
+        ------
+        ApplyStop
+            As :meth:`survey` and :meth:`read_manifest` do.
+        """
+        records = self.survey()
+        self.read_manifest()
+        return records
+
     def check_folders(self, moves: list[_Move]) -> None:
         """Refuse a folder on the way of a move that is not a real folder.
 
@@ -908,7 +968,7 @@ class _Carrier:
         for place in sorted(first, key=lambda place: (place.count("/"), place)):
             move = first[place]
             named = _named(move.seq, move.action)
-            state = _look(self.root.joinpath(*place.split("/")), place, named)
+            state = _look(self.place(place), place, named)
             if state is not None and not stat.S_ISDIR(state.st_mode):
                 raise ApplyStop(
                     f"{named}: {place} is not a folder (it is a symbolic link, or a"
@@ -1258,6 +1318,68 @@ def _remove_if_empty(path: Path) -> None:
     flush_folder(path.parent)
 
 
+def _no_time() -> str:
+    """Stand in for the time where the engine only looks.
+
+    Returns
+    -------
+    str
+        Never.
+
+    Raises
+    ------
+    RuntimeError
+        Always: a look at a plan writes nothing, so it tells no time.
+    """
+    raise RuntimeError("a look at a plan writes nothing, and tells no time")
+
+
+def check_plan(
+    store: Store, run: Run, layout: SourceLayout, *, mirror: Path | None = None
+) -> int:
+    """Look at the archives and renames of a run's plan as :func:`carry_out` does first.
+
+    The same code as :func:`carry_out` runs before its first move: every
+    archive and rename of the plan is checked (its paths in place, an
+    archive without a target, no two actions with one source or one
+    target, the fields of its manifest line), the events of rings broken
+    must match rings of the plan, the folders on the way of the moves still
+    to be made must be folders, each chain and ring is judged from the
+    folder (a source that is not a file or a symbolic link, a target held
+    by a file no action moves, ...), and the archive's manifest, if it is
+    there, is read. Nothing is changed: no folder is made, the manifest is
+    not cut or written, nothing is marked, and no event is written. The
+    run's phase is not looked at.
+
+    Parameters
+    ----------
+    store : Store
+        The store, which holds the run's plan.
+    run : Run
+        The run.
+    layout : SourceLayout
+        The source's folders. The archive, its manifest and the archive's
+        folders on the way are looked at under its folder.
+    mirror : Path or None
+        The folder that stands for ``mirror/`` (a folder to adopt, before it
+        is moved in); the source's mirror if None.
+
+    Returns
+    -------
+    int
+        How many archives and renames are still to be carried out.
+
+    Raises
+    ------
+    ApplyStop
+        If :func:`carry_out` would refuse the plan before its first move, in
+        its words.
+    """
+    carrier = _Carrier(store, run, layout, _no_time, mirror=mirror)
+    records = carrier.look()
+    return sum(len(unit.moves) for record in records for unit in record.units)
+
+
 def carry_out(
     store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]
 ) -> int:
@@ -1302,8 +1424,7 @@ def carry_out(
             " is final; nothing was moved"
         )
     carrier = _Carrier(store, run, layout, now)
-    records = carrier.survey()
-    carrier.read_manifest()
+    records = carrier.look()
     carrier.mend()
     total = sum(len(unit.moves) for record in records for unit in record.units)
     _log.info(

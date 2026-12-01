@@ -916,6 +916,29 @@ def test_gex_sync_baseline_apply_after_a_dry_run_adopts_the_folder(
     ).exists()
 
 
+def test_gex_sync_baseline_after_the_apply_says_it_was_applied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+    held, names = _held_folder(tmp_path)
+    given = ["sync", "baseline", str(ws.root), "--mirror", str(held)]
+    given += ["--other-names", str(names)]
+    assert runner.invoke(app, given).exit_code == 0
+    assert runner.invoke(app, [*given, "--apply"]).exit_code == 0
+    asked = len(fake.requests)
+
+    for line in (given, [*given, "--apply"]):
+        result = runner.invoke(app, line)
+
+        _assert_one_line(result)
+        assert "already applied" in result.output
+        assert "not a folder" not in result.output
+    assert fake.requests[asked:] == []
+
+
 def test_gex_sync_baseline_with_a_mirror_in_the_sources_folder_exits_with_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

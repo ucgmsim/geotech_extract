@@ -33,9 +33,20 @@ are absent). In order:
    Either way the baseline is left as it is, for a person to look.
 5. The folder is matched to the listing
    (:func:`~geotech_extract.sync.baseline.match`); the plan is stored and
-   written to ``plan.tsv`` beside ``report.txt``, and the baseline is left
-   unfinished at ``PLAN``, so that a second dry run asks nothing and
-   ``--apply`` can follow.
+   written to ``plan.tsv`` beside ``report.txt``. Then the engine looks at
+   it as it will carry it out, the folder standing for the mirror
+   (:func:`~geotech_extract.sync.apply.check_plan`, which changes nothing):
+   a plan it would refuse (an entry that is neither a file nor a symbolic
+   link; two entries whose places in the archive are one) stops the dry
+   run, which names the entry, and the baseline is left at its phase with
+   its plan, for the folder to be mended and a dry run made again. Else the
+   baseline is left unfinished at ``PLAN``, so that a second dry run asks
+   nothing and ``--apply`` can follow.
+
+A dry run is refused, before its inputs are read, while a baseline is at
+``APPLY`` or ``CATALOG``, or once the last one ended as done: its folder is
+then the mirror, and the words say where the baseline is, whatever
+``--mirror`` names.
 
 The API key is read only when a request must be made: a dry run whose
 listing is complete and whose lacking records are all noted needs none.
@@ -55,14 +66,18 @@ leaves the baseline unfinished at its phase, with an event of kind
 ``stopped``, and the next ``--apply`` goes on from there; each step can be
 made again:
 
-1. At ``PLAN``: the inputs are checked and read again, and the matching is
-   made again from them and the folder as it is. A plan that is not the
-   stored plan, action for action, stops the apply before anything is
-   moved. The rows of ``record`` and ``file`` the matching gives are
-   written to :data:`ROWS_FILE` in the baseline's folder (the matching
-   cannot be made again once the folder has changed), an event of kind
-   :data:`EVENT_APPLYING` is noted, and the phase becomes ``APPLY``: from
-   there the plan is never made again.
+1. In every call in which the folder has not moved (at ``PLAN``; at
+   ``APPLY`` while no event :data:`EVENT_FOLDER_MOVED` is noted and
+   something still has the folder's name): the inputs are checked and read
+   again, and the matching is made again from them and the folder as it
+   is. A plan that is not the stored plan, action for action, stops the
+   apply before anything is moved, as does a plan the engine would refuse
+   (its look, as in the dry run). The rows of ``record`` and ``file`` the
+   matching gives are written to :data:`ROWS_FILE` in the baseline's folder
+   (the matching cannot be made again once the folder has moved), an event
+   of kind :data:`EVENT_APPLYING` is noted, and at ``PLAN`` the phase
+   becomes ``APPLY``: from there the plan is never replaced, and a folder
+   that changed before its move must be put back as the plan has it.
 2. The folder becomes the mirror by one ``os.rename``, made only onto a
    mirror that is absent or an empty folder, right after the checks of the
    folder are made again; both folders are flushed, and the event
@@ -115,7 +130,13 @@ from geotech_extract.locks import hold
 from geotech_extract.logs import say
 from geotech_extract.sync import baseline as matching
 from geotech_extract.sync import common, model, plan, times
-from geotech_extract.sync.apply import MANIFEST, archive_place, carry_out
+from geotech_extract.sync.apply import (
+    MANIFEST,
+    ApplyStop,
+    archive_place,
+    carry_out,
+    check_plan,
+)
 from geotech_extract.sync.catalog import write_catalog
 from geotech_extract.sync.client import NzgdApi, Transport
 from geotech_extract.sync.errors import SyncStop
@@ -220,30 +241,33 @@ def baseline(
         or the one that waits is of other types; if the baseline was
         applied, or, at its plan, the store knows a record; if a record it
         asked for answered, or it is given other inputs than its plan was
-        made from; at its plan, if the inputs cannot be used (as below) or
-        the plan made again from them is another (nothing is moved); and
-        once moving: if the folder and the mirror are in a state no stop
-        could have left, the engine stops, a held file is not as the
-        matching saw it, or the rows cannot be read. The baseline is then
-        left at its phase, and the next ``--apply`` goes on. For the dry
-        run, before anything is asked or made: if the folder is given by a
-        symbolic link, is not a folder, is in the source's folder or holds
-        it, or is on another filesystem; if a file given is not there or
-        cannot be read; if the folder holds what the sync was not built for.
-        Before anything is asked: if the store knows a record (the words say
-        so if the baseline was applied), a run of kind ``run`` has not
-        ended, or the baseline not ended is at a phase a dry run does not
-        carry out or keeps other types than those configured; or, if a
-        listing is to be made or gone on with, if the key holds a character
-        a request header cannot carry (no baseline is begun, and one at
-        ``LIST`` is left as it is; the words hold nothing of the key). And
-        if the baseline must stop: the API refuses the key or answers what
-        is not expected, the listing is short (the baseline is then ended,
-        and the next lists again), more records of the earlier catalog are
-        lacking than ``max_records_gone``, one that is lacking still
-        answers, the matching meets what it was not built for, or the key,
-        read to ask for a record, holds a character a request header cannot
-        carry.
+        made from; until the folder has moved, if the inputs cannot be used
+        (as below), the plan made again from them is another, or the engine
+        would refuse it (nothing is moved); and once moving: if the folder
+        and the mirror are in a state no stop could have left, the engine
+        stops, a held file is not as the matching saw it, or the rows cannot
+        be read. The baseline is then left at its phase, and the next
+        ``--apply`` goes on. For the dry run, before anything is read, asked
+        or made: if a baseline is at ``APPLY`` or ``CATALOG``, or the last
+        ended as done. Before anything is asked or made: if the folder is
+        given by a symbolic link, is not a folder, is in the source's folder
+        or holds it, or is on another filesystem; if a file given is not
+        there or cannot be read; if the folder holds what the sync was not
+        built for. Before anything is asked: if the store knows a record
+        (the words say so if the baseline was applied), a run of kind
+        ``run`` has not ended, or the baseline not ended is at a phase a dry
+        run does not carry out or keeps other types than those configured;
+        or, if a listing is to be made or gone on with, if the key holds a
+        character a request header cannot carry (no baseline is begun, and
+        one at ``LIST`` is left as it is; the words hold nothing of the
+        key). And if the baseline must stop: the API refuses the key or
+        answers what is not expected, the listing is short (the baseline is
+        then ended, and the next lists again), more records of the earlier
+        catalog are lacking than ``max_records_gone``, one that is lacking
+        still answers, the matching meets what it was not built for, the
+        engine would refuse the plan (the folder cannot be adopted as it
+        is), or the key, read to ask for a record, holds a character a
+        request header cannot carry.
     LockHeldError
         If another holds the source's lock. Nothing is asked.
     MissingSecretError
@@ -270,6 +294,7 @@ def baseline(
             clock=clock,
         )
         return
+    _refuse_a_dry_run_once_applying(workspace, layout)
     inputs = _read_inputs(layout, mirror, other_names, earlier_catalog)
     layout.create()
     with (
@@ -664,6 +689,89 @@ def _last_inputs(store: Store, run_id: int) -> str | None:
     return last
 
 
+def _applied(done: Run, layout: SourceLayout) -> str:
+    """Say that a baseline was applied, and so no other is.
+
+    Parameters
+    ----------
+    done : Run
+        The baseline, ended as done.
+    layout : SourceLayout
+        The source's folders.
+
+    Returns
+    -------
+    str
+        The words.
+    """
+    return (
+        f"the baseline {done.name} was already applied: the store {layout.store}"
+        " knows the records it adopted, and a baseline is for a store that knows"
+        " nothing; nothing was asked or changed"
+    )
+
+
+def _being_applied(unfinished: Run) -> str:
+    """Say that a dry run does not take up a baseline whose plan is being carried out.
+
+    Parameters
+    ----------
+    unfinished : Run
+        The baseline, at ``APPLY`` or ``CATALOG``.
+
+    Returns
+    -------
+    str
+        The words.
+    """
+    return (
+        f"the baseline {unfinished.name} has not ended and is at phase"
+        f" {unfinished.phase}, which a dry run does not carry out; it is left as it"
+        f" is; {_APPLY_COMMAND} takes it up"
+    )
+
+
+def _refuse_a_dry_run_once_applying(workspace: Workspace, layout: SourceLayout) -> None:
+    """Refuse a dry run of a baseline being applied, or applied, before its inputs.
+
+    Its folder is then gone, moved in as the mirror (or about to be), so the
+    inputs are not read: the refusal says where the baseline is, whatever
+    ``--mirror`` names. The store is read under the source's lock; nothing
+    is made.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace, which names the holder of the lock.
+    layout : SourceLayout
+        The source's folders.
+
+    Raises
+    ------
+    SyncStop
+        If a baseline not ended is at ``APPLY`` or ``CATALOG``, or none is
+        unfinished and the last ended as done.
+    LockHeldError
+        If another holds the source's lock.
+    """
+    if not layout.store.is_file():
+        return
+    with (
+        hold(
+            layout.lock,
+            shared=False,
+            holder=f"{common.BASELINE_COMMAND} {workspace.root}",
+        ),
+        Store(layout.store) as store,
+    ):
+        unfinished = store.unfinished_run(model.KIND_BASELINE)
+        if unfinished is not None and unfinished.phase in _APPLYING_PHASES:
+            raise SyncStop(_being_applied(unfinished))
+        last = store.last_ended_run(model.KIND_BASELINE)
+        if unfinished is None and last is not None and last[0].phase == model.DONE:
+            raise SyncStop(_applied(last[0], layout))
+
+
 def _knows_a_record(store: Store, layout: SourceLayout, known: int) -> str:
     """Say why a store that knows a record refuses a baseline.
 
@@ -684,11 +792,7 @@ def _knows_a_record(store: Store, layout: SourceLayout, known: int) -> str:
     """
     last = store.last_ended_run(model.KIND_BASELINE)
     if last is not None and last[0].phase == model.DONE:
-        return (
-            f"the baseline {last[0].name} was already applied: the store"
-            f" {layout.store} knows the records it adopted, and a baseline is for a"
-            " store that knows nothing; nothing was asked or changed"
-        )
+        return _applied(last[0], layout)
     return (
         f"the store {layout.store} knows record {known}: a baseline is for a store"
         " that knows nothing; nothing was asked"
@@ -748,16 +852,13 @@ def _waiting(
             " a dry run made. It is left as it is: give no --apply, for a dry run"
             " to take it up"
         )
+    if not applying and unfinished.phase in _APPLYING_PHASES:
+        raise SyncStop(_being_applied(unfinished))
     if not applying and unfinished.phase not in common.TAKEN_UP_PHASES:
         raise SyncStop(
             f"the baseline {unfinished.name} has not ended and is at phase"
             f" {unfinished.phase}, which a dry run does not carry out; it is left"
             " as it is"
-            + (
-                f"; {_APPLY_COMMAND} takes it up"
-                if unfinished.phase in _APPLYING_PHASES
-                else ""
-            )
         )
     wanted = tuple(sorted(set(types)))
     if unfinished.types != wanted:
@@ -980,6 +1081,14 @@ class _Baselining:
                 gone=gone,
             )
             self._plan(matched)
+            _the_engine_takes(
+                self.store,
+                self.run,
+                self.layout,
+                self.inputs.mirror,
+                f"the plan, in {self.layout.run_dir(self.run.name) / common.PLAN_FILE},"
+                " is not applied: mend the folder, and make the dry run again",
+            )
             if phase != model.PLAN:
                 self.store.set_phase(run_id, model.PLAN)
                 phase = model.PLAN
@@ -1252,10 +1361,13 @@ class _Applying:
             )
             self._refuse_an_answer()
             folder = self._inputs_of_the_plan()
-            if phase == model.PLAN:
-                self._plan_again()
-                self.store.set_phase(run_id, model.APPLY)
-                phase = model.APPLY
+            if phase == model.PLAN or (
+                phase == model.APPLY and self._not_moved(folder)
+            ):
+                self._plan_again(phase)
+                if phase == model.PLAN:
+                    self.store.set_phase(run_id, model.APPLY)
+                    phase = model.APPLY
             if phase == model.APPLY:
                 self._move_the_folder(folder)
                 carry_out(self.store, self.run, self.layout, self.now)
@@ -1320,16 +1432,57 @@ class _Applying:
             )
         return self.mirror.resolve()
 
-    def _plan_again(self) -> None:
-        """Make the plan again, check it is the stored one, and keep the rows.
+    def _not_moved(self, folder: Path) -> bool:
+        """Tell whether the folder to adopt is still where it was, never moved in.
+
+        Parameters
+        ----------
+        folder : Path
+            The folder to adopt, its path resolved.
+
+        Returns
+        -------
+        bool
+            True if no event says the folder was moved and something has its
+            name (a folder, else the move refuses it).
+        """
+        if _has_event(self.store, self.run.run_id, EVENT_FOLDER_MOVED):
+            return False
+        try:
+            os.lstat(folder)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def _plan_again(self, phase: str) -> None:
+        """Make the plan again, check it is the stored one and the engine takes it.
+
+        Then keep the rows the store is to know, in place of any kept before.
+
+        Parameters
+        ----------
+        phase : str
+            The baseline's phase, ``PLAN`` or ``APPLY`` (where the plan is no
+            longer made anew: a folder that changed must be put back).
 
         Raises
         ------
         SyncStop
             If the inputs cannot be used, a record lacking from the listing
-            was not asked for, the matching stops, or its plan is not the
-            stored plan: nothing is moved.
+            was not asked for, the matching stops, its plan is not the
+            stored plan, or the engine refuses it: nothing is moved.
         """
+        if phase == model.PLAN:
+            changed = (
+                "A dry run makes the plan again, for a person to read before --apply"
+            )
+            refused = "mend the folder, and make the dry run again"
+        else:
+            changed = refused = (
+                f"The baseline is at phase {phase}, where its plan is not made anew:"
+                " put the folder back as the plan has it (plan.tsv beside the"
+                " report), and give --apply again"
+            )
         run_id = self.run.run_id
         inputs = _read_inputs(
             self.layout, self.mirror, self.other_names, self.earlier_catalog
@@ -1349,9 +1502,15 @@ class _Applying:
                 f"the plan made again from {inputs.mirror} is not the plan of"
                 f" baseline {self.run.name}:"
                 f" {_first_difference(planned, matched.actions)}. The folder"
-                " changed after the dry run; nothing was moved. A dry run makes"
-                " the plan again, for a person to read before --apply"
+                f" changed after the dry run; nothing was moved. {changed}"
             )
+        _the_engine_takes(
+            self.store,
+            self.run,
+            self.layout,
+            inputs.mirror,
+            f"nothing was moved, and the baseline is left as it is: {refused}",
+        )
         _write_rows(self.rows_path, self.run, matched, inputs.seen())
         self.store.add_event(
             run_id,
@@ -1627,7 +1786,7 @@ class _Applying:
             if kind == EVENT_APPLYING
         ]
         return _Done(
-            began=began[-1] if began else None,
+            began=began[0] if began else None,
             ended=self.now(),
             folder=folder,
             mirror=self.layout.mirror,
@@ -1794,7 +1953,7 @@ class _Done:
     Attributes
     ----------
     began : str or None
-        When the apply began (the last event of kind ``applying``), in UTC;
+        When the apply began (the first event of kind ``applying``), in UTC;
         None if that is not recorded.
     ended : str
         When it ended, in UTC.
@@ -1959,6 +2118,41 @@ def _first_difference(planned: Sequence[Action], made: Sequence[Action]) -> str:
         f" {len(made)}; action {len(planned) + 1} would be"
         f" {_action_words(made[len(planned)])}"
     )
+
+
+def _the_engine_takes(
+    store: Store, run: Run, layout: SourceLayout, folder: Path, then: str
+) -> None:
+    """Have the engine look at a baseline's plan, its folder standing for the mirror.
+
+    The look changes nothing (:func:`~geotech_extract.sync.apply.check_plan`).
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store, which holds the plan.
+    run : Run
+        The baseline.
+    layout : SourceLayout
+        The source's folders.
+    folder : Path
+        The folder to adopt, where it stands.
+    then : str
+        What follows a refusal, and what a person does, for the words.
+
+    Raises
+    ------
+    SyncStop
+        If the engine would refuse the plan: in one line, that the folder
+        cannot be adopted as it is, the engine's words (which name the
+        action and its entry as the mirror would hold it), and ``then``.
+    """
+    try:
+        check_plan(store, run, layout, mirror=folder)
+    except ApplyStop as error:
+        raise SyncStop(
+            f"the folder {folder} cannot be adopted as it is ({error}); {then}"
+        ) from error
 
 
 def _has_event(store: Store, run_id: int, kind: str) -> bool:

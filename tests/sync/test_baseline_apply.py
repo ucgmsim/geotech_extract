@@ -8,6 +8,7 @@ which nothing in the apply catches, as a killed process would leave things;
 the next ``--apply`` must finish, and end as an apply that never stopped.
 """
 
+import errno
 import hashlib
 import os
 import shutil
@@ -368,18 +369,22 @@ def test_the_apply_makes_no_request_and_reads_no_key(
     assert site.runs()[0][2] == model.DONE
 
 
-def test_after_the_apply_another_apply_or_dry_run_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize("given", ["the folder adopted", "another folder"])
+def test_after_the_apply_another_apply_or_dry_run_is_refused(
+    tmp_path: Path, given: str
+) -> None:
     site = _planned(tmp_path)
     _apply(site)
     end = _end_state(site)
     asked = len(site.fake.requests)
-
-    another = tmp_path / "another folder"
-    another.mkdir()
+    mirror = site.held
+    if given == "another folder":
+        mirror = tmp_path / "another folder"
+        mirror.mkdir()
 
     for applying in (True, False):
         with pytest.raises(SyncStop, match="already applied") as raised:
-            site.baseline(apply=applying, mirror=another)
+            site.baseline(apply=applying, mirror=mirror)
 
         assert f"baseline {RUN}" in str(raised.value)
 
@@ -512,23 +517,24 @@ def test_the_folder_is_checked_again_right_before_it_is_moved(
     site = _planned(tmp_path)
     before = _snapshot(site.held)
     matched: list[int] = []
-    real_match, real_device = b.match, adopt._device
+    real_keep, real_device = adopt._write_rows, adopt._device
     aside = tmp_path / "held, aside"
 
-    def match(*args: Any, **kwargs: Any) -> b.Matched:
-        found = real_match(*args, **kwargs)
+    def keep(*args: Any, **kwargs: Any) -> None:
+        # The plan is made again and the engine has looked at it: the folder
+        # changes after both, before it is moved.
+        real_keep(*args, **kwargs)
         matched.append(1)
         if change == "a symbolic link":
             site.held.rename(aside)
             site.held.symlink_to(aside, target_is_directory=True)
-        return found
 
     def device(path: Path) -> int:
         if matched and change == "another filesystem" and path == site.held.resolve():
             return real_device(path) + 1
         return real_device(path)
 
-    monkeypatch.setattr(b, "match", match)
+    monkeypatch.setattr(adopt, "_write_rows", keep)
     monkeypatch.setattr(adopt, "_device", device)
 
     with pytest.raises(SyncStop, match=change.split()[-1]):
@@ -613,7 +619,8 @@ def test_rows_that_cannot_be_read_stop_the_apply(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     site = _planned(tmp_path)
-    _crash_at_call(os, "rename", 1)(monkeypatch)
+    # After the move: before it, the rows are kept anew from a new matching.
+    _crash_at_call(Store, "put_records", 1)(monkeypatch)
     with pytest.raises(_Crash):
         _apply(site)
     monkeypatch.undo()
@@ -626,22 +633,34 @@ def test_rows_that_cannot_be_read_stop_the_apply(
         assert list(store.known_records()) == []
 
 
+@pytest.mark.parametrize("given", ["the folder adopted", "another folder"])
+@pytest.mark.parametrize(
+    ("stop", "phase"),
+    [(("set_file_hash", 2), model.APPLY), (("write_catalog", 1), model.CATALOG)],
+)
 def test_a_dry_run_of_a_baseline_being_applied_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: tuple[str, int],
+    phase: str,
+    given: str,
 ) -> None:
     site = _planned(tmp_path)
-    _crash_at_call(Store, "set_file_hash", 2)(monkeypatch)
+    name, n = stop
+    _crash_at_call(Store if name == "set_file_hash" else adopt, name, n)(monkeypatch)
     with pytest.raises(_Crash):
         _apply(site)
     monkeypatch.undo()
     monkeypatch.setenv("NZGD_API_KEY", KEY)
     asked = len(site.fake.requests)
+    assert not site.held.exists()
+    mirror = site.held
+    if given == "another folder":
+        mirror = tmp_path / "another folder"
+        mirror.mkdir()
 
-    another = tmp_path / "another folder"
-    another.mkdir()
-
-    with pytest.raises(SyncStop, match="phase apply") as raised:
-        site.baseline(mirror=another)
+    with pytest.raises(SyncStop, match=f"phase {phase}") as raised:
+        site.baseline(mirror=mirror)
 
     assert "--apply takes it up" in str(raised.value)
     assert site.fake.requests[asked:] == []
@@ -747,6 +766,149 @@ def test_a_take_up_in_the_middle_of_the_hashes_hashes_only_the_rest(
 
     assert hashed == [site.layout.mirror / "1" / "c.pdf"]
     assert _kinds_of_events(site).count(adopt.EVENT_ROWS_WRITTEN) == 1
+
+
+# The folder changed while an apply waits before its move.
+
+NEWER = NEW + 10**18
+"""A modification time later than NEW."""
+
+
+def _refused_rename(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop a first --apply at the folder's rename, which the system refuses:
+    the baseline is left at APPLY with its folder where it was."""
+    real = os.rename
+    held = site.held.resolve()
+
+    def refusing(source: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+        if Path(source) == held:
+            raise PermissionError(errno.EACCES, "Permission denied (made up)")
+        real(source, target, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "rename", refusing)
+        with pytest.raises(PermissionError):
+            _apply(site)
+    assert site.held.is_dir()
+    assert site.runs()[0][2] == model.APPLY
+
+
+def _not_moved_at_apply(site: Site) -> None:
+    """The folder is where it was, the baseline at APPLY, nothing moved and no
+    row written."""
+    assert site.held.is_dir()
+    assert list(site.layout.mirror.iterdir()) == []
+    assert list(site.layout.archive.iterdir()) == []
+    assert site.runs()[0][2] == model.APPLY
+    with Store(site.layout.store) as store:
+        assert list(store.known_records()) == []
+        assert list(store.known_files()) == []
+        assert len(store.pending_actions(1)) == len(store.actions(1))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "a file added",
+        "a kept file removed",
+        "the newest copy flipped",
+        "a file put at a rename's target",
+    ],
+)
+def test_a_folder_changed_while_the_apply_waits_before_its_move_stops_it_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    site = _planned(tmp_path)
+    _refused_rename(site, monkeypatch)
+    if change == "a file added":
+        _put(site.held, "2/added later.pdf", b"added after the plan", modified=NEWER)
+    elif change == "a kept file removed":
+        (site.held / "1" / "a.pdf").unlink()
+    elif change == "the newest copy flipped":
+        os.utime(site.held / "1" / "c.pdf", ns=(NEWER, NEWER))
+    else:
+        _put(site.held, "1/b.pdf", b"put there later", modified=NEWER)
+    files = _tree(site.held, root=site.held)
+
+    with pytest.raises(SyncStop, match="is not the plan of baseline") as raised:
+        _apply(site)
+
+    words = str(raised.value)
+    assert "nothing was moved" in words
+    assert "put the folder back as the plan has it" in words
+    assert _tree(site.held, root=site.held) == files
+    _not_moved_at_apply(site)
+
+    with pytest.raises(SyncStop, match="is not the plan of baseline"):
+        _apply(site)
+
+    _not_moved_at_apply(site)
+
+
+def test_a_kept_file_grown_while_the_apply_waits_before_its_move_is_known_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _planned(tmp_path)
+    _refused_rename(site, monkeypatch)
+    grown = b"made up, and grown since the plan"
+    _put(site.held, "1/a.pdf", grown)
+
+    _apply(site)
+
+    assert site.runs()[0][2] == model.DONE
+    assert (site.layout.mirror / "1" / "a.pdf").read_bytes() == grown
+    with Store(site.layout.store) as store:
+        (known,) = [f for f in store.known_files() if f.place == "mirror/1/a.pdf"]
+    assert (known.bytes, known.sha256) == (len(grown), _sha(grown))
+
+
+def test_an_apply_whose_rename_was_refused_ends_as_one_that_never_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uninterrupted: dict[str, Any]
+) -> None:
+    site = _planned(tmp_path)
+    _refused_rename(site, monkeypatch)
+    site.time.now += 600
+
+    _apply(site)
+
+    assert _end_state(site) == uninterrupted
+    assert _kinds_of_events(site).count(adopt.EVENT_APPLYING) == 2
+    assert (
+        f"The apply began at {utc_text(START)} and ended at {utc_text(START + 600)}"
+        in _flat(site.report())
+    )
+
+
+@pytest.mark.parametrize("when", ["after the dry run", "while the apply waits"])
+def test_a_fifo_put_in_after_the_dry_run_stops_the_apply_before_the_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    site = _planned(tmp_path)
+    if when == "while the apply waits":
+        _refused_rename(site, monkeypatch)
+    unlisted = site.held / "1" / "report v1.pdf"
+    unlisted.rename(tmp_path / "report v1.pdf")
+    os.mkfifo(unlisted)
+
+    with pytest.raises(
+        SyncStop, match="mirror/1/report v1.pdf is not a file"
+    ) as raised:
+        _apply(site)
+
+    words = str(raised.value)
+    assert words.startswith(f"the folder {site.held} cannot be adopted as it is")
+    assert "nothing was moved" in words
+    assert stat.S_ISFIFO(unlisted.lstat().st_mode)
+    assert list(site.layout.mirror.iterdir()) == []
+    assert list(site.layout.archive.iterdir()) == []
+    phase = model.PLAN if when == "after the dry run" else model.APPLY
+    assert site.runs()[0][2] == phase
+    unlisted.unlink()
+    (tmp_path / "report v1.pdf").rename(unlisted)
+
+    _apply(site)
+
+    assert site.runs()[0][2] == model.DONE
 
 
 # A stop anywhere, and the apply taken up.

@@ -10,6 +10,7 @@ leave things; or by a state of the folder prepared by hand.
 import logging
 import os
 import re
+import stat
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -1734,6 +1735,112 @@ def test_a_manifest_that_is_a_link_is_refused_before_anything_is_cut_or_written(
     assert (layout.mirror / "3" / "x.pdf").read_bytes() == b"x"
     assert pending(store, run) == [1]
     assert mended(store, run) == []
+
+
+# The engine's look at a plan, before anything is moved.
+
+
+def _stand_in(tmp_path: Path) -> Path:
+    """A folder that stands in for mirror/, outside the source's folder."""
+    held = tmp_path / "held"
+    held.mkdir()
+    return held
+
+
+def _unchanged(layout: SourceLayout, store: Store, run: Run) -> None:
+    """Nothing of the source's folder or the run's progress was changed."""
+    assert list(layout.mirror.iterdir()) == []
+    assert list(layout.archive.iterdir()) == []
+    assert pending(store, run) == list(range(1, len(store.actions(run.run_id)) + 1))
+    assert store.events(run.run_id) == []
+
+
+def test_the_look_at_a_plan_takes_a_folder_for_the_mirror_and_changes_nothing(
+    source: tuple[SourceLayout, Store, Run], tmp_path: Path
+) -> None:
+    layout, store, run = source
+    held = _stand_in(tmp_path)
+    for relative in ("3/x.pdf", "3/y.pdf", "3/a.pdf", "3/b.pdf", "loose.txt"):
+        (held / relative).parent.mkdir(exist_ok=True)
+        (held / relative).write_bytes(relative.encode())
+    store.set_actions(
+        run.run_id,
+        [
+            Action(model.ARCHIVE, NO_RECORD, None, "mirror/loose.txt", None, "x"),
+            archive(3, "x.pdf", "second copy", FILE_A),
+            rename(3, "y.pdf", "x.pdf", FILE_A),
+            rename(3, "a.pdf", "b.pdf"),
+            rename(3, "b.pdf", "a.pdf"),
+        ],
+    )
+    before = {path: path.read_bytes() for path in held.rglob("*") if path.is_file()}
+
+    assert apply.check_plan(store, run, layout, mirror=held) == 5
+
+    assert {path: path.read_bytes() for path in held.rglob("*") if path.is_file()} == (
+        before
+    )
+    _unchanged(layout, store, run)
+
+
+def test_the_look_at_a_plan_refuses_two_actions_with_one_target(
+    source: tuple[SourceLayout, Store, Run], tmp_path: Path
+) -> None:
+    layout, store, run = source
+    held = _stand_in(tmp_path)
+    (held / "_loose").mkdir()
+    (held / "_loose" / "loose.txt").write_bytes(b"in a folder named _loose")
+    (held / "loose.txt").write_bytes(b"loose")
+    store.set_actions(
+        run.run_id,
+        [
+            Action(
+                model.ARCHIVE, NO_RECORD, None, "mirror/_loose/loose.txt", None, "x"
+            ),
+            Action(model.ARCHIVE, NO_RECORD, None, "mirror/loose.txt", None, "x"),
+        ],
+    )
+
+    with pytest.raises(ApplyStop, match="action 2 .* has the same target as action 1"):
+        apply.check_plan(store, run, layout, mirror=held)
+
+    _unchanged(layout, store, run)
+
+
+def test_the_look_at_a_plan_refuses_a_source_that_is_not_a_file(
+    source: tuple[SourceLayout, Store, Run], tmp_path: Path
+) -> None:
+    layout, store, run = source
+    held = _stand_in(tmp_path)
+    (held / "3").mkdir()
+    os.mkfifo(held / "3" / "a pipe")
+    store.set_actions(run.run_id, [archive(3, "a pipe")])
+
+    with pytest.raises(ApplyStop, match="mirror/3/a pipe is not a file") as raised:
+        apply.check_plan(store, run, layout, mirror=held)
+
+    assert "nothing was moved" in str(raised.value)
+    assert stat.S_ISFIFO((held / "3" / "a pipe").lstat().st_mode)
+    _unchanged(layout, store, run)
+
+
+def test_the_look_at_a_plan_reads_the_archive_where_it_is(
+    source: tuple[SourceLayout, Store, Run], tmp_path: Path
+) -> None:
+    layout, store, run = source
+    held = _stand_in(tmp_path)
+    (held / "3").mkdir()
+    (held / "3" / "x.pdf").write_bytes(b"x")
+    linked = layout.archive_dir(RUN) / "manifest.tsv"
+    linked.parent.mkdir(parents=True)
+    linked.symlink_to(tmp_path / "elsewhere.tsv")
+    store.set_actions(run.run_id, [archive(3, "x.pdf")])
+
+    with pytest.raises(ApplyStop, match="manifest .* not a regular file"):
+        apply.check_plan(store, run, layout, mirror=held)
+
+    assert (held / "3" / "x.pdf").read_bytes() == b"x"
+    assert pending(store, run) == [1]
 
 
 # What it says.

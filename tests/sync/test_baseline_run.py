@@ -896,6 +896,56 @@ def test_an_earlier_catalog_that_is_not_gzip_is_refused_with_its_name(
     assert not site.layout.store.exists()
 
 
+def _regular_files(folder: Path) -> dict[str, bytes]:
+    """The bytes of every regular file under a folder, by its relative path (a
+    FIFO is not opened)."""
+    return {
+        str(path.relative_to(folder)): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file() and not path.is_symlink()
+    }
+
+
+@pytest.mark.parametrize("what", ["a folder _loose beside a loose file", "a FIFO"])
+def test_a_folder_the_engine_cannot_take_stops_the_dry_run(
+    tmp_path: Path, what: str
+) -> None:
+    site = _every_outcome(tmp_path)
+    if what == "a FIFO":
+        odd = site.held / "1" / "a pipe"
+        os.mkfifo(odd)
+        words = "action .* mirror/1/a pipe is not a file or a symbolic link"
+    else:
+        odd = _put(site.held, "_loose/loose.txt", b"in a folder named _loose")
+        words = r"action 2 \(archive mirror/loose.txt\) has the same target as action 1"
+    files = _regular_files(site.held)
+
+    with pytest.raises(SyncStop, match=words) as raised:
+        site.baseline()
+
+    assert str(raised.value).startswith(
+        f"the folder {site.held} cannot be adopted as it is"
+    )
+    assert len(str(raised.value).splitlines()) == 1
+    assert _regular_files(site.held) == files
+    assert list(site.layout.mirror.iterdir()) == []
+    assert list(site.layout.archive.iterdir()) == []
+    assert site.runs() == [(1, model.KIND_BASELINE, model.COMPARE, "", None)]
+    assert site.kinds_of_events()[-1] == "stopped"
+    with pytest.raises(SyncStop, match="at phase compare"):
+        site.baseline(apply=True)
+    asked = len(site.fake.requests)
+    if what == "a FIFO":
+        odd.unlink()
+    else:
+        odd.parent.rename(site.held / "loose notes")
+
+    site.baseline()
+
+    assert site.fake.requests[asked:] == []
+    assert site.runs() == [(1, model.KIND_BASELINE, model.PLAN, "", None)]
+
+
 def test_a_folder_inside_a_folder_is_refused_before_anything_is_asked(
     tmp_path: Path,
 ) -> None:
