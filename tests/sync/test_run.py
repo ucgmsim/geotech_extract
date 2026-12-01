@@ -533,9 +533,28 @@ def test_an_api_with_no_records_and_a_store_that_knows_none_plans_nothing(
     ]
     assert site.plan() == []
     assert site.runs() == [(1, model.PLANNED, "")]
-    assert "NZGD counted 0 records before the listing and 0 after" in _flat(
-        site.report()
+    report = _flat(site.report())
+    assert "NZGD counted 0 records before the listing and 0 after" in report
+    assert "this plan would be stopped: no record of type CPT is listed" in report
+
+
+def test_the_report_counts_the_listed_records_of_each_configured_type(
+    tmp_path: Path,
+) -> None:
+    # The reviewer's probe: a configured type that lists nothing gave a plan
+    # of marks, no fetch, and no word.
+    site = _site(
+        tmp_path,
+        _rows(),
+        options={"root": str(tmp_path / "data"), "types": ["SCP", "CPT"]},
     )
+
+    site.run()
+
+    report = _flat(site.report())
+    assert "Listed records of each configured type: SCP 0, CPT 3." in report
+    assert "Safeguards: 1 tripped." in report
+    assert "this plan would be stopped: no record of type SCP is listed" in report
 
 
 def test_a_name_that_cannot_be_stored_stops_the_run_in_the_comparison(

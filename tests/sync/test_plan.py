@@ -61,9 +61,14 @@ def _findings(
     limits: Limits = LIMITS,
     bytes_to_fetch: int = 0,
     free_bytes: int = 0,
+    listed_of_type: dict[str, int] | None = None,
 ) -> list[str]:
     return findings(
-        actions, limits, bytes_to_fetch=bytes_to_fetch, free_bytes=free_bytes
+        actions,
+        limits,
+        bytes_to_fetch=bytes_to_fetch,
+        free_bytes=free_bytes,
+        listed_of_type=listed_of_type or {},
     )
 
 
@@ -157,6 +162,14 @@ def test_each_safeguard_trips_one_above_its_limit(
     ) == [line]
 
 
+def test_a_configured_type_of_which_no_record_is_listed_is_a_finding() -> None:
+    assert _findings([], listed_of_type={"CPT": 3, "SCP": 0, "DMT": 0}) == [
+        "no record of type SCP is listed",
+        "no record of type DMT is listed",
+    ]
+    assert _findings([], listed_of_type={"CPT": 1}) == []
+
+
 def test_a_limit_of_zero_allows_none() -> None:
     none = Limits(max_archived_files=0, max_records_gone=0, max_fetched_files=0)
     assert _findings([], limits=none) == []
@@ -184,11 +197,14 @@ def test_the_findings_come_in_a_fixed_order() -> None:
         + _marks(3, c.RECORD_NO_LONGER_LISTED)
         + _archives(4)
     )
-    lines = _findings(actions, bytes_to_fetch=1, free_bytes=0)
+    lines = _findings(
+        actions, bytes_to_fetch=1, free_bytes=0, listed_of_type={"SCP": 0}
+    )
     assert [line.split(":")[0] for line in lines] == [
         "files to archive",
         "records no longer listed",
         "records with files in the mirror that left the configured types",
+        "no record of type SCP is listed",
         "held files lost without a copy (not in the mirror and no longer wanted)",
         "files to fetch",
         "bytes free",

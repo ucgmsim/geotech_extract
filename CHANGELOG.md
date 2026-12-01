@@ -646,7 +646,9 @@ Changes that alter what the package produces or how it is used.
   missing from the listing than `max_records_gone` stop the run before
   any is asked for, and one that NZGD still gives stops it at once. The
   report names the safeguards the plan trips, whose limits
-  `[source.sync]` sets. See "Keeping a mirror of NZGD" in the README.
+  `[source.sync]` sets, among them a configured type of which NZGD lists
+  no record. A held file that NZGD changed is planned to the archive and
+  fetched again, whether or not its name changed. See "Keeping a mirror of NZGD" in the README.
 - `gex extract --only dilatometer`: the flat dilatometer tests of the
   records of type `DMT` are read from their workbooks into
   `results/dilatometer/`: the tests, their readings (depth, the readings A,

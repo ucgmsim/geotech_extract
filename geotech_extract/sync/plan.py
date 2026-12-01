@@ -3,7 +3,8 @@
 A plan is the list of actions :func:`~geotech_extract.sync.compare.compare`
 gives. Before a run carries one out, :func:`findings` tells whether it
 looks wrong: one line for each safeguard it trips, in a fixed order, each
-giving the number found and the limit. A run stops at such a plan for a
+giving the number found and the limit, or the configured type of which no
+record is listed. A run stops at such a plan for a
 person to look, unless told ``--allow-large-plan``. The limits that can be
 set are under ``[source.sync]`` in the configuration (:func:`limits_of`);
 the others allow none.
@@ -17,7 +18,7 @@ that is None is empty. :func:`write_plan` writes it whole or not at all, and
 import dataclasses
 import logging
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -103,7 +104,12 @@ def _count(actions: Sequence[Action], kind: str, reason: str | None = None) -> i
 
 
 def findings(
-    actions: Sequence[Action], limits: Limits, *, bytes_to_fetch: int, free_bytes: int
+    actions: Sequence[Action],
+    limits: Limits,
+    *,
+    bytes_to_fetch: int,
+    free_bytes: int,
+    listed_of_type: Mapping[str, int],
 ) -> list[str]:
     """Tell which safeguards a plan trips.
 
@@ -117,6 +123,9 @@ def findings(
         How many bytes the plan fetches.
     free_bytes : int
         How many bytes are free where it fetches them to.
+    listed_of_type : Mapping[str, int]
+        For each configured type, in order, how many records the listing
+        gave of it.
 
     Returns
     -------
@@ -125,9 +134,12 @@ def findings(
         and the limit, in this order: more files to archive than
         ``max_archived_files``; more records no longer listed than
         ``max_records_gone``; any record (with files in the mirror) that
-        left the configured types; any held file lost without a copy; more
-        files to fetch than ``max_fetched_files``; fewer bytes free than
-        twice those to fetch. Empty if none is tripped.
+        left the configured types; for each configured type of which the
+        listing gave no record, ``no record of type <type> is listed`` (a
+        typo in ``source.types``, or a type NZGD no longer has); any held
+        file lost without a copy; more files to fetch than
+        ``max_fetched_files``; fewer bytes free than twice those to fetch.
+        Empty if none is tripped.
     """
     archived = _count(actions, model.ARCHIVE)
     gone = _count(actions, model.MARK, compare.RECORD_NO_LONGER_LISTED)
@@ -156,6 +168,11 @@ def findings(
             "records with files in the mirror that left the configured types:"
             f" {left}, more than the limit of 0"
         )
+    lines.extend(
+        f"no record of type {record_type} is listed"
+        for record_type, count in listed_of_type.items()
+        if count == 0
+    )
     if lost:
         lines.append(
             "held files lost without a copy (not in the mirror and no longer"

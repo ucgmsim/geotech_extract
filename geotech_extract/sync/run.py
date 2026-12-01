@@ -44,7 +44,7 @@ import logging
 import shutil
 import textwrap
 import time
-from collections.abc import Callable, Collection, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -504,11 +504,17 @@ class _Planning:
         """
         run_id = self.run.run_id
         self.store.set_actions(run_id, actions)
+        listed = self.store.listed_of_type(run_id)
+        listed_of_type = {
+            record_type: listed.get(record_type, 0)
+            for record_type in dict.fromkeys(self.types)
+        }
         found = plan.findings(
             actions,
             self.limits,
             bytes_to_fetch=_bytes_to_fetch(self.store, run_id, actions),
             free_bytes=shutil.disk_usage(self.layout.root).free,
+            listed_of_type=listed_of_type,
         )
         folder = self.layout.run_dir(self.run.name)
         plan.write_plan(folder / PLAN_FILE, actions)
@@ -518,6 +524,7 @@ class _Planning:
             actions,
             self.limits,
             found,
+            listed_of_type=listed_of_type,
             allow_large_plan=self.allow_large_plan,
         )
         with atomic_path(folder / REPORT_FILE) as temporary:
@@ -634,6 +641,7 @@ def _report(
     limits: plan.Limits,
     found: Sequence[str],
     *,
+    listed_of_type: Mapping[str, int],
     allow_large_plan: bool,
 ) -> str:
     """Write the report of a plan-only run, for a person to read.
@@ -650,14 +658,18 @@ def _report(
         The limits of the safeguards.
     found : Sequence[str]
         The safeguards the plan trips (``plan.findings``).
+    listed_of_type : Mapping[str, int]
+        For each configured type, in order, how many records the listing
+        gave of it.
     allow_large_plan : bool
         Whether ``--allow-large-plan`` was given.
 
     Returns
     -------
     str
-        The report: the run, the counts, the plan's summary, the safeguards,
-        the records no longer listed and first missed, and the run's events.
+        The report: the run, the counts (of each configured type too), the
+        plan's summary, the safeguards, the records no longer listed and
+        first missed, and the run's events.
     """
     run_id = current.run_id
     before, after = store.counts(run_id)
@@ -669,6 +681,14 @@ def _report(
     lines += _wrapped(
         f"NZGD counted {before} records before the listing and {after} after"
         f" it; the listing gave {store.listed_count(run_id)}."
+    )
+    lines += _wrapped(
+        "Listed records of each configured type: "
+        + (
+            ", ".join(f"{name} {count}" for name, count in listed_of_type.items())
+            or "none is configured"
+        )
+        + "."
     )
     lines += ["", f"The plan ({PLAN_FILE} beside this report):"]
     lines += [f"  {line}" for line in plan.summary(actions)]

@@ -37,10 +37,11 @@ first; it also gives the deleted flag):
   FETCH, :data:`LISTED_AGAIN`;
 - a held file, listed and not flagged deleted, not in the folder: a FETCH,
   :data:`HELD_FILE_MISSING`, under the name it is to have now; else, if its
-  ``LastModifiedOn`` or listed size changed: a FETCH,
-  :data:`CHANGED_AT_SOURCE`, under the name it is to have now, and, if that
-  is not the name it has, an ARCHIVE of the copy held, with the same
-  reason; else, if the name it is to have is not the one it has: a RENAME,
+  ``LastModifiedOn`` or listed size changed: an ARCHIVE of the copy held
+  and a FETCH under the name it is to have now, both
+  :data:`CHANGED_AT_SOURCE`, whether or not the name stays (where it stays,
+  the FETCH's target is the ARCHIVE's source: a plan is applied archives
+  first); else, if the name it is to have is not the one it has: a RENAME,
   :data:`RENAMED_AT_SOURCE`;
 - a held file whose id is no longer listed: an ARCHIVE,
   :data:`NO_LONGER_LISTED`; one now flagged deleted: an ARCHIVE,
@@ -610,14 +611,13 @@ class _Comparison:
                 or listed_file.size != known.listed_size
             ):
                 reason = CHANGED_AT_SOURCE
-                if name != known.stored_name:
-                    self._add(
-                        model.ARCHIVE,
-                        record_id,
-                        CHANGED_AT_SOURCE,
-                        file_id=file_id,
-                        source=known.place,
-                    )
+                self._add(
+                    model.ARCHIVE,
+                    record_id,
+                    CHANGED_AT_SOURCE,
+                    file_id=file_id,
+                    source=known.place,
+                )
             else:
                 if name != known.stored_name:
                     self._add(

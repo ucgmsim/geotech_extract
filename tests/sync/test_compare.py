@@ -348,14 +348,35 @@ def test_a_file_archived_or_not_held_and_listed_again_is_fetched(
     ],
     ids=["time", "time now null", "size", "size now null"],
 )
-def test_a_held_file_changed_at_the_source_is_fetched(
+def test_a_held_file_changed_at_the_source_is_archived_and_fetched(
     store: Store, mirror: Path, change: dict[str, Any]
 ) -> None:
     run_id = begin_run(store)
     hold(store, listed_record(1, listed_file(A, "a.pdf")), mirror=mirror)
     add_listing(store, run_id, listed_record(1, listed_file(A, "a.pdf", **change)))
+    # The copy held leaves the mirror for the archive before the new one
+    # comes to the same place.
     assert _compare(store, run_id, mirror) == [
-        _fetch(1, A, "a.pdf", c.CHANGED_AT_SOURCE)
+        _fetch(1, A, "a.pdf", c.CHANGED_AT_SOURCE),
+        _archive(1, A, "1/a.pdf", c.CHANGED_AT_SOURCE),
+    ]
+
+
+def test_a_held_file_changed_at_the_source_counts_among_the_files_to_archive(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    hold(store, listed_record(1, listed_file(A, "a.pdf")), mirror=mirror)
+    add_listing(store, run_id, listed_record(1, listed_file(A, "a.pdf", size=99)))
+    actions = _compare(store, run_id, mirror)
+    assert findings(
+        actions,
+        Limits(max_archived_files=0),
+        bytes_to_fetch=0,
+        free_bytes=0,
+        listed_of_type={},
+    ) == [
+        "files to archive: 1, more than the limit of 0 (source.sync.max_archived_files)"
     ]
 
 
@@ -524,7 +545,9 @@ def test_the_findings_count_a_held_file_lost_of_a_record_known_as_not_listed(
     add_known_record(store, 3, status=model.NOT_LISTED)
     add_known_file(store, A, 3, listed_name="a.pdf")
     actions = _compare(store, run_id, mirror)
-    assert findings(actions, Limits(), bytes_to_fetch=0, free_bytes=0) == [
+    assert findings(
+        actions, Limits(), bytes_to_fetch=0, free_bytes=0, listed_of_type={}
+    ) == [
         (
             "held files lost without a copy (not in the mirror and no longer wanted):"
             " 1, more than the limit of 0"
@@ -745,6 +768,7 @@ def test_the_order_of_the_actions(store: Store, mirror: Path) -> None:
         _fetch(2, file_id(2), "d.pdf", c.NEW_FILE),
         _rename(2, A, "a.pdf", "renamed.pdf"),
         _archive(2, None, "2/0 stray.pdf", c.UNKNOWN_TO_STORE),
+        _archive(2, B, "2/b.pdf", c.CHANGED_AT_SOURCE),
         _archive(2, C, "2/c.pdf", c.NO_LONGER_LISTED),
         _mark(2, c.RECORD_FIELDS_CHANGED),
         _archive(10, None, "10/x.pdf", c.UNKNOWN_TO_STORE),

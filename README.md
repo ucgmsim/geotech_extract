@@ -604,9 +604,12 @@ are made by the first run:
 
 A run is named by the time it began and its number
 (`20261201T102030Z-3`). It prints one line naming its plan and its
-report. The report gives the counts of records NZGD gave, a summary of
-the plan, the safeguards the plan trips, the records that the listing
-lacked, and everything that happened in the run. A known record that the
+report. The report gives the counts of records NZGD gave (and of each
+configured type), a summary of the plan, the safeguards the plan trips,
+the records that the listing lacked, and everything that happened in the
+run. A held file that NZGD changed (its time or its size) is taken to the
+archive, and its new copy fetched, whether or not its name changed too.
+A known record that the
 listing lacks is asked for directly: if NZGD does not give it, it is
 first missed, and when a run before missed it too, it is no longer
 listed. If NZGD still gives one, the run stops at once, since the
@@ -616,8 +619,10 @@ for any (with `--allow-large-plan` it asks for them all). The
 safeguards are: more files to archive than
 `max_archived_files`, more records no longer listed than
 `max_records_gone`, a record with files in the mirror that left the
-configured types, a held file that is to leave the mirror but is already
-gone from it, more files to fetch than `max_fetched_files`, and less room
+configured types, a configured type of which the listing gives no record
+(a typo in `types`, or a type NZGD no longer has), a held file that is to
+leave the mirror but is already gone from it, more files to fetch than
+`max_fetched_files`, and less room
 on the disk than twice the bytes to fetch. A plan-only run is not stopped
 by them; `--allow-large-plan` is only noted in its report.
 
@@ -627,8 +632,9 @@ the limit holds across a restart. A refused key (401, 403) stops the
 run; a request to slow down (429) waits 300 seconds, or longer if NZGD
 asks, and the third stops the run, as does one that asks for more than
 an hour. That wait is kept in the store too, so a run begun right after
-a stop waits it out (an hour at most) before it asks; a server error or no answer is asked again after 2, 4, 8, ...
-seconds, up to 300, and the tenth in a row stops the run. An answer the
+a stop waits it out (an hour at most) before it asks. A server error or
+no answer is asked again after 2, 4, 8, ... seconds, up to 300, and the
+tenth in a row stops the run. An answer the
 sync was not built for, or a listing with fewer records than NZGD
 counted both before and after it, stops it too.
 

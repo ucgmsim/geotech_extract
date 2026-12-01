@@ -1310,6 +1310,35 @@ class Store:
             ).fetchone()
         return count
 
+    def listed_of_type(self, run_id: int) -> dict[str, int]:
+        """Count the records in a run's listing by type.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        dict[str, int]
+            For each type the listing gave, by type, how many records it
+            gave of it.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        refusal = self._cannot_read(f"the listing of run {run_id}")
+        with self._refusing(refusal) as connection:
+            return dict(
+                connection.execute(
+                    "SELECT type, count(*) FROM listed_record WHERE run_id = ?"
+                    " GROUP BY type ORDER BY type",
+                    (run_id,),
+                ).fetchall()
+            )
+
     def listed_records(self, run_id: int) -> Iterator[ListedRecord]:
         """Read a run's listing, record by record.
 

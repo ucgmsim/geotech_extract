@@ -426,6 +426,19 @@ def test_a_page_is_added_and_read_back(tmp_path: Path) -> None:
         assert store.listed_count(other.run_id) == 0
 
 
+def test_the_listing_is_counted_by_type(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        assert store.listed_of_type(run.run_id) == {}
+
+        store.add_listed_page(
+            run.run_id, [_record(3), _record(4, kind="BH"), _record(5)]
+        )
+
+        assert store.listed_of_type(run.run_id) == {"BH": 1, "CPT": 2}
+        assert store.listed_of_type(7) == {}
+
+
 def test_the_fields_are_kept_as_listed(tmp_path: Path) -> None:
     listed = _record(3)
 
@@ -1000,6 +1013,7 @@ READS = {
     "not_before": lambda store: store.not_before(),
     "last_listed_id": lambda store: store.last_listed_id(1),
     "listed_count": lambda store: store.listed_count(1),
+    "listed_of_type": lambda store: store.listed_of_type(1),
     "listed_records": lambda store: list(store.listed_records(1)),
     "known_records": lambda store: list(store.known_records()),
     "known_files": lambda store: list(store.known_files()),
