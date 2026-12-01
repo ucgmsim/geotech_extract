@@ -641,8 +641,11 @@ Changes that alter what the package produces or how it is used.
   `--plan-only`. The key is read from `NZGD_API_KEY`; the client asks at
   most 250 requests in any 300 s, one at a time, and the wait NZGD asks
   for with a 429 is kept for a run begun after a stop. A run that stops is taken
-  up where it stopped by the next, if it began less than 24 hours before.
-  The report names the safeguards the plan trips, whose limits
+  up where it stopped by the next, if it began less than 24 hours before
+  and keeps the files of the types configured now. More known records
+  missing from the listing than `max_records_gone` stop the run before
+  any is asked for, and one that NZGD still gives stops it at once. The
+  report names the safeguards the plan trips, whose limits
   `[source.sync]` sets. See "Keeping a mirror of NZGD" in the README.
 - `gex extract --only dilatometer`: the flat dilatometer tests of the
   records of type `DMT` are read from their workbooks into

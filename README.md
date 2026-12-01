@@ -609,7 +609,11 @@ the plan, the safeguards the plan trips, the records that the listing
 lacked, and everything that happened in the run. A known record that the
 listing lacks is asked for directly: if NZGD does not give it, it is
 first missed, and when a run before missed it too, it is no longer
-listed. The safeguards are: more files to archive than
+listed. If NZGD still gives one, the run stops at once, since the
+listing cannot then be trusted; and if more known records are missing
+from the listing than `max_records_gone`, the run stops before it asks
+for any (with `--allow-large-plan` it asks for them all). The
+safeguards are: more files to archive than
 `max_archived_files`, more records no longer listed than
 `max_records_gone`, a record with files in the mirror that left the
 configured types, a held file that is to leave the mirror but is already

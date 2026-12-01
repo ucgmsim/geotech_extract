@@ -7,10 +7,11 @@ Before anything is asked, the configuration is checked (the source must be
 ``nzgd``, with ``source.root`` and ``source.types``); the source's folders
 are made if absent; the source's lock is held exclusively for the whole run;
 the API key is read from the environment variable ``NZGD_API_KEY`` (and
-refused if a request header cannot carry it); and the store is opened.
-Then the run of kind ``run`` that has not ended is taken up
-at its phase if it began less than 24 hours ago and keeps the files of the
-types configured now (a run records its types when it begins). Otherwise it
+refused if a request header cannot carry it); and the store is opened. A
+run is refused while a baseline has not ended: both write the plan and,
+later, the mirror. Then the run of kind ``run`` that has not ended is taken
+up at its phase if it began less than 24 hours ago and keeps the files of
+the types configured now (a run records its types when it begins). Otherwise it
 is ended as :data:`~geotech_extract.sync.model.STOPPED`, with the note
 ``abandoned`` if it began earlier or ``the configured types changed``, and a
 new run is begun, with an event that says why.
@@ -21,7 +22,10 @@ The phases, each of which a run taken up goes on from:
    (:func:`~geotech_extract.sync.listing.list_all`); a listing that stopped
    goes on after the last record it stored.
 2. ``COMPARE``: each known record that the listing lacks is asked for
-   directly and the answer noted, unless the run noted it before; then the
+   directly and the answer noted, unless the run noted it before. If more
+   are missing than ``source.sync.max_records_gone``, the run stops before
+   any is asked, unless ``--allow-large-plan`` is given; the first that
+   still answers stops it at once (the listing cannot be trusted). Then the
    listing is compared with the store and the mirror
    (:func:`~geotech_extract.sync.compare.compare`).
 3. ``PLAN``: the plan is stored, and written to ``plan.tsv`` beside
@@ -156,19 +160,20 @@ def run(
     SyncStop
         Without ``plan_only``, before anything is asked or made; if the key
         holds a character a request header cannot carry, before anything is
-        asked and no run is begun (the words hold nothing of the key); if the
-        run not ended is at a phase this version does not carry out; or if
-        the run must stop (the API refuses the key or answers what is not
-        expected, the listing is short, the comparison meets what it was
-        not built for).
+        asked and no run is begun (the words hold nothing of the key); if a
+        baseline has not ended, or the run not ended is at a phase this
+        version does not carry out, before anything is asked; or if the run
+        must stop (the API refuses the key or answers what is not expected,
+        the listing is short, more known records are missing from it than
+        ``max_records_gone`` without ``allow_large_plan``, one that is
+        missing still answers, the comparison meets what it was not built
+        for).
     LockHeldError
         If another holds the source's lock. Nothing is asked.
     MissingSecretError
         If ``NZGD_API_KEY`` is not set. Nothing is asked, and no run begun.
     StoreError
         If the store cannot be opened or refuses a write.
-    UnstorableName
-        If a listed file's name cannot be stored.
     """
     if config.source != SOURCE:
         raise ConfigError(
@@ -197,6 +202,13 @@ def run(
                 Limiter(store, clock=clock, sleep=sleep),
                 sleep=sleep,
             )
+            baseline = store.unfinished_run(model.KIND_BASELINE)
+            if baseline is not None:
+                raise SyncStop(
+                    f"the baseline {baseline.name} has not ended; a run waits for"
+                    " it, since both write the plan and, later, the mirror; nothing"
+                    " was asked"
+                )
             current = _current_run(store, clock, types)
             planning = _Planning(
                 api=api,
@@ -445,10 +457,27 @@ class _Planning:
         return actions
 
     def _ask_for_the_missing(self) -> None:
-        """Ask for each known record the listing lacks, unless the run did."""
+        """Ask for each known record the listing lacks, unless the run did.
+
+        Raises
+        ------
+        SyncStop
+            Before any is asked, if more are missing than
+            ``max_records_gone`` and ``--allow-large-plan`` was not given; or
+            at the first that answers, which is noted.
+        """
         run_id = self.run.run_id
+        missing = compare.missing_records(self.store, run_id)
+        limit = self.limits.max_records_gone
+        if len(missing) > limit and not self.allow_large_plan:
+            raise SyncStop(
+                f"{len(missing)} known records are missing from the listing, more"
+                f" than the limit of {limit} (source.sync.max_records_gone); none"
+                " was asked for. The listing may be wrong: look at it, and give"
+                " --allow-large-plan to ask for them all"
+            )
         noted = self.store.misses(run_id)
-        for record_id in compare.missing_records(self.store, run_id):
+        for record_id in missing:
             if record_id in noted:
                 continue
             answered = self.api.record_exists(record_id)
@@ -458,6 +487,12 @@ class _Planning:
                 record_id,
                 "answered" if answered else "did not answer",
             )
+            if answered:
+                raise SyncStop(
+                    f"record {record_id} is known as listed and the listing lacks"
+                    " it, yet it answers when asked for directly: the listing"
+                    " cannot be trusted"
+                )
 
     def _plan(self, actions: Sequence[Action]) -> None:
         """Store the plan, and write it and the report to the run's folder.

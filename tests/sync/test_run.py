@@ -1,4 +1,5 @@
 import dataclasses
+import json
 import logging
 from collections import Counter
 from collections.abc import Mapping
@@ -419,6 +420,122 @@ def test_a_run_at_a_phase_this_version_does_not_carry_out_stops(
 
     assert site.fake.requests == []
     assert site.runs() == [(1, model.FETCH, "")]
+
+
+def test_a_run_is_refused_while_a_baseline_is_unfinished(tmp_path: Path) -> None:
+    site = _site(tmp_path, _rows())
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        baseline = store.begin_run(
+            model.KIND_BASELINE, "1.2.3", _utc(START - 60), types=TYPES
+        )
+
+    with pytest.raises(SyncStop, match=f"baseline {baseline.name} has not ended"):
+        site.run()
+
+    assert site.fake.requests == []
+    assert site.runs() == [(1, model.LIST, "")]
+    with hold(site.layout.lock, shared=False, holder="after"):
+        pass
+
+
+# Known records that the listing lacks.
+
+LISTING_OF_NOTHING = {
+    1: b"0",
+    2: json.dumps({"value": []}).encode(),
+    3: b"0",
+}
+"""An API that counts nothing and lists nothing: requests 1 to 3 of a run."""
+
+
+def _knowing(site: Site, record_ids: range) -> None:
+    """Make the site's store know records as listed, in one transaction."""
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        connection = store.connection_for_tests
+        connection.execute("BEGIN")
+        for record_id in record_ids:
+            prepared.add_known_record(store, record_id)
+        connection.execute("COMMIT")
+
+
+def test_more_records_missing_than_the_limit_stop_the_run_before_any_is_asked(
+    tmp_path: Path,
+) -> None:
+    # The reviewer's first probe: an API that counts and lists nothing, and
+    # a store that knows 1,000 records.
+    site = _site(tmp_path, [])
+    _knowing(site, range(1, 1001))
+
+    with pytest.raises(SyncStop) as raised:
+        site.run()
+
+    words = str(raised.value)
+    assert "1000 known records are missing from the listing" in words
+    assert "more than the limit of 20 (source.sync.max_records_gone)" in words
+    assert "none was asked for" in words
+    assert "--allow-large-plan" in words
+    assert [request.path for request in site.fake.requests] == [
+        "/Investigation/$count",
+        "/Investigation",
+        "/Investigation/$count",
+    ]
+    assert site.runs() == [(1, model.COMPARE, "")]
+    assert site.events(1) == ["listed", "stopped"]
+    with Store(site.layout.store) as store:
+        assert store.misses(1) == {}
+
+
+def test_as_many_records_missing_as_the_limit_are_asked_for(tmp_path: Path) -> None:
+    site = _site(tmp_path, [])
+    _knowing(site, range(1, 21))
+
+    site.run()
+
+    assert len(site.fake.requests) == 3 + 20
+    assert _kinds(site.plan()) == {(model.MARK, "record first missed"): 20}
+
+
+@pytest.mark.parametrize(
+    ("known", "allow_large_plan"), [(1000, True), (5, False)], ids=["1000", "5"]
+)
+def test_the_first_missing_record_that_answers_stops_the_run_at_once(
+    tmp_path: Path, known: int, allow_large_plan: bool
+) -> None:
+    # The reviewer's second probe: the known records all still answer.
+    site = _site(tmp_path, [record(n, "BH") for n in range(1, known + 1)])
+    for n, body in LISTING_OF_NOTHING.items():
+        site.fake.answer(n, 200, body=body)
+    _knowing(site, range(1, known + 1))
+
+    with pytest.raises(SyncStop, match="record 1 is known as listed") as raised:
+        site.run(allow_large_plan=allow_large_plan)
+
+    assert "answers when asked for directly" in str(raised.value)
+    assert [request.path for request in site.fake.requests[3:]] == ["/Investigation/1"]
+    assert site.runs() == [(1, model.COMPARE, "")]
+    with Store(site.layout.store) as store:
+        assert store.misses(1) == {1: True}
+
+
+def test_an_api_with_no_records_and_a_store_that_knows_none_plans_nothing(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, [])
+
+    site.run()
+
+    assert [request.path for request in site.fake.requests] == [
+        "/Investigation/$count",
+        "/Investigation",
+        "/Investigation/$count",
+    ]
+    assert site.plan() == []
+    assert site.runs() == [(1, model.PLANNED, "")]
+    assert "NZGD counted 0 records before the listing and 0 after" in _flat(
+        site.report()
+    )
 
 
 def test_a_name_that_cannot_be_stored_stops_the_run_in_the_comparison(
