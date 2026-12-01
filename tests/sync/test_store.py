@@ -23,6 +23,7 @@ LATER = "2026-12-01T11:00:00Z"
 FILE_A = "11111111-1111-1111-1111-111111111111"
 FILE_B = "22222222-2222-2222-2222-222222222222"
 FILE_C = "33333333-3333-3333-3333-333333333333"
+TYPES = ("CPT",)
 
 
 def _fields(record_id: int, **changes: object) -> dict[str, object]:
@@ -88,7 +89,7 @@ def test_the_tables_are_made_once_and_found_again(tmp_path: Path) -> None:
     path = tmp_path / "sync.sqlite"
 
     with Store(path) as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
     made = _tables(path)
     with Store(path) as store:
         found = store.unfinished_run("run")
@@ -179,7 +180,7 @@ def test_a_store_in_a_missing_folder_is_refused(tmp_path: Path) -> None:
 def test_a_run_is_begun_found_unfinished_and_ended(tmp_path: Path) -> None:
     path = tmp_path / "sync.sqlite"
     with Store(path) as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
 
         assert run == Run(
             run_id=1,
@@ -187,6 +188,7 @@ def test_a_run_is_begun_found_unfinished_and_ended(tmp_path: Path) -> None:
             name="20261201T102030Z-1",
             phase=model.LIST,
             started_at=NOW,
+            types=TYPES,
         )
         assert store.unfinished_run("run") == run
         assert store.unfinished_run("baseline") is None
@@ -199,7 +201,7 @@ def test_a_run_is_begun_found_unfinished_and_ended(tmp_path: Path) -> None:
         store.end_run(run.run_id, model.PLANNED, LATER, note="a plan made")
         assert store.unfinished_run("run") is None
 
-        later = store.begin_run("run", "1.2.3", LATER)
+        later = store.begin_run("run", "1.2.3", LATER, types=TYPES)
         assert later.run_id == 2
         assert later.name == "20261201T110000Z-2"
 
@@ -214,11 +216,11 @@ def test_a_run_is_begun_found_unfinished_and_ended(tmp_path: Path) -> None:
 
 def test_a_kind_has_one_unfinished_run_at_a_time(tmp_path: Path) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
 
         with pytest.raises(StoreError, match="run 1 of kind 'run' has not ended"):
-            store.begin_run("run", "1.2.3", LATER)
-        baseline = store.begin_run("baseline", "1.2.3", LATER)
+            store.begin_run("run", "1.2.3", LATER, types=TYPES)
+        baseline = store.begin_run("baseline", "1.2.3", LATER, types=TYPES)
 
         assert store.unfinished_run("run") == run
         assert store.unfinished_run("baseline") == baseline
@@ -234,10 +236,10 @@ def test_a_run_of_an_unknown_kind_is_refused_and_nothing_written(
 ) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         for kind in model.RUN_KINDS:
-            store.begin_run(kind, "1.2.3", NOW)
+            store.begin_run(kind, "1.2.3", NOW, types=TYPES)
 
         with pytest.raises(StoreError, match="cannot begin a run of kind 'resting'"):
-            store.begin_run("resting", "1.2.3", LATER)
+            store.begin_run("resting", "1.2.3", LATER, types=TYPES)
 
         assert store.unfinished_run("resting") is None
         assert store.connection_for_tests.execute(
@@ -254,27 +256,30 @@ def test_a_run_of_an_unknown_kind_is_refused_and_nothing_written(
         (lambda store: store.set_phase(7, model.COMPARE), "there is no run 7"),
         (lambda store: store.end_run(7, model.DONE, LATER), "there is no run 7"),
         (lambda store: store.end_run(1, model.DONE, "1 December"), "CHECK"),
-        (lambda store: store.begin_run("baseline", "1.2.3", "today"), "CHECK"),
+        (
+            lambda store: store.begin_run("baseline", "1.2.3", "today", types=TYPES),
+            "CHECK",
+        ),
     ],
 )
 def test_a_phase_or_time_out_of_place_is_refused(
     tmp_path: Path, change: Callable[[Store], object], words: str
 ) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
-        store.begin_run("run", "1.2.3", NOW)
+        store.begin_run("run", "1.2.3", NOW, types=TYPES)
 
         with pytest.raises(StoreError, match=words):
             change(store)
 
         assert store.unfinished_run("run") == Run(
-            1, "run", "20261201T102030Z-1", model.LIST, NOW
+            1, "run", "20261201T102030Z-1", model.LIST, NOW, TYPES
         )
         assert store.unfinished_run("baseline") is None
 
 
 def test_a_run_that_has_ended_stays_ended(tmp_path: Path) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
         store.end_run(run.run_id, model.STOPPED, LATER)
 
         with pytest.raises(StoreError, match="run 1 has ended"):
@@ -283,10 +288,83 @@ def test_a_run_that_has_ended_stays_ended(tmp_path: Path) -> None:
             store.end_run(run.run_id, model.DONE, LATER)
 
 
+def test_a_run_records_its_types_sorted_and_once_each(tmp_path: Path) -> None:
+    path = tmp_path / "sync.sqlite"
+    with Store(path) as store:
+        run = store.begin_run("run", "1.2.3", NOW, types=["SCP", "CPT", "SCP"])
+        assert run.types == ("CPT", "SCP")
+        none = store.begin_run("baseline", "1.2.3", NOW, types=[])
+        assert none.types == ()
+
+    with Store(path) as store:
+        assert store.unfinished_run("run") == run
+        assert store.unfinished_run("baseline") == none
+        assert store.connection_for_tests.execute(
+            "SELECT types FROM run ORDER BY run_id"
+        ).fetchall() == [('["CPT","SCP"]',), ("[]",)]
+
+
+def test_a_run_of_a_type_that_is_not_a_text_is_refused(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        with pytest.raises(StoreError, match="types"):
+            store.begin_run("run", "1.2.3", NOW, types=["CPT", 5])  # ty: ignore[invalid-argument-type]
+
+        assert store.unfinished_run("run") is None
+
+
+def _end(store: Store, run_id: int) -> None:
+    store.end_run(run_id, model.PLANNED, LATER)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda store, run_id: store.add_listed_page(run_id, [_record(3)]),
+        lambda store, run_id: store.note_miss(run_id, 3, answered=False),
+        lambda store, run_id: store.set_actions(run_id, []),
+        lambda store, run_id: store.set_counts(run_id, before=1),
+    ],
+    ids=["a page", "a miss", "a plan", "the counts"],
+)
+def test_a_run_that_has_ended_takes_no_listing_miss_plan_or_count(
+    tmp_path: Path, write: Callable[[Store, int], object]
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        store.set_counts(run.run_id, before=7)
+        _end(store, run.run_id)
+        connection = store.connection_for_tests
+        before = [
+            connection.execute(f"SELECT * FROM {table}").fetchall()
+            for table in ("run", "listed_record", "miss", "action")
+        ]
+
+        with pytest.raises(StoreError, match="run 1 has ended"):
+            write(store, run.run_id)
+
+        after = [
+            connection.execute(f"SELECT * FROM {table}").fetchall()
+            for table in ("run", "listed_record", "miss", "action")
+        ]
+        assert after == before
+
+
+def test_an_event_may_be_added_to_a_run_that_has_ended(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        _end(store, run.run_id)
+
+        store.add_event(run.run_id, "noted", "after the end", now=LATER)
+
+        assert store.events(run.run_id) == [
+            (LATER, "noted", None, None, "after the end")
+        ]
+
+
 def test_the_counts_are_set_one_at_a_time_and_kept(tmp_path: Path) -> None:
     path = tmp_path / "sync.sqlite"
     with Store(path) as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
         assert store.counts(run.run_id) == (None, None)
 
         store.set_counts(run.run_id, before=120)
@@ -325,8 +403,8 @@ def test_a_page_is_added_and_read_back(tmp_path: Path) -> None:
     page_2 = [_record(8), _record(4, kind="SCPT")]
 
     with Store(path) as store:
-        run = store.begin_run("run", "1.2.3", NOW)
-        other = store.begin_run("baseline", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        other = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
         assert store.last_listed_id(run.run_id) == 0
         assert store.listed_count(run.run_id) == 0
 
@@ -351,7 +429,7 @@ def test_the_fields_are_kept_as_listed(tmp_path: Path) -> None:
     listed = _record(3)
 
     with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
         store.add_listed_page(run.run_id, [listed])
         (read,) = store.listed_records(run.run_id)
 
@@ -370,7 +448,7 @@ def test_a_file_id_listed_twice_in_a_record_is_kept_as_listed(
     )
 
     with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
         store.add_listed_page(run.run_id, [listed])
 
         assert list(store.listed_records(run.run_id)) == [listed]
@@ -393,7 +471,7 @@ def test_a_page_that_cannot_be_kept_whole_is_not_kept_at_all(
 ) -> None:
     first = _record(3, _listed_file(FILE_A, "a.pdf"))
     with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
         store.add_listed_page(run.run_id, [first])
 
         with pytest.raises(StoreError, match="record [378]"):
@@ -447,8 +525,8 @@ def test_actions_are_set_read_back_in_order_and_replaced(tmp_path: Path) -> None
     ]
     path = tmp_path / "sync.sqlite"
     with Store(path) as store:
-        run = store.begin_run("run", "1.2.3", NOW)
-        other = store.begin_run("baseline", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        other = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
         store.set_actions(other.run_id, actions[:1])
 
         store.set_actions(run.run_id, actions)
@@ -458,10 +536,6 @@ def test_actions_are_set_read_back_in_order_and_replaced(tmp_path: Path) -> None
         assert connection.execute("SELECT DISTINCT done_at FROM action").fetchall() == [
             (None,)
         ]
-        # When an action was carried out is kept beside it, unread by actions().
-        connection.execute("UPDATE action SET done_at = ? WHERE seq = 1", (LATER,))
-        assert store.actions(run.run_id) == actions
-
         store.set_actions(run.run_id, actions[2:])
         assert store.actions(run.run_id) == actions[2:]
         store.set_actions(run.run_id, [])
@@ -469,10 +543,32 @@ def test_actions_are_set_read_back_in_order_and_replaced(tmp_path: Path) -> None
         assert store.actions(other.run_id) == actions[:1]
 
 
+def test_a_plan_of_which_an_action_is_done_is_not_replaced(tmp_path: Path) -> None:
+    actions = [
+        Action(model.MARK, 3, None, None, None, "new record"),
+        Action(model.FETCH, 3, FILE_A, None, "mirror/3/a.pdf", "new file"),
+    ]
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        store.set_actions(run.run_id, actions)
+        connection = store.connection_for_tests
+        # When an action was carried out is kept beside it, unread by actions().
+        connection.execute("UPDATE action SET done_at = ? WHERE seq = 2", (LATER,))
+        assert store.actions(run.run_id) == actions
+
+        with pytest.raises(StoreError, match="action 2 of its plan is done"):
+            store.set_actions(run.run_id, actions[:1])
+
+        assert store.actions(run.run_id) == actions
+        assert connection.execute(
+            "SELECT seq, done_at FROM action ORDER BY seq"
+        ).fetchall() == [(1, None), (2, LATER)]
+
+
 def test_a_plan_with_an_unknown_kind_of_action_is_not_kept(tmp_path: Path) -> None:
     kept = [Action(model.MARK, 3, None, None, None, "new record")]
     with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
         store.set_actions(run.run_id, kept)
 
         with pytest.raises(StoreError, match="CHECK"):
@@ -492,8 +588,8 @@ def test_a_plan_with_an_unknown_kind_of_action_is_not_kept(tmp_path: Path) -> No
 def test_a_miss_is_noted_and_read(tmp_path: Path) -> None:
     path = tmp_path / "sync.sqlite"
     with Store(path) as store:
-        run = store.begin_run("run", "1.2.3", NOW)
-        other = store.begin_run("baseline", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        other = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
         _add_known_record(store, 3, run.run_id)
         _add_known_record(store, 5, run.run_id)
 
@@ -507,16 +603,26 @@ def test_a_miss_is_noted_and_read(tmp_path: Path) -> None:
 
         with pytest.raises(StoreError, match="record 3"):
             store.note_miss(run.run_id, 3, answered=True)
-        with pytest.raises(StoreError, match="record 9"):
-            store.note_miss(run.run_id, 9, answered=False)
+        with pytest.raises(StoreError, match="there is no run 7"):
+            store.note_miss(7, 3, answered=False)
         assert store.misses(run.run_id) == {3: False, 5: True}
+
+
+def test_a_miss_of_a_record_the_store_does_not_know_is_noted(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+
+        store.note_miss(run.run_id, 9, answered=False)
+
+        assert store.misses(run.run_id) == {9: False}
+        assert list(store.known_records()) == []
 
 
 def test_an_event_is_added_and_read(tmp_path: Path) -> None:
     path = tmp_path / "sync.sqlite"
     with Store(path) as store:
-        run = store.begin_run("run", "1.2.3", NOW)
-        other = store.begin_run("baseline", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        other = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
         store.add_event(
             run.run_id, "fetched", "a.pdf fetched", record_id=3, file_id=FILE_A, now=NOW
         )
@@ -540,7 +646,7 @@ def test_no_signed_link_or_key_is_written_into_the_store(
     link = "https://example.invalid/c/a.pdf?sv=1&sig=MADEUPSIG"
     path = tmp_path / "sync.sqlite"
     with Store(path) as store:
-        run = store.begin_run("run", "1.2.3", NOW)
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
         store.add_event(run.run_id, f"refused {key}", f"GET {link} gave 403", now=NOW)
         store.end_run(run.run_id, model.STOPPED, LATER, note=f"{link} with {key}")
 
@@ -557,7 +663,7 @@ def test_no_signed_link_or_key_is_written_into_the_store(
 
 def test_known_records_and_files_are_read_from_their_tables(tmp_path: Path) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW)
+        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
         connection = store.connection_for_tests
         _add_known_record(store, 5, run.run_id, status=model.NOT_LISTED)
         _add_known_record(store, 3, run.run_id)
@@ -583,8 +689,24 @@ def test_known_records_and_files_are_read_from_their_tables(tmp_path: Path) -> N
         files_of_3 = list(store.known_files(3))
 
     assert records == [
-        KnownRecord(3, "CPT", _fields(3), model.LISTED, None),
-        KnownRecord(5, "CPT", _fields(5), model.NOT_LISTED, run.run_id),
+        KnownRecord(
+            3,
+            "CPT",
+            _fields(3),
+            model.LISTED,
+            None,
+            first_seen_run=run.run_id,
+            last_seen_run=run.run_id,
+        ),
+        KnownRecord(
+            5,
+            "CPT",
+            _fields(5),
+            model.NOT_LISTED,
+            run.run_id,
+            first_seen_run=run.run_id,
+            last_seen_run=run.run_id,
+        ),
     ]
     held = KnownFile(
         file_id=FILE_B,
@@ -603,14 +725,105 @@ def test_known_records_and_files_are_read_from_their_tables(tmp_path: Path) -> N
         checked_at=LATER,
         place="mirror/3/a.pdf",
     )
-    to_fetch = KnownFile(
-        FILE_A, 3, "c.pdf", None, None, True, None, model.TO_FETCH, *([None] * 7)
-    )
-    not_held = KnownFile(
-        FILE_C, 5, "b.pdf", None, None, False, None, model.NOT_HELD, *([None] * 7)
+    to_fetch = _bare_file(FILE_A, 3, "c.pdf", listed=True, status=model.TO_FETCH)
+    not_held = dataclasses.replace(
+        _bare_file(FILE_C, 5, "b.pdf", listed=False, status=model.NOT_HELD),
+        is_deleted=True,
     )
     assert files == [to_fetch, held, not_held]
     assert files_of_3 == [to_fetch, held]
+
+
+def _bare_file(
+    file_id: str, record_id: int, name: str, *, listed: bool, status: str
+) -> KnownFile:
+    """A known file of which nothing more is known, built as before the
+    columns original_name, created_on, is_deleted and fetched_at were read."""
+    return KnownFile(
+        file_id,
+        record_id,
+        name,
+        None,
+        None,
+        listed,
+        None,
+        status,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+def _columns(store: Store, table: str) -> set[str]:
+    return {
+        row[1]
+        for row in store.connection_for_tests.execute(f"PRAGMA table_info({table})")
+    }
+
+
+def test_known_records_and_files_carry_every_column_of_their_tables(
+    tmp_path: Path,
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        assert {field.name for field in dataclasses.fields(KnownRecord)} == _columns(
+            store, "record"
+        )
+        assert {field.name for field in dataclasses.fields(KnownFile)} == _columns(
+            store, "file"
+        )
+        first = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
+        store.end_run(first.run_id, model.DONE, NOW)
+        last = store.begin_run("run", "1.2.3", LATER, types=TYPES)
+        connection = store.connection_for_tests
+        connection.execute(
+            "INSERT INTO record (record_id, type, fields, created_at, status,"
+            " first_seen_run, last_seen_run) VALUES (3, 'CPT', ?, ?, ?, ?, ?)",
+            (json.dumps(_fields(3)), NOW, model.LISTED, first.run_id, last.run_id),
+        )
+        connection.execute(
+            "INSERT INTO file (file_id, record_id, listed_name, original_name,"
+            " created_on, is_deleted, listed, status, fetched_at) VALUES"
+            " (?, 3, 'a.pdf', 'original a.pdf', '2024-11-22T01:02:03.45', 1, 1,"
+            " ?, ?)",
+            (FILE_A, model.ARCHIVED, LATER),
+        )
+
+        (known,) = store.known_records()
+        (held,) = store.known_files()
+
+    assert known == KnownRecord(
+        record_id=3,
+        type="CPT",
+        fields=_fields(3),
+        status=model.LISTED,
+        first_missed_run=None,
+        created_at=NOW,
+        first_seen_run=first.run_id,
+        last_seen_run=last.run_id,
+    )
+    assert (held.original_name, held.created_on, held.is_deleted, held.fetched_at) == (
+        "original a.pdf",
+        "2024-11-22T01:02:03.45",
+        True,
+        LATER,
+    )
+    bare = _bare_file(FILE_A, 3, "a.pdf", listed=True, status=model.HELD)
+    assert (bare.original_name, bare.created_on, bare.is_deleted, bare.fetched_at) == (
+        None,
+        None,
+        False,
+        None,
+    )
+    bare_record = KnownRecord(3, "CPT", {}, model.LISTED, None)
+    assert (
+        bare_record.created_at,
+        bare_record.first_seen_run,
+        bare_record.last_seen_run,
+    ) == (None, None, None)
 
 
 _RECORD_ROW = "INSERT INTO record (record_id, type, fields, status) VALUES "
@@ -633,6 +846,9 @@ _ACTION_ROW = (
         _FILE_ROW + ") VALUES ('f', 4, 'a.pdf', 0, 1, 'held')",
         "UPDATE run SET phase = 'resting'",
         "UPDATE run SET kind = 'resting'",
+        "UPDATE run SET types = 'CPT'",
+        "UPDATE run SET types = '{\"CPT\": 1}'",
+        "UPDATE run SET types = NULL",
         _ACTION_ROW + "(1, 1, 'mark', 3, 'new record', '1 Dec')",
     ],
     ids=[
@@ -644,6 +860,9 @@ _ACTION_ROW = (
         "file of no record",
         "run phase",
         "run kind",
+        "run types not json",
+        "run types not a list",
+        "run types null",
         "action done",
     ],
 )
@@ -651,7 +870,7 @@ def test_the_tables_refuse_what_they_cannot_hold(
     tmp_path: Path, statement: str
 ) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW)
+        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
         _add_known_record(store, 3, run.run_id)
 
         with pytest.raises(sqlite3.IntegrityError):

@@ -9,9 +9,11 @@ are made if absent; the source's lock is held exclusively for the whole run;
 the API key is read from the environment variable ``NZGD_API_KEY`` (and
 refused if a request header cannot carry it); and the store is opened.
 Then the run of kind ``run`` that has not ended is taken up
-at its phase if it began less than 24 hours ago, or ended as
-:data:`~geotech_extract.sync.model.STOPPED` (note ``abandoned``) if it began
-earlier, in which case a new run is begun.
+at its phase if it began less than 24 hours ago and keeps the files of the
+types configured now (a run records its types when it begins). Otherwise it
+is ended as :data:`~geotech_extract.sync.model.STOPPED`, with the note
+``abandoned`` if it began earlier or ``the configured types changed``, and a
+new run is begun, with an event that says why.
 
 The phases, each of which a run taken up goes on from:
 
@@ -86,6 +88,8 @@ EVENT_TAKEN_UP = "taken up"
 """The kind of the event of a run taken up after a stop."""
 EVENT_ABANDONED = "abandoned run"
 """The kind of the event of a run begun after another was ended as abandoned."""
+EVENT_TYPES_CHANGED = "types changed"
+"""The kind of the event of a run begun after another, of other types, was ended."""
 
 _TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
 """The phases at which this version takes up a run."""
@@ -228,7 +232,7 @@ def run(
                 Limiter(store, clock=clock, sleep=sleep),
                 sleep=sleep,
             )
-            current = _current_run(store, clock)
+            current = _current_run(store, clock, types)
             planning = _Planning(
                 api=api,
                 store=store,
@@ -272,7 +276,9 @@ def _actions(count: int) -> str:
     return f"{count} action" if count == 1 else f"{count} actions"
 
 
-def _current_run(store: Store, clock: Callable[[], float]) -> Run:
+def _current_run(
+    store: Store, clock: Callable[[], float], types: Collection[str]
+) -> Run:
     """Take up the run not ended, or begin one.
 
     Parameters
@@ -281,12 +287,15 @@ def _current_run(store: Store, clock: Callable[[], float]) -> Run:
         The sync's store.
     clock : Callable[[], float]
         The time, in seconds since the epoch.
+    types : Collection[str]
+        The configured types of record.
 
     Returns
     -------
     Run
-        The run not ended, if it began less than 24 hours ago; else a new
-        run, after the one not ended (if any) is ended as abandoned.
+        The run not ended, if it began less than 24 hours ago and keeps the
+        files of the configured types; else a new run, after the one not
+        ended (if any) is ended as stopped, abandoned or for its types.
 
     Raises
     ------
@@ -297,6 +306,7 @@ def _current_run(store: Store, clock: Callable[[], float]) -> Run:
         If the store refuses a write.
     """
     now = clock()
+    wanted = tuple(sorted(set(types)))
     unfinished = store.unfinished_run(model.KIND_RUN)
     if unfinished is not None and unfinished.phase not in _TAKEN_UP_PHASES:
         raise SyncStop(
@@ -304,9 +314,33 @@ def _current_run(store: Store, clock: Callable[[], float]) -> Run:
             f" {unfinished.phase}, which this version does not carry out; it is"
             " left as it is"
         )
-    if unfinished is not None and now - _seconds(unfinished.started_at) < (
-        ABANDONED_AFTER
-    ):
+    if unfinished is None:
+        return store.begin_run(
+            model.KIND_RUN, geotech_extract.__version__, _utc(now), types=wanted
+        )
+    if now - _seconds(unfinished.started_at) >= ABANDONED_AFTER:
+        note, kind = "abandoned", EVENT_ABANDONED
+        words = "was ended as abandoned"
+        _log.warning(
+            "run %s, begun at %s, was not taken up after 24 hours: ended as abandoned",
+            unfinished.name,
+            unfinished.started_at,
+        )
+    elif unfinished.types != wanted:
+        note, kind = "the configured types changed", EVENT_TYPES_CHANGED
+        words = (
+            f"kept the files of the types {_listed(unfinished.types)}, and was"
+            f" ended: the configured types are now {_listed(wanted)}"
+        )
+        _log.warning(
+            "run %s, begun at %s, kept the files of the types %s; the configured"
+            " types are now %s: it is ended, and a new run begun",
+            unfinished.name,
+            unfinished.started_at,
+            _listed(unfinished.types),
+            _listed(wanted),
+        )
+    else:
         store.add_event(
             unfinished.run_id,
             EVENT_TAKEN_UP,
@@ -314,23 +348,34 @@ def _current_run(store: Store, clock: Callable[[], float]) -> Run:
             now=_utc(now),
         )
         return unfinished
-    if unfinished is not None:
-        store.end_run(unfinished.run_id, model.STOPPED, _utc(now), note="abandoned")
-        _log.warning(
-            "run %s, begun at %s, was not taken up after 24 hours: ended as abandoned",
-            unfinished.name,
-            unfinished.started_at,
-        )
-    current = store.begin_run(model.KIND_RUN, geotech_extract.__version__, _utc(now))
-    if unfinished is not None:
-        store.add_event(
-            current.run_id,
-            EVENT_ABANDONED,
-            f"run {unfinished.name}, begun at {unfinished.started_at} and left"
-            f" unfinished at phase {unfinished.phase}, was ended as abandoned",
-            now=_utc(now),
-        )
+    store.end_run(unfinished.run_id, model.STOPPED, _utc(now), note=note)
+    current = store.begin_run(
+        model.KIND_RUN, geotech_extract.__version__, _utc(now), types=wanted
+    )
+    store.add_event(
+        current.run_id,
+        kind,
+        f"run {unfinished.name}, begun at {unfinished.started_at} and left"
+        f" unfinished at phase {unfinished.phase}, {words}",
+        now=_utc(now),
+    )
     return current
+
+
+def _listed(types: Collection[str]) -> str:
+    """Name types of record for a person.
+
+    Parameters
+    ----------
+    types : Collection[str]
+        The types.
+
+    Returns
+    -------
+    str
+        ``CPT, SCP``; ``none`` if there are none.
+    """
+    return ", ".join(types) if types else "none"
 
 
 @contextmanager

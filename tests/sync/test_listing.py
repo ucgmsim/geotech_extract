@@ -56,7 +56,7 @@ def _rows(count: int) -> list[dict[str, Any]]:
 
 
 def _run(store: Store) -> int:
-    return store.begin_run("run", "1.2.3", NOW).run_id
+    return store.begin_run("run", "1.2.3", NOW, types=TYPES).run_id
 
 
 def _list(fake: FakeNzgd, store: Store, run_id: int) -> None:

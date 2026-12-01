@@ -141,6 +141,11 @@ class KnownRecord:
     first_missed_run : int or None
         The run whose listing first lacked the record since it was last
         listed; None if no listing has lacked it since.
+    created_at : str or None
+        Its ``CreatedOn``, in UTC; None if the source gives none.
+    first_seen_run, last_seen_run : int or None
+        The first and the last run whose listing gave it; None if none did
+        (a record known only from an older catalog).
     """
 
     record_id: int
@@ -148,6 +153,9 @@ class KnownRecord:
     fields: Mapping[str, object]
     status: str
     first_missed_run: int | None
+    created_at: str | None = None
+    first_seen_run: int | None = None
+    last_seen_run: int | None = None
 
 
 @dataclass(frozen=True)
@@ -188,6 +196,15 @@ class KnownFile:
         last checked against the file store's, in UTC.
     place : str or None
         Where our copy is, relative to the source's folder.
+    original_name : str or None
+        The name it was uploaded under, as last listed.
+    created_on : str or None
+        When the source says it was created, as last listed.
+    is_deleted : bool
+        Whether the source flagged it deleted when last listed.
+    fetched_at : str or None
+        When we fetched our copy, in UTC; None for a copy we did not fetch
+        ourselves.
     """
 
     file_id: str
@@ -205,6 +222,10 @@ class KnownFile:
     held_modified_at: str | None
     checked_at: str | None
     place: str | None
+    original_name: str | None = None
+    created_on: str | None = None
+    is_deleted: bool = False
+    fetched_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -252,6 +273,9 @@ class Run:
         The phase it has reached.
     started_at : str
         When it began, in UTC.
+    types : tuple[str, ...]
+        The types of record whose files it keeps, as configured when it
+        began: sorted, each once.
     """
 
     run_id: int
@@ -259,6 +283,7 @@ class Run:
     name: str
     phase: str
     started_at: str
+    types: tuple[str, ...]
 
 
 def run_name(started_at: str, run_id: int) -> str:

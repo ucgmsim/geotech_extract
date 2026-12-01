@@ -39,6 +39,8 @@ a flag is 0 or 1; "-> t" is a foreign key to table ``t``.
 - ``count_before``, ``count_after`` INTEGER or NULL: how many records the
   source said it had before and after the run's listing.
 - ``note`` TEXT: what the run ended with, redacted; empty if nothing.
+- ``types`` TEXT: the types of record whose files the run keeps, as
+  configured when it began: a JSON list of texts, sorted, each once.
 
 ``event``, one row a thing that happened in a run, in the order added:
 
@@ -124,7 +126,7 @@ listed_record. One ``file_id`` may stand twice in a record's list:
 (``run_id``, ``record_id``):
 
 - ``run_id`` INTEGER -> run.
-- ``record_id`` INTEGER -> record.
+- ``record_id`` INTEGER: the record, which the store may not know yet.
 - ``answered`` flag: whether the source still answered when the record was
   asked for directly.
 
@@ -144,15 +146,16 @@ listed_record. One ``file_id`` may stand twice in a record's list:
   first action not done; a plan is written with every one NULL.
 
 The methods of this module write the runs, events, requests, listings,
-misses and plans. The rows of ``record`` and ``file`` are written by the
-baseline and by applying a plan; tests write them through
-:attr:`Store.connection_for_tests`.
+misses and plans. A run that has ended takes no more listing, misses, plan
+or counts, but events; a plan of which an action is done is not replaced.
+The rows of ``record`` and ``file`` are written by the baseline and by
+applying a plan; tests write them through :attr:`Store.connection_for_tests`.
 """
 
 import json
 import logging
 import sqlite3
-from collections.abc import Generator, Iterator, Sequence
+from collections.abc import Collection, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
@@ -270,13 +273,16 @@ def _utc(name: str, *, null: bool = False) -> str:
     return _column(name, "TEXT", check, null=null)
 
 
-def _json(name: str) -> str:
+def _json(name: str, json_type: str | None = None) -> str:
     """Declare a column of JSON text.
 
     Parameters
     ----------
     name : str
         The column's name.
+    json_type : str or None
+        The kind of JSON value it must hold (``array``, ``object``, ...), as
+        SQLite's ``json_type`` names it; None for any.
 
     Returns
     -------
@@ -284,6 +290,8 @@ def _json(name: str) -> str:
         The column's declaration.
     """
     check = f"typeof({name}) = 'text' AND json_valid({name})"
+    if json_type is not None:
+        check += f" AND json_type({name}) = '{json_type}'"
     return _column(name, "TEXT", check, null=False)
 
 
@@ -358,6 +366,7 @@ _SCHEMA = (
     {_integer("count_before", null=True, least=0)},
     {_integer("count_after", null=True, least=0)},
     {_text("note", empty=True)},
+    {_json("types", "array")},
     CHECK ((ended_at IS NULL) = (phase IN {_words(model.WORKING_PHASES)}))
 )""",
     "CREATE UNIQUE INDEX run_unfinished_of_kind ON run (kind) WHERE ended_at IS NULL",
@@ -433,7 +442,7 @@ _SCHEMA = (
     "CREATE INDEX file_of_record ON file (record_id)",
     f"""CREATE TABLE miss (
     {_integer("run_id")} REFERENCES run (run_id),
-    {_integer("record_id")} REFERENCES record (record_id),
+    {_integer("record_id")},
     {_flag("answered")},
     PRIMARY KEY (run_id, record_id)
 ) WITHOUT ROWID""",
@@ -455,11 +464,19 @@ _LISTED_FILE_COLUMNS = (
     "file_id, entry_id, name, original_name, size, created_on, last_modified_on,"
     " is_deleted"
 )
+_KNOWN_RECORD_COLUMNS = (
+    "record_id, type, fields, status, first_missed_run, created_at,"
+    " first_seen_run, last_seen_run"
+)
+"""The columns of ``record``, in the order of ``KnownRecord``'s fields."""
 _KNOWN_FILE_COLUMNS = (
     "file_id, record_id, listed_name, listed_size, last_modified_on, listed,"
     " stored_name, status, bytes, sha256, etag, origin, held_modified_at,"
-    " checked_at, place"
+    " checked_at, place, original_name, created_on, is_deleted, fetched_at"
 )
+"""The columns of ``file``, in the order of ``KnownFile``'s fields."""
+_RUN_COLUMNS = "run_id, kind, phase, started_at, types"
+"""The columns of ``run`` that :func:`_run` reads."""
 
 
 class StoreError(RuntimeError):
@@ -688,7 +705,14 @@ class Store:
 
     # Runs.
 
-    def begin_run(self, kind: str, package_version: str, now: str) -> Run:
+    def begin_run(
+        self,
+        kind: str,
+        package_version: str,
+        now: str,
+        *,
+        types: Collection[str],
+    ) -> Run:
         """Begin a run, in phase ``LIST``.
 
         Parameters
@@ -699,6 +723,9 @@ class Store:
             The version of the package that runs it.
         now : str
             The time, in UTC.
+        types : Collection[str]
+            The types of record whose files it keeps, as configured; they
+            are written sorted, each once.
 
         Returns
         -------
@@ -709,10 +736,14 @@ class Store:
         ------
         StoreError
             If the kind is not one of ``model.RUN_KINDS``, a run of the kind
-            has not ended, or the time is not written in UTC. Nothing is
-            written.
+            has not ended, the time is not written in UTC, or a type is not
+            a text. Nothing is written.
         """
-        with self._transaction(f"cannot begin a run of kind {kind!r}") as connection:
+        refusal = f"cannot begin a run of kind {kind!r}"
+        if not all(isinstance(each, str) for each in types):
+            raise StoreError(f"{refusal}: its types must be texts")
+        kept = tuple(sorted(set(types)))
+        with self._transaction(refusal) as connection:
             unfinished = self.unfinished_run(kind)
             if unfinished is not None:
                 raise StoreError(
@@ -720,11 +751,17 @@ class Store:
                     "take it up or end it before another is begun"
                 )
             (run_id,) = connection.execute(
-                "INSERT INTO run (kind, package_version, started_at, phase, note)"
-                " VALUES (?, ?, ?, ?, '') RETURNING run_id",
-                (kind, package_version, now, model.LIST),
+                "INSERT INTO run (kind, package_version, started_at, phase, note,"
+                " types) VALUES (?, ?, ?, ?, '', ?) RETURNING run_id",
+                (
+                    kind,
+                    package_version,
+                    now,
+                    model.LIST,
+                    json.dumps(kept, ensure_ascii=False, separators=(",", ":")),
+                ),
             ).fetchone()
-        return Run(run_id, kind, model.run_name(now, run_id), model.LIST, now)
+        return Run(run_id, kind, model.run_name(now, run_id), model.LIST, now, kept)
 
     def unfinished_run(self, kind: str) -> Run | None:
         """Find the run of a kind that has not ended.
@@ -741,14 +778,21 @@ class Store:
             has ended.
         """
         row = self._connection.execute(
-            "SELECT run_id, phase, started_at FROM run"
+            f"SELECT {_RUN_COLUMNS} FROM run"
             " WHERE kind = ? AND ended_at IS NULL ORDER BY run_id DESC LIMIT 1",
             (kind,),
         ).fetchone()
         if row is None:
             return None
-        run_id, phase, started_at = row
-        return Run(run_id, kind, model.run_name(started_at, run_id), phase, started_at)
+        run_id, found_kind, phase, started_at, types = row
+        return Run(
+            run_id,
+            found_kind,
+            model.run_name(started_at, run_id),
+            phase,
+            started_at,
+            tuple(json.loads(types)),
+        )
 
     def set_phase(self, run_id: int, phase: str) -> None:
         """Record the phase an unfinished run has reached.
@@ -822,10 +866,10 @@ class Store:
         Raises
         ------
         StoreError
-            If there is no such run.
+            If there is no such run, or it has ended.
         """
         with self._transaction(f"cannot set the counts of run {run_id}") as connection:
-            self._ended_at(run_id)
+            self._require_unfinished(run_id)
             connection.execute(
                 "UPDATE run SET count_before = coalesce(?, count_before),"
                 " count_after = coalesce(?, count_after) WHERE run_id = ?",
@@ -869,7 +913,7 @@ class Store:
         file_id: str | None = None,
         now: str,
     ) -> None:
-        """Record something that happened in a run.
+        """Record something that happened in a run, ended or not.
 
         Parameters
         ----------
@@ -979,13 +1023,13 @@ class Store:
         Raises
         ------
         StoreError
-            If there is no such run, or a record of the page is already in
-            the run's listing (or twice in the page), or its fields cannot be
-            written as JSON. Nothing of the page is kept.
+            If there is no such run, or it has ended, or a record of the page
+            is already in the run's listing (or twice in the page), or its
+            fields cannot be written as JSON. Nothing of the page is kept.
         """
         refusal = f"cannot add a page to the listing of run {run_id}"
         with self._transaction(refusal) as connection:
-            self._ended_at(run_id)
+            self._require_unfinished(run_id)
             for record in records:
                 already = connection.execute(
                     "SELECT 1 FROM listed_record WHERE run_id = ? AND record_id = ?",
@@ -1074,6 +1118,11 @@ class Store:
     def listed_records(self, run_id: int) -> Iterator[ListedRecord]:
         """Read a run's listing, record by record.
 
+        The records are read while they are yielded. Do not write to the
+        tables ``listed_record`` and ``listed_file`` while iterating: SQLite
+        leaves undefined what a read that is open then sees. Collect what is
+        read first, and write after.
+
         Parameters
         ----------
         run_id : int
@@ -1131,10 +1180,14 @@ class Store:
     def known_records(self) -> Iterator[KnownRecord]:
         """Read the records the store knows.
 
+        The records are read while they are yielded. Do not write to the
+        table ``record`` while iterating: SQLite leaves undefined what a read
+        that is open then sees. Collect what is read first, and write after.
+
         Yields
         ------
         KnownRecord
-            Each record, by id.
+            Each record, by id, with every column of its row.
         """
         for (
             record_id,
@@ -1142,16 +1195,29 @@ class Store:
             fields,
             status,
             first_missed_run,
+            created_at,
+            first_seen_run,
+            last_seen_run,
         ) in self._connection.execute(
-            "SELECT record_id, type, fields, status, first_missed_run FROM record"
-            " ORDER BY record_id"
+            f"SELECT {_KNOWN_RECORD_COLUMNS} FROM record ORDER BY record_id"
         ):
             yield KnownRecord(
-                record_id, record_type, json.loads(fields), status, first_missed_run
+                record_id=record_id,
+                type=record_type,
+                fields=json.loads(fields),
+                status=status,
+                first_missed_run=first_missed_run,
+                created_at=created_at,
+                first_seen_run=first_seen_run,
+                last_seen_run=last_seen_run,
             )
 
     def known_files(self, record_id: int | None = None) -> Iterator[KnownFile]:
         """Read the files the store knows.
+
+        The files are read while they are yielded. Do not write to the table
+        ``file`` while iterating: SQLite leaves undefined what a read that is
+        open then sees. Collect what is read first, and write after.
 
         Parameters
         ----------
@@ -1161,7 +1227,8 @@ class Store:
         Yields
         ------
         KnownFile
-            Each file, by record and then by file id.
+            Each file, by record and then by file id, with every column of
+            its row.
         """
         if record_id is None:
             rows = self._connection.execute(
@@ -1189,6 +1256,10 @@ class Store:
             held_modified_at,
             checked_at,
             place,
+            original_name,
+            created_on,
+            is_deleted,
+            fetched_at,
         ) in rows:
             yield KnownFile(
                 file_id=file_id,
@@ -1206,17 +1277,21 @@ class Store:
                 held_modified_at=held_modified_at,
                 checked_at=checked_at,
                 place=place,
+                original_name=original_name,
+                created_on=created_on,
+                is_deleted=bool(is_deleted),
+                fetched_at=fetched_at,
             )
 
     def note_miss(self, run_id: int, record_id: int, answered: bool) -> None:
-        """Note that a run's listing lacked a known record, and how it was asked.
+        """Note that a run's listing lacked a record, and how it was asked.
 
         Parameters
         ----------
         run_id : int
             The run.
         record_id : int
-            The known record that its listing lacked.
+            The record that its listing lacked; the store need not know it.
         answered : bool
             Whether the source still answered when the record was asked for
             directly.
@@ -1224,12 +1299,12 @@ class Store:
         Raises
         ------
         StoreError
-            If there is no such run, the record is not known, or the run has
-            already noted it.
+            If there is no such run, or it has ended, or the run has already
+            noted the record.
         """
         refusal = f"cannot note that run {run_id} missed record {record_id}"
         with self._transaction(refusal) as connection:
-            self._ended_at(run_id)
+            self._require_unfinished(run_id)
             connection.execute(
                 "INSERT INTO miss (run_id, record_id, answered) VALUES (?, ?, ?)",
                 (run_id, record_id, answered),
@@ -1274,11 +1349,23 @@ class Store:
         Raises
         ------
         StoreError
-            If there is no such run, or an action is not of a known kind.
-            The plan the run had is kept.
+            If there is no such run, or it has ended, or an action of the
+            plan it has is done, or an action is not of a known kind. The
+            plan the run had is kept.
         """
-        with self._transaction(f"cannot set the plan of run {run_id}") as connection:
-            self._ended_at(run_id)
+        refusal = f"cannot set the plan of run {run_id}"
+        with self._transaction(refusal) as connection:
+            self._require_unfinished(run_id)
+            done = connection.execute(
+                "SELECT seq FROM action WHERE run_id = ? AND done_at IS NOT NULL"
+                " ORDER BY seq LIMIT 1",
+                (run_id,),
+            ).fetchone()
+            if done is not None:
+                raise StoreError(
+                    f"{refusal}: action {done[0]} of its plan is done, and a plan"
+                    " being carried out is not replaced"
+                )
             connection.execute("DELETE FROM action WHERE run_id = ?", (run_id,))
             connection.executemany(
                 "INSERT INTO action (run_id, seq, kind, record_id, file_id, source,"

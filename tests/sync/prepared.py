@@ -23,6 +23,7 @@ the baseline will, and a run's listing through ``add_listed_page``.
 
 import dataclasses
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 from geotech_extract.sync import model
@@ -36,6 +37,8 @@ NOW = "2026-12-01T10:20:30Z"
 """The time the helpers begin and end runs at."""
 PACKAGE_VERSION = "1.2.3"
 """The package version the helpers' runs are begun with."""
+TYPES = ("CPT",)
+"""The types the helpers' runs are begun with unless a test says otherwise."""
 LAST_MODIFIED = "2025-01-02T03:04:05.6"
 """A listed file's ``LastModifiedOn`` unless a test says otherwise."""
 SIZE = 1234
@@ -70,9 +73,9 @@ def listed_record(
     return ListedRecord(record_id, record_type, fields, files)
 
 
-def begin_run(store: Store) -> int:
-    """Begin a run of kind ``run`` and give its id."""
-    return store.begin_run(model.KIND_RUN, PACKAGE_VERSION, NOW).run_id
+def begin_run(store: Store, types: Sequence[str] = TYPES) -> int:
+    """Begin a run of kind ``run`` of ``types`` and give its id."""
+    return store.begin_run(model.KIND_RUN, PACKAGE_VERSION, NOW, types=types).run_id
 
 
 def ended_run(store: Store) -> int:

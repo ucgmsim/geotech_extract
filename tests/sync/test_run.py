@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 from collections import Counter
 from collections.abc import Mapping
@@ -338,7 +339,7 @@ def test_an_unfinished_run_is_taken_up_within_a_day_and_abandoned_after(
     site = _site(tmp_path, _rows())
     site.layout.create()
     with Store(site.layout.store) as store:
-        store.begin_run(model.KIND_RUN, "1.2.3", _utc(START - age))
+        store.begin_run(model.KIND_RUN, "1.2.3", _utc(START - age), types=TYPES)
 
     site.run()
 
@@ -353,13 +354,64 @@ def test_an_unfinished_run_is_taken_up_within_a_day_and_abandoned_after(
         assert site.events(1)[0] == "taken up"
 
 
+def _with_types(site: Site, *types: str) -> None:
+    site.config = dataclasses.replace(
+        site.config, source_options={**site.config.source_options, "types": list(types)}
+    )
+
+
+def test_a_run_unfinished_under_other_types_is_ended_and_a_new_one_begun(
+    tmp_path: Path,
+) -> None:
+    # The reviewer's probe: 60 held records; a run with the wrong types is
+    # stopped after its first page, and the next, with the right types, is
+    # begun ten minutes later.
+    rows = [
+        record(n, "CPT", files=[file_entry(file_id(n), f"made-up {n}.pdf")])
+        for n in range(1, 61)
+    ]
+    site = _site(tmp_path, rows)
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        prepared.hold(
+            store,
+            *(parse_record(row, TYPES) for row in rows),
+            mirror=site.layout.mirror,
+        )
+    _with_types(site, "BH")
+    # Request 1 is the count, 2 the first page; the second page fails.
+    for n in range(3, 13):
+        site.fake.fail(n)
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        site.run()
+    assert site.runs() == [(1, model.LIST, "")]
+    _with_types(site, *TYPES)
+    site.time.now += 600
+
+    site.run()
+
+    assert site.runs() == [
+        (1, model.STOPPED, "the configured types changed"),
+        (2, model.PLANNED, ""),
+    ]
+    assert site.events(2)[0] == "types changed"
+    assert site.plan() == []
+    assert "Safeguards: none is tripped" in _flat(site.report())
+    with Store(site.layout.store) as store:
+        assert store.connection_for_tests.execute(
+            "SELECT types FROM run ORDER BY run_id"
+        ).fetchall() == [('["BH"]',), ('["CPT"]',)]
+
+
 def test_a_run_at_a_phase_this_version_does_not_carry_out_stops(
     tmp_path: Path,
 ) -> None:
     site = _site(tmp_path, _rows())
     site.layout.create()
     with Store(site.layout.store) as store:
-        run_id = store.begin_run(model.KIND_RUN, "1.2.3", _utc(START - 2 * DAY)).run_id
+        run_id = store.begin_run(
+            model.KIND_RUN, "1.2.3", _utc(START - 2 * DAY), types=TYPES
+        ).run_id
         store.set_phase(run_id, model.FETCH)
 
     with pytest.raises(SyncStop, match="phase fetch"):
