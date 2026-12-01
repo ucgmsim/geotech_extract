@@ -792,8 +792,10 @@ def test_a_file_whose_logs_are_all_refused_gives_no_efficiency(
     default_parameters: BoreholeParameters,
 ) -> None:
     # Records 57589, 132914, 233684: the figure of a log that is not the
-    # record's was stored as a report of an efficiency alone.
+    # record's was stored as a report of an efficiency alone. Not even the
+    # figure of a cover is taken.
     pages = [
+        (*_COVER, *_hammer("87.5%")),
         (*_LOG_OF_BH1, *_hammer("72%")),
         (*synthetic.PDF_OTHER_BOREHOLE_PAGE, *_hammer("64%")),
     ]
@@ -834,8 +836,9 @@ def test_of_two_figures_on_a_logs_own_pages_the_one_a_page_of_no_log_gives_is_ta
     tmp_path: Path,
     default_parameters: BoreholeParameters,
 ) -> None:
-    # Records 250740 and 250883: their log gives two figures on its pages,
-    # and only the one a page of no log gives too is the AGS file's.
+    # Records 250740 and 250883: on some pages of their log the figure near
+    # the label is misread from a comment beside it; the one a page of no
+    # log gives too is the log's, and the AGS file's.
     pages = [
         (*_COVER, *_hammer("72%")),
         (*synthetic.PDF_LOG_WITHOUT_HAMMER, *_hammer("72%")),
@@ -846,6 +849,85 @@ def test_of_two_figures_on_a_logs_own_pages_the_one_a_page_of_no_log_gives_is_ta
 
     assert spt_rows(results_dir) == [(1.0, 12), (2.0, 25), (8.0, 31), (9.0, 33)]
     assert _efficiencies(results_dir) == [72.0]
+
+
+def test_of_two_figures_on_a_logs_own_pages_and_a_third_on_a_cover_the_covers_is_taken(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    pages = [
+        (*_COVER, *_hammer("80%")),
+        (*synthetic.PDF_LOG_WITHOUT_HAMMER, *_hammer("72%")),
+        (*synthetic.PDF_DEEPER_PAGE, *_hammer("58%")),
+    ]
+
+    results_dir = _mine_one_file(tmp_path, default_parameters, pages, None)
+
+    assert _efficiencies(results_dir) == [80.0]
+
+
+def test_of_two_figures_on_a_logs_own_pages_both_on_a_cover_the_last_is_taken(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    pages = [
+        (*_COVER, *_hammer("72%", 700), *_hammer("58%", 650)),
+        (*synthetic.PDF_LOG_WITHOUT_HAMMER, *_hammer("72%")),
+        (*synthetic.PDF_DEEPER_PAGE, *_hammer("58%")),
+    ]
+
+    results_dir = _mine_one_file(tmp_path, default_parameters, pages, None)
+
+    assert _efficiencies(results_dir) == [58.0]
+
+
+def test_of_two_figures_on_a_logs_own_pages_and_no_cover_the_last_is_taken(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    pages = [
+        (*synthetic.PDF_LOG_WITHOUT_HAMMER, *_hammer("72%")),
+        (*synthetic.PDF_DEEPER_PAGE, *_hammer("58%")),
+    ]
+
+    results_dir = _mine_one_file(tmp_path, default_parameters, pages, None)
+
+    assert _efficiencies(results_dir) == [58.0]
+
+
+def test_pages_of_no_log_that_disagree_give_a_file_of_several_logs_no_efficiency(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Record 59145: its log gives none; pages of no log (one of them a page
+    # of another borehole's log on which nothing was read) give 50% and 75%,
+    # the figures of two hammers.
+    pages = [
+        _LOG_OF_BH1,
+        synthetic.PDF_OTHER_BOREHOLE_PAGE,
+        (*_COVER, *_hammer("50%")),
+        (*_COVER, *_hammer("75%")),
+    ]
+
+    results_dir = _mine_one_file(tmp_path, default_parameters, pages, "BH1")
+
+    assert spt_rows(results_dir) == [(1.0, 12), (2.0, 25)]
+    assert _efficiencies(results_dir) == [None]
+
+
+def test_pages_of_no_log_that_disagree_still_give_a_file_of_one_log_the_last(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    pages = [
+        synthetic.PDF_LOG_WITHOUT_HAMMER,
+        (*_COVER, *_hammer("50%")),
+        (*_COVER, *_hammer("75%")),
+    ]
+
+    results_dir = _mine_one_file(tmp_path, default_parameters, pages, None)
+
+    assert _efficiencies(results_dir) == [75.0]
 
 
 def test_a_layer_whose_description_gives_its_depths_is_stored_with_both(

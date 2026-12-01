@@ -1291,11 +1291,14 @@ def read_log(
         log of the page before it if its depth labels begin in the lower
         half of that page's or deeper and end deeper than they do, and
         begins another log if they start again.
-        Of several logs the one taken is the only one with the record's
-        name on a page; or else the only one that fits the depth of the
-        borehole (no row more than a metre below its end, and pages that
-        reach its end); or else the largest of those that are left, by its
-        tests and then its descriptions, if the others are copies of it. If
+        Of several logs the one taken is the only one with soil
+        descriptions (a plot or a table of counts has none; where some logs
+        have descriptions, the others take no further part); or else the
+        only one with the record's name on a page; or else the only one
+        that fits the depth of the borehole (no row more than a metre below
+        its end, and pages that reach its end); or else the largest of
+        those that are left, by its tests and then its descriptions, if they
+        alone carry the record's name or the others are copies of it. If
         they are other logs, none is taken and the file gives nothing: the
         largest may be the log of another borehole. The depths of the tests
         are settled together (see :func:`depths_of_tests`); the top of a

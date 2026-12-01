@@ -369,8 +369,10 @@ def _hammer_efficiency(
 
     A file that holds the logs of several boreholes may give a figure on
     the pages of each, and a figure on a page of no log (a cover, a summary,
-    a page of notes) for the whole job. Only the record's log and the pages
-    of no log speak for the record.
+    a page of notes) for the whole job. The record's log speaks for the
+    record, and a page of no log may: in a file of several logs a page of
+    no log may also be a page of another borehole's log on which nothing
+    was read, so there its figures count only if they are all one.
 
     Parameters
     ----------
@@ -385,17 +387,20 @@ def _hammer_efficiency(
     -------
     float or None
         The last figure on the pages of the log that was taken; or, if they
-        give none, the last figure on the pages of no log. Where the log's
-        own pages give different figures, they do not tell which is the
-        hammer's: the last of them that a page of no log gives too is
-        taken, else the last figure of the pages of no log, else the last of
-        the log's own. Never a figure of the pages of another log, and none
-        for a file of several logs of which none was taken. None if no
-        page that counts gives a figure.
+        give none, the last figure on the pages of no log, which in a file
+        of several logs count only if their figures are all one and the
+        same. Where the log's own pages give different figures, one of them
+        may be misread: the figure is read beside its label, and a block of
+        text that overlaps the label's (a comment that gives a percentage)
+        can give another. Then the last of the log's figures that the pages
+        of no log that count give too is taken, else the last figure of
+        those pages, else the last of the log's own. Never a figure of a
+        page that the reader put in another log, and none for a file of
+        several logs of which none was taken. None if no page that counts
+        gives a figure.
     """
-    if any(page.log is not None for page in pages) and not any(
-        page.taken for page in pages
-    ):
+    logs = {page.log for page in pages if page.log is not None}
+    if logs and not any(page.taken for page in pages):
         return None
     own = [
         figure for page, given in zip(pages, figures) if page.taken for figure in given
@@ -406,6 +411,10 @@ def _hammer_efficiency(
         if page.log is None
         for figure in given
     ]
+    if len(logs) > 1 and len(set(of_no_log)) > 1:
+        # Pages of no log that disagree may be of other boreholes' logs, and
+        # their figures of other hammers.
+        of_no_log = []
     if len(set(own)) > 1:
         shared = [figure for figure in own if figure in of_no_log]
         chosen = shared or of_no_log or own

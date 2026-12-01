@@ -496,22 +496,32 @@ Changes that alter what the package produces or how it is used.
   of notes could stand over the log's own figure (178442: 88% where its log
   and its AGS file give 91%), and a file whose logs were all refused stored
   a report of the figure alone (8 records). Now a file's figure is the last
-  on the pages of its log; if they give none, the last on its pages that
-  belong to no log (a cover, a summary, a page of notes, which give the
-  figure of the whole job: in files of several logs such pages gave the
-  stored figure of 55 records, and agreed with the record's AGS file in
-  all 29 that have one); never one of the pages of another log; and none
-  for a file of several logs of which none was taken. Where the log's own
-  pages give different figures, the one that a page of no log gives too is
-  taken, else the figure of the pages of no log (250740 and 250883 keep
-  78%, as their AGS files give, where their own pages also give 55% and
-  58%, or 70%). On a view of the cleaned mirror, 21 of the 3,548 stored
-  efficiencies change or go: 12 change (59139, 59140, 59141 and 59143 from
-  50% to the 75% of their logs), one goes (128016, from another log only)
-  and 8 reports of an efficiency alone go (four of these records have an
-  AGS file that gives the same figure). Where a record's AGS file gives a
-  ratio, the PDF figure disagrees with it for 9 boreholes, 11 before. No
-  test, depth or layer changes.
+  on the pages of its log. If they give none, it is the last on its pages
+  that belong to no log (a cover, a summary, a page of notes, which give
+  the figure of the whole job); in a file of several logs such pages count
+  only if their figures are all one, since a page of another borehole's
+  log on which nothing was read is a page of no log too (59145: 50% on
+  such a page, 75% on others; it now has none). A page that the reader put
+  in another log is never used, and a file of several logs of which none
+  was taken gives no figure. Where the log's own pages give different
+  figures, the last of them that the pages of no log that count give too
+  is taken, else the last figure of those pages, else the log's own last:
+  the figure is read beside its label, and on some pages a comment beside
+  the label gives another percentage. 250740, whose own pages give 55% and
+  58%, and 250883, whose own pages give 78% and on one page 70%, keep the
+  78% that their covers and their AGS files give. The evidence for pages of
+  no log is thin: in files of several logs they gave the stored figure of
+  55 records and agreed with the record's AGS file in all 29 that have
+  one, but in each of those 29 the log printed a figure too (the same one
+  in 27), and no record whose log gives none has an AGS file, so the
+  fallback itself is checked by no AGS file. On a view of the cleaned
+  mirror, 22 of the 3,548 stored efficiencies change or go: 12 change
+  (59139, 59140, 59141 and 59143 from 50% to the 75% of their logs), two
+  go (128016, from another log only; 59145) and 8 reports of an efficiency
+  alone go (four of these records have an AGS file that gives the same
+  figure). Where a record's AGS file gives a ratio, the PDF figure
+  disagrees with it for 9 boreholes, 11 before. No test, depth or layer
+  changes.
 - A PDF log whose objects end without `endobj` is read. `pdfminer` read
   such an object on into the next ones and put something else in its
   place; where the objects were the file's fonts, every character had no
@@ -680,15 +690,15 @@ Changes that alter what the package produces or how it is used.
   the name it had before NZGD renamed its files, and both were mined into
   one report. Now one file supplies the record's report (the one with the
   most SPT readings), and a reading that a log prints twice is stored once
-  (which files are mined: see the first entry of this list). A log that is
-  split over several files, each with its own range of depths, is put
-  together, and the report's source file then names them all (separated by
-  `; `). A file whose depths start below the depth at which the index says
-  the borehole ends is not taken as a part of its log. A report without a
-  hammer efficiency takes that of another part, or of a page of the record
-  that gives nothing else. A file that is left out although it holds
-  readings or soil layers that the stored report does not is named in a
-  warning.
+  (which files are mined: see the first entry under Changed, on every PDF
+  file of a borehole record). A log that is split over several files, each
+  with its own range of depths, is put together, and the report's source
+  file then names them all (separated by `; `). A file whose depths start
+  below the depth at which the index says the borehole ends is not taken as
+  a part of its log. A report without a hammer efficiency takes that of
+  another part, or of a page of the record that gives nothing else. A file
+  that is left out although it holds readings or soil layers that the
+  stored report does not is named in a warning.
 - A borehole record whose AGS file logs several boreholes is matched to the
   borehole its investigation name gives in full. Before, a borehole whose
   name is the start of another's could be taken instead: a record named
