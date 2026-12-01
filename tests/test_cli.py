@@ -442,6 +442,26 @@ def test_gex_sync_run_without_a_source_root_exits_with_one_line(
     assert fake.requests == []
 
 
+def test_gex_sync_run_with_a_key_a_header_cannot_carry_exits_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    fake = FakeNzgd([])
+    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setenv("NZGD_API_KEY", "Qx7vJw2z k9Rd")
+
+    result = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
+
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: ")
+    assert "NZGD_API_KEY" in result.output
+    assert len(result.output.splitlines()) == 1
+    assert "Traceback" not in result.output
+    assert "Qx7v" not in result.output
+    assert "k9Rd" not in result.output
+    assert fake.requests == []
+
+
 def test_gex_sync_run_without_plan_only_exits_with_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

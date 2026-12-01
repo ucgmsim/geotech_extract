@@ -486,6 +486,24 @@ class Limiter:
         return self._first_seen_late.get(at, at)
 
 
+def sendable_key(key: str) -> bool:
+    """Tell whether a key can be sent in a request header.
+
+    Parameters
+    ----------
+    key : str
+        The API key.
+
+    Returns
+    -------
+    bool
+        True if it is not empty and holds visible ASCII characters only
+        (``!`` to ``~``): no white space, no control character, nothing
+        else.
+    """
+    return bool(key) and all("!" <= character <= "~" for character in key)
+
+
 def _is_whole(value: object) -> bool:
     """Tell whether a value is a whole number, and not a boolean.
 
@@ -591,7 +609,7 @@ class NzgdApi:
             If the key is empty or holds a character other than visible
             ASCII (the message does not hold it), or the URL is not HTTPS.
         """
-        if not key or not all("!" <= character <= "~" for character in key):
+        if not sendable_key(key):
             raise ValueError(
                 "the API key is empty or holds a character other than visible"
                 " ASCII, which a request header cannot carry"

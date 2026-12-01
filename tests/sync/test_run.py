@@ -509,6 +509,26 @@ def test_no_key_in_the_environment_is_refused_before_anything_is_asked(
         pass
 
 
+@pytest.mark.parametrize("key", ["Qx7vJw2z k9Rd", "Qx7vJw2z\tk9Rd", "Qx7vJw2zük9Rd"])
+def test_a_key_a_header_cannot_carry_stops_before_anything_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    monkeypatch.setenv("NZGD_API_KEY", key)
+    site = _site(tmp_path, _rows(), key=key)
+
+    with pytest.raises(SyncStop, match="NZGD_API_KEY") as raised:
+        site.run()
+
+    assert "cannot be sent in a request header" in str(raised.value)
+    assert site.fake.requests == []
+    assert not site.layout.store.exists()
+    for text in (str(raised.value), repr(raised.value)):
+        pieces = {key[start : start + 3] for start in range(len(key) - 2)}
+        assert not [piece for piece in pieces if piece in text], text
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+
+
 def test_without_plan_only_nothing_is_asked_or_made(tmp_path: Path) -> None:
     site = _site(tmp_path, _rows())
 

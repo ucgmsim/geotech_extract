@@ -24,6 +24,7 @@ from geotech_extract.sync.client import (
     TransportError,
     UnexpectedAnswer,
     UrllibTransport,
+    sendable_key,
 )
 from geotech_extract.sync.store import Store
 from tests.sync.fake_api import (
@@ -288,6 +289,12 @@ def test_a_key_that_a_header_cannot_carry_is_refused_unsaid(
 
     if key:
         assert key not in str(raised.value)
+    assert not sendable_key(key)
+
+
+def test_a_key_of_visible_ascii_can_be_sent() -> None:
+    assert sendable_key(KEY)
+    assert sendable_key("!~")
 
 
 def test_an_address_that_is_not_https_is_refused(store: Store) -> None:

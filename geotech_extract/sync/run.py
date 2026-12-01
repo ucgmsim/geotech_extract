@@ -6,8 +6,9 @@ makes the plan only (``--plan-only``): it changes nothing in the mirror.
 Before anything is asked, the configuration is checked (the source must be
 ``nzgd``, with ``source.root`` and ``source.types``); the source's folders
 are made if absent; the source's lock is held exclusively for the whole run;
-the API key is read from the environment variable ``NZGD_API_KEY``; and the
-store is opened. Then the run of kind ``run`` that has not ended is taken up
+the API key is read from the environment variable ``NZGD_API_KEY`` (and
+refused if a request header cannot carry it); and the store is opened.
+Then the run of kind ``run`` that has not ended is taken up
 at its phase if it began less than 24 hours ago, or ended as
 :data:`~geotech_extract.sync.model.STOPPED` (note ``abandoned``) if it began
 earlier, in which case a new run is begun.
@@ -56,6 +57,7 @@ from geotech_extract.sync.client import (
     SyncStop,
     Transport,
     UrllibTransport,
+    sendable_key,
 )
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
 from geotech_extract.sync.listing import list_all
@@ -183,9 +185,11 @@ def run(
         If the source is not ``nzgd``, or ``source.root`` or
         ``source.types`` is not set as it must be. Nothing is made.
     SyncStop
-        Without ``plan_only``, before anything is asked or made; if the run
-        not ended is at a phase this version does not carry out; or if the
-        run must stop (the API refuses the key or answers what is not
+        Without ``plan_only``, before anything is asked or made; if the key
+        holds a character a request header cannot carry, before anything is
+        asked and no run is begun (the words hold nothing of the key); if the
+        run not ended is at a phase this version does not carry out; or if
+        the run must stop (the API refuses the key or answers what is not
         expected, the listing is short, the comparison meets what it was
         not built for).
     LockHeldError
@@ -210,6 +214,13 @@ def run(
     layout.create()
     with hold(layout.lock, shared=False, holder=f"gex sync run {workspace.root}"):
         key = get_secret(KEY_VARIABLE)
+        if not sendable_key(key):
+            # The words hold nothing of the key, and no error is chained.
+            raise SyncStop(
+                f"the environment variable {KEY_VARIABLE} holds a character that"
+                " cannot be sent in a request header (only visible ASCII"
+                " characters can); nothing was asked"
+            )
         with Store(layout.store) as store:
             api = NzgdApi(
                 transport if transport is not None else _transport(),
