@@ -24,8 +24,9 @@ archive of the record is made first, then the renames, chain after chain. A
 ring of renames (two files that swap names; three in a ring) is broken by
 first moving its member of the lowest seq aside, to ``<its target>.<8
 hex>.moving`` in the same folder; the event :data:`RING_BROKEN` is committed
-to the store, naming the record and the seqs of the ring's actions; the
-others are moved round; and the member set aside is moved to its target.
+to the store, naming the record and each of the ring's actions by seq, source
+and target; the others are moved round; and the member set aside is moved to
+its target.
 
 **Marked done** together, a record at a time, after its last move: first
 each archived file's line is appended to ``archive/<run>/manifest.tsv``
@@ -39,9 +40,16 @@ one file, the stop having fallen between link and unlink) means every move
 before it was made, its source and target being refilled by the moves after;
 the moves after it are still to be made. A ring with a ``.moving`` file is
 in progress, a chain from the move aside to the move back; one without it is
-closed if its event is in the store, else never begun. A folder that no
-stop could have left (a file missing; a target there as a file no action
-moves) is refused before any move. A failure while moving (the folder
+closed if its event is in the store, else never begun. An event of a ring
+broken that matches no ring of the plan (done or not) means the plan was
+changed after: it stops the call. A manifest whose last line is unfinished
+(a stop in the middle of its write) is cut back to its last whole line
+before anything is appended, and the event :data:`MANIFEST_MENDED` says how
+many bytes were cut; the files whose lines were lost get them again. A
+folder that no stop could have left (a file missing; a target there as a
+file no action moves; a source that is a folder; a folder on the way that
+is a symbolic link or a file; a name that cannot be read) is refused before
+any move. A failure while moving (the folder
 changed under the call) marks the actions carried out so far, but those of a
 ring not yet closed, and stops; nothing after it is moved.
 
@@ -53,10 +61,12 @@ import logging
 import os
 import re
 import secrets
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from geotech_extract.credentials import redact
 from geotech_extract.fileio import flush_folder, move_new
 from geotech_extract.sync import folder, model
 from geotech_extract.sync.errors import SyncStop
@@ -74,6 +84,8 @@ LOOSE = "_loose"
 """The folder of the run's archive for files that were directly in the mirror."""
 RING_BROKEN = "ring broken"
 """The kind of the event that says a ring of renames was broken."""
+MANIFEST_MENDED = "manifest mended"
+"""The kind of the event that says an unfinished last line was cut from the manifest."""
 _PROGRESS_EVERY = 10_000
 """How many moves pass between two lines of the log that say how far it is."""
 _MOVING = r"\.[0-9a-f]{8}\.moving"
@@ -367,6 +379,60 @@ def _lstat(path: Path) -> os.stat_result | None:
         return None
 
 
+def _look(path: Path, where: str, named: str) -> os.stat_result | None:
+    """Read a name's own state before any move, stopping at what cannot be read.
+
+    Parameters
+    ----------
+    path : Path
+        The name.
+    where : str
+        The name, relative to the source's folder, for the words.
+    named : str
+        The action that reads it, for the words.
+
+    Returns
+    -------
+    os.stat_result or None
+        Its state; None if nothing has that name.
+
+    Raises
+    ------
+    ApplyStop
+        If it cannot be read for another reason (a name too long, no
+        permission).
+    """
+    try:
+        return _lstat(path)
+    except OSError as error:
+        raise ApplyStop(
+            f"{named}: {where} cannot be read: {error}; nothing was moved"
+        ) from error
+
+
+def _movable(state: os.stat_result, step: _Step) -> None:
+    """Refuse a source that is neither a file nor a symbolic link.
+
+    Parameters
+    ----------
+    state : os.stat_result
+        The source's own state.
+    step : _Step
+        The step that would move it.
+
+    Raises
+    ------
+    ApplyStop
+        If it is a folder, or anything else that is not a regular file or a
+        symbolic link.
+    """
+    if not (stat.S_ISREG(state.st_mode) or stat.S_ISLNK(state.st_mode)):
+        raise ApplyStop(
+            f"{_named(step.move.seq, step.move.action)}: its source {step.source}"
+            " is not a file or a symbolic link; nothing was moved"
+        )
+
+
 def _one_file(source: os.stat_result | None, target: os.stat_result | None) -> bool:
     """Tell whether two names are one file (a move cut between link and unlink).
 
@@ -408,17 +474,42 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
     ApplyStop
         If the folder is in a state no stop could have left: a move made
         whose target is not there; or no move made and the first one's
-        target there, another file that no action moves.
+        target there, another file that no action moves; if a source still
+        to move is neither a file nor a symbolic link; or if a name cannot be
+        read.
     """
+
+    def look(step: _Step, source: bool) -> os.stat_result | None:
+        """Read a step's source or target, naming its action if it cannot.
+
+        Parameters
+        ----------
+        step : _Step
+            The step.
+        source : bool
+            Whether to read its source, else its target.
+
+        Returns
+        -------
+        os.stat_result or None
+            The name's own state; None if nothing has that name.
+        """
+        named = _named(step.move.seq, step.move.action)
+        if source:
+            return _look(step.source_path, step.source, named)
+        return _look(step.target_path, step.target, named)
+
     made = 0
     for index in range(len(steps) - 1, -1, -1):
         step = steps[index]
-        source = _lstat(step.source_path)
-        if source is None or _one_file(source, _lstat(step.target_path)):
+        source = look(step, source=True)
+        if source is not None:
+            _movable(source, step)
+        if source is None or _one_file(source, look(step, source=False)):
             made = index + 1
             break
     for index, step in enumerate(steps[:made]):
-        if _lstat(step.target_path) is not None:
+        if look(step, source=False) is not None:
             continue
         named = _named(step.move.seq, step.move.action)
         if index == made - 1:
@@ -430,14 +521,14 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
             f"{named}: {step.target} is not there, though a move after it was"
             " made; nothing was moved"
         )
-    if made == 0 and _lstat(steps[0].target_path) is not None:
+    if made == 0 and look(steps[0], source=False) is not None:
         first = steps[0]
         raise ApplyStop(
             f"{_named(first.move.seq, first.move.action)}: its target"
             f" {first.target} is there, another file that no action of the plan"
             " moves; nothing was moved"
         )
-    cut = made > 0 and _lstat(steps[made - 1].source_path) is not None
+    cut = made > 0 and look(steps[made - 1], source=True) is not None
     return made, cut
 
 
@@ -498,11 +589,16 @@ def _ring_words(moves: list[_Move]) -> str:
     Returns
     -------
     str
-        Words naming the ring's actions by seq, the same for the same ring.
+        Words naming each of the ring's actions by seq with its source and
+        target, the same for the same ring, as the store keeps them (passed
+        through :func:`~geotech_extract.credentials.redact`).
     """
-    seqs = ", ".join(str(seq) for seq in sorted(move.seq for move in moves))
-    return (
-        f"the renames of actions {seqs} go round in a ring; the first is set"
+    renames = ", ".join(
+        f"{move.seq} ({move.source} -> {move.target})"
+        for move in sorted(moves, key=lambda move: move.seq)
+    )
+    return redact(
+        f"the renames of actions {renames} go round in a ring; the first is set"
         " aside under a temporary name until the others are made"
     )
 
@@ -572,6 +668,7 @@ class _Carrier:
         self.moves_made = 0
         self.marked = 0
         self.in_manifest: set[str] = set()
+        self.torn: tuple[int, int] | None = None
 
     def path(self, relative: str) -> Path:
         """Find a plan's path under the source's folder.
@@ -616,30 +713,38 @@ class _Carrier:
     def read_manifest(self) -> None:
         """Read which files the manifest has a line for, by where they were.
 
+        A last line without its line break is what a stop in the middle of a
+        write leaves: it is noted, to be cut by :meth:`mend`, and the files
+        whose lines it held are taken for files without a line.
+
         Raises
         ------
         ApplyStop
-            If the manifest cannot be read, is not UTF-8, does not begin with
-            its header, has a line of other than five fields, or its last line
-            is unfinished.
+            If the manifest cannot be read, its whole lines are not UTF-8, it
+            does not begin with its header (or a part of it, if it holds no
+            whole line), or a whole line has other than five fields.
         """
         try:
-            text = self.manifest.read_text(encoding="utf-8")
+            data = self.manifest.read_bytes()
         except FileNotFoundError:
             return
-        except (OSError, UnicodeDecodeError) as error:
+        except OSError as error:
             raise ApplyStop(
                 f"cannot read the archive's manifest {self.manifest}: {error};"
                 " nothing was moved"
             ) from error
-        if not text:
-            return
-        lines = text.split("\n")
-        for number, line in enumerate(lines, start=1):
+        whole = data.rfind(b"\n") + 1
+        try:
+            text = data[:whole].decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ApplyStop(
+                f"cannot read the archive's manifest {self.manifest}: {error};"
+                " nothing was moved"
+            ) from error
+        header = "\t".join(MANIFEST_HEADER) + "\n"
+        for number, line in enumerate(text.split("\n")[:-1], start=1):
             fields = line.split("\t")
-            if number == len(lines):
-                why = "" if line == "" else "its last line is unfinished"
-            elif number == 1:
+            if number == 1:
                 why = "" if tuple(fields) == MANIFEST_HEADER else "it has no header"
             else:
                 why = (
@@ -650,8 +755,55 @@ class _Carrier:
                     f"the archive's manifest {self.manifest} is damaged at line"
                     f" {number}: {why}; nothing was moved"
                 )
-            if 1 < number < len(lines):
+            if number > 1:
                 self.in_manifest.add(fields[1])
+        torn = data[whole:]
+        if whole == 0 and torn and not header.encode().startswith(torn):
+            raise ApplyStop(
+                f"the archive's manifest {self.manifest} is damaged at line 1: it"
+                " has no header; nothing was moved"
+            )
+        if torn:
+            self.torn = (whole, len(torn))
+
+    def mend(self) -> None:
+        """Cut an unfinished last line from the manifest, and say so in an event.
+
+        The manifest is cut back to the end of its last whole line and
+        flushed to disk; then the event :data:`MANIFEST_MENDED` is committed,
+        before anything is appended. Nothing is done if its last line is
+        whole.
+
+        Raises
+        ------
+        ApplyStop
+            If the manifest cannot be cut.
+        """
+        if self.torn is None:
+            return
+        whole, cut = self.torn
+        try:
+            descriptor = os.open(self.manifest, os.O_WRONLY)
+            try:
+                os.ftruncate(descriptor, whole)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        except OSError as error:
+            raise ApplyStop(
+                f"cannot cut the unfinished last line of the archive's manifest"
+                f" {self.manifest}: {error}; nothing was moved"
+            ) from error
+        self.store.add_event(
+            self.run.run_id,
+            MANIFEST_MENDED,
+            f"the archive's manifest {self.manifest.name} of run {self.run.name}"
+            f" ended in an unfinished line, left by a stop in the middle of a"
+            f" write: its last {cut} bytes were cut, and the lines lost are"
+            " written again",
+            now=self.now(),
+        )
+        self.torn = None
 
     def survey(self) -> list[_Record]:
         """Check the run's archives and renames, and judge them from the folder.
@@ -664,28 +816,29 @@ class _Carrier:
         Raises
         ------
         ApplyStop
-            If an action is refused, or the folder is in a state no stop
-            could have left. Nothing is moved.
+            If an action is refused (also a done one, or two that share a
+            source or a target), an event of a ring broken matches no ring of
+            the plan, or the folder is in a state no stop could have left.
+            Nothing is moved.
         """
-        moves = [
+        pending = {seq for seq, _ in self.store.pending_actions(self.run.run_id)}
+        plan = [
             _checked(seq, action, self.run, self.root)
-            for seq, action in self.store.pending_actions(self.run.run_id)
+            for seq, action in enumerate(self.store.actions(self.run.run_id), start=1)
             if action.kind in (model.ARCHIVE, model.RENAME)
         ]
         for end in ("source", "target"):
             first: dict[str, _Move] = {}
-            for move in moves:
+            for move in plan:
                 other = first.setdefault(getattr(move, end), move)
                 if other is not move:
                     raise ApplyStop(
                         f"{_named(move.seq, move.action)} has the same {end} as"
                         f" action {other.seq}"
                     )
-        broken = {
-            (record_id, words)
-            for _, kind, record_id, _, words in self.store.events(self.run.run_id)
-            if kind == RING_BROKEN
-        }
+        moves = [move for move in plan if move.seq in pending]
+        self.check_folders(moves)
+        broken = self.ring_events(plan)
         by_record: dict[int, list[_Move]] = {}
         for move in moves:
             by_record.setdefault(move.action.record_id, []).append(move)
@@ -703,6 +856,87 @@ class _Carrier:
             record.units.sort(key=lambda unit: min(move.seq for move in unit.moves))
             records.append(record)
         return records
+
+    def check_folders(self, moves: list[_Move]) -> None:
+        """Refuse a folder on the way of a move that is not a real folder.
+
+        For every move, ``mirror``, the folder of its source and of its
+        target, and for an archive ``archive`` and ``archive/<run>``, must
+        each be a folder by its own state (not a symbolic link, not a file)
+        where it is there; each is read once.
+
+        Parameters
+        ----------
+        moves : list[_Move]
+            The moves to be made, by seq.
+
+        Raises
+        ------
+        ApplyStop
+            If one is not a folder, or cannot be read, naming the first action
+            whose way it is on.
+        """
+        first: dict[str, _Move] = {}
+        for move in moves:
+            places = [
+                "mirror",
+                move.source.rsplit("/", 1)[0],
+                move.target.rsplit("/", 1)[0],
+            ]
+            if move.action.kind == model.ARCHIVE:
+                places += ["archive", f"archive/{self.run.name}"]
+            for place in places:
+                first.setdefault(place, move)
+        for place in sorted(first, key=lambda place: (place.count("/"), place)):
+            move = first[place]
+            named = _named(move.seq, move.action)
+            state = _look(self.root.joinpath(*place.split("/")), place, named)
+            if state is not None and not stat.S_ISDIR(state.st_mode):
+                raise ApplyStop(
+                    f"{named}: {place} is not a folder (it is a symbolic link, or a"
+                    " file); nothing was moved"
+                )
+
+    def ring_events(self, plan: list[_Move]) -> set[tuple[int | None, str]]:
+        """Read the events of the rings broken in the run, each of a ring of the plan.
+
+        Parameters
+        ----------
+        plan : list[_Move]
+            Every archive and rename of the plan, done or not, by seq.
+
+        Returns
+        -------
+        set[tuple[int or None, str]]
+            The record and the words of each event of a ring broken.
+
+        Raises
+        ------
+        ApplyStop
+            If an event's words are not those of a ring of renames of the
+            plan, done or not, in its record: the plan was changed after a
+            ring of it was broken.
+        """
+        by_record: dict[int, list[_Move]] = {}
+        for move in plan:
+            by_record.setdefault(move.action.record_id, []).append(move)
+        rings = {
+            (record_id, _ring_words(ring))
+            for record_id, moves in by_record.items()
+            for ring in _chains_and_rings(moves)[1]
+        }
+        broken = set()
+        for _, kind, record_id, _, words in self.store.events(self.run.run_id):
+            if kind != RING_BROKEN:
+                continue
+            if (record_id, words) not in rings:
+                raise ApplyStop(
+                    f"the event {RING_BROKEN!r} of record {record_id} ({words})"
+                    " matches no ring of renames of the plan: the plan was changed"
+                    " after a ring of it was broken; nothing was moved"
+                )
+            broken.add((record_id, words))
+        return broken
 
     def judge_ring(self, ring: list[_Move], *, noted: bool) -> _Unit:
         """Judge a ring of renames from the folder and its event.
@@ -730,6 +964,7 @@ class _Carrier:
         words = _ring_words(ring)
         holder, name = first.target.rsplit("/", 1)
         pattern = re.compile(re.escape(name) + _MOVING)
+        named = _named(first.seq, first.action)
         try:
             with os.scandir(self.path(holder)) as entries:
                 aside = sorted(
@@ -737,7 +972,10 @@ class _Carrier:
                 )
         except (FileNotFoundError, NotADirectoryError):
             aside = []
-        named = _named(first.seq, first.action)
+        except OSError as error:
+            raise ApplyStop(
+                f"{named}: {holder} cannot be read: {error}; nothing was moved"
+            ) from error
         if len(aside) > 1:
             raise ApplyStop(f"{named}: two files are set aside for it: {aside}")
         if aside:
@@ -746,22 +984,24 @@ class _Carrier:
             return _Unit(ring, steps, made - cut, cut, words, noted)
         if noted:
             for move in ring:
-                if _lstat(self.path(move.source)) is None:
+                if _look(self.path(move.source), move.source, named) is None:
                     raise ApplyStop(
                         f"{_named(move.seq, move.action)}: the ring of renames it is"
                         f" part of was closed, but {move.source} is not there"
                     )
             return _Unit(ring, [], 0, ring_words=words, noted=True)
         for move in ring:
-            if _lstat(self.path(move.source)) is None:
+            state = _look(self.path(move.source), move.source, named)
+            if state is None:
                 raise ApplyStop(
                     f"{_named(move.seq, move.action)}: its source is not there, and"
                     " the ring of renames it is part of was never begun; nothing"
                     " was moved"
                 )
+            _movable(state, self.step(move, move.source, move.target))
         while True:
             parked = f"{first.target}.{secrets.token_hex(4)}.moving"
-            if _lstat(self.path(parked)) is None:
+            if _look(self.path(parked), parked, named) is None:
                 break
         return _Unit(
             ring, self.ring_steps(ring, parked), 0, ring_words=words, noted=False
@@ -953,7 +1193,12 @@ def _make_folder(path: Path) -> None:
 
 
 def _append(manifest: Path, lines: list[str]) -> None:
-    """Append lines to the manifest, with its header if it is new, and flush it to disk.
+    """Append a record's lines to the manifest in one write, and flush it to disk.
+
+    The lines, with the header if the manifest is new or empty, are written
+    by one ``os.write`` on a descriptor opened to append (again only for what
+    a short write left), so that a stop leaves at most one unfinished line,
+    at the end.
 
     Parameters
     ----------
@@ -963,12 +1208,15 @@ def _append(manifest: Path, lines: list[str]) -> None:
         The lines, each with its line break.
     """
     new = _lstat(manifest) is None or manifest.stat().st_size == 0
-    with manifest.open("a", encoding="utf-8", newline="") as out:
-        if new:
-            out.write("\t".join(MANIFEST_HEADER) + "\n")
-        out.writelines(lines)
-        out.flush()
-        os.fsync(out.fileno())
+    header = "\t".join(MANIFEST_HEADER) + "\n" if new else ""
+    data = memoryview((header + "".join(lines)).encode("utf-8"))
+    descriptor = os.open(manifest, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
+    try:
+        while data:
+            data = data[os.write(descriptor, data) :]
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
     if new:
         flush_folder(manifest.parent)
 
@@ -1027,8 +1275,9 @@ def carry_out(
             " its plan is not carried out"
         )
     carrier = _Carrier(store, run, layout, now)
-    carrier.read_manifest()
     records = carrier.survey()
+    carrier.read_manifest()
+    carrier.mend()
     total = sum(len(unit.moves) for record in records for unit in record.units)
     _log.info(
         "carrying out %d actions of run %s (archives and renames)", total, run.name

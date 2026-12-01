@@ -616,6 +616,24 @@ def test_a_plan_of_which_an_action_is_done_is_not_replaced(tmp_path: Path) -> No
         ).fetchall() == [(1, None), (2, LATER)]
 
 
+@pytest.mark.parametrize("phase", [model.APPLY, model.CATALOG])
+def test_a_plan_is_not_replaced_once_carrying_it_out_has_begun(
+    tmp_path: Path, phase: str
+) -> None:
+    actions = [Action(model.MARK, 3, None, None, None, "new record")]
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
+        store.set_actions(run.run_id, actions)
+        store.set_phase(run.run_id, model.FETCH)
+        store.set_actions(run.run_id, actions * 2)
+        store.set_phase(run.run_id, phase)
+
+        with pytest.raises(StoreError, match=f"it is at phase {phase}"):
+            store.set_actions(run.run_id, actions)
+
+        assert store.actions(run.run_id) == actions * 2
+
+
 def test_a_plan_with_an_unknown_kind_of_action_is_not_kept(tmp_path: Path) -> None:
     kept = [Action(model.MARK, 3, None, None, None, "new record")]
     with Store(tmp_path / "sync.sqlite") as store:

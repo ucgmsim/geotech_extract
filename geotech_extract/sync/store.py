@@ -27,8 +27,9 @@ The methods of this module write the runs, events, requests, listings,
 misses, plans and the progress of a plan, and the rows of ``record`` and
 ``file`` (:meth:`Store.put_records`, :meth:`Store.put_files`, a file's hash).
 A run that has ended takes no more listing, misses, plan, counts, records
-or marks of actions done, but events; a plan of which an action is done is
-not replaced, and an action done is not marked again.
+or marks of actions done, but events; a plan is not replaced once one of its
+actions is done or its run has reached ``APPLY``, and an action done is not
+marked again.
 """
 
 import json
@@ -1472,13 +1473,22 @@ class Store:
         Raises
         ------
         StoreError
-            If there is no such run, or it has ended, or an action of the
-            plan it has is done, or an action is not of a known kind. The
-            plan the run had is kept.
+            If there is no such run, or it has ended, or it is at phase
+            ``APPLY`` or later (carrying out its plan has begun), or an action
+            of the plan it has is done, or an action is not of a known kind.
+            The plan the run had is kept.
         """
         refusal = f"cannot set the plan of run {run_id}"
         with self._transaction(refusal) as connection:
             self._require_unfinished(run_id)
+            (phase,) = connection.execute(
+                "SELECT phase FROM run WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if phase in (model.APPLY, model.CATALOG):
+                raise StoreError(
+                    f"{refusal}: it is at phase {phase}; a plan is not replaced"
+                    " once carrying it out has begun"
+                )
             done = connection.execute(
                 "SELECT seq FROM action WHERE run_id = ? AND done_at IS NOT NULL"
                 " ORDER BY seq LIMIT 1",

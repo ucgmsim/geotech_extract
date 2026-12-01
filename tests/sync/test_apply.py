@@ -472,7 +472,10 @@ def test_three_files_go_round_a_ring(
     ]
     ((record, words),) = ring_events(store, run)
     assert record == 3
-    assert "1, 2, 3" in words
+    assert (
+        "1 (mirror/3/a.pdf -> mirror/3/b.pdf), 2 (mirror/3/b.pdf -> mirror/3/c.pdf),"
+        " 3 (mirror/3/c.pdf -> mirror/3/a.pdf)" in words
+    )
 
 
 def test_records_go_in_order_and_a_record_archives_before_it_renames(
@@ -891,6 +894,54 @@ def test_a_ring_in_progress_is_finished(
     assert len(ring_events(store, run)) == 1
 
 
+def test_an_event_of_a_ring_the_plan_no_longer_has_stops_before_any_move(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    _swap(layout, store, run)
+    write(layout, "mirror/3/c.pdf", b"C")
+    write(layout, "mirror/3/d.pdf", b"D")
+    crash_at_call(monkeypatch, store, "mark_actions_done", 1)
+    with pytest.raises(_Crash):
+        carry_out(store, run, layout, _now)
+    monkeypatch.undo()
+    # Replaced while nothing is marked: another swap, of the same seqs.
+    store.set_actions(
+        run.run_id, [rename(3, "c.pdf", "d.pdf"), rename(3, "d.pdf", "c.pdf")]
+    )
+    before = files(layout)
+
+    with pytest.raises(ApplyStop, match="matches no ring of renames of the plan"):
+        carry_out(store, run, layout, _now)
+
+    assert files(layout) == before
+    assert pending(store, run) == [1, 2]
+
+
+def test_a_ring_whose_names_the_store_redacts_is_still_told_closed(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/a&sig=1.pdf", b"A")
+    write(layout, "mirror/3/b.pdf", b"B")
+    store.set_actions(
+        run.run_id,
+        [rename(3, "a&sig=1.pdf", "b.pdf"), rename(3, "b.pdf", "a&sig=1.pdf")],
+    )
+    crash_at_call(monkeypatch, store, "mark_actions_done", 1)
+    with pytest.raises(_Crash):
+        carry_out(store, run, layout, _now)
+    monkeypatch.undo()
+    ((_, words),) = ring_events(store, run)
+    assert "sig=1" not in words
+    made = count_moves(monkeypatch)
+
+    assert carry_out(store, run, layout, _now) == 2
+
+    assert made == []
+    assert files(layout) == {"mirror/3/a&sig=1.pdf": b"B", "mirror/3/b.pdf": b"A"}
+
+
 def test_a_ring_stopped_by_a_failure_is_not_marked_in_part(
     source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1207,6 +1258,108 @@ def test_a_folder_no_stop_could_have_left_is_refused_before_any_move(
     _nothing_moved(layout, store, run, before)
 
 
+@pytest.mark.parametrize("kind", [model.ARCHIVE, model.RENAME])
+def test_a_source_that_is_a_folder_is_refused_before_any_move(
+    source: tuple[SourceLayout, Store, Run], kind: str
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/d/inner.pdf", b"inner")
+    faulty = archive(3, "d") if kind == model.ARCHIVE else rename(3, "d", "e")
+    store.set_actions(run.run_id, [_first_record(layout), faulty])
+    before = files(layout)
+
+    with pytest.raises(ApplyStop, match="action 2 .*not a file or a symbolic link"):
+        carry_out(store, run, layout, _now)
+
+    _nothing_moved(layout, store, run, before)
+
+
+@pytest.mark.parametrize(
+    "place", ["mirror", "mirror/3", "archive", f"archive/{RUN}", f"archive/{RUN}/3"]
+)
+@pytest.mark.parametrize("instead", ["a link to a folder", "a file"])
+def test_a_folder_on_the_way_that_is_not_a_folder_is_refused_before_any_move(
+    tmp_path: Path, source: tuple[SourceLayout, Store, Run], place: str, instead: str
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/a.pdf", b"a")
+    write(layout, "mirror/3/x.pdf", b"x")
+    first = _first_record(layout)
+    store.set_actions(
+        run.run_id, [first, rename(3, "a.pdf", "b.pdf"), archive(3, "x.pdf")]
+    )
+    path = layout.root / place
+    outside = tmp_path / "outside"
+    if path.exists():
+        path.rename(outside)
+    else:
+        outside.mkdir()
+    if instead == "a link to a folder":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.symlink_to(outside, target_is_directory=True)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"not a folder")
+    before = sorted((folder, names) for folder, _, names in os.walk(tmp_path))
+
+    with pytest.raises(ApplyStop, match=f"{place} is not a folder"):
+        carry_out(store, run, layout, _now)
+
+    assert sorted((folder, names) for folder, _, names in os.walk(tmp_path)) == before
+    assert len(pending(store, run)) == 3
+
+
+def test_a_name_too_long_is_refused_before_any_move(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/a.pdf", b"a")
+    store.set_actions(
+        run.run_id, [_first_record(layout), rename(3, "a.pdf", "b" * 300)]
+    )
+    before = files(layout)
+
+    with pytest.raises(ApplyStop, match="action 2 .*cannot be read.*too long"):
+        carry_out(store, run, layout, _now)
+
+    _nothing_moved(layout, store, run, before)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads whatever the permissions say")
+def test_a_folder_that_cannot_be_searched_is_refused_before_any_move(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/a.pdf", b"a")
+    store.set_actions(run.run_id, [_first_record(layout), rename(3, "a.pdf", "b.pdf")])
+    before = files(layout)
+    (layout.mirror / "3").chmod(0o600)
+    try:
+        with pytest.raises(ApplyStop, match="action 2 .*cannot be read.*ermission"):
+            carry_out(store, run, layout, _now)
+    finally:
+        (layout.mirror / "3").chmod(0o755)
+
+    _nothing_moved(layout, store, run, before)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads whatever the permissions say")
+def test_a_ring_folder_that_cannot_be_listed_is_refused_before_any_move(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    _swap(layout, store, run)
+    before = files(layout)
+    (layout.mirror / "3").chmod(0o300)
+    try:
+        with pytest.raises(ApplyStop, match="action 1 .*cannot be read.*ermission"):
+            carry_out(store, run, layout, _now)
+    finally:
+        (layout.mirror / "3").chmod(0o755)
+
+    assert files(layout) == before
+
+
 def test_a_ring_closed_with_a_file_missing_is_refused(
     source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1243,16 +1396,17 @@ def test_a_temporary_name_held_by_another_file_is_refused(
     [
         "place\tof\tsomething\telse\tx\n",
         "\t".join(HEADER) + "\nonly\ttwo\n",
-        "\t".join(HEADER) + "\nno newline",
+        "\t".join(HEADER) + "\nonly\ttwo\nand a torn",
+        "not the header, torn",
     ],
-    ids=["header", "fields", "unfinished line"],
+    ids=["header", "fields", "fields, and a torn end", "a torn end that is no header"],
 )
 def test_a_damaged_manifest_is_refused_before_any_move(
     source: tuple[SourceLayout, Store, Run], text: str
 ) -> None:
     layout, store, run = source
     write(layout, "mirror/3/x.pdf", b"x")
-    write(layout, f"archive/{RUN}/manifest.tsv", text.encode())
+    manifest_path = write(layout, f"archive/{RUN}/manifest.tsv", text.encode())
     store.set_actions(run.run_id, [archive(3, "x.pdf")])
 
     with pytest.raises(ApplyStop, match="manifest .* is damaged"):
@@ -1260,14 +1414,174 @@ def test_a_damaged_manifest_is_refused_before_any_move(
 
     assert pending(store, run) == [1]
     assert (layout.mirror / "3" / "x.pdf").exists()
+    assert manifest_path.read_bytes() == text.encode()
+    assert mended(store, run) == []
 
 
+def mended(store: Store, run: Run) -> list[str]:
+    return [
+        words
+        for _, kind, _, _, words in store.events(run.run_id)
+        if kind == "manifest mended"
+    ]
+
+
+def _three_archived(
+    layout: SourceLayout, store: Store, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> bytes:
+    """Archive three files of record 3, stopped before their mark; the manifest's bytes."""
+    for name in ("x.pdf", "y.pdf", "z.pdf"):
+        write(layout, f"mirror/3/{name}", name.encode())
+    store.set_actions(
+        run.run_id,
+        [
+            archive(3, "x.pdf", "second copy", FILE_A),
+            archive(3, "y.pdf"),
+            archive(3, "z.pdf"),
+        ],
+    )
+    crash_at_call(monkeypatch, store, "mark_actions_done", 1)
+    with pytest.raises(_Crash):
+        carry_out(store, run, layout, _now)
+    monkeypatch.undo()
+    return (layout.archive_dir(RUN) / "manifest.tsv").read_bytes()
+
+
+def _cut(whole: bytes, where: str) -> int:
+    """Where a write of the manifest is torn, in its bytes."""
+    header, first, second, _ = whole.split(b"\n", 3)
+    start = len(header) + 1 + len(first) + 1
+    return {
+        "inside the header": 10,
+        "inside the first field of a line": start + 5,
+        "inside a later field": start + len(b"\t".join(second.split(b"\t")[:3])) + 2,
+        "at a line's end with no break": start + len(second),
+    }[where]
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "inside the header",
+        "inside the first field of a line",
+        "inside a later field",
+        "at a line's end with no break",
+    ],
+)
+def test_a_manifest_torn_at_its_end_is_mended_and_its_lost_lines_written_again(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    layout, store, run = source
+    whole = _three_archived(layout, store, run, monkeypatch)
+    cut = _cut(whole, where)
+    kept = whole[:cut].rfind(b"\n") + 1
+    os.truncate(layout.archive_dir(RUN) / "manifest.tsv", cut)
+
+    assert carry_out(store, run, layout, _now) == 3
+
+    assert (layout.archive_dir(RUN) / "manifest.tsv").read_bytes() == whole
+    assert pending(store, run) == []
+    (words,) = mended(store, run)
+    assert f"{cut - kept} bytes" in words
+    assert carry_out(store, run, layout, _now) == 0
+    assert len(mended(store, run)) == 1
+
+
+def test_a_torn_manifest_that_cannot_be_cut_stops_before_any_move(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    whole = _three_archived(layout, store, run, monkeypatch)
+    os.truncate(layout.archive_dir(RUN) / "manifest.tsv", len(whole) - 3)
+    write(layout, "mirror/5/w.pdf", b"w")
+    store.connection_for_tests.execute(
+        "INSERT INTO action (run_id, seq, kind, record_id, source, reason)"
+        " VALUES (?, 4, 'archive', 5, 'mirror/5/w.pdf', 'gone')",
+        (run.run_id,),
+    )
+
+    def refused(descriptor: int, length: int) -> None:
+        raise OSError(30, "made-up: read-only")
+
+    monkeypatch.setattr(os, "ftruncate", refused)
+
+    with pytest.raises(ApplyStop, match="cannot cut .*read-only"):
+        carry_out(store, run, layout, _now)
+
+    assert (layout.mirror / "5" / "w.pdf").exists()
+    assert mended(store, run) == []
+
+
+def test_the_lines_of_a_record_go_to_the_manifest_in_one_write(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    names = [f"a file of a long name, number {n:03}.pdf" for n in range(200)]
+    for name in names:
+        write(layout, f"mirror/3/{name}", b"x")
+    store.set_actions(run.run_id, [archive(3, name, "a reason") for name in names])
+    opened: list[int] = []
+    written: list[int] = []
+    real_open, real_write = os.open, os.write
+
+    def open_(path: str | Path, flags: int, *args: int, **kwargs: object) -> int:
+        if Path(path).name == "manifest.tsv":
+            opened.append(flags)
+        return real_open(path, flags, *args, **kwargs)  # ty: ignore[invalid-argument-type]
+
+    def write_(descriptor: int, data: bytes) -> int:
+        written.append(len(data))
+        return real_write(descriptor, data)
+
+    monkeypatch.setattr(os, "open", open_)
+    monkeypatch.setattr(os, "write", write_)
+
+    carry_out(store, run, layout, _now)
+
+    whole = (layout.archive_dir(RUN) / "manifest.tsv").read_bytes()
+    assert len(whole) > 16_000
+    assert len(opened) == 1
+    assert opened[0] & os.O_APPEND
+    assert written == [len(whole)]
+
+
+def test_a_short_write_of_the_manifest_is_carried_on(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    for name in ("x.pdf", "y.pdf"):
+        write(layout, f"mirror/3/{name}", b"x")
+    store.set_actions(run.run_id, [archive(3, "x.pdf"), archive(3, "y.pdf")])
+    real_write = os.write
+    written: list[int] = []
+
+    def short(descriptor: int, data: bytes) -> int:
+        count = real_write(descriptor, bytes(data[:40]))
+        written.append(count)
+        return count
+
+    monkeypatch.setattr(os, "write", short)
+
+    carry_out(store, run, layout, _now)
+
+    assert len(written) > 1
+    assert [line[1] for line in manifest(layout)] == [
+        "was_at",
+        "mirror/3/x.pdf",
+        "mirror/3/y.pdf",
+    ]
+
+
+@pytest.mark.parametrize("what", ["not text", "a folder"])
 def test_a_manifest_that_cannot_be_read_is_refused_before_any_move(
-    source: tuple[SourceLayout, Store, Run],
+    source: tuple[SourceLayout, Store, Run], what: str
 ) -> None:
     layout, store, run = source
     write(layout, "mirror/3/x.pdf", b"x")
-    write(layout, f"archive/{RUN}/manifest.tsv", b"\xff\xfe not text")
+    if what == "a folder":
+        (layout.archive_dir(RUN) / "manifest.tsv").mkdir(parents=True)
+    else:
+        write(layout, f"archive/{RUN}/manifest.tsv", b"\xff\xfe not text\n")
     store.set_actions(run.run_id, [archive(3, "x.pdf")])
 
     with pytest.raises(ApplyStop, match="cannot read the archive's manifest"):
