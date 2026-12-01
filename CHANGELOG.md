@@ -723,7 +723,8 @@ Changes that alter what the package produces or how it is used.
   folder holds files, the first 20 lines of each kind of action as `from →
   to`, and what is left to fetch. It is a dry run: nothing in the folder
   or the mirror changes, and `--apply` is not built in this version. The
-  folder must be outside the source's folder and on its filesystem. The
+  folder must be given by its own path (not a symbolic link), outside the
+  source's folder and on its filesystem. The
   baseline is left unfinished at its plan and taken up whatever its age,
   so its listing is asked for once; a second dry run asks nothing, and the
   key is read only when a request must be made. See "Adopting files you

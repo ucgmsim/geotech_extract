@@ -54,6 +54,7 @@ the store's records or its files: it writes only in ``state/`` (and makes
 the source's folders, empty, if they are absent). In order:
 
 1. The configuration is checked as for a run. The folder must be a folder,
+   given by its own path (not by a symbolic link: ``--apply`` moves it),
    outside the source's folder (not it, not in it, not holding it), on the
    filesystem of the source's folder (the baseline moves files by renames);
    each optional file given must be a file; both are read, and the
@@ -82,9 +83,12 @@ the source's folders, empty, if they are absent). In order:
    unfinished at ``PLAN``, so that a second dry run asks nothing and
    ``--apply`` can follow.
 
-The API key is read only when a request must be made (a listing to make or
-go on with, a record to ask for): a dry run whose listing is complete and
-whose lacking records are all noted needs none.
+The API key is read only when a request must be made: a dry run whose
+listing is complete and whose lacking records are all noted needs none.
+When a listing is to be made or gone on with, it is read before the
+baseline is begun or taken up, so that without it (or with one a request
+header cannot carry) no baseline is begun and one at ``LIST`` is left as it
+is, as a run refuses; a record to ask for at a later phase reads it then.
 """
 
 import csv
@@ -431,24 +435,31 @@ def baseline(
         ``source.types`` is not set as it must be. Nothing is made.
     SyncStop
         With ``apply``, before anything is read, asked or made. Before
-        anything is asked or made: if the folder is not a folder, is in the
-        source's folder or holds it, or is on another filesystem; if a file
+        anything is asked or made: if the folder is given by a symbolic
+        link, is not a folder, is in the source's folder or holds it, or is
+        on another filesystem; if a file
         given is not there or cannot be read; if the folder holds what the
         sync was not built for. Before anything is asked: if the store knows
         a record, a run of kind ``run`` has not ended, or the baseline not
         ended is at a phase a dry run does not carry out or keeps other
-        types than those configured. And if the baseline must stop: the API
+        types than those configured; or, if a listing is to be made or gone
+        on with, if the key holds a character a request header cannot carry
+        (no baseline is begun, and one at ``LIST`` is left as it is; the
+        words hold nothing of the key). And if the baseline must stop: the API
         refuses the key or answers what is not expected, the listing is
         short (the baseline is then ended, and the next lists again), more
         records of the earlier catalog are lacking than
         ``max_records_gone``, one that is lacking still answers, the
-        matching meets what it was not built for, or the key holds a
-        character a request header cannot carry.
+        matching meets what it was not built for, or the key, read to ask
+        for a record, holds a character a request header cannot carry.
     LockHeldError
         If another holds the source's lock. Nothing is asked.
     MissingSecretError
         If a request must be made and ``NZGD_API_KEY`` is not set. Nothing
-        is asked.
+        is asked. When a listing is to be made or gone on with, no baseline
+        is begun and one at ``LIST`` is left as it is; when a record is to
+        be asked for at a later phase, the baseline is left at its phase,
+        with an event of kind ``stopped``.
     StoreError
         If the store cannot be opened or refuses a write.
     """
@@ -479,7 +490,11 @@ def baseline(
                 f"run {running.name} has not ended; a baseline waits for it, since"
                 " both write the plan and, later, the mirror; nothing was asked"
             )
-        current = _current_baseline(store, clock, types, inputs)
+        unfinished = _baseline_to_take_up(store, types)
+        # A listing to make or to go on with needs the key: without one,
+        # nothing is begun and a baseline at LIST is left as it is.
+        key = _key() if unfinished is None or unfinished.phase == model.LIST else None
+        current = _current_baseline(store, clock, types, inputs, unfinished)
         run_dir = layout.run_dir(current.name)
         run_dir.mkdir(exist_ok=True)
         baselining = _Baselining(
@@ -489,6 +504,7 @@ def baseline(
             types=types,
             limits=limits,
             inputs=inputs,
+            key=key,
             transport=transport,
             clock=clock,
             sleep=sleep,
@@ -1291,11 +1307,18 @@ def _read_inputs(
     Raises
     ------
     SyncStop
-        If the folder is not a folder, is the source's folder, is in it or
+        If the folder is given by a symbolic link (by ``lstat`` of the path
+        as given), is not a folder, is the source's folder, is in it or
         holds it, or is on another filesystem than it; if a file given is
         not a file or cannot be read; or if the folder holds what the sync
         was not built for (:func:`~geotech_extract.sync.folder.scan`).
     """
+    if mirror.is_symlink():
+        raise SyncStop(
+            f"--mirror names {mirror}, a symbolic link: give the folder itself."
+            " --apply moves that folder, and a link to it would be left pointing"
+            " at nothing"
+        )
     if not mirror.is_dir():
         raise SyncStop(f"--mirror names {mirror}, which is not a folder")
     folder = mirror.resolve()
@@ -1389,30 +1412,21 @@ def _last_inputs(store: Store, run_id: int) -> str | None:
     return last
 
 
-def _current_baseline(
-    store: Store, clock: Callable[[], float], types: Collection[str], inputs: _Inputs
-) -> Run:
-    """Take up the baseline not ended, whatever its age, or begin one.
+def _baseline_to_take_up(store: Store, types: Collection[str]) -> Run | None:
+    """Find the baseline not ended, and check that a dry run can take it up.
 
     Parameters
     ----------
     store : Store
         The sync's store.
-    clock : Callable[[], float]
-        The time, in seconds since the epoch.
     types : Collection[str]
         The configured types of record.
-    inputs : _Inputs
-        What this dry run was given.
 
     Returns
     -------
-    Run
-        The baseline not ended, with an event of kind ``taken up`` (and one
-        of kind ``inputs changed`` if it is given other inputs than it was
-        last); else a new baseline, with an event of kind ``inputs`` (after
-        one of kind ``new listing`` if the baseline before was ended as
-        stopped).
+    Run or None
+        The baseline not ended, whatever its age; None if every baseline
+        has ended.
 
     Raises
     ------
@@ -1420,28 +1434,11 @@ def _current_baseline(
         If the baseline not ended is at a phase a dry run does not carry
         out, or keeps the files of other types than those configured. It is
         left as it is.
-    StoreError
-        If the store refuses a write.
     """
-    now = times.utc_text(clock())
     wanted = tuple(sorted(set(types)))
     unfinished = store.unfinished_run(model.KIND_BASELINE)
     if unfinished is None:
-        before = store.last_ended_run(model.KIND_BASELINE)
-        begun = store.begin_run(
-            model.KIND_BASELINE, geotech_extract.__version__, now, types=wanted
-        )
-        if before is not None and before[0].phase == model.STOPPED:
-            ended, note = before
-            store.add_event(
-                begun.run_id,
-                EVENT_NEW_LISTING,
-                f"baseline {ended.name} was ended as stopped ({note}); this"
-                " baseline lists the source again",
-                now=now,
-            )
-        store.add_event(begun.run_id, EVENT_INPUTS, inputs.words(), now=now)
-        return begun
+        return None
     if unfinished.phase not in _TAKEN_UP_PHASES:
         raise SyncStop(
             f"the baseline {unfinished.name} has not ended and is at phase"
@@ -1456,6 +1453,66 @@ def _current_baseline(
             " its listing is kept: configure its types again to take it up;"
             " nothing was asked"
         )
+    return unfinished
+
+
+def _current_baseline(
+    store: Store,
+    clock: Callable[[], float],
+    types: Collection[str],
+    inputs: _Inputs,
+    unfinished: Run | None,
+) -> Run:
+    """Take up the baseline not ended, or begin one.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    clock : Callable[[], float]
+        The time, in seconds since the epoch.
+    types : Collection[str]
+        The configured types of record.
+    inputs : _Inputs
+        What this dry run was given.
+    unfinished : Run or None
+        The baseline not ended, as :func:`_baseline_to_take_up` found it;
+        None to begin one.
+
+    Returns
+    -------
+    Run
+        The baseline not ended, with an event of kind ``taken up`` (and one
+        of kind ``inputs changed`` if it is given other inputs than it was
+        last); else a new baseline, with an event of kind ``inputs`` (after
+        one of kind ``new listing`` if the baseline before was ended as
+        stopped).
+
+    Raises
+    ------
+    StoreError
+        If the store refuses a write.
+    """
+    now = times.utc_text(clock())
+    if unfinished is None:
+        before = store.last_ended_run(model.KIND_BASELINE)
+        begun = store.begin_run(
+            model.KIND_BASELINE,
+            geotech_extract.__version__,
+            now,
+            types=tuple(sorted(set(types))),
+        )
+        if before is not None and before[0].phase == model.STOPPED:
+            ended, note = before
+            store.add_event(
+                begun.run_id,
+                EVENT_NEW_LISTING,
+                f"baseline {ended.name} was ended as stopped ({note}); this"
+                " baseline lists the source again",
+                now=now,
+            )
+        store.add_event(begun.run_id, EVENT_INPUTS, inputs.words(), now=now)
+        return begun
     store.add_event(
         unfinished.run_id, EVENT_TAKEN_UP, f"at phase {unfinished.phase}", now=now
     )
@@ -1501,6 +1558,9 @@ class _Baselining:
         records of the earlier catalog that are asked for.
     inputs : _Inputs
         What the dry run was given.
+    key : str or None
+        The API key, if it was read before the baseline was begun or taken
+        up; else it is read when a request must first be made.
     transport : Transport or None
         What sends the requests; the standard library's HTTPS client if
         None.
@@ -1516,6 +1576,7 @@ class _Baselining:
     types: tuple[str, ...]
     limits: plan.Limits
     inputs: _Inputs
+    key: str | None
     transport: Transport | None
     clock: Callable[[], float]
     sleep: Callable[[float], None]
@@ -1537,19 +1598,19 @@ class _Baselining:
         Returns
         -------
         NzgdApi
-            The client.
+            The client, with the key it was given, or else the key read now.
 
         Raises
         ------
         MissingSecretError
-            If ``NZGD_API_KEY`` is not set.
+            If the key must be read and ``NZGD_API_KEY`` is not set.
         SyncStop
-            If the key holds a character a request header cannot carry.
+            If the key must be read and holds a character a request header
+            cannot carry.
         """
         if self._api is None:
-            self._api = _client(
-                self.store, _key(), self.transport, self.clock, self.sleep
-            )
+            key = self.key if self.key is not None else _key()
+            self._api = _client(self.store, key, self.transport, self.clock, self.sleep)
         return self._api
 
     def carry_out(self) -> matching.Matched:

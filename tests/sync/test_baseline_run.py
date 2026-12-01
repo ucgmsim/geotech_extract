@@ -357,7 +357,7 @@ def test_a_second_dry_run_needs_no_key(
     assert site.plan() == first
 
 
-def test_a_dry_run_with_a_listing_to_make_and_no_key_asks_nothing(
+def test_no_key_and_no_baseline_yet_is_refused_before_a_baseline_is_begun(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     site = _every_outcome(tmp_path)
@@ -367,6 +367,29 @@ def test_a_dry_run_with_a_listing_to_make_and_no_key_asks_nothing(
         site.baseline()
 
     assert site.fake.requests == []
+    assert site.runs() == []
+
+
+def test_no_key_and_a_baseline_at_its_listing_leaves_it_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path, [record(n, "CPT") for n in range(1, 121)])
+    # Request 1 is the count, 2 and 3 the first two pages; the third fails.
+    for n in range(4, 14):
+        site.fake.fail(n)
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        site.baseline()
+    asked = len(site.fake.requests)
+    events = site.events()
+    monkeypatch.delenv("NZGD_API_KEY")
+    site.time.now += 600
+
+    with pytest.raises(MissingSecretError, match="NZGD_API_KEY"):
+        site.baseline()
+
+    assert site.fake.requests[asked:] == []
+    assert site.runs() == [(1, model.KIND_BASELINE, model.LIST, "", None)]
+    assert site.events() == events
 
 
 @pytest.mark.parametrize("key", ["Qx7vJw2z k9Rd", "Qx7vJw2z\tk9Rd", "Qx7vJw2zük9Rd"])
@@ -381,6 +404,7 @@ def test_a_key_a_header_cannot_carry_stops_before_anything_is_asked(
 
     assert "cannot be sent in a request header" in str(raised.value)
     assert site.fake.requests == []
+    assert site.runs() == []
     for text in (str(raised.value), repr(raised.value)):
         pieces = {key[start : start + 3] for start in range(len(key) - 2)}
         assert not [piece for piece in pieces if piece in text], text
@@ -802,6 +826,19 @@ def test_a_folder_on_another_filesystem_is_refused_before_anything_is_asked(
         site.baseline()
 
     assert site.held in seen
+    assert site.fake.requests == []
+    assert not site.layout.store.exists()
+
+
+def test_a_folder_given_by_a_symbolic_link_is_refused(tmp_path: Path) -> None:
+    site = _every_outcome(tmp_path)
+    link = tmp_path / "link to held"
+    link.symlink_to(site.held, target_is_directory=True)
+
+    with pytest.raises(SyncStop, match="symbolic link") as raised:
+        site.baseline(mirror=link)
+
+    assert "the folder itself" in str(raised.value)
     assert site.fake.requests == []
     assert not site.layout.store.exists()
 

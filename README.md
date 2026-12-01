@@ -682,9 +682,11 @@ is to carry the plan out, is not built in this version and is refused.
 Its inputs:
 
 - `--mirror` (required): the folder of files held, a folder for each
-  record named by its id, with files only in it. It must be outside the
-  source's folder (`<root>/nzgd/`) and must not hold it, and it must be on
-  the same filesystem, since the plan is carried out by renames.
+  record named by its id, with files only in it. Give the folder itself,
+  not a symbolic link to it: `--apply` is to move that folder. It must be
+  outside the source's folder (`<root>/nzgd/`) and must not hold it, and
+  it must be on the same filesystem, since the plan is carried out by
+  renames.
 - `--other-names` (optional): other names files were held under, for a
   copy kept under a name NZGD does not list. UTF-8 text, tab-separated,
   the header `record`, `file_id`, `name`, then a line a name:
@@ -728,7 +730,9 @@ The baseline is left unfinished at its plan. Another `gex sync baseline`
 takes it up whatever its age, since its listing is asked for once: when
 the listing is complete and the records it had to ask for were asked, it
 asks nothing and needs no key, and makes the plan again from the folder as
-it is then. It may be given another folder or other files; the report's
+it is then. When a listing is still to be made or gone on with, the key is
+needed first: without it nothing is begun, and a baseline stopped in its
+listing is left as it is. It may be given another folder or other files; the report's
 events say so. A baseline begun under other `types` is not taken up: it
 stops the command until `types` is set back. A listing short of NZGD's
 counts ends the baseline, and the next lists again. While a baseline is
