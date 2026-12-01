@@ -480,9 +480,9 @@ sync_app = typer.Typer(
     add_completion=False,
     help="Keep a mirror of the data source's files equal to what the source lists. "
     "This version makes the plan (gex sync run --plan-only): it lists the source, "
-    "compares the listing with what is held and writes what it would do; and the "
-    "dry run of adopting a folder of files held before the sync (gex sync "
-    "baseline). It changes nothing in the mirror.",
+    "compares the listing with what is held and writes what it would do, and "
+    "changes nothing in the mirror. And it adopts, once, a folder of files held "
+    "before the sync as the mirror (gex sync baseline: a dry run, then --apply).",
     pretty_exceptions_enable=False,
 )
 app.add_typer(sync_app, name="sync")
@@ -552,16 +552,20 @@ def sync_run_command(
 
 @sync_app.command(
     "baseline",
-    short_help="Plan the adoption of a folder of files held before the sync.",
-    help="Plan, once, how a folder of files held before the sync becomes the "
-    "mirror: list every record of NZGD with its files (or take up the listing "
-    "a dry run made before), match each file of the folder to a listed file, "
-    "and write a plan and a report into state/runs/ under the source's root. "
-    "The plan renames each kept file to the name NZGD lists, takes every other "
-    "file to the archive, and names the files to fetch. This is a dry run: it "
-    "changes nothing in the folder or the mirror. Only for a sync store that "
-    "knows no record yet. The API key is read from NZGD_API_KEY, and only when "
-    "a request must be made.",
+    short_help="Adopt a folder of files held before the sync: plan, then --apply.",
+    help="Adopt, once, a folder of files held before the sync as the mirror. "
+    "Without --apply, a dry run: list every record of NZGD with its files (or "
+    "take up the listing a dry run made before), match each file of the folder "
+    "to a listed file, and write a plan and a report into state/runs/ under the "
+    "source's root. The plan renames each kept file to the name NZGD lists, "
+    "takes every other file to the archive, and names the files to fetch; the "
+    "dry run changes nothing in the folder or the mirror. With --apply, carry "
+    "out the plan the dry run made: the folder becomes the source's mirror by "
+    "one rename, the plan's renames and archives are made, every file held is "
+    "recorded and hashed in the store, and the catalog of records is written "
+    "into state/. An apply that stops is taken up by the next. Only for a sync "
+    "store that knows no record yet. The API key is read from NZGD_API_KEY, and "
+    "only when a request must be made: --apply makes none.",
 )
 def sync_baseline_command(
     workspace: WorkspaceArgument,
@@ -587,21 +591,26 @@ def sync_baseline_command(
         Path | None,
         typer.Option(
             "--earlier-catalog",
-            help="An earlier catalog of records: gzipped CSV, its header the "
-            "26 fields of the catalog, Id first, one row a record. It gives the "
-            "records NZGD no longer lists. Those Published there that the "
-            "listing lacks are asked for one by one.",
+            help="An earlier catalog of records, as gex sync baseline --apply "
+            "writes one to state/investigation_catalog.csv.gz: gzipped CSV, its "
+            "header the 26 fields of the catalog, Id first, one row a record. It "
+            "gives the records NZGD no longer lists. Those Published there that "
+            "the listing lacks are asked for one by one.",
         ),
     ] = None,
     apply: Annotated[
         bool,
         typer.Option(
             "--apply",
-            help="Carry the plan out: not built in this version, and refused.",
+            help="Carry out the plan the last dry run made, given the same "
+            "--mirror, --other-names and --earlier-catalog; or go on with an "
+            "apply that stopped. The plan is made again from them first, and "
+            "an apply whose plan comes out other is refused before anything "
+            "moves. It makes no request.",
         ),
     ] = False,
 ) -> None:
-    """Plan the adoption of a folder of files held before the sync.
+    """Plan the adoption of a folder of files held before the sync, or carry it out.
 
     Parameters
     ----------
@@ -614,7 +623,7 @@ def sync_baseline_command(
     earlier_catalog : Path or None
         An earlier catalog of records, if any.
     apply : bool
-        Carry the plan out (refused in this version).
+        Carry out the plan the dry run made, or go on with it.
 
     Raises
     ------

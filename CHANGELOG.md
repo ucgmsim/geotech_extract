@@ -712,22 +712,30 @@ Changes that alter what the package produces or how it is used.
 ### Added
 
 - `gex sync baseline <workspace> --mirror <folder> [--other-names <file>]
-  [--earlier-catalog <file>]` plans, once, how a folder of files held
-  before the sync becomes the mirror, for a sync store that knows no record
-  yet. It lists NZGD as a run does, asks for each record of the earlier
-  catalog that is `Published` there and that the listing lacks, matches
-  each file of the folder to a listed file within its record's folder (by
-  the listed name or an other name; the newest copy kept), and writes a
-  plan and a report into `state/runs/<run>/`: the table of what adopting
-  the folder would do with its total, the records no longer listed whose
-  folder holds files, the first 20 lines of each kind of action as `from →
-  to`, and what is left to fetch. It is a dry run: nothing in the folder
-  or the mirror changes, and `--apply` is not built in this version. The
-  folder must be given by its own path (not a symbolic link), outside the
-  source's folder and on its filesystem. The
-  baseline is left unfinished at its plan and taken up whatever its age,
-  so its listing is asked for once; a second dry run asks nothing, and the
-  key is read only when a request must be made. See "Adopting files you
+  [--earlier-catalog <file>] [--apply]` adopts, once, a folder of files held
+  before the sync as the mirror, for a sync store that knows no record yet.
+  Without `--apply` it is a dry run: it lists NZGD as a run does, asks for
+  each record of the earlier catalog that is `Published` there and that the
+  listing lacks, matches each file of the folder to a listed file within
+  its record's folder (by the listed name or an other name; the newest copy
+  kept), and writes a plan and a report into `state/runs/<run>/`: the table
+  of what adopting the folder would do with its total, the records no
+  longer listed whose folder holds files, the first 20 lines of each kind
+  of action as `from → to`, and what is left to fetch. Nothing in the
+  folder or the mirror changes. The folder must be given by its own path
+  (not a symbolic link), outside the source's folder and on its filesystem.
+  The baseline is left unfinished at its plan and taken up whatever its
+  age, so its listing is asked for once; a second dry run asks nothing, and
+  the key is read only when a request must be made. With `--apply`, given
+  the dry run's inputs, it makes the plan again and stops before anything
+  moves if the folder changed; else it moves the folder in as
+  `<root>/nzgd/mirror` by one rename, renames the files it keeps, takes the
+  others to `archive/<run>/` with a line each in its `manifest.tsv`,
+  removes the empty folders, writes every record and file into the store,
+  hashes every held file (SHA-256), writes the catalog of records to
+  `state/investigation_catalog.csv.gz`, and adds what it did to the report.
+  It makes no request, deletes and overwrites nothing, and an apply that
+  stops is taken up where it stopped by the next. See "Adopting files you
   already hold" in the README.
 - `gex sync run <workspace> --plan-only` lists every record of NZGD with
   its files through NZGD's API, compares the listing with the sync's store

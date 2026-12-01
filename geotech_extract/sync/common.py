@@ -378,6 +378,20 @@ def write_plan_and_report(folder: Path, actions: Sequence[Action], report: str) 
         there.
     """
     plan.write_plan(folder / PLAN_FILE, actions)
+    write_report(folder, report)
+
+
+def write_report(folder: Path, report: str) -> None:
+    """Write a report into a run's folder, whole or not at all.
+
+    Parameters
+    ----------
+    folder : Path
+        The run's folder.
+    report : str
+        The report, written redacted to :data:`REPORT_FILE` in place of any
+        there.
+    """
     with atomic_path(folder / REPORT_FILE) as temporary:
         temporary.write_text(redact(report), encoding="utf-8")
 

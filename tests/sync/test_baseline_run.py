@@ -909,18 +909,6 @@ def test_a_folder_inside_a_folder_is_refused_before_anything_is_asked(
     assert not site.layout.store.exists()
 
 
-def test_apply_is_not_built_yet(tmp_path: Path) -> None:
-    site = _every_outcome(tmp_path)
-    before = _snapshot(site.held)
-
-    with pytest.raises(SyncStop, match="applying is not built yet"):
-        site.baseline(apply=True)
-
-    assert site.fake.requests == []
-    assert list((tmp_path / "data").iterdir()) == []
-    assert _snapshot(site.held) == before
-
-
 @pytest.mark.parametrize(
     ("source", "options", "words"),
     [

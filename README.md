@@ -597,12 +597,18 @@ are made by the first run:
 ```text
 <root>/nzgd/
     mirror/<record id>/<file>    the files, a folder for each record
-    archive/                     made, and empty in this version
+    archive/<run>/               the files a run took from the mirror, a
+                                 folder for each record, and manifest.tsv
     staging/                     made, and empty in this version
     state/sync.sqlite            the sync's store: records, files, runs, events
+    state/investigation_catalog.csv.gz
+                                 the catalog of the records the store knows
     state/lock                   the source's lock
     state/runs/<run>/            each run's plan.tsv, report.txt and run.log
 ```
+
+In this version only `gex sync baseline --apply` (below) moves files into
+the archive and writes the catalog.
 
 A record's folder holds the files NZGD lists for that record, and the
 store knows each by its record and its file id: a file that NZGD lists
@@ -675,15 +681,16 @@ gex sync baseline my-workspace --mirror /srv/old_downloads \
 
 It lists every record of NZGD as a run does, matches each file of the
 folder to a file NZGD lists, and writes a plan (`plan.tsv`) and a report
-(`report.txt`) into `state/runs/<run>/`. **This version makes the dry run
-only**: nothing in the folder or the mirror is changed. `--apply`, which
-is to carry the plan out, is not built in this version and is refused.
+(`report.txt`) into `state/runs/<run>/`. This is a dry run: nothing in the
+folder or the mirror is changed. Once the report has been read, the same
+command with `--apply` carries the plan out (see "Carrying the plan out"
+below).
 
 Its inputs:
 
 - `--mirror` (required): the folder of files held, a folder for each
   record named by its id, with files only in it. Give the folder itself,
-  not a symbolic link to it: `--apply` is to move that folder. It must be
+  not a symbolic link to it: `--apply` moves that folder. It must be
   outside the source's folder (`<root>/nzgd/`) and must not hold it, and
   it must be on the same filesystem, since the plan is carried out by
   renames.
@@ -737,6 +744,53 @@ events say so. A baseline begun under other `types` is not taken up: it
 stops the command until `types` is set back. A listing short of NZGD's
 counts ends the baseline, and the next lists again. While a baseline is
 unfinished, `gex sync run` is refused, and the other way round.
+
+#### Carrying the plan out
+
+```bash
+gex sync baseline my-workspace --mirror /srv/old_downloads \
+    --other-names other_names.tsv --earlier-catalog earlier_catalog.csv.gz \
+    --apply
+```
+
+`--apply` makes no request and needs no key. It takes the inputs of the
+dry run that made the plan, and is refused with others, since it makes the
+plan again from them and the folder as it is: if the folder changed after
+the dry run (a file added, removed or renamed), the plan comes out other,
+and the apply stops before anything is moved; a dry run then makes the plan
+again, for a person to read. It is refused, too, while a record of the
+earlier catalog that the listing lacks answered when it was asked for. Then,
+in order:
+
+1. The folder itself becomes `<root>/nzgd/mirror`, by one rename, onto a
+   mirror that is absent or empty; no link is left at its old path, so that
+   anything that still reads it there fails rather than read a changed
+   mirror.
+2. Each file to rename is renamed within its record's folder, and each file
+   that leaves goes to `archive/<run>/`, under its record's folder
+   (`_loose/` for a file that was directly in the folder), with a line in
+   `archive/<run>/manifest.tsv`: its place in the archive, where it was, why
+   it went, its file id and its length. Then every empty folder of the
+   mirror is removed.
+3. The store learns every record and every file, held or to fetch, once
+   each held file is checked to be where the plan puts it, of the length the
+   dry run saw.
+4. Every held file is hashed (SHA-256) into the store, one at a time; the
+   run's log says how far it is every 5,000 files.
+5. The catalog of the records the store knows,
+   `state/investigation_catalog.csv.gz`, is written (it is what `gex index`
+   reads, and what `--earlier-catalog` takes), and the report is written
+   again with a part "What was done": the files moved, the archive and its
+   manifest, the files hashed and their bytes, the catalog's records, when
+   the apply began and ended.
+
+Nothing is deleted and nothing is overwritten: a file leaves the mirror
+only for the archive, which only a person deletes. An apply that is
+stopped (a crash, a signal, a full disk) is left where it stopped, and the
+same command goes on from there: no file is moved twice, none is left under
+two names, and the store ends as it would have. Once applied, the baseline
+is done: another `gex sync baseline` is refused, and the files to fetch are
+the first `gex sync run`'s.
 
 ## The databases
 

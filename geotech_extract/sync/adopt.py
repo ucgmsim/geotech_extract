@@ -1,11 +1,11 @@
-"""``gex sync baseline``: plan the adoption of a folder of files held before the sync.
+"""``gex sync baseline``: adopt a folder of files held before the sync, by a plan.
 
 **The baseline** (:func:`baseline`) adopts a folder of files held before the
 sync (one sub-folder a record), once, for a store that knows no record yet.
-This version makes its dry run only. The dry run changes nothing in the
-folder, nor in the mirror, the store's records or its files: it writes only
-in ``state/`` (and makes the source's folders, empty, if they are absent). In
-order:
+Its dry run makes the plan; ``--apply`` carries it out. The dry run changes
+nothing in the folder, nor in the mirror, the store's records or its files:
+it writes only in ``state/`` (and makes the source's folders, empty, if they
+are absent). In order:
 
 1. The configuration is checked as for a run. The folder must be a folder,
    given by its own path (not by a symbolic link: ``--apply`` moves it),
@@ -44,15 +44,62 @@ baseline is begun or taken up, so that without it (or with one a request
 header cannot carry) no baseline is begun and one at ``LIST`` is left as it
 is, as a run refuses; a record to ask for at a later phase reads it then.
 
+**The apply** (``--apply``) carries out the plan a dry run made, once. It
+makes no request and reads no key, whatever the state. It needs the baseline
+a dry run left at ``PLAN`` (or one whose apply stopped, at ``APPLY`` or
+``CATALOG``), of the types configured, and the three inputs its plan was
+made from (as the last event of kind ``inputs`` or ``inputs changed`` names
+them); it is refused while a record the baseline asked for answered, and,
+for a baseline at ``PLAN``, while the store knows a record. A stop anywhere
+leaves the baseline unfinished at its phase, with an event of kind
+``stopped``, and the next ``--apply`` goes on from there; each step can be
+made again:
+
+1. At ``PLAN``: the inputs are checked and read again, and the matching is
+   made again from them and the folder as it is. A plan that is not the
+   stored plan, action for action, stops the apply before anything is
+   moved. The rows of ``record`` and ``file`` the matching gives are
+   written to :data:`ROWS_FILE` in the baseline's folder (the matching
+   cannot be made again once the folder has changed), an event of kind
+   :data:`EVENT_APPLYING` is noted, and the phase becomes ``APPLY``: from
+   there the plan is never made again.
+2. The folder becomes the mirror by one ``os.rename``, made only onto a
+   mirror that is absent or an empty folder, right after the checks of the
+   folder are made again; both folders are flushed, and the event
+   :data:`EVENT_FOLDER_MOVED` records it. Taken up without that event, a
+   folder gone and a mirror that holds entries is a move made before a stop,
+   recorded then; any other state of the two stops the apply.
+3. The plan's archives and renames are carried out
+   (:func:`~geotech_extract.sync.apply.carry_out`, itself taken up where it
+   stopped), and every empty folder directly in the mirror is removed.
+4. Unless the event :data:`EVENT_ROWS_WRITTEN` says it was done, every file
+   the rows call held is checked to be a regular file at its place, of the
+   length the matching saw; then the records and the files are written to
+   the store, and the event noted.
+5. Each held file without a SHA-256 is hashed, and its length and hash
+   written, a commit a file; a file not of its row's length stops it. The
+   log says how far it is every 5,000 files.
+6. ``CATALOG``: the catalog of the records the store knows is written to
+   the source's ``state/`` (:func:`~geotech_extract.sync.catalog.write_catalog`).
+7. The report is written again, with what was done, and the baseline ends
+   as ``DONE``. Its fetches stay pending in it: the files are ``TO_FETCH``
+   in the store, and the first ``gex sync run`` fetches them.
+
+Nothing is deleted and nothing is overwritten: a file leaves the mirror only
+into the archive, and the only things removed are empty folders.
+
 While the baseline works, its log is kept as a run's is
 (:func:`~geotech_extract.sync.common.run_log`), and a stop is recorded as a
 run's is (:func:`~geotech_extract.sync.common.note_stop`).
 """
 
 import csv
+import dataclasses
 import gzip
+import json
 import logging
 import os
+import stat
 import time
 import zlib
 from collections import Counter
@@ -63,17 +110,19 @@ from pathlib import Path
 import geotech_extract
 from geotech_extract.config import RunConfig
 from geotech_extract.credentials import redact
+from geotech_extract.fileio import atomic_path, flush_folder, sha256_file
 from geotech_extract.locks import hold
 from geotech_extract.logs import say
 from geotech_extract.sync import baseline as matching
 from geotech_extract.sync import common, model, plan, times
-from geotech_extract.sync.apply import archive_place
+from geotech_extract.sync.apply import MANIFEST, archive_place, carry_out
+from geotech_extract.sync.catalog import write_catalog
 from geotech_extract.sync.client import NzgdApi, Transport
 from geotech_extract.sync.errors import SyncStop
-from geotech_extract.sync.folder import scan
+from geotech_extract.sync.folder import resolve, scan
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
 from geotech_extract.sync.listing import EVENT_LISTED, list_all
-from geotech_extract.sync.model import Action, Run
+from geotech_extract.sync.model import Action, KnownFile, KnownRecord, Run
 from geotech_extract.sync.store import Store
 from geotech_extract.workspace import Workspace
 
@@ -85,6 +134,28 @@ EVENT_INPUTS_CHANGED = "inputs changed"
 """The kind of the event of a baseline taken up with other inputs than the last."""
 SHOWN_LINES = 20
 """How many lines of each kind and reason of a baseline's plan its report shows."""
+
+ROWS_FILE = "rows.json"
+"""The file, in a baseline's folder, of the rows of ``record`` and ``file`` its
+apply writes: written before the folder is moved, since the matching cannot be
+made again from the folder after."""
+EVENT_APPLYING = "applying"
+"""The kind of the event of a baseline whose plan begins to be carried out."""
+EVENT_FOLDER_MOVED = "folder moved"
+"""The kind of the event that says the folder to adopt became the mirror."""
+EVENT_ROWS_WRITTEN = "rows written"
+"""The kind of the event that says the rows of ``record`` and ``file`` are written."""
+_HASH_PROGRESS_EVERY = 5_000
+"""How many files are hashed between two lines of the log that say how far it is."""
+_APPLY_COMMAND = f"{common.BASELINE_COMMAND} --apply"
+"""The command that carries out a baseline's plan, and takes it up."""
+_APPLYING_PHASES = (model.APPLY, model.CATALOG)
+"""The phases of a baseline whose plan is being carried out."""
+_NO_PLAN = (
+    "no baseline waits to be applied: --apply carries out the plan a dry run"
+    " made, and no baseline waits at its plan; give no --apply, for a dry run to"
+    " make one first. Nothing was changed"
+)
 
 _SEEN = "; seen: "
 """What stands between the inputs a baseline was given and what it read of them."""
@@ -104,12 +175,14 @@ def baseline(
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Plan the adoption of a folder of files held before the sync: the dry run.
+    """Plan the adoption of a folder of files held before the sync, or carry it out.
 
-    The steps are those of the module's docstring. Nothing in the folder or
-    the mirror is changed, nor the store's records and files. One line on
-    standard output names the baseline, the number of files its plan moves,
-    the plan and the report.
+    The steps are those of the module's docstring. The dry run changes
+    nothing in the folder or the mirror, nor the store's records and files;
+    one line on standard output names the baseline, the number of files its
+    plan moves, the plan and the report. ``--apply`` carries the plan out;
+    its line names the baseline, the files moved, the files hashed and their
+    bytes, the catalog and the report.
 
     Parameters
     ----------
@@ -127,7 +200,8 @@ def baseline(
         (:func:`~geotech_extract.sync.baseline.read_earlier_catalog`), if
         any: it gives the records the source no longer lists.
     apply : bool
-        Carry the plan out. This version does not: it refuses.
+        Carry out the plan a dry run made, or go on with it, rather than make
+        the dry run. It makes no request, and reads no key.
     transport : Transport or None
         What sends the requests; the standard library's HTTPS client if
         None.
@@ -142,24 +216,34 @@ def baseline(
         If the source is not ``nzgd``, or ``source.root`` or
         ``source.types`` is not set as it must be. Nothing is made.
     SyncStop
-        With ``apply``, once the configuration is checked, before anything
-        is read, asked or made. Before anything is asked or made: if the folder is given by a symbolic
-        link, is not a folder, is in the source's folder or holds it, or is
-        on another filesystem; if a file
-        given is not there or cannot be read; if the folder holds what the
-        sync was not built for. Before anything is asked: if the store knows
-        a record, a run of kind ``run`` has not ended, or the baseline not
-        ended is at a phase a dry run does not carry out or keeps other
-        types than those configured; or, if a listing is to be made or gone
-        on with, if the key holds a character a request header cannot carry
-        (no baseline is begun, and one at ``LIST`` is left as it is; the
-        words hold nothing of the key). And if the baseline must stop: the API
-        refuses the key or answers what is not expected, the listing is
-        short (the baseline is then ended, and the next lists again), more
-        records of the earlier catalog are lacking than
-        ``max_records_gone``, one that is lacking still answers, the
-        matching meets what it was not built for, or the key, read to ask
-        for a record, holds a character a request header cannot carry.
+        With ``apply``: if no baseline waits at its plan (nothing is made),
+        or the one that waits is of other types; if the baseline was
+        applied, or, at its plan, the store knows a record; if a record it
+        asked for answered, or it is given other inputs than its plan was
+        made from; at its plan, if the inputs cannot be used (as below) or
+        the plan made again from them is another (nothing is moved); and
+        once moving: if the folder and the mirror are in a state no stop
+        could have left, the engine stops, a held file is not as the
+        matching saw it, or the rows cannot be read. The baseline is then
+        left at its phase, and the next ``--apply`` goes on. For the dry
+        run, before anything is asked or made: if the folder is given by a
+        symbolic link, is not a folder, is in the source's folder or holds
+        it, or is on another filesystem; if a file given is not there or
+        cannot be read; if the folder holds what the sync was not built for.
+        Before anything is asked: if the store knows a record (the words say
+        so if the baseline was applied), a run of kind ``run`` has not
+        ended, or the baseline not ended is at a phase a dry run does not
+        carry out or keeps other types than those configured; or, if a
+        listing is to be made or gone on with, if the key holds a character
+        a request header cannot carry (no baseline is begun, and one at
+        ``LIST`` is left as it is; the words hold nothing of the key). And
+        if the baseline must stop: the API refuses the key or answers what
+        is not expected, the listing is short (the baseline is then ended,
+        and the next lists again), more records of the earlier catalog are
+        lacking than ``max_records_gone``, one that is lacking still
+        answers, the matching meets what it was not built for, or the key,
+        read to ask for a record, holds a character a request header cannot
+        carry.
     LockHeldError
         If another holds the source's lock. Nothing is asked.
     MissingSecretError
@@ -176,10 +260,16 @@ def baseline(
     types = configured_types(config)
     limits = plan.limits_of(config)
     if apply:
-        raise SyncStop(
-            "applying is not built yet: this version makes the dry run only;"
-            " give no --apply"
+        _apply(
+            workspace,
+            layout,
+            types,
+            mirror=mirror,
+            other_names=other_names,
+            earlier_catalog=earlier_catalog,
+            clock=clock,
         )
+        return
     inputs = _read_inputs(layout, mirror, other_names, earlier_catalog)
     layout.create()
     with (
@@ -190,19 +280,7 @@ def baseline(
         ),
         Store(layout.store) as store,
     ):
-        known = _a_known_record(store)
-        if known is not None:
-            raise SyncStop(
-                f"the store {layout.store} knows record {known}: a baseline is for"
-                " a store that knows nothing; nothing was asked"
-            )
-        running = store.unfinished_run(model.KIND_RUN)
-        if running is not None:
-            raise SyncStop(
-                f"run {running.name} has not ended; a baseline waits for it, since"
-                " both write the plan and, later, the mirror; nothing was asked"
-            )
-        unfinished = _baseline_to_take_up(store, types)
+        unfinished = _waiting(store, layout, types, applying=False)
         # A listing to make or to go on with needs the key: without one,
         # nothing is begun and a baseline at LIST is left as it is.
         key = (
@@ -243,6 +321,61 @@ def baseline(
     )
 
 
+def _given(folder: Path, other_names: Path | None, earlier_catalog: Path | None) -> str:
+    """Name a baseline's inputs, as its events do.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder to adopt, its path resolved.
+    other_names : Path or None
+        The file of other names, its path resolved; None if none was given.
+    earlier_catalog : Path or None
+        The earlier catalog, its path resolved; None if none was given.
+
+    Returns
+    -------
+    str
+        ``the folder: <path>; other names: <path or none>; the earlier
+        catalog: <path or none>``.
+    """
+    return (
+        f"the folder: {folder}; other names: {other_names or 'none'}; the earlier"
+        f" catalog: {earlier_catalog or 'none'}"
+    )
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """What a dry run read of a baseline's inputs, as its report counts it.
+
+    Attributes
+    ----------
+    folder : str
+        The folder to adopt, its path resolved.
+    other_names : str or None
+        The file of other names, its path resolved; None if none was given.
+    names : int
+        How many other names it gave.
+    named_files : int
+        Of how many files.
+    earlier_catalog : str or None
+        The earlier catalog, its path resolved; None if none was given.
+    earlier_records : int
+        How many records it gave.
+    published : int
+        How many of them are ``Published`` there.
+    """
+
+    folder: str
+    other_names: str | None
+    names: int
+    named_files: int
+    earlier_catalog: str | None
+    earlier_records: int
+    published: int
+
+
 @dataclass(frozen=True)
 class _Inputs:
     """What a baseline is given, checked and read.
@@ -279,10 +412,32 @@ class _Inputs:
             ``the folder: <path>; other names: <path or none>; the earlier
             catalog: <path or none>``.
         """
-        return (
-            f"the folder: {self.mirror}; other names:"
-            f" {self.other_names_path or 'none'}; the earlier catalog:"
-            f" {self.earlier_catalog_path or 'none'}"
+        return _given(self.mirror, self.other_names_path, self.earlier_catalog_path)
+
+    def seen(self) -> _Seen:
+        """Count what was read of the inputs, for a report.
+
+        Returns
+        -------
+        _Seen
+            The paths and the counts.
+        """
+        return _Seen(
+            folder=str(self.mirror),
+            other_names=(
+                None if self.other_names_path is None else str(self.other_names_path)
+            ),
+            names=sum(len(given) for given in self.other_names.values()),
+            named_files=len(self.other_names),
+            earlier_catalog=(
+                None
+                if self.earlier_catalog_path is None
+                else str(self.earlier_catalog_path)
+            ),
+            earlier_records=len(self.earlier),
+            published=sum(
+                row.get("State") == matching.PUBLISHED for row in self.earlier.values()
+            ),
         )
 
     def words(self) -> str:
@@ -348,40 +503,27 @@ def _read[T](reader: Callable[[Path], T], path: Path, what: str) -> T:
         raise SyncStop(f"{what} {path} cannot be read: {error}") from None
 
 
-def _read_inputs(
-    layout: SourceLayout,
-    mirror: Path,
-    other_names: Path | None,
-    earlier_catalog: Path | None,
-) -> _Inputs:
-    """Check a baseline's inputs, and read them.
-
-    Nothing is made, and nothing but the inputs is read.
+def _check_folder(layout: SourceLayout, mirror: Path) -> Path:
+    """Check the folder a baseline is given.
 
     Parameters
     ----------
     layout : SourceLayout
         The source's folders (they need not exist yet).
     mirror : Path
-        The folder to adopt.
-    other_names : Path or None
-        The file of other names, if any.
-    earlier_catalog : Path or None
-        The earlier catalog, if any.
+        The folder to adopt, as given.
 
     Returns
     -------
-    _Inputs
-        What was given, read.
+    Path
+        Its path, resolved.
 
     Raises
     ------
     SyncStop
-        If the folder is given by a symbolic link (by ``lstat`` of the path
-        as given), is not a folder, is the source's folder, is in it or
-        holds it, or is on another filesystem than it; if a file given is
-        not a file or cannot be read; or if the folder holds what the sync
-        was not built for (:func:`~geotech_extract.sync.folder.scan`).
+        If it is given by a symbolic link (by ``lstat`` of the path as
+        given), is not a folder, is the source's folder, is in it or holds
+        it, or is on another filesystem than it.
     """
     if mirror.is_symlink():
         raise SyncStop(
@@ -411,6 +553,46 @@ def _read_inputs(
             f" source's folder {layout.root}: a baseline moves files by renames,"
             " which cannot cross filesystems"
         )
+    return folder
+
+
+def _read_inputs(
+    layout: SourceLayout,
+    mirror: Path,
+    other_names: Path | None,
+    earlier_catalog: Path | None,
+) -> _Inputs:
+    """Check a baseline's inputs, and read them.
+
+    Nothing is made, and nothing but the inputs is read. The folder is
+    checked by :func:`_check_folder`.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders (they need not exist yet).
+    mirror : Path
+        The folder to adopt.
+    other_names : Path or None
+        The file of other names, if any.
+    earlier_catalog : Path or None
+        The earlier catalog, if any.
+
+    Returns
+    -------
+    _Inputs
+        What was given, read.
+
+    Raises
+    ------
+    SyncStop
+        If the folder is given by a symbolic link (by ``lstat`` of the path
+        as given), is not a folder, is the source's folder, is in it or
+        holds it, or is on another filesystem than it; if a file given is
+        not a file or cannot be read; or if the folder holds what the sync
+        was not built for (:func:`~geotech_extract.sync.folder.scan`).
+    """
+    folder = _check_folder(layout, mirror)
     for option, path in (
         ("--other-names", other_names),
         ("--earlier-catalog", earlier_catalog),
@@ -482,15 +664,54 @@ def _last_inputs(store: Store, run_id: int) -> str | None:
     return last
 
 
-def _baseline_to_take_up(store: Store, types: Collection[str]) -> Run | None:
-    """Find the baseline not ended, and check that a dry run can take it up.
+def _knows_a_record(store: Store, layout: SourceLayout, known: int) -> str:
+    """Say why a store that knows a record refuses a baseline.
 
     Parameters
     ----------
     store : Store
         The sync's store.
+    layout : SourceLayout
+        The source's folders.
+    known : int
+        A record the store knows.
+
+    Returns
+    -------
+    str
+        That the last baseline was already applied, if it ended as done;
+        else that the store knows the record.
+    """
+    last = store.last_ended_run(model.KIND_BASELINE)
+    if last is not None and last[0].phase == model.DONE:
+        return (
+            f"the baseline {last[0].name} was already applied: the store"
+            f" {layout.store} knows the records it adopted, and a baseline is for a"
+            " store that knows nothing; nothing was asked or changed"
+        )
+    return (
+        f"the store {layout.store} knows record {known}: a baseline is for a store"
+        " that knows nothing; nothing was asked"
+    )
+
+
+def _waiting(
+    store: Store, layout: SourceLayout, types: Collection[str], *, applying: bool
+) -> Run | None:
+    """Find the baseline not ended, and check that this command may take it up.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    layout : SourceLayout
+        The source's folders.
     types : Collection[str]
         The configured types of record.
+    applying : bool
+        Whether the command is ``--apply``, which takes up a baseline at
+        ``PLAN``, ``APPLY`` or ``CATALOG``; else a dry run, which takes one up
+        at ``LIST``, ``COMPARE`` or ``PLAN``.
 
     Returns
     -------
@@ -501,20 +722,44 @@ def _baseline_to_take_up(store: Store, types: Collection[str]) -> Run | None:
     Raises
     ------
     SyncStop
-        If the baseline not ended is at a phase a dry run does not carry
-        out, or keeps the files of other types than those configured. It is
-        left as it is.
+        If the store knows a record and no baseline is being carried out
+        (at ``APPLY`` or ``CATALOG``: its rows are those records), a run of
+        kind ``run`` has not ended, or the baseline not ended is at a phase
+        the command does not take up or keeps the files of other types than
+        those configured. Each is left as it is.
     """
-    wanted = tuple(sorted(set(types)))
     unfinished = store.unfinished_run(model.KIND_BASELINE)
+    if unfinished is None or unfinished.phase not in _APPLYING_PHASES:
+        known = _a_known_record(store)
+        if known is not None:
+            raise SyncStop(_knows_a_record(store, layout, known))
+    running = store.unfinished_run(model.KIND_RUN)
+    if running is not None:
+        raise SyncStop(
+            f"run {running.name} has not ended; a baseline waits for it, since"
+            " both write the plan and, later, the mirror; nothing was asked"
+        )
     if unfinished is None:
         return None
-    if unfinished.phase not in common.TAKEN_UP_PHASES:
+    if applying and unfinished.phase not in (model.PLAN, *_APPLYING_PHASES):
+        raise SyncStop(
+            f"the baseline {unfinished.name} is at phase {unfinished.phase}: its"
+            " dry run has not made its plan, and --apply carries out only a plan"
+            " a dry run made. It is left as it is: give no --apply, for a dry run"
+            " to take it up"
+        )
+    if not applying and unfinished.phase not in common.TAKEN_UP_PHASES:
         raise SyncStop(
             f"the baseline {unfinished.name} has not ended and is at phase"
             f" {unfinished.phase}, which a dry run does not carry out; it is left"
             " as it is"
+            + (
+                f"; {_APPLY_COMMAND} takes it up"
+                if unfinished.phase in _APPLYING_PHASES
+                else ""
+            )
         )
+    wanted = tuple(sorted(set(types)))
     if unfinished.types != wanted:
         raise SyncStop(
             f"the baseline {unfinished.name}, begun at {unfinished.started_at},"
@@ -524,6 +769,34 @@ def _baseline_to_take_up(store: Store, types: Collection[str]) -> Run | None:
             " take it up; nothing was asked"
         )
     return unfinished
+
+
+def _lacking(
+    store: Store, run_id: int, earlier: Mapping[int, Mapping[str, object]]
+) -> list[int]:
+    """Find the records Published in the earlier catalog that the listing lacks.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The baseline, whose listing is read.
+    earlier : Mapping[int, Mapping[str, object]]
+        The earlier catalog's rows, by record id.
+
+    Returns
+    -------
+    list[int]
+        Those records, ascending.
+    """
+    listed = {record.record_id for record in store.listed_records(run_id)}
+    return [
+        record_id
+        for record_id in sorted(earlier)
+        if record_id not in listed
+        and earlier[record_id].get("State") == matching.PUBLISHED
+    ]
 
 
 def _current_baseline(
@@ -546,8 +819,8 @@ def _current_baseline(
     inputs : _Inputs
         What this dry run was given.
     unfinished : Run or None
-        The baseline not ended, as :func:`_baseline_to_take_up` found it;
-        None to begin one.
+        The baseline not ended, as :func:`_waiting` found it; None to begin
+        one.
 
     Returns
     -------
@@ -753,14 +1026,7 @@ class _Baselining:
         """
         run_id = self.run.run_id
         name = self.run.name
-        earlier = self.inputs.earlier
-        listed = {record.record_id for record in self.store.listed_records(run_id)}
-        lacking = [
-            record_id
-            for record_id in sorted(earlier)
-            if record_id not in listed
-            and earlier[record_id].get("State") == matching.PUBLISHED
-        ]
+        lacking = _lacking(self.store, run_id, self.inputs.earlier)
         limit = self.limits.max_records_gone
         if len(lacking) > limit:
             raise SyncStop(
@@ -806,7 +1072,7 @@ class _Baselining:
             self.store,
             self.run,
             matched,
-            self.inputs,
+            self.inputs.seen(),
             self.layout,
             listed_of_type=common.listed_of_type(self.store, run_id, self.types),
             now=self.clock(),
@@ -814,6 +1080,939 @@ class _Baselining:
         common.write_plan_and_report(
             self.layout.run_dir(self.run.name), matched.actions, text
         )
+
+
+def _apply(
+    workspace: Workspace,
+    layout: SourceLayout,
+    types: tuple[str, ...],
+    *,
+    mirror: Path,
+    other_names: Path | None,
+    earlier_catalog: Path | None,
+    clock: Callable[[], float],
+) -> None:
+    """Carry out the plan of the baseline a dry run made, or go on with it.
+
+    The steps are those of the module's docstring. Nothing is asked, and no
+    key is read. One line on standard output says what was done.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace whose configuration names the source.
+    layout : SourceLayout
+        The source's folders.
+    types : tuple[str, ...]
+        The configured types of record.
+    mirror : Path
+        The folder to adopt, as given: the dry run's.
+    other_names : Path or None
+        The file of other names, as given: the dry run's.
+    earlier_catalog : Path or None
+        The earlier catalog, as given: the dry run's.
+    clock : Callable[[], float]
+        The time, in seconds since the epoch.
+
+    Raises
+    ------
+    SyncStop
+        If no store is there (nothing is made), no baseline waits, or the
+        apply must stop (see :func:`baseline`).
+    LockHeldError
+        If another holds the source's lock.
+    StoreError
+        If the store cannot be opened or refuses a write.
+    """
+    if not layout.store.is_file():
+        raise SyncStop(_NO_PLAN)
+    with (
+        hold(layout.lock, shared=False, holder=f"{_APPLY_COMMAND} {workspace.root}"),
+        Store(layout.store) as store,
+    ):
+        waiting = _waiting(store, layout, types, applying=True)
+        if waiting is None:
+            raise SyncStop(_NO_PLAN)
+        run_dir = layout.run_dir(waiting.name)
+        run_dir.mkdir(exist_ok=True)
+        applying = _Applying(
+            store=store,
+            run=waiting,
+            layout=layout,
+            types=types,
+            mirror=mirror,
+            other_names=other_names,
+            earlier_catalog=earlier_catalog,
+            clock=clock,
+        )
+        with common.run_log(run_dir / common.LOG_FILE):
+            _log.info(
+                "baseline %s of %s, at phase %s, applied by gex %s; %s",
+                waiting.name,
+                common.SOURCE,
+                waiting.phase,
+                geotech_extract.__version__,
+                applying.given(),
+            )
+            done = applying.apply_plan()
+    say(done.line(waiting.name, run_dir / common.REPORT_FILE))
+
+
+@dataclass
+class _Applying:
+    """A baseline's plan on its way to being carried out: the apply.
+
+    Attributes
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The baseline, as it waits: at ``PLAN``, ``APPLY`` or ``CATALOG``.
+    layout : SourceLayout
+        The source's folders.
+    types : tuple[str, ...]
+        The configured types of record.
+    mirror : Path
+        The folder to adopt, as given.
+    other_names : Path or None
+        The file of other names, as given.
+    earlier_catalog : Path or None
+        The earlier catalog, as given.
+    clock : Callable[[], float]
+        The time, in seconds since the epoch.
+    """
+
+    store: Store
+    run: Run
+    layout: SourceLayout
+    types: tuple[str, ...]
+    mirror: Path
+    other_names: Path | None
+    earlier_catalog: Path | None
+    clock: Callable[[], float]
+
+    def now(self) -> str:
+        """Tell the time.
+
+        Returns
+        -------
+        str
+            The time, in UTC.
+        """
+        return times.utc_text(self.clock())
+
+    def given(self) -> str:
+        """Name the inputs given, as the baseline's events name them.
+
+        Returns
+        -------
+        str
+            The words of :func:`_given`, of the paths resolved.
+        """
+        return _given(
+            self.mirror.resolve(),
+            None if self.other_names is None else self.other_names.resolve(),
+            None if self.earlier_catalog is None else self.earlier_catalog.resolve(),
+        )
+
+    @property
+    def rows_path(self) -> Path:
+        """The file of the rows the store is to know.
+
+        Returns
+        -------
+        Path
+            :data:`ROWS_FILE` in the baseline's folder.
+        """
+        return self.layout.run_dir(self.run.name) / ROWS_FILE
+
+    def apply_plan(self) -> "_Done":
+        """Go through the steps from the baseline's phase, to its end.
+
+        Returns
+        -------
+        _Done
+            What was done.
+
+        Raises
+        ------
+        BaseException
+            Whatever stops the apply: the baseline is left unfinished at its
+            phase, and an event of kind ``stopped`` says why, where the store
+            can still be written.
+        """
+        run_id = self.run.run_id
+        phase = self.run.phase
+        try:
+            self.store.add_event(
+                run_id,
+                common.EVENT_TAKEN_UP,
+                f"at phase {phase}, to apply its plan",
+                now=self.now(),
+            )
+            self._refuse_an_answer()
+            folder = self._inputs_of_the_plan()
+            if phase == model.PLAN:
+                self._plan_again()
+                self.store.set_phase(run_id, model.APPLY)
+                phase = model.APPLY
+            if phase == model.APPLY:
+                self._move_the_folder(folder)
+                carry_out(self.store, self.run, self.layout, self.now)
+                self._remove_empty_folders()
+                self._write_the_rows()
+                self._hash()
+                self.store.set_phase(run_id, model.CATALOG)
+                phase = model.CATALOG
+            records = write_catalog(self.store, self.layout.catalog)
+            done = self._done(folder, records)
+            self._report(done)
+            self.store.end_run(run_id, model.DONE, done.ended)
+        except BaseException as error:
+            common.note_stop(
+                self.store, self.run, phase, error, self.now, command=_APPLY_COMMAND
+            )
+            raise
+        _log.info("baseline %s applied", self.run.name)
+        return done
+
+    def _refuse_an_answer(self) -> None:
+        """Refuse a baseline that noted a lacking record that answered.
+
+        Raises
+        ------
+        SyncStop
+            If a record the listing lacks answered when it was asked for: the
+            listing lacks a record NZGD gives.
+        """
+        misses = self.store.misses(self.run.run_id)
+        answered = [record_id for record_id, did in misses.items() if did]
+        if answered:
+            raise SyncStop(
+                f"record {answered[0]} is lacking from the listing of baseline"
+                f" {self.run.name}, yet it answered when it was asked for: the"
+                " listing lacks a record NZGD gives, and a plan made from it is"
+                " not applied. A person must look; the baseline is left as it is"
+            )
+
+    def _inputs_of_the_plan(self) -> Path:
+        """Check that the inputs given are those the plan was made from.
+
+        Returns
+        -------
+        Path
+            The folder to adopt, its path resolved (it may be gone, moved).
+
+        Raises
+        ------
+        SyncStop
+            If they are not those the last event of kind ``inputs`` or
+            ``inputs changed`` names.
+        """
+        given = self.given()
+        last = _last_inputs(self.store, self.run.run_id)
+        if last != redact(given):
+            raise SyncStop(
+                f"--apply was given {given}; the plan of baseline {self.run.name}"
+                f" was made from {last}. --apply takes the inputs of the dry run"
+                " that made the plan, since it makes the plan again from them; the"
+                " baseline is left as it is"
+            )
+        return self.mirror.resolve()
+
+    def _plan_again(self) -> None:
+        """Make the plan again, check it is the stored one, and keep the rows.
+
+        Raises
+        ------
+        SyncStop
+            If the inputs cannot be used, a record lacking from the listing
+            was not asked for, the matching stops, or its plan is not the
+            stored plan: nothing is moved.
+        """
+        run_id = self.run.run_id
+        inputs = _read_inputs(
+            self.layout, self.mirror, self.other_names, self.earlier_catalog
+        )
+        matched = matching.match(
+            self.store,
+            run_id,
+            self.types,
+            inputs.mirror,
+            other_names=inputs.other_names,
+            earlier=inputs.earlier,
+            gone=self._gone(inputs.earlier),
+        )
+        planned = self.store.actions(run_id)
+        if matched.actions != planned:
+            raise SyncStop(
+                f"the plan made again from {inputs.mirror} is not the plan of"
+                f" baseline {self.run.name}:"
+                f" {_first_difference(planned, matched.actions)}. The folder"
+                " changed after the dry run; nothing was moved. A dry run makes"
+                " the plan again, for a person to read before --apply"
+            )
+        _write_rows(self.rows_path, self.run, matched, inputs.seen())
+        self.store.add_event(
+            run_id,
+            EVENT_APPLYING,
+            f"the plan made again from {inputs.mirror} is the plan of the dry run:"
+            f" its {common.counted(_moves(planned), 'move')} are carried out, and"
+            f" the rows the store is to know are kept in {ROWS_FILE} until they"
+            " are written",
+            now=self.now(),
+        )
+
+    def _gone(self, earlier: Mapping[int, Mapping[str, object]]) -> list[int]:
+        """Find the records of the earlier catalog the dry run found gone.
+
+        Parameters
+        ----------
+        earlier : Mapping[int, Mapping[str, object]]
+            The earlier catalog's rows, by record id.
+
+        Returns
+        -------
+        list[int]
+            The records Published there that the listing lacks, ascending:
+            each was asked for, and did not answer.
+
+        Raises
+        ------
+        SyncStop
+            If one was not asked for: the plan was not made from this
+            earlier catalog.
+        """
+        run_id = self.run.run_id
+        lacking = _lacking(self.store, run_id, earlier)
+        noted = self.store.misses(run_id)
+        for record_id in lacking:
+            if record_id not in noted:
+                raise SyncStop(
+                    f"record {record_id} is Published in the earlier catalog and"
+                    f" the listing of baseline {self.run.name} lacks it, but it was"
+                    " not asked for: the plan was not made from this earlier"
+                    " catalog; the baseline is left as it is"
+                )
+        return lacking
+
+    def _move_the_folder(self, folder: Path) -> None:
+        """Make the folder the mirror, unless that was done.
+
+        Parameters
+        ----------
+        folder : Path
+            The folder to adopt, its path resolved.
+
+        Raises
+        ------
+        SyncStop
+            If the move was recorded and the folder is there again or the
+            mirror is not; if neither the folder nor the mirror holds it; if
+            both hold entries; if either is not a folder; or if a check of
+            the folder, made again, fails. Nothing is moved.
+        OSError
+            If the rename fails (on another filesystem, a mirror filled
+            meanwhile): nothing is moved.
+        """
+        mirror = self.layout.mirror
+        moved = _has_event(self.store, self.run.run_id, EVENT_FOLDER_MOVED)
+        there = _holds_entries(folder, "the folder to adopt")
+        held = _holds_entries(mirror, "the mirror")
+        if moved:
+            if there is not None or held is None:
+                raise SyncStop(
+                    f"baseline {self.run.name} moved {folder} to {mirror}, yet"
+                    + (
+                        f" {folder} is there again"
+                        if there is not None
+                        else f" {mirror} is not there"
+                    )
+                    + ": the folders were changed by hand; the baseline is left as"
+                    " it is"
+                )
+            return
+        if there is None:
+            if not held:
+                raise SyncStop(
+                    f"neither {folder} nor the mirror {mirror} holds the folder to"
+                    " adopt: it is not where the dry run saw it, and was not moved"
+                    " into the mirror; the baseline is left as it is"
+                )
+            flush_folder(folder.parent)
+            flush_folder(mirror.parent)
+            self._moved(folder, found=True)
+            return
+        if held:
+            raise SyncStop(
+                f"both {folder} and the mirror {mirror} hold entries: the folder is"
+                " moved only onto a mirror that is absent or empty, and nothing is"
+                " overwritten; nothing was moved, and the baseline is left as it is"
+            )
+        if _check_folder(self.layout, self.mirror) != folder:
+            raise SyncStop(
+                f"--mirror {self.mirror} no longer leads to {folder}; nothing was"
+                " moved, and the baseline is left as it is"
+            )
+        os.rename(folder, mirror)
+        flush_folder(folder.parent)
+        flush_folder(mirror.parent)
+        self._moved(folder, found=False)
+
+    def _moved(self, folder: Path, *, found: bool) -> None:
+        """Record that the folder became the mirror.
+
+        Parameters
+        ----------
+        folder : Path
+            The folder adopted, its path resolved.
+        found : bool
+            Whether the move was found made, by a call that a stop ended
+            before it recorded it.
+        """
+        words = (
+            f"the folder {folder} became the mirror {self.layout.mirror}, by one rename"
+        )
+        if found:
+            words += (
+                "; it was found moved, the call that moved it having stopped"
+                " before it recorded the move"
+            )
+        self.store.add_event(self.run.run_id, EVENT_FOLDER_MOVED, words, now=self.now())
+        _log.info("%s", words)
+
+    def _remove_empty_folders(self) -> None:
+        """Remove every empty folder directly in the mirror.
+
+        The engine removes the folders it empties; folders that were empty
+        before are removed here. A folder that holds anything is left.
+        """
+        mirror = self.layout.mirror
+        with os.scandir(mirror) as entries:
+            inside = sorted(
+                entry.name for entry in entries if entry.is_dir(follow_symlinks=False)
+            )
+        removed = 0
+        for name in inside:
+            with os.scandir(mirror / name) as entries:
+                if next(entries, None) is not None:
+                    continue
+            os.rmdir(mirror / name)
+            removed += 1
+        if removed:
+            flush_folder(mirror)
+            _log.info(
+                "removed %s of the mirror", common.counted(removed, "empty folder")
+            )
+
+    def _write_the_rows(self) -> None:
+        """Write the rows of ``record`` and ``file``, unless that was done.
+
+        Raises
+        ------
+        SyncStop
+            If the rows cannot be read, or a file they call held is not a
+            regular file at its place of the length the matching saw: no row
+            is written.
+        """
+        run_id = self.run.run_id
+        if _has_event(self.store, run_id, EVENT_ROWS_WRITTEN):
+            return
+        rows = _read_rows(self.rows_path, self.run)
+        for known in rows.files:
+            if known.status == model.HELD:
+                self._held(known, "the rows are not written")
+        self.store.put_records(run_id, rows.records)
+        self.store.put_files(rows.files)
+        held = sum(known.status == model.HELD for known in rows.files)
+        self.store.add_event(
+            run_id,
+            EVENT_ROWS_WRITTEN,
+            f"{common.counted(len(rows.records), 'record')} and"
+            f" {common.counted(len(rows.files), 'file')} written to the store:"
+            f" {held} held, {len(rows.files) - held} to fetch",
+            now=self.now(),
+        )
+
+    def _held(self, known: KnownFile, consequence: str) -> tuple[Path, int]:
+        """Check a held file is a regular file at its place, of its row's length.
+
+        Parameters
+        ----------
+        known : KnownFile
+            The file, held.
+        consequence : str
+            What follows if it is not, for the words.
+
+        Returns
+        -------
+        tuple[Path, int]
+            Its path, and its length.
+
+        Raises
+        ------
+        SyncStop
+            If it has no place or length, is not at its place, is not a
+            regular file there, or is of another length.
+        """
+        where = f"file {known.file_id} of record {known.record_id}"
+        if known.place is None or known.bytes is None:
+            raise SyncStop(
+                f"{where} is held, yet has no place or length; {consequence}"
+            )
+        path = resolve(self.layout.root, known.place)
+        try:
+            state = os.lstat(path)
+        except FileNotFoundError:
+            raise SyncStop(
+                f"{where} is not at {known.place}, where the matching put it;"
+                f" {consequence}"
+            ) from None
+        if not stat.S_ISREG(state.st_mode):
+            raise SyncStop(
+                f"{where}: {known.place} is not a regular file; {consequence}"
+            )
+        if state.st_size != known.bytes:
+            raise SyncStop(
+                f"{where}: {known.place} holds {state.st_size} bytes, not the"
+                f" {known.bytes} the matching saw; {consequence}"
+            )
+        return path, state.st_size
+
+    def _hash(self) -> None:
+        """Hash each held file that has no SHA-256, a commit a file.
+
+        Raises
+        ------
+        SyncStop
+            If a file is not a regular file at its place of its row's length.
+        """
+        hashed = 0
+        for known in self.store.files_without_hash():
+            path, length = self._held(known, "it is not hashed")
+            self.store.set_file_hash(
+                known.record_id, known.file_id, bytes=length, sha256=sha256_file(path)
+            )
+            hashed += 1
+            if hashed % _HASH_PROGRESS_EVERY == 0:
+                _log.info("%d files hashed so far", hashed)
+        _log.info("hashed %s", common.counted(hashed, "file"))
+
+    def _done(self, folder: Path, records: int) -> "_Done":
+        """Count what the apply did, from the plan and the store.
+
+        Parameters
+        ----------
+        folder : Path
+            The folder adopted, its path resolved.
+        records : int
+            How many records the catalog holds.
+
+        Returns
+        -------
+        _Done
+            What was done, ended now.
+        """
+        run_id = self.run.run_id
+        planned = self.store.actions(run_id)
+        statuses: Counter[str] = Counter()
+        held_bytes = 0
+        for known in self.store.known_files():
+            statuses[known.status] += 1
+            if known.status == model.HELD:
+                held_bytes += known.bytes or 0
+        began = [
+            at
+            for at, kind, _, _, _ in self.store.events(run_id)
+            if kind == EVENT_APPLYING
+        ]
+        return _Done(
+            began=began[-1] if began else None,
+            ended=self.now(),
+            folder=folder,
+            mirror=self.layout.mirror,
+            renamed=sum(action.kind == model.RENAME for action in planned),
+            archived=sum(action.kind == model.ARCHIVE for action in planned),
+            archive=self.layout.archive_dir(self.run.name),
+            held=statuses[model.HELD],
+            held_bytes=held_bytes,
+            catalog=self.layout.catalog,
+            records=records,
+            to_fetch=statuses[model.TO_FETCH],
+        )
+
+    def _report(self, done: "_Done") -> None:
+        """Write the report again, with what was done.
+
+        Parameters
+        ----------
+        done : _Done
+            What was done.
+
+        Raises
+        ------
+        SyncStop
+            If the rows cannot be read.
+        """
+        run_id = self.run.run_id
+        rows = _read_rows(self.rows_path, self.run)
+        text = _baseline_report(
+            self.store,
+            self.run,
+            matching.Matched(
+                self.store.actions(run_id), rows.records, rows.files, rows.table
+            ),
+            rows.seen,
+            self.layout,
+            listed_of_type=common.listed_of_type(self.store, run_id, self.types),
+            now=times.utc_seconds(done.began or done.ended),
+            done=done,
+        )
+        common.write_report(self.layout.run_dir(self.run.name), text)
+
+
+@dataclass(frozen=True)
+class _Rows:
+    """The rows of ``record`` and ``file`` an apply writes, and what the dry run saw.
+
+    Attributes
+    ----------
+    seen : _Seen
+        What was read of the inputs.
+    table : list[tuple[str, int]]
+        The matching's table.
+    records : list[KnownRecord]
+        The records, as they will be known.
+    files : list[KnownFile]
+        The files, as they will be known.
+    """
+
+    seen: _Seen
+    table: list[tuple[str, int]]
+    records: list[KnownRecord]
+    files: list[KnownFile]
+
+
+def _as_row(known: KnownRecord | KnownFile) -> dict[str, object]:
+    """Give a known record or file as a mapping of its fields, for JSON.
+
+    Parameters
+    ----------
+    known : KnownRecord or KnownFile
+        The record or file.
+
+    Returns
+    -------
+    dict[str, object]
+        Each field by its name; a record's fields as a dict.
+    """
+    row = {each.name: getattr(known, each.name) for each in dataclasses.fields(known)}
+    if isinstance(known, KnownRecord):
+        row["fields"] = dict(known.fields)
+    return row
+
+
+def _write_rows(path: Path, run: Run, matched: matching.Matched, seen: _Seen) -> None:
+    """Keep the rows the matching gives, before anything is moved.
+
+    The file is JSON, written whole or not at all: the baseline's id, what
+    was seen, the table, and every record and file as it will be known.
+
+    Parameters
+    ----------
+    path : Path
+        The file, in the baseline's folder.
+    run : Run
+        The baseline.
+    matched : Matched
+        What the matching found.
+    seen : _Seen
+        What was read of the inputs.
+    """
+    content = {
+        "run": run.run_id,
+        "seen": dataclasses.asdict(seen),
+        "table": [[label, count] for label, count in matched.table],
+        "records": [_as_row(known) for known in matched.records],
+        "files": [_as_row(known) for known in matched.files],
+    }
+    with (
+        atomic_path(path) as temporary,
+        temporary.open("w", encoding="utf-8") as written,
+    ):
+        json.dump(
+            content,
+            written,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+
+
+def _read_rows(path: Path, run: Run) -> _Rows:
+    """Read the rows an apply kept before it moved anything.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+    run : Run
+        The baseline, whose id the file must carry.
+
+    Returns
+    -------
+    _Rows
+        What it holds.
+
+    Raises
+    ------
+    SyncStop
+        If it is not there, cannot be read, is not JSON of the form
+        :func:`_write_rows` writes, or is of another baseline.
+    """
+    try:
+        content = json.loads(path.read_text(encoding="utf-8"))
+        if content["run"] != run.run_id:
+            raise ValueError(f"they are the rows of run {content['run']}")
+        return _Rows(
+            seen=_Seen(**content["seen"]),
+            table=[(label, count) for label, count in content["table"]],
+            records=[KnownRecord(**row) for row in content["records"]],
+            files=[KnownFile(**row) for row in content["files"]],
+        )
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise SyncStop(
+            f"the rows of baseline {run.name}, kept in {path} before the folder was"
+            f" moved, cannot be read: {error}; the baseline is left as it is"
+        ) from error
+
+
+@dataclass(frozen=True)
+class _Done:
+    """What an apply did, for its report and its line.
+
+    Attributes
+    ----------
+    began : str or None
+        When the apply began (the last event of kind ``applying``), in UTC;
+        None if that is not recorded.
+    ended : str
+        When it ended, in UTC.
+    folder : Path
+        The folder adopted.
+    mirror : Path
+        The mirror it became.
+    renamed, archived : int
+        The files the plan renamed, and took to the archive.
+    archive : Path
+        The baseline's folder of the archive.
+    held : int
+        The files held, each hashed.
+    held_bytes : int
+        Their bytes, in all.
+    catalog : Path
+        The catalog written.
+    records : int
+        The records it holds.
+    to_fetch : int
+        The files to fetch.
+    """
+
+    began: str | None
+    ended: str
+    folder: Path
+    mirror: Path
+    renamed: int
+    archived: int
+    archive: Path
+    held: int
+    held_bytes: int
+    catalog: Path
+    records: int
+    to_fetch: int
+
+    def line(self, name: str, report: Path) -> str:
+        """Say in one line what was done.
+
+        Parameters
+        ----------
+        name : str
+            The baseline's name.
+        report : Path
+            Its report.
+
+        Returns
+        -------
+        str
+            The files moved, hashed, the catalog and the report.
+        """
+        return (
+            f"baseline {name} applied:"
+            f" {common.counted(self.renamed + self.archived, 'file')} moved"
+            f" ({self.renamed} renamed, {self.archived} to the archive),"
+            f" {common.counted(self.held, 'file')} hashed"
+            f" ({_bytes(self.held_bytes)}), the catalog of"
+            f" {common.counted(self.records, 'record')} written to {self.catalog};"
+            f" the report is {report}"
+        )
+
+    def lines(self) -> list[str]:
+        """Give the report's part "What was done".
+
+        Returns
+        -------
+        list[str]
+            An empty line, the title and one item a thing done.
+        """
+        archive = (
+            f"{self.archived} to the archive {self.archive}, each with a line in"
+            f" its manifest {self.archive / MANIFEST}"
+            if self.archived
+            else "none to the archive"
+        )
+        return [
+            "",
+            "What was done:",
+            *common.wrapped(
+                f"The apply began at {self.began or 'a time not recorded'} and"
+                f" ended at {self.ended}.",
+                "  ",
+            ),
+            *common.wrapped(
+                f"The folder {self.folder} became the mirror {self.mirror}, by"
+                " one rename.",
+                "  ",
+            ),
+            *common.wrapped(
+                f"{common.counted(self.renamed + self.archived, 'file')} moved:"
+                f" {self.renamed} renamed in the mirror, {archive}.",
+                "  ",
+            ),
+            *common.wrapped(
+                f"{common.counted(self.held, 'held file')} hashed,"
+                f" {_bytes(self.held_bytes)} in all: the store keeps the length and"
+                " the SHA-256 of each.",
+                "  ",
+            ),
+            *common.wrapped(
+                "The catalog of the records the store knows was written to"
+                f" {self.catalog}: {common.counted(self.records, 'record')}.",
+                "  ",
+            ),
+            *common.wrapped(
+                f"{common.counted(self.to_fetch, 'file')} to fetch: the baseline's"
+                " fetches stay pending in it, and the first gex sync run fetches"
+                " them.",
+                "  ",
+            ),
+        ]
+
+
+def _action_words(action: Action) -> str:
+    """Name an action of a plan for a person.
+
+    Parameters
+    ----------
+    action : Action
+        The action.
+
+    Returns
+    -------
+    str
+        ``<kind> <from> → <to> (<reason>)``.
+    """
+    source = action.source or _FROM_THE_SOURCE
+    return (
+        f"{action.kind} {source} → {action.target or 'the archive'} ({action.reason})"
+    )
+
+
+def _first_difference(planned: Sequence[Action], made: Sequence[Action]) -> str:
+    """Say where a plan made again first differs from the stored plan.
+
+    Parameters
+    ----------
+    planned : Sequence[Action]
+        The stored plan.
+    made : Sequence[Action]
+        The plan made again.
+
+    Returns
+    -------
+    str
+        The first action that differs, as each plan has it.
+    """
+    for seq, (old, new) in enumerate(zip(planned, made, strict=False), start=1):
+        if old != new:
+            return (
+                f"action {seq} is {_action_words(old)} in the plan, and"
+                f" {_action_words(new)} now"
+            )
+    if len(planned) > len(made):
+        return (
+            f"the plan has {len(planned)} actions and the folder now gives"
+            f" {len(made)}; action {len(made) + 1} of the plan is"
+            f" {_action_words(planned[len(made)])}"
+        )
+    return (
+        f"the plan has {len(planned)} actions and the folder now gives"
+        f" {len(made)}; action {len(planned) + 1} would be"
+        f" {_action_words(made[len(planned)])}"
+    )
+
+
+def _has_event(store: Store, run_id: int, kind: str) -> bool:
+    """Tell whether a run has an event of a kind.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The run.
+    kind : str
+        The kind.
+
+    Returns
+    -------
+    bool
+        True if it has one.
+    """
+    return any(each == kind for _, each, _, _, _ in store.events(run_id))
+
+
+def _holds_entries(path: Path, what: str) -> bool | None:
+    """Tell whether a folder is there, and holds anything.
+
+    Parameters
+    ----------
+    path : Path
+        The folder.
+    what : str
+        What it is, for the words.
+
+    Returns
+    -------
+    bool or None
+        None if nothing has its name; else whether it holds an entry.
+
+    Raises
+    ------
+    SyncStop
+        If it is there and is not a folder by its own state (a symbolic
+        link, a file).
+    """
+    try:
+        state = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(state.st_mode):
+        raise SyncStop(
+            f"{what}, {path}, is not a folder: it is a symbolic link or a file; the"
+            " baseline is left as it is"
+        )
+    with os.scandir(path) as entries:
+        return next(entries, None) is not None
 
 
 def _age(seconds: float) -> str:
@@ -916,13 +2115,14 @@ def _baseline_report(
     store: Store,
     current: Run,
     matched: matching.Matched,
-    inputs: _Inputs,
+    seen: _Seen,
     layout: SourceLayout,
     *,
     listed_of_type: Mapping[str, int],
     now: float,
+    done: "_Done | None" = None,
 ) -> str:
-    """Write the report of a baseline's dry run, for the person who decides on it.
+    """Write the report of a baseline, for the person who decides on it.
 
     Parameters
     ----------
@@ -932,15 +2132,18 @@ def _baseline_report(
         The baseline.
     matched : Matched
         What the matching found.
-    inputs : _Inputs
-        What the dry run was given.
+    seen : _Seen
+        What the dry run read of its inputs.
     layout : SourceLayout
         The source's folders.
     listed_of_type : Mapping[str, int]
         For each configured type, in order, how many records the listing
         gave of it.
     now : float
-        The time of the dry run, in seconds since the epoch.
+        The time of the dry run, or when the apply began, in seconds since
+        the epoch.
+    done : _Done or None
+        What the apply did; None for the report of a dry run.
 
     Returns
     -------
@@ -948,21 +2151,23 @@ def _baseline_report(
         The report: the baseline and the age of its listing; its inputs;
         the counts of records; the table, with its total; the records no
         longer listed whose folder holds files; the first lines of each
-        kind and reason of the plan, as ``from → to``; what it costs on disk
-        and what is left to fetch; the events; and, last, that nothing was
+        kind and reason of the plan, as ``from → to``; for a dry run, what
+        it costs on disk; what is left to fetch; once applied, what was
+        done; the events; and, for a dry run, last, that nothing was
         changed.
     """
     run_id = current.run_id
     lines = common.wrapped(
-        f"gex sync baseline, a dry run: run {current.name} of {common.SOURCE},"
-        f" begun {current.started_at}."
+        f"gex sync baseline, {'a dry run' if done is None else 'applied'}: run"
+        f" {current.name} of {common.SOURCE}, begun {current.started_at}."
     )
     listed_at = _listed_at(store, run_id)
     lines += common.wrapped(
         "When its listing was made is not recorded."
         if listed_at is None
         else f"Its listing was made at {listed_at},"
-        f" {_age(now - times.utc_seconds(listed_at))} before this dry run"
+        f" {_age(now - times.utc_seconds(listed_at))} before"
+        f" {'this dry run' if done is None else 'the apply began'}"
         f" ({times.utc_text(now)})."
     )
     table = dict(matched.table)
@@ -971,37 +2176,35 @@ def _baseline_report(
     entries = total - to_fetch
     lines += [""]
     lines += common.wrapped(
-        f"The folder: {inputs.mirror}, {common.counted(entries, 'entry', 'entries')}."
+        f"The folder: {seen.folder}, {common.counted(entries, 'entry', 'entries')}."
     )
-    names = inputs.other_names
     lines += common.wrapped(
         "Other names: none given."
-        if inputs.other_names_path is None
-        else f"Other names: {inputs.other_names_path},"
-        f" {common.counted(sum(len(given) for given in names.values()), 'name')}"
-        f" of {common.counted(len(names), 'file')}."
-    )
-    published = sum(
-        row.get("State") == matching.PUBLISHED for row in inputs.earlier.values()
+        if seen.other_names is None
+        else f"Other names: {seen.other_names},"
+        f" {common.counted(seen.names, 'name')} of"
+        f" {common.counted(seen.named_files, 'file')}."
     )
     lines += common.wrapped(
         "The earlier catalog: none given."
-        if inputs.earlier_catalog_path is None
-        else f"The earlier catalog: {inputs.earlier_catalog_path},"
-        f" {common.counted(len(inputs.earlier), 'record')}, {published} of them"
-        " Published there."
+        if seen.earlier_catalog is None
+        else f"The earlier catalog: {seen.earlier_catalog},"
+        f" {common.counted(seen.earlier_records, 'record')}, {seen.published} of"
+        " them Published there."
     )
     lines += [""]
     lines += common.count_lines(store, run_id, listed_of_type)
     statuses = Counter(record.status for record in matched.records)
     lines += common.wrapped(
-        f"Records as they will be known: {statuses[model.LISTED]} listed,"
+        f"Records as they {'will be' if done is None else 'are now'} known:"
+        f" {statuses[model.LISTED]} listed,"
         f" {statuses[model.NOT_LISTED]} no longer listed (those of the earlier"
         " catalog that the listing lacks: not Published there, or not given by"
         " NZGD when asked for)."
     )
     width = len(str(total))
-    lines += ["", "What adopting the folder would do, a line for each outcome:"]
+    doing = "would do" if done is None else "did"
+    lines += ["", f"What adopting the folder {doing}, a line for each outcome:"]
     lines += [f"  {count:>{width}}  {label}" for label, count in matched.table]
     in_all = (
         f"in all: {common.counted(entries, 'entry', 'entries')} of the folder and"
@@ -1041,13 +2244,14 @@ def _baseline_report(
     renamed = sum(action.kind == model.RENAME for action in matched.actions)
     archived = sum(action.kind == model.ARCHIVE for action in matched.actions)
     lines += [""]
-    lines += common.wrapped(
-        "On disk: nothing more is needed."
-        f" {common.counted(renamed + archived, 'file')} would be moved ({renamed}"
-        f" renamed, {archived} to the archive), and the folder itself would"
-        f" become {layout.mirror}, each by a rename on one filesystem: no file"
-        " is copied."
-    )
+    if done is None:
+        lines += common.wrapped(
+            "On disk: nothing more is needed."
+            f" {common.counted(renamed + archived, 'file')} would be moved"
+            f" ({renamed} renamed, {archived} to the archive), and the folder"
+            f" itself would become {layout.mirror}, each by a rename on one"
+            " filesystem: no file is copied."
+        )
     fetched = [known for known in matched.files if known.status == model.TO_FETCH]
     unsized = sum(known.listed_size is None for known in fetched)
     lines += common.wrapped(
@@ -1056,7 +2260,10 @@ def _baseline_report(
         + (f" ({unsized} of them without a listed size)" if unsized else "")
         + "; the first gex sync run after the baseline fetches them."
     )
+    if done is not None:
+        lines += done.lines()
     lines += common.event_lines(store, run_id)
     lines += ["", f"The run's log is {common.LOG_FILE} beside this report."]
-    lines += ["Nothing was changed. --apply carries this plan out (not built yet)."]
+    if done is None:
+        lines += ["Nothing was changed. --apply carries this plan out."]
     return "\n".join(lines) + "\n"
