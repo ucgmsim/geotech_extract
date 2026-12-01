@@ -488,6 +488,30 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The hammer efficiency of a PDF log is read from the pages of the log that
+  was taken. It was read from any page of the file, the last figure in range
+  winning, so in a file of several boreholes' logs a record could get
+  another borehole's figure (record 128009 got 64% where its log and its
+  AGS file give 61%; 237978 88.3% where its log gives 84.6%), a later page
+  of notes could stand over the log's own figure (178442: 88% where its log
+  and its AGS file give 91%), and a file whose logs were all refused stored
+  a report of the figure alone (8 records). Now a file's figure is the last
+  on the pages of its log; if they give none, the last on its pages that
+  belong to no log (a cover, a summary, a page of notes, which give the
+  figure of the whole job: in files of several logs such pages gave the
+  stored figure of 55 records, and agreed with the record's AGS file in
+  all 29 that have one); never one of the pages of another log; and none
+  for a file of several logs of which none was taken. Where the log's own
+  pages give different figures, the one that a page of no log gives too is
+  taken, else the figure of the pages of no log (250740 and 250883 keep
+  78%, as their AGS files give, where their own pages also give 55% and
+  58%, or 70%). On a view of the cleaned mirror, 21 of the 3,548 stored
+  efficiencies change or go: 12 change (59139, 59140, 59141 and 59143 from
+  50% to the 75% of their logs), one goes (128016, from another log only)
+  and 8 reports of an efficiency alone go (four of these records have an
+  AGS file that gives the same figure). Where a record's AGS file gives a
+  ratio, the PDF figure disagrees with it for 9 boreholes, 11 before. No
+  test, depth or layer changes.
 - A PDF log whose objects end without `endobj` is read. `pdfminer` read
   such an object on into the next ones and put something else in its
   place; where the objects were the file's fonts, every character had no

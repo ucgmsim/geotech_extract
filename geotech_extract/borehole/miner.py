@@ -336,9 +336,10 @@ def _analyze_text_objects(
     -------
     SPTReport
         The report of the file: the SPT results and the soil descriptions
-        of the borehole's log, the hammer efficiency, what became of each
-        page and how the log was read. A file that gives none of these has
-        a report without them (see :func:`gives_nothing`).
+        of the borehole's log, its hammer efficiency (see
+        :func:`_hammer_efficiency`), what became of each page and how the
+        log was read. A file that gives none of these has a report without
+        them (see :func:`gives_nothing`).
 
     """
     # The figure taken is the percentage nearest the label, or the first in
@@ -346,22 +347,71 @@ def _analyze_text_objects(
     # Only a label that is about the hammer counts, only a figure within the
     # bounds is kept, and a label that gives none does not undo one found
     # before it.
-    hammer_efficiency = None
-    for page in text_objects:
-        for node in page:
-            candidate = get_ratio_near(node, page)
-            if (
-                candidate is not None
-                and efficiency_bounds[0] <= candidate <= efficiency_bounds[1]
-            ):
-                hammer_efficiency = candidate
-
+    figures = [
+        [
+            candidate
+            for node in page
+            if (candidate := get_ratio_near(node, page)) is not None
+            and efficiency_bounds[0] <= candidate <= efficiency_bounds[1]
+        ]
+        for page in text_objects
+    ]
+    read = pdf_log.read_log(lines, name, final_depth)
     return _report_of(
-        report,
-        borehole_id,
-        hammer_efficiency,
-        pdf_log.read_log(lines, name, final_depth),
+        report, borehole_id, _hammer_efficiency(figures, read.pages), read
     )
+
+
+def _hammer_efficiency(
+    figures: Sequence[Sequence[float]], pages: Sequence[pdf_log.PageNote]
+) -> float | None:
+    """Choose the hammer efficiency of a file from the figures of its pages.
+
+    A file that holds the logs of several boreholes may give a figure on
+    the pages of each, and a figure on a page of no log (a cover, a summary,
+    a page of notes) for the whole job. Only the record's log and the pages
+    of no log speak for the record.
+
+    Parameters
+    ----------
+    figures : Sequence[Sequence[float]]
+        The figures within bounds that each page gives, in the order they
+        are met.
+    pages : Sequence[pdf_log.PageNote]
+        What became of each page: the log it belongs to, if any, and
+        whether that log was taken.
+
+    Returns
+    -------
+    float or None
+        The last figure on the pages of the log that was taken; or, if they
+        give none, the last figure on the pages of no log. Where the log's
+        own pages give different figures, they do not tell which is the
+        hammer's: the last of them that a page of no log gives too is
+        taken, else the last figure of the pages of no log, else the last of
+        the log's own. Never a figure of the pages of another log, and none
+        for a file of several logs of which none was taken. None if no
+        page that counts gives a figure.
+    """
+    if any(page.log is not None for page in pages) and not any(
+        page.taken for page in pages
+    ):
+        return None
+    own = [
+        figure for page, given in zip(pages, figures) if page.taken for figure in given
+    ]
+    of_no_log = [
+        figure
+        for page, given in zip(pages, figures)
+        if page.log is None
+        for figure in given
+    ]
+    if len(set(own)) > 1:
+        shared = [figure for figure in own if figure in of_no_log]
+        chosen = shared or of_no_log or own
+    else:
+        chosen = own or of_no_log
+    return chosen[-1] if chosen else None
 
 
 def _report_of(
@@ -429,9 +479,12 @@ def gives_nothing(report: SPTReport) -> bool:
     -------
     bool
         True if it has no SPT result, no soil description and no hammer
-        efficiency: the file is not a log, or its log could not be told
-        from the others in it. Such a report is kept for the report of the
-        pages and is not stored.
+        efficiency: the file is not a log, or its logs could not be told
+        apart (such a file gives no efficiency either, see
+        :func:`_hammer_efficiency`). Such a report is kept for the report of
+        the pages and is not stored. A file of no log that gives a hammer
+        efficiency (a page of notes) gives something: its figure goes to the
+        log of another file of the borehole that has none, or stands alone.
     """
     return (
         report.spt_measurements.empty
