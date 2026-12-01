@@ -494,3 +494,37 @@ def test_a_file_id_a_plan_cannot_hold_is_refused(file_id_text: str) -> None:
         "record 4 of the listing: entry 0 of its Files has a FileId that holds"
         " white space or a control character"
     )
+
+
+# The listing at its ends.
+
+
+def test_an_api_with_no_records_is_listed_in_one_empty_page(store: Store) -> None:
+    fake = FakeNzgd([])
+    run_id = _run(store)
+
+    _list(fake, store, run_id)
+
+    assert [request.path for request in fake.requests] == [
+        "/Investigation/$count",
+        "/Investigation",
+        "/Investigation/$count",
+    ]
+    assert fake.pages_asked() == [0]
+    assert store.listed_count(run_id) == 0
+    assert store.counts(run_id) == (0, 0)
+    [(_, kind, _, _, words)] = store.events(run_id)
+    assert kind == EVENT_LISTED
+    assert words.startswith("0 records listed")
+
+
+def test_a_page_of_exactly_50_is_followed_by_an_empty_one(store: Store) -> None:
+    rows = _rows(50)
+    fake = FakeNzgd(rows)
+    run_id = _run(store)
+
+    _list(fake, store, run_id)
+
+    assert fake.pages_asked() == [0, 50]
+    assert _listed_ids(store, run_id) == list(range(1, 51))
+    assert store.counts(run_id) == (50, 50)

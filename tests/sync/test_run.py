@@ -1,10 +1,11 @@
+import contextlib
 import dataclasses
 import json
 import logging
 from collections import Counter
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,7 @@ from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.listing import parse_record
 from geotech_extract.sync.model import Action
-from geotech_extract.sync.store import Store
+from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.workspace import Workspace
 from tests.sync import prepared
 from tests.sync.fake_api import (
@@ -681,6 +682,121 @@ def test_the_run_logs_to_its_folder_and_takes_its_handler_away(
     assert "listing the records of NZGD" in log
     assert "wrote a plan of 10 actions" in log
     assert logger.handlers == handlers
+
+
+# What a run leaves, and how it stops.
+
+
+def _tree(folder: Path) -> dict[str, bytes | None]:
+    """Every entry under a folder by its relative path: a file's bytes, or
+    None for a folder."""
+    return {
+        str(path.relative_to(folder)): None if path.is_dir() else path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+    }
+
+
+def _known_rows(store_path: Path) -> list[list[tuple[object, ...]]]:
+    """Every row of the tables record and file."""
+    with Store(store_path) as store:
+        connection = store.connection_for_tests
+        return [
+            connection.execute("SELECT * FROM record ORDER BY record_id").fetchall(),
+            connection.execute("SELECT * FROM file ORDER BY file_id").fetchall(),
+        ]
+
+
+def test_a_plan_only_run_leaves_the_mirror_and_what_is_known_as_they_were(
+    tmp_path: Path,
+) -> None:
+    rows = _rows()
+    site = _site(tmp_path, rows)
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        prepared.hold(
+            store,
+            *(parse_record(row, TYPES) for row in rows),
+            mirror=site.layout.mirror,
+        )
+        prepared.add_known_record(store, 9)
+    prepared.put(site.layout.mirror, "1/stray.pdf")
+    prepared.put(site.layout.mirror, "loose.txt", b"made up, loose")
+    rows[0]["Remarks"] = "changed at the source"
+    rows[1]["Files"][0]["FileSize"] = 99
+    del rows[2]["Files"][1]
+    before = _tree(site.layout.mirror), _known_rows(site.layout.store)
+
+    site.run()
+
+    assert {action.kind for action in site.plan()} == {
+        model.FETCH,
+        model.ARCHIVE,
+        model.MARK,
+    }
+    assert (_tree(site.layout.mirror), _known_rows(site.layout.store)) == before
+
+
+@dataclass
+class _Interrupting:
+    """An answer whose body is cut short by an interrupt (Ctrl-C)."""
+
+    status: int = 200
+    headers: Mapping[str, str] = field(default_factory=dict)
+
+    def read(self, size: int = -1) -> bytes:
+        raise KeyboardInterrupt
+
+
+def test_an_interrupt_in_the_middle_of_a_page_reaches_the_caller_unchanged(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, _rows() + [record(n, "BH") for n in range(5, 121)])
+
+    class Interrupted(FakeNzgd):
+        def open(
+            self, method: str, url: str, headers: Mapping[str, str], timeout: float
+        ) -> AbstractContextManager[Response]:
+            answer = super().open(method, url, headers, timeout)
+            # Request 1 is the count, 2 the first page; the second page is cut.
+            if len(self.requests) == 3:
+                return contextlib.nullcontext(_Interrupting())
+            return answer
+
+    site.fake = Interrupted(site.fake.records)
+    logger = logging.getLogger("geotech_extract.sync")
+    handlers, level = list(logger.handlers), logger.level
+
+    with pytest.raises(KeyboardInterrupt) as raised:
+        site.run()
+
+    assert type(raised.value) is KeyboardInterrupt
+    assert site.runs() == [(1, model.LIST, "")]
+    assert site.events(1) == ["stopped"]
+    with Store(site.layout.store) as store:
+        assert store.listed_count(1) == 50
+    assert (logger.handlers, logger.level) == (handlers, level)
+    with hold(site.layout.lock, shared=False, holder="after"):
+        pass
+
+
+def test_a_store_error_that_stops_a_run_is_recorded_where_the_store_can_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path, _rows())
+
+    def refusing(store: Store, run_id: int, actions: object) -> None:
+        raise StoreError("made up: this plan is refused")
+
+    monkeypatch.setattr(Store, "set_actions", refusing)
+
+    with pytest.raises(StoreError, match="made up"):
+        site.run()
+
+    assert site.runs() == [(1, model.PLAN, "")]
+    with Store(site.layout.store) as store:
+        (*_, (_, kind, _, _, words)) = store.events(1)
+    assert kind == "stopped"
+    assert words == "in phase plan, StoreError: made up: this plan is refused"
 
 
 # What a run refuses before it asks anything.

@@ -442,8 +442,8 @@ class _Planning:
         ------
         BaseException
             Whatever stops the run: it is left unfinished at its phase, and
-            an event of kind ``stopped`` says why unless the store refused
-            a write.
+            an event of kind ``stopped`` says why, where the store can still
+            be written.
         """
         run_id = self.run.run_id
         phase = self.run.phase
@@ -562,8 +562,6 @@ class _Planning:
             self.run.name,
             words,
         )
-        if isinstance(error, StoreError):
-            return
         try:
             self.store.add_event(self.run.run_id, EVENT_STOPPED, words, now=self.now())
         except StoreError as failure:
