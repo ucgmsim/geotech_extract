@@ -45,6 +45,7 @@ from geotech_extract.curate.state import BOREHOLE, CPT, State
 from geotech_extract.curate.write import CurationError
 from geotech_extract.db import schema, shape
 from geotech_extract.fileio import atomic_path
+from geotech_extract.logs import say
 
 CONFLICT_COLUMNS = ("record_id", "source_record_id", "column", "values")
 """The columns of the report of values that the sheets of a record state
@@ -172,15 +173,14 @@ def curate(
     try:
         state = State(picture.read(connection))
         quality.apply(state, connection, settings.get("quality_filter", {}))
-        print(
+        say(
             f"quality filter: {len(state.rejected)} soundings rejected,"
             f" {len(state.rejected_records)} records left with nothing,"
-            f" {len(state.emptied)} pore pressures held empty",
-            flush=True,
+            f" {len(state.emptied)} pore pressures held empty"
         )
         readings = picture.Readings(connection, state.emptied)
         soundings.consolidate(state, readings, settings)
-        print(f"within records: {len(state.folded)} soundings folded", flush=True)
+        say(f"within records: {len(state.folded)} soundings folded")
         for kind, rules in (
             (CPT, None),
             (BOREHOLE, settings["identical"]["same_borehole"]),
@@ -189,17 +189,15 @@ def curate(
             identical.merge(state, readings, kind, rules, not_merged)
             identical_merges = len(state.merged) - before
             near.merge(state, readings, kind, near_settings, compared[kind])
-            print(
+            say(
                 f"{kind} records merged: {identical_merges} for identical readings,"
-                f" {len(state.merged) - before - identical_merges} for near-identical",
-                flush=True,
+                f" {len(state.merged) - before - identical_merges} for near-identical"
             )
         before = len(state.folded)
         boreholes.consolidate(state, readings, apart)
-        print(
+        say(
             f"boreholes: {len(state.folded) - before} readings folded into the one"
-            f" borehole of their record; {len(apart)} with tests that lie apart",
-            flush=True,
+            f" borehole of their record; {len(apart)} with tests that lie apart"
         )
         values.record_wide(state, conflicts)
         profiles.consolidate(state)
@@ -236,10 +234,9 @@ def curate(
                 for likeness in found.get(group, [])
             ],
         )
-    print(
+    say(
         f"{database.name}: {counts['record']} records, {counts['cpt']} soundings,"
         f" {counts['borehole']} boreholes, {counts['velocity_profile']} profiles,"
-        f" {counts['dilatometer']} dilatometer tests",
-        flush=True,
+        f" {counts['dilatometer']} dilatometer tests"
     )
     return counts

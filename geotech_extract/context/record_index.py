@@ -17,6 +17,7 @@ from geotech_extract.context.rasters import (
     ModelRasters,
     sample_model_columns,
 )
+from geotech_extract.logs import say
 
 
 def build_record_index(
@@ -65,18 +66,18 @@ def build_record_index(
     """
     catalog = build.load_catalog(catalog_path)
     if not assignments_path.exists():
-        print(f"ERROR: {assignments_path} not found.")
+        say(f"ERROR: {assignments_path} not found.")
         return 1
     catalog, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
     catalog["position_origin"] = build.position_origins(catalog, from_grid, nowhere)
     if from_grid:
-        print(
+        say(
             "Records placed by their Northings/Eastings, for want of a Latitude and"
             f" Longitude: {len(from_grid)}"
         )
     if nowhere:
         shown = nowhere if len(nowhere) <= 20 else [*nowhere[:20], "..."]
-        print(f"Records with no place at all ({len(nowhere)}): {shown}")
+        say(f"Records with no place at all ({len(nowhere)}): {shown}")
     sidecar = pd.read_csv(assignments_path)
     district_gdf = gpd.read_file(district_boundaries)
     suburbs_gdf = gpd.read_file(suburb_boundaries)
@@ -86,7 +87,7 @@ def build_record_index(
         sidecar, catalog, district_gdf, suburbs_gdf
     )
     nztm = build.compute_nztm(catalog)
-    print("Sampling model rasters...")
+    say("Sampling model rasters...")
     models = sample_model_columns(nztm, rasters)
     index_df = build.assemble_index(catalog, sidecar, nztm, models)
 
@@ -102,26 +103,24 @@ def build_record_index(
         atomic_write_csv_gz(sidecar, assignments_path)
     atomic_write_csv_gz(index_df, index_path)
 
-    print(f"Wrote {index_path} ({len(index_df):,} rows).")
-    print(f"Newly classified IDs appended to sidecar: {len(new_rows)}")
+    say(f"Wrote {index_path} ({len(index_df):,} rows).")
+    say(f"Newly classified IDs appended to sidecar: {len(new_rows)}")
     if len(new_rows):
-        print(f"  IDs: {new_rows['nzgd_id'].tolist()}")
+        say(f"  IDs: {new_rows['nzgd_id'].tolist()}")
         again = [i for i in new_rows["nzgd_id"].tolist() if i in known_before]
         if again:
-            print(f"  of which had no location before: {again}")
+            say(f"  of which had no location before: {again}")
         fully_unclassified = new_rows[
             (new_rows[LOCATION_COLUMNS] == UNCLASSIFIED).all(axis=1)
         ]
-        print(
-            f"  of which fully unclassified: {fully_unclassified['nzgd_id'].tolist()}"
-        )
+        say(f"  of which fully unclassified: {fully_unclassified['nzgd_id'].tolist()}")
     if added_ids:
-        print(f"IDs added since previous index ({len(added_ids)}): {added_ids[:50]}")
+        say(f"IDs added since previous index ({len(added_ids)}): {added_ids[:50]}")
     if changed:
-        print("Catalog-column changes since previous index (column: changed IDs):")
+        say("Catalog-column changes since previous index (column: changed IDs):")
         for col, ids in changed.items():
             shown = ids if len(ids) <= 20 else ids[:20] + ["..."]
-            print(f"  {col}: {shown}")
-    print("NaN model-value counts:")
-    print(index_df[MODEL_COLUMNS].isna().sum().to_string())
+            say(f"  {col}: {shown}")
+    say("NaN model-value counts:")
+    say(index_df[MODEL_COLUMNS].isna().sum().to_string())
     return 0

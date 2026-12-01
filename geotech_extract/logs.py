@@ -1,4 +1,4 @@
-"""Logging set-up that keeps secrets out of log output."""
+"""Logging set-up and output to the screen that keep secrets out."""
 
 import logging
 import sys
@@ -27,6 +27,21 @@ class RedactingFormatter(logging.Formatter):
             The formatted text with secrets replaced.
         """
         return redact(super().format(record))
+
+
+def say(text: str) -> None:
+    """Write a line of text to standard output, redacted, and flush it.
+
+    This is how the package tells a user what a command has done: no
+    ``print``, so that nothing reaches the screen unredacted.
+
+    Parameters
+    ----------
+    text : str
+        The line, without its newline.
+    """
+    sys.stdout.write(redact(text) + "\n")
+    sys.stdout.flush()
 
 
 def configure_logging(level: int = logging.INFO, log_file: Path | None = None) -> None:

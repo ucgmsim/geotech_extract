@@ -14,6 +14,7 @@ from typing import Any
 
 from geotech_extract import parameters
 from geotech_extract.config import ConfigError, RunConfig
+from geotech_extract.logs import say
 from geotech_extract.workspace import Workspace
 
 EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt", "velocity", "dilatometer")
@@ -989,7 +990,7 @@ def build_databases(
         # hold, a record that the index describes in a way that is not
         # known. Any other error is a fault and keeps its traceback.
         raise PipelineError(f"the databases were not built: {error}") from error
-    print(f"{layout.as_extracted_db.name}: {summary}", flush=True)
+    say(f"{layout.as_extracted_db.name}: {summary}")
     rows = site_context.build(
         layout.site_context_db,
         assemble.read_index(layout.record_index),
@@ -997,7 +998,7 @@ def build_databases(
         rasters,
         info,
     )
-    print(f"{layout.site_context_db.name}: {rows}", flush=True)
+    say(f"{layout.site_context_db.name}: {rows}")
 
 
 def curate(workspace: Workspace, config: RunConfig) -> None:
@@ -1083,7 +1084,7 @@ def combine(
         rows = combining.combine(layout.curated_db, [layout.site_context_db], target)
     except combining.CombineError as error:
         raise PipelineError(str(error)) from error
-    print(f"{target.name}: {sum(rows.values())} rows", flush=True)
+    say(f"{target.name}: {sum(rows.values())} rows")
 
 
 def restore_registry(workspace: Workspace, config: RunConfig) -> None:
@@ -1121,10 +1122,7 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
 
     layout.id_registry.parent.mkdir(parents=True, exist_ok=True)
     Registry.restore(layout.id_registry, layout.as_extracted_db)
-    print(
-        f"{layout.id_registry.name}: made again from {layout.as_extracted_db.name}",
-        flush=True,
-    )
+    say(f"{layout.id_registry.name}: made again from {layout.as_extracted_db.name}")
 
 
 def summarise(workspace: Workspace, config: RunConfig) -> None:
@@ -1162,4 +1160,4 @@ def summarise(workspace: Workspace, config: RunConfig) -> None:
         )
     except summary.SummaryError as error:
         raise PipelineError(str(error)) from error
-    print(f"{layout.record_summary.name}: {rows} records", flush=True)
+    say(f"{layout.record_summary.name}: {rows} records")

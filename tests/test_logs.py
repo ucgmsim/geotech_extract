@@ -1,4 +1,6 @@
+import io
 import logging
+import sys
 import warnings
 from pathlib import Path
 
@@ -58,6 +60,32 @@ def test_warnings_are_logged_and_redacted(
     text = read_log(log_file)
     assert "deprecated use of ***" in text
     assert secret not in text
+
+
+class _Stream(io.StringIO):
+    """A text stream that counts the times it is flushed."""
+
+    flushes = 0
+
+    def flush(self) -> None:
+        self.flushes += 1
+        super().flush()
+
+
+def test_say_redacts_and_writes_to_standard_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEX_TEST_SECRET", SECRET)
+    secret = get_secret("GEX_TEST_SECRET")
+    stdout, stderr = _Stream(), _Stream()
+    monkeypatch.setattr(sys, "stdout", stdout)
+    monkeypatch.setattr(sys, "stderr", stderr)
+    logs.say(f"key {secret}; link https://h.example/c/f?sv=1&sig=AbCdEf123456&se=2")
+    assert stdout.getvalue() == (
+        "key ***; link https://h.example/c/f?sv=1&sig=***&se=2\n"
+    )
+    assert stdout.flushes == 1
+    assert stderr.getvalue() == ""
 
 
 def test_configure_logging_replaces_only_its_own_handlers(tmp_path: Path) -> None:

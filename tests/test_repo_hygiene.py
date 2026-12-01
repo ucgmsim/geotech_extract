@@ -1,5 +1,6 @@
 """Checks that nothing unfit for a public repository is tracked or committed."""
 
+import ast
 import codecs
 import os
 import re
@@ -247,6 +248,39 @@ def test_commit_messages_have_no_session_links() -> None:
         for problem in message_violations(message)
     ]
     assert violations == []
+
+
+def print_calls(source: str) -> list[int]:
+    """List the lines of a module's source that call the name ``print``."""
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "print"
+    ]
+
+
+def test_print_calls_are_told_from_other_prints() -> None:
+    source = (
+        "import rich\n"
+        "# print('a comment')\n"
+        "text = 'print(1)'\n"
+        "rich.print('x')\n"
+        "def f():\n"
+        "    print('y', flush=True)\n"
+    )
+    assert print_calls(source) == [6]
+
+
+def test_the_package_does_not_print() -> None:
+    # Output goes through logs.say or logging, which redact secrets.
+    found = [
+        f"{path.relative_to(REPO_ROOT)}:{line}"
+        for path in sorted((REPO_ROOT / "geotech_extract").rglob("*.py"))
+        for line in print_calls(path.read_text(encoding="utf-8"))
+    ]
+    assert found == []
 
 
 def test_old_shape_names_are_told_from_the_names_that_stay() -> None:
