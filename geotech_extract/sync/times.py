@@ -22,6 +22,33 @@ def utc_text(seconds: float) -> str:
     return datetime.fromtimestamp(seconds, UTC).strftime(UTC_FORMAT)
 
 
+def utc_of_listed(text: str | None) -> str | None:
+    """Write a time a listing gave in UTC, to the whole second.
+
+    Parameters
+    ----------
+    text : str or None
+        The time as listed: an ISO time with an offset or ``Z``, its seconds
+        with a fraction of any number of digits or none
+        (``2011-06-01T12:00:00.123+12:00``, ``2024-10-19T17:56:31.1234567Z``).
+
+    Returns
+    -------
+    str or None
+        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped; None if the
+        text is None or empty, has no offset, or is not such a time.
+    """
+    if not text:
+        return None
+    try:
+        when = datetime.fromisoformat(text)
+        if when.utcoffset() is None:
+            return None
+        return when.astimezone(UTC).strftime(UTC_FORMAT)
+    except (ValueError, OverflowError):
+        return None
+
+
 def utc_seconds(text: str) -> float:
     """Read a time written in UTC.
 
