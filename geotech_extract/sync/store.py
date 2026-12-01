@@ -8,7 +8,11 @@ it last asked for, so that the rate limit holds across a restart. It never reads
 by the caller, in UTC as ``YYYY-MM-DDTHH:MM:SSZ``, but for the times of
 requests, which are seconds since the epoch.
 
-Every method that writes commits before it returns, in one transaction. The
+Every method that writes commits before it returns, in one transaction. What
+SQLite refuses, a read or a write, and a value it cannot hold (a whole number
+of more than 64 bits, a text that is not UTF-8) are a :class:`StoreError` in
+the store's own words, which say when the file or its folder cannot be
+written or read by this user, or the file is damaged. The
 file has a write-ahead log and is written with ``synchronous=FULL``, so a
 write that returned survives a crash and one that did not is not there at
 all. Foreign keys are enforced. No column holds a link, and the free text of
@@ -163,7 +167,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import Collection, Generator, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -490,8 +494,40 @@ _RUN_COLUMNS = "run_id, kind, phase, started_at, types"
 """The columns of ``run`` that :func:`_run` reads."""
 
 
+_UNHOLDABLE = (OverflowError, UnicodeEncodeError)
+"""What Python's ``sqlite3`` raises for a value SQLite cannot hold: a whole
+number of more than 64 bits, a text that is not UTF-8."""
+
+
 class StoreError(RuntimeError):
     """Raised when the store cannot be opened, or refuses what it is given."""
+
+
+def _sqlite_says(error: sqlite3.Error) -> str:
+    """Give SQLite's words for a failure, with what they mean for the store.
+
+    Parameters
+    ----------
+    error : sqlite3.Error
+        What SQLite, or Python's ``sqlite3``, raised.
+
+    Returns
+    -------
+    str
+        Its words, and, for a file that cannot be written, opened or read
+        whole, what that means.
+    """
+    name = getattr(error, "sqlite_errorname", None) or ""
+    if name.startswith("SQLITE_READONLY"):
+        return f"{error} (the file, or its folder, cannot be written by this user)"
+    if name in ("SQLITE_CANTOPEN", "SQLITE_PERM", "SQLITE_AUTH"):
+        return (
+            f"{error} (the file or its folder is missing, or cannot be read or"
+            " written by this user)"
+        )
+    if name == "SQLITE_CORRUPT":
+        return f"{error} (the store is damaged)"
+    return str(error)
 
 
 class Store:
@@ -522,7 +558,9 @@ class Store:
         try:
             connection = sqlite3.connect(path, isolation_level=None)
         except sqlite3.Error as error:
-            raise StoreError(f"cannot open the sync store {path}: {error}") from error
+            raise StoreError(
+                f"cannot open the sync store {path}: {_sqlite_says(error)}"
+            ) from error
         self._connection = connection
         try:
             self._open()
@@ -539,7 +577,9 @@ class Store:
         ------
         StoreError
             If the file is not a database, or holds tables but not those of
-            a sync store, or is a store of another schema version.
+            a sync store, or is a store of another schema version; or if it
+            cannot be read, written or set up (it, or its folder, is not this
+            user's to read and write, or it is damaged).
         """
         connection = self._connection
         try:
@@ -549,8 +589,14 @@ class Store:
                     "SELECT name FROM sqlite_master WHERE type = 'table'"
                 )
             }
-        except sqlite3.DatabaseError as error:
-            raise StoreError(f"{self._path} is not a sync store: {error}") from error
+        except sqlite3.Error as error:
+            if getattr(error, "sqlite_errorname", None) == "SQLITE_NOTADB":
+                raise StoreError(
+                    f"{self._path} is not a sync store: {error}"
+                ) from error
+            raise StoreError(
+                f"cannot open the sync store {self._path}: {_sqlite_says(error)}"
+            ) from error
         if "store_info" in tables:
             self._check_version()
         elif tables:
@@ -567,9 +613,10 @@ class Store:
                     (SCHEMA_VERSION,),
                 )
             _log.info("made the sync store %s", self._path)
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = FULL")
-        connection.execute("PRAGMA foreign_keys = ON")
+        with self._refusing(f"cannot set up the sync store {self._path}"):
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = FULL")
+            connection.execute("PRAGMA foreign_keys = ON")
 
     def _check_version(self) -> None:
         """Refuse a store of another schema version.
@@ -577,11 +624,13 @@ class Store:
         Raises
         ------
         StoreError
-            If ``store_info`` does not hold one row, or names another version.
+            If ``store_info`` does not hold one row, or names another
+            version, or cannot be read.
         """
-        rows = self._connection.execute(
-            "SELECT schema_version FROM store_info"
-        ).fetchall()
+        with self._refusing(self._cannot_read("its version")) as connection:
+            rows = connection.execute(
+                "SELECT schema_version FROM store_info"
+            ).fetchall()
         if len(rows) != 1:
             raise StoreError(
                 f"{self._path} is not a sync store: its table store_info has "
@@ -612,7 +661,8 @@ class Store:
         Raises
         ------
         StoreError
-            If SQLite refuses the write. Nothing of it is kept.
+            If SQLite refuses the write, or a value of it is one SQLite
+            cannot hold. Nothing of it is kept.
         """
         connection = self._connection
         try:
@@ -620,11 +670,63 @@ class Store:
             yield connection
             connection.execute("COMMIT")
         except BaseException as error:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
+            # A rollback that fails leaves nothing committed either; what
+            # stopped the write is what is said.
+            with suppress(sqlite3.Error):
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
             if isinstance(error, sqlite3.Error):
-                raise StoreError(f"{refusal}: {error}") from error
+                raise StoreError(f"{refusal}: {_sqlite_says(error)}") from error
+            if isinstance(error, _UNHOLDABLE):
+                raise StoreError(
+                    f"{refusal}: a value is one SQLite cannot hold ({error})"
+                ) from error
             raise
+
+    @contextmanager
+    def _refusing(self, refusal: str) -> Generator[sqlite3.Connection]:
+        """Read, or set up, in the store's own words if SQLite refuses.
+
+        Parameters
+        ----------
+        refusal : str
+            What the store says, before SQLite's own words, if SQLite
+            refuses.
+
+        Yields
+        ------
+        sqlite3.Connection
+            The connection.
+
+        Raises
+        ------
+        StoreError
+            If SQLite refuses, or a value asked with is one SQLite cannot
+            hold.
+        """
+        try:
+            yield self._connection
+        except sqlite3.Error as error:
+            raise StoreError(f"{refusal}: {_sqlite_says(error)}") from error
+        except _UNHOLDABLE as error:
+            raise StoreError(
+                f"{refusal}: it was asked with a value SQLite cannot hold ({error})"
+            ) from error
+
+    def _cannot_read(self, what: str) -> str:
+        """Say that something of the store cannot be read.
+
+        Parameters
+        ----------
+        what : str
+            What.
+
+        Returns
+        -------
+        str
+            ``cannot read <what> from the sync store <path>``.
+        """
+        return f"cannot read {what} from the sync store {self._path}"
 
     def _ended_at(self, run_id: int) -> str | None:
         """Read when a run ended.
@@ -642,11 +744,12 @@ class Store:
         Raises
         ------
         StoreError
-            If there is no such run.
+            If there is no such run, or the store cannot be read.
         """
-        row = self._connection.execute(
-            "SELECT ended_at FROM run WHERE run_id = ?", (run_id,)
-        ).fetchone()
+        with self._refusing(self._cannot_read(f"run {run_id}")) as connection:
+            row = connection.execute(
+                "SELECT ended_at FROM run WHERE run_id = ?", (run_id,)
+            ).fetchone()
         if row is None:
             raise StoreError(f"there is no run {run_id}")
         return row[0]
@@ -787,12 +890,19 @@ class Store:
         Run or None
             The run, at the phase it reached; None if every run of the kind
             has ended.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
         """
-        row = self._connection.execute(
-            f"SELECT {_RUN_COLUMNS} FROM run"
-            " WHERE kind = ? AND ended_at IS NULL ORDER BY run_id DESC LIMIT 1",
-            (kind,),
-        ).fetchone()
+        refusal = self._cannot_read(f"the unfinished run of kind {kind!r}")
+        with self._refusing(refusal) as connection:
+            row = connection.execute(
+                f"SELECT {_RUN_COLUMNS} FROM run"
+                " WHERE kind = ? AND ended_at IS NULL ORDER BY run_id DESC LIMIT 1",
+                (kind,),
+            ).fetchone()
         if row is None:
             return None
         run_id, found_kind, phase, started_at, types = row
@@ -903,11 +1013,14 @@ class Store:
         Raises
         ------
         StoreError
-            If there is no such run.
+            If there is no such run, or the store cannot be read.
         """
-        row = self._connection.execute(
-            "SELECT count_before, count_after FROM run WHERE run_id = ?", (run_id,)
-        ).fetchone()
+        refusal = self._cannot_read(f"the counts of run {run_id}")
+        with self._refusing(refusal) as connection:
+            row = connection.execute(
+                "SELECT count_before, count_after FROM run WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
         if row is None:
             raise StoreError(f"there is no run {run_id}")
         return row[0], row[1]
@@ -967,12 +1080,19 @@ class Store:
         list[tuple[str, str, int or None, str or None, str]]
             For each event: when, its kind, its record, its file and its
             words.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
         """
-        return self._connection.execute(
-            "SELECT at, kind, record_id, file_id, words FROM event"
-            " WHERE run_id = ? ORDER BY event_id",
-            (run_id,),
-        ).fetchall()
+        refusal = self._cannot_read(f"the events of run {run_id}")
+        with self._refusing(refusal) as connection:
+            return connection.execute(
+                "SELECT at, kind, record_id, file_id, words FROM event"
+                " WHERE run_id = ? ORDER BY event_id",
+                (run_id,),
+            ).fetchall()
 
     # The limiter's memory.
 
@@ -1011,13 +1131,19 @@ class Store:
         list[float]
             The times of the requests made at or after ``since``, earliest
             first.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
         """
-        return [
-            at
-            for (at,) in self._connection.execute(
-                "SELECT at FROM request WHERE at >= ? ORDER BY at", (since,)
-            )
-        ]
+        with self._refusing(self._cannot_read("the requests")) as connection:
+            return [
+                at
+                for (at,) in connection.execute(
+                    "SELECT at FROM request WHERE at >= ? ORDER BY at", (since,)
+                )
+            ]
 
     def set_not_before(self, at: float) -> None:
         """Record that no request is to be made to the API before a time.
@@ -1050,10 +1176,16 @@ class Store:
         float or None
             The time last recorded, in seconds since the epoch; None if none
             was.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
         """
-        row = self._connection.execute(
-            "SELECT not_before FROM hold_off WHERE one = 1"
-        ).fetchone()
+        with self._refusing(self._cannot_read("the hold-off")) as connection:
+            row = connection.execute(
+                "SELECT not_before FROM hold_off WHERE one = 1"
+            ).fetchone()
         return None if row is None else row[0]
 
     # A listing in progress.
@@ -1138,11 +1270,19 @@ class Store:
         -------
         int
             The id; 0 if the listing has no record.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
         """
-        (last,) = self._connection.execute(
-            "SELECT coalesce(max(record_id), 0) FROM listed_record WHERE run_id = ?",
-            (run_id,),
-        ).fetchone()
+        refusal = self._cannot_read(f"the listing of run {run_id}")
+        with self._refusing(refusal) as connection:
+            (last,) = connection.execute(
+                "SELECT coalesce(max(record_id), 0) FROM listed_record"
+                " WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
         return last
 
     def listed_count(self, run_id: int) -> int:
@@ -1157,10 +1297,17 @@ class Store:
         -------
         int
             How many records it has.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
         """
-        (count,) = self._connection.execute(
-            "SELECT count(*) FROM listed_record WHERE run_id = ?", (run_id,)
-        ).fetchone()
+        refusal = self._cannot_read(f"the listing of run {run_id}")
+        with self._refusing(refusal) as connection:
+            (count,) = connection.execute(
+                "SELECT count(*) FROM listed_record WHERE run_id = ?", (run_id,)
+            ).fetchone()
         return count
 
     def listed_records(self, run_id: int) -> Iterator[ListedRecord]:
@@ -1170,6 +1317,27 @@ class Store:
         tables ``listed_record`` and ``listed_file`` while iterating: SQLite
         leaves undefined what a read that is open then sees. Collect what is
         read first, and write after.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Yields
+        ------
+        ListedRecord
+            Each record, by id, with its files in the order listed.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        with self._refusing(self._cannot_read(f"the listing of run {run_id}")):
+            yield from self._listed_records(run_id)
+
+    def _listed_records(self, run_id: int) -> Iterator[ListedRecord]:
+        """Read a run's listing, record by record, as SQLite gives it.
 
         Parameters
         ----------
@@ -1236,6 +1404,22 @@ class Store:
         ------
         KnownRecord
             Each record, by id, with every column of its row.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        with self._refusing(self._cannot_read("the known records")):
+            yield from self._known_records()
+
+    def _known_records(self) -> Iterator[KnownRecord]:
+        """Read the records the store knows, as SQLite gives them.
+
+        Yields
+        ------
+        KnownRecord
+            Each record, by id, with every column of its row.
         """
         for (
             record_id,
@@ -1266,6 +1450,28 @@ class Store:
         The files are read while they are yielded. Do not write to the table
         ``file`` while iterating: SQLite leaves undefined what a read that is
         open then sees. Collect what is read first, and write after.
+
+        Parameters
+        ----------
+        record_id : int or None
+            The record whose files to read; None for every record's.
+
+        Yields
+        ------
+        KnownFile
+            Each file, by record and then by file id, with every column of
+            its row.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        with self._refusing(self._cannot_read("the known files")):
+            yield from self._known_files(record_id)
+
+    def _known_files(self, record_id: int | None) -> Iterator[KnownFile]:
+        """Read the files the store knows, as SQLite gives them.
 
         Parameters
         ----------
@@ -1359,7 +1565,7 @@ class Store:
             )
 
     def misses(self, run_id: int) -> dict[int, bool]:
-        """Read the known records that a run's listing lacked.
+        """Read the records that a run's listing lacked and the run noted.
 
         Parameters
         ----------
@@ -1371,15 +1577,22 @@ class Store:
         dict[int, bool]
             For each such record, by id: whether the source still answered
             when it was asked for directly.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
         """
-        return {
-            record_id: bool(answered)
-            for record_id, answered in self._connection.execute(
-                "SELECT record_id, answered FROM miss WHERE run_id = ?"
-                " ORDER BY record_id",
-                (run_id,),
-            )
-        }
+        refusal = self._cannot_read(f"the misses of run {run_id}")
+        with self._refusing(refusal) as connection:
+            return {
+                record_id: bool(answered)
+                for record_id, answered in connection.execute(
+                    "SELECT record_id, answered FROM miss WHERE run_id = ?"
+                    " ORDER BY record_id",
+                    (run_id,),
+                )
+            }
 
     # The plan.
 
@@ -1445,12 +1658,19 @@ class Store:
         -------
         list[Action]
             The plan's actions, in order.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
         """
-        return [
-            Action(*row)
-            for row in self._connection.execute(
-                "SELECT kind, record_id, file_id, source, target, reason FROM action"
-                " WHERE run_id = ? ORDER BY seq",
-                (run_id,),
-            )
-        ]
+        refusal = self._cannot_read(f"the plan of run {run_id}")
+        with self._refusing(refusal) as connection:
+            return [
+                Action(*row)
+                for row in connection.execute(
+                    "SELECT kind, record_id, file_id, source, target, reason"
+                    " FROM action WHERE run_id = ? ORDER BY seq",
+                    (run_id,),
+                )
+            ]

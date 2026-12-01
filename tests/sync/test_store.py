@@ -1,5 +1,6 @@
 import dataclasses
 import json
+import os
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -917,3 +918,155 @@ def test_no_column_can_hold_a_link(tmp_path: Path) -> None:
         for word in ("uri", "url", "link", "sas"):
             assert word not in column.lower(), (table, column)
             assert word not in table.lower(), table
+
+
+# What SQLite refuses leaves the store in words of its own.
+
+needs_permissions = pytest.mark.skipif(
+    os.geteuid() == 0, reason="root reads and writes whatever the permissions say"
+)
+
+
+@needs_permissions
+def test_a_store_in_a_folder_that_cannot_be_written_says_so(tmp_path: Path) -> None:
+    folder = tmp_path / "state"
+    folder.mkdir()
+    path = folder / "sync.sqlite"
+    Store(path).close()
+    folder.chmod(0o555)
+    try:
+        with pytest.raises(StoreError) as raised:
+            Store(path)
+    finally:
+        folder.chmod(0o755)
+
+    assert "not a sync store" not in str(raised.value)
+    assert "cannot be written" in str(raised.value)
+    assert str(path) in str(raised.value)
+
+
+@needs_permissions
+def test_a_store_file_that_cannot_be_written_says_so(tmp_path: Path) -> None:
+    path = tmp_path / "sync.sqlite"
+    Store(path).close()
+    path.chmod(0o444)
+    try:
+        with (
+            Store(path) as store,
+            pytest.raises(StoreError, match="cannot be written") as raised,
+        ):
+            store.begin_run("run", "1.2.3", NOW, types=TYPES)
+    finally:
+        path.chmod(0o644)
+
+    assert "readonly" in str(raised.value)
+
+
+@needs_permissions
+def test_a_store_file_that_cannot_be_read_says_so(tmp_path: Path) -> None:
+    path = tmp_path / "sync.sqlite"
+    Store(path).close()
+    path.chmod(0o000)
+    try:
+        with pytest.raises(StoreError) as raised:
+            Store(path)
+    finally:
+        path.chmod(0o644)
+
+    assert "not a sync store" not in str(raised.value)
+    assert "cannot be read" in str(raised.value)
+
+
+def test_a_damaged_store_says_so(tmp_path: Path) -> None:
+    path = tmp_path / "sync.sqlite"
+    Store(path).close()
+    content = bytearray(path.read_bytes())
+    # Page 1 holds the schema; the pages after it, the tables' rows.
+    content[4096:] = b"\xff" * (len(content) - 4096)
+    path.write_bytes(bytes(content))
+
+    with pytest.raises(StoreError, match="damaged") as raised:
+        Store(path)
+
+    assert "not a sync store" not in str(raised.value)
+    assert isinstance(raised.value.__cause__, sqlite3.DatabaseError)
+
+
+READS = {
+    "unfinished_run": lambda store: store.unfinished_run("run"),
+    "counts": lambda store: store.counts(1),
+    "events": lambda store: store.events(1),
+    "request_times": lambda store: store.request_times(0.0),
+    "not_before": lambda store: store.not_before(),
+    "last_listed_id": lambda store: store.last_listed_id(1),
+    "listed_count": lambda store: store.listed_count(1),
+    "listed_records": lambda store: list(store.listed_records(1)),
+    "known_records": lambda store: list(store.known_records()),
+    "known_files": lambda store: list(store.known_files()),
+    "known_files of a record": lambda store: list(store.known_files(3)),
+    "misses": lambda store: store.misses(1),
+    "actions": lambda store: store.actions(1),
+}
+
+
+@pytest.mark.parametrize("read", READS.values(), ids=READS.keys())
+def test_a_read_sqlite_refuses_is_a_store_error(
+    tmp_path: Path, read: Callable[[Store], object]
+) -> None:
+    store = Store(tmp_path / "sync.sqlite")
+    store.connection_for_tests.close()
+
+    with pytest.raises(StoreError, match="cannot read") as raised:
+        read(store)
+
+    assert isinstance(raised.value.__cause__, sqlite3.Error)
+
+
+def test_a_write_sqlite_refuses_is_a_store_error(tmp_path: Path) -> None:
+    store = Store(tmp_path / "sync.sqlite")
+    store.connection_for_tests.close()
+
+    with pytest.raises(StoreError, match="cannot record a request") as raised:
+        store.add_request(1000.0)
+
+    assert isinstance(raised.value.__cause__, sqlite3.Error)
+
+
+_TOO_LARGE = 2**63
+_NOT_UTF_8 = "a lone \udcff surrogate"
+UNHOLDABLE = {
+    "an event's record": lambda store: store.add_event(
+        1, "k", "w", record_id=_TOO_LARGE, now=NOW
+    ),
+    "an event's words": lambda store: store.add_event(1, "k", _NOT_UTF_8, now=NOW),
+    "a miss": lambda store: store.note_miss(1, _TOO_LARGE, answered=False),
+    "a plan": lambda store: store.set_actions(
+        1, [Action(model.MARK, 3, None, None, None, _NOT_UTF_8)]
+    ),
+    "a page's record": lambda store: store.add_listed_page(1, [_record(_TOO_LARGE)]),
+    "a page's fields": lambda store: store.add_listed_page(
+        1, [ListedRecord(3, "CPT", _fields(3, Remarks=_NOT_UTF_8), ())]
+    ),
+    "a run's kind": lambda store: store.unfinished_run(_NOT_UTF_8),
+    "a run's counts": lambda store: store.counts(_TOO_LARGE),
+    "a record's files": lambda store: list(store.known_files(_TOO_LARGE)),
+}
+
+
+@pytest.mark.parametrize("use", UNHOLDABLE.values(), ids=UNHOLDABLE.keys())
+def test_a_value_sqlite_cannot_hold_is_a_store_error_and_nothing_is_kept(
+    tmp_path: Path, use: Callable[[Store], object]
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        store.begin_run("run", "1.2.3", NOW, types=TYPES)
+
+        with pytest.raises(StoreError, match="cannot hold") as raised:
+            use(store)
+
+        assert isinstance(raised.value.__cause__, (OverflowError, UnicodeEncodeError))
+        assert store.events(1) == []
+        assert store.misses(1) == {}
+        assert store.actions(1) == []
+        assert store.listed_count(1) == 0
+        store.add_event(1, "k", "the store goes on", now=NOW)
+        assert len(store.events(1)) == 1
