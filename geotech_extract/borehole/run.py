@@ -39,39 +39,38 @@ def ags_file_to_mine(record_id: int, record_dir: Path) -> Path | None:
     return min(candidates, key=lambda path: (len(path.name), path.name), default=None)
 
 
-def pdf_files_to_mine(record_id: int, record_dir: Path) -> list[Path]:
+def pdf_files_to_mine(record_dir: Path) -> list[Path]:
     """Choose the PDF files of a record to mine for its borehole log.
 
-    NZGD renamed every file when it was relaunched, and a record's folder
-    usually holds its log twice: under its current name and under the name
-    it had before. Mining both stores every reading twice. Where the log
-    under a record's current name cannot be read, its other PDF files are
-    not earlier copies of it but reports on the whole site, which hold the
-    logs of several boreholes: they are not mined in its place.
+    Every PDF file of the record is a candidate. A record's folder holds
+    each file NZGD lists for it once, under the name NZGD gives it, and
+    those names tell nothing of what a file holds: NZGD names some files in
+    the form the old site gave them (letters, the record's ID, then ``Raw``
+    or ``Rep`` and a number) and others as they were uploaded, so the parts
+    of one log can stand under names of both forms. What is stored is left
+    to the reader of the logs: of a file that holds the logs of several
+    boreholes it takes only the record's, and none if neither the name nor
+    the depth of the borehole tells which that is (see
+    :func:`geotech_extract.borehole.pdf_log.read_log`); of several files it
+    stores the same log once, and joins the parts of a log split over
+    several files (see :func:`geotech_extract.borehole.miner.reports_to_store`).
 
     Parameters
     ----------
-    record_id : int
-        The ID of the record.
     record_dir : Path
         The folder that holds the record's files.
 
     Returns
     -------
     list[Path]
-        The PDF files that have the record's current name (letters, the
-        record's ID, then ``Raw`` or ``Rep`` and a number), in the order of
-        their names, or all the record's PDF files if none has it. Empty if
-        the folder does not exist or holds no PDF file.
+        The record's PDF files, in the order of their names. Empty if the
+        folder does not exist or holds no PDF file.
     """
     if not record_dir.is_dir():
         return []
-    files = sorted(
+    return sorted(
         path for path in record_dir.iterdir() if path.suffix.lower() == ".pdf"
     )
-    current_name = re.compile(rf"[a-z]+_{record_id}_(raw|rep)\d+\.pdf", re.IGNORECASE)
-    named_for_the_record = [path for path in files if current_name.fullmatch(path.name)]
-    return named_for_the_record or files
 
 
 def mine_boreholes(
@@ -88,9 +87,10 @@ def mine_boreholes(
     """Mine the AGS and PDF files of every borehole record in the index.
 
     One AGS file is mined for a record (see :func:`ags_file_to_mine`) and
-    the PDF files that have the record's current name (see
-    :func:`pdf_files_to_mine`); one of those supplies the record's PDF
-    report. Each AGS file that is left out is named in a warning. Each
+    every PDF file of the record (see :func:`pdf_files_to_mine`); the
+    record's PDF report is the log they give, from one file or put together
+    from the parts of a log split over several. Each AGS file that is left
+    out is named in a warning. Each
     report is written to a file of its own in the folder of the results,
     and nothing else holds what was mined: the databases are built from
     those files.
@@ -146,7 +146,7 @@ def mine_boreholes(
         available_files = list((source_dir / str(nzgd_id)).glob("*"))
 
         pdf_files.extend(
-            (nzgd_id, f) for f in pdf_files_to_mine(nzgd_id, source_dir / str(nzgd_id))
+            (nzgd_id, f) for f in pdf_files_to_mine(source_dir / str(nzgd_id))
         )
 
         ags_file = ags_file_to_mine(nzgd_id, source_dir / str(nzgd_id))

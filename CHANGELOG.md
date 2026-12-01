@@ -6,6 +6,21 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- Every PDF file of a borehole record is mined. Where a record's folder had
+  a PDF named in the form the old site gave its files
+  (`<letters>_<id>_Raw|Rep<n>.pdf`), only the files so named were mined.
+  That served a mirror that held most reports twice, under that name and
+  under the name they were uploaded with. A mirror that holds each file NZGD
+  lists once, under NZGD's own name, has the parts of some logs under names
+  of both forms, and the rule dropped a part: on such a mirror record 21106
+  lost two SPT tests and four soil layers, and records 13571, 15333, 15335,
+  19145 and 19146 the deeper parts of their logs (three of them their
+  hammer efficiency). The form of a name now tells nothing; the reader of
+  the logs decides what is stored, as it did for every record without such
+  a name: of a file that holds the logs of several boreholes only the
+  record's (none if neither its name nor its depth tells which), of the same
+  log twice one copy, and of a log split over several files the parts
+  joined.
 - An unknown key under `[source]` in `config.toml` is now refused, with the
   known ones listed: `name`, `root`, `types`, `files_dir`,
   `investigation_catalog` and `sync` (a table of `max_archived_files`,

@@ -208,52 +208,68 @@ def test_the_ags_file_of_a_record_is_its_own_or_the_first(
     assert (chosen.name if chosen else None) == expected
 
 
-def test_the_pdf_files_of_a_record_are_those_with_its_current_name(
+def test_every_pdf_file_of_a_record_is_mined_whatever_its_name(
     tmp_path: Path,
 ) -> None:
+    # NZGD names some files of a record in the form the old site gave them
+    # and others as they were uploaded: the form of a name tells nothing.
     folder = tmp_path / "7"
     folder.mkdir()
     names = (
         "Borehole_7_Raw01.pdf",
         "Borehole_7_REP02.PDF",
-        # Earlier names of the same documents, and other records' files.
         "RC_7_1890.pdf",
         "BH01.pdf",
-        "Borehole_TT7_Rep01.pdf",
         "Borehole_77_Raw01.pdf",
-        "Borehole_7_Rep01 (1).pdf",
         "Borehole_7_AGS01.ags",
+        "notes.txt",
     )
     for name in names:
         (folder / name).write_bytes(b"")
 
-    files = run.pdf_files_to_mine(7, folder)
+    files = run.pdf_files_to_mine(folder)
 
     assert [path.name for path in files] == [
+        "BH01.pdf",
+        "Borehole_77_Raw01.pdf",
         "Borehole_7_REP02.PDF",
         "Borehole_7_Raw01.pdf",
+        "RC_7_1890.pdf",
     ]
 
 
-def test_a_record_without_a_currently_named_pdf_has_all_its_pdfs_mined(
-    tmp_path: Path,
-) -> None:
-    folder = tmp_path / "7"
-    folder.mkdir()
-    for name in ("RC_7_1890.pdf", "BH01.PDF", "notes.txt"):
-        (folder / name).write_bytes(b"")
-
-    files = run.pdf_files_to_mine(7, folder)
-
-    assert [path.name for path in files] == ["BH01.PDF", "RC_7_1890.pdf"]
-    assert run.pdf_files_to_mine(8, tmp_path / "8") == []
+def test_a_record_without_a_folder_has_no_pdf_file_to_mine(tmp_path: Path) -> None:
+    assert run.pdf_files_to_mine(tmp_path / "8") == []
 
 
-def test_an_earlier_named_log_beside_a_records_current_one_is_not_mined(
+def test_a_log_in_two_files_named_in_two_forms_is_read_whole(
     workspace: Path, default_parameters: BoreholeParameters
 ) -> None:
-    # `log_9.PDF` is in the folder already; the record's current file has
-    # one reading more.
+    # The first part of the log under the old site's form of name, the
+    # second under the name it was uploaded with.
+    folder = workspace / "source" / str(PDF_BOREHOLE)
+    (folder / "log_9.PDF").rename(folder / "Borehole_9_Raw01.pdf")
+    synthetic.write_pdf_log(folder / "RC_9_296743.pdf", only=synthetic.PDF_DEEPER_PAGE)
+
+    _mine(workspace, default_parameters)
+
+    records = workspace / "spt" / "records"
+    assert [row[1:3] for row in synthetic.spt_tests(records, "PDF")] == [
+        (1.0, 12),
+        (2.0, 25),
+        (8.0, 31),
+        (9.0, 33),
+    ]
+    assert [row[-1] for row in synthetic.spt_reports(records, "PDF")] == [
+        "Borehole_9_Raw01.pdf; RC_9_296743.pdf"
+    ]
+
+
+def test_a_log_held_under_two_names_gives_its_readings_once(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    # `log_9.PDF` is in the folder already; a fuller version of the same log
+    # stands beside it under the old site's form of name.
     synthetic.write_pdf_log(
         workspace / "source" / str(PDF_BOREHOLE) / "Borehole_9_Rep01.pdf",
         synthetic.PDF_THIRD_READING,
@@ -272,20 +288,59 @@ def test_an_earlier_named_log_beside_a_records_current_one_is_not_mined(
     ]
 
 
-def test_a_record_whose_current_pdf_gives_nothing_is_not_read_from_its_other_pdfs(
+def _name_the_pdf_borehole(workspace: Path, name: str) -> None:
+    index = pd.read_csv(workspace / "index.csv")
+    index.loc[index["nzgd_id"] == PDF_BOREHOLE, "InvestigationId"] = name
+    index.to_csv(workspace / "index.csv", index=False)
+
+
+def _replace_the_log_by_a_site_report(workspace: Path) -> None:
+    # The record's own file cannot be read; beside it, a report on the whole
+    # site holds the logs of two boreholes, BH1 and BH2, one page each.
+    folder = workspace / "source" / str(PDF_BOREHOLE)
+    (folder / "log_9.PDF").rename(folder / "Borehole_9_Rep01.pdf")
+    (folder / "Borehole_9_Rep01.pdf").write_bytes(b"%PDF-1.4 not a document")
+    synthetic.write_pdf_log(
+        folder / "site report.pdf",
+        synthetic.PDF_BOREHOLE_NAME,
+        only=synthetic.PDF_LOG_WITHOUT_HAMMER,
+        more_pages=[synthetic.PDF_OTHER_BOREHOLE_PAGE],
+    )
+
+
+def test_a_site_report_whose_logs_are_of_other_boreholes_gives_a_record_no_log(
     workspace: Path, default_parameters: BoreholeParameters
 ) -> None:
-    # The record's current file cannot be read. `log_9.PDF` beside it can,
-    # but where the current log of a record gives nothing its other PDF
-    # files are reports on a whole site, not earlier copies of the log.
-    folder = workspace / "source" / str(PDF_BOREHOLE)
-    (folder / "Borehole_9_Rep01.pdf").write_bytes(b"%PDF-1.4 not a document")
+    _name_the_pdf_borehole(workspace, "BH3")
+    _replace_the_log_by_a_site_report(workspace)
 
     _mine(workspace, default_parameters)
 
     records = workspace / "spt" / "records"
     assert synthetic.spt_reports(records, "PDF") == []
-    assert synthetic.spt_tests(records, "PDF") == []
+    pages = pd.read_csv(workspace / "spt" / "pdf_pages.csv")
+    site_report = pages[pages["file"] == "site report.pdf"]
+    assert not site_report["taken"].any()
+    assert site_report["note"].str.contains("none is taken").all()
+
+
+def test_a_site_report_gives_a_record_the_log_that_names_its_borehole(
+    workspace: Path, default_parameters: BoreholeParameters
+) -> None:
+    _name_the_pdf_borehole(workspace, "BH2")
+    _replace_the_log_by_a_site_report(workspace)
+
+    _mine(workspace, default_parameters)
+
+    records = workspace / "spt" / "records"
+    assert [row[-1] for row in synthetic.spt_reports(records, "PDF")] == [
+        "site report.pdf"
+    ]
+    assert [row[1:3] for row in synthetic.spt_tests(records, "PDF")] == [
+        (1.0, 40),
+        (2.0, 41),
+        (3.0, 42),
+    ]
 
 
 def test_the_final_depth_in_the_index_bounds_the_parts_of_a_pdf_log(
