@@ -1,0 +1,566 @@
+import logging
+from collections import Counter
+from collections.abc import Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from geotech_extract.config import ConfigError, RunConfig
+from geotech_extract.credentials import MissingSecretError
+from geotech_extract.locks import LockHeldError, hold
+from geotech_extract.sync import model
+from geotech_extract.sync import plan as sync_plan
+from geotech_extract.sync import run as sync_run
+from geotech_extract.sync.client import Response, SyncStop
+from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.listing import parse_record
+from geotech_extract.sync.model import Action
+from geotech_extract.sync.names import UnstorableName
+from geotech_extract.sync.store import Store
+from geotech_extract.workspace import Workspace
+from tests.sync import prepared
+from tests.sync.fake_api import (
+    KEY,
+    START,
+    FakeNzgd,
+    FakeTime,
+    file_entry,
+    file_id,
+    record,
+)
+
+TYPES = ("CPT",)
+DAY = 24 * 3600
+
+
+@pytest.fixture(autouse=True)
+def api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+
+
+def _utc(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _rows(files: tuple[int, ...] = (2, 2, 2)) -> list[dict[str, Any]]:
+    """Records 1 to 3 of a configured type with ``files`` files each, and record
+    4 of another type with a file of its own."""
+    rows = [
+        record(
+            number,
+            "CPT",
+            files=[
+                file_entry(file_id(1000 * number + k), f"made-up {number} part {k}.pdf")
+                for k in range(count)
+            ],
+        )
+        for number, count in enumerate(files, start=1)
+    ]
+    rows.append(
+        record(
+            len(files) + 1,
+            "BH",
+            files=[file_entry(file_id(999_999), "made-up borehole.pdf")],
+        )
+    )
+    return rows
+
+
+@dataclass
+class Site:
+    """A workspace whose source's root is in a test's folder, and a made-up API."""
+
+    workspace: Workspace
+    config: RunConfig
+    layout: SourceLayout
+    fake: FakeNzgd
+    time: FakeTime
+
+    def run(self, *, plan_only: bool = True, allow_large_plan: bool = False) -> None:
+        sync_run.run(
+            self.workspace,
+            self.config,
+            plan_only=plan_only,
+            allow_large_plan=allow_large_plan,
+            transport=self.fake,
+            clock=self.time.clock,
+            sleep=self.time.sleep,
+        )
+
+    def runs(self) -> list[tuple[int, str, str]]:
+        with Store(self.layout.store) as store:
+            return store.connection_for_tests.execute(
+                "SELECT run_id, phase, note FROM run ORDER BY run_id"
+            ).fetchall()
+
+    def events(self, run_id: int) -> list[str]:
+        with Store(self.layout.store) as store:
+            return [kind for _, kind, _, _, _ in store.events(run_id)]
+
+    def run_dir(self) -> Path:
+        with Store(self.layout.store) as store:
+            run_id, started_at = store.connection_for_tests.execute(
+                "SELECT run_id, started_at FROM run ORDER BY run_id DESC LIMIT 1"
+            ).fetchone()
+        return self.layout.run_dir(model.run_name(started_at, run_id))
+
+    def report(self) -> str:
+        return (self.run_dir() / "report.txt").read_text(encoding="utf-8")
+
+    def plan(self) -> list[Action]:
+        return sync_plan.read_plan(self.run_dir() / "plan.tsv")
+
+
+def _site(
+    tmp_path: Path,
+    rows: list[dict[str, Any]],
+    *,
+    source: str = "nzgd",
+    options: dict[str, Any] | None = None,
+    key: str = KEY,
+) -> Site:
+    root = tmp_path / "data"
+    root.mkdir()
+    workspace = Workspace(tmp_path / "ws")
+    workspace.create()
+    config = RunConfig(
+        source=source,
+        source_options={"root": str(root), "types": list(TYPES)}
+        if options is None
+        else options,
+        parameters={},
+        context={},
+    )
+    return Site(
+        workspace,
+        config,
+        SourceLayout(root / "nzgd"),
+        FakeNzgd(rows, key=key),
+        FakeTime(),
+    )
+
+
+def _flat(text: str) -> str:
+    """The text with each run of white space, line breaks included, one space."""
+    return " ".join(text.split())
+
+
+def _kinds(actions: list[Action]) -> Counter[tuple[str, str]]:
+    return Counter((action.kind, action.reason) for action in actions)
+
+
+# A plan-only run.
+
+
+def test_a_first_run_plans_every_record_and_file_and_changes_nothing(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, _rows())
+
+    site.run()
+
+    actions = site.plan()
+    assert _kinds(actions) == {
+        (model.MARK, "new record"): 4,
+        (model.FETCH, "new file"): 6,
+    }
+    with Store(site.layout.store) as store:
+        assert store.actions(1) == actions
+    report = _flat(site.report())
+    assert site.run_dir().name in report
+    assert "6 fetch: new file" in report
+    assert "4 mark: new record" in report
+    assert "max_fetched_files 1000" in report
+    assert "Safeguards: none is tripped" in report
+    assert "would be stopped" not in report
+    assert "NZGD counted 4 records before the listing and 4 after" in report
+    assert list(site.layout.mirror.iterdir()) == []
+    assert site.runs() == [(1, model.PLANNED, "")]
+
+
+def test_a_plan_of_1001_files_to_fetch_would_be_stopped(tmp_path: Path) -> None:
+    site = _site(tmp_path, _rows((334, 334, 333)))
+
+    site.run()
+
+    assert _kinds(site.plan())[(model.FETCH, "new file")] == 1001
+    report = _flat(site.report())
+    assert (
+        "this plan would be stopped: files to fetch: 1001, more than the limit of"
+        " 1000" in report
+    )
+    assert "none is tripped" not in report
+    assert list(site.layout.mirror.iterdir()) == []
+    assert site.runs() == [(1, model.PLANNED, "")]
+
+
+def test_the_limits_of_the_configuration_are_those_applied(tmp_path: Path) -> None:
+    site = _site(
+        tmp_path,
+        _rows(),
+        options={
+            "root": str(tmp_path / "data"),
+            "types": list(TYPES),
+            "sync": {"max_fetched_files": 5},
+        },
+    )
+
+    site.run()
+
+    report = _flat(site.report())
+    assert "max_fetched_files 5" in report
+    assert "files to fetch: 6, more than the limit of 5" in report
+
+
+def test_a_store_that_holds_what_is_listed_gives_an_empty_plan(tmp_path: Path) -> None:
+    site = _site(tmp_path, _rows())
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        prepared.hold(
+            store,
+            *(parse_record(row, TYPES) for row in site.fake.records),
+            mirror=site.layout.mirror,
+        )
+    held = sorted(path for path in site.layout.mirror.rglob("*") if path.is_file())
+
+    site.run()
+
+    assert site.plan() == []
+    assert "no actions" in site.report()
+    assert (
+        sorted(path for path in site.layout.mirror.rglob("*") if path.is_file()) == held
+    )
+    assert site.runs() == [(1, model.PLANNED, "")]
+
+
+def test_a_run_stopped_in_the_listing_is_taken_up_where_it_stopped(
+    tmp_path: Path,
+) -> None:
+    # 120 records: pages after 0, 50, 100 and 120 (empty).
+    site = _site(tmp_path, _rows() + [record(n, "BH") for n in range(5, 121)])
+    # Request 1 is the count, 2 and 3 the first two pages; the third fails.
+    for n in range(4, 14):
+        site.fake.fail(n)
+
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        site.run()
+
+    assert site.runs() == [(1, model.LIST, "")]
+    assert site.events(1) == ["stopped"]
+    asked = len(site.fake.requests)
+
+    site.run()
+
+    again = [
+        int(request.query["$filter"].removeprefix("Id gt "))
+        for request in site.fake.requests[asked:]
+        if request.path == "/Investigation"
+    ]
+    assert again == [100, 120]
+    assert site.fake.pages_asked() == [0, 50, *[100] * 10, 100, 120]
+    assert site.runs() == [(1, model.PLANNED, "")]
+    assert site.events(1) == ["stopped", "taken up", "listing resumed", "listed"]
+    assert _kinds(site.plan()) == {
+        (model.MARK, "new record"): 120,
+        (model.FETCH, "new file"): 6,
+    }
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert "stopped in phase list" in log
+    report = _flat(site.report())
+    assert "stopped: in phase list, SyncStop:" in report
+    assert "10 failures in a row" in report
+
+
+def test_a_run_stopped_in_the_comparison_asks_only_the_records_not_yet_asked(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, [record(1, "CPT")])
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        for record_id in (2, 3):
+            prepared.add_known_record(store, record_id)
+    # 1 count, 2 and 3 pages, 4 count, 5 record 2; record 3 fails ten times.
+    for n in range(6, 16):
+        site.fake.fail(n)
+
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        site.run()
+
+    assert site.runs() == [(1, model.COMPARE, "")]
+    asked = len(site.fake.requests)
+
+    site.run()
+
+    assert [request.path for request in site.fake.requests[asked:]] == [
+        "/Investigation/3"
+    ]
+    assert site.runs() == [(1, model.PLANNED, "")]
+    with Store(site.layout.store) as store:
+        assert store.misses(1) == {2: False, 3: False}
+    assert _kinds(site.plan()) == {
+        (model.MARK, "new record"): 1,
+        (model.MARK, "record first missed"): 2,
+    }
+
+
+def test_a_run_stopped_in_the_plan_makes_it_again_and_asks_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path, _rows())
+    real = sync_plan.write_plan
+
+    def full_disk(path: Path, actions: list[Action]) -> None:
+        raise OSError("made up: the disk is full")
+
+    monkeypatch.setattr(sync_plan, "write_plan", full_disk)
+    with pytest.raises(OSError, match="the disk is full"):
+        site.run()
+    assert site.runs() == [(1, model.PLAN, "")]
+    asked = len(site.fake.requests)
+    monkeypatch.setattr(sync_plan, "write_plan", real)
+
+    site.run()
+
+    assert site.fake.requests[asked:] == []
+    assert site.runs() == [(1, model.PLANNED, "")]
+    assert len(site.plan()) == 10
+    assert site.events(1) == ["listed", "stopped", "taken up"]
+
+
+@pytest.mark.parametrize(("age", "abandoned"), [(DAY, True), (DAY - 1, False)])
+def test_an_unfinished_run_is_taken_up_within_a_day_and_abandoned_after(
+    tmp_path: Path, age: int, abandoned: bool
+) -> None:
+    site = _site(tmp_path, _rows())
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        store.begin_run(model.KIND_RUN, "1.2.3", _utc(START - age))
+
+    site.run()
+
+    if abandoned:
+        assert site.runs() == [
+            (1, model.STOPPED, "abandoned"),
+            (2, model.PLANNED, ""),
+        ]
+        assert site.events(2)[0] == "abandoned run"
+    else:
+        assert site.runs() == [(1, model.PLANNED, "")]
+        assert site.events(1)[0] == "taken up"
+
+
+def test_a_run_at_a_phase_this_version_does_not_carry_out_stops(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, _rows())
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        run_id = store.begin_run(model.KIND_RUN, "1.2.3", _utc(START - 2 * DAY)).run_id
+        store.set_phase(run_id, model.FETCH)
+
+    with pytest.raises(SyncStop, match="phase fetch"):
+        site.run()
+
+    assert site.fake.requests == []
+    assert site.runs() == [(1, model.FETCH, "")]
+
+
+def test_a_name_that_cannot_be_stored_stops_the_run_in_the_comparison(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, [record(1, "CPT", files=[file_entry(file_id(1), "???")])])
+
+    with pytest.raises(UnstorableName):
+        site.run()
+
+    assert site.runs() == [(1, model.COMPARE, "")]
+    assert site.events(1) == ["listed", "stopped"]
+
+
+def test_the_report_names_the_records_no_longer_listed_and_first_missed(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, _rows())
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        prepared.hold(
+            store,
+            *(parse_record(row, TYPES) for row in site.fake.records),
+            mirror=site.layout.mirror,
+        )
+        before = prepared.ended_run(store)
+        prepared.add_known_record(store, 7, first_missed_run=before)
+        prepared.add_known_record(store, 8)
+        prepared.add_known_record(store, 9)
+
+    site.run()
+
+    report = site.report()
+    assert "Records no longer listed (1):\n  7\n" in report
+    assert "Records first missed (2):\n  8, 9\n" in report
+
+
+def test_the_report_says_when_allow_large_plan_was_given(tmp_path: Path) -> None:
+    site = _site(tmp_path, _rows())
+
+    site.run(allow_large_plan=True)
+
+    assert "--allow-large-plan was given" in _flat(site.report())
+    assert site.runs() == [(1, model.PLANNED, "")]
+
+
+def test_the_report_does_not_mention_allow_large_plan_unless_given(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, _rows())
+
+    site.run()
+
+    assert "--allow-large-plan" not in site.report()
+
+
+def test_one_line_on_standard_output_names_the_plan_and_the_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path, _rows())
+
+    site.run()
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    assert site.run_dir().name in lines[0]
+    assert "10 actions" in lines[0]
+    assert str(site.run_dir() / "plan.tsv") in lines[0]
+    assert str(site.run_dir() / "report.txt") in lines[0]
+
+
+def test_the_run_logs_to_its_folder_and_takes_its_handler_away(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    logger = logging.getLogger("geotech_extract.sync")
+    handlers = list(logger.handlers)
+    site = _site(tmp_path, _rows())
+
+    site.run()
+
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert "listing the records of NZGD" in log
+    assert "wrote a plan of 10 actions" in log
+    assert logger.handlers == handlers
+
+
+# What a run refuses before it asks anything.
+
+
+def test_a_second_run_while_the_lock_is_held_is_refused(tmp_path: Path) -> None:
+    site = _site(tmp_path, _rows())
+    site.layout.create()
+
+    with (
+        hold(site.layout.lock, shared=False, holder="another gex sync run"),
+        pytest.raises(LockHeldError, match="another gex sync run"),
+    ):
+        site.run()
+
+    assert site.fake.requests == []
+    assert not site.layout.store.exists()
+
+
+def test_the_run_holds_the_source_exclusively(tmp_path: Path) -> None:
+    site = _site(tmp_path, _rows())
+    refused = []
+
+    class Watching(FakeNzgd):
+        def open(
+            self, method: str, url: str, headers: Mapping[str, str], timeout: float
+        ) -> AbstractContextManager[Response]:
+            try:
+                with hold(site.layout.lock, shared=True, holder="a reader"):
+                    pass
+            except LockHeldError as error:
+                refused.append(str(error))
+            return super().open(method, url, headers, timeout)
+
+    site.fake = Watching(site.fake.records)
+
+    site.run()
+
+    assert len(refused) == len(site.fake.requests) > 0
+    assert f"gex sync run {site.workspace.root}" in refused[0]
+
+
+def test_no_key_in_the_environment_is_refused_before_anything_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NZGD_API_KEY")
+    site = _site(tmp_path, _rows())
+
+    with pytest.raises(MissingSecretError, match="NZGD_API_KEY"):
+        site.run()
+
+    assert site.fake.requests == []
+    assert not site.layout.store.exists()
+    with hold(site.layout.lock, shared=False, holder="after"):
+        pass
+
+
+def test_without_plan_only_nothing_is_asked_or_made(tmp_path: Path) -> None:
+    site = _site(tmp_path, _rows())
+
+    with pytest.raises(SyncStop, match="give --plan-only"):
+        site.run(plan_only=False)
+
+    assert site.fake.requests == []
+    assert list((tmp_path / "data").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "options", "words"),
+    [
+        ("local", None, "nzgd"),
+        ("nzgd", {"types": list(TYPES)}, "source.root"),
+        ("nzgd", {"root": "data"}, "source.types"),
+    ],
+)
+def test_a_configuration_gex_sync_cannot_use_is_refused_before_anything_is_made(
+    tmp_path: Path, source: str, options: dict[str, Any] | None, words: str
+) -> None:
+    site = _site(tmp_path, _rows(), source=source, options=options)
+    site.workspace = Workspace(tmp_path)
+
+    with pytest.raises(ConfigError, match=words):
+        site.run()
+
+    assert site.fake.requests == []
+    assert list((tmp_path / "data").iterdir()) == []
+
+
+# The key.
+
+
+def test_nothing_written_holds_the_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    key = "made-up-key-for-the-test-of-what-is-written-0123456789"
+    monkeypatch.setenv("NZGD_API_KEY", key)
+    caplog.set_level(logging.DEBUG)
+    site = _site(tmp_path, _rows(), key=key)
+    site.fake.answer(2, 503)
+    for n in range(4, 14):
+        site.fake.fail(n)
+    with pytest.raises(SyncStop):
+        site.run()
+    site.run()
+
+    written = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert site.layout.store in written
+    assert (site.run_dir() / "run.log").stat().st_size > 0
+    for path in written:
+        assert key.encode() not in path.read_bytes(), path

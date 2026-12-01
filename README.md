@@ -545,6 +545,97 @@ one, and among equals the first). What the tables report beside a reading is in 
 database. `gex curate` keeps each test once under the record that stands
 (see "What curation decides").
 
+## Keeping a mirror of NZGD
+
+`gex sync run` lists every record of NZGD, with its files, through NZGD's
+API, and compares the listing with what is held: the sync's own store of
+the records and files it knows, and the folder of mirrored files. From the
+difference it makes a plan, one line an action: a file to fetch, to
+rename or to take to the archive, or a record to mark (new, changed,
+missed by the listing, no longer listed). This version makes the plan
+only and changes nothing in the mirror, and it is refused without
+`--plan-only`:
+
+```bash
+export NZGD_API_KEY='<your key>'
+gex sync run my-workspace --plan-only
+```
+
+The API key is read from the environment variable `NZGD_API_KEY` and from
+nowhere else. It is sent in one request header and is not written to a
+file, a log or the store.
+
+The workspace's `config.toml` says where the source's data live and which
+of its records to mirror:
+
+```toml
+[source]
+name = "nzgd"
+root = "/srv/geotech_data"
+types = ["SCP", "RC", "W", "RO", "SNC", "HVSR", "DMT"]
+
+[source.sync]
+max_archived_files = 100
+max_records_gone = 20
+max_fetched_files = 1000
+```
+
+- `root` is the folder that holds a folder for each source; a relative
+  path is taken from the workspace. `gex sync` needs it, and has no
+  default.
+- `types` are the types of record whose files are mirrored. Every record
+  is listed and compared, whatever its type, but only the files of records
+  of these types are planned.
+- `[source.sync]`, which may be left out, sets the limits of the
+  safeguards on a plan (the values above are the defaults).
+
+Under the root, the source's folder is laid out as follows; the folders
+are made by the first run:
+
+```text
+<root>/nzgd/
+    mirror/<record id>/<file>    the files, a folder for each record
+    archive/                     made, and empty in this version
+    staging/                     made, and empty in this version
+    state/sync.sqlite            the sync's store: records, files, runs, events
+    state/lock                   the source's lock
+    state/runs/<run>/            each run's plan.tsv, report.txt and run.log
+```
+
+A run is named by the time it began and its number
+(`20261201T102030Z-3`). It prints one line naming its plan and its
+report. The report gives the counts of records NZGD gave, a summary of
+the plan, the safeguards the plan trips, the records that the listing
+lacked, and everything that happened in the run. A known record that the
+listing lacks is asked for directly: if NZGD does not give it, it is
+first missed, and when a run before missed it too, it is no longer
+listed. The safeguards are: more files to archive than
+`max_archived_files`, more records no longer listed than
+`max_records_gone`, a record with files in the mirror that left the
+configured types, a held file that is to leave the mirror but is already
+gone from it, more files to fetch than `max_fetched_files`, and less room
+on the disk than twice the bytes to fetch. A plan-only run is not stopped
+by them; `--allow-large-plan` is only noted in its report.
+
+The client asks NZGD's API one request at a time, at most 250 in any
+300 seconds. The times of recent requests are kept in the store, so that
+the limit holds across a restart. A refused key (401, 403) stops the
+run; a request to slow down (429) waits 300 seconds, or longer if NZGD
+asks, and the third stops the run, as does one that asks for more than
+an hour; a server error or no answer is asked again after 2, 4, 8, ...
+seconds, up to 300, and the tenth in a row stops the run. An answer the
+sync was not built for, or a listing with fewer records than NZGD
+counted both before and after it, stops it too.
+
+A run that stops is left unfinished, and the next `gex sync run` takes
+it up where it stopped: a listing goes on after the last record it
+stored. An unfinished run that began 24 hours or more before is ended
+as abandoned, and a new one is begun. A run holds the source's lock
+alone for its whole length; `gex extract` holds it shared while it reads
+the mirror (when `source.root` is set), so the two never run at once, and
+a second `gex sync run` is refused with the name of the one that holds
+the lock.
+
 ## The databases
 
 `gex build-db` and `gex curate` write three SQLite files into `databases/`.

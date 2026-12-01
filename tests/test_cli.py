@@ -9,10 +9,15 @@ from typer.testing import CliRunner
 import geotech_extract
 from geotech_extract import cli, locks, logs, pipeline
 from geotech_extract.cli import app
-from geotech_extract.config import load_config
-from geotech_extract.credentials import get_secret
+from geotech_extract.config import ConfigError, load_config
+from geotech_extract.credentials import MissingSecretError, get_secret
+from geotech_extract.sync import run as sync_run
+from geotech_extract.sync.client import SyncStop
 from geotech_extract.sync.layout import SourceLayout, source_layout
+from geotech_extract.sync.names import UnstorableName
+from geotech_extract.sync.store import StoreError
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
+from tests.sync.fake_api import KEY, FakeNzgd, file_entry, file_id, record
 
 runner = CliRunner()
 SECRET = "s3cr3t-value-0123456789"
@@ -371,3 +376,137 @@ def test_extract_without_a_source_root_takes_no_source_lock(
 
     assert result.exit_code == 0, result.output
     assert not any(ws.root.rglob("lock*"))
+
+
+# gex sync.
+
+
+def test_the_help_lists_sync() -> None:
+    result = runner.invoke(app, ["--help"])
+
+    assert result.exit_code == 0
+    assert any(line.split()[1:2] == ["sync"] for line in result.output.splitlines())
+
+
+def test_gex_sync_help_lists_run() -> None:
+    result = runner.invoke(app, ["sync", "--help"])
+
+    assert result.exit_code == 0, result.output
+    assert any(line.split()[1:2] == ["run"] for line in result.output.splitlines())
+
+
+def _sync_workspace(tmp_path: Path, *, root: bool = True) -> Workspace:
+    ws = Workspace(tmp_path / "ws")
+    ws.create()
+    lines = ["[source]", 'name = "nzgd"', 'types = ["CPT"]']
+    if root:
+        (ws.root / "data").mkdir()
+        lines.append('root = "data"')
+    ws.config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return ws
+
+
+def test_gex_sync_run_plan_only_writes_the_plan_and_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
+    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+
+    result = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
+
+    assert result.exit_code == 0, result.output
+    assert len(result.stdout.splitlines()) == 1
+    assert "2 actions" in result.stdout
+    assert "plan.tsv" in result.stdout
+    assert "report.txt" in result.stdout
+    assert fake.requests
+    assert not any((ws.root / "data" / "nzgd" / "mirror").iterdir())
+
+
+def test_gex_sync_run_without_a_source_root_exits_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path, root=False)
+    fake = FakeNzgd([])
+    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+
+    result = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
+
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: ")
+    assert "source.root" in result.output
+    assert len(result.output.splitlines()) == 1
+    assert fake.requests == []
+
+
+def test_gex_sync_run_without_plan_only_exits_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    fake = FakeNzgd([])
+    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+
+    result = runner.invoke(app, ["sync", "run", str(ws.root)])
+
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: ")
+    assert "--plan-only" in result.output
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConfigError,
+        locks.LockHeldError,
+        MissingSecretError,
+        SyncStop,
+        StoreError,
+        UnstorableName,
+    ],
+)
+def test_gex_sync_run_ends_a_stop_with_one_redacted_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    monkeypatch.setenv("GEX_TEST_SECRET", SECRET)
+    secret = get_secret("GEX_TEST_SECRET")
+
+    def stopping(*args: object, **kwargs: object) -> None:
+        raise error(f"made up, with {secret} in it")
+
+    monkeypatch.setattr(sync_run, "run", stopping)
+
+    result = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
+
+    assert result.exit_code == 1
+    assert result.output == "Error: made up, with *** in it\n"
+
+
+def test_gex_sync_run_passes_its_options_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    calls = []
+
+    def recording(workspace: Workspace, config: object, **given: object) -> None:
+        calls.append((workspace, config, given))
+
+    monkeypatch.setattr(sync_run, "run", recording)
+
+    result = runner.invoke(
+        app, ["sync", "run", str(ws.root), "--plan-only", "--allow-large-plan"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        (
+            ws,
+            load_config(ws.config_path),
+            {"plan_only": True, "allow_large_plan": True},
+        )
+    ]

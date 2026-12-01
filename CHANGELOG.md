@@ -632,6 +632,17 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- `gex sync run <workspace> --plan-only` lists every record of NZGD with
+  its files through NZGD's API, compares the listing with the sync's store
+  and the mirror under `source.root`, and writes a plan (`plan.tsv`), a
+  report for a person (`report.txt`) and the run's log (`run.log`) into
+  `state/runs/<run>/` under the source's folder. It changes nothing in the
+  mirror: this version makes the plan only, and refuses to run without
+  `--plan-only`. The key is read from `NZGD_API_KEY`; the client asks at
+  most 250 requests in any 300 s, one at a time. A run that stops is taken
+  up where it stopped by the next, if it began less than 24 hours before.
+  The report names the safeguards the plan trips, whose limits
+  `[source.sync]` sets. See "Keeping a mirror of NZGD" in the README.
 - `gex extract --only dilatometer`: the flat dilatometer tests of the
   records of type `DMT` are read from their workbooks into
   `results/dilatometer/`: the tests, their readings (depth, the readings A,

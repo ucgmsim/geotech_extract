@@ -17,11 +17,15 @@ import typer
 import geotech_extract
 from geotech_extract import pipeline
 from geotech_extract.config import ConfigError, RunConfig, load_config
-from geotech_extract.credentials import redact
+from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
+from geotech_extract.sync import run as sync_run
+from geotech_extract.sync.client import SyncStop
 from geotech_extract.sync.layout import has_root, source_layout
+from geotech_extract.sync.names import UnstorableName
+from geotech_extract.sync.store import StoreError
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
 
 _SUMMARY = "Extract, standardise and curate geotechnical investigation data."
@@ -404,6 +408,79 @@ def restore_registry(workspace: WorkspaceArgument) -> None:
         The workspace directory.
     """
     _run_step(workspace, pipeline.restore_registry)
+
+
+sync_app = typer.Typer(
+    no_args_is_help=True,
+    add_completion=False,
+    help="Keep a mirror of the data source's files equal to what the source lists.",
+    pretty_exceptions_enable=False,
+)
+app.add_typer(sync_app, name="sync")
+
+
+@sync_app.command(
+    "run",
+    short_help="List NZGD's records and files, and plan what the mirror needs.",
+    help="List every record of NZGD with its files, compare the listing with the "
+    "sync's store and the mirror, and write a plan and a report into "
+    "state/runs/ under the source's root. This version makes the plan only and "
+    "changes nothing in the mirror. The API key is read from NZGD_API_KEY.",
+)
+def sync_run_command(
+    workspace: WorkspaceArgument,
+    plan_only: Annotated[
+        bool,
+        typer.Option(
+            "--plan-only",
+            help="Stop once the plan and the report are written. Needed: this "
+            "version cannot yet carry out a plan.",
+        ),
+    ] = False,
+    allow_large_plan: Annotated[
+        bool,
+        typer.Option(
+            "--allow-large-plan",
+            help="Let a plan through, once, that trips a safeguard (too many "
+            "files to fetch or archive, too many records gone, too little room "
+            "on the disk). With --plan-only it is only noted in the report.",
+        ),
+    ] = False,
+) -> None:
+    """List the source, compare it with what is held, and write a plan.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory; its configuration names the source.
+    plan_only : bool
+        Stop once the plan and the report are written.
+    allow_large_plan : bool
+        Let a plan through that trips a safeguard.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after printing a one-line message, if the
+        configuration is missing or cannot be used, the source is held by
+        another, the key is not set, or the run stops.
+    """
+    target = Workspace(workspace)
+    try:
+        config = load_config(target.config_path)
+        sync_run.run(
+            target, config, plan_only=plan_only, allow_large_plan=allow_large_plan
+        )
+    except (
+        ConfigError,
+        LockHeldError,
+        MissingSecretError,
+        SyncStop,
+        StoreError,
+        UnstorableName,
+    ) as error:
+        typer.echo(redact(f"Error: {error}"), err=True)
+        raise typer.Exit(code=1) from error
 
 
 def _redacting_excepthook(
