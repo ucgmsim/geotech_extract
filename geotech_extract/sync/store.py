@@ -3,8 +3,8 @@
 The store keeps what a run needs from the runs before it and from its own
 earlier attempts: the records and files of the source known by their ids,
 the listing a run has made so far, the plan of a run, the runs and what
-happened in them, and the times of recent requests to the API, so that the
-rate limit holds across a restart. It never reads a clock: times are given
+happened in them, and the times of recent requests to the API and the wait
+it last asked for, so that the rate limit holds across a restart. It never reads a clock: times are given
 by the caller, in UTC as ``YYYY-MM-DDTHH:MM:SSZ``, but for the times of
 requests, which are seconds since the epoch.
 
@@ -56,6 +56,13 @@ a flag is 0 or 1; "-> t" is a foreign key to table ``t``.
 
 - ``at`` REAL: when it was made, in seconds since the epoch. A request more
   than 600 s older than the latest one added is forgotten.
+
+``hold_off``, no row or one:
+
+- ``one`` INTEGER, key: 1.
+- ``not_before`` REAL: no request is made to the API before this time, in
+  seconds since the epoch: the wait the API asked for (a 429), kept so that
+  a process that starts after a stop waits too.
 
 ``listed_record``, one row a record that a run's listing gave, key
 (``run_id``, ``record_id``):
@@ -384,6 +391,10 @@ _SCHEMA = (
     at REAL NOT NULL CHECK (typeof(at) = 'real')
 )""",
     "CREATE INDEX request_at ON request (at)",
+    """CREATE TABLE hold_off (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    not_before REAL NOT NULL CHECK (typeof(not_before) = 'real')
+)""",
     f"""CREATE TABLE listed_record (
     {_integer("run_id")} REFERENCES run (run_id),
     {_integer("record_id", least=1)},
@@ -1007,6 +1018,43 @@ class Store:
                 "SELECT at FROM request WHERE at >= ? ORDER BY at", (since,)
             )
         ]
+
+    def set_not_before(self, at: float) -> None:
+        """Record that no request is to be made to the API before a time.
+
+        It takes the place of the time recorded before, and is committed
+        before this returns.
+
+        Parameters
+        ----------
+        at : float
+            The time, in seconds since the epoch.
+
+        Raises
+        ------
+        StoreError
+            If the time is not a number.
+        """
+        with self._transaction("cannot record the hold-off of the API") as connection:
+            connection.execute(
+                "INSERT INTO hold_off (one, not_before) VALUES (1, ?)"
+                " ON CONFLICT (one) DO UPDATE SET not_before = excluded.not_before",
+                (float(at),),
+            )
+
+    def not_before(self) -> float | None:
+        """Read the time before which no request is to be made to the API.
+
+        Returns
+        -------
+        float or None
+            The time last recorded, in seconds since the epoch; None if none
+            was.
+        """
+        row = self._connection.execute(
+            "SELECT not_before FROM hold_off WHERE one = 1"
+        ).fetchone()
+        return None if row is None else row[0]
 
     # A listing in progress.
 

@@ -622,7 +622,8 @@ The client asks NZGD's API one request at a time, at most 250 in any
 the limit holds across a restart. A refused key (401, 403) stops the
 run; a request to slow down (429) waits 300 seconds, or longer if NZGD
 asks, and the third stops the run, as does one that asks for more than
-an hour; a server error or no answer is asked again after 2, 4, 8, ...
+an hour. That wait is kept in the store too, so a run begun right after
+a stop waits it out (an hour at most) before it asks; a server error or no answer is asked again after 2, 4, 8, ...
 seconds, up to 300, and the tenth in a row stops the run. An answer the
 sync was not built for, or a listing with fewer records than NZGD
 counted both before and after it, stops it too.

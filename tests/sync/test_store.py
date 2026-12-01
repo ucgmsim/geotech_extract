@@ -516,6 +516,24 @@ def test_requests_are_remembered_across_a_reopening_and_forgotten_after_600_s(
         assert store.request_times(0.0) == [1200.5, 1600.0, 1600.5]
 
 
+def test_the_hold_off_is_kept_across_a_reopening(tmp_path: Path) -> None:
+    path = tmp_path / "sync.sqlite"
+    with Store(path) as store:
+        assert store.not_before() is None
+        store.set_not_before(2000.5)
+        store.set_not_before(1500.0)
+        assert store.not_before() == 1500.0
+
+    with Store(path) as store:
+        assert store.not_before() == 1500.0
+        assert store.connection_for_tests.execute(
+            "SELECT count(*) FROM hold_off"
+        ).fetchone() == (1,)
+        with pytest.raises(StoreError, match="hold-off"):
+            store.set_not_before(float("nan"))
+        assert store.not_before() == 1500.0
+
+
 def test_actions_are_set_read_back_in_order_and_replaced(tmp_path: Path) -> None:
     actions = [
         Action(model.RENAME, 5, FILE_B, "mirror/5/b.pdf", "mirror/5/c.pdf", "renamed"),

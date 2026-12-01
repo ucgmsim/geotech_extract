@@ -21,7 +21,9 @@ What an answer means:
 - 429 waits 300 s, or what ``Retry-After`` says in whole seconds if that is
   longer, and asks again; the third 429 of one client is :class:`SyncStop`,
   and so is a 429 that asks for more than an hour (the run holds the
-  source's lock: a person should look).
+  source's lock: a person should look). The wait is the limiter's
+  (:meth:`Limiter.hold_off`), kept in the store, so that a client that
+  starts after a stop waits too (at most an hour).
 - A 5xx, or no answer at all (:class:`TransportError`), waits 2, 4, 8, ...
   seconds (at most 300) and asks again; the tenth such failure in a row is
   :class:`SyncStop`. Any answer ends the row.
@@ -63,6 +65,8 @@ _MOST_RATE_LIMITS = 3
 """The 429 of a client that stops it."""
 _LONGEST_RETRY_AFTER = 3600.0
 """The longest wait a 429 may ask for, in seconds; a longer one stops."""
+_LONGEST_HOLD_OFF = 3600.0
+"""The longest a limiter holds off, in seconds, whatever end it recorded."""
 _LONGEST_BACKOFF = 300.0
 """The longest wait after a failure, in seconds."""
 _MOST_FAILURES = 10
@@ -382,6 +386,11 @@ class Limiter:
     stepped back) counts as made when the limiter first saw it so, so that
     it never holds a request back longer than one window.
 
+    A wait the API asks for is a hold-off (:meth:`hold_off`): no request is
+    made before its end, which is kept in the store, so that a process that
+    starts after a stop waits too. An end more than 3600 s after the clock
+    (the clock stepped back) is taken as 3600 s from it.
+
     Parameters
     ----------
     store : Store
@@ -439,8 +448,46 @@ class Limiter:
         self._sleep = sleep
         self._first_seen_late: dict[float, float] = {}
 
+    def hold_off(self, seconds: float) -> None:
+        """Make no request for a time, in this process and in those after it.
+
+        Parameters
+        ----------
+        seconds : float
+            How long, from now.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be written.
+        """
+        self._store.set_not_before(self._clock() + seconds)
+
+    def _held_until(self, now: float) -> float | None:
+        """Read the end of the hold-off, at most an hour from now.
+
+        Parameters
+        ----------
+        now : float
+            The time.
+
+        Returns
+        -------
+        float or None
+            When the hold-off ends; None if none was recorded. An end more
+            than an hour away is recorded again as an hour from now.
+        """
+        held = self._store.not_before()
+        if held is not None and held - now > _LONGEST_HOLD_OFF:
+            held = now + _LONGEST_HOLD_OFF
+            self._store.set_not_before(held)
+        return held
+
     def wait(self) -> None:
         """Sleep until a request may be made, then record it as made now.
+
+        A request may be made once the hold-off has ended, and while fewer
+        than ``limit`` requests are in the window.
 
         Raises
         ------
@@ -449,6 +496,14 @@ class Limiter:
         """
         while True:
             now = self._clock()
+            held = self._held_until(now)
+            if held is not None and held > now:
+                _log.info(
+                    "waiting %.0f s before the next request to the API, as it asked",
+                    held - now,
+                )
+                self._sleep(held - now)
+                continue
             ends = sorted(
                 end
                 for end in (
@@ -570,7 +625,7 @@ class NzgdApi:
     base_url : str
         Where the API is, an HTTPS URL.
     sleep : Callable[[float], None]
-        Sleeps a number of seconds, after a 429 or a failure.
+        Sleeps a number of seconds, after a failure (a 429 waits on the limiter).
     timeout : float
         How long to wait for the server at each step of a request, in
         seconds.
@@ -844,7 +899,12 @@ class NzgdApi:
                 )
 
     def _rate_limited(self, request: str, retry_after: str | None) -> None:
-        """Wait after a 429, or stop at the third or at one that asks too much.
+        """Hold off after a 429, or stop at the third or at one that asks too much.
+
+        The wait (300 s, or ``Retry-After`` if that is longer, but at most
+        3600 s) is given to the limiter as a hold-off, which the next
+        request waits on, in this process or in one that starts after a
+        stop; so it is given also before a stop.
 
         Parameters
         ----------
@@ -858,22 +918,24 @@ class NzgdApi:
         SyncStop
             At the third 429 of this client, or at one whose ``Retry-After``
             asks for more than 3600 s.
+        StoreError
+            If the limiter's store cannot be written.
         """
         self._rate_limits += 1
+        asked = _retry_after(retry_after)
+        delay = min(max(_RATE_LIMIT_WAIT, asked), _LONGEST_RETRY_AFTER)
+        self._limiter.hold_off(delay)
         if self._rate_limits >= _MOST_RATE_LIMITS:
             raise SyncStop(
                 f"{request}: 429; the API has asked this client to slow down"
                 f" {self._rate_limits} times"
             )
-        asked = _retry_after(retry_after)
         if asked > _LONGEST_RETRY_AFTER:
             raise SyncStop(
                 f"{request}: 429; the API asks this client to wait {asked} s,"
                 f" more than the {_LONGEST_RETRY_AFTER:.0f} s it waits"
             )
-        delay = max(_RATE_LIMIT_WAIT, asked)
         _log.warning("%s: 429; asking again in %.0f s", request, delay)
-        self._sleep(delay)
 
     def _failed(self, request: str, kind: str, detail: str) -> None:
         """Wait after a failure, or stop at the tenth in a row.

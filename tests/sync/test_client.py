@@ -136,6 +136,44 @@ def test_a_request_recorded_later_than_now_counts_as_made_now(store: Store) -> N
     assert time.sleeps == [300.0]
 
 
+def test_a_hold_off_delays_the_next_request_of_a_new_limiter_too(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sync.sqlite"
+    time = FakeTime()
+    with Store(path) as store:
+        Limiter(store, clock=time.clock, sleep=time.sleep).hold_off(300.0)
+        assert store.not_before() == START + 300.0
+    time.now += 10.0
+
+    with Store(path) as store:
+        Limiter(store, clock=time.clock, sleep=time.sleep).wait()
+
+        assert time.sleeps == [290.0]
+        assert store.request_times(0.0) == [START + 300.0]
+
+
+def test_a_hold_off_in_the_past_delays_nothing(store: Store) -> None:
+    time = FakeTime()
+    store.set_not_before(START - 5.0)
+
+    Limiter(store, clock=time.clock, sleep=time.sleep).wait()
+
+    assert time.sleeps == []
+
+
+def test_a_hold_off_more_than_an_hour_ahead_is_an_hour(store: Store) -> None:
+    # The clock stepped back a day after a hold-off was recorded.
+    time = FakeTime()
+    store.set_not_before(START + 86_400.0)
+
+    Limiter(store, clock=time.clock, sleep=time.sleep).wait()
+
+    assert time.sleeps == [3600.0]
+    assert store.not_before() == START + 3600.0
+    assert store.request_times(0.0) == [START + 3600.0]
+
+
 @pytest.mark.parametrize(
     ("limit", "window"), [(0, 300.0), (250, 0.0), (250, -1.0), (250, 600.5)]
 )
@@ -332,6 +370,8 @@ def test_a_429_that_asks_for_more_than_an_hour_stops(
     assert "3600" in str(raised.value)
     assert time.sleeps == []
     assert len(fake.requests) == 1
+    # The next client waits the longest it would, an hour.
+    assert store.not_before() == START + 3600.0
 
 
 @pytest.mark.parametrize(
@@ -370,6 +410,41 @@ def test_the_third_429_of_a_client_stops(store: Store) -> None:
 
     assert time.sleeps == [300, 300]
     assert len(fake.requests) == 4
+
+
+def test_the_wait_of_a_429_is_kept_for_a_client_that_starts_after_a_stop(
+    store: Store,
+) -> None:
+    # The reviewer's probe: a run begun by hand right after a stop asked at once.
+    fake = FakeNzgd(_records(3))
+    for n in (1, 2, 3):
+        fake.answer(n, 429, {"Retry-After": "400"})
+    time = FakeTime()
+    with pytest.raises(SyncStop, match="429"):
+        make_api(fake, store, time).count()
+    stopped_at = time.now
+    assert time.sleeps == [400, 400]
+    assert store.not_before() == stopped_at + 400.0
+
+    assert make_api(fake, store, time).count() == 3
+
+    assert time.sleeps == [400, 400, 400]
+    assert store.request_times(0.0)[-1] == stopped_at + 400.0
+
+
+def test_a_429_holds_off_through_the_limiter(store: Store) -> None:
+    fake = FakeNzgd(_records(3))
+    fake.answer(1, 429)
+    time = FakeTime()
+    api_sleeps: list[float] = []
+    limiter = Limiter(store, clock=time.clock, sleep=time.sleep)
+    api = NzgdApi(fake, KEY, limiter, sleep=api_sleeps.append)
+
+    assert api.count() == 3
+
+    assert api_sleeps == []
+    assert time.sleeps == [300]
+    assert store.not_before() == START + 300.0
 
 
 # Failures.

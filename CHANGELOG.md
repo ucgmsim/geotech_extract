@@ -639,7 +639,8 @@ Changes that alter what the package produces or how it is used.
   `state/runs/<run>/` under the source's folder. It changes nothing in the
   mirror: this version makes the plan only, and refuses to run without
   `--plan-only`. The key is read from `NZGD_API_KEY`; the client asks at
-  most 250 requests in any 300 s, one at a time. A run that stops is taken
+  most 250 requests in any 300 s, one at a time, and the wait NZGD asks
+  for with a 429 is kept for a run begun after a stop. A run that stops is taken
   up where it stopped by the next, if it began less than 24 hours before.
   The report names the safeguards the plan trips, whose limits
   `[source.sync]` sets. See "Keeping a mirror of NZGD" in the README.
