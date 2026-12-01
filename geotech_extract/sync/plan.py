@@ -33,7 +33,6 @@ _HEADER = "seq\tkind\trecord\tfile_id\tfrom\tto\treason"
 """The first line of a plan's file."""
 _FIELDS = 7
 """How many fields a line of a plan's file has."""
-_KIND_ORDER = {kind: position for position, kind in enumerate(model.ACTION_KINDS)}
 _REASON_ORDER = {reason: position for position, reason in enumerate(compare.REASONS)}
 
 
@@ -344,7 +343,7 @@ def summary(actions: Sequence[Action]) -> list[str]:
     ordered = sorted(
         counts.items(),
         key=lambda item: (
-            _KIND_ORDER.get(item[0][0], len(_KIND_ORDER)),
+            model.KIND_ORDER.get(item[0][0], len(model.KIND_ORDER)),
             _REASON_ORDER.get(item[0][1], len(_REASON_ORDER)),
             item[0][1],
         ),

@@ -18,7 +18,7 @@ from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.credentials import MissingSecretError
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import RedactingFormatter
-from geotech_extract.sync import model
+from geotech_extract.sync import common, model
 from geotech_extract.sync import plan as sync_plan
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.errors import SyncStop, UnstorableName
@@ -480,6 +480,32 @@ def test_a_run_is_refused_while_a_baseline_is_unfinished(tmp_path: Path) -> None
     assert site.runs() == [(1, model.LIST, "")]
     with hold(site.layout.lock, shared=False, holder="after"):
         pass
+
+
+@pytest.mark.parametrize("unfinished", [model.KIND_RUN, model.KIND_BASELINE])
+def test_a_verify_waits_for_a_run_and_for_a_baseline(
+    tmp_path: Path, unfinished: str
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        other = store.begin_run(unfinished, "1.2.3", _utc(START), types=TYPES)
+
+        with pytest.raises(SyncStop) as raised:
+            common.refuse_while_another_waits(store, model.KIND_VERIFY)
+
+    words = str(raised.value)
+    assert f"{other.name} has not ended" in words
+    assert "a verify waits for it" in words
+    assert "nothing was asked" in words
+
+
+@pytest.mark.parametrize(
+    "kind", [model.KIND_RUN, model.KIND_BASELINE, model.KIND_VERIFY]
+)
+def test_nothing_waits_for_a_verify(tmp_path: Path, kind: str) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        store.begin_run(model.KIND_VERIFY, "1.2.3", _utc(START), types=TYPES)
+
+        common.refuse_while_another_waits(store, kind)
 
 
 # Known records that the listing lacks.

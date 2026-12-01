@@ -155,7 +155,7 @@ from geotech_extract.sync.client import NzgdApi
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.folder import resolve, scan
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
-from geotech_extract.sync.listing import EVENT_LISTED, list_all
+from geotech_extract.sync.listing import list_all
 from geotech_extract.sync.model import Action, KnownFile, KnownRecord, Run
 from geotech_extract.sync.store import RowRefused, Store
 from geotech_extract.sync.transport import Transport
@@ -511,7 +511,7 @@ def _folder_not_moved(store: Store, run_id: int, folder: Path) -> bool:
         True if no event says the folder was moved and something has its
         name (a folder, else the move refuses it).
     """
-    if _has_event(store, run_id, EVENT_FOLDER_MOVED):
+    if store.has_event(run_id, EVENT_FOLDER_MOVED):
         return False
     try:
         os.lstat(folder)
@@ -1044,12 +1044,7 @@ def _waiting(
         known = _a_known_record(store)
         if known is not None:
             raise SyncStop(_knows_a_record(store, layout, known))
-    running = store.unfinished_run(model.KIND_RUN)
-    if running is not None:
-        raise SyncStop(
-            f"run {running.name} has not ended; a baseline waits for it, since"
-            " both write the plan and, later, the mirror; nothing was asked"
-        )
+    common.refuse_while_another_waits(store, model.KIND_BASELINE)
     if unfinished is None:
         return None
     if applying and unfinished.phase not in (model.PLAN, *_APPLYING_PHASES):
@@ -1778,7 +1773,7 @@ class _Applying:
             meanwhile): nothing is moved.
         """
         mirror = self.layout.mirror
-        moved = _has_event(self.store, self.run.run_id, EVENT_FOLDER_MOVED)
+        moved = self.store.has_event(self.run.run_id, EVENT_FOLDER_MOVED)
         there = _holds_entries(folder, "the folder to adopt")
         held = _holds_entries(mirror, "the mirror")
         if moved:
@@ -1878,7 +1873,7 @@ class _Applying:
             is written.
         """
         run_id = self.run.run_id
-        if _has_event(self.store, run_id, EVENT_ROWS_WRITTEN):
+        if self.store.has_event(run_id, EVENT_ROWS_WRITTEN):
             return
         rows = _read_rows(self.rows_path, self.run)
         for known in rows.files:
@@ -2213,7 +2208,7 @@ class _Done:
             f" {common.counted(self.renamed + self.archived, 'file')} moved"
             f" ({self.renamed} renamed, {self.archived} to the archive),"
             f" {common.counted(self.held, 'file')} hashed"
-            f" ({_bytes(self.held_bytes)}), the catalog of"
+            f" ({common.bytes_words(self.held_bytes)}), the catalog of"
             f" {common.counted(self.records, 'record')} written to {self.catalog};"
             f" the report is {report}"
         )
@@ -2252,7 +2247,7 @@ class _Done:
             ),
             *common.wrapped(
                 f"{common.counted(self.held, 'held file')} hashed,"
-                f" {_bytes(self.held_bytes)} in all: the store keeps the length and"
+                f" {common.bytes_words(self.held_bytes)} in all: the store keeps the length and"
                 " the SHA-256 of each.",
                 "  ",
             ),
@@ -2396,26 +2391,6 @@ def _the_store_takes(
         ) from error
 
 
-def _has_event(store: Store, run_id: int, kind: str) -> bool:
-    """Tell whether a run has an event of a kind.
-
-    Parameters
-    ----------
-    store : Store
-        The sync's store.
-    run_id : int
-        The run.
-    kind : str
-        The kind.
-
-    Returns
-    -------
-    bool
-        True if it has one.
-    """
-    return any(each == kind for _, each, _, _, _ in store.events(run_id))
-
-
 def _holds_entries(path: Path, what: str) -> bool | None:
     """Tell whether a folder is there, and holds anything.
 
@@ -2450,70 +2425,6 @@ def _holds_entries(path: Path, what: str) -> bool | None:
         return next(entries, None) is not None
 
 
-def _age(seconds: float) -> str:
-    """Say how long ago something was, in words.
-
-    Parameters
-    ----------
-    seconds : float
-        How long ago, in seconds.
-
-    Returns
-    -------
-    str
-        ``2 days 3 hours``, ``5 hours 1 minute``, ``12 minutes``.
-    """
-    minutes = max(0, int(seconds // 60))
-    days, minutes = divmod(minutes, 24 * 60)
-    hours, minutes = divmod(minutes, 60)
-    if days:
-        return f"{common.counted(days, 'day')} {common.counted(hours, 'hour')}"
-    if hours:
-        return f"{common.counted(hours, 'hour')} {common.counted(minutes, 'minute')}"
-    return common.counted(minutes, "minute")
-
-
-def _bytes(count: int) -> str:
-    """Write a number of bytes for a person.
-
-    Parameters
-    ----------
-    count : int
-        How many.
-
-    Returns
-    -------
-    str
-        ``4936 bytes``; with the megabytes or gigabytes after, from a
-        million.
-    """
-    if count >= 10**9:
-        return f"{count} bytes ({count / 10**9:.1f} GB)"
-    if count >= 10**6:
-        return f"{count} bytes ({count / 10**6:.1f} MB)"
-    return f"{count} bytes"
-
-
-def _listed_at(store: Store, run_id: int) -> str | None:
-    """Tell when a run's listing was made.
-
-    Parameters
-    ----------
-    store : Store
-        The sync's store.
-    run_id : int
-        The run.
-
-    Returns
-    -------
-    str or None
-        The time of its last event of kind ``listed``, in UTC; None if it
-        has none.
-    """
-    listed = [at for at, kind, _, _, _ in store.events(run_id) if kind == EVENT_LISTED]
-    return listed[-1] if listed else None
-
-
 def _by_kind_and_reason(
     actions: Sequence[Action],
 ) -> list[tuple[tuple[str, str], list[Action]]]:
@@ -2532,14 +2443,13 @@ def _by_kind_and_reason(
         order of the table's lines, any other alphabetically.
     """
     order = {reason: place for place, reason in enumerate(matching.ARCHIVE_REASONS)}
-    kinds = {kind: place for place, kind in enumerate(model.ACTION_KINDS)}
     groups: dict[tuple[str, str], list[Action]] = {}
     for action in actions:
         groups.setdefault((action.kind, action.reason), []).append(action)
     return sorted(
         groups.items(),
         key=lambda item: (
-            kinds.get(item[0][0], len(kinds)),
+            model.KIND_ORDER.get(item[0][0], len(model.KIND_ORDER)),
             order.get(item[0][1], len(order)),
             item[0][1],
         ),
@@ -2596,12 +2506,12 @@ def _baseline_report(
         f"gex sync baseline, {'a dry run' if done is None else 'applied'}: run"
         f" {current.name} of {common.SOURCE}, begun {current.started_at}."
     )
-    listed_at = _listed_at(store, run_id)
+    listed_at = common.listed_at(store, run_id)
     lines += common.wrapped(
         "When its listing was made is not recorded."
         if listed_at is None
         else f"Its listing was made at {listed_at},"
-        f" {_age(now - times.utc_seconds(listed_at))} before"
+        f" {common.age_words(now - times.utc_seconds(listed_at))} before"
         f" {'this dry run' if done is None else 'the apply began'}"
         f" ({times.utc_text(now)})."
     )
@@ -2691,7 +2601,7 @@ def _baseline_report(
     unsized = sum(known.listed_size is None for known in fetched)
     lines += common.wrapped(
         f"To fetch afterwards: {common.counted(len(fetched), 'file')},"
-        f" {_bytes(sum(known.listed_size or 0 for known in fetched))} as listed"
+        f" {common.bytes_words(sum(known.listed_size or 0 for known in fetched))} as listed"
         + (f" ({unsized} of them without a listed size)" if unsized else "")
         + "; they are left to fetch after the baseline, and this version's gex"
         " sync run plans their fetch."

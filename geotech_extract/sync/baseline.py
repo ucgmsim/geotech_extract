@@ -151,8 +151,6 @@ PUBLISHED = "Published"
 OTHER_NAMES_HEADER = ("record", "file_id", "name")
 """The header of a file of other names, tab-separated."""
 
-_KIND_ORDER = {kind: position for position, kind in enumerate(model.ACTION_KINDS)}
-
 
 @dataclass(frozen=True)
 class Matched:
@@ -341,15 +339,7 @@ class _Matching:
                     RECORD_IN_NO_CATALOG,
                 )
             )
-        self._actions.sort(
-            key=lambda action: (
-                action.record_id,
-                _KIND_ORDER[action.kind],
-                action.target or action.source or "",
-                action.reason,
-                action.file_id or "",
-            )
-        )
+        self._actions.sort(key=model.action_key)
         self._records.sort(key=lambda record: record.record_id)
         table = self._table()
         _log.info(

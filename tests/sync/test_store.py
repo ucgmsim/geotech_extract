@@ -748,6 +748,24 @@ def test_an_event_is_added_and_read(tmp_path: Path) -> None:
             store.add_event(7, "listed", "nowhere", now=NOW)
 
 
+def test_has_event_tells_whether_a_run_has_an_event_of_a_kind(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        other = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
+        store.add_event(
+            run.run_id, "fetched", "a.pdf fetched", record_id=3, file_id=FILE_A, now=NOW
+        )
+        store.add_event(other.run_id, "listed", "elsewhere", now=NOW)
+
+        assert store.has_event(run.run_id, "fetched")
+        assert store.has_event(run.run_id, "fetched", record_id=3)
+        assert not store.has_event(run.run_id, "fetched", record_id=4)
+        assert not store.has_event(run.run_id, "listed")
+        assert store.has_event(other.run_id, "listed")
+        assert not store.has_event(other.run_id, "listed", record_id=3)
+        assert not store.has_event(7, "fetched")
+
+
 def test_no_signed_link_or_key_is_written_into_the_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1757,6 +1775,7 @@ READS = {
     "unfinished_run": lambda store: store.unfinished_run("run"),
     "counts": lambda store: store.counts(1),
     "events": lambda store: store.events(1),
+    "has_event": lambda store: store.has_event(1, "listed"),
     "request_times": lambda store: store.request_times(0.0),
     "not_before": lambda store: store.not_before(),
     "last_listed_id": lambda store: store.last_listed_id(1),

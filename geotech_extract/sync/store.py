@@ -958,6 +958,43 @@ class Store:
                 (run_id,),
             ).fetchall()
 
+    def has_event(
+        self, run_id: int, kind: str, *, record_id: int | None = None
+    ) -> bool:
+        """Tell whether a run has an event of a kind, about a record if one is named.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        kind : str
+            The kind of event, as it was added.
+        record_id : int or None
+            The record the event must be about; None for any event of the
+            kind, about a record or not.
+
+        Returns
+        -------
+        bool
+            True if the run has one.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        query = "SELECT 1 FROM event WHERE run_id = ? AND kind = ?"
+        parameters: tuple[object, ...] = (run_id, kind)
+        if record_id is not None:
+            query += " AND record_id = ?"
+            parameters += (record_id,)
+        refusal = self._cannot_read(f"the events of run {run_id}")
+        with self._refusing(refusal) as connection:
+            (found,) = connection.execute(
+                f"SELECT EXISTS ({query})", parameters
+            ).fetchone()
+        return bool(found)
+
     # The limiter's memory.
 
     def add_request(self, at: float) -> None:

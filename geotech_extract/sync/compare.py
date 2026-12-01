@@ -153,8 +153,6 @@ REASONS = (
 )
 """Every reason an action may have, records' first."""
 
-_KIND_ORDER = {kind: position for position, kind in enumerate(model.ACTION_KINDS)}
-
 
 @dataclass(frozen=True, slots=True)
 class _Known:
@@ -335,15 +333,7 @@ class _Comparison:
             else:
                 self._compare_not_listed(record_id)
         self._sweep()
-        self._actions.sort(
-            key=lambda action: (
-                action.record_id,
-                _KIND_ORDER[action.kind],
-                action.target or action.source or "",
-                action.reason,
-                action.file_id or "",
-            )
-        )
+        self._actions.sort(key=model.action_key)
         _log.info(
             "compared %d listed records with %d known: %d actions",
             len(self._listed),

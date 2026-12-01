@@ -34,6 +34,8 @@ ARCHIVE = "archive"
 MARK = "mark"
 """An action that changes what the store knows of a record, and no file."""
 ACTION_KINDS = (ARCHIVE, RENAME, FETCH, MARK)
+KIND_ORDER = {kind: place for place, kind in enumerate(ACTION_KINDS)}
+"""Each kind of action's place in :data:`ACTION_KINDS`: their order in a plan."""
 
 LIST = "list"
 """The phase of a run that lists the source."""
@@ -287,6 +289,34 @@ class Run:
     phase: str
     started_at: str
     types: tuple[str, ...]
+
+
+def action_key(action: Action) -> tuple[int, int, str, str, str]:
+    """Give the key that puts an action in its place in a plan.
+
+    Parameters
+    ----------
+    action : Action
+        The action.
+
+    Returns
+    -------
+    tuple[int, int, str, str, str]
+        Its record; its kind's place in :data:`ACTION_KINDS`; its target, else
+        its source, else ``""``; its reason; its file's id, else ``""``.
+
+    Raises
+    ------
+    KeyError
+        If its kind is not one of :data:`ACTION_KINDS`.
+    """
+    return (
+        action.record_id,
+        KIND_ORDER[action.kind],
+        action.target or action.source or "",
+        action.reason,
+        action.file_id or "",
+    )
 
 
 def run_name(started_at: str, run_id: int) -> str:

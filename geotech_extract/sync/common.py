@@ -23,6 +23,7 @@ from geotech_extract.logs import RedactingFormatter
 from geotech_extract.sync import model, plan, times
 from geotech_extract.sync.client import Limiter, NzgdApi, sendable_key
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
+from geotech_extract.sync.listing import EVENT_LISTED
 from geotech_extract.sync.model import Action, Run
 from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.sync.transport import Transport, UrllibTransport
@@ -54,6 +55,20 @@ BASELINE_COMMAND = "gex sync baseline"
 """The command of a run of kind ``baseline``."""
 TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
 """The phases at which this version takes up a run, or a baseline's dry run."""
+_WAITS_FOR = {
+    model.KIND_RUN: (model.KIND_BASELINE,),
+    model.KIND_BASELINE: (model.KIND_RUN,),
+    model.KIND_VERIFY: (model.KIND_RUN, model.KIND_BASELINE),
+}
+"""For each kind of run, the kinds whose unfinished run its command waits for:
+a run and a baseline wait for each other, a verify for both, and nothing for a
+verify."""
+_WHY_WAIT = {
+    model.KIND_RUN: "since both write the plan and, later, the mirror",
+    model.KIND_BASELINE: "since both write the plan and, later, the mirror",
+    model.KIND_VERIFY: "since it changes the mirror whose files a verify checks",
+}
+"""Why a command of each kind waits, in the words of its refusal."""
 
 _LOGGER = "geotech_extract.sync"
 """The logger whose records go to a run's log."""
@@ -335,6 +350,45 @@ def begin_run(store: Store, kind: str, now: str, types: Collection[str]) -> Run:
     return begun
 
 
+def refuse_while_another_waits(store: Store, kind: str) -> None:
+    """Refuse a command while a run it waits for has not ended.
+
+    Nothing is asked before: a run waits for a baseline, a baseline for a
+    run (both write the plan and, later, the mirror), a verify for both;
+    nothing waits for a verify.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    kind : str
+        The kind of run of the command, one of ``model.RUN_KINDS``.
+
+    Raises
+    ------
+    SyncStop
+        If a run of a kind it waits for has not ended: the words name that
+        run and why the command waits, say that nothing was asked, and, for
+        a baseline, name the ways on (``--apply`` and ``--abandon``).
+    StoreError
+        If the store cannot be read.
+    """
+    for other in _WAITS_FOR[kind]:
+        unfinished = store.unfinished_run(other)
+        if unfinished is None:
+            continue
+        waits = f"a {kind} waits for it, {_WHY_WAIT[kind]}; nothing was asked"
+        if unfinished.kind == model.KIND_BASELINE:
+            raise SyncStop(
+                f"the baseline {unfinished.name} has not ended (it is at phase"
+                f" {unfinished.phase}); {waits}. {BASELINE_COMMAND} --apply"
+                " carries out its plan, once a dry run has made it, or goes on"
+                f" with it; or {BASELINE_COMMAND} --abandon ends it, while its"
+                " folder has not moved"
+            )
+        raise SyncStop(f"{unfinished.kind} {unfinished.name} has not ended; {waits}")
+
+
 def listed_of_type(store: Store, run_id: int, types: Collection[str]) -> dict[str, int]:
     """Count a run's listed records of each configured type.
 
@@ -389,6 +443,70 @@ def write_report(folder: Path, report: str) -> None:
     """
     with atomic_path(folder / REPORT_FILE) as temporary:
         temporary.write_text(redact(report), encoding="utf-8")
+
+
+def listed_at(store: Store, run_id: int) -> str | None:
+    """Tell when a run's listing was made.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The run.
+
+    Returns
+    -------
+    str or None
+        The time of its last event of kind ``listed``, in UTC; None if it
+        has none.
+    """
+    listed = [at for at, kind, _, _, _ in store.events(run_id) if kind == EVENT_LISTED]
+    return listed[-1] if listed else None
+
+
+def age_words(seconds: float) -> str:
+    """Say how long ago something was, in words.
+
+    Parameters
+    ----------
+    seconds : float
+        How long ago, in seconds.
+
+    Returns
+    -------
+    str
+        ``2 days 3 hours``, ``5 hours 1 minute``, ``12 minutes``.
+    """
+    minutes = max(0, int(seconds // 60))
+    days, minutes = divmod(minutes, 24 * 60)
+    hours, minutes = divmod(minutes, 60)
+    if days:
+        return f"{counted(days, 'day')} {counted(hours, 'hour')}"
+    if hours:
+        return f"{counted(hours, 'hour')} {counted(minutes, 'minute')}"
+    return counted(minutes, "minute")
+
+
+def bytes_words(count: int) -> str:
+    """Write a number of bytes for a person.
+
+    Parameters
+    ----------
+    count : int
+        How many.
+
+    Returns
+    -------
+    str
+        ``4936 bytes``; with the megabytes or gigabytes after, from a
+        million.
+    """
+    if count >= 10**9:
+        return f"{count} bytes ({count / 10**9:.1f} GB)"
+    if count >= 10**6:
+        return f"{count} bytes ({count / 10**6:.1f} MB)"
+    return f"{count} bytes"
 
 
 def wrapped(text: str, indent: str = "") -> list[str]:
