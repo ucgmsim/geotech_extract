@@ -10,6 +10,14 @@ Changes that alter what the package produces or how it is used.
   known ones listed: `name`, `root`, `types`, `files_dir`,
   `investigation_catalog` and `sync` (a table of `max_archived_files`,
   `max_records_gone` and `max_fetched_files`).
+- The configuration refuses a string that holds a signed link (a `sig=`
+  parameter) in any written form: percent-encoded once or more, with JSON
+  escapes, quoted, or after `&amp;`.
+- `gex extract` holds the source's lock shared while it reads the mirror,
+  when `source.root` is set, so that `gex sync` cannot change the mirror
+  under it; it is refused while a sync holds the lock.
+- The package needs a POSIX system (Linux or macOS): its locks are `fcntl`
+  locks, and it moves files by hard links.
 
 - **The database has a new shape, and the old one is gone.** Three files
   take the place of the main database and its deduplicated copy:

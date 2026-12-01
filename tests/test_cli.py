@@ -1,10 +1,12 @@
+import os
 import signal
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
+from typer.testing import CliRunner, Result
 
 import geotech_extract
 from geotech_extract import cli, locks, logs, pipeline
@@ -12,9 +14,10 @@ from geotech_extract.cli import app
 from geotech_extract.config import ConfigError, load_config
 from geotech_extract.credentials import MissingSecretError, get_secret
 from geotech_extract.sync import run as sync_run
+from geotech_extract.sync.client import TransportError
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.layout import SourceLayout, source_layout
-from geotech_extract.sync.store import StoreError
+from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
 from tests.sync.fake_api import KEY, FakeNzgd, file_entry, file_id, record
 
@@ -486,6 +489,10 @@ def test_gex_sync_run_without_plan_only_exits_with_one_line(
         SyncStop,
         StoreError,
         UnstorableName,
+        TransportError,
+        OSError,
+        PermissionError,
+        sqlite3.OperationalError,
     ],
 )
 def test_gex_sync_run_ends_a_stop_with_one_redacted_line(
@@ -529,3 +536,152 @@ def test_gex_sync_run_passes_its_options_on(
             {"plan_only": True, "allow_large_plan": True},
         )
     ]
+
+
+def test_an_error_of_several_lines_ends_a_sync_command_on_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+
+    def stopping(*args: object, **kwargs: object) -> None:
+        raise OSError("made up\nover two lines")
+
+    monkeypatch.setattr(sync_run, "run", stopping)
+
+    result = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
+
+    assert result.exit_code == 1
+    assert result.output == "Error: made up over two lines\n"
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, SystemExit])
+def test_the_sync_handler_lets_an_interrupt_and_an_exit_through(
+    error: type[BaseException],
+) -> None:
+    with pytest.raises(error), cli._sync_errors():
+        raise error()
+
+
+needs_permissions = pytest.mark.skipif(
+    os.geteuid() == 0, reason="root reads and writes whatever the permissions say"
+)
+
+
+def _assert_one_line(result: Result) -> None:
+    """A command that ended with one line Error: ... and status 1, raising nothing."""
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, SystemExit), result.exception
+    lines = result.output.splitlines()
+    assert len(lines) == 1, lines
+    assert lines[0].startswith("Error: ")
+    assert "Traceback" not in result.output
+
+
+def _run_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ws: Workspace) -> Result:
+    fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
+    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+    return runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
+
+
+@needs_permissions
+def test_gex_sync_run_on_a_root_it_cannot_write_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    root = ws.root / "data"
+    root.chmod(0o555)
+    try:
+        result = _run_sync(tmp_path, monkeypatch, ws)
+    finally:
+        root.chmod(0o755)
+
+    _assert_one_line(result)
+    assert "Permission denied" in result.output
+
+
+def test_gex_sync_run_where_the_sources_folder_is_a_file_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    (ws.root / "data" / "nzgd").write_text("a file where a folder is expected")
+
+    _assert_one_line(_run_sync(tmp_path, monkeypatch, ws))
+
+
+def test_gex_sync_run_on_a_damaged_store_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    layout = SourceLayout(ws.root / "data" / "nzgd")
+    layout.create()
+    Store(layout.store).close()
+    content = bytearray(layout.store.read_bytes())
+    content[4096:] = b"\xff" * (len(content) - 4096)
+    layout.store.write_bytes(bytes(content))
+
+    result = _run_sync(tmp_path, monkeypatch, ws)
+
+    _assert_one_line(result)
+    assert "damaged" in result.output
+
+
+@needs_permissions
+def test_gex_sync_run_on_a_mirror_it_cannot_read_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    layout = SourceLayout(ws.root / "data" / "nzgd")
+    layout.create()
+    layout.mirror.chmod(0o000)
+    try:
+        result = _run_sync(tmp_path, monkeypatch, ws)
+    finally:
+        layout.mirror.chmod(0o755)
+
+    _assert_one_line(result)
+    assert "Permission denied" in result.output
+
+
+def test_extract_where_the_sources_folder_is_a_file_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, layout = _workspace_with_a_source_root(tmp_path)
+    layout.root.write_text("a file where a folder is expected")
+    ran: list[int] = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    _assert_one_line(result)
+    assert not ran
+
+
+def _help(*arguments: str) -> str:
+    """The help of a command, its lines and boxes flattened into words."""
+    result = runner.invoke(app, [*arguments, "--help"])
+    assert result.exit_code == 0, result.output
+    return " ".join(result.output.replace("│", " ").split())
+
+
+def test_the_help_of_allow_large_plan_names_every_safeguard() -> None:
+    words = _help("sync", "run")
+
+    for safeguard in (
+        "more files to archive than max_archived_files",
+        "more records no longer listed than max_records_gone",
+        "a record with files in the mirror that left the configured types",
+        "a configured type of which no record is listed",
+        "a held file lost without a copy",
+        "more files to fetch than max_fetched_files",
+        "less room on the disk than twice the bytes to fetch",
+        "more known records missing from the listing than max_records_gone",
+    ):
+        assert safeguard in words, safeguard
+
+
+def test_the_help_of_gex_sync_says_what_this_version_does() -> None:
+    words = _help("sync")
+
+    assert "This version makes the plan (gex sync run --plan-only)" in words
+    assert "changes nothing in the mirror" in words

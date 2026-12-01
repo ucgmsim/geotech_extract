@@ -5,12 +5,13 @@ import enum
 import functools
 import re
 import signal
+import sqlite3
 import sys
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 from types import FrameType, TracebackType
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 
@@ -22,6 +23,7 @@ from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
 from geotech_extract.sync import run as sync_run
+from geotech_extract.sync.client import TransportError
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import has_root, source_layout
 from geotech_extract.sync.store import StoreError
@@ -168,6 +170,63 @@ WorkspaceArgument = Annotated[
 ]
 
 
+def _fail(error: BaseException) -> NoReturn:
+    """End a command with one redacted line on standard error, and status 1.
+
+    Parameters
+    ----------
+    error : BaseException
+        What stopped the command; its words, on one line, follow ``Error:``.
+
+    Raises
+    ------
+    typer.Exit
+        Always, with status 1.
+    """
+    text = " ".join(redact(f"Error: {error}").splitlines())
+    typer.echo(text, err=True)
+    raise typer.Exit(code=1) from error
+
+
+_SYNC_FAILURES = (
+    ConfigError,
+    LockHeldError,
+    MissingSecretError,
+    SyncStop,
+    StoreError,
+    TransportError,
+    OSError,
+    sqlite3.Error,
+)
+"""What ends a ``gex sync`` command with one line: a stop of the sync (an
+unstorable name among them), the configuration, the lock, the key, the store,
+the network, the filesystem or SQLite."""
+
+
+@contextlib.contextmanager
+def _sync_errors() -> Generator[None]:
+    """End a ``gex sync`` command that cannot go on with one redacted line.
+
+    Every ``gex sync`` command runs in this block. ``KeyboardInterrupt`` and
+    ``SystemExit`` pass through it.
+
+    Yields
+    ------
+    None
+        Control, for the command's work.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after one line ``Error: ...`` on standard error, if
+        the work raised one of :data:`_SYNC_FAILURES`.
+    """
+    try:
+        yield
+    except _SYNC_FAILURES as error:
+        _fail(error)
+
+
 def _run_step(
     workspace: Path,
     step: Callable[[Workspace, RunConfig], None],
@@ -192,7 +251,8 @@ def _run_step(
     typer.Exit
         With status 1, after printing a one-line message, if the
         configuration is missing or invalid, another run holds the
-        workspace or the source, or the step cannot do its work.
+        workspace or the source, the source's state folder or lock cannot
+        be made or opened, or the step cannot do its work.
     """
     target = Workspace(workspace)
     try:
@@ -200,10 +260,15 @@ def _run_step(
         with target.lock(), contextlib.ExitStack() as stack:
             if reads_source and has_root(config):
                 layout = source_layout(target, config)
-                layout.state.mkdir(parents=True, exist_ok=True)
-                stack.enter_context(
-                    hold(layout.lock, shared=True, holder=f"gex extract {workspace}")
-                )
+                try:
+                    layout.state.mkdir(parents=True, exist_ok=True)
+                    stack.enter_context(
+                        hold(
+                            layout.lock, shared=True, holder=f"gex extract {workspace}"
+                        )
+                    )
+                except OSError as error:
+                    _fail(error)
             step(target, config)
     except (
         ConfigError,
@@ -412,7 +477,10 @@ def restore_registry(workspace: WorkspaceArgument) -> None:
 sync_app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
-    help="Keep a mirror of the data source's files equal to what the source lists.",
+    help="Keep a mirror of the data source's files equal to what the source lists. "
+    "This version makes the plan (gex sync run --plan-only): it lists the source, "
+    "compares the listing with what is held and writes what it would do; it "
+    "changes nothing in the mirror.",
     pretty_exceptions_enable=False,
 )
 app.add_typer(sync_app, name="sync")
@@ -440,9 +508,16 @@ def sync_run_command(
         bool,
         typer.Option(
             "--allow-large-plan",
-            help="Let a plan through, once, that trips a safeguard (too many "
-            "files to fetch or archive, too many records gone, too little room "
-            "on the disk). With --plan-only it is only noted in the report.",
+            help="Let a run through, once, that trips a safeguard. Those of the "
+            "plan: more files to archive than max_archived_files, more records "
+            "no longer listed than max_records_gone, a record with files in the "
+            "mirror that left the configured types, a configured type of which "
+            "no record is listed, a held file lost without a copy, more files "
+            "to fetch than max_fetched_files, less room on the disk than twice "
+            "the bytes to fetch. And, before the plan: more known records "
+            "missing from the listing than max_records_gone, which are then all "
+            "asked for. With --plan-only the plan's safeguards only show in the "
+            "report; this one lets the asking through.",
         ),
     ] = False,
 ) -> None:
@@ -462,23 +537,15 @@ def sync_run_command(
     typer.Exit
         With status 1, after printing a one-line message, if the
         configuration is missing or cannot be used, the source is held by
-        another, the key is not set, or the run stops.
+        another, the key is not set, the run stops, or the store, the
+        network or the filesystem fails (see :func:`_sync_errors`).
     """
     target = Workspace(workspace)
-    try:
+    with _sync_errors():
         config = load_config(target.config_path)
         sync_run.run(
             target, config, plan_only=plan_only, allow_large_plan=allow_large_plan
         )
-    except (
-        ConfigError,
-        LockHeldError,
-        MissingSecretError,
-        SyncStop,
-        StoreError,
-    ) as error:
-        typer.echo(redact(f"Error: {error}"), err=True)
-        raise typer.Exit(code=1) from error
 
 
 def _redacting_excepthook(

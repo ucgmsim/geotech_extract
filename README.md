@@ -9,7 +9,9 @@ is one supported data source, and a plain folder of files is another.
 
 ## Status
 
-Under active development and not yet released.
+Under active development and not yet released. The package needs a POSIX
+system (Linux or macOS): its locks are `fcntl` locks, and it moves files by
+hard links.
 
 ## Usage
 
