@@ -345,7 +345,6 @@ def test_every_other_entry_of_a_listed_records_folder_is_not_listed_for_it(
 ) -> None:
     _put(held, "1/older report.pdf")
     _put(held, "1/gone.pdf")  # answers only to an id flagged deleted
-    _put(held, "1/second name.pdf")  # the second entry of an id listed twice
     _put(held, "1/a.pdf")
     _put(held, "elsewhere.pdf")
     os.symlink(held / "elsewhere.pdf", held / "1" / "b.pdf")  # never a candidate
@@ -357,7 +356,6 @@ def test_every_other_entry_of_a_listed_records_folder_is_not_listed_for_it(
             listed_file(A, "a.pdf"),
             listed_file(B, "b.pdf"),
             listed_file(C, "gone.pdf", is_deleted=True),
-            listed_file(A, "second name.pdf"),
         ),
     )
     assert matched.actions == [
@@ -365,14 +363,13 @@ def test_every_other_entry_of_a_listed_records_folder_is_not_listed_for_it(
         _archive(1, None, "1/b.pdf", b.NOT_LISTED_FOR_RECORD),
         _archive(1, None, "1/gone.pdf", b.NOT_LISTED_FOR_RECORD),
         _archive(1, None, "1/older report.pdf", b.NOT_LISTED_FOR_RECORD),
-        _archive(1, None, "1/second name.pdf", b.NOT_LISTED_FOR_RECORD),
         _fetch(1, B, "b.pdf"),
     ]
     assert _files(matched) == [_held(1, A, "a.pdf"), _to_fetch(B)]
     assert matched.table == _table(
         stays=1,
         fetch=1,
-        archived={b.NOT_LISTED_FOR_RECORD: 4, b.RECORD_IN_NO_CATALOG: 1},
+        archived={b.NOT_LISTED_FOR_RECORD: 3, b.RECORD_IN_NO_CATALOG: 1},
     )
     _assert_totals(matched, held)
 
@@ -470,9 +467,11 @@ def test_of_two_copies_of_other_sizes_the_newest_is_kept_in_place_of_the_other(
     _assert_totals(matched, held)
 
 
-def test_of_two_copies_of_one_size_the_one_under_the_listed_name_is_kept(
+def test_of_two_copies_of_one_size_the_newer_is_kept_in_place_of_the_older(
     store: Store, held: Path
 ) -> None:
+    # The crawler's copy under the listed name and a later download under
+    # another: one size is not one content, so the later download is kept.
     _put(held, "1/a.pdf", b"same size 1", modified=OLD)
     _put(held, "1/test copy a.pdf", b"same size 2", modified=NEW)
     matched = _match(
@@ -481,19 +480,43 @@ def test_of_two_copies_of_one_size_the_one_under_the_listed_name_is_kept(
         listed_record(1, listed_file(A, "a.pdf")),
         other_names={(1, A): ["test copy a.pdf"]},
     )
-    assert matched.actions == [_archive(1, A, "1/test copy a.pdf", b.SECOND_COPY)]
+    assert matched.actions == [
+        _archive(1, A, "1/a.pdf", b.SECOND_COPY),
+        _rename(1, A, "test copy a.pdf", "a.pdf"),
+    ]
     assert _files(matched) == [_held(1, A, "a.pdf")]
     (known,) = matched.files
-    assert known.held_modified_at == "2020-09-13T12:26:40Z"
-    assert matched.table == _table(stays=1, archived={b.SECOND_COPY: 1})
+    assert known.held_modified_at == "2023-11-14T22:13:20Z"
+    assert matched.table == _table(in_place=1, archived={b.SECOND_COPY: 1})
     _assert_totals(matched, held)
 
 
-def test_of_copies_of_one_size_none_under_the_listed_name_the_newest_is_kept(
+def test_of_copies_as_new_as_each_other_the_one_under_the_stored_name_is_kept(
     store: Store, held: Path
 ) -> None:
-    _put(held, "1/x.pdf", b"same size 1", modified=NEW)
-    _put(held, "1/y.pdf", b"same size 2", modified=OLD)
+    _put(held, "1/b.pdf", b"one size", modified=NEW)
+    _put(held, "1/a old.pdf", b"another size", modified=NEW)  # its name sorts first
+    _put(held, "1/z.pdf", b"same", modified=OLD)
+    matched = _match(
+        store,
+        held,
+        listed_record(1, listed_file(A, "b.pdf")),
+        other_names={(1, A): ["a old.pdf", "z.pdf"]},
+    )
+    assert matched.actions == [
+        _archive(1, A, "1/a old.pdf", b.SECOND_COPY),
+        _archive(1, A, "1/z.pdf", b.SECOND_COPY),
+    ]
+    assert _files(matched) == [_held(1, A, "b.pdf")]
+    assert matched.table == _table(stays=1, archived={b.SECOND_COPY: 2})
+    _assert_totals(matched, held)
+
+
+def test_of_copies_as_new_as_each_other_none_under_the_stored_name_by_name(
+    store: Store, held: Path
+) -> None:
+    _put(held, "1/y.pdf", b"one size", modified=NEW)
+    _put(held, "1/x.pdf", b"another size", modified=NEW)
     matched = _match(
         store,
         held,
@@ -504,28 +527,75 @@ def test_of_copies_of_one_size_none_under_the_listed_name_the_newest_is_kept(
         _archive(1, A, "1/y.pdf", b.SECOND_COPY),
         _rename(1, A, "x.pdf", "a.pdf"),
     ]
+    assert _files(matched) == [_held(1, A, "a.pdf")]
     assert matched.table == _table(renamed=1, archived={b.SECOND_COPY: 1})
     _assert_totals(matched, held)
 
 
-def test_copies_as_new_as_each_other_are_told_apart_by_name(
+def test_an_id_listed_under_two_names_with_a_copy_under_each_keeps_one(
     store: Store, held: Path
 ) -> None:
-    _put(held, "1/a.pdf", b"one size", modified=NEW)
-    _put(held, "1/y.pdf", b"another size", modified=NEW)
-    _put(held, "1/x.pdf", b"a third size", modified=NEW)
+    # as new as each other: the copy under the stored name (the first entry's)
+    _put(held, "1/a.pdf", b"one", modified=OLD)
+    _put(held, "1/second name.pdf", b"other", modified=OLD)
     matched = _match(
         store,
         held,
-        listed_record(1, listed_file(A, "a.pdf")),
-        other_names={(1, A): ["y.pdf", "x.pdf"]},
+        listed_record(
+            1,
+            listed_file(A, "a.pdf"),
+            listed_file(B, "b.pdf"),
+            listed_file(A, "second name?.pdf"),
+        ),
     )
     assert matched.actions == [
-        _archive(1, A, "1/x.pdf", b.SECOND_COPY),
-        _archive(1, A, "1/y.pdf", b.SECOND_COPY),
+        _archive(1, A, "1/second name.pdf", b.SECOND_COPY),
+        _fetch(1, B, "b.pdf"),
+    ]
+    assert _files(matched) == [_held(1, A, "a.pdf"), _to_fetch(B)]
+    assert [known.listed_name for known in matched.files] == ["a.pdf", "b.pdf"]
+    assert matched.table == _table(stays=1, fetch=1, archived={b.SECOND_COPY: 1})
+    _assert_totals(matched, held)
+
+
+def test_an_id_listed_twice_whose_newer_copy_is_under_its_second_name(
+    store: Store, held: Path
+) -> None:
+    _put(held, "1/a.pdf", b"one", modified=OLD)
+    _put(held, "1/second name.pdf", b"other", modified=NEW)
+    matched = _match(
+        store,
+        held,
+        listed_record(1, listed_file(A, "a.pdf"), listed_file(A, "second name.pdf")),
+    )
+    assert matched.actions == [
+        _archive(1, A, "1/a.pdf", b.SECOND_COPY),
+        _rename(1, A, "second name.pdf", "a.pdf"),
     ]
     assert _files(matched) == [_held(1, A, "a.pdf")]
-    assert matched.table == _table(stays=1, archived={b.SECOND_COPY: 2})
+    assert matched.table == _table(in_place=1, archived={b.SECOND_COPY: 1})
+    _assert_totals(matched, held)
+
+
+def test_an_id_held_only_under_its_second_listed_name_is_kept_and_renamed(
+    store: Store, held: Path
+) -> None:
+    _put(held, "1/second name.pdf")
+    matched = _match(
+        store,
+        held,
+        listed_record(
+            1,
+            listed_file(A, "a.pdf"),
+            listed_file(A, "second name?.pdf"),
+            listed_file(A, "???"),  # a later name that cleans to nothing: ignored
+        ),
+    )
+    assert matched.actions == [_rename(1, A, "second name.pdf", "a.pdf")]
+    assert _files(matched) == [_held(1, A, "a.pdf")]
+    assert [known.stored_name for known in matched.files] == ["a.pdf"]
+    assert matched.table == _table(renamed=1)
+    _assert_totals(matched, held)
 
 
 def test_of_three_copies_of_one_file_id_one_is_kept(store: Store, held: Path) -> None:

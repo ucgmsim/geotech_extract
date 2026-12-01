@@ -12,23 +12,28 @@ they will be once the actions are carried out. It changes nothing.
 
 The rules, in the order they are applied:
 
-1. **A listed record of a configured type.** Its file ids are one entry an
-   id (the first listed), less those flagged deleted: an id flagged deleted
-   gets no row and no action, and a file that would answer only to it is as
-   any other entry. A file id's *candidates* are the regular files of the
-   record's folder (not a link, not a folder) named, exactly, by the cleaned
-   listed name (:func:`~geotech_extract.sync.names.cleaned`) or by the
-   cleaned form of one of the id's other names (``other_names``; one that
-   cleans to nothing storable is ignored).
+1. **A listed record of a configured type.** Its file ids are one row an
+   id, from its first entry, less those whose first entry is flagged
+   deleted: such an id gets no row and no action, and a file that would
+   answer only to it is as any other entry. A file id's *candidates* are
+   the regular files of the record's folder (not a link, not a folder)
+   named, exactly, by the cleaned name
+   (:func:`~geotech_extract.sync.names.cleaned`) of any entry of the id in
+   the record's list (its first, and any later one: a source may list an id
+   twice, under two names), or by the cleaned form of one of the id's other
+   names (``other_names``). A later listed name or an other name that
+   cleans to nothing storable is ignored (no held file can have it); a
+   first listed name that does stops the matching.
 
    a. A file that is a candidate of two file ids or more is kept for none:
       an ARCHIVE, :data:`ONE_FILE_TWO_IDS`, without a file id.
    b. Of the candidates left to one id, a file of 0 bytes is set aside if
       the listed size is above 0 (a listed size of None is unknown: nothing
       is set aside): an ARCHIVE, :data:`EMPTY_COPY`, with the id.
-   c. Of the rest, one is kept: if they all have one size, the one named by
-      the cleaned listed name if there is one; else the newest by
-      modification time (``st_mtime_ns``), of two as new the one with the
+   c. Of the rest, the newest by modification time (``st_mtime_ns``) is
+      kept, whatever the sizes (one size is not one content: a later
+      download is kept over an older copy); of two as new, the one named by
+      the cleaned name of the id's first entry; then the one with the
       smaller name. The others: an ARCHIVE each, :data:`SECOND_COPY`, with
       the id.
    d. The kept files are named by
@@ -426,7 +431,9 @@ class _Matching:
             raise SyncStop(f"{relative} of {self._folder} is no longer a regular file")
         return _Copy(name, status.st_size, status.st_mtime_ns)
 
-    def _names_of(self, record_id: int, listed: ListedFile) -> set[str]:
+    def _names_of(
+        self, record_id: int, listed: ListedFile, later: Sequence[str]
+    ) -> set[str]:
         """Give the names a file id's candidates may have.
 
         Parameters
@@ -435,17 +442,20 @@ class _Matching:
             The record that lists the file.
         listed : ListedFile
             The file, as listed (its first entry).
+        later : Sequence[str]
+            The names the record's later entries of the id list it under.
 
         Returns
         -------
         set[str]
             Its cleaned listed name, and the cleaned form of each of its
-            other names that cleans to a storable name.
+            later listed names and other names that cleans to a storable
+            name.
 
         Raises
         ------
         UnstorableName
-            If its listed name cannot be stored.
+            If its first listed name cannot be stored.
         """
         try:
             names = {cleaned(listed.name)}
@@ -453,7 +463,10 @@ class _Matching:
             raise UnstorableName(
                 f"record {record_id}: file {listed.file_id}: {error}"
             ) from error
-        for other in self._other_names.get((record_id, listed.file_id), ()):
+        for other in (
+            *later,
+            *self._other_names.get((record_id, listed.file_id), ()),
+        ):
             try:
                 names.add(cleaned(other))
             except UnstorableName:
@@ -489,11 +502,11 @@ class _Matching:
             copies = [copy for copy in copies if copy.size != 0]
         if not copies:
             return None
-        under_listed = [copy for copy in copies if copy.name == cleaned(listed.name)]
-        if len({copy.size for copy in copies}) == 1 and under_listed:
-            kept = under_listed[0]
-        else:
-            kept = min(copies, key=lambda copy: (-copy.modified_ns, copy.name))
+        stored = cleaned(listed.name)
+        kept = min(
+            copies,
+            key=lambda copy: (-copy.modified_ns, copy.name != stored, copy.name),
+        )
         for copy in copies:
             if copy is not kept:
                 self._archive(
@@ -520,15 +533,20 @@ class _Matching:
         folder_name = str(record_id)
         entries: list[Entry] = self._folders.get(folder_name, [])
         first: dict[str, ListedFile] = {}
+        later: dict[str, list[str]] = {}
         for listed_file in record.files:
-            first.setdefault(listed_file.file_id, listed_file)
+            if first.setdefault(listed_file.file_id, listed_file) is not listed_file:
+                later.setdefault(listed_file.file_id, []).append(listed_file.name)
         live = [
             listed_file for listed_file in first.values() if not listed_file.is_deleted
         ]
         regular = {entry.name for entry in entries if entry.regular}
         claims: dict[str, list[str]] = {}
         for listed_file in live:
-            for name in sorted(self._names_of(record_id, listed_file) & regular):
+            names_of = self._names_of(
+                record_id, listed_file, later.get(listed_file.file_id, ())
+            )
+            for name in sorted(names_of & regular):
                 claims.setdefault(name, []).append(listed_file.file_id)
         candidates: dict[str, list[_Copy]] = {f.file_id: [] for f in live}
         for name, file_ids in claims.items():
