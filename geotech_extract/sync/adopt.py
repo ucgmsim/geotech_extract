@@ -50,6 +50,7 @@ run's is (:func:`~geotech_extract.sync.common.note_stop`).
 """
 
 import csv
+import gzip
 import logging
 import os
 import time
@@ -141,8 +142,8 @@ def baseline(
         If the source is not ``nzgd``, or ``source.root`` or
         ``source.types`` is not set as it must be. Nothing is made.
     SyncStop
-        With ``apply``, before anything is read, asked or made. Before
-        anything is asked or made: if the folder is given by a symbolic
+        With ``apply``, once the configuration is checked, before anything
+        is read, asked or made. Before anything is asked or made: if the folder is given by a symbolic
         link, is not a folder, is in the source's folder or holds it, or is
         on another filesystem; if a file
         given is not there or cannot be read; if the folder holds what the
@@ -171,14 +172,14 @@ def baseline(
         If the store cannot be opened or refuses a write.
     """
     common.check_source(workspace, config)
+    layout = source_layout(workspace, config)
+    types = configured_types(config)
+    limits = plan.limits_of(config)
     if apply:
         raise SyncStop(
             "applying is not built yet: this version makes the dry run only;"
             " give no --apply"
         )
-    layout = source_layout(workspace, config)
-    types = configured_types(config)
-    limits = plan.limits_of(config)
     inputs = _read_inputs(layout, mirror, other_names, earlier_catalog)
     layout.create()
     with (
@@ -343,7 +344,7 @@ def _read[T](reader: Callable[[Path], T], path: Path, what: str) -> T:
     """
     try:
         return reader(path)
-    except (ValueError, csv.Error, EOFError, zlib.error) as error:
+    except (ValueError, csv.Error, EOFError, zlib.error, gzip.BadGzipFile) as error:
         raise SyncStop(f"{what} {path} cannot be read: {error}") from None
 
 

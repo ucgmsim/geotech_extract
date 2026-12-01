@@ -587,10 +587,10 @@ def sync_baseline_command(
         Path | None,
         typer.Option(
             "--earlier-catalog",
-            help="An earlier catalog of records, as gex sync writes one "
-            "(gzipped CSV of the 26 fields): it gives the records NZGD no "
-            "longer lists. Those Published there that the listing lacks are "
-            "asked for one by one.",
+            help="An earlier catalog of records: gzipped CSV, its header the "
+            "26 fields of the catalog, Id first, one row a record. It gives the "
+            "records NZGD no longer lists. Those Published there that the "
+            "listing lacks are asked for one by one.",
         ),
     ] = None,
     apply: Annotated[

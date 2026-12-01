@@ -881,6 +881,21 @@ def test_an_input_file_that_cannot_be_read_is_refused(tmp_path: Path) -> None:
     assert not site.layout.store.exists()
 
 
+def test_an_earlier_catalog_that_is_not_gzip_is_refused_with_its_name(
+    tmp_path: Path,
+) -> None:
+    site = _every_outcome(tmp_path)
+    assert site.earlier is not None
+    site.earlier.write_bytes(b"Id,Type\n1,CPT\n")
+
+    with pytest.raises(SyncStop, match="cannot be read") as raised:
+        site.baseline()
+
+    assert str(site.earlier) in str(raised.value)
+    assert site.fake.requests == []
+    assert not site.layout.store.exists()
+
+
 def test_a_folder_inside_a_folder_is_refused_before_anything_is_asked(
     tmp_path: Path,
 ) -> None:
@@ -922,6 +937,23 @@ def test_a_configuration_gex_sync_cannot_use_is_refused_before_anything_is_made(
 
     with pytest.raises(ConfigError, match=words):
         site.baseline()
+
+    assert site.fake.requests == []
+    assert list((tmp_path / "data").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("options", "words"),
+    [({"types": list(TYPES)}, "source.root"), ({"root": "data"}, "source.types")],
+)
+def test_apply_is_looked_at_after_the_configuration(
+    tmp_path: Path, options: dict[str, Any], words: str
+) -> None:
+    site = _site(tmp_path, [], options=options)
+    site.workspace = Workspace(tmp_path)
+
+    with pytest.raises(ConfigError, match=words):
+        site.baseline(apply=True)
 
     assert site.fake.requests == []
     assert list((tmp_path / "data").iterdir()) == []

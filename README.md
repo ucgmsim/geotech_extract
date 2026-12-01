@@ -696,10 +696,10 @@ Its inputs:
   1234	0a1b2c3d-0000-4000-8000-000000000001	an older name.pdf
   ```
 
-- `--earlier-catalog` (optional): an earlier catalog of the records, as
-  `gex sync` writes one (gzipped CSV, the 26 fields of the catalog, `Id`
-  first). It gives the records NZGD no longer lists, whose files go to the
-  archive. Each record that is `Published` there and that the listing
+- `--earlier-catalog` (optional): an earlier catalog of the records:
+  gzipped CSV, its header the 26 fields of the catalog, `Id` first, one
+  row a record. It gives the records NZGD no longer lists, whose files go
+  to the archive. Each record that is `Published` there and that the listing
   lacks is asked for directly: one that NZGD still gives stops the
   baseline, for a person to look, and if there are more of them than
   `max_records_gone` it stops before any is asked (a baseline has no
