@@ -13,6 +13,7 @@ from geotech_extract import cli, locks, logs, pipeline
 from geotech_extract.cli import app
 from geotech_extract.config import ConfigError, load_config
 from geotech_extract.credentials import MissingSecretError, get_secret
+from geotech_extract.sync import adopt, common
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.client import TransportError
 from geotech_extract.sync.errors import SyncStop, UnstorableName
@@ -413,7 +414,7 @@ def test_gex_sync_run_plan_only_writes_the_plan_and_names_it(
 ) -> None:
     ws = _sync_workspace(tmp_path)
     fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
-    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
     monkeypatch.setenv("NZGD_API_KEY", KEY)
 
     result = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
@@ -432,7 +433,7 @@ def test_gex_sync_run_without_a_source_root_exits_with_one_line(
 ) -> None:
     ws = _sync_workspace(tmp_path, root=False)
     fake = FakeNzgd([])
-    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
     monkeypatch.setenv("NZGD_API_KEY", KEY)
 
     result = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
@@ -449,7 +450,7 @@ def test_gex_sync_run_with_a_key_a_header_cannot_carry_exits_with_one_line(
 ) -> None:
     ws = _sync_workspace(tmp_path)
     fake = FakeNzgd([])
-    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
     monkeypatch.setenv("NZGD_API_KEY", "Qx7vJw2z k9Rd")
 
     result = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
@@ -469,7 +470,7 @@ def test_gex_sync_run_without_plan_only_exits_with_one_line(
 ) -> None:
     ws = _sync_workspace(tmp_path)
     fake = FakeNzgd([])
-    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
     monkeypatch.setenv("NZGD_API_KEY", KEY)
 
     result = runner.invoke(app, ["sync", "run", str(ws.root)])
@@ -579,7 +580,7 @@ def _assert_one_line(result: Result) -> None:
 
 def _run_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ws: Workspace) -> Result:
     fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
-    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
     monkeypatch.setenv("NZGD_API_KEY", KEY)
     return runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
 
@@ -714,7 +715,7 @@ def test_gex_sync_baseline_needs_mirror(
 ) -> None:
     ws = _sync_workspace(tmp_path)
     called: list[object] = []
-    monkeypatch.setattr(sync_run, "baseline", lambda *a, **k: called.append(k))
+    monkeypatch.setattr(adopt, "baseline", lambda *a, **k: called.append(k))
 
     result = runner.invoke(app, ["sync", "baseline", str(ws.root)])
 
@@ -732,7 +733,7 @@ def test_gex_sync_baseline_passes_its_options_on(
     def recording(workspace: Workspace, config: object, **given: object) -> None:
         calls.append((workspace, config, given))
 
-    monkeypatch.setattr(sync_run, "baseline", recording)
+    monkeypatch.setattr(adopt, "baseline", recording)
     held, names, catalog = (
         tmp_path / "held",
         tmp_path / "names.tsv",
@@ -810,7 +811,7 @@ def test_gex_sync_baseline_ends_a_stop_with_one_redacted_line(
     def stopping(*args: object, **kwargs: object) -> None:
         raise error(f"made up, with {secret} in it")
 
-    monkeypatch.setattr(sync_run, "baseline", stopping)
+    monkeypatch.setattr(adopt, "baseline", stopping)
 
     result = runner.invoke(
         app, ["sync", "baseline", str(ws.root), "--mirror", str(tmp_path)]
@@ -838,7 +839,7 @@ def test_gex_sync_baseline_makes_a_dry_run_and_names_its_plan(
 ) -> None:
     ws = _sync_workspace(tmp_path)
     fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
-    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
     monkeypatch.setenv("NZGD_API_KEY", KEY)
     held, names = _held_folder(tmp_path)
 
@@ -870,7 +871,7 @@ def test_gex_sync_baseline_apply_exits_with_one_line(
 ) -> None:
     ws = _sync_workspace(tmp_path)
     fake = FakeNzgd([])
-    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
     monkeypatch.setenv("NZGD_API_KEY", KEY)
     held, _ = _held_folder(tmp_path)
 
@@ -889,7 +890,7 @@ def test_gex_sync_baseline_with_a_mirror_in_the_sources_folder_exits_with_one_li
 ) -> None:
     ws = _sync_workspace(tmp_path)
     fake = FakeNzgd([])
-    monkeypatch.setattr(sync_run, "_transport", lambda: fake)
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
     monkeypatch.setenv("NZGD_API_KEY", KEY)
     inside = ws.root / "data" / "nzgd" / "old"
     inside.mkdir(parents=True)

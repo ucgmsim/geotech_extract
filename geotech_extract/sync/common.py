@@ -1,0 +1,500 @@
+"""What ``gex sync run`` and ``gex sync baseline`` share.
+
+The one source the sync knows and where its key is read from; the names of
+the files in a run's folder and the kinds of event both commands write; how
+the configuration's source is checked, the key read and the client made; a
+run's log and the record of a stop; how a run is begun after one that ended
+as stopped; and the pieces of a report for a person (lines wrapped to its
+width, lists of records, the counts of a listing, the events).
+"""
+
+import logging
+import textwrap
+import time
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+
+import geotech_extract
+from geotech_extract.config import ConfigError, RunConfig
+from geotech_extract.credentials import get_secret, redact
+from geotech_extract.fileio import atomic_path
+from geotech_extract.logs import RedactingFormatter
+from geotech_extract.sync import model, plan, times
+from geotech_extract.sync.client import (
+    Limiter,
+    NzgdApi,
+    Transport,
+    UrllibTransport,
+    sendable_key,
+)
+from geotech_extract.sync.errors import ListingInDoubt, SyncStop
+from geotech_extract.sync.model import Action, Run
+from geotech_extract.sync.store import Store, StoreError
+from geotech_extract.workspace import Workspace
+
+_log = logging.getLogger(__name__)
+
+SOURCE = "nzgd"
+"""The one source ``gex sync`` knows."""
+KEY_VARIABLE = "NZGD_API_KEY"
+"""The environment variable that holds the API key."""
+PLAN_FILE = "plan.tsv"
+"""The name of a run's plan, in the run's folder."""
+REPORT_FILE = "report.txt"
+"""The name of a run's report, in the run's folder."""
+LOG_FILE = "run.log"
+"""The name of a run's log, in the run's folder."""
+
+EVENT_STOPPED = "stopped"
+"""The kind of the event of a run that stopped before it ended."""
+EVENT_TAKEN_UP = "taken up"
+"""The kind of the event of a run taken up after a stop."""
+EVENT_NEW_LISTING = "new listing"
+"""The kind of the event of a run begun after the run before was ended as stopped."""
+
+RUN_COMMAND = "gex sync run"
+"""The command of a run of kind ``run``."""
+BASELINE_COMMAND = "gex sync baseline"
+"""The command of a run of kind ``baseline``."""
+TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
+"""The phases at which this version takes up a run, or a baseline's dry run."""
+
+_LOGGER = "geotech_extract.sync"
+"""The logger whose records go to a run's log."""
+_traceback_log = logging.getLogger(f"{_LOGGER}.traceback")
+_traceback_log.propagate = False
+"""The logger of a stop's traceback: to the run's log alone, not to standard error."""
+_LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+_WIDTH = 79
+"""The longest line of a report, but for a path or a word longer than it."""
+
+
+def default_transport() -> Transport:
+    """Make the transport of a run: the standard library's HTTPS client.
+
+    Returns
+    -------
+    Transport
+        A new :class:`~geotech_extract.sync.client.UrllibTransport`.
+    """
+    return UrllibTransport()
+
+
+def check_source(workspace: Workspace, config: RunConfig) -> None:
+    """Refuse a configuration whose source ``gex sync`` does not know.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace whose configuration names the source.
+    config : RunConfig
+        Its configuration.
+
+    Raises
+    ------
+    ConfigError
+        If the source is not ``nzgd``.
+    """
+    if config.source != SOURCE:
+        raise ConfigError(
+            f"gex sync knows only the source {SOURCE!r}; the configuration of"
+            f" {workspace.root} names {config.source!r}"
+        )
+
+
+def read_key() -> str:
+    """Read the API key from the environment.
+
+    Returns
+    -------
+    str
+        The key, which a request header can carry.
+
+    Raises
+    ------
+    MissingSecretError
+        If ``NZGD_API_KEY`` is not set.
+    SyncStop
+        If the key holds a character a request header cannot carry. The
+        words hold nothing of the key, and no error is chained.
+    """
+    key = get_secret(KEY_VARIABLE)
+    if not sendable_key(key):
+        raise SyncStop(
+            f"the environment variable {KEY_VARIABLE} holds a character that"
+            " cannot be sent in a request header (only visible ASCII"
+            " characters can); nothing was asked"
+        )
+    return key
+
+
+def make_client(
+    store: Store,
+    key: str,
+    transport: Transport | None,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> NzgdApi:
+    """Make the client of the API, its rate counted in the store.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    key : str
+        The API key, as :func:`read_key` gives it.
+    transport : Transport or None
+        What sends the requests; the standard library's HTTPS client if
+        None.
+    clock : Callable[[], float]
+        The time, in seconds since the epoch, for the rate limit.
+    sleep : Callable[[float], None]
+        Sleeps a number of seconds.
+
+    Returns
+    -------
+    NzgdApi
+        The client.
+    """
+    return NzgdApi(
+        transport if transport is not None else default_transport(),
+        key,
+        Limiter(store, clock=clock, sleep=sleep),
+        sleep=sleep,
+    )
+
+
+def counted(count: int, noun: str, plural: str | None = None) -> str:
+    """Count things in words.
+
+    Parameters
+    ----------
+    count : int
+        How many.
+    noun : str
+        What, one of them (``action``).
+    plural : str or None
+        What, more than one (``entries``); the noun and ``s`` if None.
+
+    Returns
+    -------
+    str
+        ``1 action``, ``2 actions``, ``0 actions``, ...
+    """
+    if count == 1:
+        return f"{count} {noun}"
+    return f"{count} {plural if plural is not None else noun + 's'}"
+
+
+def named_types(types: Collection[str]) -> str:
+    """Name types of record for a person.
+
+    Parameters
+    ----------
+    types : Collection[str]
+        The types.
+
+    Returns
+    -------
+    str
+        ``CPT, SCP``; ``none`` if there are none.
+    """
+    return ", ".join(types) if types else "none"
+
+
+@contextmanager
+def run_log(path: Path) -> Generator[None]:
+    """Send the records of the sync's loggers to a run's log for a block.
+
+    The log takes the records of level INFO and above, whatever the caller
+    set: the logger ``geotech_extract.sync`` is set to INFO for the block if
+    it lets less through, and its level is put back after.
+
+    Parameters
+    ----------
+    path : Path
+        The run's log; added to if it is there.
+
+    Yields
+    ------
+    None
+        Control, while the records go to the log.
+    """
+    handler = logging.FileHandler(path, encoding="utf-8")
+    handler.setLevel(logging.INFO)
+    formatter = RedactingFormatter(_LOG_FORMAT, datefmt=times.UTC_FORMAT)
+    formatter.converter = time.gmtime
+    handler.setFormatter(formatter)
+    logger = logging.getLogger(_LOGGER)
+    level = logger.level
+    if logger.getEffectiveLevel() > logging.INFO:
+        logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    _traceback_log.addHandler(handler)
+    try:
+        yield
+    finally:
+        _traceback_log.removeHandler(handler)
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+        handler.close()
+
+
+def note_stop(
+    store: Store,
+    current: Run,
+    phase: str,
+    error: BaseException,
+    now: Callable[[], str],
+    *,
+    command: str,
+) -> None:
+    """Record why a run stopped, where the store can still be written.
+
+    A run whose listing is in doubt (:class:`ListingInDoubt`) is ended as
+    :data:`~geotech_extract.sync.model.STOPPED`, its note saying why, so
+    that the next lists again; any other is left unfinished at its phase,
+    for the next to take up. The traceback goes to the run's log alone.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    current : Run
+        The run, of kind ``run`` or ``baseline``.
+    phase : str
+        The phase it is at.
+    error : BaseException
+        What stopped it.
+    now : Callable[[], str]
+        The time, in UTC.
+    command : str
+        The command that takes it up, or lists again (``gex sync run``).
+    """
+    detail = str(error)
+    words = f"in phase {phase}, {type(error).__name__}" + (
+        f": {detail}" if detail else ""
+    )
+    in_doubt = isinstance(error, ListingInDoubt)
+    _log.warning(
+        "run %s stopped %s; %s",
+        current.name,
+        words,
+        f"it is ended, since its listing is in doubt, and the next {command}"
+        " lists the source again"
+        if in_doubt
+        else f"it is left unfinished, and the next {command} takes it up",
+    )
+    # The traceback goes to the run's log alone: this logger does not
+    # propagate, so standard error keeps the one line above.
+    _traceback_log.error("traceback of the stop", exc_info=error)
+    try:
+        store.add_event(current.run_id, EVENT_STOPPED, words, now=now())
+        if in_doubt:
+            store.end_run(current.run_id, model.STOPPED, now(), note=error.note)
+    except StoreError as failure:
+        _log.warning("the stop could not be recorded: %s", failure)
+
+
+def begin_run(store: Store, kind: str, now: str, types: Collection[str]) -> Run:
+    """Begin a run of a kind, saying so if the last of its kind ended as stopped.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    kind : str
+        The kind of run, ``run`` or ``baseline``.
+    now : str
+        The time, in UTC.
+    types : Collection[str]
+        The configured types of record.
+
+    Returns
+    -------
+    Run
+        The run, begun with the configured types (sorted, each once); with
+        an event of kind ``new listing`` that names the run of its kind that
+        ended last and its note, if that one was ended as stopped.
+
+    Raises
+    ------
+    StoreError
+        If the store refuses a write.
+    """
+    noun = "baseline" if kind == model.KIND_BASELINE else "run"
+    before = store.last_ended_run(kind)
+    begun = store.begin_run(
+        kind, geotech_extract.__version__, now, types=tuple(sorted(set(types)))
+    )
+    if before is not None and before[0].phase == model.STOPPED:
+        ended, note = before
+        store.add_event(
+            begun.run_id,
+            EVENT_NEW_LISTING,
+            f"{noun} {ended.name} was ended as stopped ({note}); this {noun} lists"
+            " the source again",
+            now=now,
+        )
+    return begun
+
+
+def listed_of_type(store: Store, run_id: int, types: Collection[str]) -> dict[str, int]:
+    """Count a run's listed records of each configured type.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The run.
+    types : Collection[str]
+        The configured types, in order.
+
+    Returns
+    -------
+    dict[str, int]
+        For each configured type, in order and once, how many records the
+        listing gave of it (0 for none).
+    """
+    listed = store.listed_of_type(run_id)
+    return {
+        record_type: listed.get(record_type, 0) for record_type in dict.fromkeys(types)
+    }
+
+
+def write_plan_and_report(folder: Path, actions: Sequence[Action], report: str) -> None:
+    """Write a plan and its report into a run's folder, each whole or not at all.
+
+    Parameters
+    ----------
+    folder : Path
+        The run's folder.
+    actions : Sequence[Action]
+        The plan, written to :data:`PLAN_FILE` in place of any there.
+    report : str
+        The report, written redacted to :data:`REPORT_FILE` in place of any
+        there.
+    """
+    plan.write_plan(folder / PLAN_FILE, actions)
+    with atomic_path(folder / REPORT_FILE) as temporary:
+        temporary.write_text(redact(report), encoding="utf-8")
+
+
+def wrapped(text: str, indent: str = "") -> list[str]:
+    """Break a paragraph into the lines of a report.
+
+    Parameters
+    ----------
+    text : str
+        The paragraph.
+    indent : str
+        What each line begins with. An indented paragraph is an item of a
+        list: its lines after the first are indented two spaces more.
+
+    Returns
+    -------
+    list[str]
+        Its lines.
+    """
+    return textwrap.wrap(
+        text,
+        width=_WIDTH,
+        initial_indent=indent,
+        subsequent_indent=indent + "  " if indent else "",
+        break_long_words=False,
+        break_on_hyphens=False,
+    )
+
+
+def id_lines(title: str, record_ids: Collection[int]) -> list[str]:
+    """List records under a title.
+
+    Parameters
+    ----------
+    title : str
+        What they are.
+    record_ids : Collection[int]
+        Their ids, in order.
+
+    Returns
+    -------
+    list[str]
+        ``<title>: none.``, or ``<title> (<count>):`` and the ids.
+    """
+    if not record_ids:
+        return [f"{title}: none."]
+    return [
+        f"{title} ({len(record_ids)}):",
+        *wrapped(", ".join(str(record_id) for record_id in record_ids), "  "),
+    ]
+
+
+def count_lines(
+    store: Store, run_id: int, listed_of_type: Mapping[str, int]
+) -> list[str]:
+    """Say what the source counted and what the listing gave, for a report.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The run.
+    listed_of_type : Mapping[str, int]
+        For each configured type, in order, how many records the listing
+        gave of it.
+
+    Returns
+    -------
+    list[str]
+        The lines of ``NZGD counted <before> records before the listing and
+        <after> after it; the listing gave <listed>.``, then those of the
+        listed records of each configured type.
+    """
+    before, after = store.counts(run_id)
+    lines = wrapped(
+        f"NZGD counted {before} records before the listing and {after} after"
+        f" it; the listing gave {store.listed_count(run_id)}."
+    )
+    lines += wrapped(
+        "Listed records of each configured type: "
+        + (
+            ", ".join(f"{name} {count}" for name, count in listed_of_type.items())
+            or "none is configured"
+        )
+        + "."
+    )
+    return lines
+
+
+def event_lines(store: Store, run_id: int) -> list[str]:
+    """List a run's events, for its report.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The run.
+
+    Returns
+    -------
+    list[str]
+        An empty line, then ``Events (<count>):`` and one item an event (its
+        time, kind, record and file, and words), or ``Events: none.``
+    """
+    events = store.events(run_id)
+    lines = ["", f"Events ({len(events)}):" if events else "Events: none."]
+    for at, kind, record_id, file_id, words in events:
+        about = ", ".join(
+            part
+            for part in (
+                f"record {record_id}" if record_id is not None else "",
+                f"file {file_id}" if file_id is not None else "",
+            )
+            if part
+        )
+        lines += wrapped(f"{at} {kind}{f' ({about})' if about else ''}: {words}", "  ")
+    return lines

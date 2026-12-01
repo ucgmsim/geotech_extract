@@ -22,6 +22,7 @@ from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
+from geotech_extract.sync import adopt
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.client import TransportError
 from geotech_extract.sync.errors import SyncStop
@@ -627,7 +628,7 @@ def sync_baseline_command(
     target = Workspace(workspace)
     with _sync_errors():
         config = load_config(target.config_path)
-        sync_run.baseline(
+        adopt.baseline(
             target,
             config,
             mirror=mirror,

@@ -15,8 +15,8 @@ import pytest
 from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.credentials import MissingSecretError
 from geotech_extract.locks import LockHeldError, hold
+from geotech_extract.sync import adopt, model
 from geotech_extract.sync import baseline as b
-from geotech_extract.sync import model
 from geotech_extract.sync import plan as sync_plan
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.catalog import write_catalog
@@ -67,7 +67,7 @@ class Site:
     earlier: Path | None = None
 
     def baseline(self, *, apply: bool = False, mirror: Path | None = None) -> None:
-        sync_run.baseline(
+        adopt.baseline(
             self.workspace,
             self.config,
             mirror=self.held if mirror is None else mirror,
@@ -820,7 +820,7 @@ def test_a_folder_on_another_filesystem_is_refused_before_anything_is_asked(
         seen.append(path)
         return devices.get(path, 8)
 
-    monkeypatch.setattr(sync_run, "_device", device)
+    monkeypatch.setattr(adopt, "_device", device)
 
     with pytest.raises(SyncStop, match="filesystem"):
         site.baseline()
