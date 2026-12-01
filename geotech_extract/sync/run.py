@@ -105,6 +105,8 @@ EVENT_TYPES_CHANGED = "types changed"
 _TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
 """The phases at which this version takes up a run."""
 _LOGGER = "geotech_extract.sync"
+_traceback_log = logging.getLogger(f"{_LOGGER}.traceback")
+_traceback_log.propagate = False
 """The logger whose records go to a run's log."""
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _WIDTH = 79
@@ -406,9 +408,11 @@ def _run_log(path: Path) -> Generator[None]:
     if logger.getEffectiveLevel() > logging.INFO:
         logger.setLevel(logging.INFO)
     logger.addHandler(handler)
+    _traceback_log.addHandler(handler)
     try:
         yield
     finally:
+        _traceback_log.removeHandler(handler)
         logger.removeHandler(handler)
         logger.setLevel(level)
         handler.close()
@@ -599,8 +603,10 @@ class _Planning:
             " lists the source again"
             if in_doubt
             else "it is left unfinished, and the next gex sync run takes it up",
-            exc_info=error,
         )
+        # The traceback goes to the run's log alone: this logger does not
+        # propagate, so standard error keeps the one line above.
+        _traceback_log.error("traceback of the stop", exc_info=error)
         try:
             self.store.add_event(self.run.run_id, EVENT_STOPPED, words, now=self.now())
             if in_doubt:

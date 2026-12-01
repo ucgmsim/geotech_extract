@@ -1,5 +1,6 @@
 import contextlib
 import dataclasses
+import io
 import json
 import logging
 from collections import Counter
@@ -15,6 +16,7 @@ import pytest
 from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.credentials import MissingSecretError
 from geotech_extract.locks import LockHeldError, hold
+from geotech_extract.logs import RedactingFormatter
 from geotech_extract.sync import model
 from geotech_extract.sync import plan as sync_plan
 from geotech_extract.sync import run as sync_run
@@ -896,6 +898,32 @@ def test_a_stop_by_an_unexpected_error_leaves_its_traceback_in_the_runs_log(
     assert "Traceback" in log
     assert "RuntimeError: made up: the transport broke" in log
     assert KEY not in log
+
+
+def test_the_traceback_of_a_stop_stays_off_standard_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path, _rows())
+    site.fake.fail(2, RuntimeError("made up: the transport broke"))
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(RedactingFormatter("%(levelname)s %(message)s"))
+    root = logging.getLogger()
+    level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    try:
+        with pytest.raises(RuntimeError, match="made up"):
+            site.run()
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(level)
+
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert "Traceback" in log
+    assert "stopped in phase list" in stream.getvalue()
+    assert "Traceback" not in stream.getvalue()
+    assert KEY not in log + stream.getvalue()
 
 
 def test_a_listing_short_of_both_counts_ends_the_run_and_the_next_lists_again(
