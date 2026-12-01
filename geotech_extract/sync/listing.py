@@ -1,0 +1,315 @@
+"""The listing of every record of NZGD, with its files, into a run's store.
+
+:func:`list_all` asks the API for its records 50 at a time, by id, from the
+first, with their files, and adds each page to the run's listing in the
+store whole or not at all. It is checked against the API's count of records,
+asked before and after: a listing short of both stops the run. A listing
+that stopped goes on, when asked again for the same run, after the last
+record it added; the count before is the one it asked first.
+
+:func:`parse_record` reads a row of a page. A row, or a file entry of a
+record whose files are kept, that lacks what the sync needs stops the run
+with :class:`~geotech_extract.sync.client.UnexpectedAnswer`: the words say
+what was expected and where (the record, the entry, the field), and hold
+nothing else of the answer.
+"""
+
+import logging
+import math
+from collections.abc import Callable, Collection, Mapping
+from typing import Any
+
+from geotech_extract.sync.client import NzgdApi, SyncStop, UnexpectedAnswer
+from geotech_extract.sync.model import ListedFile, ListedRecord
+from geotech_extract.sync.store import Store
+
+_log = logging.getLogger(__name__)
+
+CATALOG_FIELDS = (
+    "Id",
+    "State",
+    "InvestigationId",
+    "Type",
+    "TypeDisplay",
+    "Latitude",
+    "Longitude",
+    "Northings",
+    "Eastings",
+    "EpsgCode",
+    "FinalDepth",
+    "GroundLevel",
+    "MethodOfGroundLevel",
+    "MethodOfGroundLevelDisplay",
+    "HasGroundImprovementConducted",
+    "HasReportedIssues",
+    "ElevationDatum",
+    "ElevationDatumDisplay",
+    "Remarks",
+    "LocationDescription",
+    "MethodOfLocation",
+    "MethodOfLocationDisplay",
+    "ProjectId",
+    "EndDate",
+    "CreatedOn",
+    "LastModifiedOn",
+)
+"""The 26 fields of a record that the catalog keeps, as the API names them.
+
+They are ``geotech_extract.context.build.RAW_CATALOG_COLUMNS``, in its
+order, with ``Id`` for ``nzgd_id``; written out here, and checked against it
+by a test, so that the sync does not need the libraries of the site context.
+"""
+
+EVENT_RESUMED = "listing resumed"
+"""The kind of the event of a listing that goes on after a stop."""
+EVENT_LISTED = "listed"
+"""The kind of the event of a listing that reached its end."""
+
+
+def _is_scalar(value: object) -> bool:
+    """Tell whether a value is one a catalog field may hold.
+
+    Parameters
+    ----------
+    value : object
+        Any value.
+
+    Returns
+    -------
+    bool
+        Whether it is null, a boolean, a whole number, a finite number or a
+        text: not an object or a list.
+    """
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return value is None or isinstance(value, (str, int))
+
+
+def parse_record(row: Mapping[str, Any], types: Collection[str]) -> ListedRecord:
+    """Read a row of the listing.
+
+    Parameters
+    ----------
+    row : Mapping[str, Any]
+        The row, as the API gives it.
+    types : Collection[str]
+        The types of record whose files are kept.
+
+    Returns
+    -------
+    ListedRecord
+        The record: its id, its type, its 26 catalog fields as listed (in
+        the order of :data:`CATALOG_FIELDS`), and, for a record of one of
+        ``types``, its files in the order listed. The files of a record of
+        another type are neither kept nor checked, but they must be a list.
+
+    Raises
+    ------
+    UnexpectedAnswer
+        If the row is not an object, or has no ``Id`` that is a whole number
+        above 0, no ``Type`` that is a text of at least one character, any
+        of the 26 fields missing or holding an object, a list or a number
+        that is not finite, or ``Files`` that are not a list; or, for a
+        record whose files are kept, an entry of them is not as
+        :func:`_parse_file` needs it.
+    """
+    if not isinstance(row, Mapping):
+        raise UnexpectedAnswer("a row of the listing is not an object")
+    record_id = row.get("Id")
+    if not isinstance(record_id, int) or isinstance(record_id, bool) or record_id < 1:
+        raise UnexpectedAnswer(
+            "a row of the listing has no Id that is a whole number above 0"
+        )
+    place = f"record {record_id} of the listing"
+    record_type = row.get("Type")
+    if not isinstance(record_type, str) or not record_type:
+        raise UnexpectedAnswer(
+            f"{place}: its Type is missing or is not a text of at least one character"
+        )
+    fields: dict[str, object] = {}
+    for name in CATALOG_FIELDS:
+        if name not in row:
+            raise UnexpectedAnswer(f"{place}: it has no field {name}")
+        if not _is_scalar(row[name]):
+            raise UnexpectedAnswer(
+                f"{place}: its field {name} is not a text, a finite number, a"
+                " boolean or null"
+            )
+        fields[name] = row[name]
+    entries = row.get("Files")
+    if not isinstance(entries, list):
+        raise UnexpectedAnswer(f"{place}: its Files is missing or is not a list")
+    files = ()
+    if record_type in types:
+        files = tuple(
+            _parse_file(f"{place}: entry {position} of its Files", entry)
+            for position, entry in enumerate(entries)
+        )
+    return ListedRecord(record_id, record_type, fields, files)
+
+
+def _parse_file(place: str, entry: object) -> ListedFile:
+    """Read an entry of a record's files.
+
+    Parameters
+    ----------
+    place : str
+        Where the entry is, in the words of an error.
+    entry : object
+        The entry, as the API gives it.
+
+    Returns
+    -------
+    ListedFile
+        The file as listed. An entry ``Id`` that is missing, null or empty
+        gives no entry id; another is kept as text. ``IsDeleted`` missing or
+        null is false; ``OriginalFileName``, ``FileSize``, ``CreatedOn`` and
+        ``LastModifiedOn`` missing are null.
+
+    Raises
+    ------
+    UnexpectedAnswer
+        If the entry is not an object, has no ``FileId`` that is a text of
+        at least one character or no ``FileName`` that is a text, or one of
+        its other fields is of another kind than said above (a size must
+        be a whole number of 0 or more).
+    """
+    if not isinstance(entry, Mapping):
+        raise UnexpectedAnswer(f"{place} is not an object")
+    file_id = entry.get("FileId")
+    if not isinstance(file_id, str) or not file_id:
+        raise UnexpectedAnswer(
+            f"{place} has no FileId that is a text of at least one character"
+        )
+    name = entry.get("FileName")
+    if not isinstance(name, str):
+        raise UnexpectedAnswer(f"{place} has no FileName that is a text")
+    size = entry.get("FileSize")
+    if size is not None and (
+        not isinstance(size, int) or isinstance(size, bool) or size < 0
+    ):
+        raise UnexpectedAnswer(
+            f"{place}: its FileSize is neither a whole number of 0 or more nor null"
+        )
+    is_deleted = entry.get("IsDeleted")
+    if is_deleted is not None and not isinstance(is_deleted, bool):
+        raise UnexpectedAnswer(f"{place}: its IsDeleted is neither a boolean nor null")
+    entry_id = entry.get("Id")
+    return ListedFile(
+        file_id=file_id,
+        entry_id=None if entry_id is None or entry_id == "" else str(entry_id),
+        name=name,
+        original_name=_text_or_null(place, entry, "OriginalFileName"),
+        size=size,
+        created_on=_text_or_null(place, entry, "CreatedOn"),
+        last_modified_on=_text_or_null(place, entry, "LastModifiedOn"),
+        is_deleted=bool(is_deleted),
+    )
+
+
+def _text_or_null(place: str, entry: Mapping[str, Any], name: str) -> str | None:
+    """Read a field of a file entry that is a text, if it is there.
+
+    Parameters
+    ----------
+    place : str
+        Where the entry is, in the words of an error.
+    entry : Mapping[str, Any]
+        The entry.
+    name : str
+        The field.
+
+    Returns
+    -------
+    str or None
+        The text; None if the field is missing or null.
+
+    Raises
+    ------
+    UnexpectedAnswer
+        If the field holds something else.
+    """
+    value = entry.get(name)
+    if value is not None and not isinstance(value, str):
+        raise UnexpectedAnswer(f"{place}: its {name} is neither a text nor null")
+    return value
+
+
+def list_all(
+    api: NzgdApi,
+    store: Store,
+    run_id: int,
+    types: Collection[str],
+    now: Callable[[], str],
+) -> None:
+    """List every record of the API, with its files, into a run's listing.
+
+    The count before the listing is asked unless the run has one. The pages
+    are asked from the last record the run's listing holds (from the first,
+    for a run that has none), each added to the store whole or not at all,
+    until a page is empty; then the count after is asked. An event records
+    the end of the listing, and another a listing that goes on after a stop.
+
+    Parameters
+    ----------
+    api : NzgdApi
+        The API.
+    store : Store
+        The sync's store.
+    run_id : int
+        The run whose listing it is.
+    types : Collection[str]
+        The types of record whose files are kept.
+    now : Callable[[], str]
+        The time, in UTC (``YYYY-MM-DDTHH:MM:SSZ``), for the events.
+
+    Raises
+    ------
+    UnexpectedAnswer
+        If a page is not as expected: a row as :func:`parse_record` refuses,
+        or ids that do not ascend above the one the page was asked after.
+        Nothing of that page is stored.
+    SyncStop
+        If the API stops the run (:class:`~geotech_extract.sync.client.Refused`,
+        rate limits, failures), or the listing holds fewer records than both
+        counts ("the listing is short").
+    StoreError
+        If the store refuses a write.
+    """
+    before, _ = store.counts(run_id)
+    if before is None:
+        before = api.count()
+        store.set_counts(run_id, before=before)
+    after_id = store.last_listed_id(run_id)
+    if after_id:
+        store.add_event(
+            run_id,
+            EVENT_RESUMED,
+            f"the listing goes on after record {after_id}",
+            now=now(),
+        )
+    _log.info("listing the records of NZGD after record %d", after_id)
+    while rows := api.page(after_id):
+        records = [parse_record(row, types) for row in rows]
+        last = after_id
+        for listed in records:
+            if listed.record_id <= last:
+                raise UnexpectedAnswer(
+                    f"the page after record {after_id} is not in order: record"
+                    f" {listed.record_id} stands where an id above {last} must"
+                )
+            last = listed.record_id
+        store.add_listed_page(run_id, records)
+        after_id = last
+        _log.debug("listed the records to %d", after_id)
+    after = api.count()
+    store.set_counts(run_id, after=after)
+    listed_count = store.listed_count(run_id)
+    words = (
+        f"{listed_count} records listed; the API counted {before} before the"
+        f" listing and {after} after"
+    )
+    store.add_event(run_id, EVENT_LISTED, words, now=now())
+    _log.info("%s", words)
+    if listed_count < min(before, after):
+        raise SyncStop(f"the listing is short: {words}")
