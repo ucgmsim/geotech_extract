@@ -320,11 +320,11 @@ def test_the_summary_counts_by_kind_and_reason() -> None:
         *_marks(1, c.NEW_RECORD),
     ]
     assert summary(actions) == [
-        "2 fetch: new file",
-        "1 fetch: still to fetch",
-        "1 rename: renamed at the source",
         "1 archive: record no longer listed",
         "3 archive: unknown to the store",
+        "1 rename: renamed at the source",
+        "2 fetch: new file",
+        "1 fetch: still to fetch",
         "1 mark: new record",
         "9 actions in all",
     ]

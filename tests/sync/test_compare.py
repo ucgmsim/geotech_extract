@@ -357,8 +357,8 @@ def test_a_held_file_changed_at_the_source_is_archived_and_fetched(
     # The copy held leaves the mirror for the archive before the new one
     # comes to the same place.
     assert _compare(store, run_id, mirror) == [
-        _fetch(1, A, "a.pdf", c.CHANGED_AT_SOURCE),
         _archive(1, A, "1/a.pdf", c.CHANGED_AT_SOURCE),
+        _fetch(1, A, "a.pdf", c.CHANGED_AT_SOURCE),
     ]
 
 
@@ -402,8 +402,8 @@ def test_a_symbolic_link_at_a_held_files_place_is_not_the_file(
     (mirror / "1" / "a.pdf").symlink_to(elsewhere)
     add_listing(store, run_id, listed)
     assert _compare(store, run_id, mirror) == [
-        _fetch(1, A, "a.pdf", c.HELD_FILE_MISSING),
         _archive(1, None, "1/a.pdf", c.UNKNOWN_TO_STORE),
+        _fetch(1, A, "a.pdf", c.HELD_FILE_MISSING),
     ]
     assert elsewhere.read_bytes() == b"made up"
 
@@ -562,8 +562,8 @@ def test_a_held_file_changed_and_renamed_is_fetched_under_its_new_name(
     hold(store, listed_record(1, listed_file(A, "old.pdf")), mirror=mirror)
     add_listing(store, run_id, listed_record(1, listed_file(A, "new.pdf", size=99)))
     assert _compare(store, run_id, mirror) == [
-        _fetch(1, A, "new.pdf", c.CHANGED_AT_SOURCE),
         _archive(1, A, "1/old.pdf", c.CHANGED_AT_SOURCE),
+        _fetch(1, A, "new.pdf", c.CHANGED_AT_SOURCE),
     ]
 
 
@@ -632,8 +632,8 @@ def test_an_unknown_file_at_a_fetch_target_is_archived(
     put(mirror, "1/a.pdf")
     add_listing(store, run_id, listed_record(1, listed_file(A, "a.pdf")))
     assert _compare(store, run_id, mirror) == [
-        _fetch(1, A, "a.pdf", c.NEW_FILE),
         _archive(1, None, "1/a.pdf", c.UNKNOWN_TO_STORE),
+        _fetch(1, A, "a.pdf", c.NEW_FILE),
         _mark(1, c.NEW_RECORD),
     ]
 
@@ -764,12 +764,12 @@ def test_the_order_of_the_actions(store: Store, mirror: Path) -> None:
     assert actions == [
         _fetch(1, file_id(1), "z.pdf", c.NEW_FILE),
         _mark(1, c.NEW_RECORD),
-        _fetch(2, B, "b.pdf", c.CHANGED_AT_SOURCE),
-        _fetch(2, file_id(2), "d.pdf", c.NEW_FILE),
-        _rename(2, A, "a.pdf", "renamed.pdf"),
         _archive(2, None, "2/0 stray.pdf", c.UNKNOWN_TO_STORE),
         _archive(2, B, "2/b.pdf", c.CHANGED_AT_SOURCE),
         _archive(2, C, "2/c.pdf", c.NO_LONGER_LISTED),
+        _rename(2, A, "a.pdf", "renamed.pdf"),
+        _fetch(2, B, "b.pdf", c.CHANGED_AT_SOURCE),
+        _fetch(2, file_id(2), "d.pdf", c.NEW_FILE),
         _mark(2, c.RECORD_FIELDS_CHANGED),
         _archive(10, None, "10/x.pdf", c.UNKNOWN_TO_STORE),
     ]

@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from geotech_extract.context.build import RAW_CATALOG_COLUMNS
-from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
+from geotech_extract.sync.errors import ListingInDoubt, SyncStop, UnexpectedAnswer
 from geotech_extract.sync.listing import (
     CATALOG_FIELDS,
     EVENT_LISTED,
@@ -159,10 +159,14 @@ def test_a_listing_short_of_both_counts_stops(store: Store) -> None:
     fake.answer(6, 200, body=b"121")
     run_id = _run(store)
 
-    with pytest.raises(SyncStop, match="the listing is short"):
+    with pytest.raises(ListingInDoubt, match="the listing is short") as raised:
         _list(fake, store, run_id)
 
     assert store.counts(run_id) == (122, 121)
+    assert raised.value.note == (
+        "the listing is short: 120 records listed; the API counted 122 before"
+        " the listing and 121 after"
+    )
 
 
 def _replace(index: int, **changes: Any) -> Callable[[list[Any]], None]:

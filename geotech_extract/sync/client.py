@@ -75,6 +75,8 @@ _LONGEST_HOLD_OFF = 3600.0
 """The longest a limiter holds off, in seconds, whatever end it recorded."""
 _LONGEST_BACKOFF = 300.0
 """The longest wait after a failure, in seconds."""
+_PAST_THE_WINDOW = 0.001
+"""Seconds to wait past a request that is exactly one window old."""
 _MOST_FAILURES = 10
 """The failure in a row that stops a client."""
 _LONGEST_WINDOW = 600.0
@@ -508,12 +510,14 @@ class Limiter:
                     self._counted_at(at, now) + self._window
                     for at in self._store.request_times(now - self._window)
                 )
-                if end > now
+                if end >= now
             )
             if len(ends) < self._limit:
                 break
             # Once all but limit - 1 of them have left the window.
-            delay = ends[len(ends) - self._limit] - now
+            # The window is closed: a request made exactly one window ago still
+            # counts, so wait a moment past it.
+            delay = ends[len(ends) - self._limit] - now + _PAST_THE_WINDOW
             _log.debug("waiting %.1f s for the rate limit", delay)
             self._sleep(delay)
         self._store.add_request(now)

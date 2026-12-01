@@ -883,6 +883,47 @@ def test_a_store_error_that_stops_a_run_is_recorded_where_the_store_can_be_writt
     assert words == "in phase plan, StoreError: made up: this plan is refused"
 
 
+def test_a_stop_by_an_unexpected_error_leaves_its_traceback_in_the_runs_log(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, _rows())
+    site.fake.fail(2, RuntimeError("made up: the transport broke"))
+
+    with pytest.raises(RuntimeError, match="made up"):
+        site.run()
+
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert "Traceback" in log
+    assert "RuntimeError: made up: the transport broke" in log
+    assert KEY not in log
+
+
+def test_a_listing_short_of_both_counts_ends_the_run_and_the_next_lists_again(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, _rows())
+    site.fake.answer(1, 200, body=b"10")
+    site.fake.answer(4, 200, body=b"10")
+
+    with pytest.raises(SyncStop, match="the listing is short"):
+        site.run()
+
+    (note,) = [note for _, _, note in site.runs()]
+    assert "4" in note
+    assert "10" in note
+    assert "short" in note
+    assert [(n, phase) for n, phase, _ in site.runs()] == [(1, model.STOPPED)]
+
+    site.fake = FakeNzgd(site.fake.records)
+    site.run()
+
+    assert [(n, phase) for n, phase, _ in site.runs()] == [
+        (1, model.STOPPED),
+        (2, model.PLANNED),
+    ]
+    assert site.events(2)[0] == "new listing"
+
+
 # What a run refuses before it asks anything.
 
 

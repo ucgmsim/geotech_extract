@@ -21,7 +21,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from geotech_extract.sync.client import NzgdApi
-from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
+from geotech_extract.sync.errors import ListingInDoubt, UnexpectedAnswer
 from geotech_extract.sync.model import ListedFile, ListedRecord
 from geotech_extract.sync.store import Store
 
@@ -286,8 +286,10 @@ def list_all(
         Nothing of that page is stored.
     SyncStop
         If the API stops the run (:class:`~geotech_extract.sync.client.Refused`,
-        rate limits, failures), or the listing holds fewer records than both
-        counts ("the listing is short").
+        rate limits, failures).
+    ListingInDoubt
+        If the listing holds fewer records than both counts ("the listing is
+        short"); the run is ended, and the next lists again.
     StoreError
         If the store refuses a write.
     """
@@ -335,4 +337,8 @@ def list_all(
     store.add_event(run_id, EVENT_LISTED, words, now=now())
     _log.info("%s", words)
     if listed_count < min(before, after):
-        raise SyncStop(f"the listing is short: {words}")
+        raise ListingInDoubt(
+            f"the listing is short: {words}; this run is ended, and the next"
+            " gex sync run lists the source again",
+            note=f"the listing is short: {words}",
+        )

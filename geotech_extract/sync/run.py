@@ -599,6 +599,7 @@ class _Planning:
             " lists the source again"
             if in_doubt
             else "it is left unfinished, and the next gex sync run takes it up",
+            exc_info=error,
         )
         try:
             self.store.add_event(self.run.run_id, EVENT_STOPPED, words, now=self.now())

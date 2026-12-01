@@ -72,9 +72,26 @@ def test_the_251st_request_within_300_s_waits_until_the_first_is_300_s_old(
     assert time.sleeps == []
     limiter.wait()
 
-    assert time.sleeps == [50.0]
-    assert time.now == START + 300.0
-    assert store.request_times(START + 300.0) == [START + 300.0]
+    # The window is closed, so it waits a moment past the 300 s.
+    assert time.sleeps == [pytest.approx(50.001)]
+    assert time.now == pytest.approx(START + 300.001)
+    assert store.request_times(START + 300.0) == [time.now]
+
+
+def test_a_request_exactly_one_window_after_the_others_still_counts_them(
+    store: Store,
+) -> None:
+    time = FakeTime()
+    limiter = Limiter(store, clock=time.clock, sleep=time.sleep)
+    for _ in range(250):
+        limiter.wait()
+    time.now += 300.0
+
+    limiter.wait()
+
+    assert len(time.sleeps) == 1
+    assert time.sleeps[0] > 0
+    assert time.now > START + 300.0
 
 
 def test_a_new_limiter_on_the_same_store_counts_the_requests_of_the_one_before(
@@ -91,7 +108,7 @@ def test_a_new_limiter_on_the_same_store_counts_the_requests_of_the_one_before(
     with Store(path) as store:
         Limiter(store, clock=time.clock, sleep=time.sleep).wait()
 
-    assert time.sleeps == [290.0]
+    assert time.sleeps == [pytest.approx(290.001)]
 
 
 def test_a_request_is_recorded_before_wait_returns(store: Store) -> None:
@@ -133,7 +150,7 @@ def test_a_request_recorded_later_than_now_counts_as_made_now(store: Store) -> N
         time.now += 0.5
         limiter.wait()
 
-    assert time.sleeps == [300.0]
+    assert time.sleeps == [pytest.approx(300.001)]
 
 
 def test_a_hold_off_delays_the_next_request_of_a_new_limiter_too(

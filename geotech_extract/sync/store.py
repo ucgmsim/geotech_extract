@@ -145,7 +145,7 @@ listed_record. One ``file_id`` may stand twice in a record's list:
 
 - ``run_id`` INTEGER -> run.
 - ``seq`` INTEGER: the line's place in the plan, from 1.
-- ``kind`` TEXT: ``fetch``, ``rename``, ``archive`` or ``mark``
+- ``kind`` TEXT: ``archive``, ``rename``, ``fetch`` or ``mark``
   (``model.ACTION_KINDS``).
 - ``record_id`` INTEGER: the record it is about.
 - ``file_id`` TEXT or NULL: the file it is about.

@@ -33,7 +33,7 @@ ARCHIVE = "archive"
 """An action that moves a file from the mirror to the archive."""
 MARK = "mark"
 """An action that changes what the store knows of a record, and no file."""
-ACTION_KINDS = (FETCH, RENAME, ARCHIVE, MARK)
+ACTION_KINDS = (ARCHIVE, RENAME, FETCH, MARK)
 
 LIST = "list"
 """The phase of a run that lists the source."""
