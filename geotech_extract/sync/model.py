@@ -2,8 +2,8 @@
 
 A *listed* record or file is one as a run's listing gave it; a *known* one
 is what the store holds of it after the runs before. The words that a
-status, a kind of action or a phase can be are the constants below; the
-store's tables refuse any other.
+status, a kind of action, a kind of run or a phase can be are the constants
+below; the store's tables refuse any other.
 """
 
 from collections.abc import Mapping
@@ -56,6 +56,14 @@ WORKING_PHASES = (LIST, COMPARE, PLAN, FETCH, APPLY, CATALOG)
 ENDING_PHASES = (PLANNED, DONE, STOPPED)
 """The phases a run ends in."""
 PHASES = WORKING_PHASES + ENDING_PHASES
+
+KIND_RUN = "run"
+"""A run that brings the mirror to what the source lists (``gex sync run``)."""
+KIND_BASELINE = "baseline"
+"""The run that brings a mirror made before the sync into the store, once."""
+KIND_VERIFY = "verify"
+"""A run that checks held files against the file store (``gex sync verify``)."""
+RUN_KINDS = (KIND_RUN, KIND_BASELINE, KIND_VERIFY)
 
 
 @dataclass(frozen=True)
@@ -236,7 +244,7 @@ class Run:
     run_id : int
         The run's number, never given to another run.
     kind : str
-        What sort of run it is (``run``, ``baseline``, ...).
+        What sort of run it is, one of ``RUN_KINDS``.
     name : str
         ``<started, as YYYYMMDDTHHMMSSZ>-<run_id>``: the name of its
         folders.

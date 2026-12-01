@@ -224,6 +224,27 @@ def test_a_kind_has_one_unfinished_run_at_a_time(tmp_path: Path) -> None:
         assert store.unfinished_run("baseline") == baseline
 
 
+def test_the_kinds_of_run_are_three() -> None:
+    assert model.RUN_KINDS == ("run", "baseline", "verify")
+    assert (model.KIND_RUN, model.KIND_BASELINE, model.KIND_VERIFY) == model.RUN_KINDS
+
+
+def test_a_run_of_an_unknown_kind_is_refused_and_nothing_written(
+    tmp_path: Path,
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        for kind in model.RUN_KINDS:
+            store.begin_run(kind, "1.2.3", NOW)
+
+        with pytest.raises(StoreError, match="cannot begin a run of kind 'resting'"):
+            store.begin_run("resting", "1.2.3", LATER)
+
+        assert store.unfinished_run("resting") is None
+        assert store.connection_for_tests.execute(
+            "SELECT count(*) FROM run"
+        ).fetchone() == (3,)
+
+
 @pytest.mark.parametrize(
     ("change", "words"),
     [
@@ -433,6 +454,13 @@ def test_actions_are_set_read_back_in_order_and_replaced(tmp_path: Path) -> None
         store.set_actions(run.run_id, actions)
     with Store(path) as store:
         assert store.actions(run.run_id) == actions
+        connection = store.connection_for_tests
+        assert connection.execute("SELECT DISTINCT done_at FROM action").fetchall() == [
+            (None,)
+        ]
+        # When an action was carried out is kept beside it, unread by actions().
+        connection.execute("UPDATE action SET done_at = ? WHERE seq = 1", (LATER,))
+        assert store.actions(run.run_id) == actions
 
         store.set_actions(run.run_id, actions[2:])
         assert store.actions(run.run_id) == actions[2:]
@@ -589,6 +617,9 @@ _RECORD_ROW = "INSERT INTO record (record_id, type, fields, status) VALUES "
 _FILE_ROW = (
     "INSERT INTO file (file_id, record_id, listed_name, is_deleted, listed, status"
 )
+_ACTION_ROW = (
+    "INSERT INTO action (run_id, seq, kind, record_id, reason, done_at) VALUES "
+)
 
 
 @pytest.mark.parametrize(
@@ -601,6 +632,8 @@ _FILE_ROW = (
         _FILE_ROW + ", fetched_at) VALUES ('f', 3, 'a.pdf', 0, 1, 'held', '1 Dec')",
         _FILE_ROW + ") VALUES ('f', 4, 'a.pdf', 0, 1, 'held')",
         "UPDATE run SET phase = 'resting'",
+        "UPDATE run SET kind = 'resting'",
+        _ACTION_ROW + "(1, 1, 'mark', 3, 'new record', '1 Dec')",
     ],
     ids=[
         "record status",
@@ -610,6 +643,8 @@ _FILE_ROW = (
         "file time",
         "file of no record",
         "run phase",
+        "run kind",
+        "action done",
     ],
 )
 def test_the_tables_refuse_what_they_cannot_hold(

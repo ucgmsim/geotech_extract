@@ -28,8 +28,9 @@ a flag is 0 or 1; "-> t" is a foreign key to table ``t``.
 ``run``, one row a run:
 
 - ``run_id`` INTEGER, key: its number, never given to another run.
-- ``kind`` TEXT: what sort of run (``run``, ``baseline``, ...). At most
-  one run of a kind has no ``ended_at`` (a unique index).
+- ``kind`` TEXT: what sort of run: ``run``, ``baseline`` or ``verify``
+  (``model.RUN_KINDS``). At most one run of a kind has no ``ended_at`` (a
+  unique index).
 - ``package_version`` TEXT: the version of the package that began it.
 - ``started_at`` TEXT: when it began.
 - ``ended_at`` TEXT or NULL: when it ended; NULL while it is unfinished.
@@ -138,6 +139,9 @@ listed_record. One ``file_id`` may stand twice in a record's list:
 - ``source``, ``target`` TEXT or NULL: the paths it takes a file from and
   puts it at, relative to the source's folder.
 - ``reason`` TEXT: why it is planned.
+- ``done_at`` TEXT or NULL: when the action was carried out; NULL until it
+  is. Applying a plan sets it, so that an interrupted apply resumes at the
+  first action not done; a plan is written with every one NULL.
 
 The methods of this module write the runs, events, requests, listings,
 misses and plans. The rows of ``record`` and ``file`` are written by the
@@ -346,7 +350,7 @@ _SCHEMA = (
 )""",
     f"""CREATE TABLE run (
     run_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    {_text("kind")},
+    {_one_of("kind", model.RUN_KINDS)},
     {_text("package_version")},
     {_utc("started_at")},
     {_utc("ended_at", null=True)},
@@ -442,6 +446,7 @@ _SCHEMA = (
     {_text("source", null=True)},
     {_text("target", null=True)},
     {_text("reason")},
+    {_utc("done_at", null=True)},
     PRIMARY KEY (run_id, seq)
 ) WITHOUT ROWID""",
 )
@@ -689,7 +694,7 @@ class Store:
         Parameters
         ----------
         kind : str
-            What sort of run it is.
+            What sort of run it is, one of ``model.RUN_KINDS``.
         package_version : str
             The version of the package that runs it.
         now : str
@@ -703,8 +708,9 @@ class Store:
         Raises
         ------
         StoreError
-            If a run of the kind has not ended, or the time is not written in
-            UTC.
+            If the kind is not one of ``model.RUN_KINDS``, a run of the kind
+            has not ended, or the time is not written in UTC. Nothing is
+            written.
         """
         with self._transaction(f"cannot begin a run of kind {kind!r}") as connection:
             unfinished = self.unfinished_run(kind)
@@ -1262,7 +1268,8 @@ class Store:
         run_id : int
             The run.
         actions : Sequence[Action]
-            The plan's actions, in order.
+            The plan's actions, in order. None is yet done: ``done_at`` is
+            NULL.
 
         Raises
         ------
