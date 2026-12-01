@@ -12,6 +12,7 @@ from geotech_extract.sync.client import SyncStop
 from geotech_extract.sync.compare import compare, missing_records
 from geotech_extract.sync.model import Action
 from geotech_extract.sync.names import UnstorableName
+from geotech_extract.sync.plan import Limits, findings
 from geotech_extract.sync.store import Store
 from tests.sync.fake_api import file_id
 from tests.sync.prepared import (
@@ -479,15 +480,55 @@ def test_a_symbolic_link_in_the_mirror_is_not_followed(
     ]
 
 
-def test_a_held_file_of_a_record_known_as_not_listed_is_unknown_there(
+def test_a_held_file_of_a_record_known_as_not_listed_in_its_folder_is_archived(
     store: Store, mirror: Path
 ) -> None:
     run_id = begin_run(store)
     add_known_record(store, 3, status=model.NOT_LISTED)
     add_known_file(store, A, 3, listed_name="a.pdf")
     put(mirror, "3/a.pdf")
+    put(mirror, "3/extra.txt")
     assert _compare(store, run_id, mirror) == [
-        _archive(3, A, "3/a.pdf", c.UNKNOWN_TO_STORE)
+        _archive(3, A, "3/a.pdf", c.RECORD_NO_LONGER_LISTED),
+        _archive(3, None, "3/extra.txt", c.UNKNOWN_TO_STORE),
+    ]
+
+
+def test_a_held_file_of_a_record_known_as_not_listed_not_in_its_folder_is_lost(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    add_known_record(store, 3, status=model.NOT_LISTED)
+    add_known_file(store, A, 3, listed_name="a.pdf")
+    put(mirror, "3/other.pdf")
+    assert _compare(store, run_id, mirror) == [
+        _archive(3, None, "3/other.pdf", c.UNKNOWN_TO_STORE),
+        _mark(3, c.HELD_FILE_LOST, A),
+    ]
+
+
+def test_a_held_file_of_a_record_known_as_not_listed_without_a_folder_is_lost(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    add_known_record(store, 3, status=model.NOT_LISTED)
+    add_known_file(store, A, 3, listed_name="a.pdf")
+    add_known_file(store, B, 3, listed_name="b.pdf", status=model.ARCHIVED)
+    assert _compare(store, run_id, mirror) == [_mark(3, c.HELD_FILE_LOST, A)]
+
+
+def test_the_findings_count_a_held_file_lost_of_a_record_known_as_not_listed(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    add_known_record(store, 3, status=model.NOT_LISTED)
+    add_known_file(store, A, 3, listed_name="a.pdf")
+    actions = _compare(store, run_id, mirror)
+    assert findings(actions, Limits(), bytes_to_fetch=0, free_bytes=0) == [
+        (
+            "held files lost without a copy (not in the mirror and no longer wanted):"
+            " 1, more than the limit of 0"
+        )
     ]
 
 

@@ -21,7 +21,11 @@ For records:
   folder with the same reason;
 - a known record whose listed type is not one of the configured types, and
   whose folder holds entries: an ARCHIVE of each, :data:`RECORD_LEFT_TYPES`
-  (whether the record's type changed or the configuration did).
+  (whether the record's type changed or the configuration did);
+- a record known as not listed that the listing does not list, with held
+  files (left by the baseline, or by a plan applied in part): an ARCHIVE of
+  each held file in its folder, with its id, :data:`RECORD_NO_LONGER_LISTED`,
+  and no MARK of the record, which is known as not listed already.
 
 For the files of a listed record of a configured type, one entry an id (the
 first; it also gives the deleted flag):
@@ -43,14 +47,14 @@ first; it also gives the deleted flag):
   :data:`FLAGGED_DELETED`.
 
 A held file that the plan would take out of the mirror (no longer listed,
-flagged deleted, of a record no longer listed or that left the configured
-types) but that is not in its folder was lost without a copy: a MARK with
-the file's id, :data:`HELD_FILE_LOST`. It is the only MARK with a file id.
+flagged deleted, of a record no longer listed, known as not listed, or that
+left the configured types) but that is not in its folder was lost without a
+copy: a MARK with the file's id, :data:`HELD_FILE_LOST`. It is the only MARK
+with a file id.
 
 Every other entry of the mirror is an ARCHIVE, :data:`UNKNOWN_TO_STORE`:
-an entry of a record's folder that is not a regular file at the place of a
-file the store knows as held there, every entry of a folder that is no
-record's known as listed or listed now, and every entry directly in the
+an entry of a folder of the mirror that is not a regular file at the place
+of a file the store knows as held there, and every entry directly in the
 mirror. A symbolic link is not followed: it is an entry like a file. An
 empty folder gives nothing. A file is in its folder when a regular file is
 at its place.
@@ -438,8 +442,12 @@ class _Comparison:
             self._listed.add(listed.record_id)
             self._compare_listed(listed)
         for record_id, known in self._known.items():
-            if known.status == model.LISTED and record_id not in self._listed:
+            if record_id in self._listed:
+                continue
+            if known.status == model.LISTED:
                 self._compare_missing(record_id, known)
+            else:
+                self._compare_not_listed(record_id)
         self._sweep()
         self._actions.sort(
             key=lambda action: (
@@ -785,8 +793,31 @@ class _Comparison:
         )
         self._take_out_lost(record_id, {e.name for e in entries if e.regular})
 
+    def _compare_not_listed(self, record_id: int) -> None:
+        """Take the held files of a record known as not listed out of the mirror.
+
+        The listing does not list the record either. Each held file in its
+        folder is archived, :data:`RECORD_NO_LONGER_LISTED`; each one not
+        there is marked lost. The folder's other entries are the sweep's.
+
+        Parameters
+        ----------
+        record_id : int
+            The record, known as not listed.
+        """
+        held = self._held_of.get(record_id, [])
+        if not held:
+            return
+        present = {entry.name for entry in self._entries(record_id) if entry.regular}
+        for known in held:
+            self._take_out(known, present, RECORD_NO_LONGER_LISTED)
+
     def _sweep(self) -> None:
-        """Archive what the mirror holds that no record listed or known as listed has."""
+        """Archive what the mirror holds that no record listed or known as listed has.
+
+        The held files of a record known as not listed are left to
+        :meth:`_compare_not_listed`.
+        """
         for folder, entries in self._folders.items():
             record_id = _record_of(folder)
             known = self._known.get(record_id)
@@ -794,7 +825,9 @@ class _Comparison:
                 known is not None and known.status == model.LISTED
             ):
                 continue
-            self._archive_entries(record_id, folder, entries, UNKNOWN_TO_STORE)
+            self._archive_entries(
+                record_id, folder, entries, UNKNOWN_TO_STORE, unknown_only=True
+            )
         for name in self._loose:
             self._add(
                 model.ARCHIVE, NO_RECORD, UNKNOWN_TO_STORE, source=f"mirror/{name}"
