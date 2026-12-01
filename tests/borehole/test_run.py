@@ -320,6 +320,8 @@ def test_a_site_report_whose_logs_are_of_other_boreholes_gives_a_record_no_log(
     assert synthetic.spt_reports(records, "PDF") == []
     pages = pd.read_csv(workspace / "spt" / "pdf_pages.csv")
     site_report = pages[pages["file"] == "site report.pdf"]
+    # The site report is mined: the reader, not the name, keeps its logs out.
+    assert len(site_report) > 0
     assert not site_report["taken"].any()
     assert site_report["note"].str.contains("none is taken").all()
 

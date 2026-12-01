@@ -17,10 +17,17 @@ Changes that alter what the package produces or how it is used.
   19145 and 19146 the deeper parts of their logs (three of them their
   hammer efficiency). The form of a name now tells nothing; the reader of
   the logs decides what is stored, as it did for every record without such
-  a name: of a file that holds the logs of several boreholes only the
-  record's (none if neither its name nor its depth tells which), of the same
-  log twice one copy, and of a log split over several files the parts
-  joined.
+  a name. It tells logs apart only within one file: of the logs of a file
+  it takes the only one with soil descriptions, else the only one that
+  prints the borehole's name, else the only one that fits the depth at
+  which the borehole ends, else the largest if the others are copies of it
+  (or if they alone print the name), and else none. A file that holds one
+  log is taken whatever borehole it belongs to: nothing checks a single
+  log. Of several files the largest report is stored, and a file is added
+  to it only as a further part of a log split over several files. It is
+  assumed that a record's folder holds each file NZGD lists for it once, as
+  `gex sync` keeps a mirror; where a folder holds a report twice under two
+  names, both are mined and the rule for the same log twice decides.
 - Of two PDF reports of a borehole that hold as many SPT tests and soil
   layers, the one stored is the first by file name with the numbers in the
   names read as numbers. NZGD names many files by the number the old site
@@ -488,7 +495,7 @@ Changes that alter what the package produces or how it is used.
   scale". The copy of record 181666's log that NZGD lists is such a file
   (the old site's re-written copy of it was not): it now gives the nine
   soil layers that copy gave. Of the 41,833 PDFs of the borehole records of
-  a view of the cleaned mirror, it is the only one with the fault.
+  a view of the cleaned mirror, it is the only one whose reading changes.
 - A sheet is matched to its record by the whole of its label. In a workbook
   that holds every sounding of a series, a velocity profile on the sheet
   `SDMT18_103` was taken under the record `SDMT18_101A`, because only the
@@ -647,19 +654,17 @@ Changes that alter what the package produces or how it is used.
   once. Before, almost every such borehole had each of them twice, because
   a record's folder holds its log under the name NZGD gives it now and under
   the name it had before NZGD renamed its files, and both were mined into
-  one report. Now only the PDF files with the record's current name are
-  mined (all of them if none has it), one of them supplies the record's
-  report (the one with the most SPT readings), and a reading that a log
-  prints twice is stored once. A log that is split over several files, each
-  with its own range of depths, is put together, and the report's source
-  file then names them all (separated by `; `). A file whose depths start
-  below the depth at which the index says the borehole ends is not taken as
-  a part of its log. A report without a hammer efficiency takes that of
-  another part, or of a page of the record that gives nothing else. The
-  record's PDF files under earlier names are not mined: where the current
-  log gives nothing, they are reports on a whole site, not copies of the
-  log. A file that is left out although it holds readings or soil layers
-  that the stored report does not is named in a warning.
+  one report. Now one file supplies the record's report (the one with the
+  most SPT readings), and a reading that a log prints twice is stored once
+  (which files are mined: see the first entry of this list). A log that is
+  split over several files, each with its own range of depths, is put
+  together, and the report's source file then names them all (separated by
+  `; `). A file whose depths start below the depth at which the index says
+  the borehole ends is not taken as a part of its log. A report without a
+  hammer efficiency takes that of another part, or of a page of the record
+  that gives nothing else. A file that is left out although it holds
+  readings or soil layers that the stored report does not is named in a
+  warning.
 - A borehole record whose AGS file logs several boreholes is matched to the
   borehole its investigation name gives in full. Before, a borehole whose
   name is the start of another's could be taken instead: a record named

@@ -42,18 +42,30 @@ def ags_file_to_mine(record_id: int, record_dir: Path) -> Path | None:
 def pdf_files_to_mine(record_dir: Path) -> list[Path]:
     """Choose the PDF files of a record to mine for its borehole log.
 
-    Every PDF file of the record is a candidate. A record's folder holds
-    each file NZGD lists for it once, under the name NZGD gives it, and
-    those names tell nothing of what a file holds: NZGD names some files in
-    the form the old site gave them (letters, the record's ID, then ``Raw``
-    or ``Rep`` and a number) and others as they were uploaded, so the parts
-    of one log can stand under names of both forms. What is stored is left
-    to the reader of the logs: of a file that holds the logs of several
-    boreholes it takes only the record's, and none if neither the name nor
-    the depth of the borehole tells which that is (see
-    :func:`geotech_extract.borehole.pdf_log.read_log`); of several files it
-    stores the same log once, and joins the parts of a log split over
-    several files (see :func:`geotech_extract.borehole.miner.reports_to_store`).
+    Every PDF file of the record is a candidate. The form of a file's name
+    tells nothing of what it holds: NZGD names some files in the form the
+    old site gave them (letters, the record's ID, then ``Raw`` or ``Rep``
+    and a number) and others as they were uploaded, so the parts of one log
+    can stand under names of both forms. It is assumed that the folder
+    holds each file NZGD lists for the record once, under NZGD's name, as
+    ``gex sync`` keeps a mirror. Where a folder holds a report twice under
+    two names, both are mined, and the rule for the same log twice decides.
+
+    What is stored is left to the reader of the logs, which can tell logs
+    apart only within one file (see
+    :func:`geotech_extract.borehole.pdf_log.read_log`): of the logs of a
+    file it takes the only one with soil descriptions (a plot or a table of
+    counts has none), else the only one that prints the borehole's name,
+    else the only one that fits the depth at which the borehole ends, else
+    the largest of those left if they alone print the name or if the others
+    are copies of it, and else none. A file that
+    holds one log is taken whatever borehole it belongs to: nothing checks
+    the name or the depth of a single log. Of the reports of several files
+    (see :func:`geotech_extract.borehole.miner.reports_to_store`) the
+    largest is stored, and another is added to it only if its depths lie
+    above or below it, as a further part of a log split over several files;
+    a copy of the log, another version of it or another log over the same
+    depths is left out.
 
     Parameters
     ----------
@@ -87,13 +99,13 @@ def mine_boreholes(
     """Mine the AGS and PDF files of every borehole record in the index.
 
     One AGS file is mined for a record (see :func:`ags_file_to_mine`) and
-    every PDF file of the record (see :func:`pdf_files_to_mine`); the
-    record's PDF report is the log they give, from one file or put together
-    from the parts of a log split over several. Each AGS file that is left
-    out is named in a warning. Each
-    report is written to a file of its own in the folder of the results,
-    and nothing else holds what was mined: the databases are built from
-    those files.
+    every PDF file of the record (see :func:`pdf_files_to_mine`, which says
+    what the reader of the logs can and cannot tell apart); the record's
+    PDF report is the largest report of those files, with the further parts
+    of a log split over several files joined to it. Each AGS file that is
+    left out is named in a warning. Each report is written to a file of its
+    own in the folder of the results, and nothing else holds what was
+    mined: the databases are built from those files.
 
     Parameters
     ----------

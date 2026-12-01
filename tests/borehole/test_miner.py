@@ -5,6 +5,12 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from pdfminer.converter import PDFPageAggregator
+from pdfminer.layout import LAParams
+from pdfminer.pdfdocument import PDFDocument
+from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+from pdfminer.pdfpage import PDFPage
+from pdfminer.pdfparser import PDFParser
 
 from geotech_extract.borehole import miner
 from geotech_extract.parameters import BoreholeParameters
@@ -826,6 +832,72 @@ def test_a_log_whose_font_lacks_its_endobj_is_read(
         "SAND",
         "CLAY",
     ]
+
+
+def _pdf_with_object_headers_in_its_values(path: Path) -> Path:
+    """Write a well-formed PDF whose values hold the words of an object's header.
+
+    The words ``12 0 obj`` stand in a literal string, a hex string, a
+    comment, an array and the text of the page.
+    """
+    content = b"BT /F1 12 Tf 72 700 Td (12 0 obj) Tj ET\n"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R"
+            b" /Resources << /Font << /F1 3 0 R >> >> >>"
+        ),
+        b"<< /Length %d >>\nstream\n%bendstream" % (len(content), content),
+        (
+            b"<< /Title (12 0 obj) /Subject <31322030206f626a>\n"
+            b"% 12 0 obj\n"
+            b"/Keywords [(the header of an object:) 12 0 obj] >>"
+        ),
+    ]
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj\n%b\nendobj\n" % (number, body)
+    cross_reference_offset = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        pdf += b"%010d 00000 n \n" % offset
+    trailer = b"trailer\n<< /Size %d /Root 1 0 R /Info 6 0 R >>\n" % (len(objects) + 1)
+    pdf += trailer + b"startxref\n%d\n%%%%EOF\n" % cross_reference_offset
+    path.write_bytes(bytes(pdf))
+    return path
+
+
+def _objects_and_text(
+    path: Path, parser: type[PDFParser]
+) -> tuple[list[str], list[str]]:
+    with path.open("rb") as file:
+        document = PDFDocument(parser(file))
+        objects = [repr(document.getobj(number)) for number in range(1, 7)]
+        objects.append(repr(document.info))
+        manager = PDFResourceManager()
+        device = PDFPageAggregator(manager, laparams=LAParams(detect_vertical=True))
+        interpreter = PDFPageInterpreter(manager, device)
+        text = []
+        for page in PDFPage.create_pages(document):
+            interpreter.process_page(page)
+            text.extend(
+                line.text for line in miner.text_lines(device.get_result()._objs)
+            )
+    return objects, text
+
+
+def test_a_well_formed_file_is_parsed_as_pdfminer_parses_it(tmp_path: Path) -> None:
+    pdf_file = _pdf_with_object_headers_in_its_values(tmp_path / "log.pdf")
+
+    objects, text = _objects_and_text(pdf_file, miner._ParserOfUnendedObjects)
+
+    assert (objects, text) == _objects_and_text(pdf_file, PDFParser)
+    assert "12 0 obj" in "".join(text)
+    assert "12 0 obj" in objects[-1]
 
 
 def test_a_file_that_cannot_be_read_is_in_the_report_of_the_pages(
