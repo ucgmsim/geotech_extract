@@ -151,13 +151,14 @@ from geotech_extract.sync.apply import (
     check_plan,
 )
 from geotech_extract.sync.catalog import write_catalog
-from geotech_extract.sync.client import NzgdApi, Transport
+from geotech_extract.sync.client import NzgdApi
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.folder import resolve, scan
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
 from geotech_extract.sync.listing import EVENT_LISTED, list_all
 from geotech_extract.sync.model import Action, KnownFile, KnownRecord, Run
 from geotech_extract.sync.store import RowRefused, Store
+from geotech_extract.sync.transport import Transport
 from geotech_extract.workspace import Workspace
 
 _log = logging.getLogger(__name__)

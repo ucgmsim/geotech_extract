@@ -21,16 +21,11 @@ from geotech_extract.credentials import get_secret, redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.logs import RedactingFormatter
 from geotech_extract.sync import model, plan, times
-from geotech_extract.sync.client import (
-    Limiter,
-    NzgdApi,
-    Transport,
-    UrllibTransport,
-    sendable_key,
-)
+from geotech_extract.sync.client import Limiter, NzgdApi, sendable_key
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
 from geotech_extract.sync.model import Action, Run
 from geotech_extract.sync.store import Store, StoreError
+from geotech_extract.sync.transport import Transport, UrllibTransport
 from geotech_extract.workspace import Workspace
 
 _log = logging.getLogger(__name__)
@@ -76,7 +71,7 @@ def default_transport() -> Transport:
     Returns
     -------
     Transport
-        A new :class:`~geotech_extract.sync.client.UrllibTransport`.
+        A new :class:`~geotech_extract.sync.transport.UrllibTransport`.
     """
     return UrllibTransport()
 

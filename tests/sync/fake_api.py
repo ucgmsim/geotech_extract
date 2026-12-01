@@ -1,6 +1,6 @@
 """A made-up NZGD API, so that no test of the sync touches the network.
 
-:class:`FakeNzgd` is a transport (``geotech_extract.sync.client.Transport``)
+:class:`FakeNzgd` is a transport (``geotech_extract.sync.transport.Transport``)
 that answers as the API does, from rows a test makes with :func:`record` and
 :func:`file_entry`:
 
@@ -34,15 +34,9 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
-from geotech_extract.sync.client import (
-    BASE_URL,
-    KEY_HEADER,
-    Limiter,
-    NzgdApi,
-    Response,
-    TransportError,
-)
+from geotech_extract.sync.client import BASE_URL, KEY_HEADER, Limiter, NzgdApi
 from geotech_extract.sync.store import Store
+from geotech_extract.sync.transport import Response, TransportError
 
 KEY = "made-up-key-for-the-tests"
 """The key a FakeNzgd accepts unless it is given another."""

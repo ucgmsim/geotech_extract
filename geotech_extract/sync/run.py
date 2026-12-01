@@ -60,12 +60,13 @@ from geotech_extract.config import RunConfig
 from geotech_extract.locks import hold
 from geotech_extract.logs import say
 from geotech_extract.sync import common, compare, model, plan, times
-from geotech_extract.sync.client import NzgdApi, Transport
+from geotech_extract.sync.client import NzgdApi
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
 from geotech_extract.sync.listing import list_all
 from geotech_extract.sync.model import Action, Run
 from geotech_extract.sync.store import Store
+from geotech_extract.sync.transport import Transport
 from geotech_extract.workspace import Workspace
 
 _log = logging.getLogger(__name__)

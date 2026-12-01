@@ -4,8 +4,9 @@
 (:meth:`NzgdApi.count`), a page of records with their files
 (:meth:`NzgdApi.page`), and whether a record still answers
 (:meth:`NzgdApi.record_exists`). It asks one request at a time, through a
-:class:`Transport` (the standard library's in a run, :class:`UrllibTransport`;
-a made-up one in tests), and every request it makes, a request asked again
+:class:`~geotech_extract.sync.transport.Transport` (the standard library's in
+a run, :class:`~geotech_extract.sync.transport.UrllibTransport`; a made-up
+one in tests), and every request it makes, a request asked again
 included, first waits on a :class:`Limiter`: at most 250 requests in any
 300 s, counted in the sync's store, so that the limit holds across a
 restart.
@@ -25,7 +26,8 @@ What an answer means:
   source's lock: a person should look). The wait is the limiter's
   (:meth:`Limiter.hold_off`), kept in the store, so that a client that
   starts after a stop waits too (at most an hour).
-- A 5xx, or no answer at all (:class:`TransportError`), waits 2, 4, 8, ...
+- A 5xx, or no answer at all
+  (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8, ...
   seconds (at most 300) and asks again; the tenth such failure in a row is
   :class:`SyncStop`. Any answer ends the row.
 - Any other status (a redirect among them) is :class:`UnexpectedAnswer`.
@@ -37,19 +39,16 @@ while handling another is raised without it, so that a traceback does not
 show the other's words either.
 """
 
-import http.client
 import json
 import logging
 import time
-import urllib.error
-import urllib.request
-from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
-from typing import Any, NoReturn, Protocol
+from collections.abc import Callable, Sequence
+from typing import Any, NoReturn
 from urllib.parse import quote, urlsplit
 
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.store import Store
+from geotech_extract.sync.transport import Response, Transport, TransportError, where
 
 _log = logging.getLogger(__name__)
 
@@ -86,294 +85,12 @@ _SAFE = "$=,()'"
 """The characters of a parameter's value that are sent as they are."""
 
 
-class Response(Protocol):
-    """An answer to a request: what a :class:`Transport` gives.
-
-    Attributes
-    ----------
-    status : int
-        The HTTP status; an error status is an answer too.
-    headers : Mapping[str, str]
-        The answer's headers, their names in small letters.
-    """
-
-    status: int
-    headers: Mapping[str, str]
-
-    def read(self, size: int = -1) -> bytes:
-        """Read the body.
-
-        Parameters
-        ----------
-        size : int
-            The most bytes to read; all that is left if negative.
-
-        Returns
-        -------
-        bytes
-            What was read; empty at the end.
-        """
-        ...
-
-
-class Transport(Protocol):
-    """What sends a request and gives its answer."""
-
-    def open(
-        self, method: str, url: str, headers: Mapping[str, str], timeout: float
-    ) -> AbstractContextManager[Response]:
-        """Send a request, and give its answer for the length of a block.
-
-        Parameters
-        ----------
-        method : str
-            The request's method (``GET``).
-        url : str
-            Where to send it, with its query.
-        headers : Mapping[str, str]
-            Its headers.
-        timeout : float
-            How long to wait for the server, in seconds, at each step.
-
-        Returns
-        -------
-        AbstractContextManager[Response]
-            The answer, whatever its status, closed at the end of the block.
-
-        Raises
-        ------
-        TransportError
-            If no answer came, or it broke off while it was read.
-        """
-        ...
-
-
 class Refused(SyncStop):
     """Raised when the API refuses the key (401, 403)."""
 
 
-class TransportError(RuntimeError):
-    """Raised when no answer came: the network failed, or the time ran out.
-
-    Its words name the method, the host and the path, and the kind of
-    failure: never the URL's query.
-    """
-
-
 class NotFound(RuntimeError):  # noqa: N818 - an answer of the API, not a fault
     """Raised when the API answers 404: what was asked for is not there."""
-
-
-def _where(method: str, url: str) -> str:
-    """Name a request in the words an error may hold.
-
-    Parameters
-    ----------
-    method : str
-        The request's method.
-    url : str
-        Its URL.
-
-    Returns
-    -------
-    str
-        ``<METHOD> <host><path>``: no user, query or fragment.
-    """
-    parts = urlsplit(url)
-    return f"{method} {parts.netloc.rpartition('@')[2]}{parts.path}"
-
-
-def _kind(error: BaseException) -> str:
-    """Name a failure to get an answer, in words that hold no URL.
-
-    Parameters
-    ----------
-    error : BaseException
-        What the standard library raised.
-
-    Returns
-    -------
-    str
-        The name of its class, or of the class of its reason.
-    """
-    if isinstance(error, urllib.error.URLError) and isinstance(
-        error.reason, BaseException
-    ):
-        return type(error.reason).__name__
-    return type(error).__name__
-
-
-class _UrllibResponse:
-    """An answer of the standard library's HTTP client, as a :class:`Response`.
-
-    Parameters
-    ----------
-    answer : Any
-        The ``http.client.HTTPResponse``, or the ``urllib.error.HTTPError``
-        of an error status.
-    request : str
-        The request, as :func:`_where` names it.
-    """
-
-    def __init__(self, answer: Any, request: str) -> None:
-        """Wrap an answer.
-
-        Parameters
-        ----------
-        answer : Any
-            The ``http.client.HTTPResponse``, or the ``urllib.error.HTTPError``
-            of an error status.
-        request : str
-            The request, as :func:`_where` names it.
-        """
-        self._answer = answer
-        self._request = request
-        self.status: int = answer.status
-        self.headers: Mapping[str, str] = {
-            name.lower(): value for name, value in answer.headers.items()
-        }
-
-    def read(self, size: int = -1) -> bytes:
-        """Read the body.
-
-        Parameters
-        ----------
-        size : int
-            The most bytes to read; all that is left if negative.
-
-        Returns
-        -------
-        bytes
-            What was read; empty at the end.
-
-        Raises
-        ------
-        TransportError
-            If the answer broke off or the time ran out.
-        """
-        try:
-            return self._answer.read() if size < 0 else self._answer.read(size)
-        except (OSError, http.client.HTTPException) as error:
-            kind = _kind(error)
-        raise TransportError(f"{self._request}: no answer ({kind}, while reading)")
-
-
-class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
-    """Follow no redirect: a 3xx is given back as an answer."""
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: Any,
-        code: int,
-        msg: str,
-        headers: Any,
-        newurl: str,
-    ) -> None:
-        """Refuse to follow a redirect, so that the key goes nowhere else.
-
-        Giving no request, it leaves the 3xx to the standard library's
-        handler of errors, which raises it as an ``HTTPError``: the
-        transport's answer.
-
-        Parameters
-        ----------
-        req : urllib.request.Request
-            The request that was redirected.
-        fp : Any
-            The answer's body.
-        code : int
-            The answer's status.
-        msg : str
-            The answer's reason.
-        headers : Any
-            The answer's headers.
-        newurl : str
-            Where the answer redirects to.
-        """
-
-
-class UrllibTransport:
-    """The transport of a run: the standard library's HTTPS client.
-
-    An HTTP error status is an answer, not an exception. A redirect is not
-    followed: the request carries the key, and the redirect's own status is
-    the answer. Proxies named in the environment are used, and the server's
-    certificate is checked.
-
-    Parameters
-    ----------
-    handlers : Sequence[urllib.request.BaseHandler]
-        Handlers to add to the standard library's own, or to take the place
-        of the one of their kind: tests give one that answers in place of
-        the network. None in a run.
-    """
-
-    def __init__(self, *, handlers: Sequence[urllib.request.BaseHandler] = ()) -> None:
-        """Make the transport.
-
-        Parameters
-        ----------
-        handlers : Sequence[urllib.request.BaseHandler]
-            Handlers to add to the standard library's own, or to take the
-            place of the one of their kind.
-        """
-        self._opener = urllib.request.build_opener(_RefuseRedirects, *handlers)
-
-    @contextmanager
-    def open(
-        self, method: str, url: str, headers: Mapping[str, str], timeout: float
-    ) -> Generator[Response]:
-        """Send a request, and give its answer for the length of a block.
-
-        Parameters
-        ----------
-        method : str
-            The request's method.
-        url : str
-            Where to send it, an HTTPS URL with its query.
-        headers : Mapping[str, str]
-            Its headers.
-        timeout : float
-            How long to wait for the server, in seconds, at each step.
-
-        Yields
-        ------
-        Response
-            The answer, whatever its status; closed at the end of the block.
-
-        Raises
-        ------
-        ValueError
-            If the URL is not HTTPS, or the standard library cannot send the
-            request. Nothing is sent.
-        TransportError
-            If no answer came.
-        """
-        request = _where(method, url)
-        if urlsplit(url).scheme != "https":
-            raise ValueError(f"{request}: only https is sent")
-        # What the standard library raises may hold the URL, its query
-        # included: its words are not passed on, and it is not chained.
-        answer: Any = None
-        failure: Exception | None = None
-        try:
-            answer = self._opener.open(
-                urllib.request.Request(url, headers=dict(headers), method=method),
-                timeout=timeout,
-            )
-        except urllib.error.HTTPError as error:
-            answer = error
-        except (OSError, http.client.HTTPException) as error:
-            failure = TransportError(f"{request}: no answer ({_kind(error)})")
-        except ValueError as error:
-            failure = ValueError(
-                f"{request}: the request cannot be sent ({type(error).__name__})"
-            )
-        if failure is not None:
-            raise failure
-        with answer:
-            yield _UrllibResponse(answer, request)
 
 
 class Limiter:
@@ -815,7 +532,7 @@ class NzgdApi:
         Returns
         -------
         tuple[str, bytes]
-            The request, as :func:`_where` names it, and the body of the 200.
+            The request, as :func:`~geotech_extract.sync.transport.where` names it, and the body of the 200.
 
         Raises
         ------
@@ -844,7 +561,7 @@ class NzgdApi:
         Returns
         -------
         tuple[str, bytes]
-            The request, as :func:`_where` names it, and the body of the 200.
+            The request, as :func:`~geotech_extract.sync.transport.where` names it, and the body of the 200.
 
         Raises
         ------
@@ -865,7 +582,7 @@ class NzgdApi:
             url += "?" + "&".join(
                 f"{name}={quote(value, safe=_SAFE)}" for name, value in query
             )
-        request = _where("GET", url)
+        request = where("GET", url)
         if self._refusal is not None:
             raise Refused(self._refusal)
         while True:
@@ -912,7 +629,7 @@ class NzgdApi:
         Parameters
         ----------
         request : str
-            The request, as :func:`_where` names it.
+            The request, as :func:`~geotech_extract.sync.transport.where` names it.
         retry_after : str or None
             The answer's ``Retry-After`` header, if any.
 
@@ -946,7 +663,7 @@ class NzgdApi:
         Parameters
         ----------
         request : str
-            The request, as :func:`_where` names it.
+            The request, as :func:`~geotech_extract.sync.transport.where` names it.
         kind : str
             What failed, in the words of the stop: the status, or ``no
             answer``.
@@ -980,7 +697,7 @@ def _body(answer: Response, request: str) -> bytes:
     answer : Response
         The answer.
     request : str
-        The request, as :func:`_where` names it.
+        The request, as :func:`~geotech_extract.sync.transport.where` names it.
 
     Returns
     -------
@@ -1015,7 +732,7 @@ def _json(request: str, body: bytes) -> Any:
     Parameters
     ----------
     request : str
-        The request, as :func:`_where` names it.
+        The request, as :func:`~geotech_extract.sync.transport.where` names it.
     body : bytes
         The body of a 200.
 

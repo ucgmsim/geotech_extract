@@ -21,12 +21,12 @@ from geotech_extract.logs import RedactingFormatter
 from geotech_extract.sync import model
 from geotech_extract.sync import plan as sync_plan
 from geotech_extract.sync import run as sync_run
-from geotech_extract.sync.client import Response
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.listing import parse_record
 from geotech_extract.sync.model import Action
 from geotech_extract.sync.store import Store, StoreError
+from geotech_extract.sync.transport import Response
 from geotech_extract.workspace import Workspace
 from tests.sync import prepared
 from tests.sync.fake_api import (

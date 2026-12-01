@@ -1,8 +1,9 @@
 """What stops a run of the sync, shared by its parts.
 
 A :class:`SyncStop` stops a run for a person to look: its words say why.
-The client's own refusal (``client.Refused``) and its failures that are not
-stops (``client.TransportError``, ``client.NotFound``) are the client's.
+The client's own refusal (``client.Refused``) and the failures that are not
+stops are the client's (``client.NotFound``) and the transport's
+(``transport.TransportError``).
 """
 
 

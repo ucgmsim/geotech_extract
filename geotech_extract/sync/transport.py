@@ -1,0 +1,304 @@
+"""What sends a request of the sync and gives its answer: the transport.
+
+A :class:`Transport` sends one request and gives its answer, a
+:class:`Response`, for the length of a block, whatever its status: an HTTP
+error status is an answer, not an exception. In a run it is
+:class:`UrllibTransport`, the standard library's HTTPS client, which follows
+no redirect; a test gives a made-up one. When no answer comes, or one breaks
+off while it is read, it raises :class:`TransportError`.
+
+The words of every error name the request as :func:`where` does,
+``<METHOD> <host><path>``, and what became of it: never the query, a header
+or the body. What the standard library raised is neither passed on nor
+chained, since its words may hold the URL.
+"""
+
+import http.client
+import urllib.error
+import urllib.request
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from typing import Any, Protocol
+from urllib.parse import urlsplit
+
+
+class Response(Protocol):
+    """An answer to a request: what a :class:`Transport` gives.
+
+    Attributes
+    ----------
+    status : int
+        The HTTP status; an error status is an answer too.
+    headers : Mapping[str, str]
+        The answer's headers, their names in small letters.
+    """
+
+    status: int
+    headers: Mapping[str, str]
+
+    def read(self, size: int = -1) -> bytes:
+        """Read the body.
+
+        Parameters
+        ----------
+        size : int
+            The most bytes to read; all that is left if negative.
+
+        Returns
+        -------
+        bytes
+            What was read; empty at the end.
+        """
+        ...
+
+
+class Transport(Protocol):
+    """What sends a request and gives its answer."""
+
+    def open(
+        self, method: str, url: str, headers: Mapping[str, str], timeout: float
+    ) -> AbstractContextManager[Response]:
+        """Send a request, and give its answer for the length of a block.
+
+        Parameters
+        ----------
+        method : str
+            The request's method (``GET``).
+        url : str
+            Where to send it, with its query.
+        headers : Mapping[str, str]
+            Its headers.
+        timeout : float
+            How long to wait for the server, in seconds, at each step.
+
+        Returns
+        -------
+        AbstractContextManager[Response]
+            The answer, whatever its status, closed at the end of the block.
+
+        Raises
+        ------
+        TransportError
+            If no answer came, or it broke off while it was read.
+        """
+        ...
+
+
+class TransportError(RuntimeError):
+    """Raised when no answer came: the network failed, or the time ran out.
+
+    Its words name the method, the host and the path, and the kind of
+    failure: never the URL's query.
+    """
+
+
+def where(method: str, url: str) -> str:
+    """Name a request in the words an error may hold.
+
+    Parameters
+    ----------
+    method : str
+        The request's method.
+    url : str
+        Its URL.
+
+    Returns
+    -------
+    str
+        ``<METHOD> <host><path>``: no user, query or fragment.
+    """
+    parts = urlsplit(url)
+    return f"{method} {parts.netloc.rpartition('@')[2]}{parts.path}"
+
+
+def _kind(error: BaseException) -> str:
+    """Name a failure to get an answer, in words that hold no URL.
+
+    Parameters
+    ----------
+    error : BaseException
+        What the standard library raised.
+
+    Returns
+    -------
+    str
+        The name of its class, or of the class of its reason.
+    """
+    if isinstance(error, urllib.error.URLError) and isinstance(
+        error.reason, BaseException
+    ):
+        return type(error.reason).__name__
+    return type(error).__name__
+
+
+class _UrllibResponse:
+    """An answer of the standard library's HTTP client, as a :class:`Response`.
+
+    Parameters
+    ----------
+    answer : Any
+        The ``http.client.HTTPResponse``, or the ``urllib.error.HTTPError``
+        of an error status.
+    request : str
+        The request, as :func:`where` names it.
+    """
+
+    def __init__(self, answer: Any, request: str) -> None:
+        """Wrap an answer.
+
+        Parameters
+        ----------
+        answer : Any
+            The ``http.client.HTTPResponse``, or the ``urllib.error.HTTPError``
+            of an error status.
+        request : str
+            The request, as :func:`where` names it.
+        """
+        self._answer = answer
+        self._request = request
+        self.status: int = answer.status
+        self.headers: Mapping[str, str] = {
+            name.lower(): value for name, value in answer.headers.items()
+        }
+
+    def read(self, size: int = -1) -> bytes:
+        """Read the body.
+
+        Parameters
+        ----------
+        size : int
+            The most bytes to read; all that is left if negative.
+
+        Returns
+        -------
+        bytes
+            What was read; empty at the end.
+
+        Raises
+        ------
+        TransportError
+            If the answer broke off or the time ran out.
+        """
+        try:
+            return self._answer.read() if size < 0 else self._answer.read(size)
+        except (OSError, http.client.HTTPException) as error:
+            kind = _kind(error)
+        raise TransportError(f"{self._request}: no answer ({kind}, while reading)")
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow no redirect: a 3xx is given back as an answer."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> None:
+        """Refuse to follow a redirect, so that the key goes nowhere else.
+
+        Giving no request, it leaves the 3xx to the standard library's
+        handler of errors, which raises it as an ``HTTPError``: the
+        transport's answer.
+
+        Parameters
+        ----------
+        req : urllib.request.Request
+            The request that was redirected.
+        fp : Any
+            The answer's body.
+        code : int
+            The answer's status.
+        msg : str
+            The answer's reason.
+        headers : Any
+            The answer's headers.
+        newurl : str
+            Where the answer redirects to.
+        """
+
+
+class UrllibTransport:
+    """The transport of a run: the standard library's HTTPS client.
+
+    An HTTP error status is an answer, not an exception. A redirect is not
+    followed: the request carries the key, and the redirect's own status is
+    the answer. Proxies named in the environment are used, and the server's
+    certificate is checked.
+
+    Parameters
+    ----------
+    handlers : Sequence[urllib.request.BaseHandler]
+        Handlers to add to the standard library's own, or to take the place
+        of the one of their kind: tests give one that answers in place of
+        the network. None in a run.
+    """
+
+    def __init__(self, *, handlers: Sequence[urllib.request.BaseHandler] = ()) -> None:
+        """Make the transport.
+
+        Parameters
+        ----------
+        handlers : Sequence[urllib.request.BaseHandler]
+            Handlers to add to the standard library's own, or to take the
+            place of the one of their kind.
+        """
+        self._opener = urllib.request.build_opener(_RefuseRedirects, *handlers)
+
+    @contextmanager
+    def open(
+        self, method: str, url: str, headers: Mapping[str, str], timeout: float
+    ) -> Generator[Response]:
+        """Send a request, and give its answer for the length of a block.
+
+        Parameters
+        ----------
+        method : str
+            The request's method.
+        url : str
+            Where to send it, an HTTPS URL with its query.
+        headers : Mapping[str, str]
+            Its headers.
+        timeout : float
+            How long to wait for the server, in seconds, at each step.
+
+        Yields
+        ------
+        Response
+            The answer, whatever its status; closed at the end of the block.
+
+        Raises
+        ------
+        ValueError
+            If the URL is not HTTPS, or the standard library cannot send the
+            request. Nothing is sent.
+        TransportError
+            If no answer came.
+        """
+        request = where(method, url)
+        if urlsplit(url).scheme != "https":
+            raise ValueError(f"{request}: only https is sent")
+        # What the standard library raises may hold the URL, its query
+        # included: its words are not passed on, and it is not chained.
+        answer: Any = None
+        failure: Exception | None = None
+        try:
+            answer = self._opener.open(
+                urllib.request.Request(url, headers=dict(headers), method=method),
+                timeout=timeout,
+            )
+        except urllib.error.HTTPError as error:
+            answer = error
+        except (OSError, http.client.HTTPException) as error:
+            failure = TransportError(f"{request}: no answer ({_kind(error)})")
+        except ValueError as error:
+            failure = ValueError(
+                f"{request}: the request cannot be sent ({type(error).__name__})"
+            )
+        if failure is not None:
+            raise failure
+        with answer:
+            yield _UrllibResponse(answer, request)
