@@ -652,7 +652,8 @@ Changes that alter what the package produces or how it is used.
   up where it stopped by the next, if it began less than 24 hours before
   and keeps the files of the types configured now. More known records
   missing from the listing than `max_records_gone` stop the run before
-  any is asked for, and one that NZGD still gives stops it at once. The
+  any is asked for, and one that NZGD still gives stops it at once; both
+  end the run, so that the next lists the source again. The
   report names the safeguards the plan trips, whose limits
   `[source.sync]` sets, among them a configured type of which NZGD lists
   no record. A held file that NZGD changed is planned to the archive and

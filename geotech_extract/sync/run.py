@@ -25,9 +25,9 @@ The phases, each of which a run taken up goes on from:
    directly and the answer noted, unless the run noted it before. If more
    are missing than ``source.sync.max_records_gone``, the run stops before
    any is asked, unless ``--allow-large-plan`` is given; the first that
-   still answers stops it at once (the listing cannot be trusted). Then the
-   listing is compared with the store and the mirror
-   (:func:`~geotech_extract.sync.compare.compare`).
+   still answers stops it at once. Either way the listing is in doubt, and
+   the run is ended (see below). Then the listing is compared with the
+   store and the mirror (:func:`~geotech_extract.sync.compare.compare`).
 3. ``PLAN``: the plan is stored, and written to ``plan.tsv`` beside
    ``report.txt``, a report for a person, in the run's folder; the run ends
    as :data:`~geotech_extract.sync.model.PLANNED`. A run taken up here makes
@@ -39,7 +39,11 @@ whatever level the caller set; a run ended to begin another is said there
 too. The listing logs how far it has come every 100 pages. A run that
 stops is left unfinished at its phase, so that the next run takes it up; an
 event of kind ``stopped`` records why, where the store can still be written,
-and the exception goes on to the caller.
+and the exception goes on to the caller. A run whose listing is in doubt
+(:class:`~geotech_extract.sync.errors.ListingInDoubt`: the stops of the
+comparison above) is ended as stopped instead, its note saying why, since
+taking it up cannot help; the next run lists the source again, with an event
+of kind ``new listing`` that names the run ended and why.
 """
 
 import logging
@@ -65,7 +69,7 @@ from geotech_extract.sync.client import (
     UrllibTransport,
     sendable_key,
 )
-from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.errors import ListingInDoubt, SyncStop
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
 from geotech_extract.sync.listing import list_all
 from geotech_extract.sync.model import Action, Run
@@ -93,6 +97,8 @@ EVENT_TAKEN_UP = "taken up"
 """The kind of the event of a run taken up after a stop."""
 EVENT_ABANDONED = "abandoned run"
 """The kind of the event of a run begun after another was ended as abandoned."""
+EVENT_NEW_LISTING = "new listing"
+"""The kind of the event of a run begun after the run before was ended as stopped."""
 EVENT_TYPES_CHANGED = "types changed"
 """The kind of the event of a run begun after another, of other types, was ended."""
 
@@ -278,7 +284,8 @@ def _current_run(
         files of the configured types; else a new run, after the one not
         ended (if any) is ended as stopped, abandoned or for its types. And
         the warning that says so, for the new run's log; None if no run was
-        ended.
+        ended. A new run begun after a run ended as stopped has an event of
+        kind ``new listing`` that names it and its note.
 
     Raises
     ------
@@ -298,12 +305,22 @@ def _current_run(
             " left as it is"
         )
     if unfinished is None:
+        before = store.last_ended_run(model.KIND_RUN)
         begun = store.begin_run(
             model.KIND_RUN,
             geotech_extract.__version__,
             times.utc_text(now),
             types=wanted,
         )
+        if before is not None and before[0].phase == model.STOPPED:
+            ended, note = before
+            store.add_event(
+                begun.run_id,
+                EVENT_NEW_LISTING,
+                f"run {ended.name} was ended as stopped ({note}); this run lists"
+                " the source again",
+                now=times.utc_text(now),
+            )
         return begun, None
     if now - times.utc_seconds(unfinished.started_at) >= ABANDONED_AFTER:
         note, kind = "abandoned", EVENT_ABANDONED
@@ -441,9 +458,9 @@ class _Planning:
         Raises
         ------
         BaseException
-            Whatever stops the run: it is left unfinished at its phase, and
-            an event of kind ``stopped`` says why, where the store can still
-            be written.
+            Whatever stops the run: it is left unfinished at its phase (or
+            ended as stopped, if its listing is in doubt), and an event of
+            kind ``stopped`` says why, where the store can still be written.
         """
         run_id = self.run.run_id
         phase = self.run.phase
@@ -473,20 +490,27 @@ class _Planning:
 
         Raises
         ------
-        SyncStop
+        ListingInDoubt
             Before any is asked, if more are missing than
             ``max_records_gone`` and ``--allow-large-plan`` was not given; or
-            at the first that answers, which is noted.
+            at the first that answers, which is noted. Either way the
+            listing is in doubt: the run is ended, and the next lists again.
         """
         run_id = self.run.run_id
+        name = self.run.name
         missing = compare.missing_records(self.store, run_id)
         limit = self.limits.max_records_gone
         if len(missing) > limit and not self.allow_large_plan:
-            raise SyncStop(
+            raise ListingInDoubt(
                 f"{len(missing)} known records are missing from the listing, more"
                 f" than the limit of {limit} (source.sync.max_records_gone); none"
-                " was asked for. The listing may be wrong: look at it, and give"
-                " --allow-large-plan to ask for them all"
+                f" was asked for. The listing may be wrong: run {name} is ended."
+                " Look at it, and give --allow-large-plan to the next gex sync"
+                " run, which lists the source again and asks for them all",
+                note=(
+                    f"{len(missing)} known records were missing from the listing,"
+                    f" more than the limit of {limit}: the listing is in doubt"
+                ),
             )
         noted = self.store.misses(run_id)
         for record_id in missing:
@@ -500,10 +524,15 @@ class _Planning:
                 "answered" if answered else "did not answer",
             )
             if answered:
-                raise SyncStop(
+                raise ListingInDoubt(
                     f"record {record_id} is known as listed and the listing lacks"
                     " it, yet it answers when asked for directly: the listing"
-                    " cannot be trusted"
+                    f" cannot be trusted. Run {name} is ended; the next gex sync"
+                    " run lists the source again",
+                    note=(
+                        f"record {record_id} answered when asked for directly:"
+                        " the listing is in doubt"
+                    ),
                 )
 
     def _plan(self, actions: Sequence[Action]) -> None:
@@ -545,6 +574,11 @@ class _Planning:
     def _stopped(self, phase: str, error: BaseException) -> None:
         """Record why the run stopped, where the store can still be written.
 
+        A run whose listing is in doubt (:class:`ListingInDoubt`) is ended as
+        :data:`~geotech_extract.sync.model.STOPPED`, its note saying why, so
+        that the next run lists again; any other is left unfinished at its
+        phase, for the next run to take up.
+
         Parameters
         ----------
         phase : str
@@ -556,14 +590,22 @@ class _Planning:
         words = f"in phase {phase}, {type(error).__name__}" + (
             f": {detail}" if detail else ""
         )
+        in_doubt = isinstance(error, ListingInDoubt)
         _log.warning(
-            "run %s stopped %s; it is left unfinished, and the next gex sync run"
-            " takes it up",
+            "run %s stopped %s; %s",
             self.run.name,
             words,
+            "it is ended, since its listing is in doubt, and the next gex sync run"
+            " lists the source again"
+            if in_doubt
+            else "it is left unfinished, and the next gex sync run takes it up",
         )
         try:
             self.store.add_event(self.run.run_id, EVENT_STOPPED, words, now=self.now())
+            if in_doubt:
+                self.store.end_run(
+                    self.run.run_id, model.STOPPED, self.now(), note=error.note
+                )
         except StoreError as failure:
             _log.warning("the stop could not be recorded: %s", failure)
 

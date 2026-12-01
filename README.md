@@ -644,8 +644,14 @@ counted both before and after it, stops it too.
 
 A run that stops is left unfinished, and the next `gex sync run` takes
 it up where it stopped: a listing goes on after the last record it
-stored. An unfinished run that began 24 hours or more before is ended
-as abandoned, and a new one is begun. A run holds the source's lock
+stored. Two stops end the run instead, because what is in doubt is its
+listing, which taking it up would only use again: a known record that
+the listing lacks yet NZGD still gives, and more known records missing
+from the listing than `max_records_gone`. The next `gex sync run` then
+begins a new run that lists the source again, and its report says which
+run was ended and why. An unfinished run that began 24 hours or more
+before is ended as abandoned, and a new one is begun, as is one begun
+under other `types`. A run holds the source's lock
 alone for its whole length; `gex extract` holds it shared while it reads
 the mirror (when `source.root` is set), so the two never run at once, and
 a second `gex sync run` is refused with the name of the one that holds

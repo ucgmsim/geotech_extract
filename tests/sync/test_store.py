@@ -289,6 +289,25 @@ def test_a_run_that_has_ended_stays_ended(tmp_path: Path) -> None:
             store.end_run(run.run_id, model.DONE, LATER)
 
 
+def test_the_last_run_of_a_kind_that_ended_is_found_with_its_note(
+    tmp_path: Path,
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        assert store.last_ended_run("run") is None
+        first = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        store.end_run(first.run_id, model.PLANNED, NOW)
+        second = store.begin_run("run", "1.2.3", LATER, types=TYPES)
+        store.end_run(second.run_id, model.STOPPED, LATER, note="why it ended")
+        store.begin_run("run", "1.2.3", LATER, types=TYPES)
+        store.begin_run("baseline", "1.2.3", LATER, types=TYPES)
+
+        assert store.last_ended_run("run") == (
+            Run(2, "run", "20261201T110000Z-2", model.STOPPED, LATER, TYPES),
+            "why it ended",
+        )
+        assert store.last_ended_run("baseline") is None
+
+
 def test_a_run_records_its_types_sorted_and_once_each(tmp_path: Path) -> None:
     path = tmp_path / "sync.sqlite"
     with Store(path) as store:

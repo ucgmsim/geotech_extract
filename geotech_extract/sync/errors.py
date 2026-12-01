@@ -14,5 +14,30 @@ class UnexpectedAnswer(SyncStop):
     """Raised for an answer of a status, or a body of a shape, not expected."""
 
 
+class ListingInDoubt(SyncStop):
+    """Raised when a run's listing cannot be trusted: the run is ended, not taken up.
+
+    Parameters
+    ----------
+    words : str
+        Why the run stops, for the person who runs it.
+    note : str
+        Why the run is ended, for its row of the store.
+    """
+
+    def __init__(self, words: str, *, note: str) -> None:
+        """Make the stop.
+
+        Parameters
+        ----------
+        words : str
+            Why the run stops, for the person who runs it.
+        note : str
+            Why the run is ended, for its row of the store.
+        """
+        super().__init__(words)
+        self.note = note
+
+
 class UnstorableName(SyncStop, ValueError):  # noqa: N818 - the name the plan gives it
     """Raised when a listed file cannot be given a name in its record's folder."""

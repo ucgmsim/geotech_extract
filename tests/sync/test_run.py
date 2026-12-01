@@ -486,10 +486,54 @@ def test_more_records_missing_than_the_limit_stop_the_run_before_any_is_asked(
         "/Investigation",
         "/Investigation/$count",
     ]
-    assert site.runs() == [(1, model.COMPARE, "")]
+    assert "run 20251124T160000Z-1 is ended" in words
+    assert site.runs() == [
+        (
+            1,
+            model.STOPPED,
+            (
+                "1000 known records were missing from the listing, more than the"
+                " limit of 20: the listing is in doubt"
+            ),
+        )
+    ]
     assert site.events(1) == ["listed", "stopped"]
     with Store(site.layout.store) as store:
         assert store.misses(1) == {}
+
+
+def test_a_run_ended_for_too_many_missing_records_is_followed_by_a_new_listing(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, [])
+    _knowing(site, range(1, 26))
+    with pytest.raises(SyncStop, match="25 known records are missing"):
+        site.run()
+    asked = len(site.fake.requests)
+    note = (
+        "25 known records were missing from the listing, more than the limit of"
+        " 20: the listing is in doubt"
+    )
+    assert site.runs() == [(1, model.STOPPED, note)]
+
+    site.run(allow_large_plan=True)
+
+    again = [request.path for request in site.fake.requests[asked:]]
+    assert again[:3] == [
+        "/Investigation/$count",
+        "/Investigation",
+        "/Investigation/$count",
+    ]
+    assert len(again) == 3 + 25
+    assert site.runs() == [(1, model.STOPPED, note), (2, model.PLANNED, "")]
+    assert site.events(2)[0] == "new listing"
+    assert _kinds(site.plan()) == {(model.MARK, "record first missed"): 25}
+    report = _flat(site.report())
+    assert (
+        "new listing: run 20251124T160000Z-1 was ended as stopped ("
+        + note
+        + "); this run lists the source again"
+    ) in report
 
 
 def test_as_many_records_missing_as_the_limit_are_asked_for(tmp_path: Path) -> None:
@@ -518,10 +562,50 @@ def test_the_first_missing_record_that_answers_stops_the_run_at_once(
         site.run(allow_large_plan=allow_large_plan)
 
     assert "answers when asked for directly" in str(raised.value)
+    assert "Run 20251124T160000Z-1 is ended" in str(raised.value)
     assert [request.path for request in site.fake.requests[3:]] == ["/Investigation/1"]
-    assert site.runs() == [(1, model.COMPARE, "")]
+    assert site.runs() == [
+        (
+            1,
+            model.STOPPED,
+            "record 1 answered when asked for directly: the listing is in doubt",
+        )
+    ]
+    assert site.events(1) == ["listed", "stopped"]
     with Store(site.layout.store) as store:
         assert store.misses(1) == {1: True}
+
+
+def test_a_run_ended_for_a_missing_record_that_answers_is_followed_by_a_new_listing(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, [record(n, "CPT") for n in range(1, 6)])
+    for n, body in LISTING_OF_NOTHING.items():
+        site.fake.answer(n, 200, body=body)
+    _knowing(site, range(1, 6))
+    with pytest.raises(SyncStop, match="record 1 is known as listed"):
+        site.run()
+    asked = len(site.fake.requests)
+
+    site.run()
+
+    assert [request.path for request in site.fake.requests[asked:]] == [
+        "/Investigation/$count",
+        "/Investigation",
+        "/Investigation",
+        "/Investigation/$count",
+    ]
+    assert site.fake.pages_asked()[-2:] == [0, 5]
+    assert [(run_id, phase) for run_id, phase, _ in site.runs()] == [
+        (1, model.STOPPED),
+        (2, model.PLANNED),
+    ]
+    assert site.events(2)[0] == "new listing"
+    assert site.plan() == []
+    assert (
+        "(record 1 answered when asked for directly: the listing is in doubt);"
+        " this run lists the source again"
+    ) in _flat(site.report())
 
 
 def test_an_api_with_no_records_and_a_store_that_knows_none_plans_nothing(

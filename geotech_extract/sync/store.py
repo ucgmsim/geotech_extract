@@ -915,6 +915,46 @@ class Store:
             tuple(json.loads(types)),
         )
 
+    def last_ended_run(self, kind: str) -> tuple[Run, str] | None:
+        """Find the run of a kind that ended last.
+
+        Parameters
+        ----------
+        kind : str
+            The kind of run.
+
+        Returns
+        -------
+        tuple[Run, str] or None
+            The run of the highest number among those of the kind that have
+            ended, at the phase it ended in, and its note; None if none has
+            ended.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        refusal = self._cannot_read(f"the last ended run of kind {kind!r}")
+        with self._refusing(refusal) as connection:
+            row = connection.execute(
+                f"SELECT {_RUN_COLUMNS}, note FROM run"
+                " WHERE kind = ? AND ended_at IS NOT NULL ORDER BY run_id DESC LIMIT 1",
+                (kind,),
+            ).fetchone()
+        if row is None:
+            return None
+        run_id, found_kind, phase, started_at, types, note = row
+        run = Run(
+            run_id,
+            found_kind,
+            model.run_name(started_at, run_id),
+            phase,
+            started_at,
+            tuple(json.loads(types)),
+        )
+        return run, note
+
     def set_phase(self, run_id: int, phase: str) -> None:
         """Record the phase an unfinished run has reached.
 
