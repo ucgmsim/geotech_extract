@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import os
 import stat
@@ -168,6 +169,74 @@ def test_flush_folder_syncs_the_folder_itself(
     assert len(synced) == 1
     assert stat.S_ISDIR(synced[0].st_mode)
     assert synced[0].st_ino == tmp_path.stat().st_ino
+
+
+def folders_fail_to_flush(monkeypatch: pytest.MonkeyPatch, number: int) -> list[str]:
+    """Make the fsync of a folder fail with an error number; files still sync.
+
+    Returns a list that records ``"file"`` or ``"folder"`` for each fsync.
+    """
+    synced: list[str] = []
+    real_fsync = os.fsync
+
+    def fsync_files_only(descriptor: int) -> None:
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            synced.append("folder")
+            raise OSError(number, os.strerror(number))
+        synced.append("file")
+        real_fsync(descriptor)
+
+    monkeypatch.setattr(fileio.os, "fsync", fsync_files_only)
+    return synced
+
+
+@pytest.mark.parametrize("number", [errno.EINVAL, errno.ENOTSUP])
+def test_a_filesystem_that_cannot_flush_a_folder_stops_no_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int
+) -> None:
+    synced = folders_fail_to_flush(monkeypatch, number)
+    replaced = tmp_path / "replaced.bin"
+    replaced.write_bytes(b"old")
+    with atomic_path(replaced) as tmp:
+        tmp.write_bytes(b"new")
+    assert replaced.read_bytes() == b"new"
+    created = tmp_path / "created.bin"
+    with atomic_path(created, overwrite=False) as tmp:
+        tmp.write_bytes(b"made")
+    assert created.read_bytes() == b"made"
+    (tmp_path / "archive").mkdir()
+    moved = tmp_path / "archive" / "moved.bin"
+    move_new(created, moved)
+    assert moved.read_bytes() == b"made"
+    assert not created.exists()
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "archive",
+        "replaced.bin",
+    ]
+    # Each write synced its file, and every folder flush was tried.
+    assert synced == ["file", "folder", "file", "folder", "folder", "folder"]
+
+
+def test_another_error_of_a_folder_flush_is_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folders_fail_to_flush(monkeypatch, errno.EIO)
+    with pytest.raises(OSError) as raised, atomic_path(tmp_path / "out.bin") as tmp:
+        tmp.write_bytes(b"new")
+    assert raised.value.errno == errno.EIO
+    source = tmp_path / "a.bin"
+    source.write_bytes(b"data")
+    with pytest.raises(OSError) as raised:
+        move_new(source, tmp_path / "b.bin")
+    assert raised.value.errno == errno.EIO
+    with pytest.raises(OSError) as raised:
+        flush_folder(tmp_path)
+    assert raised.value.errno == errno.EIO
+
+
+def test_a_folder_that_cannot_be_opened_is_not_passed_over(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        flush_folder(tmp_path / "missing")
 
 
 def test_sha256_file_known_value(tmp_path: Path) -> None:

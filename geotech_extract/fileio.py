@@ -8,6 +8,7 @@ filesystem, and that filesystem must support hard links (those of Linux and
 macOS do); across filesystems the link fails with ``OSError``.
 """
 
+import errno
 import hashlib
 import os
 import secrets
@@ -16,6 +17,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 _CHUNK_BYTES = 1 << 20
+
+# What a filesystem that cannot flush a folder answers to the attempt.
+_NO_FOLDER_FLUSH = frozenset({errno.EINVAL, errno.ENOTSUP})
 
 
 @contextmanager
@@ -107,16 +111,29 @@ def flush_folder(folder: Path) -> None:
     """Flush a folder's list of names to disk.
 
     A file that was made, renamed or removed is kept so only once its folder
-    has been flushed.
+    has been flushed. Some filesystems, such as some network and virtual
+    ones, have no flush of a folder and refuse it with ``EINVAL`` or
+    ``ENOTSUP``; that refusal is ignored, since on such a filesystem
+    there is nothing more to be done, and every write of the package would
+    otherwise fail there.
 
     Parameters
     ----------
     folder : Path
         The folder to flush.
+
+    Raises
+    ------
+    OSError
+        If the folder cannot be opened, or its flush fails for any other
+        reason than that the filesystem has no such operation.
     """
     descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(descriptor)
+    except OSError as error:
+        if error.errno not in _NO_FOLDER_FLUSH:
+            raise
     finally:
         os.close(descriptor)
 
