@@ -1,10 +1,11 @@
 """The sync's state: one SQLite file that knows a source's records and files.
 
 The store keeps what a run needs from the runs before it and from its own
-earlier attempts: the records and files of the source known by their ids,
-the listing a run has made so far, the plan of a run, the runs and what
-happened in them, and the times of recent requests to the API and the wait
-it last asked for, so that the rate limit holds across a restart. It never reads a clock: times are given
+earlier attempts: the records of the source known by their ids and their
+files by record and file id, the listing a run has made so far, the plan
+of a run, the runs and what happened in them, and the times of recent
+requests to the API and the wait it last asked for, so that the rate limit
+holds across a restart. It never reads a clock: times are given
 by the caller, in UTC as ``YYYY-MM-DDTHH:MM:SSZ``, but for the times of
 requests, which are seconds since the epoch.
 
@@ -83,6 +84,8 @@ _RUN_COLUMNS = "run_id, kind, phase, started_at, types"
 """The columns of ``run`` that :func:`_run` reads."""
 _KNOWN_FILE_NAMES = tuple(name.strip() for name in _KNOWN_FILE_COLUMNS.split(","))
 """The columns of ``file``, which are also the names of ``KnownFile``'s fields."""
+_KNOWN_FILE_KEY = ("record_id", "file_id")
+"""The key of ``file``: a file id is unique within a record."""
 _PAGE = 1000
 """How many files :meth:`Store.files_without_hash` reads at a time."""
 
@@ -1310,6 +1313,10 @@ class Store:
     def put_files(self, files: Iterable[KnownFile]) -> None:
         """Write files as known, in place of the rows they had.
 
+        A file is known by its record and its file id: a file takes the
+        place of the row of its record and file id, and leaves the row of
+        the same file id under another record as it is.
+
         Parameters
         ----------
         files : Iterable[KnownFile]
@@ -1325,23 +1332,30 @@ class Store:
         names = ", ".join(_KNOWN_FILE_NAMES)
         marks = ", ".join("?" for _ in _KNOWN_FILE_NAMES)
         updates = ", ".join(
-            f"{name} = excluded.{name}" for name in _KNOWN_FILE_NAMES[1:]
+            f"{name} = excluded.{name}"
+            for name in _KNOWN_FILE_NAMES
+            if name not in _KNOWN_FILE_KEY
         )
+        key = ", ".join(_KNOWN_FILE_KEY)
         with self._transaction("cannot put files") as connection:
             connection.executemany(
                 f"INSERT INTO file ({names}) VALUES ({marks})"
-                f" ON CONFLICT (file_id) DO UPDATE SET {updates}",
+                f" ON CONFLICT ({key}) DO UPDATE SET {updates}",
                 (
                     tuple(getattr(known, name) for name in _KNOWN_FILE_NAMES)
                     for known in files
                 ),
             )
 
-    def set_file_hash(self, file_id: str, *, bytes: int, sha256: str) -> None:
-        """Record the length and the SHA-256 of our copy of a file.
+    def set_file_hash(
+        self, record_id: int, file_id: str, *, bytes: int, sha256: str
+    ) -> None:
+        """Record the length and the SHA-256 of our copy of a file of a record.
 
         Parameters
         ----------
+        record_id : int
+            The record whose copy it is.
         file_id : str
             The file.
         bytes : int
@@ -1352,17 +1366,20 @@ class Store:
         Raises
         ------
         StoreError
-            If the store does not know the file, or a value is one its column
-            refuses.
+            If the store does not know the file under the record, or a value
+            is one its column refuses.
         """
-        refusal = f"cannot set the hash of file {file_id}"
+        refusal = f"cannot set the hash of file {file_id} of record {record_id}"
         with self._transaction(refusal) as connection:
             changed = connection.execute(
-                "UPDATE file SET bytes = ?, sha256 = ? WHERE file_id = ?",
-                (bytes, sha256, file_id),
+                "UPDATE file SET bytes = ?, sha256 = ?"
+                " WHERE record_id = ? AND file_id = ?",
+                (bytes, sha256, record_id, file_id),
             ).rowcount
             if changed != 1:
-                raise StoreError(f"{refusal}: there is no file {file_id}")
+                raise StoreError(
+                    f"{refusal}: there is no file {file_id} of record {record_id}"
+                )
 
     def files_without_hash(self) -> Iterator[KnownFile]:
         """Read the held files whose copy has no SHA-256 recorded.

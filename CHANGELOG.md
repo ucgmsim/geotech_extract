@@ -728,7 +728,9 @@ Changes that alter what the package produces or how it is used.
   report names the safeguards the plan trips, whose limits
   `[source.sync]` sets, among them a configured type of which NZGD lists
   no record. A held file that NZGD changed is planned to the archive and
-  fetched again, whether or not its name changed. See "Keeping a mirror of NZGD" in the README.
+  fetched again, whether or not its name changed. A file that NZGD lists
+  under two records is planned for each, a copy in each record's folder.
+  See "Keeping a mirror of NZGD" in the README.
 - `gex extract --only dilatometer`: the flat dilatometer tests of the
   records of type `DMT` are read from their workbooks into
   `results/dilatometer/`: the tests, their readings (depth, the readings A,

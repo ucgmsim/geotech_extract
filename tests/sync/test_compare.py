@@ -638,33 +638,97 @@ def test_an_unknown_file_at_a_fetch_target_is_archived(
     ]
 
 
-def test_a_file_id_listed_by_two_records_stops_the_run(
+def test_a_file_id_listed_by_two_records_held_by_neither_is_fetched_for_each(
     store: Store, mirror: Path
 ) -> None:
     run_id = begin_run(store)
+    hold(store, listed_record(1), listed_record(2), mirror=mirror)
     add_listing(
         store,
         run_id,
         listed_record(1, listed_file(A, "a.pdf")),
-        listed_record(2, listed_file(A, "a.pdf", is_deleted=True)),
+        listed_record(2, listed_file(A, "other?.pdf")),
     )
-    with pytest.raises(SyncStop, match=f"{A}.*records 1 and 2"):
-        _compare(store, run_id, mirror)
+    assert _compare(store, run_id, mirror) == [
+        _fetch(1, A, "a.pdf", c.NEW_FILE),
+        _fetch(2, A, "other.pdf", c.NEW_FILE),
+    ]
 
 
-def test_a_file_known_under_another_record_stops_the_run(
+def test_a_file_id_listed_by_two_records_held_by_both_gives_nothing_to_do(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    first = listed_record(1, listed_file(A, "a.pdf"))
+    second = listed_record(2, listed_file(A, "other?.pdf"))
+    hold(store, first, second, mirror=mirror)
+    add_listing(store, run_id, first, second)
+    assert _compare(store, run_id, mirror) == []
+
+
+def test_a_file_id_listed_by_two_records_held_by_one_is_fetched_for_the_other(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    first = listed_record(1, listed_file(A, "a.pdf"))
+    hold(store, first, listed_record(2), mirror=mirror)
+    add_listing(store, run_id, first, listed_record(2, listed_file(A, "a.pdf")))
+    assert _compare(store, run_id, mirror) == [_fetch(2, A, "a.pdf", c.NEW_FILE)]
+
+
+def test_a_file_id_that_leaves_one_records_list_is_archived_there_alone(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    second = listed_record(2, listed_file(A, "a.pdf"))
+    hold(store, listed_record(1, listed_file(A, "a.pdf")), second, mirror=mirror)
+    add_listing(store, run_id, listed_record(1), second)
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.NO_LONGER_LISTED)
+    ]
+
+
+def test_a_file_id_known_under_another_record_is_a_new_file_of_the_one_listing_it(
     store: Store, mirror: Path
 ) -> None:
     run_id = begin_run(store)
     hold(store, listed_record(1, listed_file(A, "a.pdf")), mirror=mirror)
     add_listing(
+        store, run_id, listed_record(1), listed_record(2, listed_file(A, "a.pdf"))
+    )
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.NO_LONGER_LISTED),
+        _fetch(2, A, "a.pdf", c.NEW_FILE),
+        _mark(2, c.NEW_RECORD),
+    ]
+
+
+def test_the_copies_of_a_file_id_under_two_records_are_compared_apart(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    hold(
+        store,
+        listed_record(1, listed_file(A, "a.pdf"), listed_file(B, "b.pdf")),
+        listed_record(2, listed_file(A, "a.pdf"), listed_file(B, "b.pdf")),
+        mirror=mirror,
+    )
+    add_listing(
         store,
         run_id,
-        listed_record(1),
-        listed_record(2, listed_file(A, "a.pdf", is_deleted=True)),
+        listed_record(1, listed_file(A, "a.pdf", size=99), listed_file(B, "b.pdf")),
+        listed_record(
+            2,
+            listed_file(A, "renamed.pdf"),
+            listed_file(B, "b.pdf", is_deleted=True),
+        ),
     )
-    with pytest.raises(SyncStop, match=f"{A}.*record 2.*record 1"):
-        _compare(store, run_id, mirror)
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.CHANGED_AT_SOURCE),
+        _fetch(1, A, "a.pdf", c.CHANGED_AT_SOURCE),
+        _archive(2, B, "2/b.pdf", c.FLAGGED_DELETED),
+        _rename(2, A, "a.pdf", "renamed.pdf"),
+    ]
 
 
 def test_a_folder_inside_a_records_folder_stops_the_run(

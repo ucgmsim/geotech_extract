@@ -1203,16 +1203,18 @@ def test_a_file_hash_is_set(tmp_path: Path) -> None:
         store.put_records(run.run_id, [_known_record(3)])
         store.put_files([_known_file(FILE_A, 3, bytes=None, sha256=None)])
 
-        store.set_file_hash(FILE_A, bytes=7, sha256="cd" * 32)
+        store.set_file_hash(3, FILE_A, bytes=7, sha256="cd" * 32)
 
         (known,) = store.known_files()
         assert (known.bytes, known.sha256) == (7, "cd" * 32)
-        with pytest.raises(StoreError, match=f"there is no file {FILE_B}"):
-            store.set_file_hash(FILE_B, bytes=7, sha256="cd" * 32)
+        with pytest.raises(StoreError, match=f"there is no file {FILE_B} of record 3"):
+            store.set_file_hash(3, FILE_B, bytes=7, sha256="cd" * 32)
+        with pytest.raises(StoreError, match=f"there is no file {FILE_A} of record 5"):
+            store.set_file_hash(5, FILE_A, bytes=7, sha256="cd" * 32)
         with pytest.raises(StoreError, match="cannot set the hash"):
-            store.set_file_hash(FILE_A, bytes=7, sha256="not a hash")
+            store.set_file_hash(3, FILE_A, bytes=7, sha256="not a hash")
         with pytest.raises(StoreError, match="cannot set the hash"):
-            store.set_file_hash(FILE_A, bytes=-1, sha256="cd" * 32)
+            store.set_file_hash(3, FILE_A, bytes=-1, sha256="cd" * 32)
         (known,) = store.known_files()
         assert (known.bytes, known.sha256) == (7, "cd" * 32)
 
@@ -1258,10 +1260,101 @@ def test_the_files_without_a_hash_may_be_hashed_while_they_are_read(
 
         for known in store.files_without_hash():
             read.append(known.file_id)
-            store.set_file_hash(known.file_id, bytes=1, sha256="ef" * 32)
+            store.set_file_hash(
+                known.record_id, known.file_id, bytes=1, sha256="ef" * 32
+            )
 
         assert sorted(read) == sorted(ids)
         assert len(read) == len(ids)
+        assert list(store.files_without_hash()) == []
+
+
+def _of_record_5(file_id: str, **changes: object) -> KnownFile:
+    """A held file of record 5, under another name than ``_known_file`` gives."""
+    return _known_file(
+        file_id,
+        5,
+        listed_name="b.pdf",
+        stored_name="b.pdf",
+        place="mirror/5/b.pdf",
+        **changes,
+    )
+
+
+def test_one_file_id_under_two_records_is_two_files_kept_and_hashed_apart(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sync.sqlite"
+    of_3 = _known_file(FILE_A, 3, bytes=None, sha256=None)
+    of_5 = _of_record_5(FILE_A, bytes=None, sha256=None)
+    with Store(path) as store:
+        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
+        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
+
+        store.put_files([of_5, of_3])
+
+    with Store(path) as store:
+        assert list(store.known_files()) == [of_3, of_5]
+        assert list(store.known_files(5)) == [of_5]
+        assert list(store.files_without_hash()) == [of_3, of_5]
+
+        store.set_file_hash(5, FILE_A, bytes=9, sha256="cd" * 32)
+
+        assert list(store.known_files()) == [
+            of_3,
+            dataclasses.replace(of_5, bytes=9, sha256="cd" * 32),
+        ]
+        assert list(store.files_without_hash()) == [of_3]
+
+        store.set_file_hash(3, FILE_A, bytes=7, sha256="ef" * 32)
+
+        assert list(store.known_files()) == [
+            dataclasses.replace(of_3, bytes=7, sha256="ef" * 32),
+            dataclasses.replace(of_5, bytes=9, sha256="cd" * 32),
+        ]
+
+
+def test_a_file_put_again_for_its_record_replaces_that_row_alone(
+    tmp_path: Path,
+) -> None:
+    of_3 = _known_file(FILE_A, 3)
+    of_5 = _of_record_5(FILE_A)
+    again = dataclasses.replace(
+        of_3, status=model.TO_FETCH, stored_name=None, place=None, listed_size=99
+    )
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
+        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
+        store.put_files([of_3, of_5])
+
+        store.put_files([again])
+
+        assert list(store.known_files()) == [again, of_5]
+
+
+def test_the_files_without_a_hash_of_ids_under_two_records_are_read_by_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("geotech_extract.sync.store._PAGE", 2)
+    ids = [f"{n}0000000-0000-0000-0000-000000000000" for n in range(1, 6)]
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
+        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
+        store.put_files(
+            [_known_file(file_id, 3, sha256=None) for file_id in ids]
+            + [_of_record_5(file_id, sha256=None) for file_id in ids]
+        )
+        read = []
+
+        for known in store.files_without_hash():
+            read.append((known.record_id, known.file_id))
+            store.set_file_hash(
+                known.record_id, known.file_id, bytes=1, sha256="ef" * 32
+            )
+
+        assert read == [(3, file_id) for file_id in ids] + [
+            (5, file_id) for file_id in ids
+        ]
         assert list(store.files_without_hash()) == []
 
 
@@ -1472,7 +1565,7 @@ UNHOLDABLE = {
     "a record's files": lambda store: list(store.known_files(_TOO_LARGE)),
     "a record put": lambda store: store.put_records(1, [_known_record(_TOO_LARGE)]),
     "a file put": lambda store: store.put_files([_known_file(_NOT_UTF_8, 3)]),
-    "a hash": lambda store: store.set_file_hash(_NOT_UTF_8, bytes=1, sha256="ab"),
+    "a hash": lambda store: store.set_file_hash(3, _NOT_UTF_8, bytes=1, sha256="ab"),
     "a mark": lambda store: store.mark_actions_done(1, [_TOO_LARGE], NOW),
 }
 

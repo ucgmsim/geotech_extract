@@ -58,12 +58,15 @@ The rules, in the order they are applied:
    (:func:`~geotech_extract.sync.folder.record_of`), else
    :data:`~geotech_extract.sync.folder.NO_RECORD`.
 
+A file id is matched within its record alone: one that two records list is
+two files, each with its own candidates in its own record's folder, its own
+copy kept, its own stored name and its own row.
+
 A symbolic link is an entry like a file, never followed and never a
 candidate. An empty folder gives nothing. A folder inside a folder, or a
 name that a plan cannot hold, stops the matching
-(:func:`~geotech_extract.sync.folder.scan`), as does a file id that two
-listed records give. A listed name that cannot be stored raises
-:class:`~geotech_extract.sync.errors.UnstorableName`.
+(:func:`~geotech_extract.sync.folder.scan`). A listed name that cannot be
+stored raises :class:`~geotech_extract.sync.errors.UnstorableName`.
 
 The paths of the actions are written as they will be once the folder is the
 mirror: ``mirror/<record>/<name>``, and ``mirror/<name>`` for an entry
@@ -300,17 +303,9 @@ class _Matching:
         UnstorableName
             If a listed name cannot be stored.
         """
-        owners: dict[str, int] = {}
         listed: set[int] = set()
         for record in self._store.listed_records(self._run_id):
             listed.add(record.record_id)
-            for listed_file in record.files:
-                owner = owners.setdefault(listed_file.file_id, record.record_id)
-                if owner != record.record_id:
-                    raise SyncStop(
-                        f"file {listed_file.file_id} is listed by records {owner}"
-                        f" and {record.record_id}"
-                    )
             self._records.append(
                 KnownRecord(
                     record_id=record.record_id,
@@ -776,8 +771,8 @@ def match(
         If the folder holds a folder inside a folder or a name a plan
         cannot hold; a listed record of a type not configured has a folder
         with an entry; a record of the earlier catalog is ``Published``
-        there, not listed and not found gone, or has no type; a file id is
-        listed by two records; or a candidate went while it was read.
+        there, not listed and not found gone, or has no type; or a candidate
+        went while it was read.
     UnstorableName
         If a listed name cannot be stored; its words name the record and
         the file.

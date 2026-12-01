@@ -119,6 +119,13 @@ def _files(matched: Matched) -> list[tuple[str, str, str | None]]:
     return [(known.file_id, known.status, known.place) for known in matched.files]
 
 
+def _files_of_records(matched: Matched) -> list[tuple[int, str, str, str | None]]:
+    return [
+        (known.record_id, known.file_id, known.status, known.place)
+        for known in matched.files
+    ]
+
+
 def _held(record_id: int, an_id: str, name: str) -> tuple[str, str, str]:
     return (an_id, model.HELD, f"mirror/{record_id}/{name}")
 
@@ -833,14 +840,45 @@ def test_a_record_of_the_earlier_catalog_without_a_type_stops(
         _match(store, held, earlier={5: row})
 
 
-def test_a_file_id_listed_by_two_records_stops(store: Store, held: Path) -> None:
-    with pytest.raises(SyncStop, match=f"file {A} is listed by records 1 and 2"):
-        _match(
-            store,
-            held,
-            listed_record(1, listed_file(A, "a.pdf")),
-            listed_record(2, listed_file(A, "a.pdf")),
-        )
+def test_a_file_id_listed_by_two_records_with_a_copy_in_each_is_kept_for_each(
+    store: Store, held: Path
+) -> None:
+    _put(held, "1/a.pdf")
+    _put(held, "2/old other.pdf")
+    matched = _match(
+        store,
+        held,
+        listed_record(1, listed_file(A, "a.pdf")),
+        listed_record(2, listed_file(A, "other.pdf")),
+        other_names={(2, A): ["old other.pdf"]},
+    )
+    assert matched.actions == [_rename(2, A, "old other.pdf", "other.pdf")]
+    assert _files_of_records(matched) == [
+        (1, *_held(1, A, "a.pdf")),
+        (2, *_held(2, A, "other.pdf")),
+    ]
+    assert matched.table == _table(stays=1, renamed=1)
+    _assert_totals(matched, held)
+
+
+def test_a_file_id_listed_by_two_records_with_a_copy_in_one_is_fetched_for_the_other(
+    store: Store, held: Path
+) -> None:
+    _put(held, "2/b.pdf")
+    matched = _match(
+        store,
+        held,
+        listed_record(1, listed_file(A, "a.pdf")),
+        listed_record(2, listed_file(A, "b.pdf")),
+        other_names={(1, A): ["b.pdf"]},  # a name of record 1's copy, not 2's
+    )
+    assert matched.actions == [_fetch(1, A, "a.pdf")]
+    assert _files_of_records(matched) == [
+        (1, *_to_fetch(A)),
+        (2, *_held(2, A, "b.pdf")),
+    ]
+    assert matched.table == _table(stays=1, fetch=1)
+    _assert_totals(matched, held)
 
 
 def test_a_listed_name_that_cannot_be_stored_names_the_record(

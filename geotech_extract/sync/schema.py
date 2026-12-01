@@ -89,9 +89,12 @@ listed_record. One ``file_id`` may stand twice in a record's list:
 - ``first_missed_run`` INTEGER or NULL -> run: the run whose listing first
   lacked it since it was last listed; NULL if none has.
 
-``file``, one row a file the store knows, and our copy of it:
+``file``, one row a file the store knows of a record, and our copy of it,
+key (``record_id``, ``file_id``). A file id is unique within a record, not
+across records: a file id that two records list is two rows, each with its
+own copy in its own record's folder:
 
-- ``file_id`` TEXT, key: the file's id.
+- ``file_id`` TEXT: the file's id.
 - ``record_id`` INTEGER -> record: the record that lists it.
 - ``listed_name`` TEXT: its name, as last listed.
 - ``original_name`` TEXT or NULL: the name it was uploaded under, as last
@@ -411,9 +414,8 @@ SCHEMA = (
     {_utc("held_modified_at", null=True)},
     {_utc("checked_at", null=True)},
     {_text("place", null=True)},
-    PRIMARY KEY (file_id)
+    PRIMARY KEY (record_id, file_id)
 ) WITHOUT ROWID""",
-    "CREATE INDEX file_of_record ON file (record_id)",
     f"""CREATE TABLE miss (
     {_integer("run_id")} REFERENCES run (run_id),
     {_integer("record_id")},

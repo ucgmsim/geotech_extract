@@ -28,7 +28,9 @@ For records:
   and no MARK of the record, which is known as not listed already.
 
 For the files of a listed record of a configured type, one entry an id (the
-first; it also gives the deleted flag):
+first; it also gives the deleted flag), each compared with what is known of
+that id under that record alone (a file id that two records list is two
+files, each with its own copy in its own record's folder):
 
 - an id not known, not flagged deleted: a FETCH, :data:`NEW_FILE`;
 - a known file to fetch, listed and not flagged deleted: a FETCH,
@@ -74,13 +76,12 @@ source, reason and file. The mirror is read by
 The comparison stops with :class:`~geotech_extract.sync.errors.SyncStop`
 when it meets what it was not built for: a record known as listed that the
 listing lacks and that still answers when asked for directly, or that the
-run did not ask for; a file id that the listing gives to two records, or
-that is known under another record than the one listing it; a held file
-that the store does not have at ``mirror/<record>/<stored name>``, or two
-held files at one place; a mirror that is not a folder, a folder inside a
-folder of the mirror, or a name in the mirror that a plan cannot hold (not
-UTF-8, or with a tab or a line break). A listed name that cannot be stored
-raises :class:`~geotech_extract.sync.errors.UnstorableName`.
+run did not ask for; a held file that the store does not have at
+``mirror/<record>/<stored name>``, or two held files at one place; a
+mirror that is not a folder, a folder inside a folder of the mirror, or a
+name in the mirror that a plan cannot hold (not UTF-8, or with a tab or a
+line break). A listed name that cannot be stored raises
+:class:`~geotech_extract.sync.errors.UnstorableName`.
 """
 
 import hashlib
@@ -267,15 +268,14 @@ class _Comparison:
             )
             for known in store.known_records()
         }
-        self._files: dict[str, KnownFile] = {}
+        self._files: dict[tuple[int, str], KnownFile] = {}
         self._held_of: dict[int, list[KnownFile]] = {}
         self._held_at: dict[tuple[int, str], KnownFile] = {}
         for known in store.known_files():
-            self._files[known.file_id] = known
+            self._files[known.record_id, known.file_id] = known
             if known.status == model.HELD:
                 self._add_held(known)
         self._misses = store.misses(run_id)
-        self._owners: dict[str, int] = {}
         self._listed: set[int] = set()
         self._actions: list[Action] = []
 
@@ -494,34 +494,6 @@ class _Comparison:
             if known.stored_name not in present:
                 self._add(model.MARK, record_id, HELD_FILE_LOST, file_id=known.file_id)
 
-    def _own(self, file_id: str, record_id: int) -> None:
-        """Note that a listed record gives a file id, and check it gives it alone.
-
-        Parameters
-        ----------
-        file_id : str
-            The listed file's id.
-        record_id : int
-            The record that lists it.
-
-        Raises
-        ------
-        SyncStop
-            If another listed record gives the id, or the store knows it
-            under another record.
-        """
-        owner = self._owners.setdefault(file_id, record_id)
-        if owner != record_id:
-            raise SyncStop(
-                f"file {file_id} is listed by records {owner} and {record_id}"
-            )
-        known = self._files.get(file_id)
-        if known is not None and known.record_id != record_id:
-            raise SyncStop(
-                f"file {file_id} is listed by record {record_id} but known under"
-                f" record {known.record_id}"
-            )
-
     def _compare_listed(self, listed: ListedRecord) -> None:
         """Compare a listed record, and its folder, with what is known.
 
@@ -532,9 +504,6 @@ class _Comparison:
 
         Raises
         ------
-        SyncStop
-            If one of its file ids is given by another listed record or
-            known under another record.
         UnstorableName
             If the name of one of its files cannot be stored.
         """
@@ -547,8 +516,6 @@ class _Comparison:
                 self._add(model.MARK, record_id, RECORD_FIELDS_CHANGED)
             if known.status == model.NOT_LISTED or known.first_missed_run is not None:
                 self._add(model.MARK, record_id, RECORD_LISTED_AGAIN)
-        for listed_file in listed.files:
-            self._own(listed_file.file_id, record_id)
         entries = self._entries(record_id)
         if listed.type in self._types:
             self._compare_files(listed, entries)
@@ -591,7 +558,7 @@ class _Comparison:
         except UnstorableName as error:
             raise UnstorableName(f"record {record_id}: {error}") from error
         for file_id, listed_file in first.items():
-            known = self._files.get(file_id)
+            known = self._files.get((record_id, file_id))
             if listed_file.is_deleted:
                 if known is not None and known.status == model.HELD:
                     self._take_out(known, present, FLAGGED_DELETED)

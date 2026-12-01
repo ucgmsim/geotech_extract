@@ -9,6 +9,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -240,6 +241,41 @@ def test_a_store_that_holds_what_is_listed_gives_an_empty_plan(tmp_path: Path) -
         sorted(path for path in site.layout.mirror.rglob("*") if path.is_file()) == held
     )
     assert site.runs() == [(1, model.PLANNED, "")]
+
+
+def test_a_file_id_listed_by_two_records_is_fetched_and_counted_for_each(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = file_id(77)
+    rows = [
+        record(1, "CPT", files=[file_entry(shared, "made-up a.pdf", FileSize=1000)]),
+        record(
+            2,
+            "CPT",
+            files=[
+                file_entry(shared, "made-up b.pdf", FileSize=234),
+                file_entry(shared, "made-up b again.pdf", FileSize=5000),
+            ],
+        ),
+    ]
+    site = _site(tmp_path, rows)
+    monkeypatch.setattr(
+        "geotech_extract.sync.run.shutil.disk_usage",
+        lambda _: SimpleNamespace(free=0),
+    )
+
+    site.run()
+
+    assert [
+        (action.kind, action.record_id, action.file_id, action.target)
+        for action in site.plan()
+        if action.kind == model.FETCH
+    ] == [
+        (model.FETCH, 1, shared, "mirror/1/made-up a.pdf"),
+        (model.FETCH, 2, shared, "mirror/2/made-up b.pdf"),
+    ]
+    # Each record's copy counts, by the record's first entry of the id.
+    assert "twice the 1234 bytes it fetches" in _flat(site.report())
 
 
 def test_a_run_stopped_in_the_listing_is_taken_up_where_it_stopped(
@@ -788,7 +824,9 @@ def _known_rows(store_path: Path) -> list[list[tuple[object, ...]]]:
         connection = store.connection_for_tests
         return [
             connection.execute("SELECT * FROM record ORDER BY record_id").fetchall(),
-            connection.execute("SELECT * FROM file ORDER BY file_id").fetchall(),
+            connection.execute(
+                "SELECT * FROM file ORDER BY record_id, file_id"
+            ).fetchall(),
         ]
 
 

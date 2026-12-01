@@ -604,6 +604,10 @@ are made by the first run:
     state/runs/<run>/            each run's plan.tsv, report.txt and run.log
 ```
 
+A record's folder holds the files NZGD lists for that record, and the
+store knows each by its record and its file id: a file that NZGD lists
+under two records is held twice, a copy in each record's folder.
+
 A run is named by the time it began and its number
 (`20261201T102030Z-3`). It prints one line naming its plan and its
 report. The report gives the counts of records NZGD gave (and of each

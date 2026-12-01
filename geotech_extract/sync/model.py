@@ -74,7 +74,7 @@ class ListedFile:
     ----------
     file_id : str
         The file's id (a GUID). A record may list one id twice, under two
-        names.
+        names, and two records may list one id.
     entry_id : str or None
         The id of the entry that lists the file, if it has one.
     name : str
@@ -160,12 +160,15 @@ class KnownRecord:
 
 @dataclass(frozen=True)
 class KnownFile:
-    """What the store knows of a file, and of our copy of it.
+    """What the store knows of a file of a record, and of our copy of it.
+
+    A known file is known by its record and its file id: a file id that two
+    records list is two known files, each with its own copy.
 
     Attributes
     ----------
     file_id : str
-        The file's id.
+        The file's id, unique within its record.
     record_id : int
         The record that lists it.
     listed_name : str
