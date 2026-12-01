@@ -10,14 +10,14 @@ leave things; or by a state of the folder prepared by hand.
 import logging
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 from geotech_extract import fileio
 from geotech_extract.sync import apply, model
-from geotech_extract.sync.apply import ApplyStop, archive_place, carry_out
+from geotech_extract.sync.apply import ApplyStop, archive_place
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.folder import NO_RECORD
 from geotech_extract.sync.layout import SourceLayout
@@ -39,6 +39,25 @@ class _Crash(Exception):  # noqa: N818 - it stands for a process killed
 
 def _now() -> str:
     return NOW
+
+
+def carry_out(
+    store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]
+) -> int:
+    """The engine, called as the baseline's apply calls it: its run at APPLY.
+
+    The run is brought to APPLY first if it is the unfinished run of its kind
+    and is not there yet (the engine refuses a run at any other phase); a run
+    that has ended is left as it is, for the engine to refuse.
+    """
+    unfinished = store.unfinished_run(run.kind)
+    if (
+        unfinished is not None
+        and unfinished.run_id == run.run_id
+        and unfinished.phase != model.APPLY
+    ):
+        store.set_phase(run.run_id, model.APPLY)
+    return apply.carry_out(store, run, layout, now)
 
 
 def _begin(root: Path) -> tuple[SourceLayout, Store, Run]:
@@ -905,7 +924,13 @@ def test_an_event_of_a_ring_the_plan_no_longer_has_stops_before_any_move(
     with pytest.raises(_Crash):
         carry_out(store, run, layout, _now)
     monkeypatch.undo()
-    # Replaced while nothing is marked: another swap, of the same seqs.
+    # Replaced while nothing is marked: another swap, of the same seqs. The
+    # store refuses a plan to a run at APPLY and takes no run back from it,
+    # so the run is put back at PLAN by hand: the engine's own check of the
+    # events of rings stands behind those refusals.
+    store.connection_for_tests.execute(
+        "UPDATE run SET phase = ? WHERE run_id = ?", (model.PLAN, run.run_id)
+    )
     store.set_actions(
         run.run_id, [rename(3, "c.pdf", "d.pdf"), rename(3, "d.pdf", "c.pdf")]
     )
@@ -1666,6 +1691,49 @@ def test_the_plan_of_a_run_that_has_ended_is_not_carried_out(
         carry_out(store, run, layout, _now)
 
     assert files(layout) == {"mirror/3/x.pdf": b"x"}
+
+
+@pytest.mark.parametrize("phase", [model.LIST, model.PLAN, model.CATALOG])
+def test_the_plan_of_a_run_not_at_apply_is_not_carried_out(
+    source: tuple[SourceLayout, Store, Run], phase: str
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/x.pdf", b"x")
+    store.set_actions(run.run_id, [archive(3, "x.pdf")])
+    if phase == model.CATALOG:
+        store.set_phase(run.run_id, model.APPLY)
+    if phase != model.LIST:
+        store.set_phase(run.run_id, phase)
+
+    with pytest.raises(ApplyStop, match=f"at phase {phase}"):
+        apply.carry_out(store, run, layout, _now)
+
+    assert files(layout) == {"mirror/3/x.pdf": b"x"}
+    assert pending(store, run) == [1]
+
+
+@pytest.mark.parametrize("torn", [False, True], ids=["whole", "torn"])
+def test_a_manifest_that_is_a_link_is_refused_before_anything_is_cut_or_written(
+    source: tuple[SourceLayout, Store, Run], tmp_path: Path, torn: bool
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/x.pdf", b"x")
+    elsewhere = tmp_path / "elsewhere.tsv"
+    content = ("\t".join(HEADER) + "\n" + ("a torn" if torn else "")).encode()
+    elsewhere.write_bytes(content)
+    linked = layout.archive_dir(RUN) / "manifest.tsv"
+    linked.parent.mkdir(parents=True)
+    linked.symlink_to(elsewhere)
+    store.set_actions(run.run_id, [archive(3, "x.pdf")])
+
+    with pytest.raises(ApplyStop, match="manifest .* not a regular file"):
+        carry_out(store, run, layout, _now)
+
+    assert elsewhere.read_bytes() == content
+    assert linked.is_symlink()
+    assert (layout.mirror / "3" / "x.pdf").read_bytes() == b"x"
+    assert pending(store, run) == [1]
+    assert mended(store, run) == []
 
 
 # What it says.

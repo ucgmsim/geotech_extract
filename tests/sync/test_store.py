@@ -278,6 +278,47 @@ def test_a_phase_or_time_out_of_place_is_refused(
         assert store.unfinished_run("baseline") is None
 
 
+@pytest.mark.parametrize(
+    ("reached", "back"),
+    [
+        (model.APPLY, model.PLAN),
+        (model.APPLY, model.LIST),
+        (model.APPLY, model.FETCH),
+        (model.CATALOG, model.APPLY),
+        (model.CATALOG, model.COMPARE),
+    ],
+)
+def test_a_run_that_reached_apply_is_not_taken_back(
+    tmp_path: Path, reached: str, back: str
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
+        store.set_phase(run.run_id, model.APPLY)
+        store.set_phase(run.run_id, reached)
+
+        with pytest.raises(StoreError, match=f"at phase {reached}.* not taken back"):
+            store.set_phase(run.run_id, back)
+
+        unfinished = store.unfinished_run("baseline")
+        assert unfinished is not None
+        assert unfinished.phase == reached
+
+
+def test_a_run_goes_on_from_apply_and_may_be_set_to_its_own_phase(
+    tmp_path: Path,
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
+        store.set_phase(run.run_id, model.PLAN)
+        store.set_phase(run.run_id, model.COMPARE)
+        for phase in (model.APPLY, model.APPLY, model.CATALOG, model.CATALOG):
+            store.set_phase(run.run_id, phase)
+
+        unfinished = store.unfinished_run("baseline")
+        assert unfinished is not None
+        assert unfinished.phase == model.CATALOG
+
+
 def test_a_run_that_has_ended_stays_ended(tmp_path: Path) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("run", "1.2.3", NOW, types=TYPES)

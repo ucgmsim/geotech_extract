@@ -29,7 +29,8 @@ misses, plans and the progress of a plan, and the rows of ``record`` and
 ``file`` (:meth:`Store.put_records`, :meth:`Store.put_files`, a file's hash).
 A run that has ended takes no more listing, misses, plan, counts, records
 or marks of actions done, but events; a plan is not replaced once one of its
-actions is done or its run has reached ``APPLY``, and an action done is not
+actions is done or its run has reached ``APPLY``, a run that has reached
+``APPLY`` is not set back to an earlier phase, and an action done is not
 marked again.
 """
 
@@ -657,14 +658,28 @@ class Store:
         ------
         StoreError
             If the phase is not one a run works in, or there is no such
-            run, or it has ended.
+            run, or it has ended, or it has reached ``APPLY`` and the phase
+            comes before the one it is at (carrying its plan out has begun,
+            and is not undone by a phase). The phase is kept.
         """
         if phase not in model.WORKING_PHASES:
             raise StoreError(
                 f"{phase!r} is not a phase a run works in; a run ends through end_run"
             )
-        with self._transaction(f"cannot set the phase of run {run_id}") as connection:
+        refusal = f"cannot set the phase of run {run_id}"
+        with self._transaction(refusal) as connection:
             self._require_unfinished(run_id)
+            (current,) = connection.execute(
+                "SELECT phase FROM run WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            order = model.WORKING_PHASES
+            if order.index(current) >= order.index(model.APPLY) and order.index(
+                phase
+            ) < order.index(current):
+                raise StoreError(
+                    f"{refusal}: it is at phase {current}, and a run that has"
+                    f" reached {model.APPLY} is not taken back to {phase}"
+                )
             connection.execute(
                 "UPDATE run SET phase = ? WHERE run_id = ?", (phase, run_id)
             )

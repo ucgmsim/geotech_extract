@@ -46,6 +46,9 @@ changed after: it stops the call. A manifest whose last line is unfinished
 (a stop in the middle of its write) is cut back to its last whole line
 before anything is appended, and the event :data:`MANIFEST_MENDED` says how
 many bytes were cut; the files whose lines were lost get them again. A
+manifest that is not a regular file (a symbolic link among them) is refused
+before anything is cut or written, and only a run at phase ``APPLY`` has its
+plan carried out. A
 folder that no stop could have left (a file missing; a target there as a
 file no action moves; a source that is a folder; a folder on the way that
 is a symbolic link or a file; a name that cannot be read) is refused before
@@ -720,14 +723,29 @@ class _Carrier:
         Raises
         ------
         ApplyStop
-            If the manifest cannot be read, its whole lines are not UTF-8, it
-            does not begin with its header (or a part of it, if it holds no
-            whole line), or a whole line has other than five fields.
+            If the manifest is not a regular file by its own state (a
+            symbolic link is not followed, nor cut or written through), it
+            cannot be read, its whole lines are not UTF-8, it does not begin
+            with its header (or a part of it, if it holds no whole line), or
+            a whole line has other than five fields.
         """
         try:
-            data = self.manifest.read_bytes()
+            state = os.lstat(self.manifest)
         except FileNotFoundError:
             return
+        except OSError as error:
+            raise ApplyStop(
+                f"cannot read the archive's manifest {self.manifest}: {error};"
+                " nothing was moved"
+            ) from error
+        if not stat.S_ISREG(state.st_mode):
+            raise ApplyStop(
+                f"cannot read the archive's manifest {self.manifest}: it is not a"
+                " regular file (a symbolic link, a folder or another kind of"
+                " file); nothing was moved"
+            )
+        try:
+            data = self.manifest.read_bytes()
         except OSError as error:
             raise ApplyStop(
                 f"cannot read the archive's manifest {self.manifest}: {error};"
@@ -783,7 +801,7 @@ class _Carrier:
             return
         whole, cut = self.torn
         try:
-            descriptor = os.open(self.manifest, os.O_WRONLY)
+            descriptor = os.open(self.manifest, os.O_WRONLY | os.O_NOFOLLOW)
             try:
                 os.ftruncate(descriptor, whole)
                 os.fsync(descriptor)
@@ -1198,7 +1216,7 @@ def _append(manifest: Path, lines: list[str]) -> None:
     The lines, with the header if the manifest is new or empty, are written
     by one ``os.write`` on a descriptor opened to append (again only for what
     a short write left), so that a stop leaves at most one unfinished line,
-    at the end.
+    at the end. A manifest that has become a symbolic link is not opened.
 
     Parameters
     ----------
@@ -1210,7 +1228,9 @@ def _append(manifest: Path, lines: list[str]) -> None:
     new = _lstat(manifest) is None or manifest.stat().st_size == 0
     header = "\t".join(MANIFEST_HEADER) + "\n" if new else ""
     data = memoryview((header + "".join(lines)).encode("utf-8"))
-    descriptor = os.open(manifest, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
+    descriptor = os.open(
+        manifest, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o666
+    )
     try:
         while data:
             data = data[os.write(descriptor, data) :]
@@ -1248,7 +1268,7 @@ def carry_out(
     store : Store
         The store, which holds the run's plan.
     run : Run
-        The run, unfinished.
+        The run, unfinished, at phase ``APPLY`` (as the store has it).
     layout : SourceLayout
         The source's folders; the mirror and the archive are on one
         filesystem.
@@ -1263,7 +1283,8 @@ def carry_out(
     Raises
     ------
     ApplyStop
-        If the run has ended, an action is refused, or the folder is in a
+        If the run has ended or is not at phase ``APPLY``, an action is
+        refused, the manifest is not a regular file, or the folder is in a
         state no stop could have left (nothing is moved); or if a move fails
         (what was carried out before it is marked done, and nothing after it
         is moved).
@@ -1273,6 +1294,12 @@ def carry_out(
         raise ApplyStop(
             f"run {run.run_id} has ended, or is not the unfinished run of its kind:"
             " its plan is not carried out"
+        )
+    if unfinished.phase != model.APPLY:
+        raise ApplyStop(
+            f"run {run.name} is at phase {unfinished.phase}: its plan is carried"
+            f" out only at phase {model.APPLY}, which a run reaches once its plan"
+            " is final; nothing was moved"
         )
     carrier = _Carrier(store, run, layout, now)
     records = carrier.survey()
