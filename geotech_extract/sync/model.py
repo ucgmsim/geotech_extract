@@ -1,0 +1,271 @@
+"""What a sync knows of a source: records and files, listed and known, and its runs.
+
+A *listed* record or file is one as a run's listing gave it; a *known* one
+is what the store holds of it after the runs before. The words that a
+status, a kind of action or a phase can be are the constants below; the
+store's tables refuse any other.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+LISTED = "listed"
+"""A known record that the last listing gave."""
+NOT_LISTED = "not listed"
+"""A known record that the source no longer lists."""
+RECORD_STATUSES = (LISTED, NOT_LISTED)
+
+HELD = "held"
+"""A known file of which our copy is in the mirror."""
+TO_FETCH = "to fetch"
+"""A known file to be fetched: we hold no copy of it, or not the one listed."""
+ARCHIVED = "archived"
+"""A known file of which our copy went to the archive."""
+NOT_HELD = "not held"
+"""A known file of which we hold no copy and fetch none."""
+FILE_STATUSES = (HELD, TO_FETCH, ARCHIVED, NOT_HELD)
+
+FETCH = "fetch"
+"""An action that fetches a file; also the phase of a run that fetches."""
+RENAME = "rename"
+"""An action that gives a held file another name."""
+ARCHIVE = "archive"
+"""An action that moves a file from the mirror to the archive."""
+MARK = "mark"
+"""An action that changes what the store knows of a record, and no file."""
+ACTION_KINDS = (FETCH, RENAME, ARCHIVE, MARK)
+
+LIST = "list"
+"""The phase of a run that lists the source."""
+COMPARE = "compare"
+"""The phase of a run that compares the listing with what is known."""
+PLAN = "plan"
+"""The phase of a run that writes its plan."""
+APPLY = "apply"
+"""The phase of a run that applies its plan to the mirror."""
+CATALOG = "catalog"
+"""The phase of a run that writes the catalog of records."""
+PLANNED = "planned"
+"""A run that ended with its plan made, as it was asked to."""
+DONE = "done"
+"""A run that did all it was asked to."""
+STOPPED = "stopped"
+"""A run that stopped before it was done."""
+WORKING_PHASES = (LIST, COMPARE, PLAN, FETCH, APPLY, CATALOG)
+"""The phases of a run under way, in their order."""
+ENDING_PHASES = (PLANNED, DONE, STOPPED)
+"""The phases a run ends in."""
+PHASES = WORKING_PHASES + ENDING_PHASES
+
+
+@dataclass(frozen=True)
+class ListedFile:
+    """A file as a listing gave it.
+
+    Attributes
+    ----------
+    file_id : str
+        The file's id (a GUID). A record may list one id twice, under two
+        names.
+    entry_id : str or None
+        The id of the entry that lists the file, if it has one.
+    name : str
+        The file's name as listed.
+    original_name : str or None
+        The name the file was uploaded under, as listed.
+    size : int or None
+        The file's length in bytes, as listed.
+    created_on : str or None
+        When the source says the file was created, as listed.
+    last_modified_on : str or None
+        When the source says the file was last changed, as listed.
+    is_deleted : bool
+        Whether the source flags the file as deleted.
+    """
+
+    file_id: str
+    entry_id: str | None
+    name: str
+    original_name: str | None
+    size: int | None
+    created_on: str | None
+    last_modified_on: str | None
+    is_deleted: bool
+
+
+@dataclass(frozen=True)
+class ListedRecord:
+    """A record as a listing gave it.
+
+    Attributes
+    ----------
+    record_id : int
+        The source's id of the record.
+    type : str
+        The record's type (``CPT``, ``BH``, ...).
+    fields : Mapping[str, object]
+        The record's 26 catalog fields as listed (texts, numbers, booleans
+        and nulls), its id under ``Id``.
+    files : tuple[ListedFile, ...]
+        Its files, in the order listed.
+    """
+
+    record_id: int
+    type: str
+    fields: Mapping[str, object]
+    files: tuple[ListedFile, ...]
+
+
+@dataclass(frozen=True)
+class KnownRecord:
+    """What the store knows of a record.
+
+    Attributes
+    ----------
+    record_id : int
+        The source's id of the record.
+    type : str
+        The record's type, as last listed.
+    fields : Mapping[str, object]
+        The record's 26 catalog fields, as last listed.
+    status : str
+        ``LISTED`` or ``NOT_LISTED``.
+    first_missed_run : int or None
+        The run whose listing first lacked the record since it was last
+        listed; None if no listing has lacked it since.
+    """
+
+    record_id: int
+    type: str
+    fields: Mapping[str, object]
+    status: str
+    first_missed_run: int | None
+
+
+@dataclass(frozen=True)
+class KnownFile:
+    """What the store knows of a file, and of our copy of it.
+
+    Attributes
+    ----------
+    file_id : str
+        The file's id.
+    record_id : int
+        The record that lists it.
+    listed_name : str
+        Its name, as last listed.
+    listed_size : int or None
+        Its length in bytes, as last listed.
+    last_modified_on : str or None
+        When the source says it was last changed, as last listed.
+    listed : bool
+        Whether the last listing gave it.
+    stored_name : str or None
+        The name of our copy in its record's folder; None if we hold none.
+    status : str
+        ``HELD``, ``TO_FETCH``, ``ARCHIVED`` or ``NOT_HELD``.
+    bytes : int or None
+        The length of our copy.
+    sha256 : str or None
+        The SHA-256 of our copy, in small hexadecimal digits.
+    etag : str or None
+        The ETag the file store gave with our copy.
+    origin : str or None
+        Where our copy came from (``crawler 2024``, ``test copy``,
+        ``production``, ...).
+    held_modified_at : str or None
+        The modification time of our copy, in UTC.
+    checked_at : str or None
+        When our copy's length (and MD5, where the file store gives one) was
+        last checked against the file store's, in UTC.
+    place : str or None
+        Where our copy is, relative to the source's folder.
+    """
+
+    file_id: str
+    record_id: int
+    listed_name: str
+    listed_size: int | None
+    last_modified_on: str | None
+    listed: bool
+    stored_name: str | None
+    status: str
+    bytes: int | None
+    sha256: str | None
+    etag: str | None
+    origin: str | None
+    held_modified_at: str | None
+    checked_at: str | None
+    place: str | None
+
+
+@dataclass(frozen=True)
+class Action:
+    """One line of a run's plan.
+
+    Attributes
+    ----------
+    kind : str
+        ``FETCH``, ``RENAME``, ``ARCHIVE`` or ``MARK``.
+    record_id : int
+        The record it is about.
+    file_id : str or None
+        The file it is about; None for an action on the record.
+    source : str or None
+        The path it takes a file from, relative to the source's folder.
+    target : str or None
+        The path it puts a file at, relative to the source's folder.
+    reason : str
+        Why it is planned.
+    """
+
+    kind: str
+    record_id: int
+    file_id: str | None
+    source: str | None
+    target: str | None
+    reason: str
+
+
+@dataclass(frozen=True)
+class Run:
+    """A run of the sync, as it was begun.
+
+    Attributes
+    ----------
+    run_id : int
+        The run's number, never given to another run.
+    kind : str
+        What sort of run it is (``run``, ``baseline``, ...).
+    name : str
+        ``<started, as YYYYMMDDTHHMMSSZ>-<run_id>``: the name of its
+        folders.
+    phase : str
+        The phase it has reached.
+    started_at : str
+        When it began, in UTC.
+    """
+
+    run_id: int
+    kind: str
+    name: str
+    phase: str
+    started_at: str
+
+
+def run_name(started_at: str, run_id: int) -> str:
+    """Name a run by the time it began and its number.
+
+    Parameters
+    ----------
+    started_at : str
+        When it began, ``YYYY-MM-DDTHH:MM:SSZ``.
+    run_id : int
+        Its number.
+
+    Returns
+    -------
+    str
+        ``YYYYMMDDTHHMMSSZ-<run_id>``.
+    """
+    return f"{started_at.replace('-', '').replace(':', '')}-{run_id}"
