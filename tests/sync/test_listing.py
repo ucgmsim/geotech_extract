@@ -466,3 +466,31 @@ def test_the_listing_says_how_far_it_has_come_every_100_pages(
         message for message in caplog.messages if message.startswith("listed so far")
     ]
     assert progress == ["listed so far: 5000 records of the 5050 counted"]
+
+
+@pytest.mark.parametrize(
+    "file_id_text",
+    [" ab", "ab ", "a b", "a\tb", "a\nb", "a\rb", "a\x00b", "a\x7fb", "a\x85b", "a b"],
+    ids=[
+        "space before",
+        "space after",
+        "space within",
+        "tab",
+        "line feed",
+        "carriage return",
+        "NUL",
+        "DEL",
+        "next line",
+        "line separator",
+    ],
+)
+def test_a_file_id_a_plan_cannot_hold_is_refused(file_id_text: str) -> None:
+    row = record(4, "CPT", files=[file_entry(file_id_text, "a.pdf")])
+
+    with pytest.raises(UnexpectedAnswer) as raised:
+        parse_record(row, TYPES)
+
+    assert str(raised.value) == (
+        "record 4 of the listing: entry 0 of its Files has a FileId that holds"
+        " white space or a control character"
+    )

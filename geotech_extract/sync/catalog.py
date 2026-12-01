@@ -78,10 +78,21 @@ def _rows(store: Store) -> Iterator[list[str]]:
     ------
     list[str]
         A row.
+
+    Raises
+    ------
+    ValueError
+        If a record's fields lack one of the 26; the words name the record
+        and the field.
     """
     for known in store.known_records():
         row = []
         for field in CATALOG_FIELDS:
+            if field not in known.fields:
+                raise ValueError(
+                    f"record {known.record_id}: its fields have no {field}, one of"
+                    " the 26 of the catalog"
+                )
             if field == "State" and known.status == model.NOT_LISTED:
                 row.append(NO_LONGER_LISTED_STATE)
             else:
@@ -117,8 +128,8 @@ def write_catalog(store: Store, path: Path) -> int:
     Raises
     ------
     ValueError
-        If a value is not a null, boolean, number or text; the words name the
-        record and the field.
+        If a record's fields lack one of the 26, or a value is not a null,
+        boolean, number or text; the words name the record and the field.
     """
     count = 0
     with (

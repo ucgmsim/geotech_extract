@@ -15,6 +15,7 @@ import pytest
 from geotech_extract.sync.client import (
     BASE_URL,
     KEY_HEADER,
+    MOST_BODY_BYTES,
     Limiter,
     NotFound,
     NzgdApi,
@@ -834,3 +835,30 @@ def test_a_request_urllib_cannot_send_is_refused_in_words_of_its_own() -> None:
     assert KEY not in str(raised.value)
     assert "?" not in str(raised.value)
     assert raised.value.__context__ is None or raised.value.__suppress_context__
+
+
+# The length of an answer.
+
+
+def test_a_body_of_64_mb_is_read_whole(store: Store) -> None:
+    fake = FakeNzgd(_records(3))
+    fake.answer(1, 200, body=b" " * (MOST_BODY_BYTES - 1) + b"3")
+
+    assert make_api(fake, store, FakeTime()).count() == 3
+
+
+def test_a_body_longer_than_64_mb_stops_and_nothing_of_it_is_kept(
+    store: Store,
+) -> None:
+    fake = FakeNzgd(_records(3))
+    fake.answer(1, 200, body=b"3" + b" " * MOST_BODY_BYTES)
+
+    with pytest.raises(UnexpectedAnswer) as raised:
+        make_api(fake, store, FakeTime()).count()
+
+    assert str(raised.value) == (
+        "GET api.nzgd.org.nz/v1/Investigation/$count: 200, but the body is longer"
+        " than 64 MB (67108864 bytes)"
+    )
+    assert MOST_BODY_BYTES == 64 * 2**20
+    assert len(fake.requests) == 1

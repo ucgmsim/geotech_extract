@@ -164,3 +164,31 @@ def test_an_unstorable_listed_name_names_its_file() -> None:
     files: list[ListedFile] = [listed_file(A, "???")]
     with pytest.raises(UnstorableName, match=A):
         stored_names(files, {})
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["a" * 236 + ".pdf", "Ō" * 118 + ".pdf", "a" * 240],
+    ids=["ascii", "two bytes", "no suffix"],
+)
+def test_a_name_of_240_bytes_in_utf_8_is_stored(name: str) -> None:
+    assert len(name.encode("utf-8")) == 240
+    assert cleaned(name) == name
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["a" * 237 + ".pdf", "Ō" * 118 + "a.pdf", "a" * 240 + "?b"],
+    ids=["ascii", "two bytes", "after cleaning"],
+)
+def test_a_name_of_more_than_240_bytes_in_utf_8_is_refused(name: str) -> None:
+    with pytest.raises(UnstorableName, match="241 bytes in UTF-8, more than 240"):
+        cleaned(name)
+
+
+def test_a_name_with_its_id_of_more_than_240_bytes_is_refused() -> None:
+    long = "a" * 236 + ".pdf"
+    files = [listed_file(A, long), listed_file(B, long)]
+
+    with pytest.raises(UnstorableName, match=B):
+        stored_names(files, {})

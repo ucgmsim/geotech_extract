@@ -16,6 +16,7 @@ nothing else of the answer.
 
 import logging
 import math
+import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
@@ -176,7 +177,8 @@ def _parse_file(place: str, entry: object) -> ListedFile:
         If the entry is not an object, has no ``FileId`` that is a text of
         at least one character or no ``FileName`` that is a text, or one of
         its other fields is of another kind than said above (a size must
-        be a whole number of 0 or more).
+        be a whole number of 0 or more); or if its ``FileId`` holds white
+        space or a control character, which a plan's line cannot hold.
     """
     if not isinstance(entry, Mapping):
         raise UnexpectedAnswer(f"{place} is not an object")
@@ -184,6 +186,13 @@ def _parse_file(place: str, entry: object) -> ListedFile:
     if not isinstance(file_id, str) or not file_id:
         raise UnexpectedAnswer(
             f"{place} has no FileId that is a text of at least one character"
+        )
+    if any(
+        character.isspace() or unicodedata.category(character) == "Cc"
+        for character in file_id
+    ):
+        raise UnexpectedAnswer(
+            f"{place} has a FileId that holds white space or a control character"
         )
     name = entry.get("FileName")
     if not isinstance(name, str):

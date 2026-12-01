@@ -160,3 +160,17 @@ def test_gex_index_reads_the_catalog_as_it_was_listed(
     assert row["EpsgCode"] == 2193
     assert row["LocationDescription"] == 'a, "b"\nc'
     assert frame.set_index("nzgd_id").loc[6, "State"] == "no_longer_in_nzgd"
+
+
+def test_a_record_without_one_of_the_26_fields_names_the_record_and_field(
+    store: Store, tmp_path: Path
+) -> None:
+    add_known_record(store, 1)
+    fields = _fields(7)
+    del fields["Remarks"]
+    add_known_record(store, 7, fields=fields)
+
+    with pytest.raises(ValueError, match="record 7: its fields have no Remarks"):
+        write_catalog(store, tmp_path / "catalog.csv.gz")
+
+    assert not (tmp_path / "catalog.csv.gz").exists()

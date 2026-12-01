@@ -13,7 +13,8 @@ restart.
 What an answer means:
 
 - 200 is the answer; a body that is not JSON, or not of the shape asked for,
-  is :class:`UnexpectedAnswer`.
+  or longer than :data:`MOST_BODY_BYTES` (64 MB; nothing of it is kept), is
+  :class:`UnexpectedAnswer`.
 - 404 is :class:`NotFound`: a record that has left NZGD, or never was. Where
   an answer must be found (the count, a page) it is :class:`UnexpectedAnswer`.
 - 401 and 403 are :class:`Refused`: the key is refused. Nothing more is
@@ -59,6 +60,10 @@ KEY_HEADER = "NZGD-Subscription-Key"
 
 PAGE_SIZE = 50
 """How many records a page asks for: the most the API gives."""
+MOST_BODY_BYTES = 64 * 2**20
+"""The longest body of an answer that the client reads: 64 MB."""
+_READ_BYTES = 2**20
+"""How much of a body is read at a time, at most."""
 
 _RATE_LIMIT_WAIT = 300.0
 """How long to wait after a 429, in seconds, unless ``Retry-After`` says longer."""
@@ -844,7 +849,8 @@ class NzgdApi:
         Refused
             If the API refuses the key, now or before.
         UnexpectedAnswer
-            If the API answers with a status that is not expected.
+            If the API answers with a status that is not expected, or a body
+            longer than :data:`MOST_BODY_BYTES`.
         SyncStop
             At the third 429 of this client, or the tenth failure in a row.
         StoreError
@@ -867,7 +873,7 @@ class NzgdApi:
                 ) as answer:
                     status = answer.status
                     retry_after = answer.headers.get("retry-after")
-                    body = answer.read() if status == 200 else b""
+                    body = _body(answer, request) if status == 200 else b""
             except TransportError as error:
                 failure = error
             if failure is not None:
@@ -960,6 +966,43 @@ class NzgdApi:
             self._failures,
         )
         self._sleep(delay)
+
+
+def _body(answer: Response, request: str) -> bytes:
+    """Read the body of an answer, up to :data:`MOST_BODY_BYTES`.
+
+    Parameters
+    ----------
+    answer : Response
+        The answer.
+    request : str
+        The request, as :func:`_where` names it.
+
+    Returns
+    -------
+    bytes
+        The body.
+
+    Raises
+    ------
+    UnexpectedAnswer
+        If the body is longer than :data:`MOST_BODY_BYTES`; what was read of
+        it is let go.
+    TransportError
+        If the answer broke off while it was read.
+    """
+    chunks: list[bytes] = []
+    length = 0
+    while chunk := answer.read(min(_READ_BYTES, MOST_BODY_BYTES + 1 - length)):
+        length += len(chunk)
+        if length > MOST_BODY_BYTES:
+            chunks.clear()
+            raise UnexpectedAnswer(
+                f"{request}: 200, but the body is longer than 64 MB"
+                f" ({MOST_BODY_BYTES} bytes)"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _json(request: str, body: bytes) -> Any:
