@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -254,6 +255,26 @@ def test_record_exists_is_true_for_a_record_and_false_for_a_404(
         f"{BASE_URL}/Investigation/2",
         f"{BASE_URL}/Investigation/4",
     ]
+
+
+def test_the_made_up_record_route_gives_the_row_without_its_files(
+    store: Store,
+) -> None:
+    fake = FakeNzgd(_records(3))
+
+    with fake.open(
+        "GET", f"{BASE_URL}/Investigation/2", {KEY_HEADER: KEY}, 1.0
+    ) as answer:
+        given = json.loads(answer.read())
+
+    assert answer.status == 200
+    assert "Files" not in given
+    assert fake.records[1]["Files"]
+    assert given.pop("@odata.context")
+    assert given == {
+        name: value for name, value in fake.records[1].items() if name != "Files"
+    }
+    assert make_api(fake, store, FakeTime()).record_exists(2) is True
 
 
 def test_every_request_is_given_the_time_out(store: Store) -> None:

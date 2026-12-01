@@ -728,12 +728,12 @@ Once the plan is made, it is looked at as `--apply` will carry it out, the
 folder standing for the mirror: a folder that cannot be adopted as it is
 stops the dry run, which names the entry (an entry that is neither a file
 nor a symbolic link, such as a named pipe; a folder named `_loose` or
-`manifest.tsv` directly in the folder, names the archive keeps for its own,
-which must be renamed). The rows the store is to learn, a record and its
-files, are put to the store's own checks too, and none is kept: a row the
-store would refuse stops the dry run, naming the record. The plan is left
-in `plan.tsv` for a person to read; once the folder is mended, the next dry
-run makes it again, asking nothing.
+`manifest.tsv` directly in the folder, in any case, names the archive keeps
+for its own, which must be renamed). The rows the store is to learn, a
+record and its files, are put to the store's own checks too, and none is
+kept: a row the store would refuse stops the dry run, naming the record.
+The plan is left in `plan.tsv` for a person to read; once the folder is
+mended, the next dry run makes it again, asking nothing.
 
 The report is for the person who decides on the plan. It names the
 baseline and when its listing was made, the folder and the two files, the
@@ -853,14 +853,18 @@ gex sync baseline my-workspace --abandon
 
 gives up the baseline that has not ended, without applying it: one whose
 dry run stopped or made its plan, or whose `--apply` stopped before the
-folder moved, with nothing of the plan done. It needs no `--mirror`, reads
-no key, neither the folder nor the input files, asks nothing and moves
-nothing; it is not given with `--apply`. The baseline ends as stopped, its note and its events saying it
-was abandoned, and its plan, report and log stay in `state/runs/<run>/`.
+folder moved, with nothing of the plan done and the mirror still empty. It
+needs no `--mirror`, reads no key, neither the folder nor the input files,
+asks nothing and moves nothing; it is not given with `--apply`. The
+baseline ends as stopped, its note and its events saying it was abandoned,
+and its plan, report and log stay in `state/runs/<run>/`.
 Then `gex sync run` is no longer refused, and the next dry run begins a
 new baseline, which lists NZGD again. Once the folder has moved, a baseline
 is not abandoned: what was moved stays moved, and `--apply` takes the
-baseline up.
+baseline up. Nor is it while the mirror holds entries: an `--apply` stopped
+between the folder's move and its record leaves the folder in the mirror,
+and something that made the folder's old name again since must be moved
+elsewhere for `--apply` to go on.
 
 ## The databases
 

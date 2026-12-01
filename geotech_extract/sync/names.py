@@ -4,9 +4,9 @@ The rule is the old downloader's, kept so that the names we hold stay as they
 are: a listed name keeps its letters and digits (``str.isalnum``), spaces,
 ``-``, ``_`` and ``.``, and loses everything else, then the spaces at its
 end. A name the rule leaves empty, ``.`` or ``..``, ending in ``.part``
-(the mark of a file being written), or longer than 240 bytes in UTF-8 (a
-filesystem's 255, less room for the ``.part`` of a file being written and
-the suffix it is given) cannot be stored.
+(the mark of a file being written), or longer than 239 bytes in UTF-8 (a
+filesystem's 255, less the 16 of the ``.<8 hex>.moving`` a file is given
+while it is set aside to break a ring of renames) cannot be stored.
 
 Within one record's folder two names that are equal when case-folded
 (``str.casefold``) are one name, since the mirror is copied to a store that
@@ -29,8 +29,9 @@ _ID_CHARACTERS = 8
 """How many characters of its id a second file with a taken name gets."""
 _WRITING_SUFFIX = ".part"
 """The suffix of a file being written, which no stored name may end in."""
-MOST_NAME_BYTES = 240
-"""The longest a stored name may be, in bytes of UTF-8."""
+MOST_NAME_BYTES = 239
+"""The longest a stored name may be, in bytes of UTF-8: with the 16 bytes of the
+``.<8 hex>.moving`` of a file set aside, a filesystem's 255."""
 
 
 def _utf_8_bytes(name: str) -> int:
@@ -89,7 +90,7 @@ def cleaned(name: str) -> str:
     ------
     UnstorableName
         If what is left is empty, ``.`` or ``..``, ends in ``.part``, or is
-        longer than 240 bytes in UTF-8.
+        longer than :data:`MOST_NAME_BYTES` (239) in UTF-8.
     """
     kept = "".join(
         character for character in name if character.isalnum() or character in _KEPT

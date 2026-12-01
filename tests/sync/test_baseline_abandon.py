@@ -248,6 +248,55 @@ def test_a_baseline_whose_folder_has_moved_is_not_abandoned(
     assert site.runs()[0][2] == model.DONE
 
 
+class _Killed(BaseException):
+    """A made-up kill: what no part of the apply catches as an error of its own."""
+
+
+def _killed_before_the_move_is_noted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Kill an apply between the folder's rename and the event that records it."""
+    real = Store.add_event
+
+    def killing(
+        store: Store, run_id: int, kind: str, *args: Any, **kwargs: Any
+    ) -> None:
+        if kind == adopt.EVENT_FOLDER_MOVED:
+            raise _Killed
+        real(store, run_id, kind, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "add_event", killing)
+
+
+def test_a_folder_moved_unnoted_whose_old_path_is_made_again_is_not_abandoned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _planned(tmp_path)
+    with monkeypatch.context() as patched:
+        _killed_before_the_move_is_noted(patched)
+        with pytest.raises(_Killed):
+            _apply(site)
+    assert not site.held.exists()
+    assert adopt.EVENT_FOLDER_MOVED not in site.kinds_of_events()
+    moved_in = sorted(entry.name for entry in site.layout.mirror.iterdir())
+    assert moved_in
+    site.held.mkdir()
+
+    stopped = _refused(site, monkeypatch, "--apply takes it up")
+
+    assert f"may have moved into the mirror {site.layout.mirror}" in str(stopped)
+    assert site.runs()[0][2] == model.APPLY
+    assert sorted(entry.name for entry in site.layout.mirror.iterdir()) == moved_in
+    with pytest.raises(SyncStop, match="is not the plan of baseline") as raised:
+        _apply(site)
+    assert "--abandon" not in str(raised.value)
+    assert "move elsewhere what has the folder's name now" in str(raised.value)
+    assert site.runs()[0][2] == model.APPLY
+
+    site.held.rmdir()
+    _apply(site)
+
+    assert site.runs()[0][2] == model.DONE
+
+
 def test_a_baseline_at_apply_with_an_action_done_is_not_abandoned(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

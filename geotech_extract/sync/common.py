@@ -74,7 +74,10 @@ _LOGGER = "geotech_extract.sync"
 """The logger whose records go to a run's log."""
 _traceback_log = logging.getLogger(f"{_LOGGER}.traceback")
 _traceback_log.propagate = False
-"""The logger of a stop's traceback: to the run's log alone, not to standard error."""
+_traceback_log.addHandler(logging.NullHandler())
+"""The logger of a stop's traceback: to the run's log alone, not to standard error,
+even outside a run's log (its handler that drops everything keeps the logging
+module's last resort from writing it there)."""
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _WIDTH = 79
 """The longest line of a report, but for a path or a word longer than it."""

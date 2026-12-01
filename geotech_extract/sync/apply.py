@@ -15,11 +15,12 @@ against a folder before it is moved in.
 for a file of no record (:data:`~geotech_extract.sync.folder.NO_RECORD`),
 ``mirror/<name>`` or ``mirror/<folder>/<name>`` in a folder not named by a
 record's id, nor named as the archive's own names (:data:`MANIFEST`,
-:data:`LOOSE`), which its place in the archive would share; its target is
-not given (the run gives it). A rename's source
-and target are both in its record's own folder, ``mirror/<record>/``. No two
-actions share a source, nor a target. An action that is anything else is
-refused before any move of the call (:class:`ApplyStop`, naming it).
+:data:`LOOSE`) in any case, which its place in the archive would share (on a
+copy that does not tell case apart, too); its target is not given (the run
+gives it). A rename's source and target are both in its record's own
+folder, ``mirror/<record>/``. No two actions share a source, nor a target.
+An action that is anything else is refused before any move of the call
+(:class:`ApplyStop`, naming it).
 
 **The order.** Records by ascending id (``NO_RECORD`` first). Within a record,
 the moves form chains: a move goes before the move whose target is its
@@ -99,7 +100,8 @@ _RESERVED = {
     LOOSE: "the archive's folder of the files directly in the mirror",
 }
 """The archive's own names in the folder of a run, which no folder of the mirror
-may share: a folder of no record is archived under its own name there."""
+may share, whatever its case (they are compared case-folded, as the names of a
+folder are): a folder of no record is archived under its own name there."""
 _PROGRESS_EVERY = 10_000
 """How many moves pass between two lines of the log that say how far it is."""
 _MOVING = r"\.[0-9a-f]{8}\.moving"
@@ -115,9 +117,10 @@ def archive_place(run: Run, source: str) -> str:
 
     A file directly in the mirror goes to the folder :data:`LOOSE`. A folder
     of the mirror of that very name would share it, and one named as the
-    manifest (:data:`MANIFEST`) would take the manifest's place: the check
-    of an action refuses an archive from either, before anything moves. A
-    file of either name goes beside the others of its folder.
+    manifest (:data:`MANIFEST`) would take the manifest's place, whatever the
+    case of its name: the check of an action refuses an archive from either,
+    before anything moves. A file of either name goes beside the others of
+    its folder.
 
     Parameters
     ----------
@@ -334,9 +337,9 @@ def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
         If a path is missing, out of place, or would leave the source's
         folder; if an archive has a target, or its source is in a folder of
         the mirror named as the archive's own names (:data:`MANIFEST`,
-        :data:`LOOSE`), which would then share them; if a rename's target is
-        its source; or if a field of an archive's line of the manifest holds
-        a tab or a line break.
+        :data:`LOOSE`) in any case, which would then share them; if a
+        rename's target is its source; or if a field of an archive's line of
+        the manifest holds a tab or a line break.
     """
     named = _named(seq, action)
     if action.source is None:
@@ -365,9 +368,10 @@ def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
             )
     if target is None:
         parts = action.source.split("/")
-        if len(parts) == 3 and parts[1] in _RESERVED:
+        reserved = _RESERVED.get(parts[1].casefold()) if len(parts) == 3 else None
+        if reserved is not None:
             raise ApplyStop(
-                f"{named}: mirror/{parts[1]} is named as {_RESERVED[parts[1]]}, a"
+                f"{named}: mirror/{parts[1]} is named as {reserved}, a"
                 " name the archive keeps for its own: the folder must be renamed"
                 " before the mirror can hold it"
             )

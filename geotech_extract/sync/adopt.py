@@ -110,11 +110,14 @@ into the archive, and the only things removed are empty folders.
 
 **Abandoning** (:func:`abandon`, ``--abandon``) ends the baseline that has
 not ended, unapplied, as ``STOPPED``: at ``LIST``, ``COMPARE`` or ``PLAN``,
-and at ``APPLY`` while its folder has not moved and none of its actions is
-done. It reads no key and no input, makes no request and moves nothing. A
-dry run then begins a new baseline, which lists again, and ``gex sync run``
-is no longer refused. Once the folder has moved, and at ``CATALOG``, it is
-refused: ``--apply`` takes the baseline up.
+and at ``APPLY`` while its folder has not moved, none of its actions is done
+and the mirror is absent or an empty folder. It reads no key and no input,
+makes no request and moves nothing. A dry run then begins a new baseline,
+which lists again, and ``gex sync run`` is no longer refused. Once the
+folder has moved, or may have (a mirror that holds entries: a folder moved
+in by a call that stopped before it recorded the move, whose old name
+something made again since), and at ``CATALOG``, it is refused: ``--apply``
+takes the baseline up, and its words then do not offer ``--abandon``.
 
 While the baseline works, its log is kept as a run's is
 (:func:`~geotech_extract.sync.common.run_log`), and a stop is recorded as a
@@ -396,7 +399,10 @@ def abandon(
     ``APPLY`` only while its folder has not moved and none of its actions
     is done: by the judgement ``--apply`` makes before it plans again (no
     event :data:`EVENT_FOLDER_MOVED`, and something has the name of the
-    folder its last event of kind ``inputs`` or ``inputs changed`` names).
+    folder its last event of kind ``inputs`` or ``inputs changed`` names),
+    and while the mirror is absent or an empty folder, so that a folder
+    moved in by a call that stopped before it recorded the move is not taken
+    for one never moved when something has made its old name again.
 
     Parameters
     ----------
@@ -416,8 +422,9 @@ def abandon(
         If no store is there (nothing is made) or no baseline is unfinished;
         or if the baseline's folder has moved, or may have (at ``APPLY``
         with the event of the move, with an action done, without its folder
-        where it was, or without the inputs recorded; at ``CATALOG``):
-        ``--apply`` takes it up. Nothing is changed.
+        where it was, with a mirror that is not an empty folder, or without
+        the inputs recorded; at ``CATALOG``): ``--apply`` takes it up.
+        Nothing is changed.
     LockHeldError
         If another holds the source's lock.
     StoreError
@@ -435,7 +442,7 @@ def abandon(
         if unfinished is None:
             raise SyncStop(_NOTHING_TO_ABANDON)
         name, phase = unfinished.name, unfinished.phase
-        why = _not_abandoned(store, unfinished)
+        why = _not_abandoned(store, unfinished, layout.mirror)
         if why is not None:
             raise SyncStop(
                 f"the baseline {name} is at phase {phase}, and {why}: it is not"
@@ -493,8 +500,9 @@ def _folder_of_the_plan(store: Store, run_id: int) -> Path | None:
 def _folder_not_moved(store: Store, run_id: int, folder: Path) -> bool:
     """Tell whether a baseline's folder is still where it was, never moved in.
 
-    The judgement ``--apply`` makes before it plans again, and
-    ``--abandon`` before it ends a baseline at ``APPLY``.
+    The judgement ``--apply`` makes before it plans again; ``--abandon``
+    makes it too before it ends a baseline at ``APPLY``, and asks besides
+    that the mirror be absent or empty (:func:`_not_abandoned`).
 
     Parameters
     ----------
@@ -520,7 +528,7 @@ def _folder_not_moved(store: Store, run_id: int, folder: Path) -> bool:
     return True
 
 
-def _not_abandoned(store: Store, unfinished: Run) -> str | None:
+def _not_abandoned(store: Store, unfinished: Run, mirror: Path) -> str | None:
     """Say why a baseline is not abandoned, if it is not.
 
     Parameters
@@ -529,13 +537,16 @@ def _not_abandoned(store: Store, unfinished: Run) -> str | None:
         The sync's store.
     unfinished : Run
         The baseline not ended.
+    mirror : Path
+        The source's mirror, where its folder goes.
 
     Returns
     -------
     str or None
         None if it may be abandoned: at a phase of its dry run, or at
-        ``APPLY`` with no action done and its folder where it was, never
-        moved in. Else why not, for the words.
+        ``APPLY`` with no action done, its folder where it was, never moved
+        in, and the mirror absent or an empty folder. Else why not, for the
+        words.
     """
     phase = unfinished.phase
     if phase in common.TAKEN_UP_PHASES:
@@ -550,6 +561,14 @@ def _not_abandoned(store: Store, unfinished: Run) -> str | None:
         return "where its folder was is not recorded"
     if not _folder_not_moved(store, run_id, folder):
         return f"its folder {folder} has moved into the mirror"
+    if not _absent_or_empty(mirror):
+        # A move made by a call that stopped before it was recorded, and the
+        # old name made again since, looks like a folder never moved: the
+        # mirror tells them apart, as the move itself does.
+        return (
+            f"its folder {folder} may have moved into the mirror {mirror}, which"
+            " is not an empty folder"
+        )
     return None
 
 
@@ -1679,11 +1698,21 @@ class _Applying:
             )
             refused = "mend the folder, and make the dry run again"
         else:
+            # --abandon refuses a baseline whose mirror is not empty: then the
+            # folder may have moved in before a stop, and a folder made since
+            # at its old name must go for --apply to take the move up.
+            way_on = (
+                "or abandon the baseline with --abandon and make a new dry run"
+                if _absent_or_empty(self.layout.mirror)
+                else "or, if the folder moved into the mirror"
+                f" {self.layout.mirror} before a stop (the mirror is not empty),"
+                " move elsewhere what has the folder's name now, and give --apply"
+                " again"
+            )
             changed = refused = (
                 f"The baseline is at phase {phase}, where its plan is not made anew:"
                 " put the folder back as the plan has it (plan.tsv beside the"
-                " report), and give --apply again; or abandon the baseline with"
-                " --abandon and make a new dry run"
+                f" report), and give --apply again; {way_on}"
             )
         run_id = self.run.run_id
         inputs = _read_inputs(
@@ -2389,6 +2418,31 @@ def _the_store_takes(
         raise SyncStop(
             f"the folder {folder} cannot be adopted as it is ({error}); {then}"
         ) from error
+
+
+def _absent_or_empty(path: Path) -> bool:
+    """Tell whether nothing has a folder's name, or it is an empty folder.
+
+    Parameters
+    ----------
+    path : Path
+        The folder.
+
+    Returns
+    -------
+    bool
+        True if nothing has its name, or it is a folder by its own state
+        that holds no entry; False if it holds one, or is not a folder (a
+        symbolic link, a file).
+    """
+    try:
+        state = os.lstat(path)
+    except FileNotFoundError:
+        return True
+    if not stat.S_ISDIR(state.st_mode):
+        return False
+    with os.scandir(path) as entries:
+        return next(entries, None) is None
 
 
 def _holds_entries(path: Path, what: str) -> bool | None:

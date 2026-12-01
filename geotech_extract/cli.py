@@ -617,7 +617,8 @@ def sync_baseline_command(
             "--abandon",
             help="End the baseline that has not ended, unapplied: one whose dry "
             "run has stopped or made its plan, or whose apply stopped before "
-            "the folder moved. It is ended as stopped; nothing is moved, no key "
+            "the folder moved, the mirror still empty. It is ended as stopped; "
+            "nothing is moved, no key "
             "is read and no request made. A dry run then begins a new baseline, "
             "which lists again, and gex sync run is no longer held back by it. "
             "Once the folder has moved, --apply takes the baseline up instead.",

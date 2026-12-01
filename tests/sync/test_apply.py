@@ -23,6 +23,7 @@ from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.folder import NO_RECORD
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action, Run
+from geotech_extract.sync.names import MOST_NAME_BYTES
 from geotech_extract.sync.store import Store
 
 NOW = "2026-12-02T01:02:03Z"
@@ -454,6 +455,27 @@ def test_two_files_swap_names(source: tuple[SourceLayout, Store, Run]) -> None:
     assert files(layout) == {"mirror/3/a.pdf": b"B", "mirror/3/b.pdf": b"A"}
     one_name_each(layout)
     assert [record for record, _ in ring_events(store, run)] == [3]
+
+
+def test_two_files_named_as_long_as_a_stored_name_may_be_swap_names(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The one set aside is named <its target>.<8 hex>.moving: 16 bytes more,
+    # within the 255 bytes of a name on the filesystem of the tests.
+    layout, store, run = source
+    long_a = "a" * (MOST_NAME_BYTES - 4) + ".pdf"
+    long_b = "b" * (MOST_NAME_BYTES - 4) + ".pdf"
+    write(layout, f"mirror/3/{long_a}", b"A")
+    write(layout, f"mirror/3/{long_b}", b"B")
+    store.set_actions(
+        run.run_id, [rename(3, long_a, long_b), rename(3, long_b, long_a)]
+    )
+    made = count_moves(monkeypatch)
+
+    assert carry_out(store, run, layout, _now) == 2
+
+    assert files(layout) == {f"mirror/3/{long_a}": b"B", f"mirror/3/{long_b}": b"A"}
+    assert len(made[0][1].name.encode("utf-8")) == 255
 
 
 def test_three_files_go_round_a_ring(
@@ -1845,6 +1867,86 @@ def test_an_archive_from_a_folder_named_as_the_archives_own_names_is_refused(
     assert {p: p.read_bytes() for p in stand_in.rglob("*") if p.is_file()} == before
     assert list(layout.archive.iterdir()) == []
     assert pending(store, run) == [1, 2, 3]
+
+
+@pytest.mark.parametrize("how", ["the look", "carry_out"])
+@pytest.mark.parametrize(
+    ("name", "reserved"),
+    [
+        ("Manifest.tsv", apply.MANIFEST),
+        ("MANIFEST.TSV", apply.MANIFEST),
+        ("_LOOSE", apply.LOOSE),
+        ("_Loose", apply.LOOSE),
+    ],
+)
+def test_an_archive_from_a_folder_named_so_in_another_case_is_refused(
+    source: tuple[SourceLayout, Store, Run],
+    tmp_path: Path,
+    name: str,
+    reserved: str,
+    how: str,
+) -> None:
+    layout, store, run = source
+    stand_in = _stand_in(tmp_path) if how == "the look" else layout.mirror
+    for relative in ("3/x.pdf", "loose.txt", f"{name}/notes.txt"):
+        (stand_in / relative).parent.mkdir(exist_ok=True)
+        (stand_in / relative).write_bytes(relative.encode())
+    store.set_actions(
+        run.run_id,
+        [
+            archive(3, "x.pdf"),
+            Action(model.ARCHIVE, NO_RECORD, None, "mirror/loose.txt", None, "x"),
+            Action(
+                model.ARCHIVE, NO_RECORD, None, f"mirror/{name}/notes.txt", None, "x"
+            ),
+        ],
+    )
+    before = {p: p.read_bytes() for p in stand_in.rglob("*") if p.is_file()}
+
+    with pytest.raises(ApplyStop) as raised:
+        if how == "the look":
+            apply.check_plan(store, run, layout, mirror=stand_in)
+        else:
+            carry_out(store, run, layout, _now)
+
+    assert str(raised.value) == (
+        f"action 3 (archive mirror/{name}/notes.txt): mirror/{name} is named as"
+        f" {_RESERVED_WORDS[reserved]}, a name the archive keeps for its own: the"
+        " folder must be renamed before the mirror can hold it"
+    )
+    assert {p: p.read_bytes() for p in stand_in.rglob("*") if p.is_file()} == before
+    assert list(layout.archive.iterdir()) == []
+    assert pending(store, run) == [1, 2, 3]
+
+
+def test_files_named_so_in_another_case_are_archived_beside_them(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/Manifest.tsv", b"a record's file named Manifest.tsv")
+    write(layout, "mirror/3/_LOOSE", b"a record's file named _LOOSE")
+    write(layout, "mirror/MANIFEST.TSV", b"a loose file named MANIFEST.TSV")
+    write(layout, "mirror/_Loose", b"a loose file named _Loose")
+    store.set_actions(
+        run.run_id,
+        [
+            Action(model.ARCHIVE, NO_RECORD, None, "mirror/MANIFEST.TSV", None, "x"),
+            Action(model.ARCHIVE, NO_RECORD, None, "mirror/_Loose", None, "x"),
+            archive(3, "Manifest.tsv"),
+            archive(3, "_LOOSE"),
+        ],
+    )
+
+    assert carry_out(store, run, layout, _now) == 4
+
+    assert files(layout) == {
+        f"archive/{RUN}/_loose/MANIFEST.TSV": b"a loose file named MANIFEST.TSV",
+        f"archive/{RUN}/_loose/_Loose": b"a loose file named _Loose",
+        f"archive/{RUN}/3/Manifest.tsv": b"a record's file named Manifest.tsv",
+        f"archive/{RUN}/3/_LOOSE": b"a record's file named _LOOSE",
+    }
+    assert stat.S_ISREG((layout.archive_dir(RUN) / "manifest.tsv").lstat().st_mode)
+    assert pending(store, run) == []
 
 
 def test_files_named_as_the_archives_own_names_are_archived_beside_them(

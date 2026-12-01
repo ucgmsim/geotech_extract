@@ -1,4 +1,5 @@
 import re
+from datetime import UTC, datetime
 
 import pytest
 
@@ -56,6 +57,21 @@ def test_a_listed_time_before_the_year_1000_keeps_four_digits_of_its_year(
         r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", written
     )
     assert utc_seconds(written) < utc_seconds("1000-01-01T00:00:00Z")
+
+
+@pytest.mark.parametrize(
+    ("when", "written"),
+    [
+        (datetime(1, 1, 1, tzinfo=UTC), "0001-01-01T00:00:00Z"),
+        (datetime(42, 6, 1, 13, 0, 0, 500_000, tzinfo=UTC), "0042-06-01T13:00:00Z"),
+        (datetime(999, 12, 31, 23, 59, 59, tzinfo=UTC), "0999-12-31T23:59:59Z"),
+    ],
+)
+def test_a_time_before_the_year_1000_is_written_with_four_digits_of_its_year(
+    when: datetime, written: str
+) -> None:
+    assert utc_text(when.timestamp()) == written
+    assert utc_seconds(written) == when.replace(microsecond=0).timestamp()
 
 
 @pytest.mark.parametrize(

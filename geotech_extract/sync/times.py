@@ -17,9 +17,12 @@ def utc_text(seconds: float) -> str:
     Returns
     -------
     str
-        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped.
+        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped, the year in
+        four digits whatever it is (``0001-01-01T00:00:00Z``).
     """
-    return datetime.fromtimestamp(seconds, UTC).strftime(UTC_FORMAT)
+    # Not strftime: its %Y gives a year below 1000 without its zeros.
+    written = datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None, microsecond=0)
+    return f"{written.isoformat()}Z"
 
 
 def utc_of_listed(text: str | None) -> str | None:

@@ -990,6 +990,40 @@ def test_the_traceback_of_a_stop_stays_off_standard_error(
     assert KEY not in log + stream.getvalue()
 
 
+def test_a_stop_noted_outside_a_runs_log_sends_no_traceback_to_standard_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # pytest gives every logger that does not propagate the handlers it gives
+    # the root logger; they are taken off, so that the logger's own decide.
+    traceback_log = logging.getLogger("geotech_extract.sync.traceback")
+    pytests = logging.getLogger().handlers
+    own = [handler for handler in traceback_log.handlers if handler not in pytests]
+    monkeypatch.setattr(traceback_log, "handlers", own)
+    try:
+        raise RuntimeError("made up: the transport broke")
+    except RuntimeError as error:
+        stopped = error
+    with Store(tmp_path / "sync.sqlite") as store:
+        current = store.begin_run(model.KIND_RUN, "1.2.3", _utc(START), types=TYPES)
+        capsys.readouterr()
+
+        common.note_stop(
+            store,
+            current,
+            model.LIST,
+            stopped,
+            lambda: _utc(START),
+            command=common.RUN_COMMAND,
+        )
+
+        assert store.events(current.run_id)[-1][1] == common.EVENT_STOPPED
+    written = capsys.readouterr()
+    assert "Traceback" not in written.err + written.out
+    assert "traceback of the stop" not in written.err + written.out
+
+
 def test_a_listing_short_of_both_counts_ends_the_run_and_the_next_lists_again(
     tmp_path: Path,
 ) -> None:
