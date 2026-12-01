@@ -6,6 +6,7 @@ import pytest
 from geotech_extract.config import RunConfig
 from geotech_extract.sync import compare as c
 from geotech_extract.sync import model
+from geotech_extract.sync.folder import NO_RECORD
 from geotech_extract.sync.model import Action
 from geotech_extract.sync.plan import (
     Limits,
@@ -207,7 +208,7 @@ def _every_kind() -> list[Action]:
             c.RENAMED_AT_SOURCE,
         ),
         Action(
-            model.ARCHIVE, c.NO_RECORD, None, "mirror/loose", None, c.UNKNOWN_TO_STORE
+            model.ARCHIVE, NO_RECORD, None, "mirror/loose", None, c.UNKNOWN_TO_STORE
         ),
         Action(model.MARK, 3, None, None, None, c.NEW_RECORD),
         Action(model.MARK, 3, file_id(3), None, None, c.HELD_FILE_LOST),

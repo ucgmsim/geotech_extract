@@ -8,10 +8,10 @@ import pytest
 
 from geotech_extract.sync import compare as c
 from geotech_extract.sync import model
-from geotech_extract.sync.client import SyncStop
 from geotech_extract.sync.compare import compare, missing_records
+from geotech_extract.sync.errors import SyncStop, UnstorableName
+from geotech_extract.sync.folder import NO_RECORD
 from geotech_extract.sync.model import Action
-from geotech_extract.sync.names import UnstorableName
 from geotech_extract.sync.plan import Limits, findings
 from geotech_extract.sync.store import Store
 from tests.sync.fake_api import file_id
@@ -83,7 +83,7 @@ def test_every_reason_is_a_distinct_constant() -> None:
         assert reason.strip() == reason
         assert "\t" not in reason
         assert "\n" not in reason
-    assert c.NO_RECORD == 0
+    assert NO_RECORD == 0
 
 
 def test_nothing_to_do_gives_no_actions(store: Store, mirror: Path) -> None:
@@ -453,10 +453,10 @@ def test_a_file_in_the_mirror_unknown_to_the_store_is_archived(
     (mirror / "88").mkdir()
     add_listing(store, run_id, listed)
     assert _compare(store, run_id, mirror) == [
-        _archive(c.NO_RECORD, None, "0/r.pdf", c.UNKNOWN_TO_STORE),
-        _archive(c.NO_RECORD, None, "007/q.pdf", c.UNKNOWN_TO_STORE),
-        _archive(c.NO_RECORD, None, "abc/y.pdf", c.UNKNOWN_TO_STORE),
-        _archive(c.NO_RECORD, None, "loose.txt", c.UNKNOWN_TO_STORE),
+        _archive(NO_RECORD, None, "0/r.pdf", c.UNKNOWN_TO_STORE),
+        _archive(NO_RECORD, None, "007/q.pdf", c.UNKNOWN_TO_STORE),
+        _archive(NO_RECORD, None, "abc/y.pdf", c.UNKNOWN_TO_STORE),
+        _archive(NO_RECORD, None, "loose.txt", c.UNKNOWN_TO_STORE),
         _archive(1, None, "1/half.pdf.part", c.UNKNOWN_TO_STORE),
         _archive(1, None, "1/stray.pdf", c.UNKNOWN_TO_STORE),
         _archive(3, None, "3/z.pdf", c.UNKNOWN_TO_STORE),
@@ -474,7 +474,7 @@ def test_a_symbolic_link_in_the_mirror_is_not_followed(
     put(mirror, "1/a.pdf")
     (mirror / "1" / "link").symlink_to(outside, target_is_directory=True)
     assert _compare(store, run_id, mirror) == [
-        _archive(c.NO_RECORD, None, "9", c.UNKNOWN_TO_STORE),
+        _archive(NO_RECORD, None, "9", c.UNKNOWN_TO_STORE),
         _archive(1, None, "1/a.pdf", c.UNKNOWN_TO_STORE),
         _archive(1, None, "1/link", c.UNKNOWN_TO_STORE),
     ]

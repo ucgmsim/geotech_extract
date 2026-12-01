@@ -12,9 +12,8 @@ from geotech_extract.cli import app
 from geotech_extract.config import ConfigError, load_config
 from geotech_extract.credentials import MissingSecretError, get_secret
 from geotech_extract.sync import run as sync_run
-from geotech_extract.sync.client import SyncStop
+from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.layout import SourceLayout, source_layout
-from geotech_extract.sync.names import UnstorableName
 from geotech_extract.sync.store import StoreError
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
 from tests.sync.fake_api import KEY, FakeNzgd, file_entry, file_id, record

@@ -43,7 +43,6 @@ import time
 from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 import geotech_extract
@@ -52,15 +51,15 @@ from geotech_extract.credentials import get_secret, redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import hold
 from geotech_extract.logs import RedactingFormatter, say
-from geotech_extract.sync import compare, model, plan
+from geotech_extract.sync import compare, model, plan, times
 from geotech_extract.sync.client import (
     Limiter,
     NzgdApi,
-    SyncStop,
     Transport,
     UrllibTransport,
     sendable_key,
 )
+from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
 from geotech_extract.sync.listing import list_all
 from geotech_extract.sync.model import Action, Run
@@ -96,8 +95,6 @@ _TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
 _LOGGER = "geotech_extract.sync"
 """The logger whose records go to a run's log."""
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
-_LOG_TIME = "%Y-%m-%dT%H:%M:%SZ"
-_UTC_TEXT = "%Y-%m-%dT%H:%M:%SZ"
 _WIDTH = 79
 """The longest line of a report, but for a path or a word longer than it."""
 
@@ -111,38 +108,6 @@ def _transport() -> Transport:
         A new :class:`~geotech_extract.sync.client.UrllibTransport`.
     """
     return UrllibTransport()
-
-
-def _utc(seconds: float) -> str:
-    """Write a time in UTC.
-
-    Parameters
-    ----------
-    seconds : float
-        Seconds since the epoch.
-
-    Returns
-    -------
-    str
-        ``YYYY-MM-DDTHH:MM:SSZ``.
-    """
-    return datetime.fromtimestamp(seconds, UTC).strftime(_UTC_TEXT)
-
-
-def _seconds(utc: str) -> float:
-    """Read a time written in UTC.
-
-    Parameters
-    ----------
-    utc : str
-        ``YYYY-MM-DDTHH:MM:SSZ``.
-
-    Returns
-    -------
-    float
-        Seconds since the epoch.
-    """
-    return datetime.strptime(utc, _UTC_TEXT).replace(tzinfo=UTC).timestamp()
 
 
 def run(
@@ -241,7 +206,7 @@ def run(
                 types=types,
                 limits=limits,
                 allow_large_plan=allow_large_plan,
-                now=lambda: _utc(clock()),
+                now=lambda: times.utc_text(clock()),
             )
             run_dir = layout.run_dir(current.name)
             run_dir.mkdir(exist_ok=True)
@@ -316,9 +281,12 @@ def _current_run(
         )
     if unfinished is None:
         return store.begin_run(
-            model.KIND_RUN, geotech_extract.__version__, _utc(now), types=wanted
+            model.KIND_RUN,
+            geotech_extract.__version__,
+            times.utc_text(now),
+            types=wanted,
         )
-    if now - _seconds(unfinished.started_at) >= ABANDONED_AFTER:
+    if now - times.utc_seconds(unfinished.started_at) >= ABANDONED_AFTER:
         note, kind = "abandoned", EVENT_ABANDONED
         words = "was ended as abandoned"
         _log.warning(
@@ -345,19 +313,19 @@ def _current_run(
             unfinished.run_id,
             EVENT_TAKEN_UP,
             f"at phase {unfinished.phase}",
-            now=_utc(now),
+            now=times.utc_text(now),
         )
         return unfinished
-    store.end_run(unfinished.run_id, model.STOPPED, _utc(now), note=note)
+    store.end_run(unfinished.run_id, model.STOPPED, times.utc_text(now), note=note)
     current = store.begin_run(
-        model.KIND_RUN, geotech_extract.__version__, _utc(now), types=wanted
+        model.KIND_RUN, geotech_extract.__version__, times.utc_text(now), types=wanted
     )
     store.add_event(
         current.run_id,
         kind,
         f"run {unfinished.name}, begun at {unfinished.started_at} and left"
         f" unfinished at phase {unfinished.phase}, {words}",
-        now=_utc(now),
+        now=times.utc_text(now),
     )
     return current
 
@@ -393,7 +361,7 @@ def _run_log(path: Path) -> Generator[None]:
         Control, while the records go to the log.
     """
     handler = logging.FileHandler(path, encoding="utf-8")
-    formatter = RedactingFormatter(_LOG_FORMAT, datefmt=_LOG_TIME)
+    formatter = RedactingFormatter(_LOG_FORMAT, datefmt=times.UTC_FORMAT)
     formatter.converter = time.gmtime
     handler.setFormatter(formatter)
     logger = logging.getLogger(_LOGGER)

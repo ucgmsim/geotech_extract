@@ -1,0 +1,219 @@
+"""The source's folder: what the mirror holds, and the paths a plan names.
+
+A plan names a file by its path relative to the source's folder, with ``/``
+between the parts: ``mirror/<record>/<name>`` (:func:`place`),
+``archive/<run>/...``, ``staging/<record>/<name>``. :func:`resolve` turns
+such a path into one under the source's folder, and refuses any other.
+
+:func:`scan` reads the names in the mirror once, and stops at what the sync
+was not built for: a mirror that is not a folder, a folder inside a folder
+of the mirror, or a name that a plan cannot hold (not UTF-8, or with a tab
+or a line break; :func:`one_field`). A symbolic link is not followed: it is
+an entry like a file. A folder of the mirror named by a record's id in
+decimal is that record's (:func:`record_of`); any other entry is
+:data:`NO_RECORD`'s.
+"""
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from geotech_extract.sync.errors import SyncStop
+
+NO_RECORD = 0
+"""The record of an action on an entry of the mirror that is no record's.
+
+Record ids are 1 or more; 0 stands for an entry directly in the mirror, or
+in a folder whose name is not a record's id in decimal.
+"""
+
+TOP_FOLDERS = ("mirror", "archive", "staging")
+"""The folders of the source's folder that a plan's paths may be in."""
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """An entry of a folder of the mirror.
+
+    Attributes
+    ----------
+    name : str
+        Its name.
+    regular : bool
+        Whether it is a regular file (a symbolic link is not followed).
+    """
+
+    name: str
+    regular: bool
+
+
+def place(record_id: int, stored_name: str) -> str:
+    """Give the place of a file in the mirror, as a plan names it.
+
+    Parameters
+    ----------
+    record_id : int
+        The record whose folder holds it.
+    stored_name : str
+        Its name in that folder.
+
+    Returns
+    -------
+    str
+        ``mirror/<record>/<stored name>``.
+    """
+    return f"mirror/{record_id}/{stored_name}"
+
+
+def resolve(root: Path, relative: str) -> Path:
+    """Find the path under the source's folder that a plan's path names.
+
+    The check is of the words alone: nothing is read.
+
+    Parameters
+    ----------
+    root : Path
+        The source's folder, ``<source.root>/<source>``.
+    relative : str
+        The path, as a plan names it: parts separated by ``/``, the first
+        ``mirror``, ``archive`` or ``staging``.
+
+    Returns
+    -------
+    Path
+        ``root`` joined with the parts.
+
+    Raises
+    ------
+    SyncStop
+        If the path is empty, absolute, holds a NUL, a part that is empty,
+        ``.`` or ``..``, does not begin with one of the three folders, or
+        names one of them alone: it would leave the source's folder, or is
+        not under one of the three.
+    """
+    parts = relative.split("/")
+    why = None
+    if "\0" in relative:
+        why = "it holds a NUL"
+    elif relative.startswith("/"):
+        why = "it is absolute"
+    elif any(part in ("", ".", "..") for part in parts):
+        why = "a part of it is empty, '.' or '..'"
+    elif parts[0] not in TOP_FOLDERS or len(parts) < 2:
+        why = "it is not under mirror/, archive/ or staging/"
+    if why is not None:
+        raise SyncStop(
+            f"the path {relative!r} is not one of the source's folder: {why}"
+        )
+    return root.joinpath(*parts)
+
+
+def record_of(name: str) -> int:
+    """Tell the record a folder of the mirror is named by.
+
+    Parameters
+    ----------
+    name : str
+        The folder's name.
+
+    Returns
+    -------
+    int
+        The record's id, if the name is an id of 1 or more in decimal
+        (ASCII digits, no leading zero); else :data:`NO_RECORD`.
+    """
+    if name.isascii() and name.isdigit() and not name.startswith("0"):
+        return int(name)
+    return NO_RECORD
+
+
+def one_field(text: str) -> bool:
+    """Tell whether a text can stand as one field of a line of a plan.
+
+    Parameters
+    ----------
+    text : str
+        The text.
+
+    Returns
+    -------
+    bool
+        False if it holds a tab or a line break (any that ``str.splitlines``
+        breaks at), or is empty.
+    """
+    return "\t" not in text and text.splitlines() == [text]
+
+
+def check_name(relative: str) -> None:
+    """Stop at a name of the mirror that a plan cannot hold.
+
+    Parameters
+    ----------
+    relative : str
+        The entry's path, relative to the source's folder.
+
+    Raises
+    ------
+    SyncStop
+        If the path is not UTF-8 (a name of undecodable bytes), or holds a
+        tab or a line break.
+    """
+    try:
+        relative.encode("utf-8")
+    except UnicodeEncodeError:
+        raise SyncStop(
+            f"the mirror holds {relative!r}, whose name is not UTF-8: a plan cannot"
+            " hold it"
+        ) from None
+    if not one_field(relative):
+        raise SyncStop(
+            f"the mirror holds {relative!r}, whose name has a tab or a line break:"
+            " a plan cannot hold it"
+        )
+
+
+def scan(mirror: Path) -> tuple[list[str], dict[str, list[Entry]]]:
+    """Read the names in the mirror, once.
+
+    Parameters
+    ----------
+    mirror : Path
+        The mirror's folder.
+
+    Returns
+    -------
+    tuple[list[str], dict[str, list[Entry]]]
+        The names of the entries directly in the mirror that are not
+        folders, and, for each folder, by name, its entries.
+
+    Raises
+    ------
+    SyncStop
+        If the mirror is not a folder, a folder of it holds a folder, or a
+        name cannot be held by a plan.
+    """
+    if not mirror.is_dir():
+        raise SyncStop(f"the mirror {mirror} is not a folder")
+    loose: list[str] = []
+    folders: dict[str, list[Entry]] = {}
+    with os.scandir(mirror) as entries:
+        for entry in entries:
+            check_name(f"mirror/{entry.name}")
+            if not entry.is_dir(follow_symlinks=False):
+                loose.append(entry.name)
+                continue
+            inside: list[Entry] = []
+            with os.scandir(entry.path) as inner_entries:
+                for inner in inner_entries:
+                    relative = f"mirror/{entry.name}/{inner.name}"
+                    check_name(relative)
+                    if inner.is_dir(follow_symlinks=False):
+                        raise SyncStop(
+                            f"the mirror holds a folder inside a folder, {relative}:"
+                            " the sync was not built for that"
+                        )
+                    inside.append(
+                        Entry(inner.name, inner.is_file(follow_symlinks=False))
+                    )
+            folders[entry.name] = inside
+    return loose, folders

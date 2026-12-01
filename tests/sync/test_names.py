@@ -1,7 +1,8 @@
 import pytest
 
+from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.model import ListedFile
-from geotech_extract.sync.names import UnstorableName, cleaned, stored_names
+from geotech_extract.sync.names import cleaned, stored_names
 from tests.sync.fake_api import file_id
 from tests.sync.prepared import listed_file
 
@@ -38,7 +39,8 @@ def test_a_name_the_rule_cannot_store_is_refused(name: str) -> None:
         cleaned(name)
 
 
-def test_unstorable_name_is_a_value_error() -> None:
+def test_unstorable_name_is_a_stop_and_a_value_error() -> None:
+    assert issubclass(UnstorableName, SyncStop)
     assert issubclass(UnstorableName, ValueError)
 
 

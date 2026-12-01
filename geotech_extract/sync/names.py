@@ -18,6 +18,7 @@ with the first eight characters of its id before its suffix
 import os
 from collections.abc import Mapping, Sequence
 
+from geotech_extract.sync.errors import UnstorableName
 from geotech_extract.sync.model import ListedFile
 
 _KEPT = frozenset(" -_.")
@@ -26,10 +27,6 @@ _ID_CHARACTERS = 8
 """How many characters of its id a second file with a taken name gets."""
 _WRITING_SUFFIX = ".part"
 """The suffix of a file being written, which no stored name may end in."""
-
-
-class UnstorableName(ValueError):  # noqa: N818 - the name the plan gives it
-    """Raised when a listed file cannot be given a name in its record's folder."""
 
 
 def _storable(name: str) -> bool:

@@ -23,7 +23,7 @@ from pathlib import Path
 
 from geotech_extract.config import RunConfig
 from geotech_extract.fileio import atomic_path
-from geotech_extract.sync import compare, model
+from geotech_extract.sync import compare, folder, model
 from geotech_extract.sync.model import Action
 
 _log = logging.getLogger(__name__)
@@ -204,7 +204,7 @@ def _field(seq: int, name: str, value: str | None) -> str:
             f"action {seq}: its {name} is empty; in a plan an empty field stands"
             " for none"
         )
-    if "\t" in value or value.splitlines() != [value]:
+    if not folder.one_field(value):
         raise ValueError(
             f"action {seq}: its {name} {value!r} holds a tab or a line break"
         )

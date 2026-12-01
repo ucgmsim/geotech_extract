@@ -20,13 +20,14 @@ import json
 import logging
 import os
 import secrets
+import time
 from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 from geotech_extract.fileio import atomic_path
+from geotech_extract.sync.times import utc_text
 
 _logger = logging.getLogger(__name__)
 
@@ -157,7 +158,7 @@ def _write_note(note: Path, holder: str) -> None:
         The holder's words.
     """
     note.parent.mkdir(exist_ok=True)
-    since = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = utc_text(time.time())
     content = {"holder": holder, "pid": os.getpid(), "since": since}
     # The note's name is this hold's own, so it is written by a rename, which
     # every filesystem has, and not by a hard link.

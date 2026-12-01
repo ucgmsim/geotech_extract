@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from geotech_extract.context.build import RAW_CATALOG_COLUMNS
-from geotech_extract.sync.client import SyncStop, UnexpectedAnswer
+from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.listing import (
     CATALOG_FIELDS,
     EVENT_LISTED,

@@ -47,6 +47,7 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Any, NoReturn, Protocol
 from urllib.parse import quote, urlsplit
 
+from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.store import Store
 
 _log = logging.getLogger(__name__)
@@ -140,10 +141,6 @@ class Transport(Protocol):
         ...
 
 
-class SyncStop(RuntimeError):  # noqa: N818 - the run stops; not a fault of the code
-    """Raised when the run must stop; its words say why."""
-
-
 class Refused(SyncStop):
     """Raised when the API refuses the key (401, 403)."""
 
@@ -158,10 +155,6 @@ class TransportError(RuntimeError):
 
 class NotFound(RuntimeError):  # noqa: N818 - an answer of the API, not a fault
     """Raised when the API answers 404: what was asked for is not there."""
-
-
-class UnexpectedAnswer(SyncStop):
-    """Raised for an answer of a status, or a body of a shape, not expected."""
 
 
 def _where(method: str, url: str) -> str:

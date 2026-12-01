@@ -65,10 +65,12 @@ FETCH has a target, a RENAME a source and a target, an ARCHIVE a source
 neither. An ARCHIVE of a file the store knows as held at that place has the
 file's id. The record of an entry that is no record's (an entry directly in
 the mirror, or in a folder not named by a record's id in decimal, such as
-``abc`` or ``007``) is :data:`NO_RECORD`. The actions come ordered by
-record, kind (``model.ACTION_KINDS``), target or source, reason and file.
+``abc`` or ``007``) is :data:`~geotech_extract.sync.folder.NO_RECORD`. The
+actions come ordered by record, kind (``model.ACTION_KINDS``), target or
+source, reason and file. The mirror is read by
+:func:`~geotech_extract.sync.folder.scan`.
 
-The comparison stops with :class:`~geotech_extract.sync.client.SyncStop`
+The comparison stops with :class:`~geotech_extract.sync.errors.SyncStop`
 when it meets what it was not built for: a record known as listed that the
 listing lacks and that still answers when asked for directly, or that the
 run did not ask for; a file id that the listing gives to two records, or
@@ -77,31 +79,24 @@ that the store does not have at ``mirror/<record>/<stored name>``, or two
 held files at one place; a mirror that is not a folder, a folder inside a
 folder of the mirror, or a name in the mirror that a plan cannot hold (not
 UTF-8, or with a tab or a line break). A listed name that cannot be stored
-raises :class:`~geotech_extract.sync.names.UnstorableName`.
+raises :class:`~geotech_extract.sync.errors.UnstorableName`.
 """
 
 import hashlib
 import json
 import logging
-import os
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from geotech_extract.sync import model
-from geotech_extract.sync.client import SyncStop
+from geotech_extract.sync import folder, model
+from geotech_extract.sync.errors import SyncStop, UnstorableName
+from geotech_extract.sync.folder import Entry
 from geotech_extract.sync.model import Action, KnownFile, ListedFile, ListedRecord
-from geotech_extract.sync.names import UnstorableName, stored_names
+from geotech_extract.sync.names import stored_names
 from geotech_extract.sync.store import Store
 
 _log = logging.getLogger(__name__)
-
-NO_RECORD = 0
-"""The record of an action on an entry of the mirror that is no record's.
-
-Record ids are 1 or more; 0 stands for an entry directly in the mirror, or
-in a folder whose name is not a record's id in decimal.
-"""
 
 NEW_RECORD = "new record"
 """A record the store does not know."""
@@ -179,22 +174,6 @@ class _Known:
     fields: bytes
 
 
-@dataclass(frozen=True, slots=True)
-class _Entry:
-    """An entry of a folder of the mirror.
-
-    Attributes
-    ----------
-    name : str
-        Its name.
-    regular : bool
-        Whether it is a regular file (a symbolic link is not followed).
-    """
-
-    name: str
-    regular: bool
-
-
 def _fields_digest(fields: Mapping[str, object]) -> bytes:
     """Digest a record's fields as JSON values.
 
@@ -212,100 +191,6 @@ def _fields_digest(fields: Mapping[str, object]) -> bytes:
     """
     text = json.dumps(fields, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("ascii")).digest()
-
-
-def _record_of(name: str) -> int:
-    """Tell the record a folder of the mirror is named by.
-
-    Parameters
-    ----------
-    name : str
-        The folder's name.
-
-    Returns
-    -------
-    int
-        The record's id, if the name is an id of 1 or more in decimal
-        (ASCII digits, no leading zero); else :data:`NO_RECORD`.
-    """
-    if name.isascii() and name.isdigit() and not name.startswith("0"):
-        return int(name)
-    return NO_RECORD
-
-
-def _check_name(relative: str) -> None:
-    """Stop at a name of the mirror that a plan cannot hold.
-
-    Parameters
-    ----------
-    relative : str
-        The entry's path, relative to the source's folder.
-
-    Raises
-    ------
-    SyncStop
-        If the path is not UTF-8 (a name of undecodable bytes), or holds a
-        tab or a line break.
-    """
-    try:
-        relative.encode("utf-8")
-    except UnicodeEncodeError:
-        raise SyncStop(
-            f"the mirror holds {relative!r}, whose name is not UTF-8: a plan cannot"
-            " hold it"
-        ) from None
-    if "\t" in relative or relative.splitlines() != [relative]:
-        raise SyncStop(
-            f"the mirror holds {relative!r}, whose name has a tab or a line break:"
-            " a plan cannot hold it"
-        )
-
-
-def _scan(mirror: Path) -> tuple[list[str], dict[str, list[_Entry]]]:
-    """Read the names in the mirror, once.
-
-    Parameters
-    ----------
-    mirror : Path
-        The mirror's folder.
-
-    Returns
-    -------
-    tuple[list[str], dict[str, list[_Entry]]]
-        The names of the entries directly in the mirror that are not
-        folders, and, for each folder, by name, its entries.
-
-    Raises
-    ------
-    SyncStop
-        If the mirror is not a folder, a folder of it holds a folder, or a
-        name cannot be held by a plan.
-    """
-    if not mirror.is_dir():
-        raise SyncStop(f"the mirror {mirror} is not a folder")
-    loose: list[str] = []
-    folders: dict[str, list[_Entry]] = {}
-    with os.scandir(mirror) as entries:
-        for entry in entries:
-            _check_name(f"mirror/{entry.name}")
-            if not entry.is_dir(follow_symlinks=False):
-                loose.append(entry.name)
-                continue
-            inside: list[_Entry] = []
-            with os.scandir(entry.path) as inner_entries:
-                for inner in inner_entries:
-                    relative = f"mirror/{entry.name}/{inner.name}"
-                    _check_name(relative)
-                    if inner.is_dir(follow_symlinks=False):
-                        raise SyncStop(
-                            f"the mirror holds a folder inside a folder, {relative}:"
-                            " the sync was not built for that"
-                        )
-                    inside.append(
-                        _Entry(inner.name, inner.is_file(follow_symlinks=False))
-                    )
-            folders[entry.name] = inside
-    return loose, folders
 
 
 def missing_records(store: Store, run_id: int) -> list[int]:
@@ -372,7 +257,7 @@ class _Comparison:
         self._store = store
         self._run_id = run_id
         self._types = types
-        self._loose, self._folders = _scan(mirror)
+        self._loose, self._folders = folder.scan(mirror)
         self._known = {
             known.record_id: _Known(
                 known.status,
@@ -408,7 +293,7 @@ class _Comparison:
             held file is at that place.
         """
         name = known.stored_name
-        if name is None or known.place != f"mirror/{known.record_id}/{name}":
+        if name is None or known.place != folder.place(known.record_id, name):
             raise SyncStop(
                 f"file {known.file_id} is held, but the store has it at"
                 f" {known.place!r} under the name {name!r}, not at"
@@ -495,7 +380,7 @@ class _Comparison:
         """
         self._actions.append(Action(kind, record_id, file_id, source, target, reason))
 
-    def _entries(self, record_id: int) -> list[_Entry]:
+    def _entries(self, record_id: int) -> list[Entry]:
         """Give the entries of a record's folder.
 
         Parameters
@@ -505,20 +390,20 @@ class _Comparison:
 
         Returns
         -------
-        list[_Entry]
+        list[Entry]
             The entries of ``mirror/<record>``; none if there is no such
             folder.
         """
         return self._folders.get(str(record_id), [])
 
-    def _held_there(self, record_id: int, entry: _Entry) -> KnownFile | None:
+    def _held_there(self, record_id: int, entry: Entry) -> KnownFile | None:
         """Find the held file an entry of a record's folder is.
 
         Parameters
         ----------
         record_id : int
             The record whose folder holds the entry.
-        entry : _Entry
+        entry : Entry
             The entry.
 
         Returns
@@ -534,8 +419,8 @@ class _Comparison:
     def _archive_entries(
         self,
         record_id: int,
-        folder: str,
-        entries: Sequence[_Entry],
+        folder_name: str,
+        entries: Sequence[Entry],
         reason: str,
         *,
         unknown_only: bool = False,
@@ -546,9 +431,9 @@ class _Comparison:
         ----------
         record_id : int
             The record the actions are of.
-        folder : str
+        folder_name : str
             The folder's name.
-        entries : Sequence[_Entry]
+        entries : Sequence[Entry]
             Its entries.
         reason : str
             Why they go.
@@ -564,7 +449,7 @@ class _Comparison:
                 record_id,
                 reason,
                 file_id=None if held is None else held.file_id,
-                source=f"mirror/{folder}/{entry.name}",
+                source=f"mirror/{folder_name}/{entry.name}",
             )
 
     def _take_out(
@@ -672,14 +557,14 @@ class _Comparison:
         else:
             self._archive_entries(record_id, str(record_id), entries, UNKNOWN_TO_STORE)
 
-    def _compare_files(self, listed: ListedRecord, entries: Sequence[_Entry]) -> None:
+    def _compare_files(self, listed: ListedRecord, entries: Sequence[Entry]) -> None:
         """Compare the files of a listed record of a configured type.
 
         Parameters
         ----------
         listed : ListedRecord
             The record, as listed.
-        entries : Sequence[_Entry]
+        entries : Sequence[Entry]
             The entries of its folder.
 
         Raises
@@ -711,7 +596,7 @@ class _Comparison:
                     self._take_out(known, present, FLAGGED_DELETED)
                 continue
             name = names[file_id]
-            target = f"mirror/{record_id}/{name}"
+            target = folder.place(record_id, name)
             if known is None:
                 reason = NEW_FILE
             elif known.status == model.TO_FETCH:
@@ -818,19 +703,22 @@ class _Comparison:
         The held files of a record known as not listed are left to
         :meth:`_compare_not_listed`.
         """
-        for folder, entries in self._folders.items():
-            record_id = _record_of(folder)
+        for folder_name, entries in self._folders.items():
+            record_id = folder.record_of(folder_name)
             known = self._known.get(record_id)
             if record_id in self._listed or (
                 known is not None and known.status == model.LISTED
             ):
                 continue
             self._archive_entries(
-                record_id, folder, entries, UNKNOWN_TO_STORE, unknown_only=True
+                record_id, folder_name, entries, UNKNOWN_TO_STORE, unknown_only=True
             )
         for name in self._loose:
             self._add(
-                model.ARCHIVE, NO_RECORD, UNKNOWN_TO_STORE, source=f"mirror/{name}"
+                model.ARCHIVE,
+                folder.NO_RECORD,
+                UNKNOWN_TO_STORE,
+                source=f"mirror/{name}",
             )
 
 

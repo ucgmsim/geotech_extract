@@ -20,12 +20,11 @@ from geotech_extract.sync.client import (
     NzgdApi,
     Refused,
     Response,
-    SyncStop,
     TransportError,
-    UnexpectedAnswer,
     UrllibTransport,
     sendable_key,
 )
+from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.store import Store
 from tests.sync.fake_api import (
     KEY,

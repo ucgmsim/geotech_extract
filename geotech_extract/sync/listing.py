@@ -9,7 +9,7 @@ record it added; the count before is the one it asked first.
 
 :func:`parse_record` reads a row of a page. A row, or a file entry of a
 record whose files are kept, that lacks what the sync needs stops the run
-with :class:`~geotech_extract.sync.client.UnexpectedAnswer`: the words say
+with :class:`~geotech_extract.sync.errors.UnexpectedAnswer`: the words say
 what was expected and where (the record, the entry, the field), and hold
 nothing else of the answer.
 """
@@ -19,7 +19,8 @@ import math
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from geotech_extract.sync.client import NzgdApi, SyncStop, UnexpectedAnswer
+from geotech_extract.sync.client import NzgdApi
+from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.model import ListedFile, ListedRecord
 from geotech_extract.sync.store import Store
 

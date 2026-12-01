@@ -22,9 +22,8 @@ from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
 from geotech_extract.sync import run as sync_run
-from geotech_extract.sync.client import SyncStop
+from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import has_root, source_layout
-from geotech_extract.sync.names import UnstorableName
 from geotech_extract.sync.store import StoreError
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
 
@@ -477,7 +476,6 @@ def sync_run_command(
         MissingSecretError,
         SyncStop,
         StoreError,
-        UnstorableName,
     ) as error:
         typer.echo(redact(f"Error: {error}"), err=True)
         raise typer.Exit(code=1) from error
