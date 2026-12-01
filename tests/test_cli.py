@@ -939,6 +939,92 @@ def test_gex_sync_baseline_after_the_apply_says_it_was_applied(
     assert fake.requests[asked:] == []
 
 
+def test_gex_sync_baseline_abandon_needs_no_mirror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    abandoned: list[tuple[object, ...]] = []
+    baselines: list[object] = []
+    monkeypatch.setattr(adopt, "abandon", lambda *a, **k: abandoned.append((*a, k)))
+    monkeypatch.setattr(adopt, "baseline", lambda *a, **k: baselines.append(k))
+
+    result = runner.invoke(app, ["sync", "baseline", str(ws.root), "--abandon"])
+
+    assert result.exit_code == 0, result.output
+    assert abandoned == [(ws, load_config(ws.config_path), {})]
+    assert baselines == []
+
+
+def test_gex_sync_baseline_abandon_with_apply_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    called: list[object] = []
+    monkeypatch.setattr(adopt, "abandon", lambda *a, **k: called.append(k))
+    monkeypatch.setattr(adopt, "baseline", lambda *a, **k: called.append(k))
+
+    result = runner.invoke(
+        app,
+        ["sync", "baseline", str(ws.root), "--mirror", str(tmp_path), "--abandon"]
+        + ["--apply"],
+    )
+
+    assert result.exit_code == 2
+    words = " ".join(result.output.replace("│", " ").split())
+    assert "--abandon and --apply" in words
+    assert called == []
+
+
+def test_gex_sync_baseline_abandon_ends_a_stop_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+
+    result = runner.invoke(app, ["sync", "baseline", str(ws.root), "--abandon"])
+
+    _assert_one_line(result)
+    assert "no baseline is unfinished" in result.output
+    assert not (ws.root / "data" / "nzgd").exists()
+
+
+def test_the_help_of_gex_sync_baseline_names_abandon() -> None:
+    words = _help("sync", "baseline")
+
+    assert "--abandon" in words
+    assert "End the baseline that has not ended" in words
+
+
+def test_gex_sync_baseline_abandon_after_a_dry_run_lets_a_run_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
+    monkeypatch.setattr(common, "default_transport", lambda: fake)
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+    held, names = _held_folder(tmp_path)
+    given = ["--mirror", str(held), "--other-names", str(names)]
+    assert runner.invoke(app, ["sync", "baseline", str(ws.root), *given]).exit_code == 0
+    refused = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
+    _assert_one_line(refused)
+    assert "gex sync baseline --abandon" in refused.output
+    asked = len(fake.requests)
+    monkeypatch.delenv("NZGD_API_KEY")
+
+    result = runner.invoke(app, ["sync", "baseline", str(ws.root), "--abandon"])
+
+    assert result.exit_code == 0, result.output
+    assert len(result.stdout.splitlines()) == 1
+    assert "abandoned at phase plan" in result.stdout
+    assert fake.requests[asked:] == []
+    assert (held / "1" / "old name.pdf").read_bytes() == b"made up"
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+    run = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
+    assert run.exit_code == 0, run.output
+    dry = runner.invoke(app, ["sync", "baseline", str(ws.root), *given])
+    assert dry.exit_code == 0, dry.output
+    assert "baseline " in dry.stdout
+
+
 def test_gex_sync_baseline_with_a_mirror_in_the_sources_folder_exits_with_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

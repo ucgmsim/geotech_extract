@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from geotech_extract.sync.times import UTC_FORMAT, utc_of_listed, utc_seconds, utc_text
@@ -33,6 +35,27 @@ def test_a_listed_time_with_an_offset_is_written_in_utc_to_the_second(
     listed: str, written: str
 ) -> None:
     assert utc_of_listed(listed) == written
+
+
+@pytest.mark.parametrize(
+    ("listed", "written"),
+    [
+        # What a .NET service gives for a date never set.
+        ("0001-01-01T00:00:00Z", "0001-01-01T00:00:00Z"),
+        ("0001-01-01T00:00:00.0000000+00:00", "0001-01-01T00:00:00Z"),
+        ("0042-06-01T12:00:00-01:00", "0042-06-01T13:00:00Z"),
+        ("0999-12-31T23:59:59.9Z", "0999-12-31T23:59:59Z"),
+    ],
+)
+def test_a_listed_time_before_the_year_1000_keeps_four_digits_of_its_year(
+    listed: str, written: str
+) -> None:
+    assert utc_of_listed(listed) == written
+    # The store's check of a time in UTC: four digits of the year.
+    assert re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", written
+    )
+    assert utc_seconds(written) < utc_seconds("1000-01-01T00:00:00Z")
 
 
 @pytest.mark.parametrize(

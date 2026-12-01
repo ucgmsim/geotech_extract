@@ -26,7 +26,8 @@ The tables and their columns are described in
 
 The methods of this module write the runs, events, requests, listings,
 misses, plans and the progress of a plan, and the rows of ``record`` and
-``file`` (:meth:`Store.put_records`, :meth:`Store.put_files`, a file's hash).
+``file`` (:meth:`Store.put_records`, :meth:`Store.put_files`, a file's hash);
+:meth:`Store.check_rows` puts such rows to the store's checks and keeps none.
 A run that has ended takes no more listing, misses, plan, counts, records
 or marks of actions done, but events; a plan is not replaced once one of its
 actions is done or its run has reached ``APPLY``, a run that has reached
@@ -98,6 +99,10 @@ number of more than 64 bits, a text that is not UTF-8."""
 
 class StoreError(RuntimeError):
     """Raised when the store cannot be opened, or refuses what it is given."""
+
+
+class RowRefused(StoreError):  # noqa: N818 - the name the store's checks give it
+    """Raised when the store refuses a row put to its checks; its words name the row."""
 
 
 def _known_file(row: tuple[Any, ...]) -> KnownFile:
@@ -217,6 +222,122 @@ def _sqlite_says(error: sqlite3.Error) -> str:
     if name == "SQLITE_CORRUPT":
         return f"{error} (the store is damaged)"
     return str(error)
+
+
+_PUT_RECORD = (
+    "INSERT INTO record (record_id, type, fields, created_at, status,"
+    " first_seen_run, last_seen_run, first_missed_run)"
+    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    " ON CONFLICT (record_id) DO UPDATE SET type = excluded.type,"
+    " fields = excluded.fields, created_at = excluded.created_at,"
+    " status = excluded.status,"
+    " first_seen_run = coalesce(record.first_seen_run,"
+    " excluded.first_seen_run),"
+    f" last_seen_run = CASE WHEN excluded.status = '{model.LISTED}'"
+    " THEN excluded.last_seen_run"
+    " ELSE coalesce(record.last_seen_run, excluded.last_seen_run) END,"
+    " first_missed_run = excluded.first_missed_run"
+)
+"""The statement that writes a record as a run knows it, in place of its row
+(:meth:`Store.put_records`); its values are :func:`_record_values`."""
+
+_PUT_FILE = (
+    f"INSERT INTO file ({', '.join(_KNOWN_FILE_NAMES)})"
+    f" VALUES ({', '.join('?' for _ in _KNOWN_FILE_NAMES)})"
+    f" ON CONFLICT ({', '.join(_KNOWN_FILE_KEY)}) DO UPDATE SET "
+    + ", ".join(
+        f"{name} = excluded.{name}"
+        for name in _KNOWN_FILE_NAMES
+        if name not in _KNOWN_FILE_KEY
+    )
+)
+"""The statement that writes a file as known, in place of the row of its record
+and file id (:meth:`Store.put_files`); its values are :func:`_file_values`."""
+
+
+def _record_values(run_id: int, record: KnownRecord, refusal: str) -> tuple[Any, ...]:
+    """Give the values of :data:`_PUT_RECORD` for a record.
+
+    Parameters
+    ----------
+    run_id : int
+        The run that writes it: a record ``LISTED`` was seen by it.
+    record : KnownRecord
+        The record.
+    refusal : str
+        What the store says, before why, if its fields cannot be written.
+
+    Returns
+    -------
+    tuple[Any, ...]
+        The values, in the statement's order.
+
+    Raises
+    ------
+    StoreError
+        If its fields are not a mapping of JSON values.
+    """
+    listed = record.status == model.LISTED
+    return (
+        record.record_id,
+        record.type,
+        _fields_json(record.record_id, record.fields, refusal),
+        record.created_at,
+        record.status,
+        run_id if listed else record.first_seen_run,
+        run_id if listed else record.last_seen_run,
+        record.first_missed_run,
+    )
+
+
+def _file_values(known: KnownFile) -> tuple[Any, ...]:
+    """Give the values of :data:`_PUT_FILE` for a file.
+
+    Parameters
+    ----------
+    known : KnownFile
+        The file.
+
+    Returns
+    -------
+    tuple[Any, ...]
+        Every column ``KnownFile`` carries, in the statement's order.
+    """
+    return tuple(getattr(known, name) for name in _KNOWN_FILE_NAMES)
+
+
+def _check_row(
+    connection: sqlite3.Connection,
+    statement: str,
+    values: tuple[Any, ...],
+    what: str,
+) -> None:
+    """Write one row in a transaction that will be rolled back, naming it if refused.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The store's connection, in the transaction.
+    statement : str
+        :data:`_PUT_RECORD` or :data:`_PUT_FILE`.
+    values : tuple[Any, ...]
+        The row's values.
+    what : str
+        The row, for the words: ``record <id>``, ``file <id> of record <id>``.
+
+    Raises
+    ------
+    RowRefused
+        If SQLite refuses the row, or a value is one it cannot hold.
+    """
+    try:
+        connection.execute(statement, values)
+    except sqlite3.Error as error:
+        raise RowRefused(f"the store refuses {what}: {_sqlite_says(error)}") from error
+    except _UNHOLDABLE as error:
+        raise RowRefused(
+            f"the store refuses {what}: a value is one SQLite cannot hold ({error})"
+        ) from error
 
 
 class Store:
@@ -1294,35 +1415,11 @@ class Store:
             records is kept.
         """
         refusal = f"cannot put records for run {run_id}"
-        listed = model.LISTED
         with self._transaction(refusal) as connection:
             self._require_unfinished(run_id)
             connection.executemany(
-                "INSERT INTO record (record_id, type, fields, created_at, status,"
-                " first_seen_run, last_seen_run, first_missed_run)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT (record_id) DO UPDATE SET type = excluded.type,"
-                " fields = excluded.fields, created_at = excluded.created_at,"
-                " status = excluded.status,"
-                " first_seen_run = coalesce(record.first_seen_run,"
-                " excluded.first_seen_run),"
-                f" last_seen_run = CASE WHEN excluded.status = '{listed}'"
-                " THEN excluded.last_seen_run"
-                " ELSE coalesce(record.last_seen_run, excluded.last_seen_run) END,"
-                " first_missed_run = excluded.first_missed_run",
-                (
-                    (
-                        record.record_id,
-                        record.type,
-                        _fields_json(record.record_id, record.fields, refusal),
-                        record.created_at,
-                        record.status,
-                        run_id if record.status == listed else record.first_seen_run,
-                        run_id if record.status == listed else record.last_seen_run,
-                        record.first_missed_run,
-                    )
-                    for record in records
-                ),
+                _PUT_RECORD,
+                (_record_values(run_id, record, refusal) for record in records),
             )
 
     def put_files(self, files: Iterable[KnownFile]) -> None:
@@ -1344,23 +1441,65 @@ class Store:
             If a file's record is not known, or a value is one its column
             refuses. None of the files is kept.
         """
-        names = ", ".join(_KNOWN_FILE_NAMES)
-        marks = ", ".join("?" for _ in _KNOWN_FILE_NAMES)
-        updates = ", ".join(
-            f"{name} = excluded.{name}"
-            for name in _KNOWN_FILE_NAMES
-            if name not in _KNOWN_FILE_KEY
-        )
-        key = ", ".join(_KNOWN_FILE_KEY)
         with self._transaction("cannot put files") as connection:
-            connection.executemany(
-                f"INSERT INTO file ({names}) VALUES ({marks})"
-                f" ON CONFLICT ({key}) DO UPDATE SET {updates}",
-                (
-                    tuple(getattr(known, name) for name in _KNOWN_FILE_NAMES)
-                    for known in files
-                ),
-            )
+            connection.executemany(_PUT_FILE, (_file_values(known) for known in files))
+
+    def check_rows(
+        self,
+        run_id: int,
+        records: Iterable[KnownRecord],
+        files: Iterable[KnownFile],
+    ) -> None:
+        """Put rows of ``record`` and ``file`` to the store's checks, keeping none.
+
+        The rows are written as :meth:`put_records` and :meth:`put_files`
+        write them, by the same statements, the records first, in one
+        transaction that is always rolled back: the store is left as it was,
+        whether they pass or not. Rows that pass are rows those two methods
+        take, called in that order on the store as it is.
+
+        Parameters
+        ----------
+        run_id : int
+            The run that would write them.
+        records : Iterable[KnownRecord]
+            The records, read once.
+        files : Iterable[KnownFile]
+            The files, read once.
+
+        Raises
+        ------
+        RowRefused
+            At the first row the store refuses (a value its column refuses, a
+            record's fields that are not JSON, a value SQLite cannot hold, a
+            file of a record not known, a run that is not there), naming the
+            record, or the file and its record, and why.
+        StoreError
+            If there is no such run, or it has ended, or the store cannot be
+            written (it is held by another, or cannot be written by this
+            user).
+        """
+        refusal = f"cannot check the rows of run {run_id}"
+        connection = self._connection
+        with self._refusing(refusal):
+            connection.execute("BEGIN IMMEDIATE")
+        try:
+            self._require_unfinished(run_id)
+            for record in records:
+                what = f"record {record.record_id}"
+                try:
+                    values = _record_values(run_id, record, f"the store refuses {what}")
+                except StoreError as error:
+                    raise RowRefused(str(error)) from error
+                _check_row(connection, _PUT_RECORD, values, what)
+            for known in files:
+                what = f"file {known.file_id} of record {known.record_id}"
+                _check_row(connection, _PUT_FILE, _file_values(known), what)
+        finally:
+            # A rollback that fails leaves nothing committed either.
+            with suppress(sqlite3.Error):
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
 
     def set_file_hash(
         self, record_id: int, file_id: str, *, bytes: int, sha256: str

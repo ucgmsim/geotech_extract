@@ -17,7 +17,7 @@ from geotech_extract.sync.model import (
     ListedRecord,
     Run,
 )
-from geotech_extract.sync.store import SCHEMA_VERSION, Store, StoreError
+from geotech_extract.sync.store import SCHEMA_VERSION, RowRefused, Store, StoreError
 
 NOW = "2026-12-01T10:20:30Z"
 LATER = "2026-12-01T11:00:00Z"
@@ -1469,6 +1469,216 @@ def test_actions_of_a_run_that_has_ended_are_not_marked(tmp_path: Path) -> None:
             store.mark_actions_done(7, [1], LATER)
 
         assert len(store.pending_actions(run.run_id)) == 4
+
+
+# Rows put to the store's checks and not kept.
+
+
+def _every_table(store: Store) -> dict[str, list[tuple[object, ...]]]:
+    """Every row of every table of the store, the table's order aside."""
+    connection = store.connection_for_tests
+    tables = [
+        name
+        for (name,) in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+        )
+    ]
+    assert {"record", "file", "run", "event", "action"} <= set(tables)
+    return {
+        table: sorted(connection.execute(f"SELECT * FROM {table}"), key=repr)
+        for table in tables
+    }
+
+
+def _a_store(path: Path, *, holding: bool) -> tuple[Store, int]:
+    """A store with an unfinished baseline; ``holding``: rows in every table
+    the sync writes, a run ended before it among them."""
+    store = Store(path)
+    if holding:
+        before = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+        store.add_listed_page(
+            before.run_id, [_record(3, _listed_file(FILE_A, "a.pdf"))]
+        )
+        store.note_miss(before.run_id, 8, False)
+        store.set_counts(before.run_id, before=1, after=1)
+        store.put_records(before.run_id, [_known_record(3), _known_record(4)])
+        store.put_files([_known_file(FILE_A, 3), _known_file(FILE_B, 4)])
+        _plan(store, before.run_id)
+        store.mark_actions_done(before.run_id, [1], LATER)
+        store.add_event(before.run_id, "made up", "an event", now=NOW)
+        store.add_request(1_700_000_000.5)
+        store.set_not_before(1_700_000_300.5)
+        _end(store, before.run_id)
+    run = store.begin_run("baseline", "1.2.3", LATER, types=TYPES)
+    return store, run.run_id
+
+
+ROWS_THAT_PASS = (
+    [
+        _known_record(3, fields=_fields(3, Remarks="changed")),
+        _known_record(5, status=model.NOT_LISTED, created_at=None),
+        _known_record(6, created_at="0001-01-01T00:00:00Z"),
+    ],
+    [
+        _known_file(FILE_A, 3, sha256=None),
+        _known_file(FILE_C, 6),
+        _bare_file(FILE_B, 6, "b.pdf", listed=True, status=model.TO_FETCH),
+    ],
+)
+"""Records and files the store takes: record 3 is known already, if the store
+holds rows; record 6 was created in the year 1."""
+
+
+@pytest.mark.parametrize("holding", [False, True], ids=["empty", "holding rows"])
+def test_rows_the_store_takes_pass_its_checks_and_nothing_is_kept(
+    tmp_path: Path, holding: bool
+) -> None:
+    store, run_id = _a_store(tmp_path / "sync.sqlite", holding=holding)
+    with store:
+        before = _every_table(store)
+        records, files = ROWS_THAT_PASS
+
+        store.check_rows(run_id, iter(records), iter(files))
+
+        assert not store.connection_for_tests.in_transaction
+        assert _every_table(store) == before
+        # The rows that passed are the rows put_records and put_files keep.
+        store.put_records(run_id, records)
+        store.put_files(files)
+        assert len(list(store.known_files())) == (4 if holding else 3)
+
+
+_REFUSED = [
+    (
+        [_known_record(5), _known_record(6, created_at="1-01-01T00:00:00Z")],
+        [],
+        "record 6: CHECK constraint failed: created_at",
+    ),
+    (
+        [_known_record(5), _known_record(6, fields={"Remarks": float("nan")})],
+        [],
+        "record 6: the fields of record 6 are not JSON",
+    ),
+    (
+        [_known_record(5), _known_record(6, status="gone")],
+        [],
+        "record 6: CHECK constraint failed: status",
+    ),
+    (
+        [_known_record(5), _known_record(6, first_missed_run=99)],
+        [],
+        "record 6: FOREIGN KEY constraint failed",
+    ),
+    (
+        [_known_record(5), _known_record(6, type="")],
+        [],
+        "record 6: CHECK constraint failed: type",
+    ),
+    (
+        [_known_record(5)],
+        [_known_file(FILE_A, 5), _known_file(FILE_B, 9)],
+        f"file {FILE_B} of record 9: FOREIGN KEY constraint failed",
+    ),
+    (
+        [_known_record(5)],
+        [_known_file(FILE_A, 5), _known_file(FILE_B, 5, held_modified_at="1 Dec")],
+        f"file {FILE_B} of record 5: CHECK constraint failed: held_modified_at",
+    ),
+    (
+        [_known_record(5)],
+        [_known_file(FILE_A, 5), _known_file(FILE_B, 5, sha256="AB" * 32)],
+        f"file {FILE_B} of record 5: CHECK constraint failed: sha256",
+    ),
+    (
+        [_known_record(5)],
+        [_known_file(FILE_A, 5), _known_file(FILE_B, 5, bytes=2**70)],
+        f"file {FILE_B} of record 5: a value is one SQLite cannot hold",
+    ),
+    (
+        [_known_record(5), _known_record(6, created_at="1 Dec")],
+        [_known_file(FILE_B, 9)],
+        "record 6: CHECK constraint failed: created_at",
+    ),
+]
+
+
+@pytest.mark.parametrize("holding", [False, True], ids=["empty", "holding rows"])
+@pytest.mark.parametrize(
+    ("records", "files", "words"),
+    _REFUSED,
+    ids=[
+        "a time of the year 1 unpadded",
+        "fields not JSON",
+        "status",
+        "run that is not there",
+        "type",
+        "file of a record not known",
+        "file's time",
+        "hash",
+        "a value SQLite cannot hold",
+        "the first refused is named",
+    ],
+)
+def test_rows_the_store_refuses_are_named_and_nothing_is_kept(
+    tmp_path: Path,
+    holding: bool,
+    records: list[KnownRecord],
+    files: list[KnownFile],
+    words: str,
+) -> None:
+    store, run_id = _a_store(tmp_path / "sync.sqlite", holding=holding)
+    with store:
+        before = _every_table(store)
+
+        with pytest.raises(RowRefused) as raised:
+            store.check_rows(run_id, records, files)
+
+        assert str(raised.value).startswith(f"the store refuses {words}")
+        assert len(str(raised.value).splitlines()) == 1
+        assert isinstance(raised.value, StoreError)
+        assert not store.connection_for_tests.in_transaction
+        assert _every_table(store) == before
+        # put_records and put_files, as the apply calls them, refuse them too.
+        with pytest.raises(StoreError):
+            store.put_records(run_id, records)
+            store.put_files(files)
+
+
+def test_rows_are_not_checked_for_a_run_that_has_ended_or_is_not_there(
+    tmp_path: Path,
+) -> None:
+    store, run_id = _a_store(tmp_path / "sync.sqlite", holding=True)
+    with store:
+        _end(store, run_id)
+        before = _every_table(store)
+
+        for run, words in ((run_id, f"run {run_id} has ended"), (7, "no run 7")):
+            with pytest.raises(StoreError, match=words) as raised:
+                store.check_rows(run, [_known_record(5)], [])
+
+            assert not isinstance(raised.value, RowRefused)
+        assert not store.connection_for_tests.in_transaction
+        assert _every_table(store) == before
+
+
+def test_rows_checked_while_another_holds_the_store_are_a_store_error(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sync.sqlite"
+    store, run_id = _a_store(path, holding=False)
+    other = sqlite3.connect(path, isolation_level=None, timeout=0)
+    with store:
+        store.connection_for_tests.execute("PRAGMA busy_timeout = 0")
+        other.execute("BEGIN IMMEDIATE")
+        try:
+            with pytest.raises(StoreError, match="cannot check the rows") as raised:
+                store.check_rows(run_id, [_known_record(5)], [])
+        finally:
+            other.execute("ROLLBACK")
+            other.close()
+
+        assert not isinstance(raised.value, RowRefused)
+        assert not store.connection_for_tests.in_transaction
 
 
 # What SQLite refuses leaves the store in words of its own.

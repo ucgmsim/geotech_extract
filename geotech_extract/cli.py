@@ -565,19 +565,21 @@ def sync_run_command(
     "recorded and hashed in the store, and the catalog of records is written "
     "into state/. An apply that stops is taken up by the next. Only for a sync "
     "store that knows no record yet. The API key is read from NZGD_API_KEY, and "
-    "only when a request must be made: --apply makes none.",
+    "only when a request must be made: --apply makes none. With --abandon, end "
+    "the baseline unapplied while its folder has not moved.",
 )
 def sync_baseline_command(
+    ctx: typer.Context,
     workspace: WorkspaceArgument,
     mirror: Annotated[
-        Path,
+        Path | None,
         typer.Option(
             "--mirror",
             help="The folder of files held before the sync: a folder for each "
             "record, named by its id. It must be outside the source's folder "
-            "and on its filesystem.",
+            "and on its filesystem. Needed, but with --abandon.",
         ),
-    ],
+    ] = None,
     other_names: Annotated[
         Path | None,
         typer.Option(
@@ -609,32 +611,68 @@ def sync_baseline_command(
             "moves. It makes no request.",
         ),
     ] = False,
+    abandon: Annotated[
+        bool,
+        typer.Option(
+            "--abandon",
+            help="End the baseline that has not ended, unapplied: one whose dry "
+            "run has stopped or made its plan, or whose apply stopped before "
+            "the folder moved. It is ended as stopped; nothing is moved, no key "
+            "is read and no request made. A dry run then begins a new baseline, "
+            "which lists again, and gex sync run is no longer held back by it. "
+            "Once the folder has moved, --apply takes the baseline up instead.",
+        ),
+    ] = False,
 ) -> None:
     """Plan the adoption of a folder of files held before the sync, or carry it out.
 
     Parameters
     ----------
+    ctx : typer.Context
+        The command's context, which refuses options that do not go together.
     workspace : Path
         The workspace directory; its configuration names the source.
-    mirror : Path
-        The folder of files held before the sync.
+    mirror : Path or None
+        The folder of files held before the sync; needed but with
+        ``abandon``.
     other_names : Path or None
         A file of other names the files were held under, if any.
     earlier_catalog : Path or None
         An earlier catalog of records, if any.
     apply : bool
         Carry out the plan the dry run made, or go on with it.
+    abandon : bool
+        End the baseline that has not ended, unapplied
+        (:func:`~geotech_extract.sync.adopt.abandon`); the folder and the
+        files, if given, are not read.
 
     Raises
     ------
+    click.UsageError
+        With status 2, before anything is read, if ``--mirror`` is not given
+        without ``--abandon``, or ``--abandon`` is given with ``--apply``.
     typer.Exit
         With status 1, after printing a one-line message, if the
         configuration is missing or cannot be used, the folder or a file
         cannot be used, the source is held by another, the key is needed and
-        not set, the baseline stops, or the store, the network or the
-        filesystem fails (see :func:`_sync_errors`).
+        not set, the baseline stops or is not abandoned, or the store, the
+        network or the filesystem fails (see :func:`_sync_errors`).
     """
     target = Workspace(workspace)
+    if abandon:
+        if apply:
+            ctx.fail(
+                "--abandon and --apply cannot be given together: --abandon ends"
+                " the baseline unapplied, and --apply carries out its plan"
+            )
+        with _sync_errors():
+            adopt.abandon(target, load_config(target.config_path))
+        return
+    if mirror is None:
+        ctx.fail(
+            "Missing option '--mirror': the folder to adopt is needed, but with"
+            " --abandon"
+        )
     with _sync_errors():
         config = load_config(target.config_path)
         adopt.baseline(

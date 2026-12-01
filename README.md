@@ -688,12 +688,12 @@ below).
 
 Its inputs:
 
-- `--mirror` (required): the folder of files held, a folder for each
-  record named by its id, with files only in it. Give the folder itself,
-  not a symbolic link to it: `--apply` moves that folder. It must be
-  outside the source's folder (`<root>/nzgd/`) and must not hold it, and
-  it must be on the same filesystem, since the plan is carried out by
-  renames.
+- `--mirror` (required, but with `--abandon`): the folder of files held, a
+  folder for each record named by its id, with files only in it. Give the
+  folder itself, not a symbolic link to it: `--apply` moves that folder. It
+  must be outside the source's folder (`<root>/nzgd/`) and must not hold
+  it, and it must be on the same filesystem, since the plan is carried out
+  by renames.
 - `--other-names` (optional): other names files were held under, for a
   copy kept under a name NZGD does not list. UTF-8 text, tab-separated,
   the header `record`, `file_id`, `name`, then a line a name:
@@ -711,7 +711,8 @@ Its inputs:
   baseline, for a person to look, and if there are more of them than
   `max_records_gone` it stops before any is asked (a baseline has no
   `--allow-large-plan`: raise the limit in `config.toml` to let them all be
-  asked for).
+  asked for). Either way the baseline can be abandoned, and the next dry
+  run lists again.
 
 A file is matched within its record's folder, by the name NZGD lists for
 it or one of its other names. Of several copies of a file the newest is
@@ -720,16 +721,19 @@ others go to the archive; so do an empty copy of a file that is not
 empty, a file that answers to two listed files, a file its record does
 not list, every file of a record no longer listed, and every file of a
 folder of no record known (or directly in the folder). A listed file of
-which no copy is kept is to fetch, by the first `gex sync run` after the
-baseline. The folder is checked before anything is asked: a folder inside
-a record's folder, or a name a plan cannot hold, stops the command. Once
-the plan is made, it is looked at as `--apply` will carry it out, the
+which no copy is kept is left to fetch: this version's `gex sync run`
+plans its fetch. The folder is checked before anything is asked: a folder
+inside a record's folder, or a name a plan cannot hold, stops the command.
+Once the plan is made, it is looked at as `--apply` will carry it out, the
 folder standing for the mirror: a folder that cannot be adopted as it is
 stops the dry run, which names the entry (an entry that is neither a file
-nor a symbolic link, such as a named pipe; a folder named `_loose` beside a
-file of the same name directly in the folder, whose places in the archive
-would be one). The plan is left in `plan.tsv` for a person to read; once
-the folder is mended, the next dry run makes it again, asking nothing.
+nor a symbolic link, such as a named pipe; a folder named `_loose` or
+`manifest.tsv` directly in the folder, names the archive keeps for its own,
+which must be renamed). The rows the store is to learn, a record and its
+files, are put to the store's own checks too, and none is kept: a row the
+store would refuse stops the dry run, naming the record. The plan is left
+in `plan.tsv` for a person to read; once the folder is mended, the next dry
+run makes it again, asking nothing.
 
 The report is for the person who decides on the plan. It names the
 baseline and when its listing was made, the folder and the two files, the
@@ -750,12 +754,31 @@ listing is left as it is. It may be given another folder or other files; the rep
 events say so. A baseline begun under other `types` is not taken up: it
 stops the command until `types` is set back. A listing short of NZGD's
 counts ends the baseline, and the next lists again. While a baseline is
-unfinished, `gex sync run` is refused, and the other way round. Once
-`--apply` has begun, and after it, a dry run is refused with the words of
-where the baseline is (being applied, or applied), whatever `--mirror`
-names: the folder has gone into the mirror.
+unfinished, `gex sync run` is refused, and the other way round: `--apply`
+carries the baseline out, and `--abandon` gives it up (see "Abandoning a
+baseline" below). Once `--apply` has begun, and after it, a dry run is
+refused with the words of where the baseline is (being applied, or
+applied), whatever `--mirror` names: the folder has gone into the mirror.
 
 #### Carrying the plan out
+
+Before the first `--apply`:
+
+- **Stop everything that reads or writes the folder**, and start nothing
+  that does until the apply has ended. `--apply` moves the folder, and the
+  source's lock does not guard it: the lock is held by the `gex sync`
+  commands and by a `gex extract` whose configuration sets `source.root`,
+  but a workspace that reads the folder through `files_dir` holds nothing,
+  and its `gex extract` would have the folder moved under it.
+- **There is no undo.** Nothing is deleted, and nothing is put back:
+  `plan.tsv` (beside the report: every rename and archive, from where to
+  where) and the archive's `manifest.tsv` (where each archived file was)
+  are the record a person would undo the apply by, by hand.
+- **On a large folder the apply takes hours**: each file moved flushes two
+  folders to disk, and then every held file is read whole to be hashed.
+  Run it where closing the terminal does not end it (in `tmux` or
+  `screen`, or under `nohup`). An apply that stops, for whatever reason,
+  is taken up by the same command.
 
 ```bash
 gex sync baseline my-workspace --mirror /srv/old_downloads \
@@ -766,16 +789,18 @@ gex sync baseline my-workspace --mirror /srv/old_downloads \
 `--apply` makes no request and needs no key. It takes the inputs of the
 dry run that made the plan, and is refused with others, since every
 `--apply` until the folder has moved makes the plan again from them and
-the folder as it is, and has it looked at as the dry run did: if the
-folder changed after the dry run (a file added, removed or renamed, a copy
-made newer), the plan comes out other, and the apply stops before anything
-is moved. At the first `--apply`, a dry run then makes the plan again, for
-a person to read. Once an `--apply` has begun to carry the plan out (one
-stopped before the folder moved: a rename refused, say), the plan is no
-longer made anew: the folder must be put back as the plan has it, and
-`--apply` given again. It is refused, too, while a record of the earlier
-catalog that the listing lacks answered when it was asked for. Then, in
-order:
+the folder as it is, and has it looked at as the dry run did (by the
+engine, and by the store's checks): if the folder changed after the dry
+run (a file added, removed or renamed, a copy made newer), the plan comes
+out other, and the apply stops before anything is moved. If the first
+`--apply` stops so, make the dry run again: it makes the plan anew from the
+folder as it is, for a person to read before `--apply` is given again. Once
+an `--apply` has begun to carry the plan out (one stopped before the folder
+moved: a rename refused, say), the plan is no longer made anew: the folder
+must be put back as the plan has it and `--apply` given again, or the
+baseline abandoned (below) and a new dry run made. It is refused, too,
+while a record of the earlier catalog that the listing lacks answered when
+it was asked for. Then, in order:
 
 1. The folder itself becomes `<root>/nzgd/mirror`, by one rename, onto a
    mirror that is absent or empty; no link is left at its old path, so that
@@ -801,11 +826,41 @@ order:
 
 Nothing is deleted and nothing is overwritten: a file leaves the mirror
 only for the archive, which only a person deletes. An apply that is
-stopped (a crash, a signal, a full disk) is left where it stopped, and the
-same command goes on from there: no file is moved twice, none is left under
-two names, and the store ends as it would have. Once applied, the baseline
-is done: another `gex sync baseline` is refused, and the files to fetch are
-the first `gex sync run`'s.
+stopped (a crash, a signal, a closed terminal, a full disk) is left where
+it stopped, and the same command goes on from there: no file is moved
+twice, none is left under two names, and the store ends as it would have.
+Once applied, the baseline is done: another `gex sync baseline` is
+refused, and the files to fetch are left to fetch (this version's
+`gex sync run` plans their fetch).
+
+After the apply the folder is gone from its old path: it is the mirror,
+`<root>/nzgd/mirror`, and whatever still reads the old path fails. A
+workspace that read the folder must name the new places in its
+`config.toml`, since in this version `files_dir` and
+`investigation_catalog` do not follow `root`:
+
+```toml
+[source]
+files_dir = "<root>/nzgd/mirror"
+investigation_catalog = "<root>/nzgd/state/investigation_catalog.csv.gz"
+```
+
+#### Abandoning a baseline
+
+```bash
+gex sync baseline my-workspace --abandon
+```
+
+gives up the baseline that has not ended, without applying it: one whose
+dry run stopped or made its plan, or whose `--apply` stopped before the
+folder moved, with nothing of the plan done. It needs no `--mirror`, reads
+no key, neither the folder nor the input files, asks nothing and moves
+nothing; it is not given with `--apply`. The baseline ends as stopped, its note and its events saying it
+was abandoned, and its plan, report and log stay in `state/runs/<run>/`.
+Then `gex sync run` is no longer refused, and the next dry run begins a
+new baseline, which lists NZGD again. Once the folder has moved, a baseline
+is not abandoned: what was moved stays moved, and `--apply` takes the
+baseline up.
 
 ## The databases
 

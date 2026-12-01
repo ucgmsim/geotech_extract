@@ -14,7 +14,9 @@ against a folder before it is moved in.
 **What is accepted.** An archive's source is ``mirror/<record>/<name>``, or,
 for a file of no record (:data:`~geotech_extract.sync.folder.NO_RECORD`),
 ``mirror/<name>`` or ``mirror/<folder>/<name>`` in a folder not named by a
-record's id; its target is not given (the run gives it). A rename's source
+record's id, nor named as the archive's own names (:data:`MANIFEST`,
+:data:`LOOSE`), which its place in the archive would share; its target is
+not given (the run gives it). A rename's source
 and target are both in its record's own folder, ``mirror/<record>/``. No two
 actions share a source, nor a target. An action that is anything else is
 refused before any move of the call (:class:`ApplyStop`, naming it).
@@ -92,6 +94,12 @@ RING_BROKEN = "ring broken"
 """The kind of the event that says a ring of renames was broken."""
 MANIFEST_MENDED = "manifest mended"
 """The kind of the event that says an unfinished last line was cut from the manifest."""
+_RESERVED = {
+    MANIFEST: "the archive's manifest",
+    LOOSE: "the archive's folder of the files directly in the mirror",
+}
+"""The archive's own names in the folder of a run, which no folder of the mirror
+may share: a folder of no record is archived under its own name there."""
 _PROGRESS_EVERY = 10_000
 """How many moves pass between two lines of the log that say how far it is."""
 _MOVING = r"\.[0-9a-f]{8}\.moving"
@@ -106,8 +114,10 @@ def archive_place(run: Run, source: str) -> str:
     """Give the place in the archive of a file that leaves the mirror.
 
     A file directly in the mirror goes to the folder :data:`LOOSE`. A folder
-    of the mirror of that very name would share it: the second file of one
-    name would then be refused by ``move_new``, and the run would stop.
+    of the mirror of that very name would share it, and one named as the
+    manifest (:data:`MANIFEST`) would take the manifest's place: the check
+    of an action refuses an archive from either, before anything moves. A
+    file of either name goes beside the others of its folder.
 
     Parameters
     ----------
@@ -322,9 +332,11 @@ def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
     ------
     ApplyStop
         If a path is missing, out of place, or would leave the source's
-        folder; if an archive has a target; if a rename's target is its
-        source; or if a field of an archive's line of the manifest holds a
-        tab or a line break.
+        folder; if an archive has a target, or its source is in a folder of
+        the mirror named as the archive's own names (:data:`MANIFEST`,
+        :data:`LOOSE`), which would then share them; if a rename's target is
+        its source; or if a field of an archive's line of the manifest holds
+        a tab or a line break.
     """
     named = _named(seq, action)
     if action.source is None:
@@ -352,6 +364,13 @@ def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
                 f"{named}: {path} is not in its record's folder of the mirror"
             )
     if target is None:
+        parts = action.source.split("/")
+        if len(parts) == 3 and parts[1] in _RESERVED:
+            raise ApplyStop(
+                f"{named}: mirror/{parts[1]} is named as {_RESERVED[parts[1]]}, a"
+                " name the archive keeps for its own: the folder must be renamed"
+                " before the mirror can hold it"
+            )
         target = archive_place(run, action.source)
         fields = [target, action.source, action.reason]
         if action.file_id is not None:
@@ -1341,8 +1360,9 @@ def check_plan(
 
     The same code as :func:`carry_out` runs before its first move: every
     archive and rename of the plan is checked (its paths in place, an
-    archive without a target, no two actions with one source or one
-    target, the fields of its manifest line), the events of rings broken
+    archive without a target and not from a folder named as the archive's
+    own names, no two actions with one source or one target, the fields of
+    its manifest line), the events of rings broken
     must match rings of the plan, the folders on the way of the moves still
     to be made must be folders, each chain and ring is judged from the
     folder (a source that is not a file or a symbolic link, a target held

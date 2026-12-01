@@ -38,6 +38,7 @@ from tests.sync.test_baseline_run import (
     F,
     G,
     Site,
+    _a_row_the_store_refuses,
     _earlier,
     _every_outcome,
     _flat,
@@ -326,7 +327,12 @@ def test_the_report_says_what_was_done(
     assert f"{site.layout.archive_dir(RUN) / 'manifest.tsv'}" in part
     assert "3 held files hashed, 28 bytes in all" in part
     assert f"{site.layout.catalog}: 5 records" in part
-    assert "4 files to fetch" in part
+    assert (
+        "4 files to fetch: the baseline's fetches stay pending in it, and the"
+        " files are left to fetch; this version's gex sync run plans their fetch"
+        in part
+    )
+    assert "fetches them" not in flat
     assert "Nothing was changed" not in report
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 1
@@ -390,6 +396,26 @@ def test_after_the_apply_another_apply_or_dry_run_is_refused(
 
     assert site.fake.requests[asked:] == []
     assert _end_state(site) == end
+
+
+def test_a_record_created_in_the_year_1_is_adopted_to_the_end(tmp_path: Path) -> None:
+    # 0001-01-01T00:00:00 is what a .NET service gives for a date never set.
+    rows = [
+        record(1, "CPT", files=[file_entry(A, "a.pdf"), file_entry(B, "b.pdf")]),
+        record(2, "BH", CreatedOn="0001-01-01T00:00:00Z"),
+    ]
+    site = _site(tmp_path, rows)
+    _put(site.held, "1/a.pdf")
+    _put(site.held, "1/old b.pdf")
+    _put(site.held, "1/junk.pdf")
+    site.baseline()
+
+    _apply(site)
+
+    assert site.runs()[0][2] == model.DONE
+    with Store(site.layout.store) as store:
+        created = {known.record_id: known.created_at for known in store.known_records()}
+    assert created[2] == "0001-01-01T00:00:00Z"
 
 
 # What the apply refuses before it moves anything.
@@ -877,6 +903,45 @@ def test_an_apply_whose_rename_was_refused_ends_as_one_that_never_stopped(
         f"The apply began at {utc_text(START)} and ended at {utc_text(START + 600)}"
         in _flat(site.report())
     )
+
+
+@pytest.mark.parametrize("when", ["after the dry run", "while the apply waits"])
+def test_a_row_the_store_refuses_after_the_dry_run_stops_the_apply_before_the_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    site = _planned(tmp_path)
+    if when == "while the apply waits":
+        _refused_rename(site, monkeypatch)
+    files = _tree(site.held, root=site.held)
+    _a_row_the_store_refuses(monkeypatch)
+
+    with pytest.raises(SyncStop) as raised:
+        _apply(site)
+
+    words = str(raised.value)
+    assert words.startswith(
+        f"the folder {site.held} cannot be adopted as it is (the store refuses"
+        " record 2: CHECK constraint failed: created_at"
+    )
+    assert "nothing was moved" in words
+    assert len(words.splitlines()) == 1
+    assert _tree(site.held, root=site.held) == files
+    assert list(site.layout.mirror.iterdir()) == []
+    assert list(site.layout.archive.iterdir()) == []
+    if when == "after the dry run":
+        assert "mend the folder, and make the dry run again" in words
+        assert not (site.run_dir() / adopt.ROWS_FILE).exists()
+        assert site.runs()[0][2] == model.PLAN
+    else:
+        assert "--abandon" in words
+        _not_moved_at_apply(site)
+    assert _kinds_of_events(site)[-1] == "stopped"
+    assert adopt.EVENT_FOLDER_MOVED not in _kinds_of_events(site)
+    monkeypatch.undo()
+
+    _apply(site)
+
+    assert site.runs()[0][2] == model.DONE
 
 
 @pytest.mark.parametrize("when", ["after the dry run", "while the apply waits"])

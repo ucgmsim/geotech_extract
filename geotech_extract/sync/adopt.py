@@ -37,11 +37,14 @@ are absent). In order:
    it as it will carry it out, the folder standing for the mirror
    (:func:`~geotech_extract.sync.apply.check_plan`, which changes nothing):
    a plan it would refuse (an entry that is neither a file nor a symbolic
-   link; two entries whose places in the archive are one) stops the dry
-   run, which names the entry, and the baseline is left at its phase with
-   its plan, for the folder to be mended and a dry run made again. Else the
-   baseline is left unfinished at ``PLAN``, so that a second dry run asks
-   nothing and ``--apply`` can follow.
+   link; two entries whose places in the archive are one; a folder named
+   as the archive's own names) stops the dry run, which names the entry,
+   and the baseline is left at its phase with its plan, for the folder to
+   be mended and a dry run made again. So do rows of ``record`` and
+   ``file`` the store would refuse: they are put to its checks and none is
+   kept (:meth:`~geotech_extract.sync.store.Store.check_rows`), the words
+   naming the row. Else the baseline is left unfinished at ``PLAN``, so
+   that a second dry run asks nothing and ``--apply`` can follow.
 
 A dry run is refused, before its inputs are read, while a baseline is at
 ``APPLY`` or ``CATALOG``, or once the last one ended as done: its folder is
@@ -72,7 +75,8 @@ made again:
    again, and the matching is made again from them and the folder as it
    is. A plan that is not the stored plan, action for action, stops the
    apply before anything is moved, as does a plan the engine would refuse
-   (its look, as in the dry run). The rows of ``record`` and ``file`` the
+   (its look, as in the dry run) or rows the store would refuse (put to its
+   checks, as in the dry run). The rows of ``record`` and ``file`` the
    matching gives are written to :data:`ROWS_FILE` in the baseline's folder
    (the matching cannot be made again once the folder has moved), an event
    of kind :data:`EVENT_APPLYING` is noted, and at ``PLAN`` the phase
@@ -98,10 +102,19 @@ made again:
    the source's ``state/`` (:func:`~geotech_extract.sync.catalog.write_catalog`).
 7. The report is written again, with what was done, and the baseline ends
    as ``DONE``. Its fetches stay pending in it: the files are ``TO_FETCH``
-   in the store, and the first ``gex sync run`` fetches them.
+   in the store, left to fetch; this version's ``gex sync run`` plans their
+   fetch.
 
 Nothing is deleted and nothing is overwritten: a file leaves the mirror only
 into the archive, and the only things removed are empty folders.
+
+**Abandoning** (:func:`abandon`, ``--abandon``) ends the baseline that has
+not ended, unapplied, as ``STOPPED``: at ``LIST``, ``COMPARE`` or ``PLAN``,
+and at ``APPLY`` while its folder has not moved and none of its actions is
+done. It reads no key and no input, makes no request and moves nothing. A
+dry run then begins a new baseline, which lists again, and ``gex sync run``
+is no longer refused. Once the folder has moved, and at ``CATALOG``, it is
+refused: ``--apply`` takes the baseline up.
 
 While the baseline works, its log is kept as a run's is
 (:func:`~geotech_extract.sync.common.run_log`), and a stop is recorded as a
@@ -144,7 +157,7 @@ from geotech_extract.sync.folder import resolve, scan
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
 from geotech_extract.sync.listing import EVENT_LISTED, list_all
 from geotech_extract.sync.model import Action, KnownFile, KnownRecord, Run
-from geotech_extract.sync.store import Store
+from geotech_extract.sync.store import RowRefused, Store
 from geotech_extract.workspace import Workspace
 
 _log = logging.getLogger(__name__)
@@ -166,6 +179,10 @@ EVENT_FOLDER_MOVED = "folder moved"
 """The kind of the event that says the folder to adopt became the mirror."""
 EVENT_ROWS_WRITTEN = "rows written"
 """The kind of the event that says the rows of ``record`` and ``file`` are written."""
+EVENT_ABANDONED = "abandoned"
+"""The kind of the event of a baseline ended, unapplied, by ``--abandon``."""
+ABANDON_COMMAND = f"{common.BASELINE_COMMAND} --abandon"
+"""The command that ends a baseline whose folder has not moved, unapplied."""
 _HASH_PROGRESS_EVERY = 5_000
 """How many files are hashed between two lines of the log that say how far it is."""
 _APPLY_COMMAND = f"{common.BASELINE_COMMAND} --apply"
@@ -178,8 +195,19 @@ _NO_PLAN = (
     " make one first. Nothing was changed"
 )
 
+_NOTHING_TO_ABANDON = (
+    "no baseline is unfinished: --abandon ends a baseline whose dry run or"
+    " apply has not ended, and none waits; nothing was changed"
+)
+_ABANDON_THEN = f"{ABANDON_COMMAND} ends it, and a new dry run lists again"
+"""The way on from a baseline that a person cannot mend, for the words of a stop."""
+
 _SEEN = "; seen: "
 """What stands between the inputs a baseline was given and what it read of them."""
+_THE_FOLDER = "the folder: "
+"""What begins the words that name a baseline's inputs, before the folder."""
+_OTHER_NAMES = "; other names: "
+"""What follows the folder, in the words that name a baseline's inputs."""
 _FROM_THE_SOURCE = "NZGD"
 """Where a file to fetch comes from, in a baseline's report."""
 
@@ -242,8 +270,9 @@ def baseline(
         applied, or, at its plan, the store knows a record; if a record it
         asked for answered, or it is given other inputs than its plan was
         made from; until the folder has moved, if the inputs cannot be used
-        (as below), the plan made again from them is another, or the engine
-        would refuse it (nothing is moved); and once moving: if the folder
+        (as below), the plan made again from them is another, the engine
+        would refuse it, or the store would refuse its rows (nothing is
+        moved); and once moving: if the folder
         and the mirror are in a state no stop could have left, the engine
         stops, a held file is not as the matching saw it, or the rows cannot
         be read. The baseline is then left at its phase, and the next
@@ -265,9 +294,9 @@ def baseline(
         then ended, and the next lists again), more records of the earlier
         catalog are lacking than ``max_records_gone``, one that is lacking
         still answers, the matching meets what it was not built for, the
-        engine would refuse the plan (the folder cannot be adopted as it
-        is), or the key, read to ask for a record, holds a character a
-        request header cannot carry.
+        engine would refuse the plan or the store the rows it gives (the
+        folder cannot be adopted as it is), or the key, read to ask for a
+        record, holds a character a request header cannot carry.
     LockHeldError
         If another holds the source's lock. Nothing is asked.
     MissingSecretError
@@ -346,6 +375,183 @@ def baseline(
     )
 
 
+def abandon(
+    workspace: Workspace,
+    config: RunConfig,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> None:
+    """End the baseline that has not ended, unapplied, while its folder has not moved.
+
+    The baseline is ended as ``STOPPED``, its note and an event of kind
+    :data:`EVENT_ABANDONED` saying it was abandoned by this command, and one
+    line on standard output says so. Nothing else is changed: no key is
+    read, no request is made, neither the folder nor the input files are
+    read, and nothing is moved (its plan, report and log stay in its
+    folder). A dry run then begins a new baseline, which lists again; and
+    ``gex sync run`` is no longer refused by it.
+
+    A baseline is abandoned at ``LIST``, ``COMPARE`` or ``PLAN``, and at
+    ``APPLY`` only while its folder has not moved and none of its actions
+    is done: by the judgement ``--apply`` makes before it plans again (no
+    event :data:`EVENT_FOLDER_MOVED`, and something has the name of the
+    folder its last event of kind ``inputs`` or ``inputs changed`` names).
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace whose configuration names the source.
+    config : RunConfig
+        Its configuration.
+    clock : Callable[[], float]
+        The time, in seconds since the epoch.
+
+    Raises
+    ------
+    ConfigError
+        If the source is not ``nzgd``, or ``source.root`` is not set as it
+        must be. Nothing is made.
+    SyncStop
+        If no store is there (nothing is made) or no baseline is unfinished;
+        or if the baseline's folder has moved, or may have (at ``APPLY``
+        with the event of the move, with an action done, without its folder
+        where it was, or without the inputs recorded; at ``CATALOG``):
+        ``--apply`` takes it up. Nothing is changed.
+    LockHeldError
+        If another holds the source's lock.
+    StoreError
+        If the store cannot be opened or refuses a write.
+    """
+    common.check_source(workspace, config)
+    layout = source_layout(workspace, config)
+    if not layout.store.is_file():
+        raise SyncStop(_NOTHING_TO_ABANDON)
+    with (
+        hold(layout.lock, shared=False, holder=f"{ABANDON_COMMAND} {workspace.root}"),
+        Store(layout.store) as store,
+    ):
+        unfinished = store.unfinished_run(model.KIND_BASELINE)
+        if unfinished is None:
+            raise SyncStop(_NOTHING_TO_ABANDON)
+        name, phase = unfinished.name, unfinished.phase
+        why = _not_abandoned(store, unfinished)
+        if why is not None:
+            raise SyncStop(
+                f"the baseline {name} is at phase {phase}, and {why}: it is not"
+                f" abandoned, since what was moved stays moved; {_APPLY_COMMAND}"
+                " takes it up; nothing was changed"
+            )
+        now = times.utc_text(clock())
+        store.end_run(
+            unfinished.run_id,
+            model.STOPPED,
+            now,
+            note=f"abandoned by {ABANDON_COMMAND} at phase {phase}",
+        )
+        words = (
+            f"the baseline was abandoned by {ABANDON_COMMAND} at phase {phase},"
+            " before its folder moved: it is ended as stopped, and nothing was"
+            " moved; a new dry run begins a new baseline, which lists again"
+        )
+        store.add_event(unfinished.run_id, EVENT_ABANDONED, words, now=now)
+        run_dir = layout.run_dir(name)
+        if run_dir.is_dir():
+            with common.run_log(run_dir / common.LOG_FILE):
+                _log.info("baseline %s: %s", name, words)
+    say(
+        f"baseline {name} abandoned at phase {phase}: it is ended as stopped, and"
+        f" nothing was moved; a new dry run of {common.BASELINE_COMMAND} begins a"
+        " new baseline, which lists again"
+    )
+
+
+def _folder_of_the_plan(store: Store, run_id: int) -> Path | None:
+    """Find the folder a baseline's plan was made from, as its events name it.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The baseline.
+
+    Returns
+    -------
+    Path or None
+        The folder its last event of kind :data:`EVENT_INPUTS` or
+        :data:`EVENT_INPUTS_CHANGED` names; None if it has none, or its words
+        are not those :func:`_given` writes.
+    """
+    given = _last_inputs(store, run_id)
+    if given is None or not given.startswith(_THE_FOLDER):
+        return None
+    folder, found, _ = given.removeprefix(_THE_FOLDER).partition(_OTHER_NAMES)
+    return Path(folder) if found and folder else None
+
+
+def _folder_not_moved(store: Store, run_id: int, folder: Path) -> bool:
+    """Tell whether a baseline's folder is still where it was, never moved in.
+
+    The judgement ``--apply`` makes before it plans again, and
+    ``--abandon`` before it ends a baseline at ``APPLY``.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The baseline.
+    folder : Path
+        The folder to adopt, its path resolved.
+
+    Returns
+    -------
+    bool
+        True if no event says the folder was moved and something has its
+        name (a folder, else the move refuses it).
+    """
+    if _has_event(store, run_id, EVENT_FOLDER_MOVED):
+        return False
+    try:
+        os.lstat(folder)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _not_abandoned(store: Store, unfinished: Run) -> str | None:
+    """Say why a baseline is not abandoned, if it is not.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    unfinished : Run
+        The baseline not ended.
+
+    Returns
+    -------
+    str or None
+        None if it may be abandoned: at a phase of its dry run, or at
+        ``APPLY`` with no action done and its folder where it was, never
+        moved in. Else why not, for the words.
+    """
+    phase = unfinished.phase
+    if phase in common.TAKEN_UP_PHASES:
+        return None
+    if phase != model.APPLY:
+        return "its folder has moved into the mirror"
+    run_id = unfinished.run_id
+    if len(store.pending_actions(run_id)) != len(store.actions(run_id)):
+        return "actions of its plan are done"
+    folder = _folder_of_the_plan(store, run_id)
+    if folder is None:
+        return "where its folder was is not recorded"
+    if not _folder_not_moved(store, run_id, folder):
+        return f"its folder {folder} has moved into the mirror"
+    return None
+
+
 def _given(folder: Path, other_names: Path | None, earlier_catalog: Path | None) -> str:
     """Name a baseline's inputs, as its events do.
 
@@ -365,7 +571,7 @@ def _given(folder: Path, other_names: Path | None, earlier_catalog: Path | None)
         catalog: <path or none>``.
     """
     return (
-        f"the folder: {folder}; other names: {other_names or 'none'}; the earlier"
+        f"{_THE_FOLDER}{folder}{_OTHER_NAMES}{other_names or 'none'}; the earlier"
         f" catalog: {earlier_catalog or 'none'}"
     )
 
@@ -992,7 +1198,8 @@ class _Baselining:
         What the dry run was given.
     key : str or None
         The API key, if it was read before the baseline was begun or taken
-        up; else it is read when a request must first be made.
+        up; else it is read when a request must first be made. It is kept
+        out of the object's ``repr``.
     transport : Transport or None
         What sends the requests; the standard library's HTTPS client if
         None.
@@ -1008,7 +1215,7 @@ class _Baselining:
     types: tuple[str, ...]
     limits: plan.Limits
     inputs: _Inputs
-    key: str | None
+    key: str | None = field(repr=False)
     transport: Transport | None
     clock: Callable[[], float]
     sleep: Callable[[float], None]
@@ -1081,14 +1288,14 @@ class _Baselining:
                 gone=gone,
             )
             self._plan(matched)
-            _the_engine_takes(
-                self.store,
-                self.run,
-                self.layout,
-                self.inputs.mirror,
+            then = (
                 f"the plan, in {self.layout.run_dir(self.run.name) / common.PLAN_FILE},"
-                " is not applied: mend the folder, and make the dry run again",
+                " is not applied: mend the folder, and make the dry run again"
             )
+            _the_engine_takes(
+                self.store, self.run, self.layout, self.inputs.mirror, then
+            )
+            _the_store_takes(self.store, self.run, matched, self.inputs.mirror, then)
             if phase != model.PLAN:
                 self.store.set_phase(run_id, model.PLAN)
                 phase = model.PLAN
@@ -1144,7 +1351,7 @@ class _Baselining:
                 f" of {limit} (source.sync.max_records_gone); none was asked for. A"
                 " baseline has no --allow-large-plan: look at the listing, and"
                 " raise source.sync.max_records_gone for them all to be asked for."
-                " The baseline is left as it is"
+                f" The baseline is left as it is; or {_ABANDON_THEN}"
             )
         noted = self.store.misses(run_id)
         for record_id in lacking:
@@ -1163,7 +1370,8 @@ class _Baselining:
                     f"record {record_id} is Published in the earlier catalog and"
                     f" the listing of baseline {name} lacks it, yet it answers when"
                     " asked for directly: the listing lacks a record that NZGD"
-                    " gives. A person must look; the baseline is left as it is"
+                    " gives. A person must look; the baseline is left as it is,"
+                    f" and {_ABANDON_THEN}"
                 )
         return lacking
 
@@ -1404,7 +1612,8 @@ class _Applying:
                 f"record {answered[0]} is lacking from the listing of baseline"
                 f" {self.run.name}, yet it answered when it was asked for: the"
                 " listing lacks a record NZGD gives, and a plan made from it is"
-                " not applied. A person must look; the baseline is left as it is"
+                " not applied. A person must look; the baseline is left as it is,"
+                f" and {_ABANDON_THEN}"
             )
 
     def _inputs_of_the_plan(self) -> Path:
@@ -1444,20 +1653,15 @@ class _Applying:
         -------
         bool
             True if no event says the folder was moved and something has its
-            name (a folder, else the move refuses it).
+            name (a folder, else the move refuses it): :func:`_folder_not_moved`.
         """
-        if _has_event(self.store, self.run.run_id, EVENT_FOLDER_MOVED):
-            return False
-        try:
-            os.lstat(folder)
-        except FileNotFoundError:
-            return False
-        return True
+        return _folder_not_moved(self.store, self.run.run_id, folder)
 
     def _plan_again(self, phase: str) -> None:
         """Make the plan again, check it is the stored one and the engine takes it.
 
-        Then keep the rows the store is to know, in place of any kept before.
+        Then put the rows the store is to know to its checks, and keep them,
+        in place of any kept before.
 
         Parameters
         ----------
@@ -1470,7 +1674,8 @@ class _Applying:
         SyncStop
             If the inputs cannot be used, a record lacking from the listing
             was not asked for, the matching stops, its plan is not the
-            stored plan, or the engine refuses it: nothing is moved.
+            stored plan, the engine refuses it, or the store refuses a row:
+            nothing is moved.
         """
         if phase == model.PLAN:
             changed = (
@@ -1481,7 +1686,8 @@ class _Applying:
             changed = refused = (
                 f"The baseline is at phase {phase}, where its plan is not made anew:"
                 " put the folder back as the plan has it (plan.tsv beside the"
-                " report), and give --apply again"
+                " report), and give --apply again; or abandon the baseline with"
+                " --abandon and make a new dry run"
             )
         run_id = self.run.run_id
         inputs = _read_inputs(
@@ -1504,13 +1710,9 @@ class _Applying:
                 f" {_first_difference(planned, matched.actions)}. The folder"
                 f" changed after the dry run; nothing was moved. {changed}"
             )
-        _the_engine_takes(
-            self.store,
-            self.run,
-            self.layout,
-            inputs.mirror,
-            f"nothing was moved, and the baseline is left as it is: {refused}",
-        )
+        then = f"nothing was moved, and the baseline is left as it is: {refused}"
+        _the_engine_takes(self.store, self.run, self.layout, inputs.mirror, then)
+        _the_store_takes(self.store, self.run, matched, inputs.mirror, then)
         _write_rows(self.rows_path, self.run, matched, inputs.seen())
         self.store.add_event(
             run_id,
@@ -2060,8 +2262,8 @@ class _Done:
             ),
             *common.wrapped(
                 f"{common.counted(self.to_fetch, 'file')} to fetch: the baseline's"
-                " fetches stay pending in it, and the first gex sync run fetches"
-                " them.",
+                " fetches stay pending in it, and the files are left to fetch;"
+                " this version's gex sync run plans their fetch.",
                 "  ",
             ),
         ]
@@ -2150,6 +2352,44 @@ def _the_engine_takes(
     try:
         check_plan(store, run, layout, mirror=folder)
     except ApplyStop as error:
+        raise SyncStop(
+            f"the folder {folder} cannot be adopted as it is ({error}); {then}"
+        ) from error
+
+
+def _the_store_takes(
+    store: Store, run: Run, matched: matching.Matched, folder: Path, then: str
+) -> None:
+    """Put the rows the matching gives to the store's own checks, keeping none.
+
+    The apply writes these rows only after the folder has moved, where a
+    refusal could not be mended; so they are put to the checks before
+    (:meth:`~geotech_extract.sync.store.Store.check_rows`, which leaves the
+    store as it was).
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The baseline, which would write them.
+    matched : Matched
+        What the matching found: its records and files.
+    folder : Path
+        The folder to adopt, for the words.
+    then : str
+        What follows a refusal, and what a person does, for the words.
+
+    Raises
+    ------
+    SyncStop
+        If the store refuses a row: in one line, that the folder cannot be
+        adopted as it is, the store's words (which name the record, or the
+        file and its record, and why), and ``then``.
+    """
+    try:
+        store.check_rows(run.run_id, matched.records, matched.files)
+    except RowRefused as error:
         raise SyncStop(
             f"the folder {folder} cannot be adopted as it is ({error}); {then}"
         ) from error
@@ -2452,7 +2692,8 @@ def _baseline_report(
         f"To fetch afterwards: {common.counted(len(fetched), 'file')},"
         f" {_bytes(sum(known.listed_size or 0 for known in fetched))} as listed"
         + (f" ({unsized} of them without a listed size)" if unsized else "")
-        + "; the first gex sync run after the baseline fetches them."
+        + "; they are left to fetch after the baseline, and this version's gex"
+        " sync run plans their fetch."
     )
     if done is not None:
         lines += done.lines()

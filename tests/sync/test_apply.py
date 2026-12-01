@@ -1788,23 +1788,99 @@ def test_the_look_at_a_plan_refuses_two_actions_with_one_target(
 ) -> None:
     layout, store, run = source
     held = _stand_in(tmp_path)
-    (held / "_loose").mkdir()
-    (held / "_loose" / "loose.txt").write_bytes(b"in a folder named _loose")
-    (held / "loose.txt").write_bytes(b"loose")
+    (held / "3").mkdir()
+    (held / "3" / "x.pdf").write_bytes(b"x")
+    (held / "3" / "y.pdf").write_bytes(b"y")
     store.set_actions(
-        run.run_id,
-        [
-            Action(
-                model.ARCHIVE, NO_RECORD, None, "mirror/_loose/loose.txt", None, "x"
-            ),
-            Action(model.ARCHIVE, NO_RECORD, None, "mirror/loose.txt", None, "x"),
-        ],
+        run.run_id, [rename(3, "x.pdf", "z.pdf"), rename(3, "y.pdf", "z.pdf")]
     )
 
     with pytest.raises(ApplyStop, match="action 2 .* has the same target as action 1"):
         apply.check_plan(store, run, layout, mirror=held)
 
     _unchanged(layout, store, run)
+
+
+# The archive's own names.
+
+_RESERVED_WORDS = {
+    apply.MANIFEST: "the archive's manifest",
+    apply.LOOSE: "the archive's folder of the files directly in the mirror",
+}
+
+
+@pytest.mark.parametrize("how", ["the look", "carry_out"])
+@pytest.mark.parametrize("name", [apply.MANIFEST, apply.LOOSE])
+def test_an_archive_from_a_folder_named_as_the_archives_own_names_is_refused(
+    source: tuple[SourceLayout, Store, Run], tmp_path: Path, name: str, how: str
+) -> None:
+    layout, store, run = source
+    stand_in = _stand_in(tmp_path) if how == "the look" else layout.mirror
+    for relative in ("3/x.pdf", "loose.txt", f"{name}/notes.txt"):
+        (stand_in / relative).parent.mkdir(exist_ok=True)
+        (stand_in / relative).write_bytes(relative.encode())
+    store.set_actions(
+        run.run_id,
+        [
+            archive(3, "x.pdf"),
+            Action(model.ARCHIVE, NO_RECORD, None, "mirror/loose.txt", None, "x"),
+            Action(
+                model.ARCHIVE, NO_RECORD, None, f"mirror/{name}/notes.txt", None, "x"
+            ),
+        ],
+    )
+    before = {p: p.read_bytes() for p in stand_in.rglob("*") if p.is_file()}
+
+    with pytest.raises(ApplyStop) as raised:
+        if how == "the look":
+            apply.check_plan(store, run, layout, mirror=stand_in)
+        else:
+            carry_out(store, run, layout, _now)
+
+    assert str(raised.value) == (
+        f"action 3 (archive mirror/{name}/notes.txt): mirror/{name} is named as"
+        f" {_RESERVED_WORDS[name]}, a name the archive keeps for its own: the"
+        " folder must be renamed before the mirror can hold it"
+    )
+    assert {p: p.read_bytes() for p in stand_in.rglob("*") if p.is_file()} == before
+    assert list(layout.archive.iterdir()) == []
+    assert pending(store, run) == [1, 2, 3]
+
+
+def test_files_named_as_the_archives_own_names_are_archived_beside_them(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/manifest.tsv", b"a record's file named manifest.tsv")
+    write(layout, "mirror/3/_loose", b"a record's file named _loose")
+    write(layout, "mirror/manifest.tsv", b"a loose file named manifest.tsv")
+    write(layout, "mirror/_loose", b"a loose file named _loose")
+    store.set_actions(
+        run.run_id,
+        [
+            Action(model.ARCHIVE, NO_RECORD, None, "mirror/_loose", None, "x"),
+            Action(model.ARCHIVE, NO_RECORD, None, "mirror/manifest.tsv", None, "x"),
+            archive(3, "_loose"),
+            archive(3, "manifest.tsv", "second copy", FILE_A),
+        ],
+    )
+
+    assert carry_out(store, run, layout, _now) == 4
+
+    assert files(layout) == {
+        f"archive/{RUN}/_loose/_loose": b"a loose file named _loose",
+        f"archive/{RUN}/_loose/manifest.tsv": b"a loose file named manifest.tsv",
+        f"archive/{RUN}/3/_loose": b"a record's file named _loose",
+        f"archive/{RUN}/3/manifest.tsv": b"a record's file named manifest.tsv",
+    }
+    assert stat.S_ISREG((layout.archive_dir(RUN) / "manifest.tsv").lstat().st_mode)
+    assert [line[:2] for line in manifest(layout)[1:]] == [
+        [f"archive/{RUN}/_loose/_loose", "mirror/_loose"],
+        [f"archive/{RUN}/_loose/manifest.tsv", "mirror/manifest.tsv"],
+        [f"archive/{RUN}/3/_loose", "mirror/3/_loose"],
+        [f"archive/{RUN}/3/manifest.tsv", "mirror/3/manifest.tsv"],
+    ]
+    assert pending(store, run) == []
 
 
 def test_the_look_at_a_plan_refuses_a_source_that_is_not_a_file(

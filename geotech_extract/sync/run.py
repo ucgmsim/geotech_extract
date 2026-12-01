@@ -155,9 +155,13 @@ def run(
             waiting = store.unfinished_run(model.KIND_BASELINE)
             if waiting is not None:
                 raise SyncStop(
-                    f"the baseline {waiting.name} has not ended; a run waits for"
-                    " it, since both write the plan and, later, the mirror; nothing"
-                    " was asked"
+                    f"the baseline {waiting.name} has not ended (it is at phase"
+                    f" {waiting.phase}); a run waits for it, since both write the"
+                    " plan and, later, the mirror; nothing was asked."
+                    f" {common.BASELINE_COMMAND} --apply carries out its plan, once"
+                    f" a dry run has made it, or goes on with it; or"
+                    f" {common.BASELINE_COMMAND} --abandon ends it, while its folder"
+                    " has not moved"
                 )
             current, ended = _current_run(store, clock, types)
             planning = _Planning(

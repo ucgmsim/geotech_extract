@@ -35,8 +35,10 @@ def utc_of_listed(text: str | None) -> str | None:
     Returns
     -------
     str or None
-        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped; None if the
-        text is None or empty, has no offset, or is not such a time.
+        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped, the year in
+        four digits whatever it is (``0001-01-01T00:00:00Z``, what a .NET
+        service gives for a date never set); None if the text is None or
+        empty, has no offset, or is not such a time.
     """
     if not text:
         return None
@@ -44,7 +46,9 @@ def utc_of_listed(text: str | None) -> str | None:
         when = datetime.fromisoformat(text)
         if when.utcoffset() is None:
             return None
-        return when.astimezone(UTC).strftime(UTC_FORMAT)
+        # Not strftime: its %Y gives a year below 1000 without its zeros.
+        written = when.astimezone(UTC).replace(tzinfo=None, microsecond=0)
+        return f"{written.isoformat()}Z"
     except (ValueError, OverflowError):
         return None
 

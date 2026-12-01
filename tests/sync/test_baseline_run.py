@@ -1,5 +1,6 @@
 """``gex sync baseline``, the dry run: from the made-up API and a folder in a test's folder."""
 
+import dataclasses
 import json
 import logging
 import os
@@ -78,6 +79,9 @@ class Site:
             clock=self.time.clock,
             sleep=self.time.sleep,
         )
+
+    def abandon(self) -> None:
+        adopt.abandon(self.workspace, self.config, clock=self.time.clock)
 
     def run(self) -> None:
         sync_run.run(
@@ -514,6 +518,11 @@ def test_the_report_says_what_a_person_decides_on(tmp_path: Path) -> None:
     assert "10 files would be moved (2 renamed, 8 to the archive)" in flat
     assert "on one filesystem" in flat
     assert "To fetch afterwards: 4 files, 4936 bytes as listed" in flat
+    assert (
+        "they are left to fetch after the baseline, and this version's gex sync"
+        " run plans their fetch" in flat
+    )
+    assert "fetches them" not in flat
     assert "taken up" in flat
     assert report.splitlines()[-1].startswith("Nothing was changed")
     assert "--apply" in report.splitlines()[-1]
@@ -906,7 +915,14 @@ def _regular_files(folder: Path) -> dict[str, bytes]:
     }
 
 
-@pytest.mark.parametrize("what", ["a folder _loose beside a loose file", "a FIFO"])
+@pytest.mark.parametrize(
+    "what",
+    [
+        "a folder _loose beside a loose file",
+        "a folder named as the manifest",
+        "a FIFO",
+    ],
+)
 def test_a_folder_the_engine_cannot_take_stops_the_dry_run(
     tmp_path: Path, what: str
 ) -> None:
@@ -916,8 +932,13 @@ def test_a_folder_the_engine_cannot_take_stops_the_dry_run(
         os.mkfifo(odd)
         words = "action .* mirror/1/a pipe is not a file or a symbolic link"
     else:
-        odd = _put(site.held, "_loose/loose.txt", b"in a folder named _loose")
-        words = r"action 2 \(archive mirror/loose.txt\) has the same target as action 1"
+        name = "_loose" if what.startswith("a folder _loose") else "manifest.tsv"
+        odd = _put(site.held, f"{name}/loose.txt", b"in a folder named so")
+        words = (
+            rf"action \d+ \(archive mirror/{name}/loose.txt\): mirror/{name} is"
+            " named as the archive's .*, a name the archive keeps for its own: the"
+            " folder must be renamed before the mirror can hold it"
+        )
     files = _regular_files(site.held)
 
     with pytest.raises(SyncStop, match=words) as raised:
@@ -944,6 +965,114 @@ def test_a_folder_the_engine_cannot_take_stops_the_dry_run(
 
     assert site.fake.requests[asked:] == []
     assert site.runs() == [(1, model.KIND_BASELINE, model.PLAN, "", None)]
+
+
+def test_a_folder_named_as_the_archives_manifest_stops_the_dry_run(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, [record(1, "CPT", files=[file_entry(A, "a.pdf")])])
+    _put(site.held, "1/a.pdf")
+    _put(site.held, "1/junk.pdf")
+    _put(site.held, "manifest.tsv/notes.txt")
+    before = _snapshot(site.held)
+
+    with pytest.raises(SyncStop) as raised:
+        site.baseline()
+
+    assert str(raised.value) == (
+        f"the folder {site.held} cannot be adopted as it is (action 1 (archive"
+        " mirror/manifest.tsv/notes.txt): mirror/manifest.tsv is named as the"
+        " archive's manifest, a name the archive keeps for its own: the folder"
+        " must be renamed before the mirror can hold it); the plan, in"
+        f" {site.run_dir() / 'plan.tsv'}, is not applied: mend the folder, and"
+        " make the dry run again"
+    )
+    assert _snapshot(site.held) == before
+    with pytest.raises(SyncStop, match="at phase compare"):
+        site.baseline(apply=True)
+    assert _snapshot(site.held) == before
+    assert list(site.layout.mirror.iterdir()) == []
+    assert list(site.layout.archive.iterdir()) == []
+
+
+def _a_row_the_store_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the matching give record 2 a time the store's check refuses (the
+    year written without its zeros, as before the store's checks were met
+    first)."""
+    real = b.match
+
+    def refused(*args: Any, **kwargs: Any) -> b.Matched:
+        matched = real(*args, **kwargs)
+        records = [
+            dataclasses.replace(known, created_at="1-01-01T00:00:00Z")
+            if known.record_id == 2
+            else known
+            for known in matched.records
+        ]
+        return dataclasses.replace(matched, records=records)
+
+    monkeypatch.setattr(b, "match", refused)
+
+
+def test_a_row_the_store_refuses_stops_the_dry_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _every_outcome(tmp_path)
+    before = _snapshot(site.held)
+    _a_row_the_store_refuses(monkeypatch)
+
+    with pytest.raises(SyncStop) as raised:
+        site.baseline()
+
+    words = str(raised.value)
+    assert words.startswith(
+        f"the folder {site.held} cannot be adopted as it is (the store refuses"
+        " record 2: CHECK constraint failed: created_at"
+    )
+    assert words.endswith("mend the folder, and make the dry run again")
+    assert len(words.splitlines()) == 1
+    assert _snapshot(site.held) == before
+    assert list(site.layout.mirror.iterdir()) == []
+    assert list(site.layout.archive.iterdir()) == []
+    assert site.runs() == [(1, model.KIND_BASELINE, model.COMPARE, "", None)]
+    assert site.kinds_of_events()[-1] == "stopped"
+    with Store(site.layout.store) as store:
+        assert list(store.known_records()) == []
+        assert list(store.known_files()) == []
+    with pytest.raises(SyncStop, match="at phase compare"):
+        site.baseline(apply=True)
+    assert _snapshot(site.held) == before
+    asked = len(site.fake.requests)
+    monkeypatch.undo()
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+
+    site.baseline()
+
+    assert site.fake.requests[asked:] == []
+    assert site.runs() == [(1, model.KIND_BASELINE, model.PLAN, "", None)]
+
+
+def test_the_key_is_kept_out_of_the_repr_of_the_dry_runs_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _every_outcome(tmp_path)
+    seen: list[tuple[str | None, str]] = []
+    real = adopt._Baselining.carry_out
+
+    def looking(self: adopt._Baselining) -> b.Matched:
+        seen.append((self.key, repr(self)))
+        matched = real(self)
+        seen.append((self.key, repr(self)))
+        return matched
+
+    monkeypatch.setattr(adopt._Baselining, "carry_out", looking)
+
+    site.baseline()
+
+    assert [key for key, _ in seen] == [KEY, KEY]
+    for _, text in seen:
+        assert "_Baselining(" in text
+        assert KEY not in text
 
 
 def test_a_folder_inside_a_folder_is_refused_before_anything_is_asked(

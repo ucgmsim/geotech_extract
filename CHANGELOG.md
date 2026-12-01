@@ -729,10 +729,16 @@ Changes that alter what the package produces or how it is used.
   the key is read only when a request must be made. The dry run ends by
   looking at its plan as `--apply` will carry it out, the folder standing
   for the mirror, and stops, naming the entry, at a folder that cannot be
-  adopted as it is (a named pipe; a folder `_loose` beside a loose file of
-  that name). With `--apply`, given the dry run's inputs, every call until
-  the folder has moved makes the plan again and has it looked at, and stops
-  before anything moves if the folder changed; else it moves the folder in as
+  adopted as it is (a named pipe; a folder named `_loose` or `manifest.tsv`
+  directly in the folder, names the archive keeps for its own); and it puts
+  the rows the store is to learn to the store's own checks, keeping none,
+  and stops, naming the record, at a row the store would refuse. A
+  `CreatedOn` of a year before 1000 (`0001-01-01T00:00:00`, what a .NET
+  service gives for a date never set) is kept with the four digits of its
+  year. With `--apply`, given the dry run's inputs, every call until the
+  folder has moved makes the plan again and has it looked at, by the engine
+  and by the store's checks, and stops before anything moves if the folder
+  changed or a row would be refused; else it moves the folder in as
   `<root>/nzgd/mirror` by one rename, renames the files it keeps, takes the
   others to `archive/<run>/` with a line each in its `manifest.tsv`,
   removes the empty folders, writes every record and file into the store,
@@ -741,7 +747,17 @@ Changes that alter what the package produces or how it is used.
   It makes no request, deletes and overwrites nothing, and an apply that
   stops is taken up where it stopped by the next. Once the apply has begun,
   and after it, a dry run is refused with where the baseline is, whatever
-  `--mirror` names. See "Adopting files you already hold" in the README.
+  `--mirror` names. `gex sync baseline <workspace> --abandon` gives up the
+  baseline that has not ended, unapplied, while its folder has not moved
+  (its dry run stopped or made its plan, or its apply stopped before the
+  move with nothing done): it is ended as stopped, nothing is read, asked
+  or moved, and `--mirror` is not needed; the next dry run lists again.
+  The refusal of `gex sync run` while a baseline waits names `--apply` and
+  `--abandon`. The README says what to do before the first `--apply` (stop
+  whatever reads or writes the folder; there is no undo; a large folder
+  takes hours) and after it (`files_dir` and `investigation_catalog` name
+  the mirror and the new catalog). See "Adopting files you already hold" in
+  the README.
 - `gex sync run <workspace> --plan-only` lists every record of NZGD with
   its files through NZGD's API, compares the listing with the sync's store
   and the mirror under `source.root`, and writes a plan (`plan.tsv`), a
