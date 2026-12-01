@@ -1,0 +1,280 @@
+"""A lock on a file that many may hold shared, or one alone.
+
+The lock is ``fcntl.flock`` on the lock file, taken without waiting. The
+kernel releases it when the last open copy of the holder's descriptor is
+closed, so also when the holder's process ends, however it ends. A child
+made by fork shares its parent's hold, and the lock is free only once that
+child has ended too.
+
+Each holder leaves a note beside the lock, in ``<lock>.holders/``, holding
+its own words, its process id and the time it took the lock, so that a
+refusal can say who is in the way. A note is written after the lock is taken
+and removed before it is released. A process that ends inside its block
+leaves its note behind; a refusal passes over the notes of processes that
+have ended, and removes them. The notes assume that every holder runs on
+this machine: a process id means nothing elsewhere.
+"""
+
+import fcntl
+import json
+import logging
+import os
+import secrets
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from geotech_extract.fileio import atomic_path
+
+_logger = logging.getLogger(__name__)
+
+# Above this a process id cannot be one; os.kill would overflow on it.
+_LARGEST_PROCESS_ID = 2**31 - 1
+
+
+class LockHeldError(RuntimeError):
+    """Raised when a lock cannot be taken at once because others hold it."""
+
+
+@dataclass(frozen=True)
+class _Note:
+    """What a holder of a lock says of itself.
+
+    Parameters
+    ----------
+    holder : str
+        The holder's words.
+    pid : int
+        The id of the holder's process.
+    since : str
+        When it took the lock, in UTC.
+    """
+
+    holder: str
+    pid: int
+    since: str
+
+
+@contextmanager
+def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None]:
+    """Hold a lock for the duration of a block, without waiting for it.
+
+    Many may hold the lock shared at once, or one may hold it alone. Two
+    holds in one process are two holders, and refuse each other as two
+    processes would. The lock is released on leaving the block, also by an
+    exception, and when the process ends.
+
+    Parameters
+    ----------
+    path : Path
+        The lock file. It is made if absent; its folder must exist.
+    shared : bool
+        True to hold the lock beside other shared holders, False to hold it
+        alone.
+    holder : str
+        Words that tell the user of a refused command who holds the lock,
+        such as the command and its workspace. They are written to a note
+        beside the lock, so they must hold nothing secret.
+
+    Yields
+    ------
+    None
+        Control, while the lock is held.
+
+    Raises
+    ------
+    LockHeldError
+        If the lock is held in a way that excludes this hold. The message
+        names ``path`` and, for each holder whose process is alive, its
+        words, its process id and the time it took the lock.
+    FileNotFoundError
+        If the folder of ``path`` does not exist.
+    """
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+    try:
+        operation = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+        try:
+            fcntl.flock(descriptor, operation | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise LockHeldError(_refusal(path, shared=shared)) from error
+        note = _notes_folder(path) / f"{os.getpid()}-{secrets.token_hex(8)}.json"
+        try:
+            _write_note(note, holder)
+            _logger.debug("holding %s (%s) for %s", path, _mode(shared), holder)
+            yield
+        finally:
+            # A note left behind must not hide what ended the block.
+            try:
+                note.unlink(missing_ok=True)
+            except OSError as error:
+                _logger.warning("could not remove the note %s: %s", note, error)
+    finally:
+        os.close(descriptor)
+
+
+def _mode(shared: bool) -> str:
+    """Name the way a lock is held.
+
+    Parameters
+    ----------
+    shared : bool
+        Whether it is held shared.
+
+    Returns
+    -------
+    str
+        ``"shared"`` or ``"exclusively"``.
+    """
+    return "shared" if shared else "exclusively"
+
+
+def _notes_folder(path: Path) -> Path:
+    """Find the folder of the holders' notes of a lock.
+
+    Parameters
+    ----------
+    path : Path
+        The lock file.
+
+    Returns
+    -------
+    Path
+        ``<path>.holders`` beside the lock file.
+    """
+    return path.with_name(f"{path.name}.holders")
+
+
+def _write_note(note: Path, holder: str) -> None:
+    """Write a holder's note, which readers only ever see complete.
+
+    Parameters
+    ----------
+    note : Path
+        Where the note goes; its folder is made if absent.
+    holder : str
+        The holder's words.
+    """
+    note.parent.mkdir(exist_ok=True)
+    since = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    content = {"holder": holder, "pid": os.getpid(), "since": since}
+    # The note's name is this hold's own, so it is written by a rename, which
+    # every filesystem has, and not by a hard link.
+    with atomic_path(note) as part:
+        part.write_text(json.dumps(content), encoding="utf-8")
+
+
+def _refusal(path: Path, *, shared: bool) -> str:
+    """Say why a lock cannot be taken, and who holds it.
+
+    Parameters
+    ----------
+    path : Path
+        The lock file.
+    shared : bool
+        Whether the refused hold was shared.
+
+    Returns
+    -------
+    str
+        The words of the refusal.
+    """
+    present = _present_holders(_notes_folder(path))
+    if present:
+        held_by = "; ".join(
+            f"{note.holder} (process {note.pid}, since {note.since})"
+            for note in present
+        )
+    else:
+        held_by = "a process that left no note"
+    return (
+        f"the lock {path} cannot be held {_mode(shared)} now: it is held by {held_by}"
+    )
+
+
+def _present_holders(folder: Path) -> list[_Note]:
+    """Read the notes of the holders whose process is alive.
+
+    Notes that cannot be read are passed over and left; those of processes
+    that have ended are passed over and removed, if they can be.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder of the notes; it may be absent.
+
+    Returns
+    -------
+    list of _Note
+        The notes, in the order their holders took the lock.
+    """
+    present: list[_Note] = []
+    for path in sorted(folder.glob("*.json")):
+        note = _read_note(path)
+        if note is None:
+            continue
+        if not _process_exists(note.pid):
+            # A refusal is not to fail on tidying, such as in a folder of
+            # another user.
+            with suppress(OSError):
+                path.unlink()
+                _logger.debug("removed %s: process %d has ended", path, note.pid)
+            continue
+        present.append(note)
+    return sorted(present, key=lambda note: (note.since, note.pid, note.holder))
+
+
+def _read_note(path: Path) -> _Note | None:
+    """Read a holder's note.
+
+    Parameters
+    ----------
+    path : Path
+        The note.
+
+    Returns
+    -------
+    _Note or None
+        The note, or None if it is gone or does not hold a holder's words, a
+        process id and a time.
+    """
+    try:
+        content = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(content, dict):
+        return None
+    holder, pid, since = content.get("holder"), content.get("pid"), content.get("since")
+    if (
+        not isinstance(holder, str)
+        or not isinstance(since, str)
+        or not isinstance(pid, int)
+        or isinstance(pid, bool)
+        or not 0 < pid <= _LARGEST_PROCESS_ID
+    ):
+        return None
+    return _Note(holder=holder, pid=pid, since=since)
+
+
+def _process_exists(pid: int) -> bool:
+    """Tell whether a process of this id is alive on this machine.
+
+    Parameters
+    ----------
+    pid : int
+        The process id, greater than zero.
+
+    Returns
+    -------
+    bool
+        False only if no process has this id. A process of another user
+        counts as alive.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
