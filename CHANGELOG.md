@@ -872,9 +872,12 @@ Changes that alter what the package produces or how it is used.
   same and the uploads passed by, each once, and lists the other events.
   It is refused while a run or a baseline has not ended; a run does not
   wait for it. A record whose requests fail for good (ten failures in a
-  row, no answer, the key refused for it) stops a verify, and a run in its
-  fetch, once: the stop is noted at the record, and the next call passes the
-  record by and goes on (its files stay unchecked, or to fetch). See
+  row, or no answer) stops a verify, and a run in its fetch, once: the stop
+  is noted at the record, and the next call passes the record by and goes
+  on (its files stay unchecked, or to fetch). A record whose links NZGD
+  refuses (401, 403) while it still answers the count is a record whose
+  links were not had, and no stop; the key refused for everything stops
+  every call, as before. See
   "Checking held files against NZGD's file store" in the README.
 - `gex sync run <workspace> --plan-only` lists every record of NZGD with
   its files through NZGD's API, compares the listing with the sync's store

@@ -705,6 +705,91 @@ def test_files_of_a_record_without_files_is_an_empty_list(store: Store) -> None:
     assert make_api(fake, store, FakeTime()).files(12) == []
 
 
+def _two_records() -> tuple[FakeNzgd, FakeBlobs, FakeTime]:
+    time = FakeTime()
+    files = FakeBlobs(time)
+    fake = FakeNzgd(
+        [
+            record(12, files=[file_entry(file_id(1), "made-up 1.pdf")]),
+            record(13, files=[file_entry(file_id(2), "made-up 2.pdf")]),
+        ],
+        blobs=files,
+    )
+    return fake, files, time
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_record_refused_while_the_key_is_accepted_is_an_unexpected_answer(
+    store: Store, status: int
+) -> None:
+    fake, files, time = _two_records()
+    fake.answer(1, status)
+    api = make_api(fake, store, time)
+
+    with pytest.raises(UnexpectedAnswer) as raised:
+        api.files(12)
+
+    assert str(raised.value) == (
+        f"GET api.nzgd.org.nz/v1/Investigation/12/Files: {status}, the links of"
+        " record 12 are refused while the key is accepted (the count answers)"
+    )
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+    for secret in (KEY, "?", "sig="):
+        assert secret not in str(raised.value)
+    # The count was asked, through the limiter: two requests counted.
+    assert [request.path for request in fake.requests] == [
+        "/Investigation/12/Files",
+        "/Investigation/$count",
+    ]
+    assert len(store.request_times(0.0)) == 2
+    # Nothing is remembered: the next record is asked, and answers.
+    assert api.files(13) == [
+        LinkedFile(file_id(2), "made-up 2.pdf", SignedLink(files.link(13, file_id(2))))
+    ]
+    assert len(fake.requests) == 3
+    assert api.count() == 2
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_record_refused_with_the_count_refused_too_is_the_key_refused(
+    store: Store, status: int
+) -> None:
+    fake, _, time = _two_records()
+    fake.answer(1, status)
+    fake.answer(2, 403)
+    api = make_api(fake, store, time)
+
+    with pytest.raises(Refused) as raised:
+        api.files(12)
+
+    words = f"GET api.nzgd.org.nz/v1/Investigation/12/Files: {status}, the API refuses the key"
+    assert str(raised.value) == words
+    assert raised.value.__context__ is None
+    # Remembered, as for any request: nothing more is asked.
+    for ask in (lambda: api.files(13), api.count, lambda: api.page(0)):
+        with pytest.raises(Refused, match="Investigation/12/Files"):
+            ask()
+    assert len(fake.requests) == 2
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refusal_of_any_other_request_is_the_key_refused_at_once(
+    store: Store, status: int
+) -> None:
+    for ask in (
+        lambda api: api.count(),
+        lambda api: api.page(0),
+        lambda api: api.record_exists(12),
+    ):
+        fake, _, time = _two_records()
+        fake.answer(1, status)
+        api = make_api(fake, store, time)
+        with pytest.raises(Refused):
+            ask(api)
+        assert len(fake.requests) == 1
+
+
 def test_files_of_a_record_that_is_not_there_is_not_found(store: Store) -> None:
     fake = FakeNzgd([record(12)], blobs=FakeBlobs(FakeTime()))
 
@@ -901,7 +986,10 @@ def _errors(store: Store) -> list[BaseException]:
     def exists(api: NzgdApi) -> object:
         return api.record_exists(5)
 
-    for ask in (page, exists):
+    def files(api: NzgdApi) -> object:
+        return api.files(5)
+
+    for ask in (page, exists, files):
         scripted((1, 401), ask=ask)
         scripted((1, 403), ask=ask)
         scripted((1, 429), (2, 429), (3, 429), ask=ask)

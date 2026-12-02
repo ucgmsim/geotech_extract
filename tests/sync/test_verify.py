@@ -1046,7 +1046,7 @@ def _passed_by(site: Site, run_id: int) -> list[tuple[str, int | None, str | Non
     ]
 
 
-@pytest.mark.parametrize("how", ["500", "no answer", "403", "blob 500"])
+@pytest.mark.parametrize("how", ["500", "no answer", "blob 500"])
 def test_a_record_broken_for_good_stops_a_verify_once(tmp_path: Path, how: str) -> None:
     site = _site(tmp_path)
     breaking = _eight(site)
@@ -1064,21 +1064,8 @@ def test_a_record_broken_for_good_stops_a_verify_once(tmp_path: Path, how: str) 
     assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == [broken]
     checked = _of_kind(site, 1, sync_verify.EVENT_RECORD_CHECKED)
     assert checked == list(range(1, broken))
-    asked = len(breaking.requests)
 
-    if how == "403":
-        # The client asks nothing more once the key is refused (client.py):
-        # the second call passes record 5 by and is refused at record 6 at
-        # once, unasked; the third asks for 6 again, and ends.
-        with pytest.raises(SyncStop, match="refuses the key"):
-            site.verify()
-        assert breaking.links_asked(asked) == [5]
-        assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == [5, 6]
-        asked = len(breaking.requests)
-        site.verify()
-        assert breaking.links_asked(asked) == [6, 7, 8]
-    else:
-        site.verify()
+    site.verify()
 
     assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
     if how == "blob 500":
@@ -1099,6 +1086,61 @@ def test_a_record_broken_for_good_stops_a_verify_once(tmp_path: Path, how: str) 
         assert site.known(broken, number).checked_at is None
     for record_id in {1, 2, 3, 4, 5, 6, 7, 8} - {broken}:
         assert site.known(record_id, record_id * 10 + 1).checked_at is not None
+
+
+@pytest.mark.parametrize("status", ["403", "401"])
+def test_a_record_refused_while_the_key_is_accepted_is_passed_in_one_call(
+    tmp_path: Path, status: str
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    breaking.links[5] = "403" if status == "403" else "401"
+
+    site.verify()
+
+    assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
+    assert breaking.links_asked() == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert ("GET", "/v1/Investigation/$count") in breaking.requests
+    assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == []
+    assert _passed_by(site, 1) == []
+    no_links = [
+        (record_id, words)
+        for kind, record_id, _, words in site.events(1)
+        if kind == fetch.EVENT_NO_LINKS
+    ]
+    words = (
+        f"GET api.nzgd.org.nz/v1/Investigation/5/Files: {status}, the links of"
+        " record 5 are refused while the key is accepted (the count answers)"
+    )
+    assert no_links == [(5, words)]
+    assert site.known(5, 51).checked_at is None
+    for record_id in (1, 2, 3, 4, 6, 7, 8):
+        assert site.known(record_id, record_id * 10 + 1).checked_at is not None
+    for _, _, _, words in site.events(1):
+        for secret in (KEY, "?", "sig="):
+            assert secret not in words
+
+
+def test_the_key_refused_for_everything_stops_each_verify_at_its_first_record(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    breaking.key_refused = True
+
+    for _ in range(3):
+        asked = len(breaking.requests)
+        with pytest.raises(SyncStop, match="refuses the key"):
+            site.verify()
+        assert breaking.requests[asked:] == [
+            ("GET", "/v1/Investigation/1/Files"),
+            ("GET", "/v1/Investigation/$count"),
+        ]
+
+    assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == []
+    assert _of_kind(site, 1, sync_verify.EVENT_RECORD_CHECKED) == []
+    assert site.runs() == [(1, model.KIND_VERIFY, model.FETCH, "")]
+    assert "the API refuses the key" in _flat(site.report(1))
 
 
 def test_two_records_broken_for_good_end_a_verify_in_three_calls(

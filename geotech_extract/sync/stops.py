@@ -4,7 +4,7 @@ Phase ``FETCH`` of a run (``sync/fetch.py``) and ``gex sync verify``
 (``sync/verify.py``) go through records one at a time, asking the API for
 each record's links and the file store for its blobs. The client of the API
 and that of the file store stop a call (``SyncStop``) at the tenth failure
-in a row, at no answer ten times, or when the key is refused. Such a stop
+in a row (an error of the server, or no answer). Such a stop
 leaves the run to be taken up where it stood, and the next call asks for the
 same record first: a record whose requests always fail would stop every
 call, for ever. So a stop of the site is noted with the record it was met at,
@@ -25,11 +25,11 @@ next record fails too, the site is down, and the stop comes at once, noted
 at that record. A run with k records broken for good ends after at most k + 1
 calls. A new run can be stopped by the same record once again: the event is
 the run's. An answer not expected (``UnexpectedAnswer``) is the caller's (a
-record whose links are not had), not a stop here.
-
-A refusal of the key is kept by the client for its life (``client.py``): once
-a record is passed by for a refusal, every later request of the call is
-refused unasked, and the next record stops the call at once.
+record whose links are not had, or refused while the key is accepted:
+``NzgdApi.files``), not a stop here. Nor is a refusal of the key
+(``client.Refused``: the request and the count refused) a record's: it goes
+up untouched, no record noted or passed by, and stops every call at its
+first request until a person mends the key.
 """
 
 import logging
@@ -37,6 +37,7 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 
 from geotech_extract.sync import common
+from geotech_extract.sync.client import Refused
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.store import Store
 
@@ -91,7 +92,8 @@ def once(
     ------
     SyncStop
         The stop met in the block, if the record has not stopped the run
-        before: ``common.EVENT_STOPPED_AT`` is noted about it first.
+        before: ``common.EVENT_STOPPED_AT`` is noted about it first. An
+        answer not expected, or the key refused, goes up untouched.
     PassedBy
         In place of the stop met in the block, if the record stopped an
         earlier call of the run: the event of its passing by is noted first.
@@ -100,7 +102,7 @@ def once(
     """
     try:
         yield
-    except UnexpectedAnswer:
+    except (UnexpectedAnswer, Refused):
         raise
     except SyncStop as stop:
         if not store.has_event(run_id, common.EVENT_STOPPED_AT, record_id=record_id):

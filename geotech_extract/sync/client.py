@@ -20,7 +20,10 @@ What an answer means:
 - 404 is :class:`NotFound`: a record that has left NZGD, or never was. Where
   an answer must be found (the count, a page) it is :class:`UnexpectedAnswer`.
 - 401 and 403 are :class:`Refused`: the key is refused. Nothing more is
-  asked by that client.
+  asked by that client. But for a record's links (:meth:`NzgdApi.files`):
+  there the client first asks for the count, which any accepted key may
+  read; if it answers, the key is accepted and it is that record that is
+  refused: :class:`UnexpectedAnswer`, nothing remembered.
 - 429 waits 300 s, or what ``Retry-After`` says in whole seconds if that is
   longer, and asks again; the third 429 of one client is :class:`SyncStop`,
   and so is a 429 that asks for more than an hour (the run holds the
@@ -100,6 +103,33 @@ class Refused(SyncStop):
 
 class NotFound(RuntimeError):  # noqa: N818 - an answer of the API, not a fault
     """Raised when the API answers 404: what was asked for is not there."""
+
+
+class _Refusal(Exception):  # noqa: N818 - an answer, told apart before it is a stop
+    """Raised in place of :class:`Refused` for a refusal not yet taken as the key's.
+
+    Parameters
+    ----------
+    request : str
+        The request, as :func:`~geotech_extract.sync.transport.where` names it.
+    status : int
+        Its status, 401 or 403.
+    """
+
+    def __init__(self, request: str, status: int) -> None:
+        """Note the request refused, and its status.
+
+        Parameters
+        ----------
+        request : str
+            The request, as :func:`~geotech_extract.sync.transport.where`
+            names it.
+        status : int
+            Its status, 401 or 403.
+        """
+        super().__init__(request, status)
+        self.request = request
+        self.status = status
 
 
 class Limiter:
@@ -550,15 +580,32 @@ class NzgdApi:
         ------
         NotFound
             If the API answers 404: the record is not there.
+        UnexpectedAnswer
+            If the API refuses the request (401, 403) while the key is
+            accepted: the count, asked for then (:meth:`count`), answers. It
+            is that record's answer, and nothing is remembered.
         SyncStop
-            If the run must stop (:class:`Refused` or :class:`UnexpectedAnswer`
-            among them). An answer of another shape is
-            :class:`UnexpectedAnswer` naming the record, the entry (from 0)
-            and the field, and nothing of the answer.
+            If the run must stop (:class:`Refused`: the request and the count
+            refused, the refusal remembered as for any request; or an answer
+            of another shape: :class:`UnexpectedAnswer` naming the record, the
+            entry (from 0) and the field, and nothing of the answer).
         StoreError
             If the limiter's store cannot be read or written.
         """
-        request, body = self._ask(f"/Investigation/{record_id}/Files")
+        refusal = None
+        try:
+            request, body = self._ask(
+                f"/Investigation/{record_id}/Files", keep_refusal=False
+            )
+        except _Refusal as refused:
+            refusal = refused
+        if refusal is not None:
+            self._is_the_key_refused(refusal)
+            raise UnexpectedAnswer(
+                f"{refusal.request}: {refusal.status}, the links of record"
+                f" {record_id} are refused while the key is accepted (the count"
+                " answers)"
+            )
         entries = _json(request, body)
         if not isinstance(entries, list):
             raise UnexpectedAnswer(
@@ -586,6 +633,34 @@ class NzgdApi:
                 )
             linked.setdefault(file_id, LinkedFile(file_id, name, SignedLink(url)))
         return list(linked.values())
+
+    def _is_the_key_refused(self, refusal: _Refusal) -> None:
+        """Ask for the count, to tell a request refused from a key refused.
+
+        Parameters
+        ----------
+        refusal : _Refusal
+            The request refused.
+
+        Raises
+        ------
+        Refused
+            If the count is refused too: the key is refused, and the first
+            refusal is remembered, as for any request.
+        SyncStop
+            If the count cannot be had otherwise (as :meth:`count`).
+        StoreError
+            If the limiter's store cannot be read or written.
+        """
+        words = f"{refusal.request}: {refusal.status}, the API refuses the key"
+        refused = False
+        try:
+            self.count()
+        except Refused:
+            refused = True
+        if refused:
+            self._refusal = words
+            raise Refused(words)
 
     def _ask_found(
         self, path: str, query: Sequence[tuple[str, str]] = ()
@@ -616,7 +691,11 @@ class NzgdApi:
         raise UnexpectedAnswer(f"{words}, where an answer must be found")
 
     def _ask(
-        self, path: str, query: Sequence[tuple[str, str]] = ()
+        self,
+        path: str,
+        query: Sequence[tuple[str, str]] = (),
+        *,
+        keep_refusal: bool = True,
     ) -> tuple[str, bytes]:
         """Ask the API until it answers, within the rate limit.
 
@@ -627,6 +706,10 @@ class NzgdApi:
         query : Sequence[tuple[str, str]]
             The parameters, by name, in order. Each value is percent-encoded;
             a name is sent as it is.
+        keep_refusal : bool
+            Whether a refusal of this request (401, 403) is the key's,
+            remembered and :class:`Refused`; else it is :class:`_Refusal`,
+            for the caller to tell (:meth:`files`).
 
         Returns
         -------
@@ -637,6 +720,8 @@ class NzgdApi:
         ------
         NotFound
             If the API answers 404.
+        _Refusal
+            If the API refuses this request and ``keep_refusal`` is False.
         Refused
             If the API refuses the key, now or before.
         UnexpectedAnswer
@@ -693,6 +778,8 @@ class NzgdApi:
                     raise NotFound(f"{request}: 404")
                 return request, body
             if status in (401, 403):
+                if not keep_refusal:
+                    raise _Refusal(request, status)
                 self._refusal = f"{request}: {status}, the API refuses the key"
                 raise Refused(self._refusal)
             if status == 429:

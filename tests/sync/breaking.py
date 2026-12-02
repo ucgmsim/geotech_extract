@@ -5,14 +5,15 @@ for itself the requests about the records it is told are broken:
 
 - ``links``: the API's route of a record's links (``GET
   <base>/Investigation/<id>/Files``) answers ``500``, gets ``no answer`` (a
-  ``TransportError``), or answers ``403`` (the key refused, for that record
-  alone), every time;
+  ``TransportError``), or answers ``401`` or ``403`` (refused, for that
+  record alone), every time;
 - ``blobs``: every request to the file store for a record's blobs (a HEAD,
   a GET) answers ``500``.
 
 ``down`` breaks every request for a record's links, of every record: the
-whole site down. Every other request goes to the site it wraps. Each request
-is recorded, by method and path.
+whole site down. ``key_refused`` answers every request to the API 403, the
+count too: the key refused. Every other request goes to the site it wraps.
+Each request is recorded, by method and path.
 """
 
 import contextlib
@@ -21,6 +22,7 @@ from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from urllib.parse import urlsplit
 
+from geotech_extract.sync.client import BASE_URL
 from geotech_extract.sync.transport import Response, Transport, TransportError
 from tests.sync.fake_api import FakeResponse
 from tests.sync.fake_blobs import HOST
@@ -43,6 +45,7 @@ class Breaking:
         self.links: dict[int, str] = {}
         self.blobs: set[int] = set()
         self.down = ""
+        self.key_refused = False
         self.requests: list[tuple[str, str]] = []
 
     def links_asked(self, start: int = 0) -> list[int]:
@@ -60,6 +63,8 @@ class Breaking:
         """Answer a request, for a broken record itself."""
         parts = urlsplit(url)
         self.requests.append((method, parts.path))
+        if self.key_refused and parts.netloc == urlsplit(BASE_URL).netloc:
+            return contextlib.nullcontext(FakeResponse(403, {}))
         links = _LINKS.fullmatch(parts.path)
         if links is not None:
             how = self.down or self.links.get(int(links[1]))
@@ -67,8 +72,8 @@ class Breaking:
                 return contextlib.nullcontext(FakeResponse(500, {}))
             if how == "no answer":
                 raise TransportError("made up: no answer for a broken record")
-            if how == "403":
-                return contextlib.nullcontext(FakeResponse(403, {}))
+            if how in ("401", "403"):
+                return contextlib.nullcontext(FakeResponse(int(how), {}))
             assert how is None, how
         blob = _BLOB.fullmatch(parts.path)
         if parts.netloc == HOST and blob is not None and int(blob[1]) in self.blobs:

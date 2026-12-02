@@ -1285,11 +1285,16 @@ def test_md5_of_gives_a_files_md5_as_content_md5_writes_it(tmp_path: Path) -> No
 
 
 def _api_errors(store: Store) -> list[BaseException]:
-    """Make every error the route of a record's links raises."""
+    """Make every error the route of a record's links raises.
+
+    A 401 with the count answering is the record's (``UnexpectedAnswer``); a
+    401 with the count refused too is the key's (``Refused``).
+    """
     errors: list[BaseException] = []
-    bodies: list[bytes | int | None] = [
+    bodies: list[bytes | int | tuple[int, int] | None] = [
         404,
         401,
+        (401, 401),
         b"{",
         b'{"value": []}',
         b"[1]",
@@ -1305,6 +1310,9 @@ def _api_errors(store: Store) -> list[BaseException]:
                 fake.answer(n, 503)
         elif isinstance(body, int):
             fake.answer(1, body)
+        elif isinstance(body, tuple):
+            for n, status in enumerate(body, 1):
+                fake.answer(n, status)
         else:
             fake.answer(1, 200, body=body)
         with pytest.raises(RuntimeError) as raised:

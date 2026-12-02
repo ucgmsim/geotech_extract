@@ -645,10 +645,13 @@ A run carries its plan out in three phases after the plan:
    checked by its length and MD5, and one that differs is marked, for the
    next run to archive its copy and fetch it (this run's plan is final). A
    file that cannot be had (its blob gone, no link) is noted and passed by;
-   it stays to fetch. A record whose requests fail for good (ten failures
-   in a row, no answer, the key refused for it) stops a run once: the stop
-   is noted at the record, and the next call passes the record by, its
-   files left to fetch (the next run plans them again), and goes on.
+   it stays to fetch. A record whose links NZGD refuses (401, 403) while
+   it still answers the count is not had, the same. A record whose
+   requests fail for good (ten failures in a row, or no answer) stops a run
+   once: the stop is noted at the record, and the next call passes the
+   record by, its files left to fetch (the next run plans them again), and
+   goes on. A key refused for everything (the count too) stops every call,
+   at its first request, until it is mended.
 2. **Apply.** First, nothing moving, each file noted as fetched must be in
    staging with the bytes noted, and the rows the store is to learn are put
    to its checks; a record whose rows it refuses, or whose moves the folder
@@ -1012,10 +1015,11 @@ with NZGD's own; it holds from where the pass stands, so a verify taken up
 with it reaches the uploads passed by earlier in that pass only in the next
 pass. A record whose links NZGD does not give, or a file whose
 blob it does not give or whose copy is missing, is noted and passed by: it
-stays unchecked, for the next pass. A record whose requests fail for good
-(ten failures in a row, no answer, the key refused for it) stops a verify
-once: the next call passes it by, and its files stay unchecked, for the
-next pass. A verify changes nothing in the mirror, the archive or
+stays unchecked, for the next pass; so is a record whose links NZGD
+refuses while it answers the count. A record whose requests fail for good
+(ten failures in a row, or no answer) stops a verify once: the next call
+passes it by, and its files stay unchecked, for the next pass. A key
+refused for everything stops every call until it is mended. A verify changes nothing in the mirror, the archive or
 `staging/`.
 
 All of NZGD is some 100,000 records: about 33 hours of requests at the

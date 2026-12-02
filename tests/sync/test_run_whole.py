@@ -1919,38 +1919,65 @@ def test_a_record_broken_for_good_stops_a_run_once(
     assert stops.PASSED_BY in report
 
 
-def test_a_record_refused_alone_has_the_records_after_it_passed_by_unasked(
-    tmp_path: Path,
+@pytest.mark.parametrize("status", ["403", "401"])
+def test_a_record_refused_while_the_key_is_accepted_is_not_fetched_in_one_call(
+    tmp_path: Path, status: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The client asks nothing more once the key is refused (client.py: a
-    # refusal is kept for the client's life). A 403 for record 5's links alone
-    # stops the first call; each call after passes 5 by and is refused at once
-    # at the next record still to fetch, which it never asked: each stops one
-    # call, and is passed by unasked in the next. The fifth call ends DONE,
-    # records 5 to 8 not fetched (task 9's fix round 1, reported).
     site = _site(tmp_path)
     breaking = _eight_to_fetch(site)
-    breaking.links[5] = "403"
-    calls = []
-    for _ in range(6):
-        asked = len(breaking.requests)
-        try:
-            site.run()
-        except SyncStop:
-            calls.append(("stopped", breaking.links_asked(asked)))
-            continue
-        calls.append(("done", breaking.links_asked(asked)))
-        break
+    breaking.links[5] = status
 
-    assert calls == [
-        ("stopped", [1, 2, 3, 4, 5]),
-        ("stopped", [5]),
-        ("stopped", [5]),
-        ("stopped", [5]),
-        ("done", [5]),
-    ]
-    assert _records_of(site, common.EVENT_STOPPED_AT) == [5, 6, 7, 8]
+    site.run()
+
     assert [phase for _, phase, _ in site.runs()] == [model.DONE]
+    assert breaking.links_asked() == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert "not done, for the next run: 2 files not fetched;" in capsys.readouterr().out
+    assert _records_of(site, common.EVENT_STOPPED_AT) == []
+    assert _passed_by(site) == []
+    no_links = [
+        (record_id, words)
+        for kind, record_id, _, words in site.events(1)
+        if kind == fetch.EVENT_NO_LINKS
+    ]
+    words = (
+        f"GET api.nzgd.org.nz/v1/Investigation/5/Files: {status}, the links of"
+        " record 5 are refused while the key is accepted (the count answers)"
+    )
+    assert no_links == [(5, words)]
+    for number in (51, 52):
+        assert site.known(5, number).status == model.TO_FETCH
+    for record_id in (1, 2, 3, 4, 6, 7, 8):
+        assert (site.layout.mirror / str(record_id) / "a.pdf").is_file()
+    assert words in _flat(site.report())
+    for _, _, _, said in site.events(1):
+        for secret in (KEY, "?", "sig="):
+            assert secret not in said
+
+
+def test_the_key_refused_for_everything_stops_each_run_call_at_its_first_record(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight_to_fetch(site)
+    breaking.links[5] = "500"
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        site.run()
+    breaking.key_refused = True
+
+    for _ in range(3):
+        asked = len(breaking.requests)
+        with pytest.raises(SyncStop, match="refuses the key"):
+            site.run()
+        # Record 5, which stopped a call before, is not passed by: the key
+        # is refused, a person's to mend.
+        assert breaking.requests[asked:] == [
+            ("GET", "/v1/Investigation/5/Files"),
+            ("GET", "/v1/Investigation/$count"),
+        ]
+
+    assert _records_of(site, common.EVENT_STOPPED_AT) == [5]
+    assert _passed_by(site) == []
+    assert [phase for _, phase, _ in site.runs()] == [model.FETCH]
 
 
 def test_two_records_broken_for_good_end_a_run_in_three_calls(tmp_path: Path) -> None:
