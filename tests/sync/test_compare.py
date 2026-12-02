@@ -233,16 +233,6 @@ def test_a_record_missed_twice_is_no_longer_listed_and_its_folder_archived(
     ]
 
 
-def test_a_record_missing_that_still_answers_stops_the_run(
-    store: Store, mirror: Path
-) -> None:
-    run_id = begin_run(store)
-    add_known_record(store, 5)
-    store.note_miss(run_id, 5, answered=True)
-    with pytest.raises(SyncStop, match="record 5"):
-        _compare(store, run_id, mirror)
-
-
 def test_a_record_missing_that_was_not_asked_for_stops_the_run(
     store: Store, mirror: Path
 ) -> None:
@@ -1208,7 +1198,7 @@ def test_two_files_with_a_copy_at_one_place_stop_the_run(
 # A record that answers and is not listed.
 
 
-def test_a_record_that_answers_unlisted_is_kept_as_known_when_told(
+def test_a_record_that_answers_unlisted_is_kept_as_known(
     store: Store, mirror: Path
 ) -> None:
     missed_in = ended_run(store)
@@ -1228,22 +1218,20 @@ def test_a_record_that_answers_unlisted_is_kept_as_known_when_told(
     store.note_miss(run_id, 5, answered=True)
     store.note_miss(run_id, 6, answered=True)
     store.note_miss(run_id, 7, answered=False)
-    assert compare(store, run_id, TYPES, mirror, keep_answering=True) == [
+    assert compare(store, run_id, TYPES, mirror) == [
         _archive(5, None, "5/extra.txt", c.UNKNOWN_TO_STORE),
         _mark(7, c.RECORD_FIRST_MISSED),
         _mark(8, c.NEW_RECORD),
     ]
-    with pytest.raises(SyncStop, match="record 5"):
-        compare(store, run_id, TYPES, mirror, keep_answering=False)
 
 
-def test_keeping_a_record_that_answers_does_not_keep_one_not_asked_for(
+def test_a_record_known_unlisted_and_not_asked_for_stops_the_comparison(
     store: Store, mirror: Path
 ) -> None:
     run_id = begin_run(store)
     add_known_record(store, 5)
     with pytest.raises(SyncStop, match="record 5"):
-        compare(store, run_id, TYPES, mirror, keep_answering=True)
+        compare(store, run_id, TYPES, mirror)
 
 
 # The comparison changes nothing.
@@ -1312,7 +1300,7 @@ def test_the_comparison_changes_neither_the_store_nor_the_folder(
     store.note_miss(run_id, 3, answered=False)
     connection = store.connection_for_tests
     tables, folder, changes = _tables(store), _folder(mirror), connection.total_changes
-    actions = compare(store, run_id, TYPES, mirror, keep_answering=True)
+    actions = compare(store, run_id, TYPES, mirror)
     assert actions == [
         _archive(NO_RECORD, None, "loose.txt", c.UNKNOWN_TO_STORE),
         _archive(1, A, "1/a.pdf", c.DIFFERS_FROM_SOURCE),

@@ -62,6 +62,33 @@ def deadline(run: Run) -> str:
     return times.utc_text(times.utc_seconds(run.started_at) + ABANDONED_AFTER)
 
 
+def what_next(phase: str) -> str:
+    """Say what the next run does with a run left unfinished at a phase, by this rule.
+
+    Parameters
+    ----------
+    phase : str
+        The phase.
+
+    Returns
+    -------
+    str
+        The words, for a report.
+    """
+    words = f"The next {common.RUN_COMMAND} takes it up there"
+    if phase in model.CARRYING_OUT_PHASES:
+        words += ", whatever its age"
+    else:
+        words += (
+            f" if it began less than {HOURS} hours before and the"
+            " configured types are its own; else it ends it, and begins a new"
+            " run"
+        )
+    if phase not in model.APPLYING_PHASES:
+        words += f" ({ABANDON_COMMAND} ends it instead)"
+    return f"{words}."
+
+
 def _late(run: Run, now: float) -> bool:
     """Tell whether a run began :data:`ABANDONED_AFTER` or more before now.
 
@@ -122,7 +149,8 @@ def refuse(
         raise SyncStop(
             f"run {unfinished.name} has not ended and is at phase"
             f" {unfinished.phase}: its plan is final and is being carried out, so"
-            f" --plan-only makes none; {way}. Nothing was asked or changed"
+            f" --plan-only makes none; {way}. Nothing was asked, and the run is"
+            " left as it is"
         )
     if plan_only or not allow_large_plan or final:
         return
@@ -172,8 +200,8 @@ def refusal(found: str, command: str) -> str:
         f" stopped at for its safeguards, within {HOURS} hours of that run's start;"
         f" {found}. Run {command} without it: it lists the source (or takes the run"
         " up), writes the plan and stops at its safeguards; read the plan, then"
-        f" give the flag, until {HOURS} hours after the run began. Nothing was asked"
-        " or changed"
+        f" give the flag, until {HOURS} hours after the run began. Nothing was asked,"
+        " and no run was changed"
     )
 
 

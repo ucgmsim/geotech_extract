@@ -647,6 +647,13 @@ command makes is writable by the caller alone and readable by its group
 only (a umask of 027: folders 750, files 640), since the mirrored reports
 hold personal data.
 
+Any `gex sync` command of this version, a refused one and `--abandon`
+among them, first brings a store an earlier version wrote (schema version
+1) to the version this one reads (2), which an earlier version of gex can no
+longer open: one way. Copy `state/sync.sqlite` aside before the first
+command of a new version if you may go back. A refusal says that no run
+was changed, not that nothing was: the store may have been brought on.
+
 A run carries its plan out in three phases after the plan:
 
 1. **Fetch.** For each record with a file to fetch, one request to the
@@ -746,7 +753,7 @@ earlier call wrote: given when no run waits at its plan (none is
 unfinished, it is still listing, it began 24 hours ago or more, it was
 begun under other `types` than those configured now, or `--plan-only` ended
 it), it is refused, asking nothing and changing
-nothing. Taking up a run past its plan it changes nothing; with
+no run. Taking up a run past its plan it changes nothing; with
 `--plan-only` it changes nothing either. `gex sync run --abandon` drops a
 run waiting at its plan. Apart from the safeguards, a plan the apply would
 refuse (a folder of the mirror named as the archive's own names, say)
@@ -767,17 +774,21 @@ a stop waits it out (an hour at most) before it asks. A server error or
 no answer is asked again after 2, 4, 8, ... seconds, up to 300, and the
 tenth in a row stops the run. An answer the
 sync was not built for (a redirect, whatever it points to; a number of more
-than 20 digits in a header), or a listing with fewer records than NZGD
-counted both before and after it, stops it too.
+than 20 digits in a header) stops it too; and a listing with fewer records
+than NZGD counted both before and after it ends it (below).
 
 A run that stops (a signal, a closed terminal, a full disk, a refusal) is
 left unfinished, its report saying where and why; one cut off without a
 word (a crash, a kill) leaves its report saying it is under way at its
-phase. The next `gex sync run` takes it up where it stopped: a listing
+phase: a run that is not plan-only writes that report at the start of
+every call, so it is there while the run lists and plans too, and the
+report of its plan says the same (only a plan-only run's report says
+`plan only`). The next `gex sync run` takes it up where it stopped: a listing
 goes on after the last record it stored, a file already in staging is not
-fetched again, and no file is moved twice or left under two names. One
-stop ends the run instead, because what is in doubt is its
-listing, which taking it up would only use again: more known records
+fetched again, and no file is moved twice or left under two names. Two
+stops end the run instead, because what is in doubt is its
+listing, which taking it up would only use again: a listing with fewer
+records than NZGD counted both before and after it, and more known records
 missing from the listing than `max_records_gone`. The next `gex sync run` then
 begins a new run that lists the source again, and its report says which
 run was ended and why. An unfinished run that began 24 hours or more
@@ -1146,7 +1157,9 @@ Every registry, wherever it is and however it is named, is held by one
 command at a time: while `gex build-db` or `gex restore-registry` holds its
 lock (the file beside it of its name with `.lock`: `state/id_registry.lock`
 beside `state/id_registry.db`), another is refused with the name of the one
-that holds it, and writes nothing. So two workspaces that reach one
+that holds it, and writes nothing; one that is refused for what needs no
+lock (below) is refused before it, in words of its own, whoever holds it.
+So two workspaces that reach one
 registry (through a root, by naming it, or one keeping it in its own
 `state/`) refuse each other. A place of the registry that holds a folder,
 or a file that is not a registry, is refused in one line that names the

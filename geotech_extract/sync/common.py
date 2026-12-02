@@ -57,7 +57,8 @@ EVENT_NEW_LISTING = "new listing"
 """The kind of the event of a run begun after the run before was ended as stopped."""
 EVENT_ANSWERS_UNLISTED = "answers but is not listed"
 """The kind of the event of a known record that the listing lacks and that answers
-when asked for directly, kept as known since ``--allow-large-plan`` was given."""
+when asked for directly: it is kept as known, its files as they are, and the
+plan's safeguards name it."""
 EVENT_LET_THROUGH = "safeguards let through"
 """The kind of the event of a safeguard a plan trips, let through by
 ``--allow-large-plan``: one a safeguard, its words the finding."""

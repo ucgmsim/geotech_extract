@@ -67,7 +67,9 @@ Changes that alter what the package produces or how it is used.
   too), by the lock beside it: the file of its name with `.lock`
   (`state/id_registry.lock` beside `state/id_registry.db`). They hold it
   from before they read its rows until they have written it. Another
-  command is refused in one line that names the holder, and writes nothing;
+  command is refused in one line that names the holder, and writes nothing
+  (one refused for what needs no lock is refused before it, in its own
+  words);
   so are two workspaces that reach one registry, through a root, by naming
   it, or keeping it in their own `state/`. A build refused for what needs
   no lock (no registry without `--first-build`, one with it, a place that
@@ -827,7 +829,7 @@ Changes that alter what the package produces or how it is used.
   written before, action for action; another plan is written in its place
   and the run stops again. Given when no run waits at its plan (none, one
   still listing, one too old, or one `--plan-only` ended), the flag is
-  refused, asking nothing and changing nothing; with `--plan-only`, or for
+  refused, asking nothing and changing no run; with `--plan-only`, or for
   a run past its plan, it changes nothing. A plan the apply would refuse
   stops the run at its plan too, and the flag does not let it through: the
   folder is mended, or the run abandoned. A known record that the listing
@@ -836,7 +838,9 @@ Changes that alter what the package produces or how it is used.
   longer ended for it. A run that stops (a signal, a closed terminal, a full
   disk) is taken up where it stopped, its report saying where and why (a
   run cut off by a crash or a kill leaves its report saying it is under way
-  at its phase); a closed terminal (SIGHUP) now ends any `gex` command as
+  at its phase, written at the start of every call but a plan-only one, so
+  while it lists and plans too; only a plan-only run's report says `plan
+  only`); a closed terminal (SIGHUP) now ends any `gex` command as
   SIGTERM does, unless SIGHUP was ignored when the command started (as
   `nohup` leaves it: the command then outlives its terminal): a file in
   staging is not
@@ -867,6 +871,9 @@ Changes that alter what the package produces or how it is used.
   header, and a redirect whatever its `Location`, is an answer not expected,
   in its usual words. The client's limit keeps a margin of 2 s past its
   window of 300 s.
+- Any `gex sync` command of this version, a refused one and `--abandon`
+  among them, brings a store of schema version 1 to version 2, one way;
+  the refusals say that no run was changed, no longer that nothing was.
 - A listed name the rule of names cannot store (nothing left, more than 239
   bytes, ending `.part`) no longer stops every run: the file is stored under
   its id, with the listed extension (`<id>.pdf`). Every name that could be

@@ -564,6 +564,7 @@ def test_the_report_of_a_plan_is_as_it_was(store: Store, layout: SourceLayout) -
         ["made up: a finding"],
         listed_of_type={"CPT": 1},
         allow_large_plan=True,
+        plan_only=True,
     )
 
     # The text of plan 3's run._report, moved, but the sentence on the flag.

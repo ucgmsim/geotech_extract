@@ -35,7 +35,9 @@ by id:
    (through the limiter, :data:`EVENT_RENEWED`): the new answer serves the
    record's files after it too; not had, the file is not fetched. A blob not
    had (``BlobError``): :data:`EVENT_NOT_FETCHED` with its words, and the
-   next file; a ``.part`` it leaves waits for the next call's sweep. Had
+   next file; a ``.part`` it leaves waits for the next call's sweep, and a
+   folder ``staging/<record>`` left empty (a fetch that failed before a
+   byte) is removed at the end of the record's fetches. Had
    whole: the store notes it FIRST, then it is moved to its place in
    staging (``fileio.move_new``), then :data:`EVENT_FETCHED`; a stop between
    the note and the move costs that one file one more download (the next
@@ -65,6 +67,7 @@ holds a record, a file, lengths and words: never a link, nor a place in the
 source's folder.
 """
 
+import contextlib
 import logging
 import os
 import stat
@@ -221,6 +224,23 @@ def _folder_or_none(layout: SourceLayout, path: Path) -> None:
             f"{named} symbolic link or a file: nothing is fetched into it; the"
             " sweep at the start of the next call removes it"
         )
+
+
+def _drop_if_empty(path: Path) -> None:
+    """Remove a record's folder of staging that holds nothing.
+
+    A fetch that failed before its first byte leaves the folder it made.
+    Only an empty folder is removed (``rmdir``), never through a symbolic
+    link; one that holds anything, is gone, or cannot be removed is left,
+    for the next call's sweep.
+
+    Parameters
+    ----------
+    path : Path
+        ``staging/<record>``.
+    """
+    with contextlib.suppress(OSError):
+        path.rmdir()
 
 
 def staged(store: Store, run: Run, layout: SourceLayout) -> dict[int, Path]:
@@ -496,20 +516,23 @@ class _Phase:
                 except (NotFound, UnexpectedAnswer) as error:
                     self.note(EVENT_NO_LINKS, str(error), record_id)
                     return 0
-            for index, fetch in enumerate(fetches):
-                try:
-                    count += self.one(links, fetch)
-                except stops.PassedBy:
-                    rest = [later.file_id for later in fetches[index + 1 :]]
-                    stops.rest(
-                        self.store,
-                        run_id,
-                        record_id,
-                        self.now,
-                        kind=EVENT_NOT_FETCHED,
-                        file_ids=rest,
-                    )
-                    raise
+            try:
+                for index, fetch in enumerate(fetches):
+                    try:
+                        count += self.one(links, fetch)
+                    except stops.PassedBy:
+                        rest = [later.file_id for later in fetches[index + 1 :]]
+                        stops.rest(
+                            self.store,
+                            run_id,
+                            record_id,
+                            self.now,
+                            kind=EVENT_NOT_FETCHED,
+                            file_ids=rest,
+                        )
+                        raise
+            finally:
+                _drop_if_empty(self.layout.staging / str(record_id))
             held = [
                 known
                 for known in self.store.known_files(record_id)

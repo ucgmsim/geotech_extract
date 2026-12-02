@@ -1,11 +1,14 @@
 """The reports of ``gex sync run``, for a person to read.
 
 :func:`plan_report` is the report of a run at its plan: written when the
-plan is made, it is the whole report of a plan-only run. :func:`run_report`
-is the report of a run that carries its plan out, written in its place when
-the run begins each phase of carrying it out (``FETCH``, ``APPLY``,
-``CATALOG``: what a run cut off leaves), and when it ends as done or stops (a
-plan-only run that stops too). In this order, each part only if the run got
+plan is made, it is the whole report of a plan-only run (``plan only``, and
+nothing in the mirror changed), and that of a run cut off at its plan (under
+way at ``PLAN``). :func:`run_report`
+is the report of a run that carries its plan out, written in its place at
+the start of every call but a plan-only one, and when the run begins each
+phase of carrying it out (``FETCH``, ``APPLY``, ``CATALOG``: what a run cut
+off leaves), and when it ends as done or stops (a plan-only run that stops
+too). In this order, each part only if the run got
 that far:
 
 1. the head: the run, when it began, and ``ended as done``, ``is under way
@@ -80,6 +83,7 @@ def plan_report(
     *,
     listed_of_type: Mapping[str, int],
     allow_large_plan: bool,
+    plan_only: bool,
 ) -> str:
     """Write the report of a run at its plan, for a person to read.
 
@@ -100,6 +104,11 @@ def plan_report(
         gave of it.
     allow_large_plan : bool
         Whether ``--allow-large-plan`` was given.
+    plan_only : bool
+        Whether ``--plan-only`` was given: the head says ``plan only`` and
+        that nothing in the mirror was changed; else that the run is under
+        way at its plan, which it carries out next, as a run cut off there
+        leaves it.
 
     Returns
     -------
@@ -109,9 +118,14 @@ def plan_report(
         first missed, and the run's events.
     """
     run_id = current.run_id
+    begun = f"run {current.name} of {common.SOURCE}, begun {current.started_at}"
     lines = common.wrapped(
-        f"gex sync run, plan only: run {current.name} of {common.SOURCE}, begun"
-        f" {current.started_at}. Nothing in the mirror was changed."
+        f"gex sync run, plan only: {begun}. Nothing in the mirror was changed."
+        if plan_only
+        else f"gex sync run: {begun}, is under way at phase {model.PLAN}: its plan"
+        " is written, and it carries it out next unless a safeguard stops it. If"
+        f" no {common.RUN_COMMAND} is running now, the run was cut off (a crash, a"
+        f" kill, a closed terminal): {take_up.what_next(model.PLAN)}"
     )
     lines += [""]
     lines += common.count_lines(store, run_id, listed_of_type)
@@ -136,7 +150,7 @@ def plan_report(
         f" {limits.max_fetched_files}.",
         "  ",
     )
-    if allow_large_plan:
+    if allow_large_plan and plan_only:
         lines += common.wrapped(
             "--allow-large-plan was given; with --plan-only it changes nothing."
         )
@@ -415,7 +429,7 @@ class _Report:
             return common.wrapped(
                 f"{begun} is under way at phase {run.phase}. If no"
                 f" {common.RUN_COMMAND} is running now, the run was cut off (a crash,"
-                f" a kill, a closed terminal): {self.taken_up()}"
+                f" a kill, a closed terminal): {take_up.what_next(run.phase)}"
             )
         lines = common.wrapped(f"{begun} stopped in phase {run.phase}: {self.stopped}")
         unfinished = self.store.unfinished_run(run.kind)
@@ -425,30 +439,8 @@ class _Report:
                 " source again."
             )
         return lines + common.wrapped(
-            f"The run is left unfinished at phase {run.phase}: {self.taken_up()}"
+            f"The run is left unfinished at phase {run.phase}: {take_up.what_next(run.phase)}"
         )
-
-    def taken_up(self) -> str:
-        """Say what the next run does with this one, left unfinished at its phase.
-
-        Returns
-        -------
-        str
-            The words, by the rule of :mod:`~geotech_extract.sync.take_up`.
-        """
-        phase = self.run.phase
-        words = f"The next {common.RUN_COMMAND} takes it up there"
-        if phase in model.CARRYING_OUT_PHASES:
-            words += ", whatever its age"
-        else:
-            words += (
-                f" if it began less than {take_up.HOURS} hours before and the"
-                " configured types are its own; else it ends it, and begins a new"
-                " run"
-            )
-        if phase not in model.APPLYING_PHASES:
-            words += f" ({take_up.ABANDON_COMMAND} ends it instead)"
-        return f"{words}."
 
     def plan(self) -> list[str]:
         """Sum up the plan, with what of it is done.

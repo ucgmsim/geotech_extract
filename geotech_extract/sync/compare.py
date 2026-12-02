@@ -20,11 +20,10 @@ For records:
   :data:`RECORD_NO_LONGER_LISTED`, and an ARCHIVE of each entry of its
   folder with the same reason;
 - a record known as listed that the listing lacks and that answered when
-  asked for directly, when the comparison is told to keep such a record
-  (``keep_answering``): no action, and its files are kept; the entries of
+  asked for directly: no action, and its files are kept; the entries of
   its folder that the store does not know are archived,
-  :data:`UNKNOWN_TO_STORE`, as for a listed record (without
-  ``keep_answering``, the comparison stops: below);
+  :data:`UNKNOWN_TO_STORE`, as for a listed record (``gex sync run`` keeps
+  such a record, and its plan's safeguards name it);
 - a known record whose listed type is not one of the configured types, and
   whose folder holds entries: an ARCHIVE of each, :data:`RECORD_LEFT_TYPES`
   (whether the record's type changed or the configuration did);
@@ -100,9 +99,7 @@ source, reason and file. The mirror is read by
 
 The comparison stops with :class:`~geotech_extract.sync.errors.SyncStop`
 when it meets what it was not built for: a record known as listed that the
-listing lacks and that still answers when asked for directly (unless told
-to keep it, ``keep_answering``), or that the run did not ask for (told or
-not); a held file, or a file to fetch whose ``place`` is set, that the
+listing lacks and that the run did not ask for directly; a held file, or a file to fetch whose ``place`` is set, that the
 store does not have at ``mirror/<record>/<stored name>``, or two such files
 at one place (whether or not a regular file is there); a mirror that is
 not a folder, a folder inside a folder of the mirror, or a name in the
@@ -143,7 +140,8 @@ RECORD_LEFT_TYPES = "record left the configured types"
 NEW_FILE = "new file"
 """A listed file the store does not know."""
 STILL_TO_FETCH = "still to fetch"
-"""A known file marked to fetch."""
+"""A known file to fetch, listed, whose copy does not stand (none, or none at its
+place)."""
 LISTED_AGAIN = "listed again"
 """A known file archived or not held that is listed."""
 CHANGED_AT_SOURCE = "changed at the source"
@@ -155,13 +153,14 @@ HELD_FILE_MISSING = "held file missing"
 RENAMED_AT_SOURCE = "renamed at the source"
 """A held file whose stored name is no longer the one it is to have."""
 NO_LONGER_LISTED = "no longer listed"
-"""A held file whose id its record no longer lists."""
+"""A held file, or a copy that stands, whose id its record no longer lists."""
 FLAGGED_DELETED = "flagged deleted"
-"""A held file that the listing flags deleted."""
+"""A held file, or a copy that stands, that the listing flags deleted."""
 HELD_FILE_LOST = "held file lost"
 """A held file that is to leave the mirror but is not in its folder."""
 UNKNOWN_TO_STORE = "unknown to the store"
-"""An entry of the mirror that the store does not know as held there."""
+"""An entry of the mirror that the store does not know as held there, nor as the
+copy that stands there of a file to fetch."""
 
 REASONS = (
     NEW_RECORD,
@@ -205,8 +204,13 @@ class _Known:
     fields: bytes
 
 
-def _fields_digest(fields: Mapping[str, object]) -> bytes:
-    """Digest a record's fields as JSON values.
+def fields_digest(fields: Mapping[str, object]) -> bytes:
+    """Digest a record's fields as JSON values: the one test of whether they changed.
+
+    The comparison marks a record whose digest changed, and the apply
+    (``apply_run``) writes a record whose digest is not the store's: the two
+    agree, so that a field that changes only as JSON (``7`` to ``7.0``) is
+    written once and planned no more.
 
     Parameters
     ----------
@@ -304,9 +308,6 @@ class _Comparison:
         The configured types of record.
     mirror : Path
         The mirror's folder.
-    keep_answering : bool
-        Whether a record known as listed that the listing lacks and that
-        answered is kept as known, rather than stopping the comparison.
     """
 
     def __init__(
@@ -315,7 +316,6 @@ class _Comparison:
         run_id: int,
         types: Collection[str],
         mirror: Path,
-        keep_answering: bool,
     ) -> None:
         """Read the mirror's names, the known records and files, and the misses.
 
@@ -329,9 +329,6 @@ class _Comparison:
             The configured types of record.
         mirror : Path
             The mirror's folder.
-        keep_answering : bool
-            Whether a record known as listed that the listing lacks and
-            that answered is kept as known.
 
         Raises
         ------
@@ -343,13 +340,12 @@ class _Comparison:
         self._store = store
         self._run_id = run_id
         self._types = types
-        self._keep_answering = keep_answering
         self._loose, self._folders = folder.scan(mirror)
         self._known = {
             known.record_id: _Known(
                 known.status,
                 known.first_missed_run,
-                _fields_digest(known.fields),
+                fields_digest(known.fields),
             )
             for known in store.known_records()
         }
@@ -601,7 +597,7 @@ class _Comparison:
         if known is None:
             self._add(model.MARK, record_id, NEW_RECORD)
         else:
-            if _fields_digest(listed.fields) != known.fields:
+            if fields_digest(listed.fields) != known.fields:
                 self._add(model.MARK, record_id, RECORD_FIELDS_CHANGED)
             if known.status == model.NOT_LISTED or known.first_missed_run is not None:
                 self._add(model.MARK, record_id, RECORD_LISTED_AGAIN)
@@ -718,20 +714,13 @@ class _Comparison:
         Raises
         ------
         SyncStop
-            If the run did not ask for it directly, or it answered when
-            asked and the comparison was not told to keep such a record.
+            If the run did not ask for it directly.
         """
         answered = self._misses.get(record_id)
         if answered is None:
             raise SyncStop(
                 f"record {record_id} is known as listed and the listing lacks it,"
                 " but the run did not ask for it directly"
-            )
-        if answered and not self._keep_answering:
-            raise SyncStop(
-                f"record {record_id} is known as listed and the listing lacks it,"
-                " yet it answers when asked for directly: the listing cannot be"
-                " trusted"
             )
         entries = self._entries(record_id)
         if answered or known.first_missed_run is None:
@@ -797,8 +786,6 @@ def compare(
     run_id: int,
     types: Collection[str],
     mirror: Path,
-    *,
-    keep_answering: bool = False,
 ) -> list[Action]:
     """Compare a run's listing with what the store knows and the mirror holds.
 
@@ -815,10 +802,6 @@ def compare(
         The configured types of record; the files of no other are fetched.
     mirror : Path
         The mirror's folder, ``<root>/<source>/mirror``.
-    keep_answering : bool
-        Whether a record known as listed that the listing lacks and that
-        answered when asked for directly is kept as known (no action; its
-        files kept), rather than stopping the comparison.
 
     Returns
     -------
@@ -835,4 +818,4 @@ def compare(
         If a listed name cannot be stored; its words name the record and
         the file.
     """
-    return _Comparison(store, run_id, types, mirror, keep_answering).run()
+    return _Comparison(store, run_id, types, mirror).run()

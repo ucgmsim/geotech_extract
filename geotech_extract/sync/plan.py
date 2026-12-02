@@ -4,8 +4,10 @@ A plan is the list of actions :func:`~geotech_extract.sync.compare.compare`
 gives. Before a run carries one out, :func:`findings` tells whether it
 looks wrong: one line for each safeguard it trips, in a fixed order, each
 giving the number found and the limit, or the configured type of which no
-record is listed. A run stops at such a plan for a
-person to look, unless told ``--allow-large-plan``. The limits that can be
+record is listed. A run that carries its plan out stops at such a plan for a
+person to look; ``--allow-large-plan``, given to a later call, carries out
+the plan an earlier call wrote and stopped at (``sync/take_up.py``). A
+plan-only run is not stopped: its report names the findings. The limits that can be
 set are under ``[source.sync]`` in the configuration (:func:`limits_of`);
 the others allow none.
 

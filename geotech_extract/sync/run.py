@@ -65,8 +65,10 @@ nothing. Without ``--plan-only``, once the run is known, staging is swept
    command: the next run plans them again, and the report and the one line
    say how many.
 
-At the start of ``FETCH``, ``APPLY`` and ``CATALOG`` the report is written as
-that of a run under way, which a run cut off (a crash, a kill) leaves. While
+At the start of every call but a plan-only one, and of ``FETCH``, ``APPLY``
+and ``CATALOG``, the report is written as that of a run under way, which a
+run cut off (a crash, a kill) leaves, while it lists and plans too; the
+report of its plan says it is under way at ``PLAN``, not plan only. While
 the run works, the records of level INFO and above of the loggers of
 ``geotech_extract.sync`` go to ``run.log`` in the run's folder, redacted,
 whatever level the caller set. A run that stops is left unfinished at its
@@ -148,7 +150,7 @@ _log = logging.getLogger(__name__)
 
 _NOTHING_TO_ABANDON = (
     f"no run is unfinished: --abandon ends the run of {common.RUN_COMMAND} that"
-    " has not ended, and none waits; nothing was changed"
+    " has not ended, and none waits; no run was changed"
 )
 _SHOWN_IDS = 10
 """How many ids of records the finding of the records that answer names."""
@@ -350,7 +352,7 @@ def _abandon(
                     f"no run of {common.RUN_COMMAND} is unfinished; the baseline"
                     f" {waiting.name} has not ended (it is at phase {waiting.phase}):"
                     f" {common.BASELINE_COMMAND} --abandon ends it, while its folder"
-                    " has not moved. Nothing was changed"
+                    " has not moved. No run was changed"
                 )
             raise SyncStop(_NOTHING_TO_ABANDON)
         name, phase = unfinished.name, unfinished.phase
@@ -358,7 +360,7 @@ def _abandon(
             raise SyncStop(
                 f"run {name} is at phase {phase}: its plan is half carried out,"
                 f" and is finished, not abandoned; {common.RUN_COMMAND} takes it"
-                " up. Nothing was changed"
+                " up. The run is left as it is"
             )
         run_dir = common.existing_run_folder(layout, name)
         now = times.utc_text(clock())
@@ -460,6 +462,7 @@ class _Running:
         try:
             if not self.plan_only:
                 fetch.sweep(self.store, self.run, self.layout)
+                self._under_way(phase)
             if phase == model.LIST:
                 list_all(self.client(), self.store, run_id, self.types, self.now)
                 self.store.set_phase(run_id, model.COMPARE)
@@ -468,11 +471,7 @@ class _Running:
                 self._ask_for_the_missing()
             if phase in (model.COMPARE, model.PLAN):
                 actions = compare.compare(
-                    self.store,
-                    run_id,
-                    self.types,
-                    self.layout.mirror,
-                    keep_answering=True,
+                    self.store, run_id, self.types, self.layout.mirror
                 )
                 written = self._plan_written() if phase == model.PLAN else None
                 if phase == model.COMPARE:
@@ -486,8 +485,8 @@ class _Running:
                 apply.check_plan(self.store, self.run, self.layout)
                 self.store.set_phase(run_id, model.FETCH)
                 phase = model.FETCH
-            if phase == model.FETCH:
                 self._under_way(phase)
+            if phase == model.FETCH:
                 fetch.fetch_all(
                     self.client(),
                     self.blobs,
@@ -499,12 +498,12 @@ class _Running:
                 apply_run.look(self.store, self.run, self.layout, self.now)
                 self.store.set_phase(run_id, model.APPLY)
                 phase = model.APPLY
-            if phase == model.APPLY:
                 self._under_way(phase)
+            if phase == model.APPLY:
                 apply_run.apply_run(self.store, self.run, self.layout, self.now)
                 self.store.set_phase(run_id, model.CATALOG)
                 phase = model.CATALOG
-            self._under_way(phase)
+                self._under_way(phase)
             catalog.write_catalog(self.store, self.layout.catalog)
             # The report of the run done is written before the run ends, so
             # that a run done never keeps another: a stop between the two
@@ -665,6 +664,7 @@ class _Running:
             found,
             listed_of_type=listed_of_type,
             allow_large_plan=self.allow_large_plan,
+            plan_only=self.plan_only,
         )
         common.write_plan_and_report(self.layout.run_dir(self.run.name), actions, text)
         return found

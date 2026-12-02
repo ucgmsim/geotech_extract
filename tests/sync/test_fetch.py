@@ -1127,3 +1127,40 @@ def test_a_link_on_the_api_s_host_is_not_asked_and_the_file_not_fetched(
     assert len(api) == len(site.store.request_times(0.0))
     assert all("/Investigation/3?" not in r.url for r in site.nzgd.requests)
     assert site.staging() == {"5/b.xls": content(2)}
+
+
+# A record's folder in staging is not left empty (the branch review's M-7).
+
+
+@pytest.mark.parametrize("passed_by", [False, True])
+def test_a_record_whose_fetches_failed_before_a_byte_leaves_no_folder_in_staging(
+    site: Site, passed_by: bool
+) -> None:
+    site.to_fetch(3, 1, "a.xls", blob=False)
+    site.to_fetch(3, 2, "b.xls", blob=False)
+    site.to_fetch(5, 3, "c.xls")
+    run = site.begin()
+    if passed_by:
+        # Record 3's blobs fail ten times in a row: the first call stops at
+        # it, the next passes it by.
+        for n in range(1, 11):
+            site.files.answer(n, 503)
+        with pytest.raises(SyncStop):
+            site.fetch(run)
+        assert not (site.layout.staging / "3").exists()
+        site.files.answer(11, 503)  # the eleventh in a row: passed by
+
+    assert site.fetch(run) == 1
+
+    assert site.staging() == {"5/c.xls": content(3)}
+    assert not (site.layout.staging / "3").exists()
+
+
+def test_a_record_with_a_staged_copy_keeps_its_folder(site: Site) -> None:
+    site.to_fetch(3, 1, "a.xls")
+    site.to_fetch(3, 2, "b.xls", blob=False)
+    run = site.begin()
+
+    assert site.fetch(run) == 1
+
+    assert site.staging() == {"3/a.xls": content(1)}

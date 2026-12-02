@@ -988,7 +988,7 @@ def test_the_flag_without_a_plan_written_before_is_refused_and_asks_nothing(
     assert "--allow-large-plan carries out the plan" in words
     assert found in words
     assert f"gex sync run {site.workspace.root} without it" in words
-    assert "Nothing was asked or changed" in words
+    assert "Nothing was asked, and no run was changed" in words
     assert (len(site.nzgd.requests), len(site.files.requests)) == asked
     assert _snapshot(site) == then
 
@@ -2103,3 +2103,130 @@ def test_a_new_run_can_be_stopped_once_again_by_the_same_record(
     assert _passed_by(site, 2) == [(fetch.EVENT_NO_LINKS, 5, None)]
     assert [phase for _, phase, _ in site.runs()] == [model.DONE, model.DONE]
     assert site.known(5, 51).status == model.TO_FETCH
+
+
+# A record's fields are changed as the comparison says (the branch review's M-1).
+
+
+def test_a_field_changed_only_as_json_is_written_once_and_planned_no_more(
+    tmp_path: Path,
+) -> None:
+    # The reviewer's seams.py: ProjectId 7 becomes 7.0, equal in Python, other
+    # as JSON. The comparison marks it; the run must write it, so that the
+    # next comparison plans nothing for it.
+    site = _site(tmp_path)
+    site.lists(1, (11, "a.pdf"))
+    site.lists(2, (21, "b.pdf"))
+    site.run()
+    site.row(1)["ProjectId"] = 7.0
+    site.time.now += 3600
+
+    site.run()
+
+    marks = [
+        (action.record_id, action.reason)
+        for action in site.actions()
+        if action.kind == model.MARK
+    ]
+    assert marks == [(1, compare.RECORD_FIELDS_CHANGED)]
+    with Store(site.layout.store) as store:
+        (kind,) = store.connection_for_tests.execute(
+            "SELECT typeof(json_extract(fields, '$.ProjectId')) FROM record"
+            " WHERE record_id = 1"
+        ).fetchone()
+    assert kind == "real"
+    for _ in range(2):
+        site.time.now += 3600
+        site.run()
+        assert site.actions() == []
+
+
+# What a run's report says while it lists and plans (the branch review's M-2).
+
+
+def _report_when(
+    patch: pytest.MonkeyPatch, site: Site, module: object, name: str
+) -> list[str | None]:
+    """Read the first run's report each time a function of a module is called."""
+    seen: list[str | None] = []
+    real = getattr(module, name)
+    path = (
+        site.layout.run_dir(model.run_name(utc_text(site.time.now), 1)) / "report.txt"
+    )
+
+    def reading(*args: Any, **kwargs: Any) -> Any:
+        seen.append(path.read_text(encoding="utf-8") if path.is_file() else None)
+        return real(*args, **kwargs)
+
+    patch.setattr(module, name, reading)
+    return seen
+
+
+def test_a_run_writes_its_report_under_way_before_it_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    seen = _report_when(monkeypatch, site, sync_run, "list_all")
+
+    site.run()
+
+    (report,) = seen
+    assert report is not None
+    flat = _flat(report)
+    assert "is under way at phase list" in flat
+    assert "If no gex sync run is running now, the run was cut off" in flat
+    assert "plan only" not in flat
+
+
+def test_a_plan_only_run_writes_no_report_before_it_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    seen = _report_when(monkeypatch, site, sync_run, "list_all")
+
+    site.run(plan_only=True)
+
+    assert seen == [None]
+    flat = _flat(site.report())
+    assert "gex sync run, plan only: run" in flat
+    assert "Nothing in the mirror was changed." in flat
+
+
+def test_the_plan_s_report_of_a_run_that_carries_it_out_is_not_called_plan_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    seen = _report_when(monkeypatch, site, apply, "check_plan")
+
+    site.run()
+
+    report = seen[0]  # at the plan; the look before the apply calls it again
+    assert report is not None
+    flat = _flat(report)
+    assert "plan only" not in flat
+    assert "Nothing in the mirror was changed" not in flat
+    assert f"gex sync run: run {site.run_name(1)} of nzgd" in flat
+    assert "is under way at phase plan: its plan is written" in flat
+    assert "The plan (plan.tsv beside this report):" in flat
+
+
+def test_a_run_taken_up_writes_its_report_under_way_at_the_start_of_the_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, compare, "compare")
+        with pytest.raises(_Kill):
+            site.run()
+    assert "stopped in phase compare" in _flat(site.report())
+    seen = _report_when(monkeypatch, site, compare, "compare")
+
+    site.run()
+
+    (report,) = seen
+    assert report is not None
+    assert "is under way at phase compare" in _flat(report)

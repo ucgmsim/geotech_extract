@@ -52,6 +52,7 @@ holds the refusal's words: the store's, or the engine's, which name the
 places of the action refused.
 """
 
+import dataclasses
 import logging
 import os
 from collections.abc import Callable, Collection, Iterator, Sequence
@@ -62,6 +63,7 @@ from geotech_extract.credentials import redact
 from geotech_extract.fileio import flush_folder
 from geotech_extract.sync import apply, backing, fetch, folder, model, rows
 from geotech_extract.sync.apply import ApplyStop, archive_place
+from geotech_extract.sync.compare import fields_digest
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action, Fetched, KnownFile, KnownRecord, Run
 from geotech_extract.sync.store import RowRefused, Store
@@ -181,12 +183,18 @@ def _changed(
     -------
     _Changed or None
         Its row if it changed, and its files' rows that changed; None if
-        none did. (``rows.after`` carries the runs that saw a record from its
-        row, so those never differ.)
+        none did. A record's fields are compared as the comparison compares
+        them (``compare.fields_digest``: ``7`` and ``7.0`` differ), its other
+        columns as values. (``rows.after`` carries the runs that saw a record
+        from its row, so those never differ.)
     """
     now = {row.file_id: row for row in files}
     changed = [row for row in after if now.get(row.file_id) != row]
-    same = known == record
+    same = (
+        known is not None
+        and dataclasses.replace(known, fields=record.fields) == record
+        and fields_digest(known.fields) == fields_digest(record.fields)
+    )
     if same and not changed:
         return None
     return (None if same else record), changed

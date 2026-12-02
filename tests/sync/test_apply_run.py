@@ -201,9 +201,7 @@ class Source:
         self.store.add_listed_page(run_id, listed)
         for record_id, answered in (missed or {}).items():
             self.store.note_miss(run_id, record_id, answered)
-        actions = c.compare(
-            self.store, run_id, TYPES, self.layout.mirror, keep_answering=True
-        )
+        actions = c.compare(self.store, run_id, TYPES, self.layout.mirror)
         self.store.set_actions(run_id, actions)
         self.store.set_phase(run_id, model.FETCH)
         return actions

@@ -17,4 +17,12 @@ htmlcov/
 # Local data never belongs in this repository
 *.db
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.parquet
+*.part
+run.log
+# Notes of development, kept out of the repository
+docs/superpowers/
+.claude/
+.superpowers/

@@ -1454,9 +1454,7 @@ class _Site:
             if known.status == model.LISTED and known.record_id not in listed:
                 self.store.note_miss(run.run_id, known.record_id, rng.random() < 0.2)
         self.disturb()
-        first = c.compare(
-            self.store, run.run_id, types, self.mirror, keep_answering=True
-        )
+        first = c.compare(self.store, run.run_id, types, self.mirror)
         self.store.set_actions(run.run_id, first)
         plan = self.store.pending_actions(run.run_id)
         marked = self.mark_after_the_plan(plan)
@@ -1486,9 +1484,7 @@ class _Site:
         self.store.seen_by(run.run_id)
         self.check_marked(marked)
         self.check_folder(run, plan, carried, contents)
-        second = c.compare(
-            self.store, run.run_id, types, self.mirror, keep_answering=True
-        )
+        second = c.compare(self.store, run.run_id, types, self.mirror)
         self.store.end_run(run.run_id, model.DONE, NOW)
         for _, action in plan:
             self.count(f"{action.kind}: {action.reason}")
