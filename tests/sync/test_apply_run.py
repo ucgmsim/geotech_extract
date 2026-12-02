@@ -1348,3 +1348,305 @@ def test_every_empty_folder_directly_in_the_mirror_is_removed(source: Source) ->
     source.apply()
 
     assert source.folders() == {"mirror", "mirror/6", "staging"}
+
+
+def test_an_empty_folder_that_cannot_be_removed_is_passed_over(
+    source: Source, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    a = listed_file(A, "a.pdf")
+    source.know(listed_record(6))
+    source.hold(6, a, data(A))
+    (source.layout.mirror / "5").mkdir()
+    source.plan(listed_record(6, a), listed_record(7, record_type="BH"))
+    busy = source.layout.mirror / "5"
+    real = os.rmdir
+
+    def rmdir(path: str | os.PathLike[str], *args: Any, **kwargs: Any) -> None:
+        if Path(path) == busy:
+            raise OSError(16, "made up: busy", str(path))
+        real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rmdir", rmdir)
+
+    source.apply()
+
+    assert busy.is_dir()
+    assert "mirror/5" in caplog.text
+    assert source.records()[7].status == model.LISTED  # the rest is settled
+    assert source.records()[6].last_seen_run == source.run.run_id  # seen_by made
+    assert source.pending() == []
+
+
+def test_a_link_directly_in_the_mirror_is_not_followed_when_folders_are_removed(
+    source: Source, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    source.plan()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (source.layout.mirror / "link").symlink_to(elsewhere)  # put there after the plan
+
+    source.apply()
+
+    assert (source.layout.mirror / "link").is_symlink()
+    assert elsewhere.is_dir()
+    assert "WARNING" not in caplog.text
+
+
+# A fetched file told from an old copy through the whole chain of moves.
+
+
+def _chain(source: Source, *, renames_only: bool = False) -> list[Action]:
+    """Record 5: cp.pdf renamed cq.pdf; the old cq.pdf no longer listed (or
+    renamed cz.pdf); a new id fetched into cp.pdf, its bytes the old cp.pdf's
+    (one document uploaded under a second id). Staged and noted."""
+    p, q, n = (
+        listed_file(P, "cp.pdf"),
+        listed_file(Q, "cq.pdf"),
+        listed_file(N, "cp.pdf"),
+    )
+    source.know(listed_record(5))
+    source.hold(5, p, new(N))
+    source.hold(5, q, data(Q))
+    entries = [dataclasses.replace(p, name="cq.pdf"), n]
+    if renames_only:
+        entries.append(dataclasses.replace(q, name="cz.pdf"))
+    plan = source.plan(listed_record(5, *entries))
+    source.stage(5, N, new(N))
+    return plan
+
+
+def _chain_went_through(source: Source, *, renames_only: bool = False) -> None:
+    """The note forgotten, the archive (or the rename) of cq.pdf and the rename
+    of cp.pdf made, the fetch pending, no file under two names."""
+    assert source.notes() == set()
+    assert [(r, f) for r, f, _ in source.events(EVENT_FETCH_LOST)] == [(5, N)]
+    assert source.pending() == [source.seq(model.FETCH, 5, N)]
+    old_q = (
+        "mirror/5/cz.pdf"
+        if renames_only
+        else archive_place(source.run, "mirror/5/cq.pdf")
+    )
+    assert {
+        k: v for k, v in source.tree().items() if not k.endswith(apply.MANIFEST)
+    } == {
+        "mirror/5/cq.pdf": new(N),
+        old_q: data(Q),
+    }
+    for place in ("mirror/5/cq.pdf", old_q):
+        assert (source.layout.root / place).stat().st_nlink == 1
+    rows = source.files()
+    assert (rows[5, P].status, rows[5, P].place, rows[5, P].sha256) == (
+        model.HELD,
+        "mirror/5/cq.pdf",
+        sha(new(N)),
+    )
+    assert (rows[5, Q].status, rows[5, Q].place) == (
+        (model.HELD, old_q) if renames_only else (model.ARCHIVED, old_q)
+    )
+    assert rows[5, N] == to_fetch(5, listed_file(N, "cp.pdf"))
+
+
+def test_the_chain_plan_is_an_archive_a_rename_and_a_fetch(source: Source) -> None:
+    plan = _chain(source)
+    assert [(a.kind, a.source, a.target) for a in plan] == [
+        (model.ARCHIVE, "mirror/5/cq.pdf", None),
+        (model.RENAME, "mirror/5/cp.pdf", "mirror/5/cq.pdf"),
+        (model.FETCH, None, "mirror/5/cp.pdf"),
+    ]
+
+
+def test_an_old_copy_in_a_chain_whose_archive_was_cut_does_not_back_a_note(
+    source: Source,
+) -> None:
+    _chain(source)
+    with pytest.MonkeyPatch.context() as patch:
+        kill_at_move(patch, 1, linked=True)  # the archive of cq.pdf cut
+        with pytest.raises(_Kill):
+            source.apply()
+    shutil.rmtree(source.layout.staging / "5")
+
+    _ends_and_holds(source)
+
+    _chain_went_through(source)
+
+
+def test_an_old_copy_in_a_chain_not_moved_at_apply_does_not_back_a_note(
+    source: Source,
+) -> None:
+    _chain(source)
+    assert source.look().leave == frozenset()
+    source.at_apply()
+    shutil.rmtree(source.layout.staging / "5")
+
+    _ends_and_holds(source)
+
+    _chain_went_through(source)
+
+
+def test_an_old_copy_in_a_chain_before_apply_does_not_back_a_note(
+    source: Source,
+) -> None:
+    _chain(source)
+    shutil.rmtree(source.layout.staging / "5")
+
+    assert source.look().leave == frozenset()
+    _ends_and_holds(source)
+
+    _chain_went_through(source)
+    assert source.events(EVENT_RECORD_LEFT) == []
+
+
+def test_an_old_copy_in_a_chain_of_renames_does_not_back_a_note(source: Source) -> None:
+    plan = _chain(source, renames_only=True)
+    assert [(a.kind, a.source, a.target) for a in plan] == [
+        (model.RENAME, "mirror/5/cp.pdf", "mirror/5/cq.pdf"),
+        (model.RENAME, "mirror/5/cq.pdf", "mirror/5/cz.pdf"),
+        (model.FETCH, None, "mirror/5/cp.pdf"),
+    ]
+    source.look()
+    source.at_apply()
+    shutil.rmtree(source.layout.staging / "5")
+
+    _ends_and_holds(source)
+
+    _chain_went_through(source, renames_only=True)
+
+
+def test_a_file_moved_in_at_the_end_of_a_chain_made_stays_backed(
+    source: Source,
+) -> None:
+    _chain(source)
+    with pytest.MonkeyPatch.context() as patch:
+        kill_at_call(patch, source.store, "settle", 1, after=False)
+        with pytest.raises(_Kill):
+            source.apply()
+    assert not (source.layout.staging / "5").exists()  # every move made
+
+    _ends_and_holds(source)
+
+    assert source.events(EVENT_FETCH_LOST) == []
+    assert source.pending() == []
+    rows = source.files()
+    assert rows[5, N] == fetched_row(5, listed_file(N, "cp.pdf"), new(N))
+    assert (rows[5, P].place, rows[5, Q].status) == ("mirror/5/cq.pdf", model.ARCHIVED)
+
+
+# The checks of the settle, and what a stop says.
+
+
+def _cut_short_after(monkeypatch: pytest.MonkeyPatch, n: int, cut: bytes) -> None:
+    """Make the n-th move leave other bytes at its target, as a disk might."""
+    calls, real = [0], fileio.move_new
+
+    def move_new(source_path: Path, target: Path) -> None:
+        real(source_path, target)
+        calls[0] += 1
+        if calls[0] == n:
+            target.write_bytes(cut)
+
+    monkeypatch.setattr(apply, "move_new", move_new)
+
+
+def test_a_fetched_file_cut_short_after_its_move_says_what_a_person_must_do(
+    source: Source, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _changed_and_staged(source, 6, old=data(Z), got=new(Z))
+    _cut_short_after(monkeypatch, 2, b"cut short")  # the archive, then the fetch
+
+    with pytest.raises(ApplyStop) as stopped:
+        source.apply()
+
+    words = str(stopped.value)
+    assert "mirror/6/z.pdf" in words
+    assert "9 bytes" in words and "500 bytes" in words
+    assert "must be taken out of the mirror by hand" in words
+    assert "the next run fetches the file again" in words
+    monkeypatch.undo()
+    (source.layout.mirror / "6" / "z.pdf").unlink()  # as the words say
+    source.apply()
+    assert source.manifest()[1][1:3] == ["mirror/6/z.pdf", c.CHANGED_AT_SOURCE]
+    assert source.pending() == [source.seq(model.FETCH, 6, Z)]
+
+
+def test_a_fetched_file_replaced_by_a_link_at_its_place_stops_the_settle(
+    source: Source, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    u = listed_file(U, "u.pdf")
+    source.plan(listed_record(92, u))
+    source.stage(92, U, new(U))
+    elsewhere = tmp_path / "elsewhere.pdf"
+    elsewhere.write_bytes(new(U))  # of the noted length
+    real = fileio.move_new
+
+    def move_new(source_path: Path, target: Path) -> None:
+        real(source_path, target)
+        target.unlink()
+        target.symlink_to(elsewhere)
+
+    monkeypatch.setattr(apply, "move_new", move_new)
+    with pytest.raises(ApplyStop, match="record 92"):
+        source.apply()
+
+
+def test_a_move_that_fails_settles_the_rows_of_what_was_carried_out_then(
+    source: Source, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed, row = _changed_and_staged(source, 6, old=data(Z), got=new(Z))
+    calls, real = [0], fileio.move_new
+
+    def move_new(source_path: Path, target: Path) -> None:
+        calls[0] += 1
+        if calls[0] == 2:  # the fetch, after the archive
+            raise OSError(28, "made up: no space left")
+        real(source_path, target)
+
+    monkeypatch.setattr(apply, "move_new", move_new)
+    with pytest.raises(ApplyStop, match="cannot move"):
+        source.apply()
+
+    listed = {"listed_size": changed.size, "last_modified_on": changed.last_modified_on}
+    to_be_fetched = dataclasses.replace(row, **listed, status=model.TO_FETCH, **NO_COPY)
+    assert source.files()[6, Z] == to_be_fetched
+    assert source.pending() == [source.seq(model.FETCH, 6, Z)]
+    monkeypatch.undo()
+    source.apply()
+    assert source.files()[6, Z] == fetched_row(6, changed, new(Z))
+
+
+def test_a_record_refused_whose_only_move_made_is_a_fetch_stops_with_its_words(
+    source: Source, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    u = listed_file(U, "u.pdf")
+    source.plan(listed_record(74, u))
+    source.stage(74, U, new(U))
+    with pytest.MonkeyPatch.context() as patch:
+        kill_at_call(patch, source.store, "settle", 1, after=False)
+        with pytest.raises(_Kill):
+            source.apply()  # the file moved in, nothing marked
+    refuse_rows_of(monkeypatch, source.store, 74)
+    before = source.state()
+
+    with pytest.raises(ApplyStop) as stopped:
+        source.apply()
+
+    assert "the store refuses record 74: made up" in str(stopped.value)
+    assert "a person must mend its folder" in str(stopped.value)
+    assert source.state() == before
+
+
+def test_an_archived_copy_that_is_not_a_regular_file_is_noted(
+    source: Source, tmp_path: Path
+) -> None:
+    v = listed_file(V, "v.pdf")
+    source.know(listed_record(91))
+    source.hold(91, v, data(V))
+    source.plan(listed_record(91))
+    copy = source.layout.mirror / "91" / "v.pdf"
+    copy.unlink()
+    copy.symlink_to(tmp_path / "anywhere")  # by hand, after the plan
+
+    source.apply()
+
+    ((_, an_id, words),) = source.events(EVENT_ARCHIVED_DIFFERS)
+    assert an_id == V
+    assert "is not a regular file" in words

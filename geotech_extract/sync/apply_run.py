@@ -3,13 +3,13 @@
 :func:`look` moves no file. It is made before a run's phase becomes
 ``APPLY``, and again at the start of every :func:`apply_run`:
 
-1. **A note must be backed by a file.** A pending ``FETCH`` the run noted
-   is backed if its staged copy (``fetch.staged``, which tests the length)
-   has the noted SHA-256 (each is read once a call); or, with none, if the
-   file at its target has the noted length and SHA-256, moved in before a
-   stop (not an old copy of those bytes that a pending archive or rename,
-   not made, is to take away). A note not backed is forgotten, after the
-   event :data:`EVENT_FETCH_LOST` says what was found: the next run fetches.
+1. **A note must be backed by a file.** Of each pending ``FETCH`` the run
+   noted, :func:`~geotech_extract.sync.backing.judge` says whether its staged
+   copy has the noted SHA-256, or, with none, the file at its target is the
+   file fetched, moved in before a stop (never an old copy of those bytes
+   that the chain of pending moves from that place is still to take away).
+   A note not backed is forgotten, after the event :data:`EVENT_FETCH_LOST`
+   says what was found: the next run fetches the file.
 2. **The rows are put to the store's checks before anything moves.** Each
    record listed or known and not held back has its rows worked out by
    :func:`~geotech_extract.sync.rows.after` from every action of its plan:
@@ -46,23 +46,22 @@ called on a finished apply, it writes no row.
 
 The listing, the known records and the known files are read once a call,
 side by side by ascending id, and nothing is written while they are read.
-An event holds a record, a file, lengths, hashes and words: never a place.
+The events :data:`EVENT_FETCH_LOST` and :data:`EVENT_ARCHIVED_DIFFERS` hold a
+record, a file, lengths and hashes: never a place. :data:`EVENT_RECORD_LEFT`
+holds the refusal's words: the store's, or the engine's, which name the
+places of the action refused.
 """
 
-import dataclasses
-import hashlib
 import logging
 import os
-import stat
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.credentials import redact
 from geotech_extract.fileio import flush_folder
-from geotech_extract.sync import apply, fetch, folder, model, rows
+from geotech_extract.sync import apply, backing, fetch, folder, model, rows
 from geotech_extract.sync.apply import ApplyStop, archive_place
-from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action, Fetched, KnownFile, KnownRecord, Run
 from geotech_extract.sync.store import RowRefused, Store
@@ -123,50 +122,6 @@ _Changed = tuple[KnownRecord | None, list[KnownFile]]
 and its files' rows that changed."""
 
 
-def _regular(path: Path) -> os.stat_result | None:
-    """Read the state of a regular file, a symbolic link not followed.
-
-    Parameters
-    ----------
-    path : Path
-        The file.
-
-    Returns
-    -------
-    os.stat_result or None
-        Its state; None if nothing is there, or it is not a regular file.
-    """
-    try:
-        state = os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    return state if stat.S_ISREG(state.st_mode) else None
-
-
-def _digest(path: Path) -> tuple[int, str] | None:
-    """Read a regular file's length and SHA-256, a symbolic link not followed.
-
-    Parameters
-    ----------
-    path : Path
-        The file.
-
-    Returns
-    -------
-    tuple[int, str] or None
-        Its length and SHA-256; None if nothing is there, or it is not a
-        regular file.
-    """
-    if _regular(path) is None:
-        return None
-    digest, length = hashlib.sha256(), 0
-    with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as handle:
-        while chunk := handle.read(1 << 20):
-            digest.update(chunk)
-            length += len(chunk)
-    return length, digest.hexdigest()
-
-
 def _side_by_side(store: Store, run_id: int) -> Iterator[tuple[int, _Read]]:
     """Read the run's listing, the known records and the known files, side by side.
 
@@ -225,17 +180,13 @@ def _changed(
     Returns
     -------
     _Changed or None
-        Its row if it changed (the runs that saw it aside), and its files'
-        rows that changed; None if none did.
+        Its row if it changed, and its files' rows that changed; None if
+        none did. (``rows.after`` carries the runs that saw a record from its
+        row, so those never differ.)
     """
     now = {row.file_id: row for row in files}
     changed = [row for row in after if now.get(row.file_id) != row]
-    unseen = {"first_seen_run": None, "last_seen_run": None}
-    same = known == record or (
-        known is not None
-        and dataclasses.replace(known, **unseen)
-        == dataclasses.replace(record, **unseen)
-    )
+    same = known == record
     if same and not changed:
         return None
     return (None if same else record), changed
@@ -248,7 +199,8 @@ def _remove_empty_folders(mirror: Path) -> None:
     ----------
     mirror : Path
         The mirror; a folder that holds anything is left, and a symbolic
-        link is not followed.
+        link is not followed. A folder that cannot be read or removed
+        (``OSError``) is left with a warning: an empty folder does no harm.
     """
     try:
         with os.scandir(mirror) as entries:
@@ -257,10 +209,14 @@ def _remove_empty_folders(mirror: Path) -> None:
         return
     removed = 0
     for name in inside:
-        with os.scandir(mirror / name) as entries:
-            if next(entries, None) is not None:
-                continue
-        os.rmdir(mirror / name)
+        try:
+            with os.scandir(mirror / name) as entries:
+                if next(entries, None) is not None:
+                    continue
+            os.rmdir(mirror / name)
+        except OSError as error:
+            _log.warning("the empty folder mirror/%s is left: %s", name, error)
+            continue
         removed += 1
     if removed:
         flush_folder(mirror)
@@ -362,88 +318,21 @@ class _Call:
 
     def back_notes(self) -> None:
         """Take each pending fetch whose note a file backs; forget the others."""
-        have = fetch.staged(self.store, self.run, self.layout)
-        takes: dict[str, int] = {}
-        for seq in self.pending:
-            action = self.actions[seq - 1]
-            if action.kind in (model.ARCHIVE, model.RENAME) and action.source:
-                takes[action.source] = seq
-        for seq in sorted(self.pending):
-            action = self.actions[seq - 1]
-            record_id, file_id = action.record_id, action.file_id or ""
-            note = self.notes.get(record_id, {}).get(file_id)
-            if action.kind != model.FETCH or note is None or action.target is None:
-                continue
-            found = self.not_backed(note, have.get(seq), action.target, takes)
+        staged = fetch.staged(self.store, self.run, self.layout)
+        notes = {(r, f): note for r, of in self.notes.items() for f, note in of.items()}
+        judged = backing.judge(
+            self.run, self.layout, self.actions, self.pending, notes, staged
+        )
+        for seq, found in judged.items():
             if found is None:
                 self.fetched.add(seq)
                 continue
+            action = self.actions[seq - 1]
+            record_id, file_id = action.record_id, action.file_id or ""
             words = f"{found}; the note is forgotten, and the file is one not fetched"
             self.note(EVENT_FETCH_LOST, words, record_id, file_id)
             self.store.forget_fetched(self.run.run_id, record_id, file_id)
             del self.notes[record_id][file_id]
-
-    def not_backed(
-        self, note: Fetched, staged: Path | None, target: str, takes: Mapping[str, int]
-    ) -> str | None:
-        """Say what was found where a fetch's note is not backed by a file.
-
-        Parameters
-        ----------
-        note : Fetched
-            The note.
-        staged : Path or None
-            Its staged copy, of the noted length; None if it has none.
-        target : str
-            The fetch's place in the mirror.
-        takes : Mapping[str, int]
-            By place, the pending archive or rename that takes a file from it.
-
-        Returns
-        -------
-        str or None
-            What was found; None if the note is backed.
-        """
-        noted = f"{note.bytes} bytes of SHA-256 {note.sha256}"
-        if staged is not None:
-            got = _digest(staged)
-            if got == (note.bytes, note.sha256):
-                return None
-            found = "it cannot be read" if got is None else f"SHA-256 {got[1]}"
-            return f"its staged copy is of the noted length, but {found}, not {noted}"
-        root = self.layout.root
-        got = _digest(folder.resolve(root, target))
-        if got is None:
-            return "no staged copy is there, nor a regular file at its place"
-        if got != (note.bytes, note.sha256):
-            return (
-                f"no staged copy is there, and the file at its place is {got[0]}"
-                f" bytes of SHA-256 {got[1]}, not {noted}"
-            )
-        first = takes.get(target)
-        if first is None:
-            return None
-        # The move taking the old copy away is made if its target holds another
-        # file than its source (not one cut); the engine judges odd paths.
-        move = self.actions[first - 1]
-        try:
-            there = move.target
-            if move.kind == model.ARCHIVE:
-                there = archive_place(self.run, target)
-            states = (
-                os.lstat(folder.resolve(root, target)),
-                os.lstat(folder.resolve(root, there or "")),
-            )
-        except SyncStop:
-            return None
-        except (FileNotFoundError, NotADirectoryError):
-            states = None
-        if states is not None and not os.path.samestat(*states):
-            return None
-        return (
-            "no staged copy is there, and the file at its place, of the noted"
-            f" bytes, is the old copy that action {first} is still to move away"
-        )
 
     def engines[T](self, judge: Callable[..., T]) -> T:
         """Ask the engine's look, holding back the records it refuses before ``APPLY``.
@@ -614,8 +503,9 @@ class _Call:
         ------
         ApplyStop
             If a file fetched is not a regular file of its noted length at
-            its place: nothing is marked, and the next call's look forgets
-            its note.
+            its place: nothing is marked; its words say that file must be
+            taken out of the mirror by hand, and the next call's look then
+            forgets the note.
         """
         read = self.read.get(record_id)
         held = {} if read is None else {row.file_id: row for row in read[2]}
@@ -625,18 +515,22 @@ class _Call:
             if action.kind == model.FETCH:
                 note = self.notes[record_id][action.file_id or ""]
                 place = folder.resolve(self.layout.root, action.target or "")
-                state = _regular(place)
+                state = backing.regular(place)
                 if state is None or state.st_size != note.bytes:
+                    found = "not a regular file"
+                    if state is not None:
+                        found = f"{state.st_size} bytes long"
                     raise ApplyStop(
-                        f"record {record_id}: the file fetched for action {seq} is"
-                        " not a regular file of its noted length at its place; its"
-                        " moves are made and not marked done, and the next call"
-                        " forgets the note",
+                        f"record {record_id}: the file at {action.target} is not the"
+                        f" file fetched for action {seq}: it is {found}, where the"
+                        f" file fetched is {note.bytes} bytes long; it must be taken"
+                        " out of the mirror by hand: the run then goes on, and the"
+                        " next run fetches the file again",
                         record_id=record_id,
                     )
             elif action.kind == model.ARCHIVE and row is not None and row.sha256:
                 there = archive_place(self.run, action.source or "")
-                got = _digest(folder.resolve(self.layout.root, there))
+                got = backing.digest(folder.resolve(self.layout.root, there))
                 sha = None if got is None else got[1]
                 if sha != row.sha256:
                     found = f"has SHA-256 {sha}" if sha else "is not a regular file"
@@ -664,7 +558,13 @@ class _Call:
         read = self.read.get(record_id)
         changed = self.differ.get(record_id)
         if read is not None:
-            waiting = self.pending - now_done - set(self.marks.get(record_id, []))
+            waiting = {
+                seq
+                for seq in self.of_record[record_id]
+                if seq in self.pending
+                and seq not in now_done
+                and self.actions[seq - 1].kind != model.MARK
+            }
             changed = self.changes(record_id, read, waiting)
         record, files = (None, []) if changed is None else changed
         if not seqs and record is None and not files:
