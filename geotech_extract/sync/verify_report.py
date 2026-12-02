@@ -1,0 +1,353 @@
+"""The report of ``gex sync verify``, and the one line of a call, for a person to read.
+
+:func:`verify_report` is the report of a verify (a run of kind ``verify``):
+written into its folder, ``state/runs/<verify>/report.txt``, at the end of
+every call (the pass done, or the call ended by ``--records``) and at a
+stop. In this order:
+
+1. the head: the verify, when it began and of which types, and ``ended as
+   done``, ``is unfinished`` or ``stopped: <words>``; and what the next
+   ``gex sync verify`` does with it;
+2. the counts of the whole pass, over all its calls, from its events: the
+   records checked (:data:`EVENT_RECORD_CHECKED`, one a record whose links
+   were asked for) and those whose links the API did not give
+   (``fetch.EVENT_NO_LINKS``); the held files checked, by what was found
+   (the events of :mod:`~geotech_extract.sync.check`): the same as their
+   blobs, uploads as they were passed by, differing and marked to fetch,
+   and not had (no link, no blob, our copy missing);
+3. every event of the verify but those of :data:`EVENT_RECORD_CHECKED` and
+   ``check.EVENT_SAME`` (one a record, one a file: counted, not listed); and
+   the log's name.
+
+:func:`write_end` writes it at the end of a call and gives the call's one
+line; :func:`write_stopped`, at a stop.
+"""
+
+import logging
+from collections import Counter
+from dataclasses import dataclass
+
+from geotech_extract.sync import check, common, fetch, model
+from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.model import Run
+from geotech_extract.sync.store import Store
+
+_log = logging.getLogger(__name__)
+
+EVENT_RECORD_CHECKED = "record checked"
+"""The kind of the event of a record a verify is done with: its links asked for
+and its held files to check checked. Counted, not listed; the highest record of
+these events is the one a verify taken up goes on after."""
+_COUNTED_ONLY = (EVENT_RECORD_CHECKED, check.EVENT_SAME)
+"""The kinds of event a verify's report counts and does not list."""
+
+
+@dataclass(frozen=True)
+class Counts:
+    """What a verify found, counted from its events.
+
+    Attributes
+    ----------
+    records : int
+        The records checked (:data:`EVENT_RECORD_CHECKED`).
+    no_links : int
+        The records whose links the API did not give.
+    same : int
+        The held files found the same as their blobs.
+    uploads : int
+        The uploads as they were, passed by.
+    differs : int
+        The held files that differ, marked to fetch.
+    no_link : int
+        The held files the API gave no link for.
+    no_blob : int
+        The held files whose blob the file store did not give.
+    missing : int
+        The held files whose copy is not a regular file at its place, or
+        cannot be read.
+    """
+
+    records: int
+    no_links: int
+    same: int
+    uploads: int
+    differs: int
+    no_link: int
+    no_blob: int
+    missing: int
+
+    @property
+    def not_had(self) -> int:
+        """Count the held files with no verdict.
+
+        Returns
+        -------
+        int
+            Those with no link, no blob, or no copy.
+        """
+        return self.no_link + self.no_blob + self.missing
+
+    @property
+    def files(self) -> int:
+        """Count the held files checked.
+
+        Returns
+        -------
+        int
+            Those checked, a verdict found or not.
+        """
+        return self.same + self.uploads + self.differs + self.not_had
+
+    def line(self) -> str:
+        """Say what was found of the held files, in a clause of a line.
+
+        Returns
+        -------
+        str
+            ``<n> held files: <n> the same, <n> uploads passed by, <n>
+            marked to fetch by the next gex sync run, <n> not had``.
+        """
+        return (
+            f"{common.counted(self.files, 'held file')}: {self.same} the same,"
+            f" {common.counted(self.uploads, 'upload')} passed by,"
+            f" {self.differs} marked to fetch by the next {common.RUN_COMMAND},"
+            f" {self.not_had} not had"
+        )
+
+
+def counts(store: Store, run_id: int) -> Counts:
+    """Count what a verify found, from its events.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The verify.
+
+    Returns
+    -------
+    Counts
+        The counts, over every call of the verify.
+
+    Raises
+    ------
+    StoreError
+        If the store cannot be read.
+    """
+    tally = Counter(kind for _, kind, _, _, _ in store.events(run_id))
+    return Counts(
+        records=tally[EVENT_RECORD_CHECKED],
+        no_links=tally[fetch.EVENT_NO_LINKS],
+        same=tally[check.EVENT_SAME],
+        uploads=tally[check.EVENT_UPLOAD],
+        differs=tally[check.EVENT_DIFFERS],
+        no_link=tally[check.EVENT_NO_LINK],
+        no_blob=tally[check.EVENT_NO_BLOB],
+        missing=tally[check.EVENT_COPY_MISSING],
+    )
+
+
+def _head(store: Store, run: Run, stopped: str | None) -> list[str]:
+    """Say what the verify is, how it stands, and what the next one does.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The verify, at ``FETCH`` or ``DONE``.
+    stopped : str or None
+        Why it stopped; None for a verify done or unfinished.
+
+    Returns
+    -------
+    list[str]
+        The lines of the head.
+    """
+    begun = (
+        f"gex sync verify: verify {run.name} of {common.SOURCE}, begun"
+        f" {run.started_at}, of the records of the types"
+        f" {common.named_types(run.types)},"
+    )
+    if run.phase == model.DONE:
+        return common.wrapped(
+            f"{begun} ended as done: each listed record of those types that held"
+            " a file never checked was asked for its links, in order of id, and"
+            " each such file checked against its blob where it could be had. A"
+            f" file not had stays unchecked: the next {common.VERIFY_COMMAND}"
+            " begins a new pass, which asks for it again."
+        )
+    last = store.last_record_of(run.run_id, EVENT_RECORD_CHECKED)
+    goes_on = f"The next {common.VERIFY_COMMAND} takes it up, whatever its age," + (
+        " from the first record."
+        if last is None
+        else f" and goes on after the last record checked, record {last}."
+    )
+    goes_on += f" A {common.RUN_COMMAND} does not wait for it."
+    if stopped is not None:
+        return common.wrapped(f"{begun} stopped: {stopped}") + common.wrapped(
+            f"It is left unfinished. {goes_on}"
+        )
+    return common.wrapped(
+        f"{begun} is unfinished: the call that wrote this report asked for the"
+        f" records it was given (--records). {goes_on}"
+    )
+
+
+def _count_lines(found: Counts) -> list[str]:
+    """Say what the pass found, in counts.
+
+    Parameters
+    ----------
+    found : Counts
+        What it found.
+
+    Returns
+    -------
+    list[str]
+        The lines of the counts.
+    """
+    lines = common.wrapped(
+        f"Records checked: {found.records}, each asked for its links (counted,"
+        f" not listed); {found.no_links} whose links the API did not give."
+    )
+    lines += [f"Held files checked against the file store: {found.files}."]
+    differing = f"differing, marked to fetch by the next {common.RUN_COMMAND}"
+    not_had = (
+        f"no link {found.no_link}, no blob {found.no_blob}, our copy missing"
+        f" {found.missing}"
+    )
+    for words in (
+        f"the same as their blobs: {found.same} (counted, not listed)",
+        f"uploads as they were, passed by: {found.uploads}",
+        f"{differing}: {found.differs}",
+        f"not had: {found.not_had} ({not_had})",
+    ):
+        lines += common.wrapped(words, "  ")
+    return lines
+
+
+def _text(store: Store, run: Run, stopped: str | None, found: Counts) -> str:
+    """Write the report of a verify from what it found.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The verify, at ``FETCH`` or ``DONE``.
+    stopped : str or None
+        Why it stopped; None for a verify done or unfinished.
+    found : Counts
+        What it found.
+
+    Returns
+    -------
+    str
+        The report, its parts in the module's order.
+    """
+    lines = _head(store, run, stopped)
+    lines += ["", *_count_lines(found)]
+    lines += common.event_lines(store, run.run_id, counted_only=_COUNTED_ONLY)
+    lines += ["", f"The verify's log is {common.LOG_FILE} beside this report."]
+    return "\n".join(lines) + "\n"
+
+
+def verify_report(store: Store, run: Run, *, stopped: str | None) -> str:
+    """Write the report of a verify: done, unfinished or stopped.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The verify, at ``FETCH`` (unfinished or stopped) or ``DONE``.
+    stopped : str or None
+        Why it stopped (the error's kind and words); None for a verify done
+        or unfinished.
+
+    Returns
+    -------
+    str
+        The report, its parts in the module's order.
+
+    Raises
+    ------
+    StoreError
+        If the store cannot be read.
+    """
+    return _text(store, run, stopped, counts(store, run.run_id))
+
+
+def write_end(store: Store, run: Run, layout: SourceLayout, *, asked: int) -> str:
+    """Write the report of a verify at the end of a call, and say what it did in one line.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The verify: at ``DONE`` if its pass is done (it is ended as done
+        right after), else unfinished.
+    layout : SourceLayout
+        The source's folders.
+    asked : int
+        How many records the call asked for.
+
+    Returns
+    -------
+    str
+        ``verify <name> ended as done: <n> records checked, <what was
+        found>``, or ``verify <name> is unfinished: <n> records checked in
+        this call, the last record <id>; ...``; then ``; the report is
+        <path>``.
+
+    Raises
+    ------
+    StoreError
+        If the store cannot be read.
+    OSError
+        If the report cannot be written.
+    """
+    found = counts(store, run.run_id)
+    folder = layout.run_dir(run.name)
+    common.write_report(folder, _text(store, run, None, found))
+    if run.phase == model.DONE:
+        line = (
+            f"verify {run.name} ended as done:"
+            f" {common.counted(found.records, 'record')} checked, {found.line()}"
+        )
+    else:
+        last = store.last_record_of(run.run_id, EVENT_RECORD_CHECKED)
+        line = (
+            f"verify {run.name} is unfinished: {common.counted(asked, 'record')}"
+            f" checked in this call, the last record {last}; the next"
+            f" {common.VERIFY_COMMAND} goes on after it. So far"
+            f" {common.counted(found.records, 'record')} checked, {found.line()}"
+        )
+    _log.info("%s", line)
+    return f"{line}; the report is {folder / common.REPORT_FILE}"
+
+
+def write_stopped(
+    store: Store, run: Run, layout: SourceLayout, *, stopped: str
+) -> None:
+    """Write the report of a verify that stopped, in place of its report, or log why not.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The verify, unfinished.
+    layout : SourceLayout
+        The source's folders.
+    stopped : str
+        Why it stopped.
+    """
+    try:
+        text = verify_report(store, run, stopped=stopped)
+        common.write_report(layout.run_dir(run.name), text)
+    except Exception as failure:  # noqa: BLE001 - what stopped the verify goes up
+        _log.warning("the report of verify %s cannot be written: %s", run.name, failure)

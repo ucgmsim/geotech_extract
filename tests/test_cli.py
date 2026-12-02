@@ -19,6 +19,7 @@ from geotech_extract.db.registry import Registry
 from geotech_extract.pipeline import Layout
 from geotech_extract.sync import adopt, common
 from geotech_extract.sync import run as sync_run
+from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.layout import SourceLayout, source_layout
 from geotech_extract.sync.store import Store, StoreError
@@ -1353,3 +1354,102 @@ def test_gex_sync_baseline_with_a_mirror_in_the_sources_folder_exits_with_one_li
     _assert_one_line(result)
     assert "source's folder" in result.output
     assert fake.requests == []
+
+
+# gex sync verify.
+
+
+def test_gex_sync_help_lists_verify() -> None:
+    result = runner.invoke(app, ["sync", "--help"])
+
+    assert result.exit_code == 0, result.output
+    assert any(line.split()[1:2] == ["verify"] for line in result.output.splitlines())
+
+
+def test_the_help_of_gex_sync_verify_says_what_it_does() -> None:
+    words = _help("sync", "verify")
+
+    assert "never checked against its blob in NZGD's file store" in words
+    assert "A file that differs is only marked" in words
+    assert "Nothing in the mirror, the archive or staging/ is changed" in words
+    assert "goes on after the last record checked" in words
+    for flag in ("--records", "--replace-uploads"):
+        assert flag in words
+    assert "gex sync verify checks" in _help("sync")
+
+
+@pytest.mark.parametrize("records", ["0", "-1"])
+def test_gex_sync_verify_with_records_below_1_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records: str
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    called: list[object] = []
+    monkeypatch.setattr(sync_verify, "verify", lambda *a, **k: called.append(k))
+
+    result = runner.invoke(app, ["sync", "verify", str(ws.root), "--records", records])
+
+    assert result.exit_code == 2
+    assert "--records" in result.output
+    assert called == []
+
+
+def test_gex_sync_verify_passes_its_options_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    calls = []
+
+    def recording(workspace: Workspace, config: object, **given: object) -> None:
+        calls.append((workspace, config, given))
+
+    monkeypatch.setattr(sync_verify, "verify", recording)
+
+    first = runner.invoke(app, ["sync", "verify", str(ws.root)])
+    second = runner.invoke(
+        app, ["sync", "verify", str(ws.root), "--records", "5", "--replace-uploads"]
+    )
+
+    assert first.exit_code == 0, first.output
+    assert second.exit_code == 0, second.output
+    config = load_config(ws.config_path)
+    assert calls == [
+        (ws, config, {"records": None, "replace_uploads": False}),
+        (ws, config, {"records": 5, "replace_uploads": True}),
+    ]
+
+
+def test_gex_sync_verify_checks_the_held_files_and_says_so_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    site = _made_up_site(monkeypatch)
+    assert runner.invoke(app, ["sync", "run", str(ws.root)]).exit_code == 0
+    layout = SourceLayout(ws.root / "data" / "nzgd")
+    with Store(layout.store) as store:
+        store.connection_for_tests.execute(
+            "UPDATE file SET checked_at = NULL, etag = NULL"
+        )
+    asked = len(site.blobs.requests)
+
+    result = runner.invoke(app, ["sync", "verify", str(ws.root)])
+
+    assert result.exit_code == 0, result.output
+    (line,) = result.stdout.splitlines()
+    assert line.startswith("verify ")
+    assert "ended as done: 1 record checked, 1 held file: 1 the same" in line
+    assert line.endswith("report.txt")
+    assert [request.method for request in site.blobs.requests[asked:]] == ["HEAD"]
+
+
+def test_gex_sync_verify_without_a_store_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    site = _made_up_site(monkeypatch)
+
+    result = runner.invoke(app, ["sync", "verify", str(ws.root)])
+
+    _assert_one_line(result)
+    assert "nothing to verify" in result.output
+    assert site.nzgd.requests == []
+    assert not (ws.root / "data" / "nzgd").exists()

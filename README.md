@@ -981,6 +981,53 @@ between the folder's move and its record leaves the folder in the mirror,
 and something that made the folder's old name again since must be moved
 elsewhere for `--apply` to go on.
 
+### Checking held files against NZGD's file store
+
+A file the baseline adopted was never checked against the copy NZGD's
+file store serves (a file a run fetches is checked as it comes).
+`gex sync verify` checks them:
+
+```bash
+gex sync verify my-workspace                  # the whole pass
+gex sync verify my-workspace --records 2000   # at most 2,000 records in this call
+```
+
+It makes one pass, in order of id, over the listed records of the
+configured `types` that hold a file never checked: one request to the API
+for each record's links, and a `HEAD` for each such file, which gives the
+blob's length and, for most data files but not for PDFs, its MD5. A file
+of the blob's length and MD5 is the same: the store notes when it was
+checked, and the blob's ETag. A PDF of the size NZGD lists whose blob is
+of another length is the report as it was uploaded (NZGD wrote its PDFs
+anew in November 2024): it is passed by, and noted. Any other file
+differs, and is only marked: its copy stays where it is, and the next
+`gex sync run` takes it to the archive and fetches the file anew.
+`--replace-uploads` marks the uploads as they were too, asking again for
+the records of those passed by before, so that the next run replaces them
+with NZGD's own. A record whose links NZGD does not give, or a file whose
+blob it does not give or whose copy is missing, is noted and passed by: it
+stays unchecked, for the next pass. A verify changes nothing in the
+mirror, the archive or `staging/`.
+
+All of NZGD is some 100,000 records: about 33 hours of requests at the
+API's limit (the file store's HEADs are not counted). A verify can be
+stopped anywhere: the next `gex sync verify` takes it up, whatever its
+age, and goes on after the last record checked (a record stopped in the
+middle is asked for again, but not its files already checked);
+`--records N` ends a call after N records. Once no record is left the
+verify ends as done, and the next one begins a new pass. It prints one
+line: the records and files checked, what was found, and its report,
+`state/runs/<verify>/report.txt`: how the verify stands and what the next
+does; the records checked and those whose links were not had; the files
+checked, the same, the uploads passed by, those marked to fetch and those
+not had; and every event (the records checked and the files found the
+same are counted, not listed). Its log is `run.log` beside it.
+
+A verify holds the source's lock alone, as a run does. It is refused while
+a `gex sync run` or a `gex sync baseline` has not ended, at whatever
+phase; a run is not held back by a verify that has not ended, and the
+verify goes on after it.
+
 ## The databases
 
 `gex build-db` and `gex curate` write three SQLite files into `databases/`.

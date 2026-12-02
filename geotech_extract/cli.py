@@ -24,6 +24,7 @@ from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
 from geotech_extract.sync import adopt
 from geotech_extract.sync import run as sync_run
+from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import source_layout
 from geotech_extract.sync.store import StoreError
@@ -486,7 +487,8 @@ sync_app = typer.Typer(
     "the archive what left or changed, renames what was renamed, and writes the "
     "catalog and a report; with --plan-only it stops at the plan. gex sync "
     "baseline adopts, once, a folder of files held before the sync as the mirror "
-    "(a dry run, then --apply).",
+    "(a dry run, then --apply). gex sync verify checks held files never checked "
+    "against NZGD's file store, and marks those that differ for the next run.",
     pretty_exceptions_enable=False,
 )
 app.add_typer(sync_app, name="sync")
@@ -718,6 +720,73 @@ def sync_baseline_command(
             other_names=other_names,
             earlier_catalog=earlier_catalog,
             apply=apply,
+        )
+
+
+@sync_app.command(
+    "verify",
+    short_help="Check held files never checked against NZGD's file store.",
+    help="Check each held file never checked against its blob in NZGD's file "
+    "store: one pass, in order of id, over the listed records of the configured "
+    "types that hold such a file, one request to the API a record for its links "
+    "and a HEAD a file (its length, and its MD5 where the file store gives one). "
+    "A file that differs is only marked: the next gex sync run takes its copy to "
+    "the archive and fetches it anew. A PDF of the listed size whose blob is of "
+    "another length is the report as it was uploaded, and is passed by. Nothing "
+    "in the mirror, the archive or staging/ is changed. All of NZGD is some 33 "
+    "hours of requests: a verify can be stopped anywhere, and the next gex sync "
+    "verify takes it up, whatever its age, and goes on after the last record "
+    "checked. It waits for a gex sync run or baseline that has not ended; a run "
+    "does not wait for it. The API key is read from NZGD_API_KEY.",
+)
+def sync_verify_command(
+    workspace: WorkspaceArgument,
+    records: Annotated[
+        int | None,
+        typer.Option(
+            "--records",
+            min=1,
+            help="End this call once N records were asked for: the verify "
+            "stays unfinished, and the next call goes on after the last.",
+        ),
+    ] = None,
+    replace_uploads: Annotated[
+        bool,
+        typer.Option(
+            "--replace-uploads",
+            help="Mark to fetch each upload as it was, as a file that differs, "
+            "so that the next gex sync run replaces it with NZGD's own; the "
+            "records of those passed by before are asked for again.",
+        ),
+    ] = False,
+) -> None:
+    """Check held files never checked against their blobs; mark those that differ.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory; its configuration names the source.
+    records : int or None
+        End the call once this many records were asked for; None for all.
+    replace_uploads : bool
+        Mark each upload as it was to fetch, as a file that differs.
+
+    Raises
+    ------
+    click.BadParameter
+        With status 2, before anything is read, if ``--records`` is below 1.
+    typer.Exit
+        With status 1, after printing a one-line message, if the
+        configuration is missing or cannot be used, there is no store, a run
+        or a baseline has not ended, the source is held by another, the key
+        is not set, the verify stops, or the store, the network or the
+        filesystem fails (see :func:`_sync_errors`).
+    """
+    target = Workspace(workspace)
+    with _sync_errors():
+        config = load_config(target.config_path)
+        sync_verify.verify(
+            target, config, records=records, replace_uploads=replace_uploads
         )
 
 

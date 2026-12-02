@@ -851,6 +851,23 @@ Changes that alter what the package produces or how it is used.
   (an address of a proxy in the environment it cannot read) stops a
   command of the sync with one line, as other stops do, where it ended in a
   traceback. See "Keeping a mirror of NZGD" in the README.
+- `gex sync verify <workspace> [--records N] [--replace-uploads]` checks
+  each held file never checked (those a baseline adopted) against its blob
+  in NZGD's file store: one pass, in order of id, over the listed records
+  of the configured types that hold one, a request to the API for each
+  record's links (within the client's limit) and a HEAD for each such file
+  (its length, and its MD5 where the file store gives one). A file the same
+  is noted as checked, with the blob's ETag; a PDF of the listed size whose
+  blob is of another length (the upload as it was) is passed by and noted,
+  or with `--replace-uploads` marked as one that differs; one that differs
+  is only marked, its copy left where it is, and the next `gex sync run`
+  takes it to the archive and fetches it anew. It changes nothing in the
+  mirror, the archive or `staging/`. A verify is taken up where it stopped,
+  whatever its age, after the last record checked; `--records N` ends a
+  call after N records. It writes its report and log into
+  `state/runs/<verify>/` and prints one line. It is refused while a run or
+  a baseline has not ended; a run does not wait for it. See "Checking held
+  files against NZGD's file store" in the README.
 - `gex sync run <workspace> --plan-only` lists every record of NZGD with
   its files through NZGD's API, compares the listing with the sync's store
   and the mirror under `source.root`, and writes a plan (`plan.tsv`), a

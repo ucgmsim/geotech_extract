@@ -1,7 +1,7 @@
-"""What ``gex sync run`` and ``gex sync baseline`` share.
+"""What ``gex sync run``, ``gex sync baseline`` and ``gex sync verify`` share.
 
 The one source the sync knows and where its key is read from; the names of
-the files in a run's folder and the kinds of event both commands write; how
+the files in a run's folder and the kinds of event the commands write; how
 the configuration's source is checked, the key read and the client made; a
 run's log and the record of a stop; how a run is begun after one that ended
 as stopped; and the pieces of a report for a person (lines wrapped to its
@@ -60,6 +60,8 @@ RUN_COMMAND = "gex sync run"
 """The command of a run of kind ``run``."""
 BASELINE_COMMAND = "gex sync baseline"
 """The command of a run of kind ``baseline``."""
+VERIFY_COMMAND = "gex sync verify"
+"""The command of a run of kind ``verify``."""
 TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
 """The phases at which a baseline's dry run is taken up (a run of kind ``run`` has a
 rule of its own: ``run.py``)."""
