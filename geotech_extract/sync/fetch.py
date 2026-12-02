@@ -51,7 +51,12 @@ by id:
 
 What stops the phase is the client's alone: the key refused, the rate limit,
 ten failures in a row (``SyncStop``); the run stays at ``FETCH`` to be taken
-up. And a folder that is not one: ``staging``, or ``staging/<record>``, a
+up. A record stops the run so once (:func:`~geotech_extract.sync.stops.once`):
+met at a record that stopped an earlier call of the run, such a stop passes
+the record by (:data:`EVENT_NO_LINKS`, or :data:`EVENT_NOT_FETCHED` for the
+file and each of its record's files after it; ``check.EVENT_NO_BLOB`` for a
+held file checked), its files stay to fetch, and the next record is taken.
+And a folder that is not one: ``staging``, or ``staging/<record>``, a
 symbolic link or a file (``SyncStop``; the sweep removes the second); and a
 file that cannot be written into staging (``OSError``: the disk). An event
 holds a record, a file, lengths and words: never a link, nor a place in the
@@ -66,7 +71,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.fileio import move_new
-from geotech_extract.sync import check, folder, model
+from geotech_extract.sync import check, folder, model, stops
 from geotech_extract.sync.blobs import BlobError, Blobs, Renew
 from geotech_extract.sync.client import NotFound, NzgdApi
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
@@ -480,41 +485,66 @@ class _Phase:
         int
             The files fetched.
         """
+        run_id, count = self.run.run_id, 0
         try:
-            links = _Links(self, record_id)
-        except (NotFound, UnexpectedAnswer) as error:
-            self.note(EVENT_NO_LINKS, str(error), record_id)
-            return 0
-        count = 0
-        for fetch in fetches:
-            if self.one(links, fetch):
-                count += 1
-        held = [
-            known
-            for known in self.store.known_files(record_id)
-            if known.status == model.HELD
-            and known.checked_at is None
-            and (record_id, known.file_id) not in named
-        ]
-        for known in held:
-            check.check_held(
-                self.store,
-                self.run.run_id,
-                self.blobs,
-                self.layout,
-                known,
-                links.link(known.file_id),
-                links.renewal(known.file_id),
-                self.now,
-            )
+            with stops.once(
+                self.store, run_id, record_id, self.now, kind=EVENT_NO_LINKS
+            ):
+                try:
+                    links = Links(self.api, record_id, self.note)
+                except (NotFound, UnexpectedAnswer) as error:
+                    self.note(EVENT_NO_LINKS, str(error), record_id)
+                    return 0
+            for index, fetch in enumerate(fetches):
+                try:
+                    count += self.one(links, fetch)
+                except stops.PassedBy:
+                    rest = [later.file_id for later in fetches[index + 1 :]]
+                    stops.rest(
+                        self.store,
+                        run_id,
+                        record_id,
+                        self.now,
+                        kind=EVENT_NOT_FETCHED,
+                        file_ids=rest,
+                    )
+                    raise
+            held = [
+                known
+                for known in self.store.known_files(record_id)
+                if known.status == model.HELD
+                and known.checked_at is None
+                and (record_id, known.file_id) not in named
+            ]
+            for known in held:
+                with stops.once(
+                    self.store,
+                    run_id,
+                    record_id,
+                    self.now,
+                    kind=check.EVENT_NO_BLOB,
+                    file_id=known.file_id,
+                ):
+                    check.check_held(
+                        self.store,
+                        run_id,
+                        self.blobs,
+                        self.layout,
+                        known,
+                        links.link(known.file_id),
+                        links.renewal(known.file_id),
+                        self.now,
+                    )
+        except stops.PassedBy:
+            pass  # Its files stay to fetch, each with its event.
         return count
 
-    def one(self, links: "_Links", fetch: _Fetch) -> bool:
+    def one(self, links: "Links", fetch: _Fetch) -> bool:
         """Fetch one file whole into its place in staging, and note it.
 
         Parameters
         ----------
-        links : _Links
+        links : Links
             Its record's links.
         fetch : _Fetch
             Its ``FETCH``.
@@ -523,6 +553,12 @@ class _Phase:
         -------
         bool
             True if it was fetched.
+
+        Raises
+        ------
+        PassedBy
+            If the file store or a renewal stops the call at a record that
+            stopped an earlier call (``stops.once``).
         """
         record_id, file_id = fetch.record_id, fetch.file_id
         link = links.link(file_id)
@@ -544,9 +580,17 @@ class _Phase:
             return False
         part = path.with_name(path.name + PART)
         try:
-            got = self.blobs.download(
-                link, part, check.about(record_id, file_id), links.renewal(file_id)
-            )
+            with stops.once(
+                self.store,
+                self.run.run_id,
+                record_id,
+                self.now,
+                kind=EVENT_NOT_FETCHED,
+                file_id=file_id,
+            ):
+                got = self.blobs.download(
+                    link, part, check.about(record_id, file_id), links.renewal(file_id)
+                )
         except BlobError as error:
             self.note(EVENT_NOT_FETCHED, str(error), record_id, file_id)
             return False
@@ -598,26 +642,36 @@ class _Phase:
         return self._sizes.get((record_id, file_id))
 
 
-class _Links:
+Note = Callable[[str, str, int, str | None], None]
+"""Notes an event of the run: its kind, words, record and file (or None)."""
+
+
+class Links:
     """A record's links, as the API last gave them; asked for again when one is refused.
+
+    Phase ``FETCH`` and ``gex sync verify`` ask for a record's links so.
 
     Parameters
     ----------
-    phase : _Phase
-        The call, whose API asks and whose events note.
+    api : NzgdApi
+        The API.
     record_id : int
         The record.
+    note : Note
+        Notes the event of the links asked for again.
     """
 
-    def __init__(self, phase: _Phase, record_id: int) -> None:
+    def __init__(self, api: NzgdApi, record_id: int, note: Note) -> None:
         """Ask for the record's links.
 
         Parameters
         ----------
-        phase : _Phase
-            The call, whose API asks and whose events note.
+        api : NzgdApi
+            The API.
         record_id : int
             The record.
+        note : Note
+            Notes the event of the links asked for again.
 
         Raises
         ------
@@ -628,8 +682,9 @@ class _Links:
         SyncStop
             If the client stops the run.
         """
-        self._phase = phase
+        self._api = api
         self._record_id = record_id
+        self._note = note
         self._links = self._ask()
 
     def _ask(self) -> dict[str, SignedLink]:
@@ -641,8 +696,7 @@ class _Links:
             The link of each of its files, by id.
         """
         return {
-            linked.file_id: linked.link
-            for linked in self._phase.api.files(self._record_id)
+            linked.file_id: linked.link for linked in self._api.files(self._record_id)
         }
 
     def link(self, file_id: str) -> SignedLink | None:
@@ -690,9 +744,9 @@ class _Links:
                 self._links = self._ask()
             except (NotFound, UnexpectedAnswer) as error:
                 words = f"{words}, and not had: {error}"
-                self._phase.note(EVENT_RENEWED, words, self._record_id, file_id)
+                self._note(EVENT_RENEWED, words, self._record_id, file_id)
                 return None
-            self._phase.note(EVENT_RENEWED, words, self._record_id, file_id)
+            self._note(EVENT_RENEWED, words, self._record_id, file_id)
             return self._links.get(file_id)
 
         return renew

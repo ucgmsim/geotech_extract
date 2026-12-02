@@ -736,8 +736,10 @@ def sync_baseline_command(
     "in the mirror, the archive or staging/ is changed. All of NZGD is some 33 "
     "hours of requests: a verify can be stopped anywhere, and the next gex sync "
     "verify takes it up, whatever its age, and goes on after the last record "
-    "checked. It waits for a gex sync run or baseline that has not ended; a run "
-    "does not wait for it. The API key is read from NZGD_API_KEY.",
+    "checked. A record whose requests fail for good stops a verify once: the "
+    "next call passes it by. It is refused while a gex sync run or baseline has "
+    "not ended; a run does not wait for it. The API key is read from "
+    "NZGD_API_KEY.",
 )
 def sync_verify_command(
     workspace: WorkspaceArgument,
@@ -756,7 +758,9 @@ def sync_verify_command(
             "--replace-uploads",
             help="Mark to fetch each upload as it was, as a file that differs, "
             "so that the next gex sync run replaces it with NZGD's own; the "
-            "records of those passed by before are asked for again.",
+            "records of those passed by before are asked for again, from where "
+            "the pass stands (a verify taken up with it reaches the uploads "
+            "passed by before it only in the next pass).",
         ),
     ] = False,
 ) -> None:

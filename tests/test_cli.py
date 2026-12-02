@@ -1568,6 +1568,10 @@ def test_the_help_of_gex_sync_verify_says_what_it_does() -> None:
     assert "A file that differs is only marked" in words
     assert "Nothing in the mirror, the archive or staging/ is changed" in words
     assert "goes on after the last record checked" in words
+    assert "stops a verify once: the next call passes it by" in words
+    assert "It is refused while a gex sync run or baseline has not ended" in words
+    assert "waits for" not in words
+    assert "from where the pass stands" in words
     for flag in ("--records", "--replace-uploads"):
         assert flag in words
     assert "gex sync verify checks" in _help("sync")

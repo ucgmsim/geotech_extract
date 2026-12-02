@@ -40,6 +40,7 @@ from geotech_extract.sync import (
     fetch,
     folder,
     model,
+    stops,
 )
 from geotech_extract.sync import plan as sync_plan
 from geotech_extract.sync import run as sync_run
@@ -51,6 +52,7 @@ from geotech_extract.sync.times import utc_seconds, utc_text
 from geotech_extract.sync.transport import Response, Transport
 from geotech_extract.workspace import Workspace
 from tests.sync import prepared
+from tests.sync.breaking import Breaking
 from tests.sync.fake_api import (
     KEY,
     START,
@@ -1841,3 +1843,204 @@ def test_a_run_at_its_plan_24_hours_old_is_ended_and_a_new_one_lists_again(
     assert site.runs() == [(1, model.STOPPED, "abandoned"), (2, model.PLAN, "")]
     assert "/Investigation" in site.api_paths(asked)
     assert site.kinds(2)[0] == sync_run.EVENT_ABANDONED
+
+
+# A record broken for good stops a run once (the ruling on task 9's review).
+
+
+def _eight_to_fetch(site: Site) -> Breaking:
+    """Records 1 to 8 listed, each with a.pdf and b.pdf, record 6 c.pdf too, all
+    to fetch; the site, that can break them, as the run's transport."""
+    for record_id in range(1, 9):
+        files = [(record_id * 10 + 1, "a.pdf"), (record_id * 10 + 2, "b.pdf")]
+        if record_id == 6:
+            files.append((63, "c.pdf"))
+        site.lists(record_id, *files)
+    breaking = Breaking(site.transport)
+    site.transport = breaking
+    return breaking
+
+
+def _records_of(site: Site, kind: str, run_id: int = 1) -> list[int | None]:
+    return [record_id for k, record_id, _, _ in site.events(run_id) if k == kind]
+
+
+def _passed_by(site: Site, run_id: int = 1) -> list[tuple[str, int | None, str | None]]:
+    return [
+        (kind, record_id, an_id)
+        for kind, record_id, an_id, words in site.events(run_id)
+        if words.endswith(stops.PASSED_BY)
+    ]
+
+
+@pytest.mark.parametrize("how", ["500", "no answer", "blob 500"])
+def test_a_record_broken_for_good_stops_a_run_once(
+    tmp_path: Path, how: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight_to_fetch(site)
+    if how == "blob 500":
+        broken, numbers = 6, [61, 62, 63]
+        breaking.blobs.add(6)
+    else:
+        broken, numbers = 5, [51, 52]
+        breaking.links[5] = how
+
+    with pytest.raises(SyncStop):
+        site.run()
+
+    assert [phase for _, phase, _ in site.runs()] == [model.FETCH]
+    assert _records_of(site, common.EVENT_STOPPED_AT) == [broken]
+    capsys.readouterr()
+
+    site.run()
+
+    assert [phase for _, phase, _ in site.runs()] == [model.DONE]
+    line = capsys.readouterr().out
+    words = f"not done, for the next run: {len(numbers)} files not fetched;"
+    assert words in line
+    if how == "blob 500":
+        assert _passed_by(site) == [(fetch.EVENT_NOT_FETCHED, 6, file_id(62))]
+        rest = [
+            (kind, an_id)
+            for kind, record_id, an_id, words in site.events(1)
+            if words == stops.WITH_RECORD
+        ]
+        assert rest == [(fetch.EVENT_NOT_FETCHED, file_id(63))]
+        assert all(an_id != file_id(63) for _, an_id in site.gets())
+    else:
+        assert _passed_by(site) == [(fetch.EVENT_NO_LINKS, 5, None)]
+    for number in numbers:
+        assert site.known(broken, number).status == model.TO_FETCH
+    for record_id in {1, 2, 3, 4, 5, 6, 7, 8} - {broken}:
+        assert (site.layout.mirror / str(record_id) / "a.pdf").is_file()
+    report = _flat(site.report())
+    assert f"Not fetched ({len(numbers)}):" in report
+    assert stops.PASSED_BY in report
+
+
+def test_a_record_refused_alone_has_the_records_after_it_passed_by_unasked(
+    tmp_path: Path,
+) -> None:
+    # The client asks nothing more once the key is refused (client.py: a
+    # refusal is kept for the client's life). A 403 for record 5's links alone
+    # stops the first call; each call after passes 5 by and is refused at once
+    # at the next record still to fetch, which it never asked: each stops one
+    # call, and is passed by unasked in the next. The fifth call ends DONE,
+    # records 5 to 8 not fetched (task 9's fix round 1, reported).
+    site = _site(tmp_path)
+    breaking = _eight_to_fetch(site)
+    breaking.links[5] = "403"
+    calls = []
+    for _ in range(6):
+        asked = len(breaking.requests)
+        try:
+            site.run()
+        except SyncStop:
+            calls.append(("stopped", breaking.links_asked(asked)))
+            continue
+        calls.append(("done", breaking.links_asked(asked)))
+        break
+
+    assert calls == [
+        ("stopped", [1, 2, 3, 4, 5]),
+        ("stopped", [5]),
+        ("stopped", [5]),
+        ("stopped", [5]),
+        ("done", [5]),
+    ]
+    assert _records_of(site, common.EVENT_STOPPED_AT) == [5, 6, 7, 8]
+    assert [phase for _, phase, _ in site.runs()] == [model.DONE]
+
+
+def test_two_records_broken_for_good_end_a_run_in_three_calls(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    breaking = _eight_to_fetch(site)
+    breaking.links[3] = "500"
+    breaking.links[6] = "no answer"
+    outcomes = []
+
+    for _ in range(4):
+        try:
+            site.run()
+        except SyncStop:
+            outcomes.append("stopped")
+            continue
+        outcomes.append("done")
+        break
+
+    assert outcomes == ["stopped", "stopped", "done"]
+    assert _records_of(site, common.EVENT_STOPPED_AT) == [3, 6]
+    assert sorted(_passed_by(site)) == [
+        (fetch.EVENT_NO_LINKS, 3, None),
+        (fetch.EVENT_NO_LINKS, 3, None),
+        (fetch.EVENT_NO_LINKS, 6, None),
+    ]
+    assert [phase for _, phase, _ in site.runs()] == [model.DONE]
+
+
+def test_with_the_whole_site_down_each_run_call_passes_one_more_record_by(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight_to_fetch(site)
+    breaking.down = "500"
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        site.run()
+    assert breaking.links_asked() == [1] * 10
+
+    for record_id in (2, 3, 4):
+        asked, began = len(breaking.requests), site.time.now
+        with pytest.raises(SyncStop, match="failures in a row"):
+            site.run()
+        # Record 1, still to fetch, is asked ten times and passed by; each
+        # record after it that stopped a call before fails at once and is
+        # passed by; the next fails at once, and stops the call.
+        assert breaking.links_asked(asked) == [1] * 10 + list(range(2, record_id + 1))
+        assert site.time.now - began == pytest.approx(810)
+
+    assert _records_of(site, common.EVENT_STOPPED_AT) == [1, 2, 3, 4]
+    assert [phase for _, phase, _ in site.runs()] == [model.FETCH]
+    assert site.files.requests == []
+
+
+def test_a_record_that_stopped_a_run_and_then_answers_is_fetched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight_to_fetch(site)
+    breaking.links[5] = "500"
+    with pytest.raises(SyncStop):
+        site.run()
+    del breaking.links[5]
+    capsys.readouterr()
+
+    site.run()
+
+    assert _passed_by(site) == []
+    assert (site.layout.mirror / "5" / "a.pdf").read_bytes() == content(51)
+    assert "not done" not in capsys.readouterr().out
+    assert [phase for _, phase, _ in site.runs()] == [model.DONE]
+
+
+def test_a_new_run_can_be_stopped_once_again_by_the_same_record(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight_to_fetch(site)
+    breaking.links[5] = "500"
+    with pytest.raises(SyncStop):
+        site.run()
+    site.run()
+    assert [phase for _, phase, _ in site.runs()] == [model.DONE]
+    site.time.now += 3600
+
+    with pytest.raises(SyncStop):
+        site.run()
+
+    assert _records_of(site, common.EVENT_STOPPED_AT, 2) == [5]
+    assert _passed_by(site, 2) == []
+    site.run()
+    assert _passed_by(site, 2) == [(fetch.EVENT_NO_LINKS, 5, None)]
+    assert [phase for _, phase, _ in site.runs()] == [model.DONE, model.DONE]
+    assert site.known(5, 51).status == model.TO_FETCH

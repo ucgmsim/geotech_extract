@@ -867,9 +867,15 @@ Changes that alter what the package produces or how it is used.
   mirror, the archive or `staging/`. A verify is taken up where it stopped,
   whatever its age, after the last record checked; `--records N` ends a
   call after N records. It writes its report and log into
-  `state/runs/<verify>/` and prints one line. It is refused while a run or
-  a baseline has not ended; a run does not wait for it. See "Checking held
-  files against NZGD's file store" in the README.
+  `state/runs/<verify>/` and prints one line, which says what is left
+  unchecked; the report counts the records checked, the files found the
+  same and the uploads passed by, each once, and lists the other events.
+  It is refused while a run or a baseline has not ended; a run does not
+  wait for it. A record whose requests fail for good (ten failures in a
+  row, no answer, the key refused for it) stops a verify, and a run in its
+  fetch, once: the stop is noted at the record, and the next call passes the
+  record by and goes on (its files stay unchecked, or to fetch). See
+  "Checking held files against NZGD's file store" in the README.
 - `gex sync run <workspace> --plan-only` lists every record of NZGD with
   its files through NZGD's API, compares the listing with the sync's store
   and the mirror under `source.root`, and writes a plan (`plan.tsv`), a

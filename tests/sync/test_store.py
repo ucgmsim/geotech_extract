@@ -2488,6 +2488,66 @@ def test_the_last_record_of_a_kind_of_event_is_the_highest_id(tmp_path: Path) ->
         assert store.last_record_of(7, "record checked") is None
 
 
+def _events_to_count(store: Store) -> tuple[int, int]:
+    run = store.begin_run("verify", "1.2.3", NOW, types=TYPES)
+    other = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+    for record_id, file_id in [(1, "a"), (1, "a"), (1, "b"), (2, "a"), (2, None)]:
+        store.add_event(
+            run.run_id,
+            "blob not had",
+            "",
+            record_id=record_id,
+            file_id=file_id,
+            now=NOW,
+        )
+    for record_id in (1, 2, 2):
+        store.add_event(run.run_id, "record checked", "", record_id=record_id, now=NOW)
+    store.add_event(run.run_id, "taken up", "", now=NOW)
+    store.add_event(run.run_id, "taken up", "again", now=NOW)
+    store.add_event(other.run_id, "record checked", "", record_id=9, now=NOW)
+    return run.run_id, other.run_id
+
+
+def test_event_counts_count_each_record_and_file_once(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run_id, other_id = _events_to_count(store)
+
+        assert store.event_counts(run_id) == {
+            "blob not had": (5, 4),
+            "record checked": (3, 2),
+            "taken up": (2, 1),
+        }
+        assert store.event_counts(other_id) == {"record checked": (1, 1)}
+        assert store.event_counts(7) == {}
+
+
+def test_records_of_events_count_each_record_once_over_kinds(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run_id, other_id = _events_to_count(store)
+
+        assert store.records_of_events(run_id, ["blob not had", "record checked"]) == 2
+        assert store.records_of_events(run_id, ["taken up"]) == 0
+        assert store.records_of_events(run_id, []) == 0
+        assert store.records_of_events(other_id, ["record checked"]) == 1
+
+
+def test_stream_events_yields_all_but_some_kinds_in_order(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run_id, _ = _events_to_count(store)
+
+        streamed = store.stream_events(run_id, leaving_out=["blob not had"])
+        assert iter(streamed) is streamed
+        kinds = [(kind, record_id, words) for _, kind, record_id, _, words in streamed]
+        assert kinds == [
+            ("record checked", 1, ""),
+            ("record checked", 2, ""),
+            ("record checked", 2, ""),
+            ("taken up", None, ""),
+            ("taken up", None, "again"),
+        ]
+        assert list(store.stream_events(run_id)) == store.events(run_id)
+
+
 def _listed_by_run(store: Store) -> dict[str, list[tuple[int, int]]]:
     connection = store.connection_for_tests
     return {

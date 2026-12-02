@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from geotech_extract.sync import check, fetch, model
+from geotech_extract.sync import check, common, fetch, model
 from geotech_extract.sync.blobs import Blobs
 from geotech_extract.sync.client import Limiter, NzgdApi, Refused
 from geotech_extract.sync.errors import SyncStop
@@ -806,7 +806,7 @@ def test_ten_failures_in_a_row_of_the_file_store_stop_the_phase(site: Site) -> N
     for n in range(1, 11):
         site.files.fail(n)
 
-    with pytest.raises(SyncStop, match="10 failures in a row"):
+    with pytest.raises(SyncStop, match="10 failures in a row") as raised:
         site.fetch(run)
 
     assert site.events() == [
@@ -815,7 +815,9 @@ def test_ten_failures_in_a_row_of_the_file_store_stop_the_phase(site: Site) -> N
             3,
             a,
             f"GET {HOST}: no good answer in five tries, record 3, file {a}",
-        )
+        ),
+        # The stop is noted at its record, which stops the run once.
+        (common.EVENT_STOPPED_AT, 3, None, str(raised.value)),
     ]
     assert site.store.fetched(run.run_id) == {}
     # Five tries of a, five of b, and c never asked for.

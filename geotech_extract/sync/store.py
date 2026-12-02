@@ -1081,6 +1081,107 @@ class Store:
                 (run_id,),
             ).fetchall()
 
+    def stream_events(
+        self, run_id: int, *, leaving_out: Collection[str] = ()
+    ) -> Iterator[tuple[str, str, int | None, str | None, str]]:
+        """Read the events of a run, but those of some kinds, in the order they were added.
+
+        The events are read while they are yielded, so that a run of any
+        length is read in little memory. Do not write to the store while
+        iterating: collect what is read first, and write after.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        leaving_out : Collection[str]
+            The kinds of event not read.
+
+        Yields
+        ------
+        tuple[str, str, int or None, str or None, str]
+            For each event: when, its kind, its record, its file and its
+            words.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        with self._refusing(self._cannot_read(f"the events of run {run_id}")):
+            yield from self._connection.execute(
+                "SELECT at, kind, record_id, file_id, words FROM event"
+                " WHERE run_id = ? AND kind NOT IN (SELECT value FROM json_each(?))"
+                " ORDER BY event_id",
+                (run_id, json.dumps(list(leaving_out), ensure_ascii=False)),
+            )
+
+    def event_counts(self, run_id: int) -> dict[str, tuple[int, int]]:
+        """Count a run's events of each kind: all of them, and what they are about.
+
+        One statement. An event is about a record, a file of a record, or
+        neither: two events of a kind about the same record (and the same
+        file, or no file) count once in the second count, and the events of
+        a kind about neither count as one.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        dict[str, tuple[int, int]]
+            For each kind of event the run has: how many events, and how many
+            records, or files of a record, they are about, each once.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        refusal = self._cannot_read(f"the events of run {run_id}")
+        with self._refusing(refusal) as connection:
+            return {
+                kind: (events, once)
+                for kind, events, once in connection.execute(
+                    "SELECT kind, count(*), count(DISTINCT coalesce(record_id, '')"
+                    " || '/' || coalesce(file_id, '')) FROM event WHERE run_id = ?"
+                    " GROUP BY kind",
+                    (run_id,),
+                )
+            }
+
+    def records_of_events(self, run_id: int, kinds: Collection[str]) -> int:
+        """Count the records a run's events of some kinds are about, each once.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        kinds : Collection[str]
+            The kinds of event, as they were added.
+
+        Returns
+        -------
+        int
+            How many records, each once, events of any of those kinds are
+            about.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        refusal = self._cannot_read(f"the events of run {run_id}")
+        with self._refusing(refusal) as connection:
+            (count,) = connection.execute(
+                "SELECT count(DISTINCT record_id) FROM event WHERE run_id = ?"
+                " AND kind IN (SELECT value FROM json_each(?))",
+                (run_id, json.dumps(list(kinds), ensure_ascii=False)),
+            ).fetchone()
+        return count
+
     def has_event(
         self, run_id: int, kind: str, *, record_id: int | None = None
     ) -> bool:

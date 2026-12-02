@@ -19,9 +19,10 @@ nothing asked, while a run of kind ``run`` or ``baseline`` has not ended,
 at any phase (``common.refuse_while_another_waits``); a ``gex sync run`` does
 not wait for a verify. The key is read from ``NZGD_API_KEY``. The run of kind
 ``verify`` that has not ended is taken up, whatever its age, with the types
-it began with and the event ``taken up``; else one is begun, by
-``Store.begin_run``, with the configured types, and set to phase ``FETCH``
-(a verify lists nothing).
+it began with and the event ``taken up`` (``--replace-uploads`` then holds
+from where the pass stands); else one is begun, by ``Store.begin_run``, with
+the configured types, and set to phase ``FETCH`` (a verify lists nothing).
+A stop from there on is noted as below.
 
 **The pass**, in ascending id, over the records ``Store.records_to_check``
 gives (``LISTED``, of the verify's types, holding a file ``HELD`` never
@@ -35,10 +36,10 @@ the API in any 300 s, counted in the store); not had (``NotFound``,
 ``UnexpectedAnswer``): ``fetch.EVENT_NO_LINKS``, and its files stay
 unchecked, for the next pass; else each file is checked
 (``check.check_held``), a link the file store refuses being renewed by
-asking for the record's links again (``fetch.EVENT_RENEWED``). Then the
-event :data:`EVENT_RECORD_CHECKED`. What a record or a file cannot give is
-an event, and the pass goes on. A request to the file store is not counted
-by the limiter.
+asking for the record's links again (``fetch.EVENT_RENEWED``, by
+``fetch.Links``). Then the event :data:`EVENT_RECORD_CHECKED`. What a record
+or a file cannot give is an event, and the pass goes on. A request to the
+file store is not counted by the limiter.
 
 ``records`` (``--records N``) ends the call once N records were asked for in
 it: the verify stays unfinished, and the next call goes on after the last
@@ -50,7 +51,12 @@ row, of the API or of the file store; a signal; the store) leaves the verify
 unfinished: an event ``stopped`` says why, where the store can still be
 written (``common.note_stop``), its report says so, and the exception goes
 on to the caller. A stop in the middle of a record has that record asked for
-again by the next call, but not its files already checked.
+again by the next call, but not its files already checked. A record stops a
+verify so once (:func:`~geotech_extract.sync.stops.once`): a stop of the site
+met at a record that stopped an earlier call passes it by
+(``fetch.EVENT_NO_LINKS``, or ``check.EVENT_NO_BLOB`` for the file and each
+file after it), it gets its :data:`EVENT_RECORD_CHECKED`, and the pass goes
+on; its files stay unchecked, for the next pass.
 
 **What is written**: the report
 (:func:`~geotech_extract.sync.verify_report.verify_report`) and the log (the
@@ -70,12 +76,19 @@ import geotech_extract
 from geotech_extract.config import RunConfig
 from geotech_extract.locks import hold
 from geotech_extract.logs import say
-from geotech_extract.sync import check, common, fetch, model, times, verify_report
-from geotech_extract.sync.blobs import Blobs, Renew
+from geotech_extract.sync import (
+    check,
+    common,
+    fetch,
+    model,
+    stops,
+    times,
+    verify_report,
+)
+from geotech_extract.sync.blobs import Blobs
 from geotech_extract.sync.client import NotFound, NzgdApi
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
-from geotech_extract.sync.links import SignedLink
 from geotech_extract.sync.model import KnownFile, Run
 from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.sync.transport import Transport
@@ -180,7 +193,10 @@ def verify(
             """
             return times.utc_text(clock())
 
-        current, warning = _current(store, now(), types)
+        unfinished = store.unfinished_run(model.KIND_VERIFY)
+        current = unfinished or store.begin_run(
+            model.KIND_VERIFY, geotech_extract.__version__, now(), types=types
+        )
         carrier = transport if transport is not None else common.default_transport()
         verifying = _Verifying(
             api=common.make_client(store, key, carrier, clock, sleep),
@@ -194,8 +210,6 @@ def verify(
         run_dir = layout.run_dir(current.name)
         run_dir.mkdir(parents=True, exist_ok=True)
         with common.run_log(run_dir / common.LOG_FILE):
-            if warning is not None:
-                _log.warning("%s", warning)
             _log.info(
                 "verify %s of %s, by gex %s: the held files never checked%s of the"
                 " records of the types %s%s",
@@ -208,63 +222,10 @@ def verify(
                 if records is None
                 else f", at most {common.counted(records, 'record')} in this call",
             )
-            line = verifying.carry_out(records)
+            line = verifying.carry_out(
+                records, types=types, taken_up=unfinished is not None
+            )
     say(line)
-
-
-def _current(store: Store, at: str, types: tuple[str, ...]) -> tuple[Run, str | None]:
-    """Take up the verify not ended, at phase ``FETCH``, or begin one.
-
-    Parameters
-    ----------
-    store : Store
-        The sync's store.
-    at : str
-        The time, in UTC.
-    types : tuple[str, ...]
-        The configured types of record, sorted, each once.
-
-    Returns
-    -------
-    tuple[Run, str or None]
-        The verify not ended, whatever its age and its types, with the event
-        ``taken up``; else a new one, begun with ``types``. And a warning for
-        the verify's log, if the one taken up checks other types than those
-        configured now; else None.
-
-    Raises
-    ------
-    StoreError
-        If the store refuses a write.
-    """
-    unfinished = store.unfinished_run(model.KIND_VERIFY)
-    if unfinished is None:
-        begun = store.begin_run(
-            model.KIND_VERIFY, geotech_extract.__version__, at, types=types
-        )
-        store.set_phase(begun.run_id, model.FETCH)
-        return dataclasses.replace(begun, phase=model.FETCH), None
-    last = store.last_record_of(unfinished.run_id, EVENT_RECORD_CHECKED)
-    words = f"at phase {unfinished.phase}, " + (
-        "before its first record" if last is None else f"after record {last}"
-    )
-    warning = None
-    if unfinished.types != types:
-        differ = (
-            "it checks the records of the types"
-            f" {common.named_types(unfinished.types)}, as when it began; the"
-            f" configured types are now {common.named_types(types)}, which the"
-            " next verify checks"
-        )
-        words += f"; {differ}"
-        warning = (
-            f"verify {unfinished.name}, begun at {unfinished.started_at}, is taken"
-            f" up: {differ}"
-        )
-    store.add_event(unfinished.run_id, common.EVENT_TAKEN_UP, words, now=at)
-    if unfinished.phase != model.FETCH:
-        store.set_phase(unfinished.run_id, model.FETCH)
-    return dataclasses.replace(unfinished, phase=model.FETCH), warning
 
 
 @dataclass
@@ -298,14 +259,20 @@ class _Verifying:
     replace_uploads: bool
     now: Callable[[], str]
 
-    def carry_out(self, records: int | None) -> str:
-        """Make the pass, or as much of it as the call is given, and write the report.
+    def carry_out(
+        self, records: int | None, *, types: tuple[str, ...], taken_up: bool
+    ) -> str:
+        """Take the verify up, make as much of the pass as the call is given, report.
 
         Parameters
         ----------
         records : int or None
             How many records the call asks for at most; None for all that
             are left.
+        types : tuple[str, ...]
+            The configured types of record, sorted, each once.
+        taken_up : bool
+            Whether the verify was begun by an earlier call.
 
         Returns
         -------
@@ -319,9 +286,10 @@ class _Verifying:
             kind ``stopped`` says why, where the store can still be written,
             and its report says so.
         """
-        run = self.run
         try:
+            self._take_up(types, taken_up=taken_up)
             asked, done = self._pass(records)
+            run = self.run
             if not done:
                 return verify_report.write_end(
                     self.store, run, self.layout, asked=asked
@@ -335,6 +303,7 @@ class _Verifying:
         except BaseException as error:
             if self._ended():
                 raise  # Ended as done, its report written: no stop to note.
+            run = self.run
             common.note_stop(
                 self.store,
                 run,
@@ -352,6 +321,44 @@ class _Verifying:
             )
             raise
         return line
+
+    def _take_up(self, types: tuple[str, ...], *, taken_up: bool) -> None:
+        """Set the verify to phase ``FETCH``, noting its take-up if it was begun before.
+
+        Parameters
+        ----------
+        types : tuple[str, ...]
+            The configured types of record, sorted, each once.
+        taken_up : bool
+            Whether the verify was begun by an earlier call: it is taken up
+            whatever its age and its types, with the event ``taken up``, and a
+            warning in its log if it checks other types than those configured
+            now.
+        """
+        run, at = self.run, self.now()
+        if taken_up:
+            last = self.store.last_record_of(run.run_id, EVENT_RECORD_CHECKED)
+            words = f"at phase {run.phase}, " + (
+                "before its first record" if last is None else f"after record {last}"
+            )
+            if run.types != types:
+                differ = (
+                    "it checks the records of the types"
+                    f" {common.named_types(run.types)}, as when it began; the"
+                    f" configured types are now {common.named_types(types)}, which"
+                    " the next verify checks"
+                )
+                words += f"; {differ}"
+                _log.warning(
+                    "verify %s, begun at %s, is taken up: %s",
+                    run.name,
+                    run.started_at,
+                    differ,
+                )
+            self.store.add_event(run.run_id, common.EVENT_TAKEN_UP, words, now=at)
+        if run.phase != model.FETCH:
+            self.store.set_phase(run.run_id, model.FETCH)
+            self.run = dataclasses.replace(run, phase=model.FETCH)
 
     def _ended(self) -> bool:
         """Tell whether the verify has ended, as far as the store can say.
@@ -423,37 +430,77 @@ class _Verifying:
         if not to_check:
             # The store gives only records with a file to check; were it to
             # give another, nothing is asked for it.
-            self.note(
-                EVENT_RECORD_CHECKED, "no held file to check: nothing asked", record_id
-            )
-            return
-        try:
-            links = _Links(self, record_id)
-        except (NotFound, UnexpectedAnswer) as error:
-            self.note(fetch.EVENT_NO_LINKS, str(error), record_id)
-            self.note(
-                EVENT_RECORD_CHECKED,
-                "its links were not had: its held files stay unchecked",
-                record_id,
-            )
-            return
-        for known in to_check:
-            check.check_held(
-                self.store,
-                self.run.run_id,
-                self.blobs,
-                self.layout,
-                known,
-                links.link(known.file_id),
-                links.renewal(known.file_id),
-                self.now,
-                replace_uploads=self.replace_uploads,
-            )
-        self.note(
-            EVENT_RECORD_CHECKED,
-            f"its links asked for, {common.counted(len(to_check), 'held file')}"
-            " checked",
-            record_id,
+            words = "no held file to check: nothing asked"
+        else:
+            try:
+                words = self._check(record_id, to_check)
+            except stops.PassedBy:
+                words = f"{stops.PASSED_BY}; its held files stay unchecked"
+        self.note(EVENT_RECORD_CHECKED, words, record_id)
+
+    def _check(self, record_id: int, to_check: list[KnownFile]) -> str:
+        """Ask for a record's links, and check its held files to check.
+
+        Parameters
+        ----------
+        record_id : int
+            The record.
+        to_check : list[KnownFile]
+            Its files to check.
+
+        Returns
+        -------
+        str
+            The words of the record's :data:`EVENT_RECORD_CHECKED`.
+
+        Raises
+        ------
+        PassedBy
+            If the site stops the call at the record, which stopped an
+            earlier call of the verify (``stops.once``).
+        """
+        run_id = self.run.run_id
+        with stops.once(
+            self.store, run_id, record_id, self.now, kind=fetch.EVENT_NO_LINKS
+        ):
+            try:
+                links = fetch.Links(self.api, record_id, self.note)
+            except (NotFound, UnexpectedAnswer) as error:
+                self.note(fetch.EVENT_NO_LINKS, str(error), record_id)
+                return "its links were not had: its held files stay unchecked"
+        for index, known in enumerate(to_check):
+            try:
+                with stops.once(
+                    self.store,
+                    run_id,
+                    record_id,
+                    self.now,
+                    kind=check.EVENT_NO_BLOB,
+                    file_id=known.file_id,
+                ):
+                    check.check_held(
+                        self.store,
+                        run_id,
+                        self.blobs,
+                        self.layout,
+                        known,
+                        links.link(known.file_id),
+                        links.renewal(known.file_id),
+                        self.now,
+                        replace_uploads=self.replace_uploads,
+                    )
+            except stops.PassedBy:
+                stops.rest(
+                    self.store,
+                    run_id,
+                    record_id,
+                    self.now,
+                    kind=check.EVENT_NO_BLOB,
+                    file_ids=[later.file_id for later in to_check[index + 1 :]],
+                )
+                raise
+        return (
+            f"its links asked for, {common.counted(len(to_check), 'held file')} checked"
         )
 
     def _due(self, known: KnownFile) -> bool:
@@ -506,107 +553,3 @@ class _Verifying:
             file_id=file_id,
             now=self.now(),
         )
-
-
-class _Links:
-    """A record's links, as the API last gave them; asked for again when one is refused.
-
-    The same rule as phase ``FETCH``'s (``sync/fetch.py``), with its events.
-
-    Parameters
-    ----------
-    verifying : _Verifying
-        The verify, whose API asks and whose events note.
-    record_id : int
-        The record.
-    """
-
-    def __init__(self, verifying: _Verifying, record_id: int) -> None:
-        """Ask for the record's links.
-
-        Parameters
-        ----------
-        verifying : _Verifying
-            The verify, whose API asks and whose events note.
-        record_id : int
-            The record.
-
-        Raises
-        ------
-        NotFound
-            If the API answers 404.
-        UnexpectedAnswer
-            If its answer is not one of a record's files.
-        SyncStop
-            If the client stops the verify.
-        """
-        self._verifying = verifying
-        self._record_id = record_id
-        self._links = self._ask()
-
-    def _ask(self) -> dict[str, SignedLink]:
-        """Ask the API for the record's links.
-
-        Returns
-        -------
-        dict[str, SignedLink]
-            The link of each of its files, by id.
-        """
-        return {
-            linked.file_id: linked.link
-            for linked in self._verifying.api.files(self._record_id)
-        }
-
-    def link(self, file_id: str) -> SignedLink | None:
-        """Give a file's link, as last given.
-
-        Parameters
-        ----------
-        file_id : str
-            The file.
-
-        Returns
-        -------
-        SignedLink or None
-            Its link; None if the last answer gave none.
-        """
-        return self._links.get(file_id)
-
-    def renewal(self, file_id: str) -> Renew:
-        """Make what renews a file's link, after the file store refused it.
-
-        Parameters
-        ----------
-        file_id : str
-            The file.
-
-        Returns
-        -------
-        Renew
-            Asks for the record's links again, notes ``fetch.EVENT_RENEWED``,
-            and gives the file's new link: None if the API did not give the
-            links (``NotFound``, ``UnexpectedAnswer``) or gave none for it.
-            The new answer serves the record's other files too.
-        """
-
-        def renew() -> SignedLink | None:
-            """Ask for the record's links again, and give the file's.
-
-            Returns
-            -------
-            SignedLink or None
-                Its new link, if any.
-            """
-            words = "asked again after a refused link"
-            try:
-                self._links = self._ask()
-            except (NotFound, UnexpectedAnswer) as error:
-                words = f"{words}, and not had: {error}"
-                self._verifying.note(
-                    fetch.EVENT_RENEWED, words, self._record_id, file_id
-                )
-                return None
-            self._verifying.note(fetch.EVENT_RENEWED, words, self._record_id, file_id)
-            return self._links.get(file_id)
-
-        return renew

@@ -11,7 +11,6 @@ width, lists of records, the counts of a listing, the events).
 import logging
 import textwrap
 import time
-from collections import Counter
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -45,6 +44,9 @@ LOG_FILE = "run.log"
 
 EVENT_STOPPED = "stopped"
 """The kind of the event of a run that stopped before it ended."""
+EVENT_STOPPED_AT = "stopped at record"
+"""The kind of the event of a stop of the site met while a call worked on a record,
+about that record (``sync/stops.py``): the record stops the run once."""
 EVENT_TAKEN_UP = "taken up"
 """The kind of the event of a run taken up after a stop."""
 EVENT_NEW_LISTING = "new listing"
@@ -285,7 +287,8 @@ def note_stop(
     store : Store
         The sync's store.
     current : Run
-        The run, of kind ``run`` or ``baseline``.
+        The run, of kind ``run``, ``baseline`` or ``verify``; its kind and
+        name begin the warning.
     phase : str
         The phase it is at.
     error : BaseException
@@ -301,7 +304,8 @@ def note_stop(
     )
     in_doubt = isinstance(error, ListingInDoubt)
     _log.warning(
-        "run %s stopped %s; %s",
+        "%s %s stopped %s; %s",
+        current.kind,
         current.name,
         words,
         f"it is ended, since its listing is in doubt, and the next {command}"
@@ -630,19 +634,21 @@ def event_lines(
         An empty line, then ``Events (<count>):`` and one item an event (its
         time, kind, record and file, and words), or ``Events: none.``; the
         events of a kind counted only are left out of both, and an item
-        after the title says how many of each there were, if any.
+        after the title says how many of each there were, if any. The
+        events are counted by the store and the others read as a stream,
+        once: only the lines are held.
     """
-    every = store.events(run_id)
-    events = [event for event in every if event[1] not in counted_only]
-    tally = Counter(kind for _, kind, _, _, _ in every if kind in counted_only)
-    lines = ["", f"Events ({len(events)}):" if events else "Events: none."]
+    tally = {kind: events for kind, (events, _) in store.event_counts(run_id).items()}
+    listed = sum(n for kind, n in tally.items() if kind not in counted_only)
+    lines = ["", f"Events ({listed}):" if listed else "Events: none."]
     for kind in dict.fromkeys(counted_only):
-        if tally[kind]:
+        if tally.get(kind):
             lines += wrapped(
                 f"and {counted(tally[kind], 'event')} of kind {kind!r}, counted"
                 " and not listed",
                 "  ",
             )
+    events = store.stream_events(run_id, leaving_out=counted_only)
     for at, kind, record_id, file_id, words in events:
         about = ", ".join(
             part

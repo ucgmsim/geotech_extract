@@ -645,7 +645,10 @@ A run carries its plan out in three phases after the plan:
    checked by its length and MD5, and one that differs is marked, for the
    next run to archive its copy and fetch it (this run's plan is final). A
    file that cannot be had (its blob gone, no link) is noted and passed by;
-   it stays to fetch.
+   it stays to fetch. A record whose requests fail for good (ten failures
+   in a row, no answer, the key refused for it) stops a run once: the stop
+   is noted at the record, and the next call passes the record by, its
+   files left to fetch (the next run plans them again), and goes on.
 2. **Apply.** First, nothing moving, each file noted as fetched must be in
    staging with the bytes noted, and the rows the store is to learn are put
    to its checks; a record whose rows it refuses, or whose moves the folder
@@ -1005,10 +1008,15 @@ differs, and is only marked: its copy stays where it is, and the next
 `gex sync run` takes it to the archive and fetches the file anew.
 `--replace-uploads` marks the uploads as they were too, asking again for
 the records of those passed by before, so that the next run replaces them
-with NZGD's own. A record whose links NZGD does not give, or a file whose
+with NZGD's own; it holds from where the pass stands, so a verify taken up
+with it reaches the uploads passed by earlier in that pass only in the next
+pass. A record whose links NZGD does not give, or a file whose
 blob it does not give or whose copy is missing, is noted and passed by: it
-stays unchecked, for the next pass. A verify changes nothing in the
-mirror, the archive or `staging/`.
+stays unchecked, for the next pass. A record whose requests fail for good
+(ten failures in a row, no answer, the key refused for it) stops a verify
+once: the next call passes it by, and its files stay unchecked, for the
+next pass. A verify changes nothing in the mirror, the archive or
+`staging/`.
 
 All of NZGD is some 100,000 records: about 33 hours of requests at the
 API's limit (the file store's HEADs are not counted). A verify can be
@@ -1017,12 +1025,15 @@ age, and goes on after the last record checked (a record stopped in the
 middle is asked for again, but not its files already checked);
 `--records N` ends a call after N records. Once no record is left the
 verify ends as done, and the next one begins a new pass. It prints one
-line: the records and files checked, what was found, and its report,
-`state/runs/<verify>/report.txt`: how the verify stands and what the next
-does; the records checked and those whose links were not had; the files
-checked, the same, the uploads passed by, those marked to fetch and those
-not had; and every event (the records checked and the files found the
-same are counted, not listed). Its log is `run.log` beside it.
+line: the records and files checked, what was found, what is left
+unchecked (the files not had, and those of the records whose links were
+not had), and its report, `state/runs/<verify>/report.txt`: how the verify
+stands and what the next does; the records checked and those whose links
+were not had; the files gone through, the same, the uploads passed by,
+those marked to fetch and those not had, each counted once however often a
+stop had it asked again; and every event (the records checked, the files
+found the same and the uploads passed by are counted, not listed). Its log
+is `run.log` beside it.
 
 A verify holds the source's lock alone, as a run does. It is refused while
 a `gex sync run` or a `gex sync baseline` has not ended, at whatever

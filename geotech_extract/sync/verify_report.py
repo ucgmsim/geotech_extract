@@ -8,23 +8,22 @@ stop. In this order:
 1. the head: the verify, when it began and of which types, and ``ended as
    done``, ``is unfinished`` or ``stopped: <words>``; and what the next
    ``gex sync verify`` does with it;
-2. the counts of the whole pass, over all its calls, from its events: the
-   records checked (:data:`EVENT_RECORD_CHECKED`, one a record whose links
-   were asked for) and those whose links the API did not give
-   (``fetch.EVENT_NO_LINKS``); the held files checked, by what was found
-   (the events of :mod:`~geotech_extract.sync.check`): the same as their
-   blobs, uploads as they were passed by, differing and marked to fetch,
-   and not had (no link, no blob, our copy missing);
-3. every event of the verify but those of :data:`EVENT_RECORD_CHECKED` and
-   ``check.EVENT_SAME`` (one a record, one a file: counted, not listed); and
-   the log's name.
+2. the counts of the whole pass, over all its calls, from its events,
+   counted by the store, each record and each file once (:func:`counts`):
+   the records checked and those whose links the API did not give
+   (``fetch.EVENT_NO_LINKS``); the held files gone through, by what was
+   found (the events of :mod:`~geotech_extract.sync.check`): the same as
+   their blobs, uploads as they were passed by, differing and marked to
+   fetch, and not had (no link, no blob, our copy missing);
+3. every event of the verify but those of :data:`EVENT_RECORD_CHECKED`,
+   ``check.EVENT_SAME`` and ``check.EVENT_UPLOAD`` (one a record, one a file:
+   counted, not listed), read as a stream; and the log's name.
 
 :func:`write_end` writes it at the end of a call and gives the call's one
 line; :func:`write_stopped`, at a stop.
 """
 
 import logging
-from collections import Counter
 from dataclasses import dataclass
 
 from geotech_extract.sync import check, common, fetch, model
@@ -38,18 +37,31 @@ EVENT_RECORD_CHECKED = "record checked"
 """The kind of the event of a record a verify is done with: its links asked for
 and its held files to check checked. Counted, not listed; the highest record of
 these events is the one a verify taken up goes on after."""
-_COUNTED_ONLY = (EVENT_RECORD_CHECKED, check.EVENT_SAME)
+_COUNTED_ONLY = (EVENT_RECORD_CHECKED, check.EVENT_SAME, check.EVENT_UPLOAD)
 """The kinds of event a verify's report counts and does not list."""
+_OF_FILES = (
+    check.EVENT_SAME,
+    check.EVENT_UPLOAD,
+    check.EVENT_DIFFERS,
+    check.EVENT_NO_LINK,
+    check.EVENT_NO_BLOB,
+    check.EVENT_COPY_MISSING,
+)
+"""The kinds of event of a held file gone through."""
+_OF_RECORDS = (EVENT_RECORD_CHECKED, fetch.EVENT_NO_LINKS, *_OF_FILES)
+"""The kinds of event of a record a verify went through, wholly or in part."""
 
 
 @dataclass(frozen=True)
 class Counts:
-    """What a verify found, counted from its events.
+    """What a verify found, counted from its events: each record, each file once.
 
     Attributes
     ----------
     records : int
-        The records checked (:data:`EVENT_RECORD_CHECKED`).
+        The records checked: those an event of the verify is about, of a
+        record or of one of its files (a record cut by a stop after its
+        files were gone through has no :data:`EVENT_RECORD_CHECKED`).
     no_links : int
         The records whose links the API did not give.
     same : int
@@ -89,34 +101,43 @@ class Counts:
 
     @property
     def files(self) -> int:
-        """Count the held files checked.
+        """Count the held files gone through.
 
         Returns
         -------
         int
-            Those checked, a verdict found or not.
+            Those gone through, a verdict found or not.
         """
         return self.same + self.uploads + self.differs + self.not_had
 
     def line(self) -> str:
-        """Say what was found of the held files, in a clause of a line.
+        """Say what was found of the held files, and what is left, in a clause of a line.
 
         Returns
         -------
         str
             ``<n> held files: <n> the same, <n> uploads passed by, <n>
-            marked to fetch by the next gex sync run, <n> not had``.
+            marked to fetch by the next gex sync run; left unchecked: <n>
+            held files not had, and those of <n> records whose links were not
+            had``: what is left unchecked is the files not had and the files
+            of those records.
         """
         return (
             f"{common.counted(self.files, 'held file')}: {self.same} the same,"
             f" {common.counted(self.uploads, 'upload')} passed by,"
-            f" {self.differs} marked to fetch by the next {common.RUN_COMMAND},"
-            f" {self.not_had} not had"
+            f" {self.differs} marked to fetch by the next {common.RUN_COMMAND};"
+            f" left unchecked: {common.counted(self.not_had, 'held file')} not"
+            f" had, and those of {common.counted(self.no_links, 'record')} whose"
+            " links were not had"
         )
 
 
 def counts(store: Store, run_id: int) -> Counts:
-    """Count what a verify found, from its events.
+    """Count what a verify found, from its events, counted by the store.
+
+    Each record, and each file of a record, is counted once of each kind: a
+    record asked for again after a stop is one record, a file not had twice
+    is one file. Nothing is held but the counts.
 
     Parameters
     ----------
@@ -135,16 +156,16 @@ def counts(store: Store, run_id: int) -> Counts:
     StoreError
         If the store cannot be read.
     """
-    tally = Counter(kind for _, kind, _, _, _ in store.events(run_id))
+    tally = {kind: once for kind, (_, once) in store.event_counts(run_id).items()}
     return Counts(
-        records=tally[EVENT_RECORD_CHECKED],
-        no_links=tally[fetch.EVENT_NO_LINKS],
-        same=tally[check.EVENT_SAME],
-        uploads=tally[check.EVENT_UPLOAD],
-        differs=tally[check.EVENT_DIFFERS],
-        no_link=tally[check.EVENT_NO_LINK],
-        no_blob=tally[check.EVENT_NO_BLOB],
-        missing=tally[check.EVENT_COPY_MISSING],
+        records=store.records_of_events(run_id, _OF_RECORDS),
+        no_links=tally.get(fetch.EVENT_NO_LINKS, 0),
+        same=tally.get(check.EVENT_SAME, 0),
+        uploads=tally.get(check.EVENT_UPLOAD, 0),
+        differs=tally.get(check.EVENT_DIFFERS, 0),
+        no_link=tally.get(check.EVENT_NO_LINK, 0),
+        no_blob=tally.get(check.EVENT_NO_BLOB, 0),
+        missing=tally.get(check.EVENT_COPY_MISSING, 0),
     )
 
 
@@ -212,7 +233,10 @@ def _count_lines(found: Counts) -> list[str]:
         f"Records checked: {found.records}, each asked for its links (counted,"
         f" not listed); {found.no_links} whose links the API did not give."
     )
-    lines += [f"Held files checked against the file store: {found.files}."]
+    lines += common.wrapped(
+        f"Held files gone through: {found.files}, each checked against its blob"
+        " but a copy missing or not of the length the store has."
+    )
     differing = f"differing, marked to fetch by the next {common.RUN_COMMAND}"
     not_had = (
         f"no link {found.no_link}, no blob {found.no_blob}, our copy missing"
@@ -220,7 +244,7 @@ def _count_lines(found: Counts) -> list[str]:
     )
     for words in (
         f"the same as their blobs: {found.same} (counted, not listed)",
-        f"uploads as they were, passed by: {found.uploads}",
+        f"uploads as they were, passed by: {found.uploads} (counted, not listed)",
         f"{differing}: {found.differs}",
         f"not had: {found.not_had} ({not_had})",
     ):

@@ -12,6 +12,7 @@ would leave things.
 import contextlib
 import dataclasses
 import logging
+import tracemalloc
 from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -25,16 +26,26 @@ import pytest
 from geotech_extract.config import RunConfig
 from geotech_extract.credentials import MissingSecretError
 from geotech_extract.locks import LockHeldError, hold
-from geotech_extract.sync import apply, check, common, compare, fetch, model
+from geotech_extract.sync import (
+    apply,
+    check,
+    common,
+    compare,
+    fetch,
+    model,
+    stops,
+    verify_report,
+)
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import KnownFile
-from geotech_extract.sync.store import Store
+from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.sync.times import utc_text
 from geotech_extract.sync.transport import Response, Transport
 from geotech_extract.workspace import Workspace
+from tests.sync.breaking import Breaking
 from tests.sync.fake_api import (
     KEY,
     START,
@@ -365,7 +376,10 @@ def test_one_line_names_the_verify_what_it_found_and_its_report(
     name = site.run_dir(1).name
     assert line.startswith(f"verify {name} ended as done: 3 records checked")
     assert "4 held files: 2 the same, 1 upload passed by," in line
-    assert "1 marked to fetch by the next gex sync run, 0 not had;" in line
+    assert (
+        "1 marked to fetch by the next gex sync run; left unchecked: 0 held files"
+        " not had, and those of 0 records whose links were not had;"
+    ) in line
     assert line.endswith(f"the report is {site.run_dir(1) / 'report.txt'}")
 
 
@@ -383,18 +397,18 @@ def test_the_report_counts_the_records_checked_and_the_same_and_lists_neither(
     assert "ended as done" in flat
     assert "Records checked: 3, each asked for its links" in flat
     assert "0 whose links the API did not give" in flat
-    assert "Held files checked against the file store: 4" in flat
-    assert "the same as their blobs: 2" in flat
-    assert "uploads as they were, passed by: 1" in flat
+    assert "Held files gone through: 4, each checked against its blob" in flat
+    assert "the same as their blobs: 2 (counted, not listed)" in flat
+    assert "uploads as they were, passed by: 1 (counted, not listed)" in flat
     assert "differing, marked to fetch by the next gex sync run: 1" in flat
     assert "not had: 0 (no link 0, no blob 0, our copy missing 0)" in flat
-    assert "Events (2):" in report
+    assert "Events (1):" in report
     assert "and 3 events of kind 'record checked', counted and not listed" in flat
     assert "and 2 events of kind 'the same as its blob', counted and not listed" in flat
-    events = report[report.index("Events (2):") :]
-    assert f"upload as it was (record 2, file {file_id(21)})" in _flat(events)
+    assert "and 1 event of kind 'upload as it was', counted and not listed" in flat
+    events = report[report.index("Events (1):") :]
     assert f"differs from its blob (record 3, file {file_id(31)})" in _flat(events)
-    for kind in ("record checked", "the same as its blob"):
+    for kind in ("record checked", "the same as its blob", "upload as it was"):
         assert f" {kind} (record" not in events
     assert "The verify's log is run.log beside this report." in flat
     log = (site.run_dir(1) / "run.log").read_text(encoding="utf-8")
@@ -504,7 +518,9 @@ def test_a_stop_in_the_middle_of_a_record_asks_it_again_but_not_its_files_checke
 
     assert site.runs() == [(1, model.KIND_VERIFY, model.FETCH, "")]
     assert common.EVENT_STOPPED in site.kinds(1)
-    assert "stopped" in _flat(site.report(1))
+    head = _flat(site.report(1))
+    assert "stopped: _Kill: made up: killed at the HEAD of c.xls" in head
+    assert "goes on after the last record checked, record 1." in head
     checked = site.known(2, 21).checked_at
     assert checked is not None
     asked, blobs = len(site.nzgd.requests), len(site.files.requests)
@@ -563,7 +579,7 @@ def test_records_of_a_type_not_configured_or_not_listed_are_not_asked_for(
 
 
 def test_a_record_whose_links_are_not_had_is_noted_and_the_pass_goes_on(
-    tmp_path: Path,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     site = _site(tmp_path)
     _three_records(site)
@@ -589,6 +605,11 @@ def test_a_record_whose_links_are_not_had_is_noted_and_the_pass_goes_on(
     assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
     assert site.kinds(1)[sync_verify.EVENT_RECORD_CHECKED] == 4
     assert "2 whose links the API did not give" in _flat(site.report(1))
+    (line,) = capsys.readouterr().out.splitlines()
+    assert (
+        "left unchecked: 0 held files not had, and those of 2 records whose links"
+        " were not had;"
+    ) in line
 
 
 def test_an_unfinished_verify_is_taken_up_whatever_its_age(tmp_path: Path) -> None:
@@ -646,6 +667,10 @@ def test_a_verify_left_before_its_first_phase_is_taken_up(
         site.verify()
     assert site.runs() == [(1, model.KIND_VERIFY, model.LIST, "")]
     assert site.nzgd.requests == []
+    assert common.EVENT_STOPPED in site.kinds(1)
+    assert "stopped: _Kill: made up: killed before phase fetch" in _flat(site.report(1))
+    log = (site.run_dir(1) / "run.log").read_text(encoding="utf-8")
+    assert f"verify {site.run_dir(1).name} stopped in phase list" in log
 
     site.verify(records=1)
 
@@ -991,3 +1016,394 @@ def test_nothing_written_holds_a_link_or_the_key(  # [link]
     for secret in (SIGNATURE, "sig=", key):
         assert secret not in captured.err
         assert secret not in captured.out
+
+
+# A record broken for good stops a verify once.
+
+
+def _eight(site: Site) -> Breaking:
+    """Records 1 to 8, each holding a.xls and b.xls, record 6 c.xls too; the
+    site, that can break them, as the verify's transport."""
+    for record_id in range(1, 9):
+        files = [(record_id * 10 + 1, "a.xls"), (record_id * 10 + 2, "b.xls")]
+        if record_id == 6:
+            files.append((63, "c.xls"))
+        site.holds(record_id, *files)
+    breaking = Breaking(site.transport)
+    site.transport = breaking
+    return breaking
+
+
+def _of_kind(site: Site, run_id: int, kind: str) -> list[int | None]:
+    return [record_id for k, record_id, _, _ in site.events(run_id) if k == kind]
+
+
+def _passed_by(site: Site, run_id: int) -> list[tuple[str, int | None, str | None]]:
+    return [
+        (kind, record_id, an_id)
+        for kind, record_id, an_id, words in site.events(run_id)
+        if words.endswith(stops.PASSED_BY)
+    ]
+
+
+@pytest.mark.parametrize("how", ["500", "no answer", "403", "blob 500"])
+def test_a_record_broken_for_good_stops_a_verify_once(tmp_path: Path, how: str) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    if how == "blob 500":
+        broken = 6
+        breaking.blobs.add(6)
+    else:
+        broken = 5
+        breaking.links[5] = how
+
+    with pytest.raises(SyncStop):
+        site.verify()
+
+    assert site.runs() == [(1, model.KIND_VERIFY, model.FETCH, "")]
+    assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == [broken]
+    checked = _of_kind(site, 1, sync_verify.EVENT_RECORD_CHECKED)
+    assert checked == list(range(1, broken))
+    asked = len(breaking.requests)
+
+    if how == "403":
+        # The client asks nothing more once the key is refused (client.py):
+        # the second call passes record 5 by and is refused at record 6 at
+        # once, unasked; the third asks for 6 again, and ends.
+        with pytest.raises(SyncStop, match="refuses the key"):
+            site.verify()
+        assert breaking.links_asked(asked) == [5]
+        assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == [5, 6]
+        asked = len(breaking.requests)
+        site.verify()
+        assert breaking.links_asked(asked) == [6, 7, 8]
+    else:
+        site.verify()
+
+    assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
+    if how == "blob 500":
+        assert _passed_by(site, 1) == [(check.EVENT_NO_BLOB, 6, file_id(62))]
+        rest = [
+            (kind, an_id, words)
+            for kind, record_id, an_id, words in site.events(1)
+            if record_id == 6 and words == stops.WITH_RECORD
+        ]
+        assert rest == [(check.EVENT_NO_BLOB, file_id(63), stops.WITH_RECORD)]
+        assert ("HEAD", 6, file_id(63)) not in site.blob_requests()
+        unchecked = [61, 62, 63]
+    else:
+        assert _passed_by(site, 1) == [(fetch.EVENT_NO_LINKS, 5, None)]
+        unchecked = [51, 52]
+    assert _of_kind(site, 1, sync_verify.EVENT_RECORD_CHECKED) == list(range(1, 9))
+    for number in unchecked:
+        assert site.known(broken, number).checked_at is None
+    for record_id in {1, 2, 3, 4, 5, 6, 7, 8} - {broken}:
+        assert site.known(record_id, record_id * 10 + 1).checked_at is not None
+
+
+def test_two_records_broken_for_good_end_a_verify_in_three_calls(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    breaking.links[3] = "500"
+    breaking.links[6] = "no answer"
+    outcomes = []
+
+    for _ in range(4):
+        try:
+            site.verify()
+        except SyncStop:
+            outcomes.append("stopped")
+            continue
+        outcomes.append("done")
+        break
+
+    assert outcomes == ["stopped", "stopped", "done"]
+    assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == [3, 6]
+    assert _passed_by(site, 1) == [
+        (fetch.EVENT_NO_LINKS, 3, None),
+        (fetch.EVENT_NO_LINKS, 6, None),
+    ]
+    assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
+    assert "2 whose links the API did not give" in _flat(site.report(1))
+
+
+def test_with_the_whole_site_down_each_call_passes_one_record_by(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    breaking.down = "500"
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        site.verify()
+    # Ten requests for record 1, waiting 2, 4, ... 256 and 300 s between.
+    assert breaking.links_asked() == [1] * 10
+
+    for record_id in (1, 2, 3):
+        asked, began = len(breaking.requests), site.time.now
+        with pytest.raises(SyncStop, match="failures in a row"):
+            site.verify()
+        # The record that stopped the call before is asked ten times and passed
+        # by; the next fails at once (the client's eleventh failure in a row).
+        assert breaking.links_asked(asked) == [record_id] * 10 + [record_id + 1]
+        assert site.time.now - began == pytest.approx(810)
+        assert _passed_by(site, 1)[-1] == (fetch.EVENT_NO_LINKS, record_id, None)
+
+    assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == [1, 2, 3, 4]
+    assert _of_kind(site, 1, sync_verify.EVENT_RECORD_CHECKED) == [1, 2, 3]
+    assert site.files.requests == []
+
+
+def test_a_record_that_stopped_a_call_and_then_answers_is_checked(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    breaking.links[5] = "500"
+    with pytest.raises(SyncStop):
+        site.verify()
+    del breaking.links[5]
+
+    site.verify()
+
+    assert _passed_by(site, 1) == []
+    assert site.known(5, 51).checked_at is not None
+    assert site.known(5, 52).checked_at is not None
+    assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
+
+
+def test_a_new_pass_can_be_stopped_once_again_by_the_same_record(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    breaking.links[5] = "500"
+    with pytest.raises(SyncStop):
+        site.verify()
+    site.verify()
+    assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
+    asked = len(breaking.requests)
+
+    with pytest.raises(SyncStop):
+        site.verify()
+
+    assert breaking.links_asked(asked) == [5] * 10
+    assert _of_kind(site, 2, common.EVENT_STOPPED_AT) == [5]
+    assert _passed_by(site, 2) == []
+    site.verify()
+    assert _passed_by(site, 2) == [(fetch.EVENT_NO_LINKS, 5, None)]
+    assert [phase for _, _, phase, _ in site.runs()] == [model.DONE, model.DONE]
+
+
+# What the report and the line count (the review's M1, M4, M5 and M8).
+
+
+def _killed_at_event(
+    monkeypatch: pytest.MonkeyPatch, kind: str, record_id: int
+) -> None:
+    """Make the first event of a kind about a record raise _Kill before it is added."""
+    real = Store.add_event
+
+    def killing(store: Store, run_id: int, a_kind: str, words: str, **kw: Any) -> None:
+        if a_kind == kind and kw.get("record_id") == record_id:
+            monkeypatch.setattr(Store, "add_event", real)
+            raise _Kill(f"made up: killed at {kind} of record {record_id}")
+        real(store, run_id, a_kind, words, **kw)
+
+    monkeypatch.setattr(Store, "add_event", killing)
+
+
+def test_a_file_not_had_twice_is_counted_once(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    site.holds(1, (11, "a.xls"))
+    site.holds(2, (21, "b.xls"), (22, "c.xls"))
+    site.holds(3, (31, "d.xls"))
+    (site.layout.mirror / "2" / "b.xls").unlink()
+    site.files.fail(2, _Kill("made up: killed at the HEAD of c.xls"))
+    with pytest.raises(_Kill):
+        site.verify()
+
+    site.verify()
+
+    assert site.kinds(1)[check.EVENT_COPY_MISSING] == 2
+    flat = _flat(site.report(1))
+    assert "Records checked: 3," in flat
+    assert "Held files gone through: 4," in flat
+    assert "not had: 1 (no link 0, no blob 0, our copy missing 1)" in flat
+
+
+def test_a_record_cut_after_its_files_is_counted_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    _three_records(site)
+    _killed_at_event(monkeypatch, sync_verify.EVENT_RECORD_CHECKED, 2)
+    with pytest.raises(_Kill):
+        site.verify()
+    asked = len(site.nzgd.requests)
+
+    site.verify()
+
+    # Its files were all gone through: the store gives it no more.
+    assert site.api_paths(asked) == _files(3)
+    assert "Records checked: 3," in _flat(site.report(1))
+    (line,) = capsys.readouterr().out.splitlines()
+    assert "ended as done: 3 records checked, 4 held files" in line
+
+
+def test_a_record_whose_links_were_not_had_twice_is_counted_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path)
+    _three_records(site)
+    site.nzgd.records.pop(1)  # record 2 answers 404
+    _killed_at_event(monkeypatch, sync_verify.EVENT_RECORD_CHECKED, 2)
+    with pytest.raises(_Kill):
+        site.verify()
+    asked = len(site.nzgd.requests)
+
+    site.verify()
+
+    assert site.api_paths(asked) == _files(2, 3)
+    assert site.kinds(1)[fetch.EVENT_NO_LINKS] == 2
+    flat = _flat(site.report(1))
+    assert "Records checked: 3," in flat
+    assert "1 whose links the API did not give" in flat
+
+
+def test_the_report_and_the_line_count_each_kind_of_file_not_had(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    site.holds(1, (11, "a.xls"), (12, "b.xls"))
+    site.holds(2, (21, "c.xls"), (22, "d.xls"))
+    site.holds(3, (31, "e.xls"), (32, "f.xls"))
+    (site.layout.mirror / "1" / "a.xls").unlink()  # our copy missing
+    site.files.remove(2, file_id(21))  # no blob
+    row = next(row for row in site.nzgd.records if row["Id"] == 3)
+    row["Files"] = row["Files"][1:]  # the API gives no link for e.xls
+
+    site.verify()
+
+    flat = _flat(site.report(1))
+    assert "Held files gone through: 6," in flat
+    assert "the same as their blobs: 3" in flat
+    assert "not had: 3 (no link 1, no blob 1, our copy missing 1)" in flat
+    (line,) = capsys.readouterr().out.splitlines()
+    assert "6 held files: 3 the same," in line
+    assert "left unchecked: 3 held files not had, and those of 0 records" in line
+
+
+def test_a_take_up_goes_on_after_the_last_record_checked_not_from_the_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    for record_id in (3, 5, 7):
+        site.holds(record_id, (record_id * 10, "a.xls"))
+    site.nzgd.records.pop(0)  # record 3 answers 404: its file stays due
+
+    site.verify(records=2)
+
+    (line,) = capsys.readouterr().out.splitlines()
+    assert "is unfinished: 2 records checked in this call, the last record 5;" in line
+    asked = len(site.nzgd.requests)
+
+    site.verify()
+
+    assert site.api_paths(asked) == _files(7)
+    (line,) = capsys.readouterr().out.splitlines()
+    assert "ended as done: 3 records checked," in line
+
+
+def test_the_verify_s_log_has_no_line_a_record_and_names_the_verify_at_a_stop(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _three_records(site)
+    site.files.fail(4, SyncStop("made up: the file store stops the call"))
+    with pytest.raises(SyncStop):
+        site.verify()
+
+    log = (site.run_dir(1) / "run.log").read_text(encoding="utf-8")
+    assert f": {sync_verify.EVENT_RECORD_CHECKED}:" not in log
+    assert (
+        f"verify {site.run_dir(1).name} stopped in phase fetch, SyncStop: made up:"
+        " the file store stops the call; it is left unfinished, and the next gex"
+        " sync verify takes it up"
+    ) in " ".join(log.split())
+
+
+def test_a_stop_at_the_take_up_is_noted_with_its_report_and_its_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path)
+    _three_records(site)
+    site.verify(records=1)
+    real = Store.add_event
+
+    def full(store: Store, run_id: int, kind: str, words: str, **kw: Any) -> None:
+        if kind == common.EVENT_TAKEN_UP:
+            raise StoreError("made up: the disk is full")
+        real(store, run_id, kind, words, **kw)
+
+    monkeypatch.setattr(Store, "add_event", full)
+
+    with pytest.raises(StoreError, match="the disk is full"):
+        site.verify()
+
+    stopped = [w for k, _, _, w in site.events(1) if k == common.EVENT_STOPPED]
+    assert stopped == ["in phase fetch, StoreError: made up: the disk is full"]
+    assert "stopped: StoreError: made up: the disk is full" in _flat(site.report(1))
+    log = (site.run_dir(1) / "run.log").read_text(encoding="utf-8")
+    assert "StoreError: made up: the disk is full; it is left unfinished" in log
+
+
+def test_the_report_of_50000_events_is_read_in_little_memory(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    with Store(site.layout.store) as store:
+        run = store.begin_run(model.KIND_VERIFY, "1.2.3", utc_text(START), types=TYPES)
+        rows = [
+            (run.run_id, utc_text(START), kind, record_id, an_id, "made up")
+            for record_id in range(1, 16_667)
+            for kind, an_id in (
+                (sync_verify.EVENT_RECORD_CHECKED, None),
+                (check.EVENT_SAME, file_id(record_id * 2)),
+                (check.EVENT_UPLOAD, file_id(record_id * 2 + 1)),
+            )
+        ]
+        rows += [
+            (run.run_id, utc_text(START), check.EVENT_DIFFERS, n, file_id(n), "made up")
+            for n in (1, 2)
+        ]
+        connection = store.connection_for_tests
+        connection.execute("BEGIN")
+        connection.executemany(
+            "INSERT INTO event (run_id, at, kind, record_id, file_id, words)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        connection.execute("COMMIT")
+        del rows
+        tracemalloc.start()
+        try:
+            found = verify_report.counts(store, run.run_id)
+            counted_peak = tracemalloc.get_traced_memory()[1]
+            tracemalloc.reset_peak()
+            text = verify_report.verify_report(store, run, stopped=None)
+            report_peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    assert (found.records, found.same, found.uploads, found.differs) == (
+        16_666,
+        16_666,
+        16_666,
+        2,
+    )
+    flat = _flat(text)
+    assert "Events (2):" in text
+    assert "and 16666 events of kind 'record checked', counted and not listed" in flat
+    # Read whole, the 50,000 events held some 36 MB (the review's measure).
+    assert counted_peak < 100_000, counted_peak
+    assert report_peak < 500_000, report_peak
