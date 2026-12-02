@@ -6,15 +6,18 @@ each step: it pulls in large libraries, and the record index needs the
 optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
+import contextlib
 import shutil
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Generator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from geotech_extract import parameters
 from geotech_extract.config import ConfigError, RunConfig
+from geotech_extract.locks import hold
 from geotech_extract.logs import say
+from geotech_extract.sync.layout import has_root, source_layout
 from geotech_extract.workspace import Workspace
 
 EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt", "velocity", "dilatometer")
@@ -378,17 +381,6 @@ class Layout:
         return self.workspace.reports_dir / "curation"
 
     @property
-    def id_registry(self) -> Path:
-        """The registry of the ids given to records and readings.
-
-        Returns
-        -------
-        Path
-            ``state/id_registry.db``.
-        """
-        return self.workspace.root / "state" / "id_registry.db"
-
-    @property
     def record_summary(self) -> Path:
         """The summary of a build: one row for each record of the index.
 
@@ -463,29 +455,204 @@ def source_files_dir(workspace: Workspace, config: RunConfig) -> Path:
     Returns
     -------
     Path
-        ``source.files_dir`` from the configuration if it is set, otherwise
-        the workspace's own ``files`` folder.
+        ``source.files_dir`` from the configuration if it is set; otherwise
+        the source's mirror, ``<source.root>/<source name>/mirror``, if
+        ``source.root`` is set; otherwise the workspace's own ``files``
+        folder.
 
     Raises
     ------
     ConfigError
         If ``source.files_dir`` is set to something other than a non-empty
-        string, or the folder it names, or the workspace's own ``files``
-        folder when it is not set, does not exist.
+        string, ``source.root`` is set and names no folder, or the folder
+        of the files does not exist.
     """
-    if "files_dir" not in config.source_options:
-        if not workspace.files_dir.is_dir():
+    if "files_dir" in config.source_options:
+        source_dir = _path_setting(
+            config.source_options, "files_dir", "source.files_dir", workspace
+        )
+        if not source_dir.is_dir():
             raise ConfigError(
-                f"the workspace has no folder of source files at "
-                f"{workspace.files_dir}; create it or set source.files_dir"
+                f"source.files_dir names {source_dir}, which is not a folder"
             )
-        return workspace.files_dir
-    source_dir = _path_setting(
-        config.source_options, "files_dir", "source.files_dir", workspace
+        return source_dir
+    if has_root(config):
+        mirror = source_layout(workspace, config).mirror
+        if not mirror.is_dir():
+            raise ConfigError(
+                f"there is no mirror of the source at {mirror}, where source.root "
+                "puts it: `gex sync` makes it, or name the folder of the files in "
+                "source.files_dir"
+            )
+        return mirror
+    if not workspace.files_dir.is_dir():
+        raise ConfigError(
+            f"the workspace has no folder of source files at "
+            f"{workspace.files_dir}; create it or set source.files_dir"
+        )
+    return workspace.files_dir
+
+
+def source_catalog(workspace: Workspace, config: RunConfig) -> Path:
+    """Locate the data source's catalog of records, which the index is built from.
+
+    Nothing is read: the catalog need not exist.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace; a relative path is taken from its root.
+    config : RunConfig
+        Its configuration.
+
+    Returns
+    -------
+    Path
+        ``source.investigation_catalog`` if it is set; otherwise the catalog
+        that the sync writes, ``<source.root>/<source name>/state/
+        investigation_catalog.csv.gz``, if ``source.root`` is set.
+
+    Raises
+    ------
+    ConfigError
+        If neither is set, ``source.investigation_catalog`` is set to
+        something other than a non-empty string, or ``source.root`` is used
+        and names no folder.
+    """
+    if "investigation_catalog" not in config.source_options and has_root(config):
+        return source_layout(workspace, config).catalog
+    return _path_setting(
+        config.source_options,
+        "investigation_catalog",
+        "source.investigation_catalog",
+        workspace,
     )
-    if not source_dir.is_dir():
-        raise ConfigError(f"source.files_dir names {source_dir}, which is not a folder")
-    return source_dir
+
+
+def id_registry(workspace: Workspace, config: RunConfig) -> Path:
+    """Locate the registry of the ids given to records and readings.
+
+    Nothing is read: the registry need not exist.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace; a relative path is taken from its root.
+    config : RunConfig
+        Its configuration.
+
+    Returns
+    -------
+    Path
+        ``source.id_registry`` if it is set; otherwise the source's own,
+        ``<source.root>/<source name>/state/id_registry.db``, shared by
+        every build of the source, if ``source.root`` is set; otherwise the
+        workspace's own, ``state/id_registry.db``.
+
+    Raises
+    ------
+    ConfigError
+        If ``source.id_registry`` is set to something other than a
+        non-empty string, or ``source.root`` is used and names no folder.
+    """
+    if "id_registry" in config.source_options:
+        return _path_setting(
+            config.source_options, "id_registry", "source.id_registry", workspace
+        )
+    if has_root(config):
+        return source_layout(workspace, config).id_registry
+    return workspace.root / "state" / "id_registry.db"
+
+
+def reads_the_mirror(workspace: Workspace, config: RunConfig) -> bool:
+    """Tell whether the source files of a workspace are the mirror under the root.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration.
+
+    Returns
+    -------
+    bool
+        True if ``source.root`` is set and the folder that
+        :func:`source_files_dir` names is the source's mirror, the two
+        paths compared once resolved (so ``source.files_dir`` naming the
+        mirror by another path counts); False if ``source.root`` is not set.
+
+    Raises
+    ------
+    ConfigError
+        If ``source.root`` is set and the folder of the files cannot be
+        found, or ``source.root`` names no folder.
+    """
+    if not has_root(config):
+        return False
+    files = source_files_dir(workspace, config)
+    return files.resolve() == source_layout(workspace, config).mirror.resolve()
+
+
+@contextlib.contextmanager
+def _holding_the_registry(
+    workspace: Workspace, config: RunConfig, registry: Path, command: str
+) -> Generator[None]:
+    """Hold the source's registry of ids alone for a block, if it is the source's.
+
+    The registry under ``source.root`` is shared by every build of the
+    source, so one command at a time may read and write it. A registry
+    elsewhere (a workspace's own, or one named in ``source.id_registry``
+    outside the root) is not locked, and no lock is made for it.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration.
+    registry : Path
+        The registry the block reads and writes.
+    command : str
+        The command, which a refused one is told with the workspace.
+
+    Yields
+    ------
+    None
+        Control, while the lock is held if there is one to hold.
+
+    Raises
+    ------
+    LockHeldError
+        If another holds the registry's lock; its words name the holder.
+    PipelineError
+        If the source's state folder or the lock cannot be made or opened.
+    ConfigError
+        If ``source.root`` names no folder.
+    """
+    if not has_root(config):
+        yield
+        return
+    layout = source_layout(workspace, config)
+    if registry.resolve() != layout.id_registry.resolve():
+        yield
+        return
+    with contextlib.ExitStack() as stack:
+        try:
+            layout.state.mkdir(parents=True, exist_ok=True)
+            stack.enter_context(
+                hold(
+                    layout.id_registry_lock,
+                    shared=False,
+                    holder=f"{command} {workspace.root}",
+                )
+            )
+        except OSError as error:
+            raise PipelineError(
+                f"the lock of the registry of ids, {layout.id_registry_lock}, "
+                f"cannot be held: {error}"
+            ) from error
+        yield
 
 
 def _require_source_files(index_path: Path, source_dir: Path) -> None:
@@ -572,9 +739,11 @@ def build_index(
     workspace : Workspace
         The workspace.
     config : RunConfig
-        Its configuration. ``source.investigation_catalog``,
-        ``context.district_boundaries``, ``context.suburb_boundaries`` and
-        the four ``context.models`` rasters must be set.
+        Its configuration. ``source.investigation_catalog`` (or
+        ``source.root``, under which the sync writes the catalog; see
+        :func:`source_catalog`), ``context.district_boundaries``,
+        ``context.suburb_boundaries`` and the four ``context.models``
+        rasters must be set.
     new_location_assignments : bool
         Start the workspace's location assignments, classifying every record
         from the boundary files.
@@ -582,19 +751,15 @@ def build_index(
     Raises
     ------
     ConfigError
-        If a required setting is absent, or names a file that does not exist.
+        If a required setting is absent, or names a file that does not
+        exist, or the catalog is not where ``source.root`` puts it.
     PipelineError
         If the workspace has no location assignments and none were asked
         for, if new ones were asked for and it has some, or if the index is
         not built.
     """
     layout = Layout(workspace)
-    catalog = _path_setting(
-        config.source_options,
-        "investigation_catalog",
-        "source.investigation_catalog",
-        workspace,
-    )
+    catalog = source_catalog(workspace, config)
     boundaries = [
         _path_setting(config.context, key, f"context.{key}", workspace)
         for key in ("district_boundaries", "suburb_boundaries")
@@ -606,6 +771,14 @@ def build_index(
         key: _path_setting(models, key, f"context.models.{key}", workspace)
         for key in _MODEL_KEYS
     }
+    if "investigation_catalog" not in config.source_options and not catalog.exists():
+        # The catalog is the one the sync writes under the root: no setting
+        # names it, so the words of `_require_inputs` would mislead.
+        raise ConfigError(
+            f"there is no catalog of the source at {catalog}, where source.root "
+            "puts it: `gex sync` writes it, or name a catalog in "
+            "source.investigation_catalog"
+        )
     _require_inputs(
         {
             "source.investigation_catalog": catalog,
@@ -833,15 +1006,18 @@ def build_databases(
         The workspace.
     config : RunConfig
         Its configuration: the name of the source, the parameters that
-        the databases record as the settings of their build, and under
+        the databases record as the settings of their build, under
         ``context.models`` the rasters that the record index was sampled
-        from. A model whose raster is not named there is not in the site
-        context.
+        from (a model whose raster is not named there is not in the site
+        context), and the place of the registry of ids
+        (:func:`id_registry`). The source's registry under ``source.root``
+        is held alone, by its lock, from before it is read until it is
+        written.
     first_build : bool, optional
         Whether this is the first build ever, which begins the registry of
         ids. Every later build needs the registry of the build before it
-        (``state/id_registry.db``), and is refused without it: it would
-        give every record and reading another id.
+        (at the place :func:`id_registry` names), and is refused without
+        it: it would give every record and reading another id.
     allow_mass_retirement : bool, optional
         Whether the build may retire more than one in twenty of the ids
         of a kind that the last build held. It is refused otherwise: so
@@ -862,10 +1038,15 @@ def build_databases(
         if the database that was built does not hold to its shape; or if
         a result is one that a build cannot use (written by an earlier
         version of the extraction, or of a record that the index does not
-        hold). The databases and the registry that were there stay.
+        hold); or if the lock of the source's registry cannot be made or
+        opened. The databases and the registry that were there stay.
     ConfigError
         If ``context.models`` is not a table, or names a raster that is
-        not there. No database is begun.
+        not there, or the place of the registry cannot be found. No
+        database is begun.
+    LockHeldError
+        If another command holds the source's registry: its words name it.
+        Nothing is written.
     """
     layout = Layout(workspace)
     _require(layout.record_index, "the record index", "gex index")
@@ -923,6 +1104,7 @@ def build_databases(
             if model.name in rasters
         }
     )
+    registry = id_registry(workspace, config)
 
     built_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     commit = code_commit()
@@ -948,30 +1130,32 @@ def build_databases(
         ),
     )
     try:
-        summary = assemble.build(
-            layout.as_extracted_db,
-            layout.id_registry,
-            assemble.Inputs(
-                record_index=layout.record_index,
-                trace_dir=layout.cpt_trace_dir,
-                cpt_sheets=layout.cpt_sheets,
-                sheet_values=layout.supplemental_values,
-                findings=layout.supplemental_findings,
-                borehole_results=layout.spt_results_dir,
-                groundwater_readings=layout.spt_ags_groundwater,
-                velocity_columns=layout.velocity_columns,
-                velocity_readings=layout.velocity_measurements,
-                dilatometer_tests=layout.dilatometer_tests,
-                dilatometer_readings=layout.dilatometer_readings,
-                dilatometer_findings=layout.dilatometer_findings,
-            ),
-            info,
-            config.source,
-            first_build=first_build,
-            most_retired_share=(
-                None if allow_mass_retirement else assemble.MOST_RETIRED_SHARE
-            ),
-        )
+        # The assembly reads the registry first and writes it last.
+        with _holding_the_registry(workspace, config, registry, "gex build-db"):
+            summary = assemble.build(
+                layout.as_extracted_db,
+                registry,
+                assemble.Inputs(
+                    record_index=layout.record_index,
+                    trace_dir=layout.cpt_trace_dir,
+                    cpt_sheets=layout.cpt_sheets,
+                    sheet_values=layout.supplemental_values,
+                    findings=layout.supplemental_findings,
+                    borehole_results=layout.spt_results_dir,
+                    groundwater_readings=layout.spt_ags_groundwater,
+                    velocity_columns=layout.velocity_columns,
+                    velocity_readings=layout.velocity_measurements,
+                    dilatometer_tests=layout.dilatometer_tests,
+                    dilatometer_readings=layout.dilatometer_readings,
+                    dilatometer_findings=layout.dilatometer_findings,
+                ),
+                info,
+                config.source,
+                first_build=first_build,
+                most_retired_share=(
+                    None if allow_mass_retirement else assemble.MOST_RETIRED_SHARE
+                ),
+            )
     except RegistryError as error:
         raise PipelineError(
             f"{error}. For the first build ever: `gex build-db --first-build`. To "
@@ -1100,29 +1284,39 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
     workspace : Workspace
         The workspace.
     config : RunConfig
-        Its configuration; unused, and taken so that every step has the
-        same signature.
+        Its configuration, which names the place of the registry
+        (:func:`id_registry`). The source's registry under ``source.root``
+        is held alone, by its lock, from before it is looked for until it
+        is written.
 
     Raises
     ------
     PipelineError
         If there is no as-extracted database, or a registry is already
-        there: a registry is never written over.
+        there: a registry is never written over; or if the lock of the
+        source's registry cannot be made or opened.
+    ConfigError
+        If the place of the registry cannot be found.
+    LockHeldError
+        If another command holds the source's registry: its words name it.
+        Nothing is written.
     """
     layout = Layout(workspace)
     _require(layout.as_extracted_db, "the as-extracted database", "gex build-db")
-    if layout.id_registry.exists():
-        raise PipelineError(
-            f"a registry of ids is already at {layout.id_registry}; a registry is "
-            "never written over. Move it away first if the one of the "
-            "as-extracted database is to take its place"
-        )
+    registry = id_registry(workspace, config)
 
     from geotech_extract.db.registry import Registry
 
-    layout.id_registry.parent.mkdir(parents=True, exist_ok=True)
-    Registry.restore(layout.id_registry, layout.as_extracted_db)
-    say(f"{layout.id_registry.name}: made again from {layout.as_extracted_db.name}")
+    with _holding_the_registry(workspace, config, registry, "gex restore-registry"):
+        if registry.exists():
+            raise PipelineError(
+                f"a registry of ids is already at {registry}; a registry is "
+                "never written over. Move it away first if the one of the "
+                "as-extracted database is to take its place"
+            )
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        Registry.restore(registry, layout.as_extracted_db)
+    say(f"{registry.name}: made again from {layout.as_extracted_db.name}")
 
 
 def summarise(workspace: Workspace, config: RunConfig) -> None:

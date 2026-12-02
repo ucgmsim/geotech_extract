@@ -39,16 +39,37 @@ Changes that alter what the package produces or how it is used.
   read from BH 1 again.
 - An unknown key under `[source]` in `config.toml` is now refused, with the
   known ones listed: `name`, `root`, `types`, `files_dir`,
-  `investigation_catalog` and `sync` (a table of `max_archived_files`,
-  `max_records_gone` and `max_fetched_files`).
+  `investigation_catalog`, `id_registry` and `sync` (a table of
+  `max_archived_files`, `max_records_gone` and `max_fetched_files`).
+- A workspace whose `[source]` sets `root` finds under it what it does not
+  name: its files in the source's mirror, `<root>/<name>/mirror`
+  (`files_dir`), its catalog in `<root>/<name>/state/investigation_catalog.csv.gz`
+  (`investigation_catalog`), and its registry of ids in
+  `<root>/<name>/state/id_registry.db` (`id_registry`, a new setting): the
+  one registry of the source, which every build of it shares. A build
+  workspace then needs only `name`, `root` and `types` under `[source]`. A
+  workspace without `root` keeps its registry in its own `state/`, as
+  before. A workspace that set `root` before this version and keeps its
+  registry in its own `state/` is refused at its next `gex build-db` until
+  that registry is copied to the source's place by hand, or named in
+  `id_registry`: nothing copies or moves a registry, and nothing is
+  numbered afresh.
+- `gex build-db` and `gex restore-registry` hold the source's registry of
+  ids alone, by its lock `state/id_registry.lock` beside it, from before
+  they read it until they have written it. Another command is refused in
+  one line that names the holder, and writes nothing. No lock is made for
+  a registry that is not the source's.
 - The configuration refuses a string that holds a signed link (a `sig=`
   parameter) in any written form: percent-encoded once or more, with JSON
   escapes, quoted, or after `&amp;`.
-- `gex extract` holds the source's lock shared while it reads the mirror,
-  when `source.root` is set, so that `gex sync` cannot change the mirror
-  under it; it is refused while a sync holds the lock.
+- `gex extract` holds the source's lock shared while it reads the mirror
+  under `source.root` (its files are the mirror, by default or named in
+  `files_dir`), so that `gex sync` cannot change the mirror under it; it is
+  refused while a sync holds the lock. A workspace whose files are
+  elsewhere takes no lock, `root` set or not.
 - The package needs a POSIX system (Linux or macOS): its locks are `fcntl`
-  locks, and it moves files by hard links.
+  locks, and it moves files by hard links. It is built and tested for one
+  Linux machine and a local filesystem.
 
 - **The database has a new shape, and the old one is gone.** Three files
   take the place of the main database and its deduplicated copy:

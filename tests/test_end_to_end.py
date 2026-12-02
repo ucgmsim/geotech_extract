@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from geotech_extract import pipeline, read
+from geotech_extract import locks, pipeline, read
 from geotech_extract.borehole import results as borehole_results
 from geotech_extract.cli import app
 from geotech_extract.config import load_config
@@ -654,7 +654,14 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     # The first build must be said to be the first, and the message says how.
     refused = runner.invoke(app, ["build-db", str(workspace.root)])
     assert refused.exit_code == 1
-    assert refused.output.startswith("Error: no registry of ids is at ")
+    assert refused.output.startswith(
+        f"Error: no registry of ids is at {workspace.root / 'state' / 'id_registry.db'}:"
+    )
+    # Where the registry of the last build is to be found, wherever it was kept.
+    assert (
+        "(its file id_registry.db, in the state/ folder of its workspace or of the "
+        "source under source.root, or one made again from its as_extracted.db)"
+    ) in refused.output
     assert "gex build-db --first-build" in refused.output
     assert "Traceback" not in refused.output
     # Nor can anything later run before it.
@@ -721,13 +728,93 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     # A registry that is lost is made again from the database, and the
     # next build gives every reading the id it had.
     ids = sorted(_column(layout.as_extracted_db, "select cpt_id from cpt"))
-    layout.id_registry.unlink()
+    # The workspace names no root: its registry is its own, as it always was,
+    # and no lock is made for it.
+    registry = workspace.root / "state" / "id_registry.db"
+    assert not list(workspace.root.parent.rglob("*id_registry.lock*"))
+    registry.unlink()
     refused = runner.invoke(app, ["build-db", str(workspace.root)])
     assert refused.exit_code == 1
     assert "gex restore-registry" in refused.output
     _gex("restore-registry", workspace.root)
     _gex("build-db", workspace.root)
     assert sorted(_column(layout.as_extracted_db, "select cpt_id from cpt")) == ids
+
+
+def _under(folder: Path) -> dict[Path, bytes | None]:
+    """What a folder holds: each file with its bytes, each folder with None."""
+    return {
+        path: None if path.is_dir() else path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+    }
+
+
+def _refused_in_one_line(arguments: list[str], holder: str) -> None:
+    """Run a gex command that a holder of a lock refuses, in one line."""
+    refused = runner.invoke(app, arguments)
+    assert refused.exit_code == 1, refused.output
+    assert refused.output.startswith("Error: the lock ")
+    assert holder in refused.output
+    assert len(refused.output.splitlines()) == 1
+
+
+def test_a_workspace_with_a_source_root_builds_from_what_the_sync_keeps(
+    tmp_path: Path,
+) -> None:
+    """The mirror, the catalog and the registry of ids are found under the root."""
+    workspace = synthetic_workspace.make(tmp_path)
+    layout = Layout(workspace)
+    source = tmp_path / "root" / "local"
+    (source / "state").mkdir(parents=True)
+    # As a sync leaves them: the files in the mirror, the catalog in state/.
+    workspace.files_dir.rename(source / "mirror")
+    workspace.files_dir.mkdir()
+    catalog = tmp_path / "inputs" / "catalog.csv.gz"
+    catalog.rename(source / "state" / "investigation_catalog.csv.gz")
+    text = workspace.config_path.read_text()
+    named = f"investigation_catalog = {json.dumps(str(catalog))}"
+    assert named in text
+    workspace.config_path.write_text(
+        text.replace(named, f"root = {json.dumps(str(tmp_path / 'root'))}")
+    )
+
+    _gex("index", workspace.root, "--new-location-assignments")
+    assert pd.read_csv(layout.record_index)["nzgd_id"].tolist() == list(RECORDS)
+    _gex("extract", workspace.root, "--workers", 2)
+    assert _names(layout.cpt_trace_dir) == [f"{CPT}.parquet", f"{CPT_COPY}.parquet"]
+    _gex("build-db", workspace.root, "--first-build")
+
+    registry = source / "state" / "id_registry.db"
+    assert registry.is_file()
+    assert not (workspace.root / "state").exists()
+    ids = _column(layout.as_extracted_db, "select cpt_id from cpt order by 1")
+    assert len(ids) == 2
+    # A second build finds the registry, and gives every reading its id.
+    _gex("build-db", workspace.root)
+    assert _column(layout.as_extracted_db, "select cpt_id from cpt order by 1") == ids
+
+    # While another holds the registry, a build is refused in one line, and
+    # nothing is written: not the registry, not a database, nothing beside.
+    lock = source / "state" / "id_registry.lock"
+    with locks.hold(lock, shared=False, holder="gex build-db another"):
+        before, written = _under(tmp_path), registry.stat().st_mtime_ns
+        _refused_in_one_line(["build-db", str(workspace.root)], "gex build-db another")
+        assert _under(tmp_path) == before
+        assert registry.stat().st_mtime_ns == written
+
+    # A registry that is lost is made again under the root, under its lock.
+    registry.unlink()
+    with locks.hold(lock, shared=False, holder="gex build-db another"):
+        before = _under(tmp_path)
+        _refused_in_one_line(
+            ["restore-registry", str(workspace.root)], "gex build-db another"
+        )
+        assert _under(tmp_path) == before
+    _gex("restore-registry", workspace.root)
+    assert registry.is_file()
+    assert not (workspace.root / "state").exists()
+    _gex("build-db", workspace.root)
+    assert _column(layout.as_extracted_db, "select cpt_id from cpt order by 1") == ids
 
 
 def test_results_that_a_build_cannot_use_are_refused_in_one_line(
@@ -750,7 +837,7 @@ def test_results_that_a_build_cannot_use_are_refused_in_one_line(
     assert "Traceback" not in refused.output
     assert not layout.as_extracted_db.exists()
     assert not layout.site_context_db.exists()
-    assert not layout.id_registry.exists()
+    assert not (workspace.root / "state" / "id_registry.db").exists()
 
 
 def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(
@@ -761,7 +848,8 @@ def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root)
     _gex("build-db", workspace.root, "--first-build")
-    before = (layout.as_extracted_db.read_bytes(), layout.id_registry.read_bytes())
+    registry = workspace.root / "state" / "id_registry.db"
+    before = (layout.as_extracted_db.read_bytes(), registry.read_bytes())
     # As the extraction of the version before left the workspace.
     for path, columns in (
         (layout.velocity_columns, ["source_kind", "location", "test"]),
@@ -789,7 +877,7 @@ def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(
     # and nothing is left beside them.
     assert (
         layout.as_extracted_db.read_bytes(),
-        layout.id_registry.read_bytes(),
+        registry.read_bytes(),
     ) == before
     assert not [
         path.name

@@ -29,7 +29,16 @@ _DEDUP_IS_NOW_CURATION = (
     "under their names there: depth_m, qc_mpa, fs_mpa, u2_mpa."
 )
 # The settings that ``[source]`` knows besides ``name``; any other is refused.
-_SOURCE_KEYS = ("root", "types", "files_dir", "investigation_catalog", "sync")
+_SOURCE_KEYS = (
+    "root",
+    "types",
+    "files_dir",
+    "investigation_catalog",
+    "id_registry",
+    "sync",
+)
+# The settings of ``[source]`` that name a file or a folder.
+_SOURCE_PATHS = ("files_dir", "investigation_catalog", "id_registry")
 _SYNC_LIMITS = ("max_archived_files", "max_records_gone", "max_fetched_files")
 _SECRET_NAMES = frozenset({"key", "auth", "authorization"})
 _SECRET_SUFFIXES = (
@@ -364,7 +373,7 @@ def _source_problem(table: Mapping[str, Any]) -> str | None:
         or len(set(types)) != len(types)
     ):
         return "source.types must be a list of distinct, non-empty names"
-    for key in ("files_dir", "investigation_catalog"):
+    for key in _SOURCE_PATHS:
         value = table.get(key, "x")
         if not isinstance(value, str) or not value:
             return f"source.{key} must be a non-empty string"
@@ -393,8 +402,8 @@ def load_config(path: Path) -> RunConfig:
         optional ``[parameters]`` table of overrides for the packaged
         algorithm defaults, and an optional ``[context]`` table. Besides
         ``name``, ``[source]`` may hold only ``root``, ``types``,
-        ``files_dir``, ``investigation_catalog`` and a ``sync`` table of
-        limits.
+        ``files_dir``, ``investigation_catalog``, ``id_registry`` and a
+        ``sync`` table of limits.
 
     Returns
     -------

@@ -39,8 +39,25 @@ def test_an_unknown_source_key_is_refused(tmp_path: Path) -> None:
         ConfigError, match=r"source\.file_dir is not a known setting"
     ) as info:
         load_config(write(tmp_path, text))
-    for known in ("root", "types", "files_dir", "investigation_catalog", "sync"):
+    for known in (
+        "root",
+        "types",
+        "files_dir",
+        "investigation_catalog",
+        "id_registry",
+        "sync",
+    ):
         assert known in str(info.value)
+
+
+@pytest.mark.parametrize("key", ["files_dir", "investigation_catalog", "id_registry"])
+@pytest.mark.parametrize("value", ['""', "3", '["a"]'])
+def test_a_source_path_must_be_a_non_empty_string(
+    tmp_path: Path, key: str, value: str
+) -> None:
+    with pytest.raises(ConfigError) as raised:
+        load_config(write(tmp_path, f'[source]\nname = "nzgd"\n{key} = {value}\n'))
+    assert str(raised.value).endswith(f"source.{key} must be a non-empty string")
 
 
 @pytest.mark.parametrize(
@@ -87,7 +104,7 @@ def test_source_sync_must_be_a_table(tmp_path: Path) -> None:
 def test_known_source_keys_are_kept(tmp_path: Path) -> None:
     text = (
         '[source]\nname = "nzgd"\nroot = "/data/x"\ntypes = ["SCP", "CPT"]\n'
-        'files_dir = "f"\ninvestigation_catalog = "c.csv"\n'
+        'files_dir = "f"\ninvestigation_catalog = "c.csv"\nid_registry = "r.db"\n'
         "[source.sync]\nmax_archived_files = 0\nmax_records_gone = 5\n"
         "max_fetched_files = 100\n"
     )
@@ -97,6 +114,7 @@ def test_known_source_keys_are_kept(tmp_path: Path) -> None:
         "types": ["SCP", "CPT"],
         "files_dir": "f",
         "investigation_catalog": "c.csv",
+        "id_registry": "r.db",
         "sync": {
             "max_archived_files": 0,
             "max_records_gone": 5,

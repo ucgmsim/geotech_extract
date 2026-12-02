@@ -11,7 +11,9 @@ is one supported data source, and a plain folder of files is another.
 
 Under active development and not yet released. The package needs a POSIX
 system (Linux or macOS): its locks are `fcntl` locks, and it moves files by
-hard links.
+hard links. It is built and tested for one Linux machine and a local
+filesystem: the commands that share a mirror or a registry of ids are to run
+on that one machine, since a lock names its holder by the process's id there.
 
 ## Usage
 
@@ -28,16 +30,31 @@ gex combine my-workspace    # optional: the curated database and the site contex
 gex summary my-workspace    # one row per record, as CSV
 ```
 
-`--first-build` is given once, for the first build of a workspace; see
-[Ids](#ids). The databases are described under
+`--first-build` is given once, for the build that begins the registry of
+ids; see [Ids](#ids). The databases are described under
 [The databases](#the-databases); people who used the earlier, single
 database will find what moved where in
 [docs/migrating-from-the-old-shape.md](docs/migrating-from-the-old-shape.md).
 
 `config.toml` names the data source and, under `[source]`, where its files are
-(`files_dir`; the workspace's own `files/` folder by default, with one
-sub-folder per record) and its catalog of records (`investigation_catalog`). The known keys of `[source]` are `name`, `root`,
-`types`, `files_dir`, `investigation_catalog` and a `sync` table of limits
+(`files_dir`, with one sub-folder per record), its catalog of records
+(`investigation_catalog`) and its registry of ids (`id_registry`; see
+[Ids](#ids)). A relative path is taken from the workspace. What is not named
+is found as follows:
+
+| Setting | With `root` set | Without `root` |
+| --- | --- | --- |
+| `files_dir` | `<root>/<name>/mirror` | the workspace's own `files/` |
+| `investigation_catalog` | `<root>/<name>/state/investigation_catalog.csv.gz` | none: it must be named |
+| `id_registry` | `<root>/<name>/state/id_registry.db` | the workspace's own `state/id_registry.db` |
+
+`root` is the folder under which `gex sync` keeps the source, `<name>` the
+source's `name` (see [Keeping a mirror of NZGD](#keeping-a-mirror-of-nzgd)).
+So a build workspace whose `[source]` sets `root` and names none of the three
+reads the mirror and the catalog that the sync keeps, and numbers with the
+one registry of ids of the source, which every build of the source shares. The
+known keys of `[source]` are `name`, `root`, `types`, `files_dir`,
+`investigation_catalog`, `id_registry` and a `sync` table of limits
 (`max_archived_files`, `max_records_gone`, `max_fetched_files`); any other key
 is refused, so that a typo cannot send a command to a wrong folder.
 Secrets never go in this file.
@@ -663,7 +680,7 @@ run was ended and why. An unfinished run that began 24 hours or more
 before is ended as abandoned, and a new one is begun, as is one begun
 under other `types`. A run holds the source's lock
 alone for its whole length; `gex extract` holds it shared while it reads
-the mirror (when `source.root` is set), so the two never run at once, and
+the mirror (when its files are the mirror under `source.root`), so the two never run at once, and
 a second `gex sync run` is refused with the name of the one that holds
 the lock.
 
@@ -767,7 +784,7 @@ Before the first `--apply`:
 - **Stop everything that reads or writes the folder**, and start nothing
   that does until the apply has ended. `--apply` moves the folder, and the
   source's lock does not guard it: the lock is held by the `gex sync`
-  commands and by a `gex extract` whose configuration sets `source.root`,
+  commands and by a `gex extract` that reads the mirror under `source.root`,
   but a workspace that reads the folder through `files_dir` holds nothing,
   and its `gex extract` would have the folder moved under it.
 - **There is no undo.** Nothing is deleted, and nothing is put back:
@@ -835,15 +852,24 @@ refused, and the files to fetch are left to fetch (this version's
 
 After the apply the folder is gone from its old path: it is the mirror,
 `<root>/nzgd/mirror`, and whatever still reads the old path fails. A
-workspace that read the folder must name the new places in its
-`config.toml`, since in this version `files_dir` and
-`investigation_catalog` do not follow `root`:
+workspace whose `[source]` sets `root` finds the mirror and the catalog
+there by itself, where it does not name others: a workspace that read the
+folder takes its `files_dir` and `investigation_catalog` out of its
+`config.toml`, and then needs only
 
 ```toml
 [source]
-files_dir = "<root>/nzgd/mirror"
-investigation_catalog = "<root>/nzgd/state/investigation_catalog.csv.gz"
+name = "nzgd"
+root = "/srv/geotech_data"
+types = ["SCP", "RC", "W", "RO", "SNC", "HVSR", "DMT"]
 ```
+
+Such a workspace numbers with the source's registry of ids,
+`<root>/nzgd/state/id_registry.db`, too (see [Ids](#ids)). Nothing puts a
+registry there: copy the registry of the last build there, once, before the
+next `gex build-db`, or name the old one in `id_registry`. Until then the
+build is refused, as it is without a registry, and nothing is numbered
+afresh.
 
 #### Abandoning a baseline
 
@@ -909,10 +935,16 @@ Every record, sounding, borehole reading, velocity profile and dilatometer
 test has an id that it keeps from one build to the next, in both databases:
 records from 10,000,001, soundings from 20,000,001, boreholes from
 30,000,001, velocity profiles from 40,000,001 and dilatometer tests from
-50,000,001. The ids are kept in a registry, `state/id_registry.db`, which
-each build reads and extends.
+50,000,001. The ids are kept in a registry, which each build reads and
+extends: the workspace's own `state/id_registry.db`, or, in a workspace
+whose `[source]` sets `root`, the source's `<root>/<name>/state/id_registry.db`,
+shared by every build of the source (`id_registry` names another). The
+source's registry is held by one command at a time: while `gex build-db` or
+`gex restore-registry` holds its lock (`state/id_registry.lock` beside it),
+another is refused with the name of the one that holds it, and writes
+nothing.
 
-- The first build of a workspace is told that it is the first:
+- The first build, which begins the registry, is told that it is the first:
   `gex build-db my-workspace --first-build`. Every later build needs the
   registry of the build before it and is refused without it, because it
   would give every reading another id.

@@ -317,12 +317,33 @@ def test_a_command_refuses_a_workspace_that_is_in_use(tmp_path: Path) -> None:
     assert "is in use by another run" in result.output
 
 
-def _workspace_with_a_source_root(tmp_path: Path) -> tuple[Workspace, SourceLayout]:
+def _workspace_with_a_source_root(
+    tmp_path: Path, *lines: str, mirror: bool = True
+) -> tuple[Workspace, SourceLayout]:
+    """A workspace whose source is under a root, with the source's mirror if asked.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        The folder of the test.
+    *lines : str
+        Further lines of ``[source]``.
+    mirror : bool
+        Whether to make the source's mirror.
+
+    Returns
+    -------
+    tuple of Workspace and SourceLayout
+        The workspace and the source's layout.
+    """
     ws = ready_workspace(tmp_path)
     (ws.root / "data").mkdir()
     with ws.config_path.open("a", encoding="utf-8") as config_file:
-        config_file.write('root = "data"\n')
-    return ws, source_layout(ws, load_config(ws.config_path))
+        config_file.write("\n".join(['root = "data"', *lines, ""]))
+    layout = source_layout(ws, load_config(ws.config_path))
+    if mirror:
+        layout.mirror.mkdir(parents=True)
+    return ws, layout
 
 
 def test_extract_is_refused_while_the_source_is_held_exclusively(
@@ -379,6 +400,61 @@ def test_extract_without_a_source_root_takes_no_source_lock(
 
     assert result.exit_code == 0, result.output
     assert not any(ws.root.rglob("lock*"))
+
+
+def test_extract_of_files_elsewhere_takes_no_source_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root is set, but the files read are not the root's mirror."""
+    ws, layout = _workspace_with_a_source_root(tmp_path, 'files_dir = "elsewhere"')
+    (ws.root / "elsewhere").mkdir()
+    ran = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    assert result.exit_code == 0, result.output
+    assert ran == [1]
+    assert not layout.state.exists()
+    # Nor is it held off by a sync.
+    layout.state.mkdir()
+    with locks.hold(layout.lock, shared=False, holder="gex sync somewhere"):
+        result = runner.invoke(app, ["extract", str(ws.root)])
+    assert result.exit_code == 0, result.output
+    assert ran == [1, 1]
+
+
+def test_extract_of_the_mirror_named_in_files_dir_holds_the_source_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mirror named by its own path is the mirror all the same."""
+    mirror = tmp_path / "ws" / "data" / "local" / "mirror"
+    ws, layout = _workspace_with_a_source_root(tmp_path, f'files_dir = "{mirror}"')
+    layout.state.mkdir()
+    ran = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+
+    with locks.hold(layout.lock, shared=False, holder="gex sync somewhere"):
+        result = runner.invoke(app, ["extract", str(ws.root)])
+
+    _assert_one_line(result)
+    assert "gex sync somewhere" in result.output
+    assert not ran
+
+
+def test_extract_without_the_mirror_under_the_root_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, layout = _workspace_with_a_source_root(tmp_path, mirror=False)
+    ran = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    _assert_one_line(result)
+    assert f"there is no mirror of the source at {layout.mirror}" in result.output
+    assert not ran
+    assert not layout.state.exists()
 
 
 # gex sync.
@@ -647,7 +723,7 @@ def test_gex_sync_run_on_a_mirror_it_cannot_read_ends_with_one_line(
 def test_extract_where_the_sources_folder_is_a_file_ends_with_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ws, layout = _workspace_with_a_source_root(tmp_path)
+    ws, layout = _workspace_with_a_source_root(tmp_path, mirror=False)
     layout.root.write_text("a file where a folder is expected")
     ran: list[int] = []
     monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))

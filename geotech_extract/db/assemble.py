@@ -273,9 +273,10 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
                 f"no registry of ids is at {registry_path}: a build would number "
                 "every record and reading afresh, and the ids of every earlier "
                 "database would mean something else. Put the registry of the "
-                "last build there (the file state/id_registry.db of its "
-                "workspace, or one made again from its as_extracted.db), or say "
-                "that this is the first build"
+                "last build there (its file id_registry.db, in the state/ "
+                "folder of its workspace or of the source under source.root, "
+                "or one made again from its as_extracted.db), or say that this "
+                "is the first build"
             )
     elif first_build:
         raise RegistryError(
