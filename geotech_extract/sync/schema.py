@@ -1,8 +1,9 @@
 """The tables of the sync's store, and the statements that make them.
 
 :class:`~geotech_extract.sync.store.Store` makes them in a new store
-(:data:`SCHEMA`) and refuses a store of another version
-(:data:`SCHEMA_VERSION`).
+(:data:`SCHEMA`), brings a store of an earlier version to this one
+(:data:`MIGRATIONS`), and refuses a store of any other version
+(:data:`SCHEMA_VERSION`). Version 2 is version 1 and the table ``staged``.
 
 The tables. Each column's type is checked by the table; a time is a UTC
 time, ``YYYY-MM-DDTHH:MM:SSZ``, unless it says *as listed* (then it is the
@@ -110,7 +111,9 @@ own copy in its own record's folder:
 - ``bytes`` INTEGER or NULL: the length of our copy.
 - ``sha256`` TEXT or NULL: the SHA-256 of our copy, 64 small hexadecimal
   digits.
-- ``etag`` TEXT or NULL: the ETag the file store gave with our copy.
+- ``etag`` TEXT or NULL: the ETag the file store gave with our copy, or
+  with the blob our copy was last checked equal to; NULL for a copy never
+  checked, or passed by as an upload.
 - ``fetched_at`` TEXT or NULL: when we fetched our copy; NULL for a copy
   we did not fetch ourselves.
 - ``origin`` TEXT or NULL: where our copy came from (``crawler 2024``,
@@ -143,14 +146,31 @@ own copy in its own record's folder:
 - ``done_at`` TEXT or NULL: when the action was carried out; NULL until it
   is. Applying a plan sets it, so that an interrupted apply resumes at the
   first action not done; a plan is written with every one NULL.
+
+``staged``, one row a file a run has fetched whole into staging and noted,
+key (``run_id``, ``record_id``, ``file_id``). The rows of an ended run stay
+(what it fetched; nothing reads them after):
+
+- ``run_id`` INTEGER -> run.
+- ``record_id`` INTEGER: the record whose file it is; the store need not
+  know it yet.
+- ``file_id`` TEXT: the file's id.
+- ``bytes`` INTEGER: the length of the copy fetched, 0 or more.
+- ``sha256`` TEXT: its SHA-256, 64 small hexadecimal digits.
+- ``etag`` TEXT: the ETag the file store gave with it.
+- ``md5_checked`` flag: whether its MD5 was checked against one the file
+  store gave.
+- ``fetched_at`` TEXT: when it was fetched.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 
 from geotech_extract.sync import model
 
-SCHEMA_VERSION = 1
-"""The version of the store's tables. A store of another version is refused."""
+SCHEMA_VERSION = 2
+"""The version of the store's tables. A store of version 1 is brought to it
+(:data:`MIGRATIONS`); a store of any other version is refused."""
 
 _UTC_GLOB = (
     "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'"
@@ -318,12 +338,40 @@ def _one_of(name: str, words: Sequence[str]) -> str:
     return _column(name, "TEXT", f"{name} IN {_words(words)}", null=False)
 
 
-_SHA256 = _column(
-    "sha256",
-    "TEXT",
-    "typeof(sha256) = 'text' AND length(sha256) = 64 AND NOT sha256 GLOB '*[^0-9a-f]*'",
-    null=True,
-)
+def _sha256(*, null: bool) -> str:
+    """Declare the column ``sha256``: 64 small hexadecimal digits.
+
+    Parameters
+    ----------
+    null : bool
+        Whether it may be NULL.
+
+    Returns
+    -------
+    str
+        The column's declaration.
+    """
+    return _column(
+        "sha256",
+        "TEXT",
+        "typeof(sha256) = 'text' AND length(sha256) = 64"
+        " AND NOT sha256 GLOB '*[^0-9a-f]*'",
+        null=null,
+    )
+
+
+_STAGED = f"""CREATE TABLE staged (
+    {_integer("run_id")} REFERENCES run (run_id),
+    {_integer("record_id")},
+    {_text("file_id")},
+    {_integer("bytes", least=0)},
+    {_sha256(null=False)},
+    {_text("etag")},
+    {_flag("md5_checked")},
+    {_utc("fetched_at")},
+    PRIMARY KEY (run_id, record_id, file_id)
+) WITHOUT ROWID"""
+"""The statement that makes the table ``staged``, new in version 2."""
 
 SCHEMA = (
     f"""CREATE TABLE store_info (
@@ -407,7 +455,7 @@ SCHEMA = (
     {_text("stored_name", null=True)},
     {_one_of("status", model.FILE_STATUSES)},
     {_integer("bytes", null=True, least=0)},
-    {_SHA256},
+    {_sha256(null=True)},
     {_text("etag", null=True)},
     {_utc("fetched_at", null=True)},
     {_text("origin", null=True)},
@@ -434,4 +482,13 @@ SCHEMA = (
     {_utc("done_at", null=True)},
     PRIMARY KEY (run_id, seq)
 ) WITHOUT ROWID""",
+    _STAGED,
 )
+"""The statements that make a new store's tables and indexes, in order."""
+
+MIGRATIONS: Mapping[int, tuple[str, ...]] = MappingProxyType({1: (_STAGED,)})
+"""By schema version, the statements that bring a store of that version to the
+next. The store makes those of its version and of each later one, then writes
+:data:`SCHEMA_VERSION`, in one transaction. Each makes a table or an index and
+rewrites no row, so that bringing a large store is short. A version that is
+neither a key nor :data:`SCHEMA_VERSION` is unknown, and refused."""

@@ -22,17 +22,22 @@ an event and of a run's note is passed through
 run of a kind is unfinished at a time.
 
 The tables and their columns are described in
-:mod:`geotech_extract.sync.schema`.
+:mod:`geotech_extract.sync.schema`. A store of schema version 1 is brought to
+this version when it is opened, in one transaction that makes the table
+``staged`` and rewrites no row; a store of any other version is refused.
 
 The methods of this module write the runs, events, requests, listings,
-misses, plans and the progress of a plan, and the rows of ``record`` and
-``file`` (:meth:`Store.put_records`, :meth:`Store.put_files`, a file's hash);
-:meth:`Store.check_rows` puts such rows to the store's checks and keeps none.
-A run that has ended takes no more listing, misses, plan, counts, records
-or marks of actions done, but events; a plan is not replaced once one of its
-actions is done or its run has reached ``APPLY``, a run that has reached
-``APPLY`` is not set back to an earlier phase, and an action done is not
-marked again.
+misses, plans and the progress of a plan, the files a run has fetched into
+staging (:meth:`Store.note_fetched`), and the rows of ``record`` and ``file``
+(:meth:`Store.put_records`, :meth:`Store.put_files`, a file's hash, a check
+of a file, a file marked to fetch); :meth:`Store.settle` marks a record's
+actions done and writes its rows in one transaction, and
+:meth:`Store.check_rows` puts rows to the store's checks and keeps none. A
+run that has ended takes no more listing, misses, plan, counts, records,
+notes of files fetched, settlements or marks of actions done, but events; a
+plan is not replaced once one of its actions is done or its run has reached
+``FETCH``, a run that has reached ``FETCH`` is not set back to an earlier
+phase, and an action done is not marked again.
 """
 
 import json
@@ -55,12 +60,13 @@ from geotech_extract.credentials import redact
 from geotech_extract.sync import model
 from geotech_extract.sync.model import (
     Action,
+    Fetched,
     KnownFile,
     KnownRecord,
     ListedRecord,
     Run,
 )
-from geotech_extract.sync.schema import SCHEMA, SCHEMA_VERSION
+from geotech_extract.sync.schema import MIGRATIONS, SCHEMA, SCHEMA_VERSION
 
 _log = logging.getLogger(__name__)
 
@@ -241,6 +247,23 @@ _PUT_RECORD = (
 """The statement that writes a record as a run knows it, in place of its row
 (:meth:`Store.put_records`); its values are :func:`_record_values`."""
 
+_SETTLE_RECORD = (
+    "INSERT INTO record (record_id, type, fields, created_at, status,"
+    " first_seen_run, last_seen_run, first_missed_run)"
+    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    " ON CONFLICT (record_id) DO UPDATE SET type = excluded.type,"
+    " fields = excluded.fields, created_at = excluded.created_at,"
+    " status = excluded.status, first_seen_run = excluded.first_seen_run,"
+    " last_seen_run = excluded.last_seen_run,"
+    " first_missed_run = excluded.first_missed_run"
+)
+"""The statement that writes a record whole, as given, in place of its row
+(:meth:`Store.settle`); its values are :func:`_record_row`."""
+
+_STAGED_COLUMNS = "bytes, sha256, etag, md5_checked, fetched_at"
+"""The columns of ``staged`` that a ``Fetched`` carries, in the order of its
+fields."""
+
 _PUT_FILE = (
     f"INSERT INTO file ({', '.join(_KNOWN_FILE_NAMES)})"
     f" VALUES ({', '.join('?' for _ in _KNOWN_FILE_NAMES)})"
@@ -290,6 +313,38 @@ def _record_values(run_id: int, record: KnownRecord, refusal: str) -> tuple[Any,
     )
 
 
+def _record_row(record: KnownRecord, refusal: str) -> tuple[Any, ...]:
+    """Give the values of :data:`_SETTLE_RECORD` for a record: every column as given.
+
+    Parameters
+    ----------
+    record : KnownRecord
+        The record.
+    refusal : str
+        What the store says, before why, if its fields cannot be written.
+
+    Returns
+    -------
+    tuple[Any, ...]
+        The values, in the statement's order.
+
+    Raises
+    ------
+    StoreError
+        If its fields are not a mapping of JSON values.
+    """
+    return (
+        record.record_id,
+        record.type,
+        _fields_json(record.record_id, record.fields, refusal),
+        record.created_at,
+        record.status,
+        record.first_seen_run,
+        record.last_seen_run,
+        record.first_missed_run,
+    )
+
+
 def _file_values(known: KnownFile) -> tuple[Any, ...]:
     """Give the values of :data:`_PUT_FILE` for a file.
 
@@ -306,6 +361,24 @@ def _file_values(known: KnownFile) -> tuple[Any, ...]:
     return tuple(getattr(known, name) for name in _KNOWN_FILE_NAMES)
 
 
+def _carrying_out(phase: str) -> bool:
+    """Tell whether a run at a phase has begun to carry its plan out.
+
+    Parameters
+    ----------
+    phase : str
+        One of ``model.WORKING_PHASES``.
+
+    Returns
+    -------
+    bool
+        True from ``FETCH`` on: the plan is final, and the run is not taken
+        back to an earlier phase.
+    """
+    order = model.WORKING_PHASES
+    return order.index(phase) >= order.index(model.FETCH)
+
+
 def _check_row(
     connection: sqlite3.Connection,
     statement: str,
@@ -319,7 +392,7 @@ def _check_row(
     connection : sqlite3.Connection
         The store's connection, in the transaction.
     statement : str
-        :data:`_PUT_RECORD` or :data:`_PUT_FILE`.
+        :data:`_PUT_RECORD`, :data:`_SETTLE_RECORD` or :data:`_PUT_FILE`.
     values : tuple[Any, ...]
         The row's values.
     what : str
@@ -362,7 +435,9 @@ class Store:
         ------
         StoreError
             If the file cannot be opened, is not a sync store, or is a store
-            of another schema version.
+            of a schema version that is neither this one nor one it brings to
+            this one; or if bringing it to this one fails (it is left as it
+            was).
         """
         self._path = path
         try:
@@ -381,15 +456,19 @@ class Store:
     def _open(self) -> None:
         """Make the tables of a new store, or check those of an existing one.
 
-        A file that is not a sync store is left as it was.
+        A file that is not a sync store, or is a store of a version unknown
+        here, is left as it was. A store of an earlier version is brought to
+        this one once it is set up, so that the change is written as every
+        other change is (:meth:`_migrate`).
 
         Raises
         ------
         StoreError
             If the file is not a database, or holds tables but not those of
-            a sync store, or is a store of another schema version; or if it
-            cannot be read, written or set up (it, or its folder, is not this
-            user's to read and write, or it is damaged).
+            a sync store, or is a store of a version unknown here; or if it
+            cannot be read, written, set up or brought to this version (it,
+            or its folder, is not this user's to read and write, or it is
+            damaged).
         """
         connection = self._connection
         try:
@@ -408,7 +487,7 @@ class Store:
                 f"cannot open the sync store {self._path}: {_sqlite_says(error)}"
             ) from error
         if "store_info" in tables:
-            self._check_version()
+            found = self._version()
         elif tables:
             raise StoreError(
                 f"{self._path} is not a sync store: it is a database without the "
@@ -423,19 +502,28 @@ class Store:
                     (SCHEMA_VERSION,),
                 )
             _log.info("made the sync store %s", self._path)
+            found = SCHEMA_VERSION
         with self._refusing(f"cannot set up the sync store {self._path}"):
             connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("PRAGMA synchronous = FULL")
             connection.execute("PRAGMA foreign_keys = ON")
+        if found != SCHEMA_VERSION:
+            self._migrate()
 
-    def _check_version(self) -> None:
-        """Refuse a store of another schema version.
+    def _version(self) -> int:
+        """Read the store's schema version, refusing one unknown here.
+
+        Returns
+        -------
+        int
+            :data:`SCHEMA_VERSION`, or an earlier version that
+            :data:`MIGRATIONS` brings to it.
 
         Raises
         ------
         StoreError
-            If ``store_info`` does not hold one row, or names another
-            version, or cannot be read.
+            If ``store_info`` does not hold one row, or names a version that
+            is neither, or cannot be read.
         """
         with self._refusing(self._cannot_read("its version")) as connection:
             rows = connection.execute(
@@ -447,11 +535,49 @@ class Store:
                 f"{len(rows)} rows, not 1"
             )
         ((found,),) = rows
-        if found != SCHEMA_VERSION:
+        if found != SCHEMA_VERSION and found not in MIGRATIONS:
             raise StoreError(
                 f"{self._path} is a sync store of schema version {found}; this "
                 f"version of gex reads and writes schema version {SCHEMA_VERSION}"
             )
+        return found
+
+    def _migrate(self) -> None:
+        """Bring a store of an earlier schema version to this one, in one transaction.
+
+        The version is read again once the store is held for writing (another
+        process may have brought it there first); then the statements of
+        :data:`MIGRATIONS` from it on are made, and this version written. Each
+        statement makes a table or an index and rewrites no row; a failure,
+        or a stop, anywhere in it leaves the store as it was, to be brought
+        the next time it is opened.
+
+        Raises
+        ------
+        StoreError
+            If the version read is unknown here, or SQLite refuses a
+            statement.
+        """
+        refusal = (
+            f"cannot bring the sync store {self._path} to schema version"
+            f" {SCHEMA_VERSION}"
+        )
+        with self._transaction(refusal) as connection:
+            found = self._version()
+            if found == SCHEMA_VERSION:
+                return
+            for version in range(found, SCHEMA_VERSION):
+                for statement in MIGRATIONS[version]:
+                    connection.execute(statement)
+            connection.execute(
+                "UPDATE store_info SET schema_version = ?", (SCHEMA_VERSION,)
+            )
+        _log.info(
+            "brought the sync store %s from schema version %s to %s",
+            self._path,
+            found,
+            SCHEMA_VERSION,
+        )
 
     @contextmanager
     def _transaction(self, refusal: str) -> Generator[sqlite3.Connection]:
@@ -779,7 +905,7 @@ class Store:
         ------
         StoreError
             If the phase is not one a run works in, or there is no such
-            run, or it has ended, or it has reached ``APPLY`` and the phase
+            run, or it has ended, or it has reached ``FETCH`` and the phase
             comes before the one it is at (carrying its plan out has begun,
             and is not undone by a phase). The phase is kept.
         """
@@ -794,12 +920,10 @@ class Store:
                 "SELECT phase FROM run WHERE run_id = ?", (run_id,)
             ).fetchone()
             order = model.WORKING_PHASES
-            if order.index(current) >= order.index(model.APPLY) and order.index(
-                phase
-            ) < order.index(current):
+            if _carrying_out(current) and order.index(phase) < order.index(current):
                 raise StoreError(
                     f"{refusal}: it is at phase {current}, and a run that has"
-                    f" reached {model.APPLY} is not taken back to {phase}"
+                    f" reached {model.FETCH} is not taken back to {phase}"
                 )
             connection.execute(
                 "UPDATE run SET phase = ? WHERE run_id = ?", (phase, run_id)
@@ -1490,10 +1614,13 @@ class Store:
         """Put rows of ``record`` and ``file`` to the store's checks, keeping none.
 
         The rows are written as :meth:`put_records` and :meth:`put_files`
-        write them, by the same statements, the records first, in one
-        transaction that is always rolled back: the store is left as it was,
-        whether they pass or not. Rows that pass are rows those two methods
-        take, called in that order on the store as it is.
+        write them, by the same statements, the records first, and each
+        record again as :meth:`settle` writes it (its seen runs as given,
+        where :meth:`put_records` writes the run's or keeps the row's own), in
+        one transaction that is always rolled back: the store is left as it
+        was, whether they pass or not. Rows that pass are rows those two
+        methods take, called in that order on the store as it is, and rows
+        :meth:`settle` takes, a record with its files.
 
         Parameters
         ----------
@@ -1526,9 +1653,13 @@ class Store:
                 what = f"record {record.record_id}"
                 try:
                     values = _record_values(run_id, record, f"the store refuses {what}")
+                    row = _record_row(record, f"the store refuses {what}")
                 except StoreError as error:
                     raise RowRefused(str(error)) from error
+                # As put_records writes it on the store as it is, then as
+                # settle writes it: the second takes the first's place.
                 _check_row(connection, _PUT_RECORD, values, what)
+                _check_row(connection, _SETTLE_RECORD, row, what)
             for known in files:
                 what = f"file {known.file_id} of record {known.record_id}"
                 _check_row(connection, _PUT_FILE, _file_values(known), what)
@@ -1682,9 +1813,9 @@ class Store:
         ------
         StoreError
             If there is no such run, or it has ended, or it is at phase
-            ``APPLY`` or later (carrying out its plan has begun), or an action
-            of the plan it has is done, or an action is not of a known kind.
-            The plan the run had is kept.
+            ``FETCH`` or later (carrying out its plan has begun: the plan is
+            final), or an action of the plan it has is done, or an action is
+            not of a known kind. The plan the run had is kept.
         """
         refusal = f"cannot set the plan of run {run_id}"
         with self._transaction(refusal) as connection:
@@ -1692,7 +1823,7 @@ class Store:
             (phase,) = connection.execute(
                 "SELECT phase FROM run WHERE run_id = ?", (run_id,)
             ).fetchone()
-            if phase in (model.APPLY, model.CATALOG):
+            if _carrying_out(phase):
                 raise StoreError(
                     f"{refusal}: it is at phase {phase}; a plan is not replaced"
                     " once carrying it out has begun"
@@ -1807,20 +1938,431 @@ class Store:
         refusal = f"cannot mark actions of run {run_id} done"
         with self._transaction(refusal) as connection:
             self._require_unfinished(run_id)
-            for seq in seqs:
-                changed = connection.execute(
-                    "UPDATE action SET done_at = ?"
-                    " WHERE run_id = ? AND seq = ? AND done_at IS NULL",
-                    (now, run_id, seq),
-                ).rowcount
-                if changed == 1:
-                    continue
-                there = connection.execute(
-                    "SELECT 1 FROM action WHERE run_id = ? AND seq = ?",
-                    (run_id, seq),
-                ).fetchone()
-                if there is None:
-                    raise StoreError(f"{refusal}: run {run_id} has no action {seq}")
+            _mark_done(connection, run_id, seqs, now, refusal)
+
+    def settle(
+        self,
+        run_id: int,
+        seqs: Sequence[int],
+        now: str,
+        *,
+        record: KnownRecord | None = None,
+        files: Sequence[KnownFile] = (),
+    ) -> None:
+        """Mark a record's actions done and write its rows, in one transaction.
+
+        The actions are marked as :meth:`mark_actions_done` marks them; then
+        the record is written whole, as given, in place of its row: every
+        column as :meth:`put_records` writes one, but ``first_seen_run`` and
+        ``last_seen_run`` as the record carries them (:meth:`seen_by` sets
+        those of the records a run listed); then the files, as
+        :meth:`put_files` writes them. A stop anywhere before it returns, a
+        kill among them, leaves none of it: the marks and the rows come
+        together or not at all.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        seqs : Sequence[int]
+            The places in its plan of the actions carried out.
+        now : str
+            The time, in UTC.
+        record : KnownRecord or None
+            The record's row; None to write none (a record neither listed nor
+            known).
+        files : Sequence[KnownFile]
+            The rows of its files.
+
+        Raises
+        ------
+        StoreError
+            If there is no such run, or it has ended, or an action is not in
+            its plan or is done already (also when named twice), or the time
+            is not written in UTC, or the record's fields are not JSON, or a
+            value is one its column refuses, or a file's record is not known.
+            Nothing is marked or written.
+        """
+        refusal = f"cannot settle actions of run {run_id}"
+        with self._transaction(refusal) as connection:
+            self._require_unfinished(run_id)
+            _mark_done(connection, run_id, seqs, now, refusal)
+            if record is not None:
+                connection.execute(_SETTLE_RECORD, _record_row(record, refusal))
+            connection.executemany(_PUT_FILE, (_file_values(known) for known in files))
+
+    def seen_by(self, run_id: int) -> int:
+        """Record that a run's listing gave the known records it gave.
+
+        For every known record of the run's listing, ``last_seen_run``
+        becomes the run, and ``first_seen_run`` too where it is NULL; nothing
+        else of the row changes. One statement: no read is open while it
+        writes.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        int
+            How many records it changed; a record already so is not written
+            again.
+
+        Raises
+        ------
+        StoreError
+            If there is no such run, or it has ended.
+        """
+        refusal = f"cannot record the records run {run_id} saw"
+        with self._transaction(refusal) as connection:
+            self._require_unfinished(run_id)
+            return connection.execute(
+                "UPDATE record SET last_seen_run = :run,"
+                " first_seen_run = coalesce(first_seen_run, :run)"
+                " WHERE record_id IN"
+                " (SELECT record_id FROM listed_record WHERE run_id = :run)"
+                " AND (last_seen_run IS NOT :run OR first_seen_run IS NULL)",
+                {"run": run_id},
+            ).rowcount
+
+    # The files a run fetched.
+
+    def note_fetched(
+        self, run_id: int, record_id: int, file_id: str, fetched: Fetched
+    ) -> None:
+        """Note a file a run has fetched whole into staging, in place of any note.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        record_id : int
+            The record whose file it is; the store need not know it yet.
+        file_id : str
+            The file.
+        fetched : Fetched
+            What was fetched.
+
+        Raises
+        ------
+        StoreError
+            If there is no such run, or it has ended, or a value is one its
+            column refuses. The note it had is kept.
+        """
+        refusal = (
+            f"cannot note file {file_id} of record {record_id} fetched by run {run_id}"
+        )
+        with self._transaction(refusal) as connection:
+            self._require_unfinished(run_id)
+            connection.execute(
+                f"INSERT INTO staged (run_id, record_id, file_id, {_STAGED_COLUMNS})"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (run_id, record_id, file_id) DO UPDATE SET"
+                " bytes = excluded.bytes, sha256 = excluded.sha256,"
+                " etag = excluded.etag, md5_checked = excluded.md5_checked,"
+                " fetched_at = excluded.fetched_at",
+                (
+                    run_id,
+                    record_id,
+                    file_id,
+                    fetched.bytes,
+                    fetched.sha256,
+                    fetched.etag,
+                    fetched.md5_checked,
+                    fetched.at,
+                ),
+            )
+
+    def forget_fetched(self, run_id: int, record_id: int, file_id: str) -> None:
+        """Forget that a run fetched a file, if it noted it.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        record_id : int
+            The record whose file it is.
+        file_id : str
+            The file.
+
+        Raises
+        ------
+        StoreError
+            If there is no such run, or it has ended.
+        """
+        refusal = f"cannot forget file {file_id} of record {record_id} fetched by run {run_id}"
+        with self._transaction(refusal) as connection:
+            self._require_unfinished(run_id)
+            connection.execute(
+                "DELETE FROM staged WHERE run_id = ? AND record_id = ? AND file_id = ?",
+                (run_id, record_id, file_id),
+            )
+
+    def fetched(self, run_id: int) -> dict[tuple[int, str], Fetched]:
+        """Read the files a run has noted as fetched, ended or not.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        dict[tuple[int, str], Fetched]
+            By record and file id, in that order, what was fetched.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        refusal = self._cannot_read(f"the files run {run_id} fetched")
+        with self._refusing(refusal) as connection:
+            rows = connection.execute(
+                f"SELECT record_id, file_id, {_STAGED_COLUMNS} FROM staged"
+                " WHERE run_id = ? ORDER BY record_id, file_id",
+                (run_id,),
+            ).fetchall()
+        return {
+            (record_id, file_id): Fetched(
+                bytes=length,
+                sha256=sha256,
+                etag=etag,
+                md5_checked=bool(md5_checked),
+                at=at,
+            )
+            for record_id, file_id, length, sha256, etag, md5_checked, at in rows
+        }
+
+    # What verify checks.
+
+    def note_check(
+        self, record_id: int, file_id: str, *, at: str, etag: str | None
+    ) -> None:
+        """Record when our copy of a file was checked against the file store.
+
+        Parameters
+        ----------
+        record_id : int
+            The record whose copy it is.
+        file_id : str
+            The file.
+        at : str
+            When it was checked, in UTC: its ``checked_at``.
+        etag : str or None
+            The ETag of the blob our copy was found equal to, written in
+            place of the one the row has; None leaves the row's as it is (an
+            upload passed by).
+
+        Raises
+        ------
+        StoreError
+            If the store does not know the file under the record, or a value
+            is one its column refuses.
+        """
+        refusal = f"cannot note the check of file {file_id} of record {record_id}"
+        with self._transaction(refusal) as connection:
+            changed = connection.execute(
+                "UPDATE file SET checked_at = ?, etag = coalesce(?, etag)"
+                " WHERE record_id = ? AND file_id = ?",
+                (at, etag, record_id, file_id),
+            ).rowcount
+            if changed != 1:
                 raise StoreError(
-                    f"{refusal}: action {seq} of run {run_id} is done already"
+                    f"{refusal}: there is no file {file_id} of record {record_id}"
                 )
+
+    def mark_to_fetch(self, record_id: int, file_id: str) -> None:
+        """Mark a file of a record to be fetched, its copy standing where it is.
+
+        Its status becomes ``TO_FETCH``; every other column stays, so that
+        the next run's plan finds the copy at ``place`` and archives it.
+
+        Parameters
+        ----------
+        record_id : int
+            The record whose file it is.
+        file_id : str
+            The file.
+
+        Raises
+        ------
+        StoreError
+            If the store does not know the file under the record.
+        """
+        refusal = f"cannot mark file {file_id} of record {record_id} to fetch"
+        with self._transaction(refusal) as connection:
+            changed = connection.execute(
+                "UPDATE file SET status = ? WHERE record_id = ? AND file_id = ?",
+                (model.TO_FETCH, record_id, file_id),
+            ).rowcount
+            if changed != 1:
+                raise StoreError(
+                    f"{refusal}: there is no file {file_id} of record {record_id}"
+                )
+
+    def records_to_check(
+        self, types: Collection[str], *, after: int, uploads: bool, limit: int
+    ) -> list[int]:
+        """Find the records that hold a file to be checked against the file store.
+
+        One statement, read whole before it returns.
+
+        Parameters
+        ----------
+        types : Collection[str]
+            The types of record to look at.
+        after : int
+            The id the records found are above.
+        uploads : bool
+            Whether a file passed by as an upload (``checked_at`` set,
+            ``etag`` NULL) is to be checked too.
+        limit : int
+            How many records at most; none if it is 0 or less.
+
+        Returns
+        -------
+        list[int]
+            The ids above ``after``, ascending, of records ``LISTED``, of a
+            type in ``types``, with a file ``HELD`` whose ``checked_at`` is
+            NULL or, with ``uploads``, whose ``etag`` is NULL.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        if limit <= 0:
+            return []
+        with self._refusing(self._cannot_read("the records to check")) as connection:
+            return [
+                record_id
+                for (record_id,) in connection.execute(
+                    "SELECT record_id FROM record WHERE record_id > ? AND status = ?"
+                    " AND type IN (SELECT value FROM json_each(?))"
+                    " AND EXISTS (SELECT 1 FROM file"
+                    " WHERE file.record_id = record.record_id AND file.status = ?"
+                    " AND (file.checked_at IS NULL OR (? AND file.etag IS NULL)))"
+                    " ORDER BY record_id LIMIT ?",
+                    (
+                        after,
+                        model.LISTED,
+                        json.dumps(list(types), ensure_ascii=False),
+                        model.HELD,
+                        uploads,
+                        limit,
+                    ),
+                ).fetchall()
+            ]
+
+    def last_record_of(self, run_id: int, kind: str) -> int | None:
+        """Find the highest record a run's events of a kind are about.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        kind : str
+            The kind of event, as it was added.
+
+        Returns
+        -------
+        int or None
+            The highest ``record_id`` of those events; None if none is about
+            a record.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        refusal = self._cannot_read(f"the events of run {run_id}")
+        with self._refusing(refusal) as connection:
+            (last,) = connection.execute(
+                "SELECT max(record_id) FROM event WHERE run_id = ? AND kind = ?",
+                (run_id, kind),
+            ).fetchone()
+        return last
+
+    # The listings of runs that have ended.
+
+    def clear_listings(self, keep: int) -> int:
+        """Delete the listings of every run that has ended, but one.
+
+        The rows of ``listed_file`` and ``listed_record`` of every ended run
+        but ``keep`` go, in one transaction of two statements; those of an
+        unfinished run stay, and so does every other row of those runs. The
+        file does not shrink (no ``VACUUM``): its freed pages take the next
+        listing.
+
+        Parameters
+        ----------
+        keep : int
+            The run whose listing stays (the last one, which the next run
+            compares nothing with but a report may read).
+
+        Returns
+        -------
+        int
+            How many listed records went, their files with them.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be written.
+        """
+        ended = "SELECT run_id FROM run WHERE ended_at IS NOT NULL AND run_id != ?"
+        with self._transaction("cannot clear the listings of ended runs") as connection:
+            connection.execute(
+                f"DELETE FROM listed_file WHERE run_id IN ({ended})", (keep,)
+            )
+            return connection.execute(
+                f"DELETE FROM listed_record WHERE run_id IN ({ended})", (keep,)
+            ).rowcount
+
+
+def _mark_done(
+    connection: sqlite3.Connection,
+    run_id: int,
+    seqs: Sequence[int],
+    now: str,
+    refusal: str,
+) -> None:
+    """Mark actions of a run's plan done, in the transaction under way.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The store's connection, in a transaction.
+    run_id : int
+        The run, unfinished.
+    seqs : Sequence[int]
+        The actions' places in the plan.
+    now : str
+        The time, in UTC.
+    refusal : str
+        What the store says, before why, if one cannot be marked.
+
+    Raises
+    ------
+    StoreError
+        If an action is not in the plan, or is done already (also when named
+        twice). What was marked before it is the transaction's to undo.
+    """
+    for seq in seqs:
+        changed = connection.execute(
+            "UPDATE action SET done_at = ?"
+            " WHERE run_id = ? AND seq = ? AND done_at IS NULL",
+            (now, run_id, seq),
+        ).rowcount
+        if changed == 1:
+            continue
+        there = connection.execute(
+            "SELECT 1 FROM action WHERE run_id = ? AND seq = ?",
+            (run_id, seq),
+        ).fetchone()
+        if there is None:
+            raise StoreError(f"{refusal}: run {run_id} has no action {seq}")
+        raise StoreError(f"{refusal}: action {seq} of run {run_id} is done already")

@@ -190,7 +190,9 @@ class KnownFile:
     sha256 : str or None
         The SHA-256 of our copy, in small hexadecimal digits.
     etag : str or None
-        The ETag the file store gave with our copy.
+        The ETag the file store gave with our copy, or with the blob our copy
+        was last checked equal to; None for a copy never checked, or passed
+        by as an upload.
     origin : str or None
         Where our copy came from (``crawler 2024``, ``test copy``,
         ``production``, ...).
@@ -231,6 +233,32 @@ class KnownFile:
     created_on: str | None = None
     is_deleted: bool = False
     fetched_at: str | None = None
+
+
+@dataclass(frozen=True)
+class Fetched:
+    """A file a run has fetched whole into staging, as the run noted it.
+
+    Attributes
+    ----------
+    bytes : int
+        The length of the copy fetched.
+    sha256 : str
+        Its SHA-256, 64 small hexadecimal digits.
+    etag : str
+        The ETag the file store gave with it.
+    md5_checked : bool
+        Whether its MD5 was checked against one the file store gave (a PDF
+        has none).
+    at : str
+        When it was fetched, in UTC.
+    """
+
+    bytes: int
+    sha256: str
+    etag: str
+    md5_checked: bool
+    at: str
 
 
 @dataclass(frozen=True)
