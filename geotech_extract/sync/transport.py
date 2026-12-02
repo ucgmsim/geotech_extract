@@ -5,7 +5,9 @@ A :class:`Transport` sends one request and gives its answer, a
 error status is an answer, not an exception. In a run it is
 :class:`UrllibTransport`, the standard library's HTTPS client, which follows
 no redirect; a test gives a made-up one. When no answer comes, or one breaks
-off while it is read, it raises :class:`TransportError`.
+off while it is read, it raises :class:`TransportError`; a request it cannot
+send at all (not HTTPS, a URL the standard library refuses) is a
+``ValueError``, raised before anything is sent.
 
 The words of every error name the request as :func:`where` does,
 ``<METHOD> <host><path>``, and what became of it: never the query, a header
@@ -274,7 +276,8 @@ class UrllibTransport:
         ------
         ValueError
             If the URL is not HTTPS, or the standard library cannot send the
-            request. Nothing is sent.
+            request (``http.client.InvalidURL`` among the reasons). Nothing
+            is sent.
         TransportError
             If no answer came.
         """
@@ -292,12 +295,14 @@ class UrllibTransport:
             )
         except urllib.error.HTTPError as error:
             answer = error
-        except (OSError, http.client.HTTPException) as error:
-            failure = TransportError(f"{request}: no answer ({_kind(error)})")
-        except ValueError as error:
+        except (ValueError, http.client.InvalidURL) as error:
+            # http.client refuses the URL before anything is sent, and would
+            # at every try: not a failure to get an answer.
             failure = ValueError(
                 f"{request}: the request cannot be sent ({type(error).__name__})"
             )
+        except (OSError, http.client.HTTPException) as error:
+            failure = TransportError(f"{request}: no answer ({_kind(error)})")
         if failure is not None:
             raise failure
         with answer:

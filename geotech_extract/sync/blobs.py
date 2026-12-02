@@ -10,11 +10,12 @@ caller names). These requests go to the file store's host, not the API's:
 the API's limiter does not count them, and they carry no key.
 
 A link is checked before it is asked for, the one given and each one
-``renew`` gives: visible ASCII only (no white space, control character or
-other character, which a request line cannot carry), ``https``, and a host
-(with a port that is a number, if it names one). A link that fails is
-:class:`BlobError`, at once, without a request and without counting in the
-row of failures below: it is that file's failure, not the server's.
+``renew`` gives (``SignedLink.askable``): visible ASCII only, ``https``, and
+a plain host (a host name or an address, with a port from 1 to 65535 if it
+names one; no user, no ``%``, nothing else). A link that fails, or a request
+the transport cannot send (its ``ValueError``), is :class:`BlobError` (``the
+link cannot be asked for``), without counting in the row of failures below:
+it is that file's failure, not the server's.
 
 What an answer means, to either:
 
@@ -26,22 +27,29 @@ What an answer means, to either:
   it, at once; a download keeps what it has. ``renew`` giving None, or the
   third 403 of one call, is :class:`BlobError`.
 - 404: there is no such blob: :class:`BlobError`.
-- A 5xx, a 429, or no answer at all, waits 2, 4, 8, ... seconds (at most
-  300) and asks again. The tenth such failure in a row of a :class:`Blobs`,
-  over all its calls, is :class:`~geotech_extract.sync.errors.SyncStop`: an
-  outage, the one stop here. The row ends at an answer had whole: a HEAD's
-  200, a download's 200 or 206 read to its end, a 404.
+- A 5xx, a 429, or no answer at all, waits 2, 4, 8, ... seconds (by the
+  failures in a row of the :class:`Blobs`, at most 300) and asks again. The
+  fifth such failure in a row of one call gives that file up
+  (:class:`BlobError`, ``no good answer in five tries``): one blob that
+  always fails is passed by. The tenth in a row of a :class:`Blobs`, over
+  all its calls, is :class:`~geotech_extract.sync.errors.SyncStop`: an
+  outage, the one stop here, met within two files. The row ends at an
+  answer had whole: a HEAD's 200, a download's 200 or 206 read to its end,
+  a 404.
 - Any other status is :class:`BlobError`.
 
 A download writes the body into ``part``, a megabyte at a time, and takes
 its SHA-256 and MD5 as it writes. A body that ends short of its length, or
 breaks off, is a failure of the row: it waits as a 5xx does, then asks for
 the rest (``Range: bytes=<have>-``, ``If-Match: <etag>``). A 206 of that
-range is added on; a 200 (the range not honoured) or a 412 (the blob has
-changed) begins again from nothing, without conditions; a 206 of another
-range is :class:`BlobError`. When all of it is there and the 200 gave an
-MD5 that ours is not, the download begins again from nothing, once; the
-second time it is :class:`BlobError`.
+range and of the first answer's ETag is added on; a 200 (the range not
+honoured), a 412 or a 206 of another ETag (the blob has changed) begins
+again from nothing, without conditions. The blob may change once in a
+download; seen to change again, it is :class:`BlobError` (``the blob
+changes while it is read``). A 206 of another range is :class:`BlobError`.
+When all of it is there and the 200 gave an MD5 that ours is not, the
+download begins again from nothing, once; the second time it is
+:class:`BlobError`.
 
 A request carries no header but ``Range`` and ``If-Match``, on a request
 for the rest. The words of every error and log line are
@@ -77,6 +85,10 @@ _MOST_REFUSALS = 3
 """The 403 of one call that ends it."""
 _MOST_MD5_DIFFERENCES = 2
 """The MD5 that differs, in one download, that ends it."""
+_MOST_TRIES = 5
+"""The failure in a row, in one call, that gives that file up."""
+_MOST_CHANGES = 2
+"""The change of the blob, seen in one download, that ends it."""
 
 
 class BlobError(RuntimeError):
@@ -191,8 +203,8 @@ class _Row:
         """End the row: an answer was had whole."""
         self._failures = 0
 
-    def failed(self, say: Callable[[str], str], kind: str) -> None:
-        """Wait after a failure, or stop at the tenth in a row.
+    def failed(self, say: Callable[[str], str], kind: str, tries: int) -> None:
+        """Wait after a failure, or give its file up, or stop.
 
         Parameters
         ----------
@@ -200,15 +212,21 @@ class _Row:
             Words a status or a kind of failure as the request's error.
         kind : str
             What became of the request: its status, or the kind of failure.
+        tries : int
+            The failures in a row of the call, this one among them.
 
         Raises
         ------
         SyncStop
-            At the tenth failure in a row.
+            At the tenth failure in a row of the :class:`Blobs`.
+        BlobError
+            At the fifth failure in a row of the call: the file is given up.
         """
         self._failures += 1
         if self._failures >= _MOST_FAILURES:
             raise SyncStop(say(f"{kind} ({self._failures} failures in a row)"))
+        if tries >= _MOST_TRIES:
+            raise BlobError(say("no good answer in five tries"))
         delay = min(2.0**self._failures, _LONGEST_BACKOFF)
         _log.warning(
             "%s; asking again in %.0f s (failure %d in a row)",
@@ -220,7 +238,7 @@ class _Row:
 
 
 class _Call:
-    """One call of a :class:`Blobs`: its request, its link as renewed, its 403s.
+    """One call of a :class:`Blobs`: its link as renewed, its 403s, failures, changes.
 
     Parameters
     ----------
@@ -265,6 +283,8 @@ class _Call:
         self._about = about
         self._renew = renew
         self._refusals = 0
+        self._tries = 0
+        self._changes = 0
         self._check()
 
     def _check(self) -> None:
@@ -301,7 +321,7 @@ class _Call:
         return f"{self.method} {self.link.host()}: {kind}, {self._about}"
 
     def failed(self, kind: str) -> None:
-        """Wait after a failure, or stop at the tenth in a row of the :class:`Blobs`.
+        """Wait after a failure, or give the file up, or stop.
 
         Parameters
         ----------
@@ -311,9 +331,29 @@ class _Call:
         Raises
         ------
         SyncStop
-            At the tenth failure in a row.
+            At the tenth failure in a row of the :class:`Blobs`.
+        BlobError
+            At the fifth failure in a row of this call.
         """
-        self._row.failed(self.say, kind)
+        self._tries += 1
+        self._row.failed(self.say, kind, self._tries)
+
+    def ended(self) -> None:
+        """End the row of failures, the call's and the :class:`Blobs`': an answer was had whole."""
+        self._row.end()
+        self._tries = 0
+
+    def changed(self) -> None:
+        """Take a change of the blob while it is read, or give up at the second.
+
+        Raises
+        ------
+        BlobError
+            At the second change seen in this call.
+        """
+        self._changes += 1
+        if self._changes >= _MOST_CHANGES:
+            raise BlobError(self.say("the blob changes while it is read"))
 
     def whole(self, status: int, headers: Mapping[str, str]) -> tuple[int, str]:
         """Read the length and the ETag of a 200 or 206.
@@ -366,7 +406,7 @@ class _Call:
         elif status == 429 or 500 <= status <= 599:
             self.failed(str(status))
         elif status == 404:
-            self._row.end()
+            self.ended()
             raise BlobError(self.say("404 (no such blob)"))
         else:
             raise BlobError(self.say(f"{status} (not an answer expected)"))
@@ -455,22 +495,28 @@ class Blobs:
         while True:
             status = 0
             headers: Mapping[str, str] = {}
-            answered = False
+            answered = unsent = False
             try:
                 with self._transport.open(
                     "HEAD", call.link.reveal(), {}, self._timeout
                 ) as answer:
+                    answered = True
                     status = answer.status
                     headers = dict(answer.headers)
-                    answered = True
             except TransportError:
                 pass
+            except ValueError:
+                if answered:
+                    raise
+                unsent = True
+            if unsent:
+                raise BlobError(call.say("the link cannot be asked for"))
             if not answered:
                 call.failed("no answer")
                 continue
             _log.debug("%s", call.say(str(status)))
             if status == 200:
-                self._row.end()
+                call.ended()
                 length, etag = call.whole(status, headers)
                 return BlobHead(length, etag, headers.get("content-md5") or None)
             call.answered(status)
@@ -519,6 +565,52 @@ class Blobs:
         finally:
             body.close()
 
+    def _begin(
+        self, call: _Call, body: Part, status: int, headers: Mapping[str, str]
+    ) -> bool:
+        """Take a 200 or a 206: begin the body with it, go on with it, or neither.
+
+        Parameters
+        ----------
+        call : _Call
+            The call.
+        body : Part
+            The blob as it is written.
+        status : int
+            The answer's status, 200 or 206.
+        headers : Mapping[str, str]
+            The answer's headers, their names in small letters.
+
+        Returns
+        -------
+        bool
+            True if the answer's body is to be read into ``body``; False for
+            a 206 of another ETag than the first answer's: the blob has
+            changed, and all of it is asked for next.
+
+        Raises
+        ------
+        BlobError
+            For an answer without its length or ETag, a 206 of another range
+            than asked for, or a second change of the blob.
+        """
+        length, etag = call.whole(status, headers)
+        if status == 200:
+            if body.etag is not None:
+                if etag != body.etag:
+                    call.changed()
+                _log.info("%s; beginning again from nothing", call.say("200"))
+            body.begin(length, etag, headers.get("content-md5") or None)
+            return True
+        if body.etag is None or headers.get("content-range") != body.content_range():
+            raise BlobError(call.say("206 of another range than asked for"))
+        if etag == body.etag:
+            return True
+        call.changed()
+        _log.info("%s; beginning again from nothing", call.say("206 of another etag"))
+        body.etag = None
+        return False
+
     def _download(self, call: _Call, body: Part) -> Downloaded:
         """Ask for a blob until all of it is written, or it cannot be had.
 
@@ -544,48 +636,39 @@ class Blobs:
         differences = 0
         while True:
             status = 0
-            reading = whole = broke = False
+            answered = reading = whole = broke = unsent = False
             try:
                 with self._transport.open(
                     "GET", call.link.reveal(), body.rest(), self._timeout
                 ) as answer:
+                    answered = True
                     status = answer.status
                     _log.debug("%s", call.say(str(status)))
                     if status in (200, 206):
-                        length, etag = call.whole(status, answer.headers)
-                        if status == 200:
-                            if body.etag is not None:
-                                _log.info(
-                                    "%s; the range was not honoured, beginning"
-                                    " again from nothing",
-                                    call.say("200"),
-                                )
-                            body.begin(
-                                length, etag, answer.headers.get("content-md5") or None
-                            )
-                        elif (
-                            body.etag is None
-                            or answer.headers.get("content-range")
-                            != body.content_range()
-                        ):
-                            raise BlobError(
-                                call.say("206 of another range than asked for")
-                            )
-                        reading = True
-                        whole = body.take(answer)
+                        reading = self._begin(call, body, status, answer.headers)
+                        whole = reading and body.take(answer)
             except TransportError:
                 broke = True
+            except ValueError:
+                if answered:
+                    raise
+                unsent = True
+            if unsent:
+                raise BlobError(call.say("the link cannot be asked for"))
             if broke and not whole:
                 call.failed("broken off" if reading else "no answer")
             elif status == 412 and body.etag is not None:
+                call.changed()
                 _log.info("%s; beginning again from nothing", call.say("412"))
                 body.etag = None
             elif status not in (200, 206):
                 call.answered(status)
+            elif not reading:
+                pass  # a 206 of another ETag: nothing read; all of it asked for next
             elif not whole:
                 call.failed("ended short of its length")
             else:
-                self._row.end()
+                call.ended()
                 if not body.md5_differs():
                     body.finish()
                     assert body.etag is not None, "a 200 began the body"

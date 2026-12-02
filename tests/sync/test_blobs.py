@@ -2,7 +2,7 @@ import contextlib
 import hashlib
 import logging
 import os
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -38,6 +38,7 @@ from tests.sync.fake_api import (
 from tests.sync.fake_blobs import (
     HOST,
     SIGNATURE,
+    UNASKABLE_NETLOCS,
     FakeBlobs,
     FakeSite,
     make_blobs,
@@ -282,19 +283,23 @@ def test_a_body_is_read_a_megabyte_at_a_time(part: Path) -> None:
 def test_a_whole_part_is_flushed_to_disk(
     part: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    time, files = _made()
-    synced: list[int] = []
+    # Small enough to wait in the file's buffer: synced before it is flushed,
+    # the file would be empty.
+    small = b"a made-up blob of a hundred bytes ".ljust(100, b".")
+    time, files = _made(small)
+    synced: list[tuple[int, int]] = []
     real = os.fsync
 
     def fsync(descriptor: int) -> None:
-        synced.append(os.fstat(descriptor).st_ino)
+        status = os.fstat(descriptor)
+        synced.append((status.st_ino, status.st_size))
         real(descriptor)
 
     monkeypatch.setattr(os, "fsync", fsync)
 
     make_blobs(files, time).download(_link(files), part, ABOUT, never)
 
-    assert synced == [part.stat().st_ino]
+    assert synced == [(part.stat().st_ino, len(small))]
     assert not _held_open(part)
 
 
@@ -386,9 +391,8 @@ def test_a_resumed_download_goes_on_through_failures_with_its_range(
     time, files = _made()
     files.cut(1, CUT)
     files.answer(2, 503)
-    files.fail(3)
-    files.answer(4, 429)
-    files.cut(5, 2 * CUT)
+    files.answer(3, 429)
+    files.cut(4, 2 * CUT)
 
     make_blobs(files, time).download(_link(files), part, ABOUT, never)
 
@@ -399,10 +403,9 @@ def test_a_resumed_download_goes_on_through_failures_with_its_range(
         resumed,
         resumed,
         resumed,
-        resumed,
         _resumed(3 * CUT, _etag(files)),
     ]
-    assert time.sleeps == [2, 4, 8, 16, 32]
+    assert time.sleeps == [2, 4, 8, 16]
 
 
 def test_a_resumed_try_answered_200_begins_again_from_nothing(part: Path) -> None:
@@ -536,6 +539,88 @@ def test_a_206_to_a_request_for_all_of_a_begun_blob_is_a_blob_error(
         _resumed(CUT, _etag(files)),
         ("GET", {}),
     ]
+
+
+def _another(etag: str, start: int, body: bytes) -> dict[str, str]:
+    """The headers of a 206 of the asked range, but of another version."""
+    length = len(CONTENT)
+    return {
+        "Content-Length": str(len(body)),
+        "ETag": etag,
+        "Content-Range": f"bytes {start}-{length - 1}/{length}",
+    }
+
+
+def test_a_206_of_another_etag_begins_again_from_nothing(part: Path) -> None:
+    # The review's reproduction: a server that does not honour If-Match, a
+    # blob of the same length and no MD5 (a PDF).
+    time, files = _made(md5=False)
+    files.cut(1, CUT)
+    other = bytes(255 - byte for byte in CONTENT)
+    files.answer(2, 206, _another('"0x8DDANOTHER"', CUT, other[CUT:]), other[CUT:])
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    assert got == Downloaded(
+        len(CONTENT), hashlib.sha256(CONTENT).hexdigest(), _etag(files), False
+    )
+    assert _asked(files) == [
+        ("GET", {}),
+        _resumed(CUT, _etag(files)),
+        ("GET", {}),
+    ]
+    assert time.sleeps == [2]
+
+
+def _changing_412(files: FakeBlobs, time: FakeTime) -> Blobs:
+    """Each body broken off; the blob put again during each wait."""
+    for n in range(1, 10):
+        files.cut(n, CUT)
+
+    def sleep(seconds: float) -> None:
+        time.sleep(seconds)
+        files.put(RECORD, FILE, CONTENT)
+
+    return Blobs(files, sleep=sleep)
+
+
+def _changing_206(files: FakeBlobs, time: FakeTime) -> Blobs:
+    """Each body broken off; each request for the rest answered by another version."""
+    files.cut(1, CUT)
+    files.answer(2, 206, _another('"0x8DDOTHER1"', CUT, b"x"), b"x")
+    files.cut(3, CUT)
+    files.answer(4, 206, _another('"0x8DDOTHER2"', CUT, b"x"), b"x")
+    return make_blobs(files, time)
+
+
+def _changing_200(files: FakeBlobs, time: FakeTime) -> Blobs:
+    """Each request for the rest answered by the start of another version."""
+    files.cut(1, CUT)
+    for n, etag in ((2, '"0x8DDOTHER1"'), (3, '"0x8DDOTHER2"')):
+        files.answer(n, 200, {**_whole(files), "ETag": etag}, CONTENT[:CUT])
+    return make_blobs(files, time)
+
+
+@pytest.mark.parametrize(
+    ("changing", "requests"),
+    [(_changing_412, 4), (_changing_206, 4), (_changing_200, 3)],
+    ids=["412", "206 of another etag", "200 of another etag"],
+)
+def test_a_blob_that_changes_again_while_it_is_read_is_a_blob_error(
+    part: Path,
+    changing: Callable[[FakeBlobs, FakeTime], Blobs],
+    requests: int,
+) -> None:
+    time, files = _made(md5=False)
+
+    with pytest.raises(BlobError) as raised:
+        changing(files, time).download(_link(files), part, ABOUT, never)
+
+    assert str(raised.value) == (
+        f"GET {HOST}: the blob changes while it is read, {ABOUT}"
+    )
+    assert len(files.requests) == requests
 
 
 def test_an_md5_that_differs_begins_again_from_nothing_once(part: Path) -> None:
@@ -690,7 +775,7 @@ UNASKABLE = [
     ),
     pytest.param(
         _unaskable("https", f"{HOST}:port", "MadeUpBlob.pdf"),
-        f"{HOST}:port",
+        "no host",
         id="a port not a number",
     ),
     pytest.param(_unaskable("https", HOST, "MadeUp Blob.pdf"), HOST, id="a space"),
@@ -706,9 +791,27 @@ UNASKABLE = [
         " " + _unaskable("https", HOST, "MadeUpBlob.pdf"), HOST, id="a space first"
     ),
     pytest.param("", "no host", id="empty"),
+    *(
+        pytest.param(
+            _unaskable("https", netloc, "MadeUpBlob.pdf"),
+            "no host",
+            id=f"netloc {netloc[:24]!r}",
+        )
+        for netloc in UNASKABLE_NETLOCS
+        if netloc
+    ),
 ]
 LINK_PIECES = ("madeup-container", "MadeUp", ".pdf", "sv=", "sig=", SIGNATURE, "?")
 """Pieces of the path and the query of every link in UNASKABLE."""
+
+
+def _shows_nothing_of_the_link(error: BaseException, *texts: str) -> None:
+    """Check that an error and texts hold no piece of a link of UNASKABLE."""
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    for text in (str(error), repr(error), *texts):
+        for piece in LINK_PIECES:
+            assert piece not in text
 
 
 @pytest.mark.parametrize(("link", "host"), UNASKABLE)
@@ -726,16 +829,16 @@ def test_a_link_that_cannot_be_asked_for_is_its_files_failure(
     with pytest.raises(BlobError) as raised:
         _ask(method, make_blobs(files, time), SignedLink(link), part)
 
-    error = raised.value
-    assert str(error) == f"{method} {host}: the link cannot be asked for, {ABOUT}"
+    assert str(raised.value) == (
+        f"{method} {host}: the link cannot be asked for, {ABOUT}"
+    )
     assert files.requests == []
     assert time.sleeps == []
     assert not part.exists()
-    assert error.__cause__ is None
-    assert error.__context__ is None
-    for text in (str(error), repr(error), caplog.text):
-        for piece in LINK_PIECES:
-            assert piece not in text
+    _shows_nothing_of_the_link(raised.value, caplog.text)
+    if host == "no host":
+        netloc = link.partition("://")[2].partition("/madeup-container")[0]
+        assert not netloc or netloc not in str(raised.value)
 
 
 def test_nine_links_that_cannot_be_asked_for_then_a_good_one_answers(
@@ -754,17 +857,28 @@ def test_nine_links_that_cannot_be_asked_for_then_a_good_one_answers(
     assert time.sleeps == []
 
 
+def _nine_in_a_row(files: FakeBlobs, blobs: Blobs) -> None:
+    """Bring a Blobs to nine failures in a row (4, 4 and 1, each call ended by a 400)."""
+    first = len(files.requests) + 1
+    n = first
+    for failures in (4, 4, 1):
+        for _ in range(failures):
+            files.answer(n, 503)
+            n += 1
+        files.answer(n, 400)
+        n += 1
+    for _ in range(3):
+        with pytest.raises(BlobError, match="400"):
+            blobs.head(_link(files), ABOUT, never)
+
+
 def test_a_link_that_cannot_be_asked_for_leaves_the_row_as_it_was(
     part: Path,
 ) -> None:
     time, files = _made()
-    for n in range(1, 10):
-        files.answer(n, 503)
-    files.answer(10, 400)
-    files.answer(11, 503)
     blobs = make_blobs(files, time)
-    with pytest.raises(BlobError, match="400"):
-        blobs.head(_link(files), ABOUT, never)  # nine failures in a row, not ended
+    _nine_in_a_row(files, blobs)
+    files.answer(13, 503)
 
     # Not counted: else the first of them would be the tenth, a stop.
     for link, _ in [param.values for param in UNASKABLE]:
@@ -775,7 +889,7 @@ def test_a_link_that_cannot_be_asked_for_leaves_the_row_as_it_was(
         blobs.head(_link(files), ABOUT, never)
 
     assert time.sleeps == ROW
-    assert len(files.requests) == 11
+    assert len(files.requests) == 13
 
 
 @pytest.mark.parametrize("method", METHODS)
@@ -800,9 +914,80 @@ def test_a_new_link_that_cannot_be_asked_for_is_a_blob_error(
     assert renewed == [1]
     assert len(files.requests) == 1
     assert time.sleeps == []
-    for text in (str(raised.value), repr(raised.value), caplog.text):
-        for piece in LINK_PIECES:
-            assert piece not in text
+    _shows_nothing_of_the_link(raised.value, caplog.text)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_request_the_transport_cannot_send_is_its_files_failure(
+    method: str, part: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    time, files = _made()
+    blobs = make_blobs(files, time)
+    for n in range(1, 5):
+        files.answer(n, 503)
+    files.answer(5, 400)
+    with pytest.raises(BlobError, match="400"):
+        blobs.head(_link(files), ABOUT, never)  # four failures in a row
+    words = f"{method} {HOST}/madeup-container/MadeUpBlob.pdf: cannot be sent"
+    files.fail(6, ValueError(f"{words} (made up)"))
+    files.answer(7, 503)
+
+    with pytest.raises(BlobError) as raised:
+        _ask(method, blobs, _link(files), part)
+    # Neither counted nor ended: the next failure is the fifth, and waits 32 s.
+    blobs.head(_link(files), ABOUT, never)
+
+    assert str(raised.value) == (
+        f"{method} {HOST}: the link cannot be asked for, {ABOUT}"
+    )
+    _shows_nothing_of_the_link(raised.value, caplog.text)
+    assert time.sleeps == [2, 4, 8, 16, 32]
+    assert len(files.requests) == 8
+    assert not part.exists()
+
+
+class Raising(Mapping[str, str]):
+    """Headers that raise ValueError when read: a transport's fault, not the link's."""
+
+    def __getitem__(self, name: str) -> str:
+        raise ValueError("made up, once the answer is had")
+
+    def __iter__(self) -> Iterator[str]:
+        raise ValueError("made up, once the answer is had")
+
+    def __len__(self) -> int:
+        raise ValueError("made up, once the answer is had")
+
+
+class Odd:
+    """An answer whose headers raise ValueError when they are read."""
+
+    def __init__(self) -> None:
+        self.status = 200
+        self.headers: Mapping[str, str] = Raising()
+
+    def read(self, size: int = -1) -> bytes:
+        raise AssertionError("not read")
+
+
+class Answering:
+    """A transport whose every answer is an Odd one."""
+
+    def open(
+        self, method: str, url: str, headers: Mapping[str, str], timeout: float
+    ) -> contextlib.AbstractContextManager[Response]:
+        return contextlib.nullcontext(Odd())
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_value_error_once_the_answer_is_had_is_not_the_links(
+    method: str, part: Path
+) -> None:
+    time, files = _made()
+
+    with pytest.raises(ValueError, match="once the answer is had"):
+        _ask(method, make_blobs(Answering(), time), _link(files), part)
 
 
 # Failures, and the row of them.
@@ -824,20 +1009,92 @@ def test_a_5xx_a_429_or_no_answer_waits_and_asks_again(method: str, part: Path) 
 
 
 @pytest.mark.parametrize("method", METHODS)
-def test_the_tenth_failure_in_a_row_stops(method: str, part: Path) -> None:
+def test_the_fifth_failure_of_one_call_gives_its_file_up(
+    method: str, part: Path
+) -> None:
+    # Four waits: the fifth failure asks nothing more of this file, so it
+    # waits for nothing; the next call's first failure waits 2**6 s.
+    time, files = _made()
+    files.put(RECORD, file_id(8), b"another made-up blob")
+    for n in range(1, 6):
+        files.answer(n, 500)
+    files.answer(7, 503)
+    blobs = make_blobs(files, time)
+
+    with pytest.raises(BlobError) as raised:
+        _ask(method, blobs, _link(files), part)
+    assert len(files.requests) == 5
+    assert time.sleeps == [2, 4, 8, 16]
+    # The next file is had, and the row ends: the next failure waits 2 s.
+    other = SignedLink(files.link(RECORD, file_id(8)))
+    assert (
+        _ask(method, blobs, other, part).etag == files.blobs[(RECORD, file_id(8))].etag
+    )
+    blobs.head(_link(files), ABOUT, never)
+
+    assert (
+        str(raised.value) == f"{method} {HOST}: no good answer in five tries, {ABOUT}"
+    )
+    assert time.sleeps == [2, 4, 8, 16, 2]
+    assert not issubclass(BlobError, SyncStop)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_two_files_that_fail_one_after_the_other_stop_at_the_tenth(
+    method: str, part: Path
+) -> None:
     time, files = _made()
     for n in range(1, 11):
         if n % 2:
             files.answer(n, 499 + n)
         else:
             files.fail(n)
+    blobs = make_blobs(files, time)
 
-    with pytest.raises(SyncStop, match="10 failures in a row"):
-        _ask(method, make_blobs(files, time), _link(files), part)
+    with pytest.raises(BlobError, match="no good answer in five tries"):
+        _ask(method, blobs, _link(files), part)
+    with pytest.raises(SyncStop) as raised:
+        _ask(method, blobs, _link(files), part)
 
-    assert time.sleeps == ROW
+    assert str(raised.value) == (
+        f"{method} {HOST}: no answer (10 failures in a row), {ABOUT}"
+    )
+    assert time.sleeps == [2, 4, 8, 16, 64, 128, 256, 300]
     assert len(files.requests) == 10
-    assert not issubclass(BlobError, SyncStop)
+
+
+def test_a_body_cut_four_times_then_whole_is_downloaded(part: Path) -> None:
+    time, files = _made()
+    for n in range(1, 5):
+        files.cut(n, CUT)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    assert got.md5_checked is True
+    assert [request.headers.get("Range") for request in files.requests] == [
+        None,
+        *(f"bytes={n * CUT}-" for n in range(1, 5)),
+    ]
+    assert time.sleeps == [2, 4, 8, 16]
+
+
+def test_the_tries_of_a_call_count_again_after_an_answer_had_whole(
+    part: Path,
+) -> None:
+    # Three failures, a whole body whose MD5 differs (the row ends), then two
+    # failures more: the second and not the fifth in a row of the call.
+    time, files = _made()
+    for n in (1, 2, 3, 5, 6):
+        files.fail(n)
+    files.answer(4, 200, {**_whole(files), "Content-MD5": md5_text(b"x")}, CONTENT)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert got.md5_checked is True
+    assert part.read_bytes() == CONTENT
+    assert time.sleeps == [2, 4, 8, 2, 4]
+    assert len(files.requests) == 7
 
 
 @pytest.mark.parametrize("failure", ["broken off", "ended short"])
@@ -847,55 +1104,61 @@ def test_a_body_cut_short_is_a_failure_of_the_row(part: Path, failure: str) -> N
         files.cut(1, CUT)
     else:
         files.answer(1, 200, _whole(files), CONTENT[:CUT])
-    for n in range(2, 11):
+    for n in range(2, 6):
         files.fail(n)
 
-    with pytest.raises(SyncStop, match="10 failures in a row"):
+    with pytest.raises(BlobError, match="no good answer in five tries"):
         make_blobs(files, time).download(_link(files), part, ABOUT, never)
 
-    assert time.sleeps == ROW
+    assert time.sleeps == [2, 4, 8, 16]
     assert part.read_bytes() == CONTENT[:CUT]
 
 
 def test_the_row_is_the_objects_not_one_calls(part: Path) -> None:
     time, files = _made()
-    for n in range(1, 5):
-        files.answer(n, 502)
-    files.answer(5, 400)
-    for n in range(6, 12):
-        files.answer(n, 502)
     blobs = make_blobs(files, time)
+    _nine_in_a_row(files, blobs)
+    files.answer(13, 502)
 
-    with pytest.raises(BlobError, match="400"):
-        blobs.head(_link(files), ABOUT, never)
     with pytest.raises(SyncStop, match="10 failures in a row"):
         blobs.download(_link(files), part, ABOUT, never)
 
     assert time.sleeps == ROW
-    assert len(files.requests) == 11
+    assert len(files.requests) == 13
 
 
 @pytest.mark.parametrize(
-    "end", ["a 200 to a HEAD", "a 404", "a download read to its end"]
+    "end",
+    [
+        "a 200 to a HEAD",
+        "a 404",
+        "a download read to its end",
+        "a resumed download read to its end",
+    ],
 )
 def test_an_answer_had_whole_ends_the_row(part: Path, end: str) -> None:
-    # Scripted throughout: the waits outlast a link.
+    # Four failures, then the answer; then one more failure, whose wait
+    # tells the row: 2 s if it was ended, 32 s or more if not.
     time, files = _made()
-    for n in [*range(1, 10), *range(11, 20)]:
+    for n in range(1, 5):
         files.answer(n, 503)
-    if end == "a 404":
-        files.answer(10, 404)
-    else:
-        files.answer(10, 200, _whole(files), CONTENT)
-    files.answer(20, 200, _whole(files))
+    files.answer(5, 400)
     blobs = make_blobs(files, time)
+    with pytest.raises(BlobError, match="400"):
+        blobs.head(_link(files), ABOUT, never)
+    if end == "a 404":
+        files.remove(RECORD, FILE)
+    elif end == "a resumed download read to its end":
+        files.cut(6, CUT)
 
     with contextlib.suppress(BlobError):
-        _ask("GET" if end.endswith("its end") else "HEAD", blobs, _link(files), part)
+        _ask("HEAD" if end.startswith("a 200") else "GET", blobs, _link(files), part)
+    if end == "a 404":
+        files.put(RECORD, FILE, CONTENT)
+    files.answer(len(files.requests) + 1, 503)
     blobs.head(_link(files), ABOUT, never)
 
-    assert time.sleeps == ROW * 2
-    assert len(files.requests) == 20
+    assert time.sleeps[-1] == 2
 
 
 def test_a_200_cut_short_does_not_end_the_row(part: Path) -> None:
@@ -904,10 +1167,11 @@ def test_a_200_cut_short_does_not_end_the_row(part: Path) -> None:
     for n in range(1, 11):
         files.answer(n, 200, _whole(files), CONTENT[:CUT])
 
-    with pytest.raises(SyncStop, match="10 failures in a row"):
+    with pytest.raises(BlobError, match="no good answer in five tries"):
         make_blobs(files, time).download(_link(files), part, ABOUT, never)
 
-    assert time.sleeps == ROW
+    assert time.sleeps == [2, 4, 8, 16]
+    assert len(files.requests) == 5
 
 
 # Answers of another kind.
@@ -1123,6 +1387,27 @@ def _blob_errors(part: Path) -> list[BaseException]:
         )
         with pytest.raises(RuntimeError) as raised:
             _ask(method, make_blobs(files, time), _link(files), part, renew)
+        errors.append(raised.value)
+    for method in METHODS:
+        # A file given up at its fifth failure, then a stop at the tenth.
+        time, files = _made()
+        for n in range(1, 11):
+            files.fail(n)
+        blobs = make_blobs(files, time)
+        for _ in range(2):
+            with pytest.raises(RuntimeError) as raised:
+                _ask(method, blobs, _link(files), part)
+            errors.append(raised.value)
+        # A request the transport cannot send, its words the whole link.
+        time, files = _made()
+        files.fail(1, ValueError(f"{method} {files.link(RECORD, FILE)}: not sent"))
+        with pytest.raises(RuntimeError) as raised:
+            _ask(method, make_blobs(files, time), _link(files), part)
+        errors.append(raised.value)
+    for changing in (_changing_412, _changing_206, _changing_200):
+        time, files = _made(md5=False)
+        with pytest.raises(RuntimeError) as raised:
+            changing(files, time).download(_link(files), part, ABOUT, never)
         errors.append(raised.value)
     return errors
 

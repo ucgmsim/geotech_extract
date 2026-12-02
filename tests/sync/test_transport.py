@@ -13,6 +13,7 @@ import pytest
 from geotech_extract.sync.client import BASE_URL, KEY_HEADER
 from geotech_extract.sync.transport import TransportError, UrllibTransport
 from tests.sync.fake_api import KEY
+from tests.sync.fake_blobs import HOST
 from tests.sync.test_client import PAGE_QUERY
 
 # The transport of the standard library, answered by a handler in place of
@@ -181,5 +182,36 @@ def test_a_request_urllib_cannot_send_is_refused_in_words_of_its_own() -> None:
         pass
 
     assert KEY not in str(raised.value)
+    assert "?" not in str(raised.value)
+    assert raised.value.__context__ is None or raised.value.__suppress_context__
+
+
+class Unconnected(urllib.request.HTTPSHandler):
+    """Makes a request as in a run, up to the connection, which it never makes."""
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        class Connection(http.client.HTTPSConnection):
+            def connect(self) -> None:
+                raise AssertionError("a test makes no connection")
+
+        return self.do_open(Connection, req)
+
+
+@pytest.mark.parametrize(
+    "netloc", [f"u:p@{HOST}", "made%0Aup.test", "made%20up.test", "made%00up.test"]
+)
+def test_a_url_the_standard_library_refuses_is_not_sent(netloc: str) -> None:
+    # http.client's InvalidURL is no answer of the server: it would be the
+    # same at every try. It is refused as a request that cannot be sent.
+    url = f"https://{netloc}/c/MadeUpPath.pdf?sv=1&sig=MadeUpSig"
+    transport = UrllibTransport(handlers=[Unconnected()])
+
+    with (
+        pytest.raises(ValueError, match=r"cannot be sent \(InvalidURL\)") as raised,
+        transport.open("GET", url, {}, 1.0),
+    ):
+        pass
+
+    assert "sig" not in str(raised.value)
     assert "?" not in str(raised.value)
     assert raised.value.__context__ is None or raised.value.__suppress_context__

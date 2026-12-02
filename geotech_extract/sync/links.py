@@ -10,8 +10,22 @@ asked for at all, and :meth:`SignedLink.host` names its host, and nothing
 else of it, for the words of an error or a log line.
 """
 
+import re
 from dataclasses import dataclass
+from typing import NoReturn, Self, SupportsIndex
 from urllib.parse import urlsplit
+
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_NETLOC = re.compile(
+    rf"(?P<host>{_LABEL}(?:\.{_LABEL})*|\[[0-9A-Fa-f:.]+\])(?::(?P<port>[0-9]{{1,5}}))?"
+)
+"""A host name or an IPv6 address in brackets, and a port of digits if any."""
+_LONGEST_HOST_NAME = 253
+"""The most characters of a host name."""
+_LAST_PORT = 65535
+"""The highest port."""
+_NOT_REDUCED = "a signed link is neither pickled nor copied by reduction"
+"""The words of the refusal to pickle a link, which would write it out."""
 
 
 class SignedLink:
@@ -112,6 +126,56 @@ class SignedLink:
         """
         return hash(self._url)
 
+    def __reduce__(self) -> NoReturn:
+        """Refuse to be pickled: the link would be written out.
+
+        Raises
+        ------
+        TypeError
+            Always; its words hold nothing of the link.
+        """
+        raise TypeError(_NOT_REDUCED)
+
+    def __reduce_ex__(self, protocol: SupportsIndex, /) -> NoReturn:
+        """Refuse to be pickled, by any protocol: the link would be written out.
+
+        Parameters
+        ----------
+        protocol : SupportsIndex
+            The protocol asked for.
+
+        Raises
+        ------
+        TypeError
+            Always; its words hold nothing of the link.
+        """
+        raise TypeError(_NOT_REDUCED)
+
+    def __copy__(self) -> Self:
+        """Copy the link: it never changes, so the copy is the link itself.
+
+        Returns
+        -------
+        Self
+            This link.
+        """
+        return self
+
+    def __deepcopy__(self, memo: dict[int, object], /) -> Self:
+        """Copy the link deeply: the copy is the link itself.
+
+        Parameters
+        ----------
+        memo : dict[int, object]
+            What was copied already.
+
+        Returns
+        -------
+        Self
+            This link.
+        """
+        return self
+
 
 @dataclass(frozen=True)
 class LinkedFile:
@@ -149,6 +213,34 @@ def _visible_ascii(text: str) -> bool:
     return all("!" <= character <= "~" for character in text)
 
 
+def _plain_netloc(netloc: str) -> bool:
+    """Tell whether a link's netloc is a host and, if any, a port, and nothing else.
+
+    Parameters
+    ----------
+    netloc : str
+        The part of a link between ``//`` and its path.
+
+    Returns
+    -------
+    bool
+        True if it is a host name (labels of letters, digits and hyphens,
+        none beginning or ending with a hyphen, at most 253 characters; an
+        IPv4 address is one) or an IPv6 address in brackets (``urlsplit``
+        refuses one that is not an address), with a port from 1 to 65535 if
+        it names one: no user, no ``%``, nothing else.
+    """
+    match = _NETLOC.fullmatch(netloc)
+    if match is None:
+        return False
+    port = match["port"]
+    if port is not None and not 1 <= int(port) <= _LAST_PORT:
+        return False
+    # An address in brackets is checked by urlsplit, which gave the netloc.
+    host = match["host"]
+    return host.startswith("[") or len(host) <= _LONGEST_HOST_NAME
+
+
 def _askable(url: str) -> bool:
     """Tell whether a link can be asked for at all.
 
@@ -162,16 +254,16 @@ def _askable(url: str) -> bool:
     bool
         True if it is visible ASCII only (a request line cannot carry white
         space, a control character or other characters), is ``https``, and
-        names a host, with a port that is a number if it names one.
+        names a plain host (:func:`_plain_netloc`): the forms the standard
+        library would refuse to send, or would send somewhere else, are not.
     """
     if not _visible_ascii(url):
         return False
     try:
         parts = urlsplit(url)
-        parts.port  # noqa: B018 - raises ValueError for a port not a number
     except ValueError:
         return False
-    return parts.scheme == "https" and bool(parts.hostname)
+    return parts.scheme == "https" and _plain_netloc(parts.netloc)
 
 
 def _host_of(url: str) -> str:
@@ -185,12 +277,12 @@ def _host_of(url: str) -> str:
     Returns
     -------
     str
-        Its host (with its port, without a user), or ``no host`` if it names
-        none that can be read and written as it is.
+        Its host, with its port if it names one, if they are a plain host
+        (:func:`_plain_netloc`); else ``no host``, so that nothing else of
+        the link is named.
     """
     try:
         netloc = urlsplit(url).netloc
     except ValueError:
         return "no host"
-    host = netloc.rpartition("@")[2]
-    return host if host and _visible_ascii(host) else "no host"
+    return netloc if _plain_netloc(netloc) else "no host"

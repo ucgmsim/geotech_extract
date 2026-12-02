@@ -57,6 +57,59 @@ SIGNATURE = "MadeUpSignature0123"
 LIFE = 300.0
 """How long a link is good for, in seconds of the made-up clock."""
 
+UNASKABLE_NETLOCS = [
+    # Each a kind the review's probe found that the standard library refuses.
+    "madeup.t%20es7t",
+    "Jma%de$up.Mtest",
+    "m;adeup&%c00.test",
+    "m%c00adeup.t%eFst",
+    "ma(deup%B0A\\.test",
+    "Hm%2%Fadeup.te/st",
+    "ma%deup%I20.teRst",
+    "A(ma%deup.test7",
+    "m%ad^eup.tEesat",
+    "ma%deup.te+st,",
+    "ma%deup.test",
+    "ma%deuJp_.tesNt",
+    "ma%deu+p.te+st",
+    "\\ma%deup.te_st",
+    "madeup.t.es%b20t",
+    "madeu%d40p).test",
+    "ma%de/up.te&st",
+    "ma%deu!p.test%40",
+    # And the review's named forms.
+    f"u:p@{HOST}",
+    f"u@{HOST}",
+    f"sig={SIGNATURE}@{HOST}",
+    f"a@b@{HOST}",
+    "made%0Aup.test",
+    "made%20up.test",
+    "made%00up.test",
+    "made%2Fup.test",
+    "madeup.test\\c\\MadeUpBlob.pdf",
+    "madeup.test;x",
+    "madeup.test:0",
+    "madeup.test:",
+    "madeup.test:65536",
+    "madeup.test:123456",
+    f"madeup.test:sig={SIGNATURE}",
+    "[v1.x]",
+    "[madeup",
+    "[::1%eth0]",
+    "[abc]",
+    "[1:2:3:4:5:6:7:8:9]",
+    "-madeup.test",
+    "madeup-.test",
+    "madeup..test",
+    "madeup.test.",
+    "a" * 64 + ".test",
+    ".".join(["a" * 63] * 4),
+    "",
+]
+"""Netlocs of links that cannot be asked for: each a kind the standard library
+refuses to send (found by the review of task 1), or another form than a host
+name or an address with a port from 1 to 65535."""
+
 _BLOB_PATH = re.compile(r"/files/([0-9]+)/([^/]+)")
 _RANGE = re.compile(r"bytes=([0-9]+)-")
 _RESUMED = {"range", "if-match"}
