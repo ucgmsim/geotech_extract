@@ -121,8 +121,10 @@ def plan_report(
     if found:
         lines += common.wrapped(
             f"Safeguards: {len(found)} tripped. A run that carries out its plan"
-            " stops at such a plan unless it is given --allow-large-plan; a"
-            " plan-only run does not."
+            " stops at such a plan, and gex sync run --allow-large-plan, given to"
+            f" the next call within {take_up.HOURS} hours of the run's start,"
+            " carries the plan it wrote out; a plan-only run is not stopped, and"
+            " its plan is not carried out: a run without --plan-only makes its own."
         )
         for finding in found:
             lines += common.wrapped(f"this plan would be stopped: {finding}", "  ")

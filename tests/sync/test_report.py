@@ -566,7 +566,7 @@ def test_the_report_of_a_plan_is_as_it_was(store: Store, layout: SourceLayout) -
         allow_large_plan=True,
     )
 
-    # The text of plan 3's run._report, moved, word for word.
+    # The text of plan 3's run._report, moved, but the sentence on the flag.
     assert text == (
         f"gex sync run, plan only: run {run.name} of nzgd, begun\n"
         f"{NOW}. Nothing in the mirror was changed.\n"
@@ -579,8 +579,10 @@ def test_the_report_of_a_plan_is_as_it_was(store: Store, layout: SourceLayout) -
         "  1 mark: new record\n"
         "  2 actions in all\n"
         "\n"
-        "Safeguards: 1 tripped. A run that carries out its plan stops at such a plan\n"
-        "unless it is given --allow-large-plan; a plan-only run does not.\n"
+        "Safeguards: 1 tripped. A run that carries out its plan stops at such a plan,\n"
+        "and gex sync run --allow-large-plan, given to the next call within 24 hours of\n"
+        "the run's start, carries the plan it wrote out; a plan-only run is not stopped,\n"
+        "and its plan is not carried out: a run without --plan-only makes its own.\n"
         "  this plan would be stopped: made up: a finding\n"
         "  Limits (source.sync): max_archived_files 100, max_records_gone 20,\n"
         "    max_fetched_files 1000.\n"

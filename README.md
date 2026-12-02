@@ -711,8 +711,9 @@ out (the report names what it let through); if not (the folder or the
 store changed between the two calls), it writes the new plan in its place
 and stops again, for it to be read. The flag carries out only a plan an
 earlier call wrote: given when no run waits at its plan (none is
-unfinished, it is still listing, it began 24 hours ago or more, or
-`--plan-only` ended it), it is refused, asking nothing and changing
+unfinished, it is still listing, it began 24 hours ago or more, it was
+begun under other `types` than those configured now, or `--plan-only` ended
+it), it is refused, asking nothing and changing
 nothing. Taking up a run past its plan it changes nothing; with
 `--plan-only` it changes nothing either. `gex sync run --abandon` drops a
 run waiting at its plan. Apart from the safeguards, a plan the apply would

@@ -837,14 +837,17 @@ def run() -> None:
     This is the console entry point. It routes log output and warnings
     through the redacting formatter, prints any uncaught exception with
     secrets removed, and makes a termination signal (SIGTERM, and SIGHUP: a
-    terminal closed) exit cleanly.
+    terminal closed) exit cleanly; a signal ignored when the command starts
+    (``nohup`` ignores SIGHUP) stays ignored.
     """
     configure_logging()
     sys.excepthook = _redacting_excepthook
-    signal.signal(signal.SIGTERM, _exit_on_sigterm)
     # A terminal closed (SIGHUP) ends a command as SIGTERM does, so that a
-    # run of the sync records its stop.
-    signal.signal(signal.SIGHUP, _exit_on_sigterm)
+    # run of the sync records its stop; but what the caller had ignored stays
+    # ignored, so that a command run under nohup outlives its terminal.
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, _exit_on_sigterm)
     # Calling the underlying Click command, not `app()`, keeps Typer from
     # replacing the exception hook installed above.
     typer.main.get_command(app)()

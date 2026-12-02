@@ -1144,6 +1144,79 @@ def test_the_flag_needs_the_stores_plan_and_its_file_to_be_the_plan_made_again(
     assert held.read_bytes() == content(111)
 
 
+class _Stepping(FakeTime):
+    """A clock that moves on 2 s at every reading of it."""
+
+    def clock(self) -> float:
+        now = self.now
+        self.now += 2.0
+        return now
+
+
+def test_a_call_given_the_flag_at_the_deadline_reads_the_clock_once(
+    tmp_path: Path,
+) -> None:
+    # One reading 1 s before the deadline, the next 1 s after it: the
+    # refusal and the take-up must judge the same moment, or the call lists.
+    site = _site(tmp_path, max_fetched_files=0)
+    _stopped_at_its_plan(site)
+    site.time = _Stepping(utc_seconds(_started_at(site, 1)) + DAY - 1)
+    asked = len(site.nzgd.requests)
+
+    site.run(allow_large_plan=True)
+
+    assert site.runs() == [(1, model.DONE, "")]
+    assert all(path.endswith("/Files") for path in site.api_paths(asked))
+
+
+@pytest.mark.parametrize(
+    "edit",
+    ["deleted", "not a plan", "a reason edited", "a line cut"],
+)
+def test_a_plan_file_that_is_not_the_stores_plan_is_not_the_plan_written_before(
+    tmp_path: Path, edit: str
+) -> None:
+    site = _site(tmp_path, max_fetched_files=0)
+    _stopped_at_its_plan(site)
+    stored = site.actions(1)
+    path = site.run_dir() / "plan.tsv"
+    text = path.read_text(encoding="utf-8")
+    if edit == "deleted":
+        path.unlink()
+    elif edit == "not a plan":
+        path.write_text("made up\n", encoding="utf-8")
+    elif edit == "a reason edited":
+        path.write_text(text.replace("\tnew file\n", "\tstill to fetch\n", 1))
+    else:
+        path.write_text("".join(text.splitlines(keepends=True)[:-1]))
+
+    with pytest.raises(SyncStop, match="is not the plan written before"):
+        site.run(allow_large_plan=True)
+
+    assert site.files.requests == []
+    assert site.actions(1) == stored
+    assert site.plan(1) == stored
+
+
+def test_a_plan_equal_but_for_a_reason_is_not_the_plan_written_before(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, max_fetched_files=0)
+    _stopped_at_its_plan(site)
+    with Store(site.layout.store) as store:
+        store.connection_for_tests.execute(
+            "UPDATE action SET reason = 'still to fetch' WHERE run_id = 1 AND seq = 1"
+        )
+    sync_plan.write_plan(site.run_dir() / "plan.tsv", site.actions(1))
+    assert site.actions(1)[0].reason == compare.STILL_TO_FETCH
+
+    with pytest.raises(SyncStop, match="is not the plan written before"):
+        site.run(allow_large_plan=True)
+
+    assert site.files.requests == []
+    assert site.actions(1)[0].reason == compare.NEW_FILE
+
+
 def test_the_flag_on_a_run_at_fetch_takes_it_up_as_without_it(
     tmp_path: Path,
 ) -> None:

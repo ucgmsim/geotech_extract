@@ -4,6 +4,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -217,6 +218,200 @@ def test_sigterm_during_a_write_leaves_no_temporary_file(
     writer.send_signal(number)
     assert writer.wait(timeout=10) == 128 + number
     assert list(tmp_path.iterdir()) == []
+
+
+def test_run_leaves_an_ignored_hangup_and_termination_ignored(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # What nohup does: the signal is ignored before the command starts, and
+    # must stay ignored.
+    monkeypatch.setattr(sys, "argv", ["gex", "--version"])
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    before = {
+        number: signal.getsignal(number) for number in (signal.SIGHUP, signal.SIGTERM)
+    }
+    try:
+        for number in before:
+            signal.signal(number, signal.SIG_IGN)
+        with pytest.raises(SystemExit):
+            cli.run()
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+        assert signal.getsignal(signal.SIGTERM) is signal.SIG_IGN
+        capsys.readouterr()
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+"""The repository's root: the folder a child process runs in, so that it finds
+``tests``."""
+
+_HELD_UP = """
+def held_up(folder):
+    (folder / "MARKER").write_text("held up")
+    for _ in range(600):
+        if (folder / "RELEASE").exists():
+            return
+        time.sleep(0.05)
+"""
+"""What a child process does at the point a signal is sent: it says so, then
+waits until the parent lets it go on."""
+
+HANGUP_SYNC_RUN = (
+    """
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from geotech_extract import cli
+from geotech_extract.sync import run as sync_run
+from tests.sync import test_run_whole as whole
+from tests.sync.fake_blobs import HOST
+"""
+    + _HELD_UP
+    + """
+folder = Path(sys.argv[1])
+site = whole._site(folder)
+whole._first_listing(site)
+site.workspace.config_path.write_text(
+    '[source]\\nname = "nzgd"\\nroot = "' + str(site.layout.root.parent)
+    + '"\\ntypes = ["CPT"]\\n',
+    encoding="utf-8",
+)
+inner, gets = site.transport, []
+
+
+class Holding:
+    def open(self, method, url, headers, timeout):
+        if method == "GET" and urlsplit(url).netloc == HOST:
+            gets.append(url)
+            if len(gets) == 3:
+                held_up(folder)
+        return inner.open(method, url, headers, timeout)
+
+
+real = sync_run.run
+
+
+def patched(*args, **kwargs):
+    kwargs.update(transport=Holding(), clock=site.time.clock, sleep=site.time.sleep)
+    return real(*args, **kwargs)
+
+
+sync_run.run = patched
+sys.argv = ["gex", "sync", "run", str(site.workspace.root)]
+cli.run()
+"""
+)
+"""A child process: ``gex sync run`` through ``cli.run`` on the made-up site,
+held up in its third download."""
+
+HANGUP_INIT = (
+    """
+import sys
+import time
+from pathlib import Path
+
+from geotech_extract import cli
+from geotech_extract.workspace import Workspace
+"""
+    + _HELD_UP
+    + """
+folder = Path(sys.argv[1])
+real = Workspace.create
+
+
+def slow(self):
+    held_up(folder)
+    real(self)
+
+
+Workspace.create = slow
+sys.argv = ["gex", "init", str(folder / "ws")]
+cli.run()
+"""
+)
+"""A child process: ``gex init`` through ``cli.run``, held up before it makes
+the workspace."""
+
+
+def _ignore_hangups() -> None:
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+
+def _hung_up(folder: Path, script: str, *, ignored: bool) -> int:
+    """Run a child, send it SIGHUP where it is held up, and give its exit status.
+
+    With ``ignored``, SIGHUP is ignored before the command starts, as ``nohup``
+    leaves it, and the child is let go on after the signal.
+    """
+    folder.mkdir(exist_ok=True)
+    child = subprocess.Popen(
+        [sys.executable, "-c", script, str(folder)],
+        cwd=REPOSITORY,
+        env={**os.environ, "NZGD_API_KEY": KEY},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        preexec_fn=_ignore_hangups if ignored else None,  # noqa: PLW1509
+    )
+    for _ in range(1200):
+        if (folder / "MARKER").exists() or child.poll() is not None:
+            break
+        time.sleep(0.05)
+    assert (folder / "MARKER").exists(), child.communicate()[1][-2000:]
+    child.send_signal(signal.SIGHUP)
+    if ignored:
+        time.sleep(0.3)
+        (folder / "RELEASE").write_text("go on", encoding="utf-8")
+    _, err = child.communicate(timeout=120)
+    assert "Traceback" not in err, err[-2000:]
+    return child.returncode
+
+
+@pytest.mark.parametrize("ignored", [True, False], ids=["under nohup", "not ignored"])
+def test_a_hangup_ignored_before_a_sync_run_starts_stays_ignored(
+    tmp_path: Path, ignored: bool
+) -> None:
+    status = _hung_up(tmp_path, HANGUP_SYNC_RUN, ignored=ignored)
+
+    layout = SourceLayout(tmp_path / "data" / "nzgd")
+    with Store(layout.store) as store:
+        ((run_id, phase, started_at),) = store.connection_for_tests.execute(
+            "SELECT run_id, phase, started_at FROM run"
+        ).fetchall()
+    report = " ".join(
+        (
+            layout.run_dir(f"{started_at.replace('-', '').replace(':', '')}-{run_id}")
+            / "report.txt"
+        )
+        .read_text(encoding="utf-8")
+        .split()
+    )
+    if ignored:
+        assert status == 0
+        assert phase == "done"
+        assert "ended as done" in report
+    else:
+        assert status == 128 + signal.SIGHUP
+        assert phase == "fetch"
+        assert f"stopped in phase fetch: SystemExit: {128 + signal.SIGHUP}" in report
+
+
+@pytest.mark.parametrize("ignored", [True, False], ids=["under nohup", "not ignored"])
+def test_a_hangup_ignored_before_any_gex_command_starts_stays_ignored(
+    tmp_path: Path, ignored: bool
+) -> None:
+    status = _hung_up(tmp_path, HANGUP_INIT, ignored=ignored)
+
+    if ignored:
+        assert status == 0
+        assert Workspace(tmp_path / "ws").config_path.exists()
+    else:
+        assert status == 128 + signal.SIGHUP
+        assert not Workspace(tmp_path / "ws").config_path.exists()
 
 
 def ready_workspace(tmp_path: Path) -> Workspace:

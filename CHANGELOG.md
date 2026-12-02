@@ -837,7 +837,9 @@ Changes that alter what the package produces or how it is used.
   disk) is taken up where it stopped, its report saying where and why (a
   run cut off by a crash or a kill leaves its report saying it is under way
   at its phase); a closed terminal (SIGHUP) now ends any `gex` command as
-  SIGTERM does: a file in staging is not
+  SIGTERM does, unless SIGHUP was ignored when the command started (as
+  `nohup` leaves it: the command then outlives its terminal): a file in
+  staging is not
   fetched again, and nothing is moved twice or left under two names; once
   its plan is final (from the fetch on) a run is taken up whatever its age
   and with the types it began with, `--plan-only` is refused for it, and
