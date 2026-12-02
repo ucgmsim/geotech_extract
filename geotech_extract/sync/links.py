@@ -1,0 +1,196 @@
+"""A signed link to a blob, and whether it can be asked for.
+
+The API gives each file of a record a signed link to its blob in Azure's
+storage (``NzgdApi.files``): the blob's URL with a signature in its query
+(``sig=``), good for a few minutes, that lets whoever holds it read the
+blob. It is a secret: it lives in a :class:`SignedLink`, which shows nothing
+of it, and is read (:meth:`SignedLink.reveal`) only to ask for its blob
+(``sync/blobs.py``). :meth:`SignedLink.askable` tells whether a link can be
+asked for at all, and :meth:`SignedLink.host` names its host, and nothing
+else of it, for the words of an error or a log line.
+"""
+
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+
+class SignedLink:
+    """A signed link to a blob: a secret, that shows nothing of itself.
+
+    The URL of a file's blob with a signature in its query (``sig=``), good
+    for a few minutes: whoever holds it can read the blob. It is kept here
+    and nowhere else; ``str``, ``repr`` and formatting give ``<signed
+    link>``. :meth:`reveal` gives the URL, only to make a request
+    (``sync/blobs.py``).
+
+    Parameters
+    ----------
+    url : str
+        The link.
+    """
+
+    __slots__ = ("_url",)
+
+    def __init__(self, url: str) -> None:
+        """Keep a link.
+
+        Parameters
+        ----------
+        url : str
+            The link.
+        """
+        self._url = url
+
+    def reveal(self) -> str:
+        """Give the link, to make a request with it.
+
+        Returns
+        -------
+        str
+            The URL, signature and all.
+        """
+        return self._url
+
+    def askable(self) -> bool:
+        """Tell whether the link can be asked for at all.
+
+        Returns
+        -------
+        bool
+            True if it is visible ASCII only (a request line cannot carry
+            white space, a control character or other characters), is
+            ``https``, and names a host, with a port that is a number if it
+            names one.
+        """
+        return _askable(self._url)
+
+    def host(self) -> str:
+        """Name the link's host, for the words of an error or a log line.
+
+        Returns
+        -------
+        str
+            Its host (with its port, without a user), or ``no host`` if it
+            names none that can be read and written as it is.
+        """
+        return _host_of(self._url)
+
+    def __repr__(self) -> str:
+        """Name the link without showing it.
+
+        Returns
+        -------
+        str
+            ``<signed link>``.
+        """
+        return "<signed link>"
+
+    __str__ = __repr__
+
+    def __eq__(self, other: object) -> bool:
+        """Tell whether another is a signed link to the same URL.
+
+        Parameters
+        ----------
+        other : object
+            Anything.
+
+        Returns
+        -------
+        bool
+            True if it is a :class:`SignedLink` of the same URL.
+        """
+        return isinstance(other, SignedLink) and other._url == self._url
+
+    def __hash__(self) -> int:
+        """Hash the link, as equal links hash.
+
+        Returns
+        -------
+        int
+            The hash of its URL.
+        """
+        return hash(self._url)
+
+
+@dataclass(frozen=True)
+class LinkedFile:
+    """A file of a record, with the signed link to its blob.
+
+    Attributes
+    ----------
+    file_id : str
+        The file's id.
+    name : str
+        Its name, as NZGD gives it.
+    link : SignedLink
+        The link to its blob.
+    """
+
+    file_id: str
+    name: str
+    link: SignedLink
+
+
+def _visible_ascii(text: str) -> bool:
+    """Tell whether a text holds visible ASCII characters only (``!`` to ``~``).
+
+    Parameters
+    ----------
+    text : str
+        Any text.
+
+    Returns
+    -------
+    bool
+        False if it holds white space, a control character or a character
+        that is not ASCII.
+    """
+    return all("!" <= character <= "~" for character in text)
+
+
+def _askable(url: str) -> bool:
+    """Tell whether a link can be asked for at all.
+
+    Parameters
+    ----------
+    url : str
+        The link.
+
+    Returns
+    -------
+    bool
+        True if it is visible ASCII only (a request line cannot carry white
+        space, a control character or other characters), is ``https``, and
+        names a host, with a port that is a number if it names one.
+    """
+    if not _visible_ascii(url):
+        return False
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises ValueError for a port not a number
+    except ValueError:
+        return False
+    return parts.scheme == "https" and bool(parts.hostname)
+
+
+def _host_of(url: str) -> str:
+    """Name a link's host, for the words of an error or a log line.
+
+    Parameters
+    ----------
+    url : str
+        The link.
+
+    Returns
+    -------
+    str
+        Its host (with its port, without a user), or ``no host`` if it names
+        none that can be read and written as it is.
+    """
+    try:
+        netloc = urlsplit(url).netloc
+    except ValueError:
+        return "no host"
+    host = netloc.rpartition("@")[2]
+    return host if host and _visible_ascii(host) else "no host"

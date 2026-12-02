@@ -48,7 +48,7 @@ for the rest. The words of every error and log line are
 ``<METHOD> <host>: <status or kind>, <about>``, ``about`` being the
 caller's words for the file (``record 12, file <id>``); a log line may add
 what is done next. They hold no path and no query, for the link's query is
-a secret (``client.SignedLink``) and its path names the file; so the words
+a secret (``links.SignedLink``) and its path names the file; so the words
 of a ``TransportError``, which hold the path, are never passed on. An error
 is raised outside the handling of any other, so that a traceback shows no
 other.
@@ -57,22 +57,18 @@ other.
 import base64
 import hashlib
 import logging
-import os
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
-from urllib.parse import urlsplit
 
-from geotech_extract.sync.client import SignedLink
 from geotech_extract.sync.errors import SyncStop
-from geotech_extract.sync.transport import Response, Transport, TransportError
+from geotech_extract.sync.links import SignedLink
+from geotech_extract.sync.part import READ_BYTES, Part
+from geotech_extract.sync.transport import Transport, TransportError
 
 _log = logging.getLogger(__name__)
 
-_READ_BYTES = 2**20
-"""How much of a body is read at a time, at most."""
 _MOST_FAILURES = 10
 """The failure in a row that stops a :class:`Blobs`."""
 _LONGEST_BACKOFF = 300.0
@@ -147,73 +143,9 @@ def md5_of(path: Path) -> str:
     """
     digest = hashlib.md5(usedforsecurity=False)
     with path.open("rb") as file:
-        while chunk := file.read(_READ_BYTES):
+        while chunk := file.read(READ_BYTES):
             digest.update(chunk)
     return base64.b64encode(digest.digest()).decode("ascii")
-
-
-def _visible_ascii(text: str) -> bool:
-    """Tell whether a text holds visible ASCII characters only (``!`` to ``~``).
-
-    Parameters
-    ----------
-    text : str
-        Any text.
-
-    Returns
-    -------
-    bool
-        False if it holds white space, a control character or a character
-        that is not ASCII.
-    """
-    return all("!" <= character <= "~" for character in text)
-
-
-def _askable(url: str) -> bool:
-    """Tell whether a link can be asked for at all.
-
-    Parameters
-    ----------
-    url : str
-        The link.
-
-    Returns
-    -------
-    bool
-        True if it is visible ASCII only (a request line cannot carry white
-        space, a control character or other characters), is ``https``, and
-        names a host, with a port that is a number if it names one.
-    """
-    if not _visible_ascii(url):
-        return False
-    try:
-        parts = urlsplit(url)
-        parts.port  # noqa: B018 - raises ValueError for a port not a number
-    except ValueError:
-        return False
-    return parts.scheme == "https" and bool(parts.hostname)
-
-
-def _host_of(url: str) -> str:
-    """Name a link's host, for the words of an error or a log line.
-
-    Parameters
-    ----------
-    url : str
-        The link.
-
-    Returns
-    -------
-    str
-        Its host (with its port, without a user), or ``no host`` if it names
-        none that can be read and written as it is.
-    """
-    try:
-        netloc = urlsplit(url).netloc
-    except ValueError:
-        return "no host"
-    host = netloc.rpartition("@")[2]
-    return host if host and _visible_ascii(host) else "no host"
 
 
 def _whole_number(text: str | None) -> int | None:
@@ -349,7 +281,7 @@ class _Call:
             no host (or a port that is not a number). Its words name the
             host, or ``no host``, and nothing else of the link.
         """
-        if not _askable(self.link.reveal()):
+        if not self.link.askable():
             raise BlobError(self.say("the link cannot be asked for"))
 
     def say(self, kind: str) -> str:
@@ -366,7 +298,7 @@ class _Call:
             ``<METHOD> <host>: <kind>, <about>``: the link's host only, or
             ``no host``.
         """
-        return f"{self.method} {_host_of(self.link.reveal())}: {kind}, {self._about}"
+        return f"{self.method} {self.link.host()}: {kind}, {self._about}"
 
     def failed(self, kind: str) -> None:
         """Wait after a failure, or stop at the tenth in a row of the :class:`Blobs`.
@@ -457,148 +389,6 @@ class _Call:
             raise BlobError(self.say("403 (and no new link)"))
         self.link = link
         self._check()
-
-
-class _Body:
-    """A blob as a download writes it into ``part``.
-
-    What the 200 that began it said (the blob's length, ETag and MD5) and
-    what of it is written, with the hashes of that. While it has an ETag, the
-    next request asks for the rest of it; without one, for all of it.
-
-    Parameters
-    ----------
-    path : Path
-        The file it is written into.
-    """
-
-    def __init__(self, path: Path) -> None:
-        """Name the file; nothing is made yet.
-
-        Parameters
-        ----------
-        path : Path
-            The file it is written into.
-        """
-        self._path = path
-        self._file: BinaryIO | None = None
-        self.length = 0
-        self.etag: str | None = None
-        self.md5: str | None = None
-        self.have = 0
-        self._sha256 = hashlib.sha256()
-        self._md5 = hashlib.md5(usedforsecurity=False)
-
-    def rest(self) -> dict[str, str]:
-        """Give the headers of the next request.
-
-        Returns
-        -------
-        dict[str, str]
-            ``Range`` from what is had and ``If-Match`` the ETag, while there
-            is a body to go on with; else none.
-        """
-        if self.etag is None:
-            return {}
-        return {"Range": f"bytes={self.have}-", "If-Match": self.etag}
-
-    def content_range(self) -> str:
-        """Give the ``Content-Range`` of the rest, as a 206 must name it.
-
-        Returns
-        -------
-        str
-            ``bytes <have>-<length - 1>/<length>``.
-        """
-        return f"bytes {self.have}-{self.length - 1}/{self.length}"
-
-    def begin(self, length: int, etag: str, md5: str | None) -> None:
-        """Begin from nothing: the file made new at the first call, cut after.
-
-        Whatever was at the file's name before (a file, a link) is removed,
-        a link never followed, so that nothing else is written through it.
-
-        Parameters
-        ----------
-        length : int
-            The blob's length, as the 200 gives it.
-        etag : str
-            Its ETag.
-        md5 : str or None
-            Its MD5, if the 200 gives one.
-        """
-        if self._file is None:
-            self._path.unlink(missing_ok=True)
-            self._file = self._path.open("xb")
-        else:
-            self._file.seek(0)
-            self._file.truncate()
-        self.length, self.etag, self.md5 = length, etag, md5
-        self.have = 0
-        self._sha256 = hashlib.sha256()
-        self._md5 = hashlib.md5(usedforsecurity=False)
-
-    def take(self, answer: Response) -> bool:
-        """Write the body of an answer until the blob's length is had.
-
-        Parameters
-        ----------
-        answer : Response
-            The answer: a 200 or 206 of this body.
-
-        Returns
-        -------
-        bool
-            True if all of the blob is written; False if the body ended
-            short of it.
-
-        Raises
-        ------
-        TransportError
-            If the body broke off; what was read before is written.
-        """
-        assert self._file is not None, "begin() first"
-        while self.have < self.length:
-            chunk = answer.read(min(_READ_BYTES, self.length - self.have))
-            if not chunk:
-                return False
-            self._file.write(chunk)
-            self._sha256.update(chunk)
-            self._md5.update(chunk)
-            self.have += len(chunk)
-        return True
-
-    def md5_differs(self) -> bool:
-        """Tell whether the blob gave an MD5 that what is written does not have.
-
-        Returns
-        -------
-        bool
-            True if it differs; False if it is the same, or none was given.
-        """
-        written = base64.b64encode(self._md5.digest()).decode("ascii")
-        return self.md5 is not None and written != self.md5
-
-    def finish(self) -> Downloaded:
-        """Flush the file to disk and close it: all of the blob is written.
-
-        Returns
-        -------
-        Downloaded
-            What was written.
-        """
-        assert self._file is not None and self.etag is not None, "begin() first"
-        self._file.flush()
-        os.fsync(self._file.fileno())
-        self._file.close()
-        return Downloaded(
-            self.have, self._sha256.hexdigest(), self.etag, self.md5 is not None
-        )
-
-    def close(self) -> None:
-        """Close the file, if it was made."""
-        if self._file is not None:
-            self._file.close()
 
 
 class Blobs:
@@ -723,20 +513,20 @@ class Blobs:
             If ``part`` cannot be written.
         """
         call = _Call(self._row, "GET", link, about, renew)
-        body = _Body(part)
+        body = Part(part)
         try:
             return self._download(call, body)
         finally:
             body.close()
 
-    def _download(self, call: _Call, body: _Body) -> Downloaded:
+    def _download(self, call: _Call, body: Part) -> Downloaded:
         """Ask for a blob until all of it is written, or it cannot be had.
 
         Parameters
         ----------
         call : _Call
             The call.
-        body : _Body
+        body : Part
             The blob as it is written.
 
         Returns
@@ -797,7 +587,11 @@ class Blobs:
             else:
                 self._row.end()
                 if not body.md5_differs():
-                    return body.finish()
+                    body.finish()
+                    assert body.etag is not None, "a 200 began the body"
+                    return Downloaded(
+                        body.have, body.sha256(), body.etag, body.md5 is not None
+                    )
                 differences += 1
                 if differences >= _MOST_MD5_DIFFERENCES:
                     raise BlobError(call.say("the MD5 differs again"))

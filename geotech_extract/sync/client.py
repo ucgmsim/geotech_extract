@@ -39,20 +39,20 @@ what that means: never the query, a header or the body. An error raised
 while handling another is raised without it, so that a traceback does not
 show the other's words either.
 
-A signed link is a secret: it lives in a :class:`SignedLink`, which shows
-nothing of it, and is read (``SignedLink.reveal``) only to ask for its blob
-(``sync/blobs.py``).
+A signed link is a secret: it lives in a
+:class:`~geotech_extract.sync.links.SignedLink`, which shows nothing of it
+(``sync/links.py``; ``SignedLink`` and ``LinkedFile`` are named here too).
 """
 
 import json
 import logging
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import Any, NoReturn
 from urllib.parse import quote, urlsplit
 
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
+from geotech_extract.sync.links import LinkedFile, SignedLink
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import Response, Transport, TransportError, where
 
@@ -89,100 +89,6 @@ _LONGEST_WINDOW = 600.0
 remembers a request (``Store.add_request``)."""
 _SAFE = "$=,()'"
 """The characters of a parameter's value that are sent as they are."""
-
-
-class SignedLink:
-    """A signed link to a blob: a secret, that shows nothing of itself.
-
-    The URL of a file's blob with a signature in its query (``sig=``), good
-    for a few minutes: whoever holds it can read the blob. It is kept here
-    and nowhere else; ``str``, ``repr`` and formatting give ``<signed
-    link>``. :meth:`reveal` gives the URL, only to make a request
-    (``sync/blobs.py``).
-
-    Parameters
-    ----------
-    url : str
-        The link.
-    """
-
-    __slots__ = ("_url",)
-
-    def __init__(self, url: str) -> None:
-        """Keep a link.
-
-        Parameters
-        ----------
-        url : str
-            The link.
-        """
-        self._url = url
-
-    def reveal(self) -> str:
-        """Give the link, to make a request with it.
-
-        Returns
-        -------
-        str
-            The URL, signature and all.
-        """
-        return self._url
-
-    def __repr__(self) -> str:
-        """Name the link without showing it.
-
-        Returns
-        -------
-        str
-            ``<signed link>``.
-        """
-        return "<signed link>"
-
-    __str__ = __repr__
-
-    def __eq__(self, other: object) -> bool:
-        """Tell whether another is a signed link to the same URL.
-
-        Parameters
-        ----------
-        other : object
-            Anything.
-
-        Returns
-        -------
-        bool
-            True if it is a :class:`SignedLink` of the same URL.
-        """
-        return isinstance(other, SignedLink) and other._url == self._url
-
-    def __hash__(self) -> int:
-        """Hash the link, as equal links hash.
-
-        Returns
-        -------
-        int
-            The hash of its URL.
-        """
-        return hash(self._url)
-
-
-@dataclass(frozen=True)
-class LinkedFile:
-    """A file of a record, with the signed link to its blob.
-
-    Attributes
-    ----------
-    file_id : str
-        The file's id.
-    name : str
-        Its name, as NZGD gives it.
-    link : SignedLink
-        The link to its blob.
-    """
-
-    file_id: str
-    name: str
-    link: SignedLink
 
 
 class Refused(SyncStop):
