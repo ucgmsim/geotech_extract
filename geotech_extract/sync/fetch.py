@@ -51,11 +51,13 @@ by id:
 
 What stops the phase is the client's alone: the key refused, the rate limit,
 ten failures in a row (``SyncStop``); the run stays at ``FETCH`` to be taken
-up. A record stops the run so once (:func:`~geotech_extract.sync.stops.once`):
-met at a record that stopped an earlier call of the run, such a stop passes
-the record by (:data:`EVENT_NO_LINKS`, or :data:`EVENT_NOT_FETCHED` for the
-file and each of its record's files after it; ``check.EVENT_NO_BLOB`` for a
-held file checked), its files stay to fetch, and the next record is taken.
+up. A record stops the run once (:func:`~geotech_extract.sync.stops.once`)
+for the tenth failure in a row alone (``errors.FailuresInARow``): met at a
+record that stopped an earlier call of the run, it passes the record by
+(:data:`EVENT_NO_LINKS`, or :data:`EVENT_NOT_FETCHED` for the file and each
+of its record's files after it; ``check.EVENT_NO_BLOB`` for a held file
+checked), its files stay to fetch, and the next record is taken. Every other
+stop stops each call that meets it, no record passed by.
 And a folder that is not one: ``staging``, or ``staging/<record>``, a
 symbolic link or a file (``SyncStop``; the sweep removes the second); and a
 file that cannot be written into staging (``OSError``: the disk). An event
@@ -71,12 +73,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.fileio import move_new
-from geotech_extract.sync import check, folder, model, stops
-from geotech_extract.sync.blobs import BlobError, Blobs, Renew
+from geotech_extract.sync import check, folder, model, record_links, stops
+from geotech_extract.sync.blobs import BlobError, Blobs
 from geotech_extract.sync.client import NotFound, NzgdApi
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.layout import SourceLayout
-from geotech_extract.sync.links import SignedLink
 from geotech_extract.sync.model import Fetched, Run
 from geotech_extract.sync.store import Store
 
@@ -88,10 +89,10 @@ EVENT_NOT_FETCHED = "not fetched"
 """The kind of the event of a file to fetch that was not had."""
 EVENT_NO_LINKS = "links not had"
 """The kind of the event of a record whose links the API did not give."""
-EVENT_RENEWED = "links asked again"
-"""The kind of the event of a record's links asked for again, a link refused."""
 EVENT_EMPTY = "empty blob"
 """The kind of the event of a blob of length 0 that the listing gives a size."""
+EVENT_RENEWED = record_links.EVENT_RENEWED
+"""The kind of the event of a record's links asked for again, a link refused."""
 
 PART = ".part"
 """What is added to a file's place in staging while its blob is downloaded."""
@@ -491,7 +492,7 @@ class _Phase:
                 self.store, run_id, record_id, self.now, kind=EVENT_NO_LINKS
             ):
                 try:
-                    links = Links(self.api, record_id, self.note)
+                    links = record_links.Links(self.api, record_id, self.note)
                 except (NotFound, UnexpectedAnswer) as error:
                     self.note(EVENT_NO_LINKS, str(error), record_id)
                     return 0
@@ -539,7 +540,7 @@ class _Phase:
             pass  # Its files stay to fetch, each with its event.
         return count
 
-    def one(self, links: "Links", fetch: _Fetch) -> bool:
+    def one(self, links: record_links.Links, fetch: _Fetch) -> bool:
         """Fetch one file whole into its place in staging, and note it.
 
         Parameters
@@ -640,116 +641,6 @@ class _Phase:
                         sizes.setdefault((listed.record_id, entry.file_id), entry.size)
             self._sizes = sizes
         return self._sizes.get((record_id, file_id))
-
-
-Note = Callable[[str, str, int, str | None], None]
-"""Notes an event of the run: its kind, words, record and file (or None)."""
-
-
-class Links:
-    """A record's links, as the API last gave them; asked for again when one is refused.
-
-    Phase ``FETCH`` and ``gex sync verify`` ask for a record's links so.
-
-    Parameters
-    ----------
-    api : NzgdApi
-        The API.
-    record_id : int
-        The record.
-    note : Note
-        Notes the event of the links asked for again.
-    """
-
-    def __init__(self, api: NzgdApi, record_id: int, note: Note) -> None:
-        """Ask for the record's links.
-
-        Parameters
-        ----------
-        api : NzgdApi
-            The API.
-        record_id : int
-            The record.
-        note : Note
-            Notes the event of the links asked for again.
-
-        Raises
-        ------
-        NotFound
-            If the API answers 404.
-        UnexpectedAnswer
-            If its answer is not one of a record's files.
-        SyncStop
-            If the client stops the run.
-        """
-        self._api = api
-        self._record_id = record_id
-        self._note = note
-        self._links = self._ask()
-
-    def _ask(self) -> dict[str, SignedLink]:
-        """Ask the API for the record's links.
-
-        Returns
-        -------
-        dict[str, SignedLink]
-            The link of each of its files, by id.
-        """
-        return {
-            linked.file_id: linked.link for linked in self._api.files(self._record_id)
-        }
-
-    def link(self, file_id: str) -> SignedLink | None:
-        """Give a file's link, as last given.
-
-        Parameters
-        ----------
-        file_id : str
-            The file.
-
-        Returns
-        -------
-        SignedLink or None
-            Its link; None if the last answer gave none.
-        """
-        return self._links.get(file_id)
-
-    def renewal(self, file_id: str) -> Renew:
-        """Make what renews a file's link, after the file store refused it.
-
-        Parameters
-        ----------
-        file_id : str
-            The file.
-
-        Returns
-        -------
-        Renew
-            Asks for the record's links again, notes :data:`EVENT_RENEWED`,
-            and gives the file's new link: None if the API did not give the
-            links (``NotFound``, ``UnexpectedAnswer``) or gave none for it.
-            The new answer serves the record's other files too.
-        """
-
-        def renew() -> SignedLink | None:
-            """Ask for the record's links again, and give the file's.
-
-            Returns
-            -------
-            SignedLink or None
-                Its new link, if any.
-            """
-            words = "asked again after a refused link"
-            try:
-                self._links = self._ask()
-            except (NotFound, UnexpectedAnswer) as error:
-                words = f"{words}, and not had: {error}"
-                self._note(EVENT_RENEWED, words, self._record_id, file_id)
-                return None
-            self._note(EVENT_RENEWED, words, self._record_id, file_id)
-            return self._links.get(file_id)
-
-        return renew
 
 
 def fetch_all(

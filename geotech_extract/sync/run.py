@@ -111,6 +111,7 @@ from geotech_extract.sync import (
 )
 from geotech_extract.sync.blobs import Blobs
 from geotech_extract.sync.client import NzgdApi
+from geotech_extract.sync.common import ABANDONED_BY_HAND
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
 from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
 from geotech_extract.sync.listing import list_all
@@ -140,8 +141,6 @@ were before :mod:`~geotech_extract.sync.take_up` held the rule)."""
 
 _log = logging.getLogger(__name__)
 
-ABANDONED_BY_HAND = "abandoned by hand"
-"""The note, and the kind of the event, of a run ended by ``--abandon``."""
 _NOTHING_TO_ABANDON = (
     f"no run is unfinished: --abandon ends the run of {common.RUN_COMMAND} that"
     " has not ended, and none waits; nothing was changed"

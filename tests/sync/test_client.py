@@ -19,7 +19,7 @@ from geotech_extract.sync.client import (
     SignedLink,
     sendable_key,
 )
-from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
+from geotech_extract.sync.errors import FailuresInARow, SyncStop, UnexpectedAnswer
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import Response, TransportError
 from tests.sync.fake_api import (
@@ -402,6 +402,7 @@ def test_a_request_the_transport_cannot_send_stops_in_one_line_once(
         assert secret not in words
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None or raised.value.__suppress_context__
+    assert not isinstance(raised.value, FailuresInARow)
     assert len(sent) == 1
     assert time.sleeps == []
 
@@ -566,6 +567,30 @@ def test_ten_failures_in_a_row_stop(store: Store) -> None:
 
     assert time.sleeps == [2, 4, 8, 16, 32, 64, 128, 256, 300]
     assert len(fake.requests) == 10
+
+
+def test_the_tenth_failure_in_a_row_is_a_stop_of_its_own_class(store: Store) -> None:
+    fake = FakeNzgd(_records(3))
+    for n in range(1, 11):
+        fake.answer(n, 500)
+
+    with pytest.raises(FailuresInARow, match="10 failures in a row"):
+        make_api(fake, store, FakeTime()).count()
+
+
+@pytest.mark.parametrize("retry_after", [None, "7200"])
+def test_a_stop_for_a_429_is_not_one_of_failures_in_a_row(
+    store: Store, retry_after: str | None
+) -> None:
+    fake = FakeNzgd(_records(3))
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    for n in (1, 2, 3):
+        fake.answer(n, 429, headers)
+
+    with pytest.raises(SyncStop, match="429") as raised:
+        make_api(fake, store, FakeTime()).count()
+
+    assert not isinstance(raised.value, FailuresInARow)
 
 
 def test_an_answer_ends_the_row_of_failures(store: Store) -> None:
@@ -1006,7 +1031,12 @@ def _errors(store: Store) -> list[BaseException]:
 def test_no_error_carries_the_key_or_the_query(store: Store) -> None:
     errors = _errors(store)
 
-    assert {type(error) for error in errors} == {Refused, SyncStop, UnexpectedAnswer}
+    assert {type(error) for error in errors} == {
+        Refused,
+        SyncStop,
+        FailuresInARow,
+        UnexpectedAnswer,
+    }
     for error in errors:
         assert str(error).startswith("GET api.nzgd.org.nz/v1/Investigation")
         assert repr(error) == f"{type(error).__name__}({str(error)!r})"

@@ -17,12 +17,21 @@ is held and the call is refused, nothing made. The source's lock is held
 exclusively for the whole call, and the store opened. A verify is refused,
 nothing asked, while a run of kind ``run`` or ``baseline`` has not ended,
 at any phase (``common.refuse_while_another_waits``); a ``gex sync run`` does
-not wait for a verify. The key is read from ``NZGD_API_KEY``. The run of kind
-``verify`` that has not ended is taken up, whatever its age, with the types
-it began with and the event ``taken up`` (``--replace-uploads`` then holds
-from where the pass stands); else one is begun, by ``Store.begin_run``, with
-the configured types, and set to phase ``FETCH`` (a verify lists nothing).
-A stop from there on is noted as below.
+not wait for a verify. The run of kind ``verify`` that has not ended is
+taken up, whatever its age, with the event ``taken up`` (``--replace-uploads``
+then holds from where the pass stands), but only under the types it began
+with: under others it is refused, nothing asked and no key read, in one line
+that names its types, how far it is and the two ways on (:func:`abandon`, or
+the command given from a workspace of its types). Else one is begun, by
+``Store.begin_run``, with the configured types. The key is read from
+``NZGD_API_KEY``, and the verify set to phase ``FETCH`` (a verify lists
+nothing). A stop from there on is noted as below.
+
+**Abandoning** (:func:`abandon`, ``--abandon``, alone): the verify that has
+not ended is ended as stopped, its note and its event
+``common.ABANDONED_BY_HAND``, under the source's lock, with no key read and
+no request; what it marked to fetch stays marked, and the next verify begins
+a new pass. A verify moves nothing, so it can be abandoned at any point.
 
 **The pass**, in ascending id, over the records ``Store.records_to_check``
 gives (``LISTED``, of the verify's types, holding a file ``HELD`` never
@@ -36,10 +45,10 @@ the API in any 300 s, counted in the store); not had (``NotFound``,
 ``UnexpectedAnswer``): ``fetch.EVENT_NO_LINKS``, and its files stay
 unchecked, for the next pass; else each file is checked
 (``check.check_held``), a link the file store refuses being renewed by
-asking for the record's links again (``fetch.EVENT_RENEWED``, by
-``fetch.Links``). Then the event :data:`EVENT_RECORD_CHECKED`. What a record
-or a file cannot give is an event, and the pass goes on. A request to the
-file store is not counted by the limiter.
+asking for the record's links again (``record_links.EVENT_RENEWED``, by
+``record_links.Links``). Then the event :data:`EVENT_RECORD_CHECKED`. What a
+record or a file cannot give is an event, and the pass goes on. A request to
+the file store is not counted by the limiter.
 
 ``records`` (``--records N``) ends the call once N records were asked for in
 it: the verify stays unfinished, and the next call goes on after the last
@@ -52,11 +61,13 @@ unfinished: an event ``stopped`` says why, where the store can still be
 written (``common.note_stop``), its report says so, and the exception goes
 on to the caller. A stop in the middle of a record has that record asked for
 again by the next call, but not its files already checked. A record stops a
-verify so once (:func:`~geotech_extract.sync.stops.once`): a stop of the site
-met at a record that stopped an earlier call passes it by
-(``fetch.EVENT_NO_LINKS``, or ``check.EVENT_NO_BLOB`` for the file and each
-file after it), it gets its :data:`EVENT_RECORD_CHECKED`, and the pass goes
-on; its files stay unchecked, for the next pass.
+verify so once (:func:`~geotech_extract.sync.stops.once`) for the tenth
+failure in a row alone (``errors.FailuresInARow``): met at a record that
+stopped an earlier call, it passes the record by (``fetch.EVENT_NO_LINKS``,
+or ``check.EVENT_NO_BLOB`` for the file and each file after it), the record
+gets its :data:`EVENT_RECORD_CHECKED`, and the pass goes on; its files stay
+unchecked, for the next pass. Every other stop stops each call that meets
+it, no record passed by.
 
 **What is written**: the report
 (:func:`~geotech_extract.sync.verify_report.verify_report`) and the log (the
@@ -81,6 +92,7 @@ from geotech_extract.sync import (
     common,
     fetch,
     model,
+    record_links,
     stops,
     times,
     verify_report,
@@ -95,14 +107,20 @@ from geotech_extract.sync.transport import Transport
 from geotech_extract.sync.verify_report import EVENT_RECORD_CHECKED
 from geotech_extract.workspace import Workspace
 
-__all__ = ["EVENT_RECORD_CHECKED", "RECORDS_AT_A_TIME", "verify"]
-"""The command, how many records it reads at a time, and the kind of its event of
-a record (kept in :mod:`~geotech_extract.sync.verify_report`, which counts it)."""
+__all__ = ["EVENT_RECORD_CHECKED", "RECORDS_AT_A_TIME", "abandon", "verify"]
+"""The commands, how many records a pass reads at a time, and the kind of its event
+of a record (kept in :mod:`~geotech_extract.sync.verify_report`, which counts it)."""
 
 _log = logging.getLogger(__name__)
 
 RECORDS_AT_A_TIME = 1000
 """How many records a pass reads from the store at a time."""
+ABANDON_COMMAND = f"{common.VERIFY_COMMAND} --abandon"
+"""The command that ends the verify that has not ended."""
+_NOTHING_TO_ABANDON = (
+    f"no verify is unfinished: {ABANDON_COMMAND} ends the verify that has not"
+    " ended, and none waits; nothing was asked, and no run was changed"
+)
 
 
 def verify(
@@ -151,9 +169,10 @@ def verify(
         ``source.types`` is not set as it must be. Nothing is made.
     SyncStop
         If there is no store (nothing is made), a run or a baseline has not
-        ended (nothing is asked), the key holds a character a request header
-        cannot carry (nothing is asked, no verify begun), or the verify must
-        stop (the API refuses the key, the client stops).
+        ended, or the verify not ended is of other types than those
+        configured (nothing is asked), the key holds a character a request
+        header cannot carry (nothing is asked, no verify begun), or the
+        verify must stop (the API refuses the key, the client stops).
     LockHeldError
         If another holds the source's lock. Nothing is asked.
     MissingSecretError
@@ -181,6 +200,9 @@ def verify(
         Store(layout.store) as store,
     ):
         common.refuse_while_another_waits(store, model.KIND_VERIFY)
+        unfinished = store.unfinished_run(model.KIND_VERIFY)
+        if unfinished is not None and unfinished.types != types:
+            raise SyncStop(_of_other_types(store, unfinished, types))
         key = common.read_key()
 
         def now() -> str:
@@ -193,7 +215,6 @@ def verify(
             """
             return times.utc_text(clock())
 
-        unfinished = store.unfinished_run(model.KIND_VERIFY)
         current = unfinished or store.begin_run(
             model.KIND_VERIFY, geotech_extract.__version__, now(), types=types
         )
@@ -222,10 +243,125 @@ def verify(
                 if records is None
                 else f", at most {common.counted(records, 'record')} in this call",
             )
-            line = verifying.carry_out(
-                records, types=types, taken_up=unfinished is not None
-            )
+            line = verifying.carry_out(records, taken_up=unfinished is not None)
     say(line)
+
+
+def _of_other_types(store: Store, unfinished: Run, types: tuple[str, ...]) -> str:
+    """Say why a verify of other types than those configured is not taken up.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    unfinished : Run
+        The verify that has not ended.
+    types : tuple[str, ...]
+        The configured types of record, sorted, each once.
+
+    Returns
+    -------
+    str
+        The words: the verify, its types, how far it is, and the two ways
+        on.
+    """
+    checked = verify_report.counts(store, unfinished.run_id).records
+    last = store.last_record_of(unfinished.run_id, EVENT_RECORD_CHECKED)
+    return (
+        f"verify {unfinished.name}, begun {unfinished.started_at}, checks the"
+        f" records of the types {common.named_types(unfinished.types)} and is"
+        f" unfinished: {common.counted(checked, 'record')} checked so far, the"
+        f" last record {'none yet' if last is None else last}. The configured"
+        f" types are {common.named_types(types)}: it is not taken up under"
+        f" them, and nothing was asked. {ABANDON_COMMAND} ends it (what it"
+        f" marked to fetch stays marked), and the next {common.VERIFY_COMMAND}"
+        f" begins a pass of the configured types; or {common.VERIFY_COMMAND},"
+        " given from a workspace of the types"
+        f" {common.named_types(unfinished.types)}, goes on with it"
+    )
+
+
+def abandon(
+    workspace: Workspace,
+    config: RunConfig,
+    *,
+    others: bool,
+    clock: Callable[[], float] = time.time,
+) -> None:
+    """End the verify that has not ended, as stopped: what it marked stays marked.
+
+    Under the source's lock, with no key read and no request: the verify is
+    ended as ``STOPPED``, its note and the kind of an event
+    ``common.ABANDONED_BY_HAND``; its report says so, and its log; one line
+    on standard output says how far it got. Nothing it marked to fetch is
+    unmarked: the next ``gex sync run`` fetches it. The next
+    ``gex sync verify`` begins a new pass, with the configured types.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace whose configuration names the source.
+    config : RunConfig
+        Its configuration.
+    others : bool
+        Whether ``--records`` or ``--replace-uploads`` was given beside
+        ``--abandon``.
+    clock : Callable[[], float]
+        The time, in seconds since the epoch.
+
+    Raises
+    ------
+    ConfigError
+        If the source is not ``nzgd``, or ``source.root`` or
+        ``source.types`` is not set as it must be. Nothing is made.
+    SyncStop
+        If another flag is given, there is no store (nothing is made), or no
+        verify is unfinished: in one line, nothing asked and no run changed.
+    LockHeldError
+        If another holds the source's lock.
+    StoreError
+        If the store cannot be opened or refuses a write.
+    """
+    common.check_source(workspace, config)
+    layout = source_layout(workspace, config)
+    configured_types(config)  # A configuration without types is refused.
+    if others:
+        raise SyncStop(
+            "--abandon is given alone: it ends the verify that has not ended,"
+            " and --records and --replace-uploads are for a verify that goes on;"
+            " nothing was asked, and no run was changed"
+        )
+    if not layout.store.is_file():
+        raise SyncStop(_NOTHING_TO_ABANDON)
+    with (
+        hold(layout.lock, shared=False, holder=f"{ABANDON_COMMAND} {workspace.root}"),
+        Store(layout.store) as store,
+    ):
+        unfinished = store.unfinished_run(model.KIND_VERIFY)
+        if unfinished is None:
+            raise SyncStop(_NOTHING_TO_ABANDON)
+        name = unfinished.name
+        checked = verify_report.counts(store, unfinished.run_id).records
+        run_dir = layout.run_dir(name)
+        now = times.utc_text(clock())
+        store.end_run(
+            unfinished.run_id, model.STOPPED, now, note=common.ABANDONED_BY_HAND
+        )
+        words = (
+            f"the verify was abandoned by {ABANDON_COMMAND}: it is ended as"
+            " stopped; what it marked to fetch stays marked, and the next"
+            f" {common.VERIFY_COMMAND} begins a new pass"
+        )
+        store.add_event(unfinished.run_id, common.ABANDONED_BY_HAND, words, now=now)
+        if run_dir.is_dir():
+            with common.run_log(run_dir / common.LOG_FILE):
+                _log.info("verify %s: %s", name, words)
+                verify_report.write_stopped(store, unfinished, layout, stopped=words)
+    say(
+        f"verify {name} abandoned: it is ended as stopped, after"
+        f" {common.counted(checked, 'record')} checked; what it marked to fetch"
+        f" stays marked, and the next {common.VERIFY_COMMAND} begins a new pass"
+    )
 
 
 @dataclass
@@ -259,9 +395,7 @@ class _Verifying:
     replace_uploads: bool
     now: Callable[[], str]
 
-    def carry_out(
-        self, records: int | None, *, types: tuple[str, ...], taken_up: bool
-    ) -> str:
+    def carry_out(self, records: int | None, *, taken_up: bool) -> str:
         """Take the verify up, make as much of the pass as the call is given, report.
 
         Parameters
@@ -269,8 +403,6 @@ class _Verifying:
         records : int or None
             How many records the call asks for at most; None for all that
             are left.
-        types : tuple[str, ...]
-            The configured types of record, sorted, each once.
         taken_up : bool
             Whether the verify was begun by an earlier call.
 
@@ -287,7 +419,7 @@ class _Verifying:
             and its report says so.
         """
         try:
-            self._take_up(types, taken_up=taken_up)
+            self._take_up(taken_up=taken_up)
             asked, done = self._pass(records)
             run = self.run
             if not done:
@@ -322,18 +454,15 @@ class _Verifying:
             raise
         return line
 
-    def _take_up(self, types: tuple[str, ...], *, taken_up: bool) -> None:
+    def _take_up(self, *, taken_up: bool) -> None:
         """Set the verify to phase ``FETCH``, noting its take-up if it was begun before.
 
         Parameters
         ----------
-        types : tuple[str, ...]
-            The configured types of record, sorted, each once.
         taken_up : bool
             Whether the verify was begun by an earlier call: it is taken up
-            whatever its age and its types, with the event ``taken up``, and a
-            warning in its log if it checks other types than those configured
-            now.
+            whatever its age, with the event ``taken up`` (its types are
+            those configured: a verify of others is refused before).
         """
         run, at = self.run, self.now()
         if taken_up:
@@ -341,20 +470,6 @@ class _Verifying:
             words = f"at phase {run.phase}, " + (
                 "before its first record" if last is None else f"after record {last}"
             )
-            if run.types != types:
-                differ = (
-                    "it checks the records of the types"
-                    f" {common.named_types(run.types)}, as when it began; the"
-                    f" configured types are now {common.named_types(types)}, which"
-                    " the next verify checks"
-                )
-                words += f"; {differ}"
-                _log.warning(
-                    "verify %s, begun at %s, is taken up: %s",
-                    run.name,
-                    run.started_at,
-                    differ,
-                )
             self.store.add_event(run.run_id, common.EVENT_TAKEN_UP, words, now=at)
         if run.phase != model.FETCH:
             self.store.set_phase(run.run_id, model.FETCH)
@@ -464,7 +579,7 @@ class _Verifying:
             self.store, run_id, record_id, self.now, kind=fetch.EVENT_NO_LINKS
         ):
             try:
-                links = fetch.Links(self.api, record_id, self.note)
+                links = record_links.Links(self.api, record_id, self.note)
             except (NotFound, UnexpectedAnswer) as error:
                 self.note(fetch.EVENT_NO_LINKS, str(error), record_id)
                 return "its links were not had: its held files stay unchecked"

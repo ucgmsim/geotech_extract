@@ -58,6 +58,9 @@ EVENT_LET_THROUGH = "safeguards let through"
 """The kind of the event of a safeguard a plan trips, let through by
 ``--allow-large-plan``: one a safeguard, its words the finding."""
 
+ABANDONED_BY_HAND = "abandoned by hand"
+"""The note, and the kind of the event, of a run or a verify ended by ``--abandon``."""
+
 RUN_COMMAND = "gex sync run"
 """The command of a run of kind ``run``."""
 BASELINE_COMMAND = "gex sync baseline"

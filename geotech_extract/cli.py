@@ -736,10 +736,11 @@ def sync_baseline_command(
     "in the mirror, the archive or staging/ is changed. All of NZGD is some 33 "
     "hours of requests: a verify can be stopped anywhere, and the next gex sync "
     "verify takes it up, whatever its age, and goes on after the last record "
-    "checked. A record whose requests fail for good stops a verify once: the "
-    "next call passes it by. It is refused while a gex sync run or baseline has "
-    "not ended; a run does not wait for it. The API key is read from "
-    "NZGD_API_KEY.",
+    "checked; but not under other types than its own: from a workspace of "
+    "others it is refused, and --abandon ends it. A record whose requests fail "
+    "for good stops a verify once: the next call passes it by. It is refused "
+    "while a gex sync run or baseline has not ended; a run does not wait for it. "
+    "The API key is read from NZGD_API_KEY.",
 )
 def sync_verify_command(
     workspace: WorkspaceArgument,
@@ -763,6 +764,16 @@ def sync_verify_command(
             "passed by before it only in the next pass).",
         ),
     ] = False,
+    abandon: Annotated[
+        bool,
+        typer.Option(
+            "--abandon",
+            help="End the verify that has not ended, as stopped, whatever its "
+            "types: no key is read and no request made, and what it marked to "
+            "fetch stays marked. The next gex sync verify begins a new pass. "
+            "Given alone.",
+        ),
+    ] = False,
 ) -> None:
     """Check held files never checked against their blobs; mark those that differ.
 
@@ -774,6 +785,9 @@ def sync_verify_command(
         End the call once this many records were asked for; None for all.
     replace_uploads : bool
         Mark each upload as it was to fetch, as a file that differs.
+    abandon : bool
+        End the verify that has not ended, alone
+        (:func:`~geotech_extract.sync.verify.abandon`).
 
     Raises
     ------
@@ -782,13 +796,18 @@ def sync_verify_command(
     typer.Exit
         With status 1, after printing a one-line message, if the
         configuration is missing or cannot be used, there is no store, a run
-        or a baseline has not ended, the source is held by another, the key
-        is not set, the verify stops, or the store, the network or the
-        filesystem fails (see :func:`_sync_errors`).
+        or a baseline has not ended, the verify not ended is of other types,
+        the source is held by another, the key is not set, the verify stops
+        or is not abandoned, or the store, the network or the filesystem
+        fails (see :func:`_sync_errors`).
     """
     target = Workspace(workspace)
     with _sync_errors():
         config = load_config(target.config_path)
+        if abandon:
+            others = records is not None or replace_uploads
+            sync_verify.abandon(target, config, others=others)
+            return
         sync_verify.verify(
             target, config, records=records, replace_uploads=replace_uploads
         )

@@ -33,7 +33,8 @@ What an answer means:
 - A 5xx, or no answer at all
   (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8, ...
   seconds (at most 300) and asks again; the tenth such failure in a row is
-  :class:`SyncStop`. Any answer ends the row.
+  :class:`~geotech_extract.sync.errors.FailuresInARow`, the one stop a record
+  stops a run once for (``sync/stops.py``). Any answer ends the row.
 - Any other status (a redirect among them) is :class:`UnexpectedAnswer`.
 - A request the transport cannot send at all (its ``ValueError``: an
   address of a proxy in the environment that cannot be read, say) is
@@ -57,7 +58,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, NoReturn
 from urllib.parse import quote, urlsplit
 
-from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
+from geotech_extract.sync.errors import FailuresInARow, SyncStop, UnexpectedAnswer
 from geotech_extract.sync.links import LinkedFile, SignedLink
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import Response, Transport, TransportError, where
@@ -727,9 +728,11 @@ class NzgdApi:
         UnexpectedAnswer
             If the API answers with a status that is not expected, or a body
             longer than :data:`MOST_BODY_BYTES`.
+        FailuresInARow
+            At the tenth failure in a row.
         SyncStop
-            At the third 429 of this client, or the tenth failure in a row;
-            or at once if the transport cannot send the request (its
+            At the third 429 of this client, or one that asks for more than
+            an hour; or at once if the transport cannot send the request (its
             ``ValueError``), in words of its own.
         StoreError
             If the limiter's store cannot be read or written.
@@ -846,12 +849,14 @@ class NzgdApi:
 
         Raises
         ------
-        SyncStop
+        FailuresInARow
             At the tenth failure in a row.
         """
         self._failures += 1
         if self._failures >= _MOST_FAILURES:
-            raise SyncStop(f"{request}: {kind}; {self._failures} failures in a row")
+            raise FailuresInARow(
+                f"{request}: {kind}; {self._failures} failures in a row"
+            )
         delay = min(2.0**self._failures, _LONGEST_BACKOFF)
         _log.warning(
             "%s; asking again in %.0f s (failure %d in a row)",

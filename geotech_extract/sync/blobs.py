@@ -32,7 +32,7 @@ What an answer means, to either:
   fifth such failure in a row of one call gives that file up
   (:class:`BlobError`, ``no good answer in five tries``): one blob that
   always fails is passed by. The tenth in a row of a :class:`Blobs`, over
-  all its calls, is :class:`~geotech_extract.sync.errors.SyncStop`: an
+  all its calls, is :class:`~geotech_extract.sync.errors.FailuresInARow`: an
   outage, the one stop here, met within two files. The row ends at an
   answer had whole: a HEAD's 200, a download's 200 or 206 read to its end,
   a 404.
@@ -70,7 +70,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.errors import FailuresInARow
 from geotech_extract.sync.links import SignedLink
 from geotech_extract.sync.part import READ_BYTES, Part
 from geotech_extract.sync.transport import Transport, TransportError
@@ -217,14 +217,14 @@ class _Row:
 
         Raises
         ------
-        SyncStop
+        FailuresInARow
             At the tenth failure in a row of the :class:`Blobs`.
         BlobError
             At the fifth failure in a row of the call: the file is given up.
         """
         self._failures += 1
         if self._failures >= _MOST_FAILURES:
-            raise SyncStop(say(f"{kind} ({self._failures} failures in a row)"))
+            raise FailuresInARow(say(f"{kind} ({self._failures} failures in a row)"))
         if tries >= _MOST_TRIES:
             raise BlobError(say("no good answer in five tries"))
         delay = min(2.0**self._failures, _LONGEST_BACKOFF)
@@ -330,7 +330,7 @@ class _Call:
 
         Raises
         ------
-        SyncStop
+        FailuresInARow
             At the tenth failure in a row of the :class:`Blobs`.
         BlobError
             At the fifth failure in a row of this call.
@@ -397,7 +397,7 @@ class _Call:
         BlobError
             For a 404, the third 403 of the call, a 403 without a new link,
             or a status not expected.
-        SyncStop
+        FailuresInARow
             At the tenth failure in a row (a 5xx, a 429) of the
             :class:`Blobs`.
         """
@@ -488,7 +488,7 @@ class Blobs:
         ------
         BlobError
             If the blob cannot be had now (see the module).
-        SyncStop
+        FailuresInARow
             At the tenth failure in a row of this :class:`Blobs`.
         """
         call = _Call(self._row, "HEAD", link, about, renew)
@@ -553,7 +553,7 @@ class Blobs:
         ------
         BlobError
             If the blob cannot be had now (see the module).
-        SyncStop
+        FailuresInARow
             At the tenth failure in a row of this :class:`Blobs`.
         OSError
             If ``part`` cannot be written.
@@ -630,7 +630,7 @@ class Blobs:
         ------
         BlobError
             If the blob cannot be had now.
-        SyncStop
+        FailuresInARow
             At the tenth failure in a row of this :class:`Blobs`.
         """
         differences = 0

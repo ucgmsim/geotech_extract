@@ -3,7 +3,8 @@
 A :class:`SyncStop` stops a run for a person to look: its words say why.
 The client's own refusal (``client.Refused``) and the failures that are not
 stops are the client's (``client.NotFound``) and the transport's
-(``transport.TransportError``).
+(``transport.TransportError``). :class:`FailuresInARow`, the tenth failure
+in a row of a client, is the only stop a record stops a run once for.
 """
 
 
@@ -13,6 +14,15 @@ class SyncStop(RuntimeError):  # noqa: N818 - the run stops; not a fault of the 
 
 class UnexpectedAnswer(SyncStop):
     """Raised for an answer of a status, or a body of a shape, not expected."""
+
+
+class FailuresInARow(SyncStop):
+    """Raised at the tenth failure in a row of a client of the API or of the file store.
+
+    A failure is an error of the server (a 5xx; a 429 of the file store) or
+    no answer at all. It is the one stop a record stops a run, or a verify,
+    once for (``sync/stops.py``): every other stops each call that meets it.
+    """
 
 
 class ListingInDoubt(SyncStop):

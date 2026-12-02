@@ -2006,6 +2006,38 @@ def test_two_records_broken_for_good_end_a_run_in_three_calls(tmp_path: Path) ->
     assert [phase for _, phase, _ in site.runs()] == [model.DONE]
 
 
+@pytest.mark.parametrize(
+    ("how", "words", "per_call"),
+    [
+        ("429 7200", "429; the API asks this client to wait 7200 s", 1),
+        ("429 10", "429; the API has asked this client to slow down 3 times", 3),
+        ("unsendable", "the request cannot be sent", 1),
+    ],
+)
+def test_a_stop_not_of_failures_in_a_row_stops_every_run_call_and_passes_none_by(
+    tmp_path: Path, how: str, words: str, per_call: int
+) -> None:
+    # The reviewer's slow_down.py: the API answers 429 to every request for
+    # links (or the request cannot be sent). Each call asks for record 1
+    # alone, and stops with the client's own words; no record is passed by,
+    # and the run never ends as done with nothing fetched.
+    site = _site(tmp_path)
+    breaking = _eight_to_fetch(site)
+    breaking.down = how
+
+    for _ in range(5):
+        asked = len(breaking.requests)
+        with pytest.raises(SyncStop, match=words):
+            site.run()
+        assert breaking.links_asked(asked) == [1] * per_call
+        site.time.now += 60
+
+    assert _records_of(site, common.EVENT_STOPPED_AT) == []
+    assert _passed_by(site) == []
+    assert [phase for _, phase, _ in site.runs()] == [model.FETCH]
+    assert site.files.requests == []
+
+
 def test_with_the_whole_site_down_each_run_call_passes_one_more_record_by(
     tmp_path: Path,
 ) -> None:

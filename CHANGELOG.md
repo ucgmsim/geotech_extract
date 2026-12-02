@@ -874,10 +874,18 @@ Changes that alter what the package produces or how it is used.
   wait for it. A record whose requests fail for good (ten failures in a
   row, or no answer) stops a verify, and a run in its fetch, once: the stop
   is noted at the record, and the next call passes the record by and goes
-  on (its files stay unchecked, or to fetch). A record whose links NZGD
-  refuses (401, 403) while it still answers the count is a record whose
-  links were not had, and no stop; the key refused for everything stops
-  every call, as before. See
+  on (its files stay unchecked, or to fetch). That stop alone: a request
+  to slow down that stops the client (the third 429, or one that asks for
+  more than an hour), a request that cannot be sent, and the key refused
+  for everything stop every call at the same record, and pass nothing by.
+  A record whose links NZGD refuses (401, 403) while it still answers the
+  count is a record whose links were not had, and no stop. A verify not
+  ended is taken up only under the types it began with: from a workspace
+  of other `types` it is refused, asking nothing, in one line that names
+  its types, how far it is and the ways on; `gex sync verify <workspace>
+  --abandon` (alone) ends it as stopped, with no key and no request, what
+  it marked staying marked, and the next verify begins a new pass. Its one
+  line names the types of its records. See
   "Checking held files against NZGD's file store" in the README.
 - `gex sync run <workspace> --plan-only` lists every record of NZGD with
   its files through NZGD's API, compares the listing with the sync's store

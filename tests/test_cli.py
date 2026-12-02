@@ -1640,6 +1640,26 @@ def test_gex_sync_verify_checks_the_held_files_and_says_so_in_one_line(
     assert [request.method for request in site.blobs.requests[asked:]] == ["HEAD"]
 
 
+def test_gex_sync_verify_abandon_is_given_alone_and_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    site = _made_up_site(monkeypatch)
+    monkeypatch.delenv("NZGD_API_KEY")
+
+    beside = runner.invoke(
+        app, ["sync", "verify", str(ws.root), "--abandon", "--records", "2"]
+    )
+    alone = runner.invoke(app, ["sync", "verify", str(ws.root), "--abandon"])
+
+    _assert_one_line(beside)
+    assert "--abandon is given alone" in beside.output
+    _assert_one_line(alone)
+    assert "no verify is unfinished" in alone.output
+    assert site.nzgd.requests == []
+    assert "--abandon" in _help("sync", "verify")
+
+
 def test_gex_sync_verify_without_a_store_ends_with_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

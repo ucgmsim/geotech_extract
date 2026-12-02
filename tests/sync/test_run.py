@@ -313,7 +313,7 @@ def test_a_run_stopped_in_the_listing_is_taken_up_where_it_stopped(
     log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
     assert "stopped in phase list" in log
     report = _flat(site.report())
-    assert "stopped: in phase list, SyncStop:" in report
+    assert "stopped: in phase list, FailuresInARow:" in report
     assert "10 failures in a row" in report
 
 

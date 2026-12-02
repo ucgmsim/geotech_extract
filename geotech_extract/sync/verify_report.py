@@ -7,7 +7,8 @@ stop. In this order:
 
 1. the head: the verify, when it began and of which types, and ``ended as
    done``, ``is unfinished`` or ``stopped: <words>``; and what the next
-   ``gex sync verify`` does with it;
+   ``gex sync verify`` does with it (takes it up, or, once it is ended,
+   begins a new pass);
 2. the counts of the whole pass, over all its calls, from its events,
    counted by the store, each record and each file once (:func:`counts`):
    the records checked and those whose links the API did not give
@@ -207,9 +208,14 @@ def _head(store: Store, run: Run, stopped: str | None) -> list[str]:
     )
     goes_on += f" A {common.RUN_COMMAND} does not wait for it."
     if stopped is not None:
-        return common.wrapped(f"{begun} stopped: {stopped}") + common.wrapped(
-            f"It is left unfinished. {goes_on}"
-        )
+        unfinished = store.unfinished_run(model.KIND_VERIFY)
+        if unfinished is None or unfinished.run_id != run.run_id:
+            goes_on = (
+                f"It is ended: the next {common.VERIFY_COMMAND} begins a new pass."
+            )
+        else:
+            goes_on = f"It is left unfinished. {goes_on}"
+        return common.wrapped(f"{begun} stopped: {stopped}") + common.wrapped(goes_on)
     return common.wrapped(
         f"{begun} is unfinished: the call that wrote this report asked for the"
         f" records it was given (--records). {goes_on}"
@@ -324,8 +330,8 @@ def write_end(store: Store, run: Run, layout: SourceLayout, *, asked: int) -> st
     str
         ``verify <name> ended as done: <n> records checked, <what was
         found>``, or ``verify <name> is unfinished: <n> records checked in
-        this call, the last record <id>; ...``; then ``; the report is
-        <path>``.
+        this call, the last record <id>; ...``; then ``; the types of its
+        records: <types>; the report is <path>``.
 
     Raises
     ------
@@ -350,6 +356,7 @@ def write_end(store: Store, run: Run, layout: SourceLayout, *, asked: int) -> st
             f" {common.VERIFY_COMMAND} goes on after it. So far"
             f" {common.counted(found.records, 'record')} checked, {found.line()}"
         )
+    line += f"; the types of its records: {common.named_types(run.types)}"
     _log.info("%s", line)
     return f"{line}; the report is {folder / common.REPORT_FILE}"
 

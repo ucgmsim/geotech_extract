@@ -5,8 +5,10 @@ for itself the requests about the records it is told are broken:
 
 - ``links``: the API's route of a record's links (``GET
   <base>/Investigation/<id>/Files``) answers ``500``, gets ``no answer`` (a
-  ``TransportError``), or answers ``401`` or ``403`` (refused, for that
-  record alone), every time;
+  ``TransportError``), answers ``401`` or ``403`` (refused, for that
+  record alone), answers ``429 <seconds>`` (slow down, with that
+  ``Retry-After``), or cannot be sent (``unsendable``: the transport's
+  ``ValueError``), every time;
 - ``blobs``: every request to the file store for a record's blobs (a HEAD,
   a GET) answers ``500``.
 
@@ -74,6 +76,11 @@ class Breaking:
                 raise TransportError("made up: no answer for a broken record")
             if how in ("401", "403"):
                 return contextlib.nullcontext(FakeResponse(int(how), {}))
+            if how is not None and how.startswith("429 "):
+                after = how.removeprefix("429 ")
+                return contextlib.nullcontext(FakeResponse(429, {"retry-after": after}))
+            if how == "unsendable":
+                raise ValueError("made up: a request the transport cannot send")
             assert how is None, how
         blob = _BLOB.fullmatch(parts.path)
         if parts.netloc == HOST and blob is not None and int(blob[1]) in self.blobs:

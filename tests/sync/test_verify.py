@@ -109,6 +109,16 @@ class Site:
             sleep=self.time.sleep,
         )
 
+    def abandon(
+        self, *, records: int | None = None, replace_uploads: bool = False
+    ) -> None:
+        sync_verify.abandon(
+            self.workspace,
+            self.config,
+            others=records is not None or replace_uploads,
+            clock=self.time.clock,
+        )
+
     def run(self) -> None:
         sync_run.run(
             self.workspace,
@@ -118,6 +128,16 @@ class Site:
             transport=self.transport,
             clock=self.time.clock,
             sleep=self.time.sleep,
+        )
+
+    def run_abandon(self) -> None:
+        sync_run.run(
+            self.workspace,
+            self.config,
+            plan_only=False,
+            allow_large_plan=False,
+            abandon=True,
+            clock=self.time.clock,
         )
 
     def holds(
@@ -625,30 +645,192 @@ def test_an_unfinished_verify_is_taken_up_whatever_its_age(tmp_path: Path) -> No
     assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
 
 
-def test_a_verify_taken_up_under_other_types_keeps_its_own(tmp_path: Path) -> None:
+def _typed(site: Site, *types: str) -> None:
+    """Configure the site's workspace for other types of record."""
+    site.config = dataclasses.replace(
+        site.config,
+        source_options={**site.config.source_options, "types": list(types)},
+    )
+
+
+def test_a_verify_of_other_types_is_not_taken_up_and_says_the_ways_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     site = _site(tmp_path)
     site.holds(1, (11, "a.xls"))
     site.holds(2, (21, "b.xls"), record_type="BH")
     site.holds(3, (31, "c.xls"))
     site.verify(records=1)
-    asked = len(site.nzgd.requests)
-    site.config = dataclasses.replace(
-        site.config,
-        source_options={**site.config.source_options, "types": ["BH", "CPT"]},
-    )
+    asked, events = len(site.nzgd.requests), site.events(1)
+    _typed(site, "BH", "CPT")
+    monkeypatch.delenv("NZGD_API_KEY")
+
+    with pytest.raises(SyncStop) as raised:
+        site.verify()
+
+    words = str(raised.value)
+    name = site.run_dir(1).name
+    assert "\n" not in words
+    assert f"verify {name}" in words
+    assert "checks the records of the types CPT" in words
+    assert "1 record checked so far, the last record 1" in words
+    assert "The configured types are BH, CPT: it is not taken up" in words
+    assert "nothing was asked" in words
+    assert "gex sync verify --abandon ends it" in words
+    assert "from a workspace of the types CPT" in words
+    assert site.api_paths(asked) == []
+    assert site.events(1) == events
+    assert site.runs() == [(1, model.KIND_VERIFY, model.FETCH, "")]
+
+
+def test_a_verify_of_its_own_types_in_another_order_is_taken_up(tmp_path: Path) -> None:
+    site = _site(tmp_path, types=("CPT", "BH"))
+    site.holds(1, (11, "a.xls"))
+    site.holds(2, (21, "b.xls"), record_type="BH")
+    site.verify(records=1)
+    _typed(site, "BH", "CPT", "BH")
 
     site.verify()
 
-    assert site.api_paths(asked) == _files(3)
-    taken_up = [
-        words for kind, _, _, words in site.events(1) if kind == common.EVENT_TAKEN_UP
+    assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
+
+
+def test_abandon_ends_the_verify_asking_nothing_and_what_it_marked_stays_marked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    _three_records(site)
+    site.holds(4, (41, "e.xls"))
+    site.verify(records=3)
+    assert site.known(3, 31).status == model.TO_FETCH
+    asked, blobs = len(site.nzgd.requests), len(site.files.requests)
+    monkeypatch.delenv("NZGD_API_KEY")
+    capsys.readouterr()
+
+    site.abandon()
+
+    name = site.run_dir(1).name
+    assert site.runs() == [(1, model.KIND_VERIFY, model.STOPPED, "abandoned by hand")]
+    abandoned = [w for k, _, _, w in site.events(1) if k == "abandoned by hand"]
+    assert len(abandoned) == 1
+    assert "what it marked to fetch stays marked" in abandoned[0]
+    assert site.known(3, 31).status == model.TO_FETCH
+    assert site.api_paths(asked) == []
+    assert site.blob_requests(blobs) == []
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith(f"verify {name} abandoned:")
+    assert "3 records checked" in line
+    assert "the next gex sync verify begins a new pass" in line
+    head = _flat(site.report(1))
+    assert "stopped: the verify was abandoned by gex sync verify --abandon" in head
+    assert "It is ended: the next gex sync verify begins a new pass" in head
+    assert "It is left unfinished" not in head
+    log = (site.run_dir(1) / "run.log").read_text(encoding="utf-8")
+    assert "abandoned by gex sync verify --abandon" in log
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+
+    site.verify()
+
+    assert [row[1:3] for row in site.runs()] == [
+        (model.KIND_VERIFY, model.STOPPED),
+        (model.KIND_VERIFY, model.DONE),
     ]
-    assert len(taken_up) == 1
-    assert "the types CPT, as when it began" in taken_up[0]
-    assert "BH, CPT" in taken_up[0]
+    # The new pass asks for what is still unchecked: record 4 alone.
+    assert site.api_paths(asked) == _files(4)
+
+
+def test_abandon_with_no_verify_unfinished_is_refused_in_one_line(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _three_records(site)
     site.verify()
-    assert site.runs()[-1][1:3] == (model.KIND_VERIFY, model.DONE)
-    assert site.api_paths(asked) == _files(3, 2)
+
+    with pytest.raises(SyncStop, match="no verify is unfinished") as raised:
+        site.abandon()
+
+    assert "\n" not in str(raised.value)
+    assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
+    (tmp_path / "bare").mkdir()
+    bare = _site(tmp_path / "bare", store=False)
+    with pytest.raises(SyncStop, match="no verify is unfinished"):
+        bare.abandon()
+    assert not bare.layout.root.exists()
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"records": 2},
+        {"replace_uploads": True},
+        {"records": 1, "replace_uploads": True},
+    ],
+)
+def test_abandon_beside_records_or_replace_uploads_is_refused(
+    tmp_path: Path, given: dict[str, Any]
+) -> None:
+    site = _site(tmp_path)
+    _three_records(site)
+    site.verify(records=1)
+
+    with pytest.raises(SyncStop, match="--abandon is given alone") as raised:
+        site.abandon(**given)
+
+    assert "\n" not in str(raised.value)
+    assert site.runs() == [(1, model.KIND_VERIFY, model.FETCH, "")]
+
+
+def test_the_trace_of_a_trial_verify_left_under_other_types(
+    tmp_path: Path,
+) -> None:
+    # The reviewer's verify_stuck.py: CPT records 1 to 4 and BH records 5
+    # and 6, all held. A trial verify of CPT is given one record; forty days
+    # later a workspace of BH gives gex sync verify.
+    site = _site(tmp_path)
+    for record_id in range(1, 7):
+        kind = "CPT" if record_id <= 4 else "BH"
+        site.holds(record_id, (record_id * 10, "f.xls"), record_type=kind)
+    site.verify(records=1)
+    site.time.now += 40 * DAY
+    _typed(site, "BH")
+    asked = len(site.nzgd.requests)
+
+    with pytest.raises(SyncStop, match="it is not taken up"):
+        site.verify(records=1)
+    # gex sync run --abandon ends runs only: the verify is left as it is.
+    with pytest.raises(SyncStop, match="no run is unfinished"):
+        site.run_abandon()
+    assert site.runs() == [(1, model.KIND_VERIFY, model.FETCH, "")]
+    assert site.api_paths(asked) == []
+
+    site.abandon()
+    site.verify()
+
+    assert [row[1:3] for row in site.runs()] == [
+        (model.KIND_VERIFY, model.STOPPED),
+        (model.KIND_VERIFY, model.DONE),
+    ]
+    assert site.api_paths(asked) == _files(5, 6)
+    with Store(site.layout.store) as store:
+        (types,) = store.connection_for_tests.execute(
+            "SELECT types FROM run WHERE run_id = 2"
+        ).fetchone()
+    assert "BH" in types
+    assert "CPT" not in types
+
+
+def test_the_one_line_of_a_verify_names_its_types(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path, types=("CPT", "BH"))
+    _three_records(site)
+
+    site.verify(records=1)
+    site.verify()
+
+    unfinished, done = capsys.readouterr().out.splitlines()
+    for line in (unfinished, done):
+        assert "; the types of its records: BH, CPT; the report is" in line
 
 
 def test_a_verify_left_before_its_first_phase_is_taken_up(
@@ -1169,6 +1351,34 @@ def test_two_records_broken_for_good_end_a_verify_in_three_calls(
     ]
     assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
     assert "2 whose links the API did not give" in _flat(site.report(1))
+
+
+@pytest.mark.parametrize(
+    ("how", "words", "per_call"),
+    [
+        ("429 7200", "429; the API asks this client to wait 7200 s", 1),
+        ("429 10", "429; the API has asked this client to slow down 3 times", 3),
+        ("unsendable", "the request cannot be sent", 1),
+    ],
+)
+def test_a_stop_not_of_failures_in_a_row_stops_every_verify_call_and_passes_none_by(
+    tmp_path: Path, how: str, words: str, per_call: int
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    breaking.down = how
+
+    for _ in range(5):
+        asked = len(breaking.requests)
+        with pytest.raises(SyncStop, match=words):
+            site.verify()
+        assert breaking.links_asked(asked) == [1] * per_call
+        site.time.now += 60
+
+    assert _of_kind(site, 1, common.EVENT_STOPPED_AT) == []
+    assert _passed_by(site, 1) == []
+    assert _of_kind(site, 1, sync_verify.EVENT_RECORD_CHECKED) == []
+    assert site.runs() == [(1, model.KIND_VERIFY, model.FETCH, "")]
 
 
 def test_with_the_whole_site_down_each_call_passes_one_record_by(

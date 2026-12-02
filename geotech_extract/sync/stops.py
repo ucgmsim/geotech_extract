@@ -3,12 +3,12 @@
 Phase ``FETCH`` of a run (``sync/fetch.py``) and ``gex sync verify``
 (``sync/verify.py``) go through records one at a time, asking the API for
 each record's links and the file store for its blobs. The client of the API
-and that of the file store stop a call (``SyncStop``) at the tenth failure
-in a row (an error of the server, or no answer). Such a stop
+and that of the file store stop a call at the tenth failure in a row (an
+error of the server, or no answer): ``errors.FailuresInARow``. Such a stop
 leaves the run to be taken up where it stood, and the next call asks for the
 same record first: a record whose requests always fail would stop every
-call, for ever. So a stop of the site is noted with the record it was met at,
-and stops the run at that record once (:func:`once`):
+call, for ever. So that stop is noted with the record it was met at, and
+stops the run at that record once (:func:`once`):
 
 1. Met while a call works on a record that has no event
    ``common.EVENT_STOPPED_AT`` in the run: that event is noted, about the
@@ -24,12 +24,17 @@ The clients' own counts of failures in a row are kept as they are: if the
 next record fails too, the site is down, and the stop comes at once, noted
 at that record. A run with k records broken for good ends after at most k + 1
 calls. A new run can be stopped by the same record once again: the event is
-the run's. An answer not expected (``UnexpectedAnswer``) is the caller's (a
-record whose links are not had, or refused while the key is accepted:
-``NzgdApi.files``), not a stop here. Nor is a refusal of the key
-(``client.Refused``: the request and the count refused) a record's: it goes
-up untouched, no record noted or passed by, and stops every call at its
-first request until a person mends the key.
+the run's.
+
+Every other stop goes up untouched, at every call that meets it, no record
+noted or passed by: it is not a record's, and passing records by would only
+bend it. So the client's stops for a request to slow down (the third 429, or
+one that asks for more than an hour: the site asks a person to look), a
+request that cannot be sent (it would be the same for every record), the key
+refused (``client.Refused``: the request and the count refused; a person
+mends the key), and an answer not expected (``UnexpectedAnswer``, which the
+caller takes as a record whose links are not had, or refused while the key
+is accepted: ``NzgdApi.files``).
 """
 
 import logging
@@ -37,8 +42,7 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 
 from geotech_extract.sync import common
-from geotech_extract.sync.client import Refused
-from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
+from geotech_extract.sync.errors import FailuresInARow
 from geotech_extract.sync.store import Store
 
 _log = logging.getLogger(__name__)
@@ -51,7 +55,7 @@ stopped at."""
 
 
 class PassedBy(Exception):  # noqa: N818 - the record is passed by; not a fault
-    """Raised in place of a stop of the site at a record that stopped an earlier call."""
+    """Raised in place of the tenth failure in a row at a record that stopped a call."""
 
 
 @contextmanager
@@ -64,7 +68,7 @@ def once(
     kind: str,
     file_id: str | None = None,
 ) -> Generator[None]:
-    """Let a stop of the site met at a record stop the run once.
+    """Let the tenth failure in a row met at a record stop the run once.
 
     Parameters
     ----------
@@ -90,21 +94,20 @@ def once(
 
     Raises
     ------
-    SyncStop
+    FailuresInARow
         The stop met in the block, if the record has not stopped the run
-        before: ``common.EVENT_STOPPED_AT`` is noted about it first. An
-        answer not expected, or the key refused, goes up untouched.
+        before: ``common.EVENT_STOPPED_AT`` is noted about it first.
     PassedBy
-        In place of the stop met in the block, if the record stopped an
-        earlier call of the run: the event of its passing by is noted first.
+        In place of that stop, if the record stopped an earlier call of the
+        run: the event of its passing by is noted first.
+    SyncStop
+        Any other stop met in the block, untouched: nothing is noted.
     StoreError
         If the store cannot be read or written.
     """
     try:
         yield
-    except (UnexpectedAnswer, Refused):
-        raise
-    except SyncStop as stop:
+    except FailuresInARow as stop:
         if not store.has_event(run_id, common.EVENT_STOPPED_AT, record_id=record_id):
             _log.info("record %d: %s: %s", record_id, common.EVENT_STOPPED_AT, stop)
             store.add_event(

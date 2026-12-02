@@ -650,8 +650,10 @@ A run carries its plan out in three phases after the plan:
    requests fail for good (ten failures in a row, or no answer) stops a run
    once: the stop is noted at the record, and the next call passes the
    record by, its files left to fetch (the next run plans them again), and
-   goes on. A key refused for everything (the count too) stops every call,
-   at its first request, until it is mended.
+   goes on. Nothing else is passed by so: a key refused for everything (the
+   count too), a request to slow down that stops the client (below), or a
+   request that cannot be sent stops every call, at the same record, until
+   it is mended or NZGD answers again.
 2. **Apply.** First, nothing moving, each file noted as fetched must be in
    staging with the bytes noted, and the rows the store is to learn are put
    to its checks; a record whose rows it refuses, or whose moves the folder
@@ -1019,7 +1021,9 @@ stays unchecked, for the next pass; so is a record whose links NZGD
 refuses while it answers the count. A record whose requests fail for good
 (ten failures in a row, or no answer) stops a verify once: the next call
 passes it by, and its files stay unchecked, for the next pass. A key
-refused for everything stops every call until it is mended. A verify changes nothing in the mirror, the archive or
+refused for everything, a request to slow down that stops the client, or a
+request that cannot be sent stops every call until it is mended or NZGD
+answers again. A verify changes nothing in the mirror, the archive or
 `staging/`.
 
 All of NZGD is some 100,000 records: about 33 hours of requests at the
@@ -1028,10 +1032,25 @@ stopped anywhere: the next `gex sync verify` takes it up, whatever its
 age, and goes on after the last record checked (a record stopped in the
 middle is asked for again, but not its files already checked);
 `--records N` ends a call after N records. Once no record is left the
-verify ends as done, and the next one begins a new pass. It prints one
+verify ends as done, and the next one begins a new pass. A verify is taken
+up only under the types it began with: given from a workspace of other
+`types`, `gex sync verify` is refused, asking nothing, in one line that
+names the verify's types, how far it is (the records checked, the last
+one) and the two ways on: the command given from a workspace of its types,
+or
+
+```bash
+gex sync verify my-workspace --abandon
+```
+
+which ends the verify as stopped (`abandoned by hand`), with no key and no
+request, at any point (a verify moves nothing): what it marked to fetch
+stays marked, and the next `gex sync verify` begins a new pass, of the
+configured types. `--abandon` is given alone. A verify prints one
 line: the records and files checked, what was found, what is left
 unchecked (the files not had, and those of the records whose links were
-not had), and its report, `state/runs/<verify>/report.txt`: how the verify
+not had), the types of its records, and its report,
+`state/runs/<verify>/report.txt`: how the verify
 stands and what the next does; the records checked and those whose links
 were not had; the files gone through, the same, the uploads passed by,
 those marked to fetch and those not had, each counted once however often a

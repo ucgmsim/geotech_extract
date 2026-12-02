@@ -23,7 +23,7 @@ from geotech_extract.sync.client import (
     NzgdApi,
     SignedLink,
 )
-from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.errors import FailuresInARow, SyncStop
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import Response, Transport
 from tests.sync.fake_api import (
@@ -1127,6 +1127,16 @@ def test_the_row_is_the_objects_not_one_calls(part: Path) -> None:
     assert len(files.requests) == 13
 
 
+def test_the_tenth_failure_in_a_row_is_a_stop_of_its_own_class(part: Path) -> None:
+    time, files = _made()
+    blobs = make_blobs(files, time)
+    _nine_in_a_row(files, blobs)
+    files.answer(13, 429)
+
+    with pytest.raises(FailuresInARow, match="10 failures in a row"):
+        blobs.download(_link(files), part, ABOUT, never)
+
+
 @pytest.mark.parametrize(
     "end",
     [
@@ -1428,12 +1438,12 @@ def test_no_error_or_log_of_a_blob_carries_its_link(  # [link]
     blob_errors = _blob_errors(part)
     api_errors = _api_errors(store)
 
-    assert {type(error) for error in blob_errors} == {BlobError, SyncStop}
+    assert {type(error) for error in blob_errors} == {BlobError, FailuresInARow}
     assert {type(error).__name__ for error in api_errors} >= {
         "NotFound",
         "Refused",
         "UnexpectedAnswer",
-        "SyncStop",
+        "FailuresInARow",
     }
     for error in blob_errors:
         assert str(error).startswith(("HEAD " + HOST + ": ", "GET " + HOST + ": "))
