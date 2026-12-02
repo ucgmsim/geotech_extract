@@ -11,7 +11,7 @@ from geotech_extract.sync import model
 from geotech_extract.sync.compare import compare, missing_records
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.folder import NO_RECORD
-from geotech_extract.sync.model import Action
+from geotech_extract.sync.model import Action, ListedRecord
 from geotech_extract.sync.plan import Limits, findings
 from geotech_extract.sync.store import Store
 from tests.sync.fake_api import file_id
@@ -77,13 +77,26 @@ def _compare(
     return compare(store, run_id, types, mirror)
 
 
+def _stand(store: Store, mirror: Path, listed: ListedRecord, *file_ids: str) -> None:
+    """Hold a record's files in the mirror, then mark some to fetch: they stand."""
+    hold(store, listed, mirror=mirror)
+    for an_id in file_ids:
+        store.mark_to_fetch(listed.record_id, an_id)
+
+
 def test_every_reason_is_a_distinct_constant() -> None:
-    assert len(set(c.REASONS)) == len(c.REASONS) == 16
+    assert len(set(c.REASONS)) == len(c.REASONS) == 17
     for reason in c.REASONS:
         assert reason.strip() == reason
         assert "\t" not in reason
         assert "\n" not in reason
     assert NO_RECORD == 0
+
+
+def test_differs_from_the_source_comes_after_changed_at_the_source() -> None:
+    assert c.DIFFERS_FROM_SOURCE == "differs from the source"
+    after = c.REASONS.index(c.CHANGED_AT_SOURCE) + 1
+    assert c.REASONS.index(c.DIFFERS_FROM_SOURCE) == after
 
 
 def test_nothing_to_do_gives_no_actions(store: Store, mirror: Path) -> None:
@@ -837,3 +850,465 @@ def test_the_order_of_the_actions(store: Store, mirror: Path) -> None:
         _mark(2, c.RECORD_FIELDS_CHANGED),
         _archive(10, None, "10/x.pdf", c.UNKNOWN_TO_STORE),
     ]
+
+
+# A copy that stands: a file marked to fetch whose copy is still at its place.
+
+
+@pytest.mark.parametrize(
+    ("change", "name"),
+    [
+        ({}, "a.pdf"),
+        ({"last_modified_on": "2026-11-30T00:00:00"}, "a.pdf"),
+        ({"size": 99}, "a.pdf"),
+        ({"name": "A.pdf"}, "a.pdf"),
+        ({"name": "new.pdf"}, "new.pdf"),
+        ({"name": "new.pdf", "size": 99}, "new.pdf"),
+    ],
+    ids=["as it was", "time", "size", "its name but for case", "renamed", "both"],
+)
+def test_a_copy_that_stands_is_archived_and_its_file_fetched(
+    store: Store, mirror: Path, change: dict[str, Any], name: str
+) -> None:
+    run_id = begin_run(store)
+    held = listed_file(B, "b.pdf")
+    _stand(store, mirror, listed_record(1, listed_file(A, "a.pdf"), held), A)
+    listed = dataclasses.replace(listed_file(A, "a.pdf"), **change)
+    add_listing(store, run_id, listed_record(1, listed, held))
+    # The copy that stands leaves the mirror for the archive, under its id,
+    # before the file the source serves comes to the name it is to have.
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.DIFFERS_FROM_SOURCE),
+        _fetch(1, A, name, c.DIFFERS_FROM_SOURCE),
+    ]
+
+
+def test_a_copy_that_stands_keeps_its_name_against_a_new_file_listed_first(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    _stand(store, mirror, listed_record(1, listed_file(A, "log.pdf")), A)
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(B, "LOG.pdf"), listed_file(A, "log.pdf")),
+    )
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/log.pdf", c.DIFFERS_FROM_SOURCE),
+        _fetch(1, B, f"LOG.{B[:8]}.pdf", c.NEW_FILE),
+        _fetch(1, A, "log.pdf", c.DIFFERS_FROM_SOURCE),
+    ]
+
+
+def test_a_copy_that_stands_and_a_held_file_that_swap_names(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    _stand(
+        store,
+        mirror,
+        listed_record(1, listed_file(A, "a.pdf"), listed_file(B, "b.pdf")),
+        A,
+    )
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(A, "b.pdf"), listed_file(B, "a.pdf")),
+    )
+    # Archives first, then renames, then fetches: each name is free when a
+    # file comes to it.
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.DIFFERS_FROM_SOURCE),
+        _rename(1, B, "b.pdf", "a.pdf"),
+        _fetch(1, A, "b.pdf", c.DIFFERS_FROM_SOURCE),
+    ]
+
+
+def test_a_file_to_fetch_whose_place_holds_no_regular_file_is_still_to_fetch(
+    store: Store, mirror: Path, tmp_path: Path
+) -> None:
+    run_id = begin_run(store)
+    listed = listed_record(1, listed_file(A, "a.pdf"), listed_file(B, "b.pdf"))
+    _stand(store, mirror, listed, A, B)
+    (mirror / "1" / "a.pdf").unlink()
+    (mirror / "1" / "b.pdf").unlink()
+    elsewhere = put(tmp_path, "elsewhere.pdf")
+    (mirror / "1" / "b.pdf").symlink_to(elsewhere)
+    add_listing(store, run_id, listed)
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, None, "1/b.pdf", c.UNKNOWN_TO_STORE),
+        _fetch(1, A, "a.pdf", c.STILL_TO_FETCH),
+        _fetch(1, B, "b.pdf", c.STILL_TO_FETCH),
+    ]
+    assert elsewhere.read_bytes() == b"made up"
+
+
+def test_a_file_to_fetch_whose_copy_is_gone_is_named_like_any_other(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    _stand(store, mirror, listed_record(1, listed_file(A, "log.pdf")), A)
+    (mirror / "1" / "log.pdf").unlink()
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(B, "LOG.pdf"), listed_file(A, "log.pdf")),
+    )
+    assert _compare(store, run_id, mirror) == [
+        _fetch(1, B, "LOG.pdf", c.NEW_FILE),
+        _fetch(1, A, f"log.{A[:8]}.pdf", c.STILL_TO_FETCH),
+    ]
+
+
+def test_a_file_to_fetch_without_a_place_is_still_to_fetch_whatever_the_folder_holds(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    add_known_record(store, 1)
+    add_known_file(store, A, 1, listed_name="a.pdf", status=model.TO_FETCH)
+    add_known_file(
+        store, B, 1, listed_name="b.pdf", status=model.TO_FETCH, stored_name="b.pdf"
+    )
+    put(mirror, "1/a.pdf")
+    put(mirror, "1/b.pdf")
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(A, "a.pdf"), listed_file(B, "b.pdf")),
+    )
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, None, "1/a.pdf", c.UNKNOWN_TO_STORE),
+        _archive(1, None, "1/b.pdf", c.UNKNOWN_TO_STORE),
+        _fetch(1, A, "a.pdf", c.STILL_TO_FETCH),
+        _fetch(1, B, "b.pdf", c.STILL_TO_FETCH),
+    ]
+
+
+def test_a_copy_that_stands_no_longer_wanted_is_archived_with_its_id(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    files = [listed_file(an_id, f"{an_id[7]}.pdf") for an_id in (A, B, C)]
+    _stand(store, mirror, listed_record(1, *files), A, B, C)
+    (mirror / "1" / "c.pdf").unlink()  # C's copy is gone: it is never lost
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(B, "b.pdf", is_deleted=True)),
+    )
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.NO_LONGER_LISTED),
+        _archive(1, B, "1/b.pdf", c.FLAGGED_DELETED),
+    ]
+
+
+def test_a_file_to_fetch_whose_copy_is_gone_and_flagged_deleted_gives_nothing(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    _stand(store, mirror, listed_record(1, listed_file(A, "a.pdf")), A)
+    (mirror / "1" / "a.pdf").unlink()
+    add_listing(
+        store, run_id, listed_record(1, listed_file(A, "a.pdf", is_deleted=True))
+    )
+    assert _compare(store, run_id, mirror) == []
+
+
+def test_a_copy_that_stands_of_a_record_listed_again_is_archived_and_fetched(
+    store: Store, mirror: Path
+) -> None:
+    missed_in = ended_run(store)
+    run_id = begin_run(store)
+    two = listed_record(2, listed_file(A, "a.pdf"))
+    three = listed_record(3, listed_file(A, "a.pdf"))
+    _stand(store, mirror, two, A)
+    _stand(store, mirror, three, A)
+    store.connection_for_tests.execute(
+        "UPDATE record SET first_missed_run = ? WHERE record_id = 2", (missed_in,)
+    )
+    store.connection_for_tests.execute(
+        "UPDATE record SET status = ? WHERE record_id = 3", (model.NOT_LISTED,)
+    )
+    add_listing(store, run_id, two, three)
+    assert _compare(store, run_id, mirror) == [
+        _archive(2, A, "2/a.pdf", c.DIFFERS_FROM_SOURCE),
+        _fetch(2, A, "a.pdf", c.DIFFERS_FROM_SOURCE),
+        _mark(2, c.RECORD_LISTED_AGAIN),
+        _archive(3, A, "3/a.pdf", c.DIFFERS_FROM_SOURCE),
+        _fetch(3, A, "a.pdf", c.DIFFERS_FROM_SOURCE),
+        _mark(3, c.RECORD_LISTED_AGAIN),
+    ]
+
+
+def test_the_copies_of_a_file_id_under_two_records_stand_apart(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    first = listed_record(1, listed_file(A, "a.pdf"))
+    second = listed_record(2, listed_file(A, "a.pdf"))
+    _stand(store, mirror, first, A)
+    hold(store, second, mirror=mirror)
+    add_listing(store, run_id, first, second)
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.DIFFERS_FROM_SOURCE),
+        _fetch(1, A, "a.pdf", c.DIFFERS_FROM_SOURCE),
+    ]
+
+
+def test_a_copy_that_stands_stays_while_its_record_is_first_missed(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    listed = listed_record(5, listed_file(A, "a.pdf"), listed_file(B, "b.pdf"))
+    _stand(store, mirror, listed, A, B)
+    (mirror / "5" / "b.pdf").unlink()  # B's copy is gone: nothing either
+    put(mirror, "5/extra.txt")
+    store.note_miss(run_id, 5, answered=False)
+    assert _compare(store, run_id, mirror) == [
+        _archive(5, None, "5/extra.txt", c.UNKNOWN_TO_STORE),
+        _mark(5, c.RECORD_FIRST_MISSED),
+    ]
+
+
+def test_a_copy_that_stands_leaves_with_its_record_no_longer_listed(
+    store: Store, mirror: Path
+) -> None:
+    missed_in = ended_run(store)
+    run_id = begin_run(store)
+    listed = listed_record(5, listed_file(A, "a.pdf"), listed_file(B, "b.pdf"))
+    _stand(store, mirror, listed, A, B)
+    (mirror / "5" / "b.pdf").unlink()  # B's copy is gone: it is never lost
+    store.connection_for_tests.execute(
+        "UPDATE record SET first_missed_run = ? WHERE record_id = 5", (missed_in,)
+    )
+    store.note_miss(run_id, 5, answered=False)
+    assert _compare(store, run_id, mirror) == [
+        _archive(5, A, "5/a.pdf", c.RECORD_NO_LONGER_LISTED),
+        _mark(5, c.RECORD_NO_LONGER_LISTED),
+    ]
+
+
+def test_a_copy_that_stands_leaves_with_its_record_out_of_the_types(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    listed = listed_record(1, listed_file(A, "a.pdf"), listed_file(B, "b.pdf"))
+    _stand(store, mirror, listed, A, B)
+    (mirror / "1" / "b.pdf").unlink()  # B's copy is gone: it is never lost
+    add_listing(store, run_id, listed_record(1, record_type="BH"))
+    assert _compare(store, run_id, mirror, types=("CPT",)) == [
+        _archive(1, A, "1/a.pdf", c.RECORD_LEFT_TYPES),
+        _mark(1, c.RECORD_FIELDS_CHANGED),
+    ]
+
+
+def test_a_copy_that_stands_of_a_record_known_as_not_listed_is_archived(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    add_known_record(store, 3, status=model.NOT_LISTED)
+    add_known_file(store, A, 3, listed_name="a.pdf")
+    add_known_file(store, B, 3, listed_name="b.pdf")
+    store.mark_to_fetch(3, A)
+    store.mark_to_fetch(3, B)
+    put(mirror, "3/a.pdf")  # B's copy is gone: it is never lost
+    put(mirror, "3/extra.txt")
+    assert _compare(store, run_id, mirror) == [
+        _archive(3, A, "3/a.pdf", c.RECORD_NO_LONGER_LISTED),
+        _archive(3, None, "3/extra.txt", c.UNKNOWN_TO_STORE),
+    ]
+
+
+@pytest.mark.parametrize("there", [True, False], ids=["a file there", "none there"])
+def test_a_file_to_fetch_with_a_place_out_of_its_record_stops_the_run(
+    store: Store, mirror: Path, there: bool
+) -> None:
+    run_id = begin_run(store)
+    add_known_record(store, 1)
+    add_known_file(
+        store,
+        A,
+        1,
+        listed_name="a.pdf",
+        status=model.TO_FETCH,
+        stored_name="a.pdf",
+        place="mirror/2/a.pdf",
+    )
+    if there:
+        put(mirror, "2/a.pdf")
+    add_listing(store, run_id, listed_record(1, listed_file(A, "a.pdf")))
+    with pytest.raises(SyncStop, match=f"{A}.*mirror/2/a.pdf"):
+        _compare(store, run_id, mirror)
+    store.connection_for_tests.execute("UPDATE file SET place = 'mirror/1/b.pdf'")
+    if there:
+        put(mirror, "1/b.pdf")
+    with pytest.raises(SyncStop, match=f"{A}.*mirror/1/b.pdf"):
+        _compare(store, run_id, mirror)
+    store.connection_for_tests.execute(
+        "UPDATE file SET stored_name = NULL, place = 'mirror/1/a.pdf'"
+    )
+    if there:
+        put(mirror, "1/a.pdf")
+    with pytest.raises(SyncStop, match=f"{A}.*mirror/1/a.pdf"):
+        _compare(store, run_id, mirror)
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [
+        (model.HELD, model.TO_FETCH),
+        (model.TO_FETCH, model.HELD),
+        (model.TO_FETCH, model.TO_FETCH),
+    ],
+    ids=["held, to fetch", "to fetch, held", "both to fetch"],
+)
+@pytest.mark.parametrize("there", [True, False], ids=["a file there", "none there"])
+def test_two_files_with_a_copy_at_one_place_stop_the_run(
+    store: Store, mirror: Path, statuses: tuple[str, str], there: bool
+) -> None:
+    run_id = begin_run(store)
+    add_known_record(store, 1)
+    for an_id, name, status in zip((A, B), ("a.pdf", "b.pdf"), statuses, strict=True):
+        add_known_file(
+            store,
+            an_id,
+            1,
+            listed_name=name,
+            status=status,
+            stored_name="a.pdf",
+            place="mirror/1/a.pdf",
+        )
+    if there:
+        put(mirror, "1/a.pdf")
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(A, "a.pdf"), listed_file(B, "b.pdf")),
+    )
+    with pytest.raises(SyncStop, match=f"{A}.*{B}.*mirror/1/a.pdf"):
+        _compare(store, run_id, mirror)
+
+
+# A record that answers and is not listed.
+
+
+def test_a_record_that_answers_unlisted_is_kept_as_known_when_told(
+    store: Store, mirror: Path
+) -> None:
+    missed_in = ended_run(store)
+    run_id = begin_run(store)
+    five = listed_record(
+        5, listed_file(A, "a.pdf"), listed_file(B, "b.pdf"), listed_file(C, "c.pdf")
+    )
+    _stand(store, mirror, five, C)
+    (mirror / "5" / "b.pdf").unlink()  # held, not in the folder: no action
+    put(mirror, "5/extra.txt")
+    hold(store, listed_record(6, listed_file(A, "a.pdf")), mirror=mirror)
+    store.connection_for_tests.execute(
+        "UPDATE record SET first_missed_run = ? WHERE record_id = 6", (missed_in,)
+    )
+    hold(store, listed_record(7, listed_file(A, "a.pdf")), mirror=mirror)
+    add_listing(store, run_id, listed_record(8))
+    store.note_miss(run_id, 5, answered=True)
+    store.note_miss(run_id, 6, answered=True)
+    store.note_miss(run_id, 7, answered=False)
+    assert compare(store, run_id, TYPES, mirror, keep_answering=True) == [
+        _archive(5, None, "5/extra.txt", c.UNKNOWN_TO_STORE),
+        _mark(7, c.RECORD_FIRST_MISSED),
+        _mark(8, c.NEW_RECORD),
+    ]
+    with pytest.raises(SyncStop, match="record 5"):
+        compare(store, run_id, TYPES, mirror, keep_answering=False)
+
+
+def test_keeping_a_record_that_answers_does_not_keep_one_not_asked_for(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    add_known_record(store, 5)
+    with pytest.raises(SyncStop, match="record 5"):
+        compare(store, run_id, TYPES, mirror, keep_answering=True)
+
+
+# The comparison changes nothing.
+
+
+def _tables(store: Store) -> dict[str, list[tuple[Any, ...]]]:
+    connection = store.connection_for_tests
+    names = [
+        name
+        for (name,) in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+        )
+    ]
+    return {
+        name: sorted(connection.execute(f"SELECT * FROM {name}"), key=repr)
+        for name in names
+    }
+
+
+def _folder(mirror: Path) -> dict[str, tuple[int, int, int, int, int, bytes]]:
+    state = {}
+    for top, folders, files in os.walk(mirror):
+        for name in [*folders, *files]:
+            path = Path(top) / name
+            stat = path.lstat()
+            content = path.read_bytes() if path.is_file() else b""
+            state[str(path.relative_to(mirror))] = (
+                stat.st_ino,
+                stat.st_mode,
+                stat.st_size,
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+                content,
+            )
+    return state
+
+
+def test_the_comparison_changes_neither_the_store_nor_the_folder(
+    store: Store, mirror: Path, tmp_path: Path
+) -> None:
+    missed_in = ended_run(store)
+    run_id = begin_run(store)
+    one = listed_record(
+        1, listed_file(A, "a.pdf"), listed_file(B, "b.pdf"), listed_file(C, "c.pdf")
+    )
+    _stand(store, mirror, one, A, B, C)
+    (mirror / "1" / "c.pdf").unlink()
+    (mirror / "1" / "c.pdf").symlink_to(put(tmp_path, "elsewhere.pdf"))
+    put(mirror, "1/stray.pdf")
+    _stand(store, mirror, listed_record(2, listed_file(A, "a.pdf")), A)
+    _stand(store, mirror, listed_record(3, listed_file(A, "a.pdf")), A)
+    store.connection_for_tests.execute(
+        "UPDATE record SET first_missed_run = ? WHERE record_id = 3", (missed_in,)
+    )
+    _stand(store, mirror, listed_record(4, listed_file(A, "a.pdf")), A)
+    store.connection_for_tests.execute(
+        "UPDATE record SET status = ? WHERE record_id = 4", (model.NOT_LISTED,)
+    )
+    put(mirror, "loose.txt")
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(A, "new.pdf"), listed_file(C, "c.pdf")),
+    )
+    store.note_miss(run_id, 2, answered=True)
+    store.note_miss(run_id, 3, answered=False)
+    connection = store.connection_for_tests
+    tables, folder, changes = _tables(store), _folder(mirror), connection.total_changes
+    actions = compare(store, run_id, TYPES, mirror, keep_answering=True)
+    assert actions == [
+        _archive(NO_RECORD, None, "loose.txt", c.UNKNOWN_TO_STORE),
+        _archive(1, A, "1/a.pdf", c.DIFFERS_FROM_SOURCE),
+        _archive(1, B, "1/b.pdf", c.NO_LONGER_LISTED),
+        _archive(1, None, "1/c.pdf", c.UNKNOWN_TO_STORE),
+        _archive(1, None, "1/stray.pdf", c.UNKNOWN_TO_STORE),
+        _fetch(1, C, "c.pdf", c.STILL_TO_FETCH),
+        _fetch(1, A, "new.pdf", c.DIFFERS_FROM_SOURCE),
+        _archive(3, A, "3/a.pdf", c.RECORD_NO_LONGER_LISTED),
+        _mark(3, c.RECORD_NO_LONGER_LISTED),
+        _archive(4, A, "4/a.pdf", c.RECORD_NO_LONGER_LISTED),
+    ]
+    assert _tables(store) == tables
+    assert _folder(mirror) == folder
+    assert connection.total_changes == changes

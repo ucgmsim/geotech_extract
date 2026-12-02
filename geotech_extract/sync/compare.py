@@ -19,13 +19,20 @@ For records:
   before had missed it (its ``first_missed_run`` is not set); else a MARK,
   :data:`RECORD_NO_LONGER_LISTED`, and an ARCHIVE of each entry of its
   folder with the same reason;
+- a record known as listed that the listing lacks and that answered when
+  asked for directly, when the comparison is told to keep such a record
+  (``keep_answering``): no action, and its files are kept; the entries of
+  its folder that the store does not know are archived,
+  :data:`UNKNOWN_TO_STORE`, as for a listed record (without
+  ``keep_answering``, the comparison stops: below);
 - a known record whose listed type is not one of the configured types, and
   whose folder holds entries: an ARCHIVE of each, :data:`RECORD_LEFT_TYPES`
   (whether the record's type changed or the configuration did);
 - a record known as not listed that the listing does not list, with held
-  files (left by the baseline, or by a plan applied in part): an ARCHIVE of
-  each held file in its folder, with its id, :data:`RECORD_NO_LONGER_LISTED`,
-  and no MARK of the record, which is known as not listed already.
+  files or copies that stand (left by the baseline, or by a plan applied in
+  part): an ARCHIVE of each in its folder, with its id,
+  :data:`RECORD_NO_LONGER_LISTED`, and no MARK of the record, which is known
+  as not listed already.
 
 For the files of a listed record of a configured type, one entry an id (the
 first; it also gives the deleted flag), each compared with what is known of
@@ -33,7 +40,11 @@ that id under that record alone (a file id that two records list is two
 files, each with its own copy in its own record's folder):
 
 - an id not known, not flagged deleted: a FETCH, :data:`NEW_FILE`;
-- a known file to fetch, listed and not flagged deleted: a FETCH,
+- a copy that stands (below), listed and not flagged deleted: an ARCHIVE of
+  its place and a FETCH under the name it is to have now, both
+  :data:`DIFFERS_FROM_SOURCE`, whatever its listed name, time and size
+  (where the name stays, the FETCH's target is the ARCHIVE's source);
+- any other known file to fetch, listed and not flagged deleted: a FETCH,
   :data:`STILL_TO_FETCH`;
 - a known file archived or not held, listed and not flagged deleted: a
   FETCH, :data:`LISTED_AGAIN`;
@@ -45,42 +56,58 @@ files, each with its own copy in its own record's folder):
   the FETCH's target is the ARCHIVE's source: a plan is applied archives
   first); else, if the name it is to have is not the one it has: a RENAME,
   :data:`RENAMED_AT_SOURCE`;
-- a held file whose id is no longer listed: an ARCHIVE,
-  :data:`NO_LONGER_LISTED`; one now flagged deleted: an ARCHIVE,
+- a held file, or a copy that stands, whose id is no longer listed: an
+  ARCHIVE, :data:`NO_LONGER_LISTED`; one now flagged deleted: an ARCHIVE,
   :data:`FLAGGED_DELETED`.
+
+A copy that stands is the copy of a file to fetch whose ``place`` is set
+(``gex sync verify``, or a run that finds a held file is not the file the
+source serves, marks it to fetch and leaves its copy where it is): its
+``place`` is ``mirror/<record>/<stored name>`` and a regular file is there.
+It is as a held file in every rule here (its entry is not unknown to the
+store; its name is kept by the rule of names, as a held file's is; a rule
+that takes a held file out of the mirror archives it, with its id and that
+rule's reason) but for two: listed and not flagged deleted, it is archived
+and fetched, :data:`DIFFERS_FROM_SOURCE`; and it is never lost. A file to
+fetch with a place where no regular file is, is a file to fetch like any
+other: :data:`STILL_TO_FETCH` while listed, nothing once no longer listed
+or flagged deleted, and its name is not kept.
 
 A held file that the plan would take out of the mirror (no longer listed,
 flagged deleted, of a record no longer listed, known as not listed, or that
 left the configured types) but that is not in its folder was lost without a
 copy: a MARK with the file's id, :data:`HELD_FILE_LOST`. It is the only MARK
-with a file id.
+with a file id. A file to fetch is never lost.
 
 Every other entry of the mirror is an ARCHIVE, :data:`UNKNOWN_TO_STORE`:
 an entry of a folder of the mirror that is not a regular file at the place
-of a file the store knows as held there, and every entry directly in the
-mirror. A symbolic link is not followed: it is an entry like a file. An
-empty folder gives nothing. A file is in its folder when a regular file is
-at its place.
+of a file the store knows as held there, or as to fetch with its copy
+standing there, and every entry directly in the mirror. A symbolic link is
+not followed: it is an entry like a file. An empty folder gives nothing. A
+file is in its folder when a regular file is at its place.
 
 Paths are relative to the source's folder: ``mirror/<record>/<name>``. A
 FETCH has a target, a RENAME a source and a target, an ARCHIVE a source
 (where in the archive it goes is decided when the plan is applied), a MARK
-neither. An ARCHIVE of a file the store knows as held at that place has the
-file's id. The record of an entry that is no record's (an entry directly in
-the mirror, or in a folder not named by a record's id in decimal, such as
-``abc`` or ``007``) is :data:`~geotech_extract.sync.folder.NO_RECORD`. The
+neither. An ARCHIVE of the copy of a file the store knows at that place
+(held, or to fetch with its copy standing) has the file's id. The record
+of an entry that is no record's (an entry directly in the mirror, or in a
+folder not named by a record's id in decimal, such as ``abc`` or ``007``)
+is :data:`~geotech_extract.sync.folder.NO_RECORD`. The
 actions come ordered by record, kind (``model.ACTION_KINDS``), target or
 source, reason and file. The mirror is read by
 :func:`~geotech_extract.sync.folder.scan`.
 
 The comparison stops with :class:`~geotech_extract.sync.errors.SyncStop`
 when it meets what it was not built for: a record known as listed that the
-listing lacks and that still answers when asked for directly, or that the
-run did not ask for; a held file that the store does not have at
-``mirror/<record>/<stored name>``, or two held files at one place; a
-mirror that is not a folder, a folder inside a folder of the mirror, or a
-name in the mirror that a plan cannot hold (not UTF-8, or with a tab or a
-line break). A listed name that cannot be stored raises
+listing lacks and that still answers when asked for directly (unless told
+to keep it, ``keep_answering``), or that the run did not ask for (told or
+not); a held file, or a file to fetch whose ``place`` is set, that the
+store does not have at ``mirror/<record>/<stored name>``, or two such files
+at one place (whether or not a regular file is there); a mirror that is
+not a folder, a folder inside a folder of the mirror, or a name in the
+mirror that a plan cannot hold (not UTF-8, or with a tab or a line break).
+A listed name that cannot be stored raises
 :class:`~geotech_extract.sync.errors.UnstorableName`.
 """
 
@@ -120,6 +147,8 @@ LISTED_AGAIN = "listed again"
 """A known file archived or not held that is listed."""
 CHANGED_AT_SOURCE = "changed at the source"
 """A held file whose listed time or size changed."""
+DIFFERS_FROM_SOURCE = "differs from the source"
+"""A file to fetch whose copy stands: it is not the file the source serves."""
 HELD_FILE_MISSING = "held file missing"
 """A held file, still listed, that is not in its folder."""
 RENAMED_AT_SOURCE = "renamed at the source"
@@ -144,6 +173,7 @@ REASONS = (
     STILL_TO_FETCH,
     LISTED_AGAIN,
     CHANGED_AT_SOURCE,
+    DIFFERS_FROM_SOURCE,
     HELD_FILE_MISSING,
     RENAMED_AT_SOURCE,
     NO_LONGER_LISTED,
@@ -216,6 +246,50 @@ def missing_records(store: Store, run_id: int) -> list[int]:
     ]
 
 
+def _has_copy(known: KnownFile) -> bool:
+    """Tell whether the store has a copy of a known file at a place.
+
+    Parameters
+    ----------
+    known : KnownFile
+        The file.
+
+    Returns
+    -------
+    bool
+        True for a held file, and for a file to fetch whose ``place`` is
+        set (a copy that stands, if a regular file is there).
+    """
+    return known.status == model.HELD or (
+        known.status == model.TO_FETCH and known.place is not None
+    )
+
+
+def _stands(known: KnownFile, present: Collection[str]) -> bool:
+    """Tell whether a known file is a copy that stands.
+
+    Parameters
+    ----------
+    known : KnownFile
+        The file, of a record whose regular files are ``present``; if it
+        has a copy at a place, the place is ``mirror/<record>/<stored
+        name>`` (the comparison stops at any other).
+    present : Collection[str]
+        The names of the regular files of its record's folder.
+
+    Returns
+    -------
+    bool
+        True for a file to fetch whose ``place`` is set and a regular file
+        there.
+    """
+    return (
+        known.status == model.TO_FETCH
+        and known.place is not None
+        and known.stored_name in present
+    )
+
+
 class _Comparison:
     """One comparison: what it read, and the actions it has found so far.
 
@@ -229,10 +303,18 @@ class _Comparison:
         The configured types of record.
     mirror : Path
         The mirror's folder.
+    keep_answering : bool
+        Whether a record known as listed that the listing lacks and that
+        answered is kept as known, rather than stopping the comparison.
     """
 
     def __init__(
-        self, store: Store, run_id: int, types: Collection[str], mirror: Path
+        self,
+        store: Store,
+        run_id: int,
+        types: Collection[str],
+        mirror: Path,
+        keep_answering: bool,
     ) -> None:
         """Read the mirror's names, the known records and files, and the misses.
 
@@ -246,17 +328,21 @@ class _Comparison:
             The configured types of record.
         mirror : Path
             The mirror's folder.
+        keep_answering : bool
+            Whether a record known as listed that the listing lacks and
+            that answered is kept as known.
 
         Raises
         ------
         SyncStop
             If the mirror holds what the sync was not built for, or the
-            store has a held file elsewhere than in its record's folder, or
-            two at one place.
+            store has a copy of a file (held, or to fetch with a place)
+            elsewhere than in its record's folder, or two at one place.
         """
         self._store = store
         self._run_id = run_id
         self._types = types
+        self._keep_answering = keep_answering
         self._loose, self._folders = folder.scan(mirror)
         self._known = {
             known.record_id: _Known(
@@ -267,44 +353,48 @@ class _Comparison:
             for known in store.known_records()
         }
         self._files: dict[tuple[int, str], KnownFile] = {}
-        self._held_of: dict[int, list[KnownFile]] = {}
-        self._held_at: dict[tuple[int, str], KnownFile] = {}
+        self._copies_of: dict[int, list[KnownFile]] = {}
+        self._copy_at: dict[tuple[int, str], KnownFile] = {}
         for known in store.known_files():
             self._files[known.record_id, known.file_id] = known
-            if known.status == model.HELD:
-                self._add_held(known)
+            if _has_copy(known):
+                self._add_copy(known)
         self._misses = store.misses(run_id)
         self._listed: set[int] = set()
         self._actions: list[Action] = []
 
-    def _add_held(self, known: KnownFile) -> None:
-        """Note a held file, and where it is.
+    def _add_copy(self, known: KnownFile) -> None:
+        """Note a file the store has a copy of at a place, and where it is.
 
         Parameters
         ----------
         known : KnownFile
-            The file, held.
+            The file, held or to fetch with a place.
 
         Raises
         ------
         SyncStop
-            If it is not at ``mirror/<record>/<stored name>``, or another
-            held file is at that place.
+            If the place is not ``mirror/<record>/<stored name>``, or another
+            file's copy is at that place.
         """
         name = known.stored_name
         if name is None or known.place != folder.place(known.record_id, name):
             raise SyncStop(
-                f"file {known.file_id} is held, but the store has it at"
-                f" {known.place!r} under the name {name!r}, not at"
+                f"file {known.file_id} is {known.status}, but the store has its"
+                f" copy at {known.place!r} under the name {name!r}, not at"
                 f" mirror/{known.record_id}/<its stored name>"
             )
-        other = self._held_at.setdefault((known.record_id, name), known)
+        other = self._copy_at.setdefault((known.record_id, name), known)
         if other is not known:
-            raise SyncStop(
-                f"files {other.file_id} and {known.file_id} are both held at"
-                f" {known.place}"
-            )
-        self._held_of.setdefault(known.record_id, []).append(known)
+            if other.status == known.status == model.HELD:
+                words = f"are both held at {known.place}"
+            else:
+                words = (
+                    f"({other.status}, {known.status}) both have their copy at"
+                    f" {known.place}"
+                )
+            raise SyncStop(f"files {other.file_id} and {known.file_id} {words}")
+        self._copies_of.setdefault(known.record_id, []).append(known)
 
     def run(self) -> list[Action]:
         """Compare, and give the actions in order.
@@ -387,8 +477,8 @@ class _Comparison:
         """
         return self._folders.get(str(record_id), [])
 
-    def _held_there(self, record_id: int, entry: Entry) -> KnownFile | None:
-        """Find the held file an entry of a record's folder is.
+    def _copy_there(self, record_id: int, entry: Entry) -> KnownFile | None:
+        """Find the file whose copy an entry of a record's folder is.
 
         Parameters
         ----------
@@ -400,12 +490,13 @@ class _Comparison:
         Returns
         -------
         KnownFile or None
-            The file the store knows as held at the entry's place, if the
-            entry is a regular file; else None.
+            The file the store knows as held at the entry's place, or as to
+            fetch with its copy standing there, if the entry is a regular
+            file; else None.
         """
         if not entry.regular:
             return None
-        return self._held_at.get((record_id, entry.name))
+        return self._copy_at.get((record_id, entry.name))
 
     def _archive_entries(
         self,
@@ -429,29 +520,34 @@ class _Comparison:
         reason : str
             Why they go.
         unknown_only : bool
-            Whether to leave the entries the store knows as held there.
+            Whether to leave the entries that are the copies of files the
+            store knows there (held, or to fetch and standing).
         """
         for entry in entries:
-            held = self._held_there(record_id, entry)
-            if unknown_only and held is not None:
+            copy = self._copy_there(record_id, entry)
+            if unknown_only and copy is not None:
                 continue
             self._add(
                 model.ARCHIVE,
                 record_id,
                 reason,
-                file_id=None if held is None else held.file_id,
+                file_id=None if copy is None else copy.file_id,
                 source=f"mirror/{folder_name}/{entry.name}",
             )
 
     def _take_out(
         self, known: KnownFile, present: Collection[str], reason: str
     ) -> None:
-        """Plan a held file out of the mirror, or mark it lost if it is not there.
+        """Plan a file's copy out of the mirror, or mark it lost if it is not there.
+
+        A copy in its folder (held, or one that stands) is archived with the
+        file's id. A held file not there is marked lost; a file to fetch
+        whose copy is not there gives nothing: it is never lost.
 
         Parameters
         ----------
         known : KnownFile
-            The held file.
+            The file, held or to fetch with a place.
         present : Collection[str]
             The names of the regular files of its record's folder.
         reason : str
@@ -465,13 +561,15 @@ class _Comparison:
                 file_id=known.file_id,
                 source=known.place,
             )
-        else:
+        elif known.status == model.HELD:
             self._add(
                 model.MARK, known.record_id, HELD_FILE_LOST, file_id=known.file_id
             )
 
     def _take_out_lost(self, record_id: int, present: Collection[str]) -> None:
         """Mark the held files of a record that are not in its folder as lost.
+
+        A file to fetch whose copy is not in its folder is never lost.
 
         Parameters
         ----------
@@ -480,8 +578,8 @@ class _Comparison:
         present : Collection[str]
             The names of the regular files of its folder.
         """
-        for known in self._held_of.get(record_id, []):
-            if known.stored_name not in present:
+        for known in self._copies_of.get(record_id, []):
+            if known.status == model.HELD and known.stored_name not in present:
                 self._add(model.MARK, record_id, HELD_FILE_LOST, file_id=known.file_id)
 
     def _compare_listed(self, listed: ListedRecord) -> None:
@@ -535,11 +633,12 @@ class _Comparison:
         first: dict[str, ListedFile] = {}
         for listed_file in listed.files:
             first.setdefault(listed_file.file_id, listed_file)
-        held = self._held_of.get(record_id, [])
+        copies = self._copies_of.get(record_id, [])
         taken = {
             known.file_id: known.stored_name
-            for known in held
+            for known in copies
             if known.stored_name is not None
+            and (known.status == model.HELD or _stands(known, present))
         }
         try:
             names = stored_names(
@@ -550,13 +649,22 @@ class _Comparison:
         for file_id, listed_file in first.items():
             known = self._files.get((record_id, file_id))
             if listed_file.is_deleted:
-                if known is not None and known.status == model.HELD:
+                if known is not None and _has_copy(known):
                     self._take_out(known, present, FLAGGED_DELETED)
                 continue
             name = names[file_id]
             target = folder.place(record_id, name)
             if known is None:
                 reason = NEW_FILE
+            elif _stands(known, present):
+                reason = DIFFERS_FROM_SOURCE
+                self._add(
+                    model.ARCHIVE,
+                    record_id,
+                    DIFFERS_FROM_SOURCE,
+                    file_id=file_id,
+                    source=known.place,
+                )
             elif known.status == model.TO_FETCH:
                 reason = STILL_TO_FETCH
             elif known.status != model.HELD:
@@ -587,7 +695,7 @@ class _Comparison:
                     )
                 continue
             self._add(model.FETCH, record_id, reason, file_id=file_id, target=target)
-        for known in held:
+        for known in copies:
             if known.file_id not in first:
                 self._take_out(known, present, NO_LONGER_LISTED)
         self._archive_entries(
@@ -608,7 +716,7 @@ class _Comparison:
         ------
         SyncStop
             If the run did not ask for it directly, or it answered when
-            asked.
+            asked and the comparison was not told to keep such a record.
         """
         answered = self._misses.get(record_id)
         if answered is None:
@@ -616,15 +724,16 @@ class _Comparison:
                 f"record {record_id} is known as listed and the listing lacks it,"
                 " but the run did not ask for it directly"
             )
-        if answered:
+        if answered and not self._keep_answering:
             raise SyncStop(
                 f"record {record_id} is known as listed and the listing lacks it,"
                 " yet it answers when asked for directly: the listing cannot be"
                 " trusted"
             )
         entries = self._entries(record_id)
-        if known.first_missed_run is None:
-            self._add(model.MARK, record_id, RECORD_FIRST_MISSED)
+        if answered or known.first_missed_run is None:
+            if not answered:
+                self._add(model.MARK, record_id, RECORD_FIRST_MISSED)
             self._archive_entries(
                 record_id, str(record_id), entries, UNKNOWN_TO_STORE, unknown_only=True
             )
@@ -636,29 +745,30 @@ class _Comparison:
         self._take_out_lost(record_id, {e.name for e in entries if e.regular})
 
     def _compare_not_listed(self, record_id: int) -> None:
-        """Take the held files of a record known as not listed out of the mirror.
+        """Take the copies of a record known as not listed out of the mirror.
 
-        The listing does not list the record either. Each held file in its
-        folder is archived, :data:`RECORD_NO_LONGER_LISTED`; each one not
-        there is marked lost. The folder's other entries are the sweep's.
+        The listing does not list the record either. Each held file, and
+        each copy that stands, in its folder is archived with its id,
+        :data:`RECORD_NO_LONGER_LISTED`; each held file not there is marked
+        lost. The folder's other entries are the sweep's.
 
         Parameters
         ----------
         record_id : int
             The record, known as not listed.
         """
-        held = self._held_of.get(record_id, [])
-        if not held:
+        copies = self._copies_of.get(record_id, [])
+        if not copies:
             return
         present = {entry.name for entry in self._entries(record_id) if entry.regular}
-        for known in held:
+        for known in copies:
             self._take_out(known, present, RECORD_NO_LONGER_LISTED)
 
     def _sweep(self) -> None:
         """Archive what the mirror holds that no record listed or known as listed has.
 
-        The held files of a record known as not listed are left to
-        :meth:`_compare_not_listed`.
+        The held files and the copies that stand of a record known as not
+        listed are left to :meth:`_compare_not_listed`.
         """
         for folder_name, entries in self._folders.items():
             record_id = folder.record_of(folder_name)
@@ -680,7 +790,12 @@ class _Comparison:
 
 
 def compare(
-    store: Store, run_id: int, types: Collection[str], mirror: Path
+    store: Store,
+    run_id: int,
+    types: Collection[str],
+    mirror: Path,
+    *,
+    keep_answering: bool = False,
 ) -> list[Action]:
     """Compare a run's listing with what the store knows and the mirror holds.
 
@@ -697,6 +812,10 @@ def compare(
         The configured types of record; the files of no other are fetched.
     mirror : Path
         The mirror's folder, ``<root>/<source>/mirror``.
+    keep_answering : bool
+        Whether a record known as listed that the listing lacks and that
+        answered when asked for directly is kept as known (no action; its
+        files kept), rather than stopping the comparison.
 
     Returns
     -------
@@ -713,4 +832,4 @@ def compare(
         If a listed name cannot be stored; its words name the record and
         the file.
     """
-    return _Comparison(store, run_id, types, mirror).run()
+    return _Comparison(store, run_id, types, mirror, keep_answering).run()
