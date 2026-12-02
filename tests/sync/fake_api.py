@@ -12,6 +12,13 @@ that answers as the API does, from rows a test makes with :func:`record` and
 - ``GET <base>/Investigation/<id>``, without parameters: 200, the row's
   fields and ``@odata.context``, without ``Files`` (the route does not expand
   them), or 404 for a record it does not have.
+- ``GET <base>/Investigation/<id>/Files``, without parameters: 200, a bare
+  JSON list, an object for each entry of the row's ``Files``, its fields in
+  lower camel case (``fileId``, ``fileName``, ``extension``, ``fileType``,
+  ``fileSize``, ``createdOn``) and ``sasUri``, a signed link to its blob that
+  the file store it was given makes (``fake_blobs.FakeBlobs.link``); or 404
+  for a record it does not have. Without a file store it raises
+  ``AssertionError``.
 - A request without the key header, or with another key: 401.
 
 It records every request, and can be told to answer the n-th request (from
@@ -32,7 +39,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import parse_qsl, urlsplit
 
 from geotech_extract.sync.client import BASE_URL, KEY_HEADER, Limiter, NzgdApi
@@ -50,6 +57,15 @@ _CONTEXT = f"{BASE_URL}/$metadata#Investigation"
 _PAGE_MOST = 50
 _AFTER = re.compile(r"Id gt ([0-9]+)")
 _RECORD_PATH = re.compile(r"/Investigation/([0-9]+)")
+_FILES_PATH = re.compile(r"/Investigation/([0-9]+)/Files")
+
+
+class Links(Protocol):
+    """What makes the signed link of a blob: a made-up file store."""
+
+    def link(self, record_id: int, file_id: str) -> str:
+        """Make a signed link to the blob of a record's file."""
+        ...
 
 
 class FakeTime:
@@ -239,11 +255,21 @@ class FakeNzgd:
         without one scripts the answer with :meth:`answer`.
     key : str
         The key it accepts in the key header.
+    blobs : Links or None
+        The file store whose signed links the route of a record's files
+        gives (``fake_blobs.FakeBlobs``); None if no test asks that route.
     """
 
-    def __init__(self, records: list[dict[str, Any]], *, key: str = KEY) -> None:
+    def __init__(
+        self,
+        records: list[dict[str, Any]],
+        *,
+        key: str = KEY,
+        blobs: Links | None = None,
+    ) -> None:
         self.records = records
         self.key = key
+        self.blobs = blobs
         self.requests: list[Request] = []
         self._scripted: dict[int, FakeResponse | BaseException] = {}
 
@@ -305,7 +331,8 @@ class FakeNzgd:
             )
         if path == "/Investigation":
             return self._page(query, url)
-        match = _RECORD_PATH.fullmatch(path)
+        files = _FILES_PATH.fullmatch(path)
+        match = files or _RECORD_PATH.fullmatch(path)
         assert match is not None, f"the made-up API has no {path}"
         assert not query, url
         record_id = int(match[1])
@@ -314,8 +341,28 @@ class FakeNzgd:
             return _json_answer(
                 404, {"statusCode": 404, "message": "made up: not found"}
             )
+        if files is not None:
+            return self._files(record_id, row)
         fields = {name: value for name, value in row.items() if name != "Files"}
         return _json_answer(200, {"@odata.context": _CONTEXT, **fields})
+
+    def _files(self, record_id: int, row: Mapping[str, Any]) -> FakeResponse:
+        assert self.blobs is not None, "the made-up API was given no file store"
+        return _json_answer(
+            200,
+            [
+                {
+                    "fileId": entry.get("FileId"),
+                    "fileName": entry.get("FileName"),
+                    "extension": entry.get("Extension"),
+                    "fileType": entry.get("FileType"),
+                    "fileSize": entry.get("FileSize"),
+                    "createdOn": entry.get("CreatedOn"),
+                    "sasUri": self.blobs.link(record_id, entry["FileId"]),
+                }
+                for entry in row["Files"]
+            ],
+        )
 
     def _page(self, query: Mapping[str, str], url: str) -> FakeResponse:
         assert set(query) == {"$top", "$orderby", "$filter", "$expand"}, url

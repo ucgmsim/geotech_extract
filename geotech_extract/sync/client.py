@@ -2,8 +2,9 @@
 
 :class:`NzgdApi` asks the API what a run needs: how many records it has
 (:meth:`NzgdApi.count`), a page of records with their files
-(:meth:`NzgdApi.page`), and whether a record still answers
-(:meth:`NzgdApi.record_exists`). It asks one request at a time, through a
+(:meth:`NzgdApi.page`), whether a record still answers
+(:meth:`NzgdApi.record_exists`), and a record's files with the signed links
+to their blobs (:meth:`NzgdApi.files`). It asks one request at a time, through a
 :class:`~geotech_extract.sync.transport.Transport` (the standard library's in
 a run, :class:`~geotech_extract.sync.transport.UrllibTransport`; a made-up
 one in tests), and every request it makes, a request asked again
@@ -37,12 +38,17 @@ The words of every error are ``<METHOD> <host><path>: <status or kind>`` and
 what that means: never the query, a header or the body. An error raised
 while handling another is raised without it, so that a traceback does not
 show the other's words either.
+
+A signed link is a secret: it lives in a :class:`SignedLink`, which shows
+nothing of it, and is read (``SignedLink.reveal``) only to ask for its blob
+(``sync/blobs.py``).
 """
 
 import json
 import logging
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any, NoReturn
 from urllib.parse import quote, urlsplit
 
@@ -83,6 +89,100 @@ _LONGEST_WINDOW = 600.0
 remembers a request (``Store.add_request``)."""
 _SAFE = "$=,()'"
 """The characters of a parameter's value that are sent as they are."""
+
+
+class SignedLink:
+    """A signed link to a blob: a secret, that shows nothing of itself.
+
+    The URL of a file's blob with a signature in its query (``sig=``), good
+    for a few minutes: whoever holds it can read the blob. It is kept here
+    and nowhere else; ``str``, ``repr`` and formatting give ``<signed
+    link>``. :meth:`reveal` gives the URL, only to make a request
+    (``sync/blobs.py``).
+
+    Parameters
+    ----------
+    url : str
+        The link.
+    """
+
+    __slots__ = ("_url",)
+
+    def __init__(self, url: str) -> None:
+        """Keep a link.
+
+        Parameters
+        ----------
+        url : str
+            The link.
+        """
+        self._url = url
+
+    def reveal(self) -> str:
+        """Give the link, to make a request with it.
+
+        Returns
+        -------
+        str
+            The URL, signature and all.
+        """
+        return self._url
+
+    def __repr__(self) -> str:
+        """Name the link without showing it.
+
+        Returns
+        -------
+        str
+            ``<signed link>``.
+        """
+        return "<signed link>"
+
+    __str__ = __repr__
+
+    def __eq__(self, other: object) -> bool:
+        """Tell whether another is a signed link to the same URL.
+
+        Parameters
+        ----------
+        other : object
+            Anything.
+
+        Returns
+        -------
+        bool
+            True if it is a :class:`SignedLink` of the same URL.
+        """
+        return isinstance(other, SignedLink) and other._url == self._url
+
+    def __hash__(self) -> int:
+        """Hash the link, as equal links hash.
+
+        Returns
+        -------
+        int
+            The hash of its URL.
+        """
+        return hash(self._url)
+
+
+@dataclass(frozen=True)
+class LinkedFile:
+    """A file of a record, with the signed link to its blob.
+
+    Attributes
+    ----------
+    file_id : str
+        The file's id.
+    name : str
+        Its name, as NZGD gives it.
+    link : SignedLink
+        The link to its blob.
+    """
+
+    file_id: str
+    name: str
+    link: SignedLink
 
 
 class Refused(SyncStop):
@@ -516,6 +616,67 @@ class NzgdApi:
                 f"{request}: 200, but the body is not an object with the record's Id"
             )
         return True
+
+    def files(self, record_id: int) -> list[LinkedFile]:
+        """Ask for a record's files with their signed links (``Investigation/<id>/Files``).
+
+        The answer is a list of objects whose fields are in lower camel case:
+        each must have ``fileId``, a text of at least one character,
+        ``fileName``, a text, and ``sasUri``, a text that begins
+        ``https://``; their other fields are not read. A file id named twice
+        gives one file, its first entry's.
+
+        Parameters
+        ----------
+        record_id : int
+            The record's id.
+
+        Returns
+        -------
+        list[LinkedFile]
+            The record's files, in the order of the answer; empty for a
+            record without files.
+
+        Raises
+        ------
+        NotFound
+            If the API answers 404: the record is not there.
+        SyncStop
+            If the run must stop (:class:`Refused` or :class:`UnexpectedAnswer`
+            among them). An answer of another shape is
+            :class:`UnexpectedAnswer` naming the record, the entry (from 0)
+            and the field, and nothing of the answer.
+        StoreError
+            If the limiter's store cannot be read or written.
+        """
+        request, body = self._ask(f"/Investigation/{record_id}/Files")
+        entries = _json(request, body)
+        if not isinstance(entries, list):
+            raise UnexpectedAnswer(
+                f"{request}: 200, but the files of record {record_id} are not a list"
+            )
+        linked: dict[str, LinkedFile] = {}
+        for position, entry in enumerate(entries):
+            place = (
+                f"{request}: 200, but entry {position} of record {record_id}'s files"
+            )
+            if not isinstance(entry, dict):
+                raise UnexpectedAnswer(f"{place} is not an object")
+            file_id = entry.get("fileId")
+            name = entry.get("fileName")
+            url = entry.get("sasUri")
+            if not isinstance(file_id, str) or not file_id:
+                raise UnexpectedAnswer(
+                    f"{place} has no fileId that is a text of at least one character"
+                )
+            if not isinstance(name, str):
+                raise UnexpectedAnswer(f"{place} has no fileName that is a text")
+            if not isinstance(url, str) or not url.startswith("https://"):
+                raise UnexpectedAnswer(
+                    f"{place} has no sasUri that is a text beginning https://"
+                )
+            linked.setdefault(file_id, LinkedFile(file_id, name, SignedLink(url)))
+        return list(linked.values())
 
     def _ask_found(
         self, path: str, query: Sequence[tuple[str, str]] = ()

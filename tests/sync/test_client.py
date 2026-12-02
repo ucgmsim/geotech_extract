@@ -11,9 +11,11 @@ from geotech_extract.sync.client import (
     KEY_HEADER,
     MOST_BODY_BYTES,
     Limiter,
+    LinkedFile,
     NotFound,
     NzgdApi,
     Refused,
+    SignedLink,
     sendable_key,
 )
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
@@ -29,6 +31,7 @@ from tests.sync.fake_api import (
     make_api,
     record,
 )
+from tests.sync.fake_blobs import FakeBlobs
 
 PAGE_QUERY = "$top=50&$orderby=Id%20asc&$filter=Id%20gt%20{}&$expand=Files"
 
@@ -607,6 +610,194 @@ def test_a_record_of_another_shape_is_unexpected(store: Store, body: bytes) -> N
 
     with pytest.raises(UnexpectedAnswer, match="record's Id"):
         make_api(fake, store, FakeTime()).record_exists(2)
+
+
+def test_files_gives_each_file_of_a_record_with_its_signed_link(
+    store: Store,
+) -> None:
+    time = FakeTime()
+    files = FakeBlobs(time)
+    fake = FakeNzgd(
+        [
+            record(11, files=[file_entry(file_id(9), "other.pdf")]),
+            record(
+                12,
+                files=[
+                    file_entry(file_id(1), "made-up 1.pdf"),
+                    file_entry(file_id(2), "made-up 2.xls", FileSize=None),
+                ],
+            ),
+        ],
+        blobs=files,
+    )
+
+    got = make_api(fake, store, time).files(12)
+
+    assert got == [
+        LinkedFile(file_id(1), "made-up 1.pdf", SignedLink(files.link(12, file_id(1)))),
+        LinkedFile(file_id(2), "made-up 2.xls", SignedLink(files.link(12, file_id(2)))),
+    ]
+    assert [request.url for request in fake.requests] == [
+        f"{BASE_URL}/Investigation/12/Files"
+    ]
+
+
+def test_files_of_a_record_without_files_is_an_empty_list(store: Store) -> None:
+    fake = FakeNzgd([record(12)], blobs=FakeBlobs(FakeTime()))
+
+    assert make_api(fake, store, FakeTime()).files(12) == []
+
+
+def test_files_of_a_record_that_is_not_there_is_not_found(store: Store) -> None:
+    fake = FakeNzgd([record(12)], blobs=FakeBlobs(FakeTime()))
+
+    with pytest.raises(NotFound) as raised:
+        make_api(fake, store, FakeTime()).files(13)
+
+    assert str(raised.value) == "GET api.nzgd.org.nz/v1/Investigation/13/Files: 404"
+
+
+def test_a_file_id_named_twice_gives_one_linked_file_its_first_entrys(
+    store: Store,
+) -> None:
+    time = FakeTime()
+    files = FakeBlobs(time)
+    fake = FakeNzgd(
+        [
+            record(
+                12,
+                files=[
+                    file_entry(file_id(2), "second.pdf"),
+                    file_entry(file_id(1), "first.pdf"),
+                    file_entry(file_id(2), "second again.pdf"),
+                ],
+            )
+        ],
+        blobs=files,
+    )
+
+    got = make_api(fake, store, time).files(12)
+
+    assert [(linked.file_id, linked.name) for linked in got] == [
+        (file_id(2), "second.pdf"),
+        (file_id(1), "first.pdf"),
+    ]
+
+
+def test_files_reads_only_the_three_fields_it_needs(store: Store) -> None:
+    body = json.dumps(
+        [
+            {
+                "fileId": "a",
+                "fileName": "",
+                "sasUri": "https://made-up.test/a",
+                "fileSize": "not a size",
+                "FileId": None,
+            }
+        ]
+    ).encode()
+    fake = FakeNzgd([record(12)])
+    fake.answer(1, 200, body=body)
+
+    got = make_api(fake, store, FakeTime()).files(12)
+
+    assert got == [LinkedFile("a", "", SignedLink("https://made-up.test/a"))]
+
+
+GOOD_ENTRY = {
+    "fileId": "MadeUpMarkerId",
+    "fileName": "MadeUpMarker.pdf",
+    "sasUri": "https://MadeUpMarker.test/c?MadeUpMarker=1",
+}
+
+
+@pytest.mark.parametrize(
+    ("body", "words"),
+    [
+        ({}, "are not a list"),
+        (None, "are not a list"),
+        ("MadeUpMarker", "are not a list"),
+        ({"value": [GOOD_ENTRY]}, "are not a list"),
+        ([1], "entry 0 of record 12's files is not an object"),
+        ([GOOD_ENTRY, "MadeUpMarker"], "entry 1 of record 12's files is not an object"),
+        ([GOOD_ENTRY, []], "entry 1 of record 12's files is not an object"),
+        (
+            [{**GOOD_ENTRY, "fileId": ""}],
+            "entry 0 of record 12's files has no fileId",
+        ),
+        (
+            [{**GOOD_ENTRY, "fileId": 7}],
+            "entry 0 of record 12's files has no fileId",
+        ),
+        (
+            [GOOD_ENTRY, {**GOOD_ENTRY, "fileId": None}],
+            "entry 1 of record 12's files has no fileId",
+        ),
+        (
+            [{name: GOOD_ENTRY[name] for name in ("fileName", "sasUri")}],
+            "entry 0 of record 12's files has no fileId",
+        ),
+        (
+            [{**GOOD_ENTRY, "fileName": 3}],
+            "entry 0 of record 12's files has no fileName",
+        ),
+        (
+            [{name: GOOD_ENTRY[name] for name in ("fileId", "sasUri")}],
+            "entry 0 of record 12's files has no fileName",
+        ),
+        (
+            [{name: GOOD_ENTRY[name] for name in ("fileId", "fileName")}],
+            "entry 0 of record 12's files has no sasUri",
+        ),
+        (
+            [{**GOOD_ENTRY, "sasUri": "http://MadeUpMarker.test/c"}],
+            "entry 0 of record 12's files has no sasUri",
+        ),
+        (
+            [{**GOOD_ENTRY, "sasUri": "HTTPS://MadeUpMarker.test/c"}],
+            "entry 0 of record 12's files has no sasUri",
+        ),
+        (
+            [{**GOOD_ENTRY, "sasUri": " https://MadeUpMarker.test/c"}],
+            "entry 0 of record 12's files has no sasUri",
+        ),
+        (
+            [{**GOOD_ENTRY, "sasUri": ["https://MadeUpMarker.test/c"]}],
+            "entry 0 of record 12's files has no sasUri",
+        ),
+        (
+            [{"FileId": "a", "FileName": "b", "SasUri": "https://MadeUpMarker.test/c"}],
+            "entry 0 of record 12's files has no fileId",
+        ),
+    ],
+)
+def test_files_of_another_shape_are_unexpected(
+    store: Store, body: Any, words: str
+) -> None:
+    fake = FakeNzgd([record(12)])
+    fake.answer(1, 200, body=json.dumps(body).encode())
+
+    with pytest.raises(UnexpectedAnswer) as raised:
+        make_api(fake, store, FakeTime()).files(12)
+
+    said = str(raised.value)
+    assert said.startswith("GET api.nzgd.org.nz/v1/Investigation/12/Files: 200, but ")
+    assert words in said
+    assert "record 12" in said
+    assert "MadeUpMarker" not in said
+
+
+def test_the_request_for_the_links_waits_on_the_limiter(store: Store) -> None:
+    for _ in range(250):
+        store.add_request(START)
+    time = FakeTime()
+    time.now += 10.0
+    fake = FakeNzgd([record(12)], blobs=FakeBlobs(time))
+
+    assert make_api(fake, store, time).files(12) == []
+
+    assert time.sleeps == [pytest.approx(290.001)]
+    assert store.request_times(START + 1.0) == [time.now]
 
 
 @pytest.mark.parametrize("after", [-1, True, 1.5])

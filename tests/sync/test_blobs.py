@@ -1,0 +1,1115 @@
+import contextlib
+import hashlib
+import logging
+import os
+from collections.abc import Callable, Generator, Mapping
+from pathlib import Path
+
+import pytest
+
+from geotech_extract.sync.blobs import (
+    BlobError,
+    BlobHead,
+    Blobs,
+    Downloaded,
+    Renew,
+    md5_of,
+)
+from geotech_extract.sync.client import (
+    KEY_HEADER,
+    Limiter,
+    LinkedFile,
+    NotFound,
+    NzgdApi,
+    SignedLink,
+)
+from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.store import Store
+from geotech_extract.sync.transport import Response, Transport
+from tests.sync.fake_api import (
+    KEY,
+    FakeNzgd,
+    FakeTime,
+    file_entry,
+    file_id,
+    make_api,
+    record,
+)
+from tests.sync.fake_blobs import (
+    HOST,
+    SIGNATURE,
+    FakeBlobs,
+    FakeSite,
+    make_blobs,
+    md5_text,
+)
+
+RECORD = 12
+FILE = file_id(7)
+ABOUT = f"record {RECORD}, file {FILE}"
+CONTENT = bytes(range(256)) * 41
+"""A made-up blob of 10,496 bytes."""
+CUT = 100
+"""Where a test breaks a body off."""
+ROW = [2, 4, 8, 16, 32, 64, 128, 256, 300]
+"""The waits of nine failures in a row."""
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Generator[Store]:
+    with Store(tmp_path / "sync.sqlite") as store:
+        yield store
+
+
+@pytest.fixture
+def part(tmp_path: Path) -> Path:
+    return tmp_path / "made-up.pdf.part"
+
+
+def never() -> SignedLink | None:
+    raise AssertionError("renew was called")
+
+
+class Renewals:
+    """A renew that gives a fresh link from the made-up file store, and counts."""
+
+    def __init__(self, files: FakeBlobs) -> None:
+        self.files = files
+        self.calls = 0
+
+    def __call__(self) -> SignedLink | None:
+        self.calls += 1
+        return SignedLink(self.files.link(RECORD, FILE))
+
+
+def _made(content: bytes = CONTENT, *, md5: bool = True) -> tuple[FakeTime, FakeBlobs]:
+    time = FakeTime()
+    files = FakeBlobs(time)
+    files.put(RECORD, FILE, content, md5=md5)
+    return time, files
+
+
+def _link(files: FakeBlobs) -> SignedLink:
+    return SignedLink(files.link(RECORD, FILE))
+
+
+def _etag(files: FakeBlobs) -> str:
+    return files.blobs[(RECORD, FILE)].etag
+
+
+def _ask(
+    method: str, blobs: Blobs, link: SignedLink, part: Path, renew: Renew = never
+) -> BlobHead | Downloaded:
+    if method == "HEAD":
+        return blobs.head(link, ABOUT, renew)
+    return blobs.download(link, part, ABOUT, renew)
+
+
+def _asked(files: FakeBlobs) -> list[tuple[str, dict[str, str]]]:
+    return [(request.method, request.headers) for request in files.requests]
+
+
+def _resumed(have: int, etag: str) -> tuple[str, dict[str, str]]:
+    return ("GET", {"Range": f"bytes={have}-", "If-Match": etag})
+
+
+def _whole(files: FakeBlobs) -> dict[str, str]:
+    """The headers of a 200 to a GET of the whole blob."""
+    return {
+        "Content-Length": str(len(CONTENT)),
+        "ETag": _etag(files),
+        "Content-MD5": md5_text(CONTENT),
+    }
+
+
+METHODS = ["HEAD", "GET"]
+
+
+# A signed link.
+
+
+def test_a_signed_link_shows_nothing_of_itself() -> None:  # [link]
+    url = FakeBlobs(FakeTime()).link(RECORD, FILE)
+    link = SignedLink(url)
+    linked = LinkedFile(FILE, "made-up.pdf", link)
+
+    shown = [
+        str(link),
+        repr(link),
+        f"{link}",
+        f"{link!r}",
+        f"{link!s:>40}",
+        "%s %r" % (link, link),  # noqa: UP031 - the old way of formatting too
+        format(link),
+        str(linked),
+        repr(linked),
+        f"{linked}",
+        f"{linked!r}",
+        str([linked]),
+    ]
+
+    assert SIGNATURE in url
+    for text in shown:
+        assert SIGNATURE not in text
+        assert "sig=" not in text
+    assert str(link) == repr(link) == "<signed link>"
+    assert link.reveal() == url
+
+
+def test_signed_links_are_equal_when_their_links_are() -> None:
+    files = FakeBlobs(FakeTime())
+
+    assert SignedLink(files.link(1, FILE)) == SignedLink(files.link(1, FILE))
+    assert SignedLink(files.link(1, FILE)) != SignedLink(files.link(2, FILE))
+    assert SignedLink(files.link(1, FILE)) != files.link(1, FILE)
+    assert len({SignedLink(files.link(1, FILE)), SignedLink(files.link(1, FILE))}) == 1
+
+
+# HEAD.
+
+
+def test_head_gives_the_length_the_etag_and_the_md5(part: Path) -> None:
+    time, files = _made()
+    link = _link(files)
+
+    head = make_blobs(files, time).head(link, ABOUT, never)
+
+    assert head == BlobHead(len(CONTENT), _etag(files), md5_text(CONTENT))
+    assert [
+        (request.method, request.url, request.headers, request.timeout)
+        for request in files.requests
+    ] == [("HEAD", link.reveal(), {}, 300.0)]
+    assert not part.exists()
+
+
+def test_head_of_a_blob_without_an_md5_gives_none() -> None:
+    time, files = _made(md5=False)
+
+    head = make_blobs(files, time).head(_link(files), ABOUT, never)
+
+    assert head == BlobHead(len(CONTENT), _etag(files), None)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_every_request_is_given_the_time_out(method: str, part: Path) -> None:
+    time, files = _made()
+
+    _ask(method, Blobs(files, sleep=time.sleep, timeout=7.5), _link(files), part)
+
+    assert [request.timeout for request in files.requests] == [7.5]
+
+
+# A download.
+
+
+def test_a_download_writes_the_blob_into_part_with_its_hashes(part: Path) -> None:
+    time, files = _made()
+    part.write_bytes(b"an old part, longer than the blob " * 1000)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert got == Downloaded(
+        bytes=len(CONTENT),
+        sha256=hashlib.sha256(CONTENT).hexdigest(),
+        etag=_etag(files),
+        md5_checked=True,
+    )
+    assert part.read_bytes() == CONTENT
+    assert _asked(files) == [("GET", {})]
+    assert time.sleeps == []
+
+
+def test_a_blob_without_an_md5_is_downloaded_unchecked(part: Path) -> None:
+    time, files = _made(md5=False)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert got.md5_checked is False
+    assert got.sha256 == hashlib.sha256(CONTENT).hexdigest()
+    assert part.read_bytes() == CONTENT
+
+
+def test_a_blob_of_length_0_leaves_an_empty_part(part: Path) -> None:
+    time, files = _made(b"")
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert got == Downloaded(0, hashlib.sha256(b"").hexdigest(), _etag(files), True)
+    assert part.read_bytes() == b""
+
+
+class Noting:
+    """An answer that notes the size of every read of its body."""
+
+    def __init__(self, answer: Response, sizes: list[int]) -> None:
+        self.status = answer.status
+        self.headers = answer.headers
+        self._answer = answer
+        self._sizes = sizes
+
+    def read(self, size: int = -1) -> bytes:
+        self._sizes.append(size)
+        return self._answer.read(size)
+
+
+class Reading:
+    """A transport that notes the size of every read of a body."""
+
+    def __init__(self, transport: Transport) -> None:
+        self.transport = transport
+        self.sizes: list[int] = []
+
+    @contextlib.contextmanager
+    def open(
+        self, method: str, url: str, headers: Mapping[str, str], timeout: float
+    ) -> Generator[Response]:
+        with self.transport.open(method, url, headers, timeout) as answer:
+            yield Noting(answer, self.sizes)
+
+
+def test_a_body_is_read_a_megabyte_at_a_time(part: Path) -> None:
+    content = os.urandom(2 * 2**20 + 12345)
+    time, files = _made(content)
+    reading = Reading(files)
+
+    got = make_blobs(reading, time).download(_link(files), part, ABOUT, never)
+
+    assert got.bytes == len(content)
+    assert part.read_bytes() == content
+    assert reading.sizes == [2**20, 2**20, 12345]
+
+
+def test_a_whole_part_is_flushed_to_disk(
+    part: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    time, files = _made()
+    synced: list[int] = []
+    real = os.fsync
+
+    def fsync(descriptor: int) -> None:
+        synced.append(os.fstat(descriptor).st_ino)
+        real(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+
+    make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert synced == [part.stat().st_ino]
+    assert not _held_open(part)
+
+
+def _held_open(path: Path) -> bool:
+    """Tell whether this process has a file open on a path (Linux)."""
+    folder = Path("/proc/self/fd")
+    if not folder.is_dir():
+        pytest.skip("no /proc/self/fd")
+    found = False
+    for entry in folder.iterdir():
+        with contextlib.suppress(OSError):
+            found = found or os.readlink(entry) == str(path)
+    return found
+
+
+@pytest.mark.parametrize("kind", ["symbolic", "hard"])
+def test_a_part_that_is_a_link_is_replaced_and_its_target_left(
+    tmp_path: Path, part: Path, kind: str
+) -> None:
+    time, files = _made()
+    other = tmp_path / "a held copy.pdf"
+    other.write_bytes(b"held, not to be touched")
+    if kind == "symbolic":
+        part.symlink_to(other)
+    else:
+        part.hardlink_to(other)
+
+    make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert other.read_bytes() == b"held, not to be touched"
+    assert not part.is_symlink()
+    assert part.read_bytes() == CONTENT
+
+
+def test_no_part_is_made_before_a_200(part: Path) -> None:
+    time, files = _made()
+    files.remove(RECORD, FILE)
+
+    with pytest.raises(BlobError):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert not part.exists()
+
+
+def test_a_body_broken_off_is_asked_for_again_from_where_it_stopped(
+    part: Path,
+) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    assert got.bytes == len(CONTENT)
+    assert got.sha256 == hashlib.sha256(CONTENT).hexdigest()
+    assert got.md5_checked is True
+    assert _asked(files) == [("GET", {}), _resumed(CUT, _etag(files))]
+    assert time.sleeps == [2]
+    assert not _held_open(part)
+
+
+def test_a_body_that_ends_short_of_its_length_is_asked_for_again(
+    part: Path,
+) -> None:
+    time, files = _made()
+    files.answer(1, 200, _whole(files), CONTENT[:CUT])
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    assert got.md5_checked is True
+    assert _asked(files) == [("GET", {}), _resumed(CUT, _etag(files))]
+    assert time.sleeps == [2]
+
+
+def test_a_cut_at_the_first_byte_is_asked_for_again_from_0(part: Path) -> None:
+    time, files = _made()
+    files.cut(1, 0)
+
+    make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    assert _asked(files) == [("GET", {}), _resumed(0, _etag(files))]
+
+
+def test_a_resumed_download_goes_on_through_failures_with_its_range(
+    part: Path,
+) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    files.answer(2, 503)
+    files.fail(3)
+    files.answer(4, 429)
+    files.cut(5, 2 * CUT)
+
+    make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    resumed = _resumed(CUT, _etag(files))
+    assert _asked(files) == [
+        ("GET", {}),
+        resumed,
+        resumed,
+        resumed,
+        resumed,
+        _resumed(3 * CUT, _etag(files)),
+    ]
+    assert time.sleeps == [2, 4, 8, 16, 32]
+
+
+def test_a_resumed_try_answered_200_begins_again_from_nothing(part: Path) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    files.answer(2, 200, _whole(files), CONTENT)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    assert got.sha256 == hashlib.sha256(CONTENT).hexdigest()
+    assert _asked(files) == [("GET", {}), _resumed(CUT, _etag(files))]
+
+
+def test_a_blob_changed_meanwhile_begins_again_from_nothing_without_conditions(
+    part: Path,
+) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    first = _etag(files)
+    changed = b"changed while the download waited" * 50
+
+    def sleep(seconds: float) -> None:
+        time.sleep(seconds)
+        files.put(RECORD, FILE, changed)
+
+    got = Blobs(files, sleep=sleep).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == changed
+    assert got == Downloaded(
+        len(changed), hashlib.sha256(changed).hexdigest(), _etag(files), True
+    )
+    assert _asked(files) == [
+        ("GET", {}),
+        _resumed(CUT, first),
+        ("GET", {}),
+    ]
+    assert time.sleeps == [2]
+
+
+def test_a_206_of_another_range_is_a_blob_error(part: Path) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    length = len(CONTENT)
+    files.answer(
+        2,
+        206,
+        {
+            "Content-Length": str(length - 50),
+            "ETag": _etag(files),
+            "Content-Range": f"bytes 50-{length - 1}/{length}",
+        },
+        CONTENT[50:],
+    )
+
+    with pytest.raises(BlobError, match="206 of another range"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT[:CUT]
+    assert not _held_open(part)
+
+
+@pytest.mark.parametrize(
+    "content_range",
+    [
+        f"bytes {CUT}-{len(CONTENT) - 1}/{len(CONTENT) + 1}",
+        f"bytes {CUT}-{len(CONTENT) - 2}/{len(CONTENT)}",
+        f"bytes {CUT + 1}-{len(CONTENT) - 1}/{len(CONTENT)}",
+        None,
+    ],
+)
+def test_a_206_must_give_the_range_asked_for(
+    part: Path, content_range: str | None
+) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    headers = {"Content-Length": str(len(CONTENT) - CUT), "ETag": _etag(files)}
+    if content_range is not None:
+        headers["Content-Range"] = content_range
+    files.answer(2, 206, headers, CONTENT[CUT:])
+
+    with pytest.raises(BlobError, match="206 of another range"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+
+def test_a_206_to_a_request_without_a_range_is_a_blob_error(part: Path) -> None:
+    time, files = _made()
+    length = len(CONTENT)
+    files.answer(
+        1,
+        206,
+        {
+            "Content-Length": str(length),
+            "ETag": _etag(files),
+            "Content-Range": f"bytes 0-{length - 1}/{length}",
+        },
+        CONTENT,
+    )
+
+    with pytest.raises(BlobError, match="206 of another range"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert not part.exists()
+
+
+def test_a_206_to_a_request_for_all_of_a_begun_blob_is_a_blob_error(
+    part: Path,
+) -> None:
+    # After the 412 the request asks for all of the blob: a 206 is not that,
+    # even one that names the rest of what was had before.
+    time, files = _made()
+    files.cut(1, CUT)
+    files.answer(2, 412)
+    length = len(CONTENT)
+    files.answer(
+        3,
+        206,
+        {
+            "Content-Length": str(length - CUT),
+            "ETag": _etag(files),
+            "Content-Range": f"bytes {CUT}-{length - 1}/{length}",
+        },
+        CONTENT[CUT:],
+    )
+
+    with pytest.raises(BlobError, match="206 of another range"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert _asked(files) == [
+        ("GET", {}),
+        _resumed(CUT, _etag(files)),
+        ("GET", {}),
+    ]
+
+
+def test_an_md5_that_differs_begins_again_from_nothing_once(part: Path) -> None:
+    time, files = _made()
+    files.answer(1, 200, {**_whole(files), "Content-MD5": md5_text(b"x")}, CONTENT)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    assert got.md5_checked is True
+    assert _asked(files) == [("GET", {}), ("GET", {})]
+    assert time.sleeps == []
+
+
+def test_an_md5_that_differs_twice_is_a_blob_error(part: Path) -> None:
+    time, files = _made()
+    for n in (1, 2):
+        files.answer(
+            n,
+            200,
+            {**_whole(files), "Content-MD5": md5_text(b"x")},
+            CONTENT,
+        )
+
+    with pytest.raises(BlobError, match="MD5"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert len(files.requests) == 2
+
+
+def test_the_md5_of_a_resumed_download_is_of_the_whole_blob(part: Path) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    files.cut(2, CUT)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert got.md5_checked is True
+    assert part.read_bytes() == CONTENT
+    assert len(files.requests) == 3
+
+
+def test_a_blob_error_leaves_what_the_part_has(part: Path) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    files.answer(2, 404)
+
+    with pytest.raises(BlobError, match="404"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT[:CUT]
+
+
+# A link that is refused.
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_403_asks_for_a_new_link_and_goes_on_with_it(method: str, part: Path) -> None:
+    time, files = _made()
+    old = _link(files)
+    time.now += 301.0
+    renew = Renewals(files)
+
+    _ask(method, make_blobs(files, time), old, part, renew)
+
+    assert renew.calls == 1
+    assert [request.url for request in files.requests] == [
+        old.reveal(),
+        files.link(RECORD, FILE),
+    ]
+    assert [request.headers for request in files.requests] == [{}, {}]
+    assert time.sleeps == []
+
+
+def test_a_link_past_its_time_calls_renew_once_and_no_byte_is_asked_twice(
+    part: Path,
+) -> None:
+    time, files = _made()
+    link = _link(files)
+    time.now += 299.0
+    files.cut(1, CUT)
+    renew = Renewals(files)
+
+    got = make_blobs(files, time).download(link, part, ABOUT, renew)
+
+    assert renew.calls == 1
+    assert part.read_bytes() == CONTENT
+    assert got.md5_checked is True
+    assert [request.headers.get("Range") for request in files.requests] == [
+        None,
+        f"bytes={CUT}-",
+        f"bytes={CUT}-",
+    ]
+    assert files.requests[2].url != link.reveal()
+    assert time.sleeps == [2]
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_no_new_link_is_a_blob_error(method: str, part: Path) -> None:
+    time, files = _made()
+    files.answer(1, 403)
+    calls = []
+
+    def renew() -> SignedLink | None:
+        calls.append(1)
+        return None
+
+    with pytest.raises(BlobError, match="403"):
+        _ask(method, make_blobs(files, time), _link(files), part, renew)
+
+    assert calls == [1]
+    assert len(files.requests) == 1
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_the_third_403_of_one_call_is_a_blob_error(method: str, part: Path) -> None:
+    time, files = _made()
+    for n in (1, 2, 3, 4):
+        files.answer(n, 403)
+    renew = Renewals(files)
+    blobs = make_blobs(files, time)
+
+    with pytest.raises(BlobError, match="403"):
+        _ask(method, blobs, _link(files), part, renew)
+    assert renew.calls == 2
+    assert len(files.requests) == 3
+
+    # The next call counts its own.
+    _ask(method, blobs, _link(files), part, renew)
+    assert renew.calls == 3
+    assert len(files.requests) == 5
+
+
+# Failures, and the row of them.
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_5xx_a_429_or_no_answer_waits_and_asks_again(method: str, part: Path) -> None:
+    time, files = _made()
+    files.answer(1, 500)
+    files.answer(2, 429)
+    files.fail(3)
+    files.answer(4, 503)
+
+    _ask(method, make_blobs(files, time), _link(files), part)
+
+    assert time.sleeps == [2, 4, 8, 16]
+    assert len(files.requests) == 5
+    assert all(request.headers == {} for request in files.requests)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_the_tenth_failure_in_a_row_stops(method: str, part: Path) -> None:
+    time, files = _made()
+    for n in range(1, 11):
+        if n % 2:
+            files.answer(n, 499 + n)
+        else:
+            files.fail(n)
+
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        _ask(method, make_blobs(files, time), _link(files), part)
+
+    assert time.sleeps == ROW
+    assert len(files.requests) == 10
+    assert not issubclass(BlobError, SyncStop)
+
+
+@pytest.mark.parametrize("failure", ["broken off", "ended short"])
+def test_a_body_cut_short_is_a_failure_of_the_row(part: Path, failure: str) -> None:
+    time, files = _made()
+    if failure == "broken off":
+        files.cut(1, CUT)
+    else:
+        files.answer(1, 200, _whole(files), CONTENT[:CUT])
+    for n in range(2, 11):
+        files.fail(n)
+
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert time.sleeps == ROW
+    assert part.read_bytes() == CONTENT[:CUT]
+
+
+def test_the_row_is_the_objects_not_one_calls(part: Path) -> None:
+    time, files = _made()
+    for n in range(1, 5):
+        files.answer(n, 502)
+    files.answer(5, 400)
+    for n in range(6, 12):
+        files.answer(n, 502)
+    blobs = make_blobs(files, time)
+
+    with pytest.raises(BlobError, match="400"):
+        blobs.head(_link(files), ABOUT, never)
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        blobs.download(_link(files), part, ABOUT, never)
+
+    assert time.sleeps == ROW
+    assert len(files.requests) == 11
+
+
+@pytest.mark.parametrize(
+    "end", ["a 200 to a HEAD", "a 404", "a download read to its end"]
+)
+def test_an_answer_had_whole_ends_the_row(part: Path, end: str) -> None:
+    # Scripted throughout: the waits outlast a link.
+    time, files = _made()
+    for n in [*range(1, 10), *range(11, 20)]:
+        files.answer(n, 503)
+    if end == "a 404":
+        files.answer(10, 404)
+    else:
+        files.answer(10, 200, _whole(files), CONTENT)
+    files.answer(20, 200, _whole(files))
+    blobs = make_blobs(files, time)
+
+    with contextlib.suppress(BlobError):
+        _ask("GET" if end.endswith("its end") else "HEAD", blobs, _link(files), part)
+    blobs.head(_link(files), ABOUT, never)
+
+    assert time.sleeps == ROW * 2
+    assert len(files.requests) == 20
+
+
+def test_a_200_cut_short_does_not_end_the_row(part: Path) -> None:
+    # Else a server that ignores the range and breaks off at once never stops.
+    time, files = _made()
+    for n in range(1, 11):
+        files.answer(n, 200, _whole(files), CONTENT[:CUT])
+
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert time.sleeps == ROW
+
+
+# Answers of another kind.
+
+
+@pytest.mark.parametrize(
+    "status", [201, 204, 301, 304, 400, 401, 409, 410, 412, 416, 418]
+)
+@pytest.mark.parametrize("method", METHODS)
+def test_a_status_not_expected_is_a_blob_error(
+    method: str, status: int, part: Path
+) -> None:
+    time, files = _made()
+    files.answer(
+        1, status, {**_whole(files), "Location": "https://elsewhere.test/"}, CONTENT
+    )
+
+    with pytest.raises(BlobError, match=f"{status}"):
+        _ask(method, make_blobs(files, time), _link(files), part)
+
+    assert len(files.requests) == 1
+    assert time.sleeps == []
+    assert not part.exists()
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_404_is_a_blob_error(method: str, part: Path) -> None:
+    time, files = _made()
+    files.remove(RECORD, FILE)
+
+    with pytest.raises(BlobError) as raised:
+        _ask(method, make_blobs(files, time), _link(files), part)
+
+    assert str(raised.value) == f"{method} {HOST}: 404 (no such blob), {ABOUT}"
+    assert len(files.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("missing", "words"),
+    [
+        ("Content-Length", "without content-length"),
+        ("ETag", "without etag"),
+    ],
+)
+@pytest.mark.parametrize("method", METHODS)
+def test_a_200_without_its_length_or_etag_is_a_blob_error(
+    method: str, part: Path, missing: str, words: str
+) -> None:
+    time, files = _made()
+    headers = _whole(files)
+    del headers[missing]
+    files.answer(1, 200, headers, CONTENT)
+
+    with pytest.raises(BlobError, match=f"200 {words}"):
+        _ask(method, make_blobs(files, time), _link(files), part)
+
+    assert not part.exists()
+
+
+@pytest.mark.parametrize("length", ["", "ten", "-1", "1e3", "12.0", "٣"])
+@pytest.mark.parametrize("method", METHODS)
+def test_a_length_that_is_not_a_whole_number_is_no_length(
+    method: str, part: Path, length: str
+) -> None:
+    time, files = _made()
+    files.answer(1, 200, {**_whole(files), "Content-Length": length}, CONTENT)
+
+    with pytest.raises(BlobError, match="200 without content-length"):
+        _ask(method, make_blobs(files, time), _link(files), part)
+
+
+@pytest.mark.parametrize(
+    ("missing", "words"),
+    [
+        ("Content-Length", "without content-length"),
+        ("ETag", "without etag"),
+    ],
+)
+def test_a_206_without_its_length_or_etag_is_a_blob_error(
+    part: Path, missing: str, words: str
+) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    length = len(CONTENT)
+    headers = {
+        "Content-Length": str(length - CUT),
+        "ETag": _etag(files),
+        "Content-Range": f"bytes {CUT}-{length - 1}/{length}",
+    }
+    del headers[missing]
+    files.answer(2, 206, headers, CONTENT[CUT:])
+
+    with pytest.raises(BlobError, match=f"206 {words}"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+
+# The MD5 of a file.
+
+
+def test_md5_of_gives_a_files_md5_as_content_md5_writes_it(tmp_path: Path) -> None:
+    content = os.urandom(3 * 2**20 + 7)
+    path = tmp_path / "made-up.xls"
+    path.write_bytes(content)
+    (tmp_path / "empty").write_bytes(b"")
+
+    assert md5_of(path) == md5_text(content)
+    assert md5_of(tmp_path / "empty") == "1B2M2Y8AsgTpgAmY7PhCfg=="
+
+
+# The key and the link stay where they belong.
+
+
+def _api_errors(store: Store) -> list[BaseException]:
+    """Make every error the route of a record's links raises."""
+    errors: list[BaseException] = []
+    bodies: list[bytes | int | None] = [
+        404,
+        401,
+        b"{",
+        b'{"value": []}',
+        b"[1]",
+        b'[{"fileId": "", "fileName": "a", "sasUri": "https://h/files/1/a?sig=x"}]',
+        b'[{"fileId": "a", "fileName": 3, "sasUri": "https://h/files/1/a?sig=x"}]',
+        b'[{"fileId": "a", "fileName": "a", "sasUri": "http://h/files/1/a?sig=x"}]',
+        None,
+    ]
+    for body in bodies:
+        fake = FakeNzgd([record(RECORD)])
+        if body is None:
+            for n in range(1, 11):
+                fake.answer(n, 503)
+        elif isinstance(body, int):
+            fake.answer(1, body)
+        else:
+            fake.answer(1, 200, body=body)
+        with pytest.raises(RuntimeError) as raised:
+            make_api(fake, store, FakeTime()).files(RECORD)
+        errors.append(raised.value)
+    return errors
+
+
+def _blob_errors(part: Path) -> list[BaseException]:
+    """Make every error of the blobs' client, each from a fresh one."""
+
+    def gone(files: FakeBlobs) -> None:
+        files.remove(RECORD, FILE)
+
+    def refused(files: FakeBlobs) -> None:
+        for n in (1, 2, 3):
+            files.answer(n, 403)
+
+    def outage(files: FakeBlobs) -> None:
+        for n in range(1, 11):
+            files.fail(n)
+
+    def failing(files: FakeBlobs) -> None:
+        for n in range(1, 11):
+            files.answer(n, 503)
+
+    def odd(files: FakeBlobs) -> None:
+        files.answer(1, 418)
+
+    def lengthless(files: FakeBlobs) -> None:
+        files.answer(1, 200, {"ETag": _etag(files)}, CONTENT)
+
+    def untagged(files: FakeBlobs) -> None:
+        files.answer(1, 200, {"Content-Length": "3"}, CONTENT)
+
+    def broken(files: FakeBlobs) -> None:
+        for n in range(1, 12):
+            files.cut(n, 1)
+
+    def short(files: FakeBlobs) -> None:
+        for n in range(1, 11):
+            files.answer(n, 200, _whole(files), CONTENT[:1])
+
+    def ranged(files: FakeBlobs) -> None:
+        files.cut(1, CUT)
+        files.answer(2, 206, {"Content-Length": "1", "ETag": _etag(files)}, b"x")
+
+    def unranged(files: FakeBlobs) -> None:
+        files.answer(1, 206, {"Content-Length": "1", "ETag": _etag(files)}, b"x")
+
+    def differs(files: FakeBlobs) -> None:
+        for n in (1, 2):
+            files.answer(
+                n, 200, {**_whole(files), "Content-MD5": md5_text(b"x")}, CONTENT
+            )
+
+    def no_link() -> SignedLink | None:
+        return None
+
+    cases: list[tuple[str, Callable[[FakeBlobs], None], bool | None]] = [
+        (method, script, renewing)
+        for method in METHODS
+        for script, renewing in [
+            (gone, False),
+            (refused, True),
+            (refused, None),
+            (outage, False),
+            (failing, False),
+            (odd, False),
+            (lengthless, False),
+            (untagged, False),
+        ]
+    ] + [("GET", script, True) for script in (broken, short, ranged, unranged, differs)]
+    errors: list[BaseException] = []
+    for method, script, renewing in cases:
+        time, files = _made()
+        script(files)
+        renew: Renew = (
+            no_link if renewing is None else Renewals(files) if renewing else never
+        )
+        with pytest.raises(RuntimeError) as raised:
+            _ask(method, make_blobs(files, time), _link(files), part, renew)
+        errors.append(raised.value)
+    return errors
+
+
+def test_no_error_or_log_of_a_blob_carries_its_link(  # [link]
+    store: Store, part: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+
+    blob_errors = _blob_errors(part)
+    api_errors = _api_errors(store)
+
+    assert {type(error) for error in blob_errors} == {BlobError, SyncStop}
+    assert {type(error).__name__ for error in api_errors} >= {
+        "NotFound",
+        "Refused",
+        "UnexpectedAnswer",
+        "SyncStop",
+    }
+    for error in blob_errors:
+        assert str(error).startswith(("HEAD " + HOST + ": ", "GET " + HOST + ": "))
+        assert str(error).endswith(f", {ABOUT}")
+    for error in [*blob_errors, *api_errors]:
+        for text in (str(error), repr(error)):
+            for secret in (SIGNATURE, "sig=", "?", "/files/"):
+                assert secret not in text
+        assert error.__cause__ is None
+        assert error.__context__ is None or error.__suppress_context__
+    assert caplog.records
+    logged = [record.getMessage() for record in caplog.records]
+    assert any(line.startswith(f"GET {HOST}: ") for line in logged)
+    for text in [*logged, caplog.text]:
+        for secret in (SIGNATURE, "sig=", "?", "/files/"):
+            assert secret not in text
+
+
+def test_the_key_is_never_sent_to_the_file_store(store: Store, part: Path) -> None:
+    # [link]
+    time = FakeTime()
+    files = FakeBlobs(time)
+    files.put(RECORD, FILE, CONTENT)
+    files.put(RECORD, file_id(8), b"another made-up blob")
+    nzgd = FakeNzgd(
+        [
+            record(
+                RECORD,
+                files=[
+                    file_entry(FILE, "made-up.pdf"),
+                    file_entry(file_id(8), "made-up.xls"),
+                ],
+            )
+        ],
+        blobs=files,
+    )
+    site = FakeSite(nzgd, files)
+    api = NzgdApi(
+        site, KEY, Limiter(store, clock=time.clock, sleep=time.sleep), sleep=time.sleep
+    )
+    blobs = make_blobs(site, time)
+    files.cut(2, CUT)  # the first download: resumed, with its two headers
+
+    for linked in api.files(RECORD):
+        blobs.head(linked.link, ABOUT, never)
+        blobs.download(linked.link, part, ABOUT, never)
+
+    assert len(files.requests) == 5
+    for request in files.requests:
+        assert KEY_HEADER.lower() not in {name.lower() for name in request.headers}
+        assert KEY not in str(request)
+    assert [request.headers[KEY_HEADER] for request in nzgd.requests] == [KEY]
+    with pytest.raises(AssertionError, match="key"):
+        files.open("GET", files.link(RECORD, FILE), {KEY_HEADER: KEY}, 1.0)
+
+
+# The made-up file store itself.
+
+
+def test_the_made_up_file_store_answers_as_azure(part: Path) -> None:
+    time, files = _made()
+    link = files.link(RECORD, FILE)
+    length = len(CONTENT)
+
+    with files.open("GET", link, {"Range": "bytes=10-", "If-Match": '"0x0"'}, 1.0) as a:
+        assert a.status == 412
+    with files.open(
+        "GET", link, {"Range": f"bytes={length}-", "If-Match": _etag(files)}, 1.0
+    ) as a:
+        assert a.status == 416
+    with files.open(
+        "GET", link, {"Range": "bytes=10-", "If-Match": _etag(files)}, 1.0
+    ) as a:
+        assert a.status == 206
+        assert a.headers["content-range"] == f"bytes 10-{length - 1}/{length}"
+        assert "content-md5" not in a.headers
+        assert a.read() == CONTENT[10:]
+    with files.open("HEAD", link, {}, 1.0) as a:
+        assert (a.status, a.read()) == (200, b"")
+    with files.open("GET", link.replace(SIGNATURE, "Another"), {}, 1.0) as a:
+        assert a.status == 403
+    time.now += 300.0
+    with files.open("GET", link, {}, 1.0) as a:
+        assert a.status == 200
+    time.now += 0.5
+    with files.open("GET", link, {}, 1.0) as a:
+        assert a.status == 403
+    with pytest.raises(AssertionError):
+        files.open("HEAD", link, {"Range": "bytes=10-", "If-Match": "x"}, 1.0)
+    with pytest.raises(AssertionError):
+        files.open("GET", link, {"Range": "bytes=10-"}, 1.0)
+
+
+def test_the_made_up_files_route_gives_each_files_link(store: Store) -> None:
+    time = FakeTime()
+    files = FakeBlobs(time)
+    nzgd = FakeNzgd([record(RECORD, files=[file_entry(FILE, "made-up.pdf")])])
+
+    with pytest.raises(AssertionError, match="file store"):
+        make_api(nzgd, store, time).files(RECORD)
+
+    nzgd.blobs = files
+    got = make_api(nzgd, store, time).files(RECORD)
+    assert got == [
+        LinkedFile(FILE, "made-up.pdf", SignedLink(files.link(RECORD, FILE)))
+    ]
+    with pytest.raises(NotFound):
+        make_api(nzgd, store, time).files(RECORD + 1)
