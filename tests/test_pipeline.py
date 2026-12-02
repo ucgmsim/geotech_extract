@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Generator
 from pathlib import Path
 from types import SimpleNamespace
@@ -990,26 +991,32 @@ def test_a_build_is_refused_while_another_holds_the_registry_of_the_root(
     assert not Layout(other).as_extracted_db.exists()
 
 
-def test_a_workspace_without_a_root_numbers_with_its_own_registry_and_no_lock(
+def test_a_workspace_without_a_root_numbers_with_its_own_registry_under_its_lock(
     workspace: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """As before there was a root: nothing moves for an old workspace."""
+    """As before there was a root, but for the lock: every registry has one."""
     _with_the_results_in_place(workspace)
-    given = _stop_the_build(monkeypatch)
+    _a_registry(workspace.root / "state" / "id_registry.db")
+    lock = workspace.root / "state" / "id_registry.lock"
+    given = _stop_the_build(monkeypatch, lock)
 
     with pytest.raises(PipelineError, match="stopped here"):
         pipeline.build_databases(workspace, config())
 
     assert given == [workspace.root / "state" / "id_registry.db"]
-    assert not list(tmp_path.rglob("*lock*"))
+    assert sorted(path.name for path in tmp_path.rglob("*lock*")) == [
+        "id_registry.lock",
+        "id_registry.lock.holders",
+    ]
 
 
-def test_the_workspace_s_own_registry_named_beside_a_root_is_not_locked(
+def test_the_workspace_s_own_registry_named_beside_a_root_is_locked_in_its_state(
     workspace: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _with_the_results_in_place(workspace)
+    _a_registry(workspace.root / "state" / "id_registry.db")
     (tmp_path / "root" / "local" / "mirror").mkdir(parents=True)
-    given = _stop_the_build(monkeypatch)
+    given = _stop_the_build(monkeypatch, workspace.root / "state" / "id_registry.lock")
     named = config(
         {"root": str(tmp_path / "root"), "id_registry": "state/id_registry.db"}
     )
@@ -1018,7 +1025,6 @@ def test_the_workspace_s_own_registry_named_beside_a_root_is_not_locked(
         pipeline.build_databases(workspace, named)
 
     assert given == [workspace.root / "state" / "id_registry.db"]
-    assert not list(tmp_path.rglob("*lock*"))
     assert not (tmp_path / "root" / "local" / "state").exists()
 
 
@@ -1040,7 +1046,9 @@ def test_the_registry_of_the_root_named_by_another_path_is_locked(
     ):
         with pytest.raises(PipelineError, match="stopped here"):
             pipeline.build_databases(
-                workspace, config({"root": setting, "id_registry": named})
+                workspace,
+                config({"root": setting, "id_registry": named}),
+                first_build=True,
             )
 
     assert given == [
@@ -1050,19 +1058,20 @@ def test_the_registry_of_the_root_named_by_another_path_is_locked(
 
 
 @pytest.mark.parametrize("spelling", ["through a link", "through .."])
-def test_the_workspace_s_own_registry_is_not_locked_however_it_is_spelled(
+def test_the_workspace_s_own_registry_has_one_lock_however_it_is_spelled(
     workspace: Workspace,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     spelling: str,
 ) -> None:
     _with_the_results_in_place(workspace)
+    _a_registry(workspace.root / "state" / "id_registry.db")
     if spelling == "through a link":
         (tmp_path / "link to the workspace").symlink_to(workspace.root)
         spelled = Workspace(tmp_path / "link to the workspace")
     else:
         spelled = Workspace(workspace.root / ".." / workspace.root.name)
-    given = _stop_the_build(monkeypatch)
+    given = _stop_the_build(monkeypatch, workspace.root / "state" / "id_registry.lock")
 
     for options in (
         {},
@@ -1072,7 +1081,7 @@ def test_the_workspace_s_own_registry_is_not_locked_however_it_is_spelled(
             pipeline.build_databases(spelled, config(options))
 
     assert len(given) == 2
-    assert not list(tmp_path.rglob("*lock*"))
+    assert [path.name for path in tmp_path.rglob("*.lock")] == ["id_registry.lock"]
 
 
 def test_the_lock_of_the_root_s_registry_is_the_one_beside_it(
@@ -1110,20 +1119,28 @@ def test_the_lock_of_a_registry_however_it_is_reached_is_one(
     assert pipeline.registry_lock(link) == lock
 
 
-def test_a_first_build_with_the_workspace_s_own_registry_named_is_not_held_off(
-    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("first_build", [False, True])
+def test_a_build_with_the_workspace_s_own_registry_named_is_not_held_off(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, first_build: bool
 ) -> None:
     """Named by another spelling, the registry in use is the workspace's own."""
     _with_the_results_in_place(workspace)
     _a_registry(workspace.root / "state" / "id_registry.db")
     given = _stop_the_build(monkeypatch)
     named = config({"id_registry": "state/../state/id_registry.db"})
+    spelled = workspace.root / "state" / ".." / "state" / "id_registry.db"
 
-    # The assembly is reached, which says that this is not the first build.
-    with pytest.raises(PipelineError, match="stopped here"):
-        pipeline.build_databases(workspace, named, first_build=True)
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, named, first_build=first_build)
 
-    assert given == [workspace.root / "state" / ".." / "state" / "id_registry.db"]
+    if first_build:
+        assert str(raised.value).startswith(
+            f"a registry of ids is at {spelled}: this is not the first build. "
+        )
+        assert given == []
+    else:
+        assert str(raised.value) == "the databases were not built: stopped here"
+        assert given == [spelled]
 
 
 def test_a_registry_named_outside_the_workspace_is_locked_beside_it(
@@ -1146,20 +1163,64 @@ def test_a_registry_named_outside_the_workspace_is_locked_beside_it(
 def test_two_workspaces_that_share_a_registry_refuse_each_other(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
 ) -> None:
-    """One reaches the registry through its root, the other names it.
+    """One reaches the registry through its root, the other names it."""
+    registry = tmp_path / "root" / "local" / "state" / "id_registry.db"
+    _refuse_each_other(
+        tmp_path,
+        monkeypatch,
+        registry,
+        {
+            "with a root": f"root = {json.dumps(str(tmp_path / 'root'))}",
+            "naming the registry": f"id_registry = {json.dumps(str(registry))}",
+        },
+        first,
+    )
+
+
+@pytest.mark.parametrize("first", ["its own", "naming it"])
+def test_a_workspace_s_own_registry_named_by_another_is_held_from_both_sides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """One keeps the registry in its own state/, the other names it there."""
+    registry = tmp_path / "its own" / "state" / "id_registry.db"
+    _refuse_each_other(
+        tmp_path,
+        monkeypatch,
+        registry,
+        {"its own": "", "naming it": f"id_registry = {json.dumps(str(registry))}"},
+        first,
+    )
+
+
+def _refuse_each_other(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    registry: Path,
+    lines: dict[str, str],
+    first: str,
+) -> None:
+    """Build in two workspaces of one registry at once: the second is refused.
 
     The first builds in this process; the second, run in a process of its
-    own while the first numbers, is refused.
+    own while the first numbers, is refused in one line naming the first.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        The folder of the test; each workspace is made in it under its name.
+    monkeypatch : pytest.MonkeyPatch
+        The patcher.
+    registry : Path
+        The registry the two share; it is made.
+    lines : dict of str to str
+        The line of ``[source]`` of each workspace, by its name.
+    first : str
+        The name of the workspace that builds first.
     """
-    root = tmp_path / "root"
-    registry = root / "local" / "state" / "id_registry.db"
     _a_registry(registry)
     kept = registry.read_bytes()
     workspaces = {}
-    for name, line in (
-        ("with a root", f"root = {json.dumps(str(root))}"),
-        ("naming the registry", f"id_registry = {json.dumps(str(registry))}"),
-    ):
+    for name, line in lines.items():
         each = Workspace(tmp_path / name)
         each.create()
         each.config_path.write_text(f'[source]\nname = "local"\n{line}\n')
@@ -1191,41 +1252,247 @@ def test_two_workspaces_that_share_a_registry_refuse_each_other(
     assert not Layout(workspaces[second]).as_extracted_db.exists()
 
 
-# A first build does not pass by the registry of the workspace for a new one.
+# No build passes the registry of the workspace by for another one.
+
+IN_USE = {
+    "the root's": ({"root": "root"}, "root/local/state/id_registry.db"),
+    "named relative": ({"id_registry": "../shared/ids.db"}, "shared/ids.db"),
+    "named relative, beside a root": (
+        {"root": "root", "id_registry": "../shared/ids.db"},
+        "shared/ids.db",
+    ),
+    "named absolute": ({"id_registry": "shared/ids.db"}, "shared/ids.db"),
+    "named absolute, beside a root": (
+        {"root": "root", "id_registry": "shared/ids.db"},
+        "shared/ids.db",
+    ),
+}
 
 
-@pytest.mark.parametrize("in_use", ["the root's", "one named"])
-def test_a_first_build_does_not_pass_by_the_registry_of_the_workspace(
+@pytest.mark.parametrize("as_extracted", [False, True])
+@pytest.mark.parametrize("first_build", [False, True])
+@pytest.mark.parametrize("there", [False, True])
+@pytest.mark.parametrize("in_use", list(IN_USE))
+def test_no_build_passes_by_the_registry_of_the_workspace(
     workspace: Workspace,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     in_use: str,
+    there: bool,
+    first_build: bool,
+    as_extracted: bool,
 ) -> None:
-    _with_the_results_in_place(workspace)
+    """With another registry at the place in use or none, with the flag or not.
+
+    The reviewer's five cases. A setting of `IN_USE` that begins with `..` is
+    given as it is (taken from the workspace); every other is made absolute
+    under ``tmp_path``.
+    """
+    layout = _with_the_results_in_place(workspace)
     (tmp_path / "root").mkdir()
+    settings, place = IN_USE[in_use]
+    options = {
+        key: value
+        if key == "id_registry" and value.startswith("..")
+        else str(tmp_path / value)
+        for key, value in settings.items()
+    }
+    registry = tmp_path / place
     own = workspace.root / "state" / "id_registry.db"
     _a_registry(own)
-    if in_use == "the root's":
-        options = {"root": str(tmp_path / "root")}
-        registry = tmp_path / "root" / "local" / "state" / "id_registry.db"
-    else:
-        options = {"id_registry": str(tmp_path / "root" / "ids.db")}
-        registry = tmp_path / "root" / "ids.db"
+    if there:
+        Registry(registry).commit()
+    if as_extracted:
+        layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+        layout.as_extracted_db.write_bytes(b"")
     given = _stop_the_build(monkeypatch)
     before = _under(tmp_path)
 
     with pytest.raises(PipelineError) as raised:
-        pipeline.build_databases(workspace, config(options), first_build=True)
+        pipeline.build_databases(workspace, config(options), first_build=first_build)
 
+    in_words = pipeline.id_registry(workspace, config(options))
+    assert in_words.resolve() == registry.resolve()
     assert str(raised.value) == (
-        f"a registry of ids is at {own}, in this workspace, and its builds now "
-        f"number with the registry at {registry}: copy the workspace's registry "
-        "there (or name it in source.id_registry) for its ids to go on. "
-        "--first-build would begin the ids afresh beside it; move it out of the "
-        "workspace's state/ first if that is meant"
+        f"a registry of ids is at {own}, in this workspace, but its builds now "
+        f"number with the registry at {in_words}: move the workspace's registry "
+        "there if none is there and its ids are to go on, or out of the "
+        "workspace's state/ if the one there is the one to number with"
     )
     assert given == []
     assert _under(tmp_path) == before
+
+
+# A build refused before it numbers makes nothing, its lock among it.
+
+
+@pytest.mark.parametrize("database", [False, True])
+@pytest.mark.parametrize("named", ["a misspelt folder", "the root's"])
+def test_a_build_refused_for_want_of_a_registry_makes_nothing(
+    workspace: Workspace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    named: str,
+    database: bool,
+) -> None:
+    layout = _with_the_results_in_place(workspace)
+    (tmp_path / "root").mkdir()
+    if named == "a misspelt folder":
+        options = {"id_registry": "registy/ids.db"}
+        place = workspace.root / "registy" / "ids.db"
+    else:
+        options = {"root": str(tmp_path / "root")}
+        place = tmp_path / "root" / "local" / "state" / "id_registry.db"
+    if database:
+        layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+        layout.as_extracted_db.write_bytes(b"")
+    given = _stop_the_build(monkeypatch)
+    before = _under(tmp_path)
+
+    for first_build in (False, True) if database else (False,):
+        with pytest.raises(PipelineError) as raised:
+            pipeline.build_databases(
+                workspace, config(options), first_build=first_build
+            )
+        words = "a database is at" if database else f"no registry of ids is at {place}"
+        assert str(raised.value).startswith(words)
+        assert given == []
+        assert _under(tmp_path) == before
+
+    if not database:
+        # Asked to begin the registry, the build makes its folder and lock.
+        with pytest.raises(PipelineError, match="stopped here"):
+            pipeline.build_databases(workspace, config(options), first_build=True)
+        assert given == [place]
+        assert pipeline.registry_lock(place).is_file()
+
+
+def test_a_first_build_refused_for_a_registry_there_makes_nothing(
+    workspace: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_the_results_in_place(workspace)
+    place = tmp_path / "shared" / "ids.db"
+    _a_registry(place)
+    given = _stop_the_build(monkeypatch)
+    before = _under(tmp_path)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(
+            workspace, config({"id_registry": str(place)}), first_build=True
+        )
+
+    assert str(raised.value).startswith(
+        f"a registry of ids is at {place}: this is not the first build. "
+    )
+    assert given == []
+    assert _under(tmp_path) == before
+
+
+@pytest.mark.parametrize("step", ["build-db", "build-db --first-build", "restore"])
+def test_a_registry_being_begun_is_left_to_its_lock(
+    workspace: Workspace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+) -> None:
+    """A file of 0 bytes is a registry in the first instant of its making."""
+    layout = _with_the_results_in_place(workspace)
+    layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    layout.as_extracted_db.write_bytes(b"")
+    place = tmp_path / "shared" / "ids.db"
+    place.parent.mkdir()
+    place.write_bytes(b"")
+    named = config({"id_registry": str(place)})
+    given = _stop_the_build(monkeypatch)
+    restored = []
+    monkeypatch.setattr(Registry, "restore", lambda *args: restored.append(args))
+
+    def run() -> None:
+        if step == "restore":
+            pipeline.restore_registry(workspace, named)
+        else:
+            pipeline.build_databases(
+                workspace, named, first_build=step.endswith("first-build")
+            )
+
+    with (
+        locks.hold(
+            pipeline.registry_lock(place), shared=False, holder="gex build-db beginning"
+        ),
+        pytest.raises(LockHeldError, match="gex build-db beginning"),
+    ):
+        run()
+    # Once the lock is had, it is judged as it is: no registry.
+    with pytest.raises(ConfigError) as raised:
+        run()
+
+    assert str(raised.value) == (
+        f"source.id_registry names {place}, which is not a registry of ids"
+    )
+    assert (given, restored) == ([], [])
+    assert place.read_bytes() == b""
+
+
+def test_a_registry_busy_with_a_write_is_let_through_to_its_lock_at_once(
+    workspace: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The look before the lock does not wait out the writer, nor judge it."""
+    _with_the_results_in_place(workspace)
+    place = tmp_path / "shared" / "ids.db"
+    _a_registry(place)
+    given = _stop_the_build(monkeypatch)
+    writer = sqlite3.connect(place, isolation_level=None, timeout=0)
+    try:
+        writer.execute("BEGIN EXCLUSIVE")
+        began = time.monotonic()
+        with pytest.raises(PipelineError, match="stopped here"):
+            pipeline.build_databases(workspace, config({"id_registry": str(place)}))
+        took = time.monotonic() - began
+    finally:
+        writer.rollback()
+        writer.close()
+
+    assert given == [place]
+    assert took < 2
+
+
+HOT_JOURNAL = """
+import os
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1], isolation_level=None)
+connection.execute("PRAGMA cache_size = 1")
+connection.execute("BEGIN")
+connection.execute("UPDATE filler SET x = x || 'y'")
+os._exit(0)
+"""
+
+
+def test_the_look_before_the_lock_leaves_a_journal_to_roll_back_as_it_is(
+    workspace: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A writer that died in its write left a journal: only the build rolls it back."""
+    _with_the_results_in_place(workspace)
+    place = tmp_path / "shared" / "ids.db"
+    _a_registry(place)
+    with contextlib.closing(sqlite3.connect(place)) as connection:
+        connection.execute("create table filler (x)")
+        connection.executemany(
+            "insert into filler values (?)", [(b"x" * 200,) for _ in range(2000)]
+        )
+        connection.commit()
+    subprocess.run([sys.executable, "-c", HOT_JOURNAL, str(place)], check=True)
+    assert place.with_name("ids.db-journal").is_file()
+    before = _under(tmp_path)
+    given = _stop_the_build(monkeypatch)
+
+    with pytest.raises(PipelineError, match="stopped here"):
+        pipeline.build_databases(workspace, config({"id_registry": str(place)}))
+
+    assert given == [place]
+    after = _under(tmp_path)
+    assert {path: after[path] for path in before} == before
 
 
 # A place of the registry that holds something else than a registry.
@@ -1342,7 +1609,7 @@ def test_a_lock_of_the_registry_that_cannot_be_made_stops_the_build_in_words(
     try:
         with pytest.raises(PipelineError) as raised:
             pipeline.build_databases(
-                workspace, config({"root": str(tmp_path / "root")})
+                workspace, config({"root": str(tmp_path / "root")}), first_build=True
             )
     finally:
         source.chmod(0o755)
@@ -1464,7 +1731,10 @@ def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
     with pytest.raises(PipelineError, match="already"):
         pipeline.restore_registry(workspace, config())
     assert registry.read_bytes() == before
-    assert not list(workspace.root.rglob("*lock*"))
+    # Every registry is held by its lock, the workspace's own too.
+    assert [path.name for path in workspace.root.rglob("*.lock")] == [
+        "id_registry.lock"
+    ]
 
 
 def test_restore_registry_makes_the_registry_of_the_root_under_its_lock(
@@ -1535,10 +1805,12 @@ def test_restore_registry_looks_for_a_registry_under_its_lock(
     shutil.copy(built.as_extracted, layout.as_extracted_db)
     registry = source / "state" / "id_registry.db"
     taking = locks.hold
+    made = []
 
     @contextlib.contextmanager
     def made_meanwhile(path: Path, *, shared: bool, holder: str) -> Generator[None]:
-        registry.write_bytes(b"made by another meanwhile")
+        _a_registry(registry)
+        made.append(registry.read_bytes())
         with taking(path, shared=shared, holder=holder):
             yield
 
@@ -1547,7 +1819,7 @@ def test_restore_registry_looks_for_a_registry_under_its_lock(
     with pytest.raises(PipelineError, match="already"):
         pipeline.restore_registry(workspace, config({"root": setting}))
 
-    assert registry.read_bytes() == b"made by another meanwhile"
+    assert [registry.read_bytes()] == made
 
 
 def test_restore_registry_names_itself_to_a_build_it_holds_off(
@@ -1558,15 +1830,20 @@ def test_restore_registry_names_itself_to_a_build_it_holds_off(
 ) -> None:
     (tmp_path / "root").mkdir()
     rooted = config({"root": str(tmp_path / "root")})
-    layout = _with_the_results_in_place(workspace)
+    layout = Layout(workspace)
     layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(built.as_extracted, layout.as_extracted_db)
+    # A first build of another workspace of the source, which reaches the
+    # lock: the registry is not there yet.
+    other = Workspace(tmp_path / "other")
+    other.create()
+    _with_the_results_in_place(other)
     restore = Registry.restore
     refusals = []
 
     def restoring(path: Path, database: Path) -> Registry:
         with pytest.raises(LockHeldError) as raised:
-            pipeline.build_databases(workspace, rooted)
+            pipeline.build_databases(other, rooted, first_build=True)
         refusals.append(str(raised.value))
         return restore(path, database)
 

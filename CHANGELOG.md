@@ -51,23 +51,28 @@ Changes that alter what the package produces or how it is used.
   read by `gex sync` alone). A build of only a part of the source names a
   registry of its own in `id_registry`: in the shared one it would be
   refused for retiring the ids of the rest. A workspace without `root`
-  keeps its registry in its own `state/`, as before. A workspace that set
-  `root` before this version and keeps its registry in its own `state/` is
-  refused at its next `gex build-db`, with or without `--first-build`,
-  until that registry is copied to the source's place by hand, or named in
-  `id_registry`: nothing copies or moves a registry, and nothing is
-  numbered afresh. A first build is refused whenever the workspace's own
-  registry is there and another is in use. A place of the registry that
-  holds a folder, or a file that is not a registry, is refused in one line
-  that names the setting and the path, and nothing is written.
-- `gex build-db` and `gex restore-registry` hold a registry of ids outside
-  the workspace (the source's, or one named in `id_registry`) alone, by the
-  lock beside it (the file of its name with `.lock`: `state/id_registry.lock`
-  for the source's), from before they read it until they have written it.
-  Another command is refused in one line that names the holder, and writes
-  nothing; so are two workspaces that reach one registry, one through its
-  root and one by naming it. No lock is made for the workspace's own
-  registry.
+  keeps its registry in its own `state/`, as before. While a workspace's
+  own `state/id_registry.db` is there and another registry is in use (a
+  workspace that set `root` before this version, or names `id_registry`),
+  every `gex build-db` is refused, with or without `--first-build` and
+  whether or not a registry is at the place in use, until that registry is
+  moved by hand: to the place in use for its ids to go on, or out of
+  `state/` if the registry there is the one to number with. Nothing copies
+  or moves a registry, and nothing is numbered afresh or with another
+  registry. A place of the registry that holds a folder, or a file that is
+  not a registry, is refused in one line that names the setting and the
+  path, and nothing is written.
+- `gex build-db` and `gex restore-registry` hold the registry of ids they
+  use alone, whatever it is and however it is named (the workspace's own
+  too), by the lock beside it: the file of its name with `.lock`
+  (`state/id_registry.lock` beside `state/id_registry.db`). They hold it
+  from before they read its rows until they have written it. Another
+  command is refused in one line that names the holder, and writes nothing;
+  so are two workspaces that reach one registry, through a root, by naming
+  it, or keeping it in their own `state/`. A build refused for what needs
+  no lock (no registry without `--first-build`, one with it, a place that
+  holds no registry, the workspace's own registry passed by) makes nothing,
+  not the lock nor its folder.
 - The configuration refuses a string that holds a signed link (a `sig=`
   parameter) in any written form: percent-encoded once or more, with JSON
   escapes, quoted, or after `&amp;`.

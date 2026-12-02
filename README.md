@@ -940,10 +940,12 @@ root = "/srv/geotech_data"
 (`types` is read by `gex sync` alone, not by a build.) Such a workspace
 numbers with the source's registry of ids,
 `<root>/nzgd/state/id_registry.db`, too (see [Ids](#ids)). Nothing puts a
-registry there: copy the registry of the last build there, once, before the
-next `gex build-db`, or name the old one in `id_registry`. Until then the
-build is refused, with or without `--first-build` (which would pass the
-workspace's registry by), and nothing is numbered afresh.
+registry there: move the registry of the last build there, once, before the
+next `gex build-db` (if a registry is there already, the one the builds of
+the source number with, move the workspace's out of its `state/` instead).
+While the workspace's own `state/id_registry.db` is there, every
+`gex build-db` is refused, with or without `--first-build`, and nothing is
+numbered afresh or with another registry.
 
 #### Abandoning a baseline
 
@@ -1019,23 +1021,27 @@ registry holds the ids of the rest of the source, such a build is refused
 for retiring them (more than one in twenty of the ids of a kind), and, were
 that let through, it would mark the rest of the source's ids as retired.
 
-A registry outside the workspace is held by one command at a time: while
-`gex build-db` or `gex restore-registry` holds its lock (the file beside it
-of its name with `.lock`, `state/id_registry.lock` for the source's),
-another is refused with the name of the one that holds it, and writes
-nothing; two workspaces that reach one registry, one through its root and
-one by naming it, refuse each other too. The workspace's own registry has no
-lock but the workspace's. A place of the registry that holds a folder, or a
-file that is not a registry, is refused in one line that names the setting
-and the path.
+Every registry, wherever it is and however it is named, is held by one
+command at a time: while `gex build-db` or `gex restore-registry` holds its
+lock (the file beside it of its name with `.lock`: `state/id_registry.lock`
+beside `state/id_registry.db`), another is refused with the name of the one
+that holds it, and writes nothing. So two workspaces that reach one
+registry (through a root, by naming it, or one keeping it in its own
+`state/`) refuse each other. A place of the registry that holds a folder,
+or a file that is not a registry, is refused in one line that names the
+setting and the path. A build refused for what needs no lock (no registry
+without `--first-build`, one with it, such a place, or the workspace's own
+registry passed by) makes nothing, not the lock nor its folder.
 
 - The first build, which begins the registry, is told that it is the first:
   `gex build-db my-workspace --first-build`. Every later build needs the
   registry of the build before it and is refused without it, because it
-  would give every reading another id. A first build is refused, too, while
-  the workspace's own `state/id_registry.db` is there and another registry
-  is in use (under the root, or named): copy it to the place in use, or
-  name it in `id_registry`, for its ids to go on.
+  would give every reading another id. Every build, a first one or not, is
+  refused while the workspace's own `state/id_registry.db` is there and
+  another registry is in use (under the root, or named): move the
+  workspace's registry to the place in use if none is there and its ids are
+  to go on, or out of its `state/` if the one there is the one to number
+  with.
 - A copy of the registry is in `as_extracted.db` and in `curated.db`
   (`id_registry`). A registry that was lost is made again from the first
   with `gex restore-registry`.

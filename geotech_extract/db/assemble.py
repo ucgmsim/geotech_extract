@@ -232,6 +232,57 @@ def read_index(path: Path) -> pd.DataFrame:
     return pd.read_csv(path, low_memory=False, keep_default_na=False, na_values=[""])
 
 
+_REMEDY = (
+    "Make the registry again from the database "
+    "(geotech_extract.db.registry.Registry.restore)"
+)
+
+
+def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> None:
+    """Refuse a build that cannot number, as it can be told without the registry.
+
+    Only whether the two files are there is looked at: the registry is not
+    opened. A build is checked so again when it reads the registry.
+
+    Parameters
+    ----------
+    database : Path
+        Where the database goes.
+    registry_path : Path
+        The file of the registry of ids.
+    first_build : bool
+        Whether the caller says that no build has given an id yet.
+
+    Raises
+    ------
+    RegistryError
+        If there is no registry and this is not said to be the first
+        build; if there is one and it is said to be; if a database is
+        there without a registry.
+    """
+    if not registry_path.exists():
+        if database.exists():
+            raise RegistryError(
+                f"a database is at {database} and no registry of ids at "
+                f"{registry_path}: a build would number every reading afresh. "
+                f"{_REMEDY}"
+            )
+        if not first_build:
+            raise RegistryError(
+                f"no registry of ids is at {registry_path}: a build would number "
+                "every record and reading afresh, and the ids of every earlier "
+                "database would mean something else. Put the registry of the "
+                "last build there (its file id_registry.db, in the state/ "
+                "folder of its workspace or of the source under source.root, "
+                "or one made again from its as_extracted.db), or say that this "
+                "is the first build"
+            )
+    elif first_build:
+        raise RegistryError(
+            f"a registry of ids is at {registry_path}: this is not the first build"
+        )
+
+
 def _registry(database: Path, registry_path: Path, first_build: bool) -> Registry:
     """Read the registry a build numbers with, or refuse to number.
 
@@ -257,31 +308,7 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
         there without a registry; if the registry does not hold what the
         database that is there holds.
     """
-    remedy = (
-        "Make the registry again from the database "
-        "(geotech_extract.db.registry.Registry.restore)"
-    )
-    if not registry_path.exists():
-        if database.exists():
-            raise RegistryError(
-                f"a database is at {database} and no registry of ids at "
-                f"{registry_path}: a build would number every reading afresh. "
-                f"{remedy}"
-            )
-        if not first_build:
-            raise RegistryError(
-                f"no registry of ids is at {registry_path}: a build would number "
-                "every record and reading afresh, and the ids of every earlier "
-                "database would mean something else. Put the registry of the "
-                "last build there (its file id_registry.db, in the state/ "
-                "folder of its workspace or of the source under source.root, "
-                "or one made again from its as_extracted.db), or say that this "
-                "is the first build"
-            )
-    elif first_build:
-        raise RegistryError(
-            f"a registry of ids is at {registry_path}: this is not the first build"
-        )
+    refuse_to_number(database, registry_path, first_build)
     registry = Registry(registry_path)
     if database.exists():
         lacking = registry.lacking(database)
@@ -290,7 +317,7 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
                 f"the registry of ids at {registry_path} is behind the database at "
                 f"{database}: it does not hold {len(lacking)} of the database's ids "
                 f"as the database does (the first: {lacking[:5]}), so a build would "
-                f"give them to other readings. {remedy}"
+                f"give them to other readings. {_REMEDY}"
             )
     return registry
 

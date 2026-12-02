@@ -729,9 +729,11 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     # next build gives every reading the id it had.
     ids = sorted(_column(layout.as_extracted_db, "select cpt_id from cpt"))
     # The workspace names no root: its registry is its own, as it always was,
-    # and no lock is made for it.
+    # held by the lock beside it, as every registry is.
     registry = workspace.root / "state" / "id_registry.db"
-    assert not list(workspace.root.parent.rglob("*id_registry.lock*"))
+    assert list(workspace.root.parent.rglob("*id_registry.lock")) == [
+        workspace.root / "state" / "id_registry.lock"
+    ]
     registry.unlink()
     refused = runner.invoke(app, ["build-db", str(workspace.root)])
     assert refused.exit_code == 1
