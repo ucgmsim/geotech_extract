@@ -573,13 +573,17 @@ API, and compares the listing with what is held: the sync's own store of
 the records and files it knows, and the folder of mirrored files. From the
 difference it makes a plan, one line an action: a file to fetch, to
 rename or to take to the archive, or a record to mark (new, changed,
-missed by the listing, no longer listed). This version makes the plan
-only and changes nothing in the mirror, and it is refused without
-`--plan-only`:
+missed by the listing, no longer listed). Then it carries the plan out:
+it fetches each file to fetch from NZGD's file store into `staging/`,
+moves it into the mirror, takes what left NZGD or changed there to the
+archive, renames what NZGD renamed, records every move in its store, and
+writes the catalog and a report. With `--plan-only` it stops at the plan
+and changes nothing in the mirror, the archive or `staging/`:
 
 ```bash
 export NZGD_API_KEY='<your key>'
-gex sync run my-workspace --plan-only
+gex sync run my-workspace --plan-only   # the plan, for a person to read
+gex sync run my-workspace               # the plan, carried out
 ```
 
 The API key is read from the environment variable `NZGD_API_KEY` and from
@@ -618,7 +622,7 @@ are made by the first run:
     mirror/<record id>/<file>    the files, a folder for each record
     archive/<run>/               the files a run took from the mirror, a
                                  folder for each record, and manifest.tsv
-    staging/                     made, and empty in this version
+    staging/                     files fetched, before they join the mirror
     state/sync.sqlite            the sync's store: records, files, runs, events
     state/investigation_catalog.csv.gz
                                  the catalog of the records the store knows
@@ -628,27 +632,65 @@ are made by the first run:
     state/runs/<run>/            each run's plan.tsv, report.txt and run.log
 ```
 
-In this version only `gex sync baseline --apply` (below) moves files into
-the archive and writes the catalog.
+A run carries its plan out in three phases after the plan:
+
+1. **Fetch.** For each record with a file to fetch, one request to the
+   API gives the signed links to its files in NZGD's file store; each file
+   is then downloaded, one at a time, to `staging/<record>/<name>.part`
+   (a download cut short goes on from where it stopped; its length, and
+   its MD5 where the file store gives one, are checked), its SHA-256 noted
+   in the store, and renamed within staging. A link lives a few minutes: one
+   that has run out is asked for again. The same answer gives the links of
+   the record's held files never checked against the file store: each is
+   checked by its length and MD5, and one that differs is marked, for the
+   next run to archive its copy and fetch it (this run's plan is final). A
+   file that cannot be had (its blob gone, no link) is noted and passed by;
+   it stays to fetch.
+2. **Apply.** First, nothing moving, each file noted as fetched must be in
+   staging with the bytes noted, and the rows the store is to learn are put
+   to its checks; a record whose rows it refuses, or whose moves the folder
+   no longer allows (a file to archive taken away by hand), is held back
+   whole, for the next run. Then, record by record, what is replaced or no
+   longer listed goes to `archive/<run>/` (with a line in its
+   `manifest.tsv`), the fetched files are moved in, and the renames are
+   made; nothing is ever written over or deleted; and the store learns the
+   record's rows in the one transaction that marks its actions done.
+3. **Catalog.** `state/investigation_catalog.csv.gz` is written from the
+   store, the listings of earlier runs are dropped from the store, and the
+   report is written.
 
 A record's folder holds the files NZGD lists for that record, and the
 store knows each by its record and its file id: a file that NZGD lists
 under two records is held twice, a copy in each record's folder.
 
 A run is named by the time it began and its number
-(`20261201T102030Z-3`). It prints one line naming its plan and its
-report. The report gives the counts of records NZGD gave (and of each
-configured type), a summary of the plan, the safeguards the plan trips,
-the records that the listing lacked, and everything that happened in the
-run. A held file that NZGD changed (its time or its size) is taken to the
-archive, and its new copy fetched, whether or not its name changed too.
-A known record that the
+(`20261201T102030Z-3`). It prints one line: the files fetched, archived
+and renamed, and its report (with `--plan-only`, its plan and its report).
+Files not fetched and records held back do not fail the command: the line
+and the report's head say how many, and the next run plans them again.
+The report (`report.txt` in the run's folder) has, each part only as far
+as the run got: how the run ended (done, or stopped, where and why) and
+what the next run does; the counts of records NZGD gave (and of each
+configured type); a summary of the plan, with how much of it was carried
+out; the safeguards let through; **What left NZGD** (records no longer
+listed, first missed, that answer but are not listed, that left the
+configured types, listed again; each file archived as no longer listed or
+flagged deleted, with its place in the archive; the archive's manifest);
+the files fetched, those not fetched and why, and what the checks against
+the file store found; the catalog; and every event of the run (a file
+found the same as its blob is counted, not listed). A plan-only run's
+report has the counts, the plan, the safeguards it would trip, and the
+records the listing lacked. A held file that NZGD changed (its time or its
+size) is taken to the archive, and its new copy fetched, whether or not
+its name changed too. A known record that the
 listing lacks is asked for directly: if NZGD does not give it, it is
 first missed, and when a run before missed it too, it is no longer
 listed. If NZGD still gives one, the run stops at once, since the
 listing cannot then be trusted; and if more known records are missing
 from the listing than `max_records_gone`, the run stops before it asks
-for any (with `--allow-large-plan` it asks for them all). The
+for any. With `--allow-large-plan` it asks for them all, and a record
+that still gives an answer is kept as known (its files as they are) and
+named in the report. The
 safeguards are: more files to archive than
 `max_archived_files`, more records no longer listed than
 `max_records_gone`, a record with files in the mirror that left the
@@ -656,8 +698,14 @@ configured types, a configured type of which the listing gives no record
 (a typo in `types`, or a type NZGD no longer has), a held file that is to
 leave the mirror but is already gone from it, more files to fetch than
 `max_fetched_files`, and less room
-on the disk than twice the bytes to fetch. A plan-only run is not stopped
-by them; `--allow-large-plan` is only noted in its report.
+on the disk than twice the bytes to fetch. A run stops at a plan that
+trips one, before anything is fetched or moved, for a person to read the
+plan; the next `gex sync run --allow-large-plan` takes the run up and lets
+it through (the report names what it let through), without listing again.
+A plan the apply would refuse (a folder of the mirror named as the
+archive's own names, say) stops the run there too. A plan-only run is not
+stopped by the safeguards; `--allow-large-plan` is only noted in its
+report.
 
 The client asks NZGD's API one request at a time, at most 250 in any
 300 seconds, so a listing of all of NZGD (some 4,500 pages of 50
@@ -673,16 +721,38 @@ tenth in a row stops the run. An answer the
 sync was not built for, or a listing with fewer records than NZGD
 counted both before and after it, stops it too.
 
-A run that stops is left unfinished, and the next `gex sync run` takes
-it up where it stopped: a listing goes on after the last record it
-stored. Two stops end the run instead, because what is in doubt is its
+A run that stops (a crash, a signal, a closed terminal, a full disk, a
+refusal) is left unfinished, its report saying where and why, and the next
+`gex sync run` takes it up where it stopped: a listing goes on after the
+last record it stored, a file already in staging is not fetched again,
+and no file is moved twice or left under two names. Two stops end the run
+instead, because what is in doubt is its
 listing, which taking it up would only use again: a known record that
 the listing lacks yet NZGD still gives, and more known records missing
-from the listing than `max_records_gone`. The next `gex sync run` then
+from the listing than `max_records_gone` (both but with
+`--allow-large-plan`). The next `gex sync run` then
 begins a new run that lists the source again, and its report says which
 run was ended and why. An unfinished run that began 24 hours or more
 before is ended as abandoned, and a new one is begun, as is one begun
-under other `types`. A run holds the source's lock
+under other `types`; but once its plan is final (from the fetch on), a
+run is taken up whatever its age, with the types it began with (the
+next run keeps the configured ones), and `--plan-only` is refused for it.
+The API key is needed only until the apply: a run stopped in its apply or
+its catalog is taken up without it, and asks nothing. At the start of
+every call but a plan-only one, `staging/` is emptied of all but the
+files the run has fetched and noted.
+
+A run whose plan no longer fits the folder (stopped by a plan the apply
+would refuse, say) can be given up before its apply:
+
+```bash
+gex sync run my-workspace --abandon
+```
+
+ends it as stopped (`abandoned by hand`), with no key and no request,
+moving nothing; the next run lists again and empties `staging/`. A run
+in its apply or its catalog is not abandoned: its plan is half carried
+out, and the next `gex sync run` finishes it. A run holds the source's lock
 alone for its whole length; `gex extract` holds it shared while it reads
 the mirror (when its files are the mirror under `source.root`), so the two never run at once, and
 a second `gex sync run` is refused with the name of the one that holds
@@ -742,8 +812,8 @@ others go to the archive; so do an empty copy of a file that is not
 empty, a file that answers to two listed files, a file its record does
 not list, every file of a record no longer listed, and every file of a
 folder of no record known (or directly in the folder). A listed file of
-which no copy is kept is left to fetch: this version's `gex sync run`
-plans its fetch. The folder is checked before anything is asked: a folder
+which no copy is kept is left to fetch: the next `gex sync run` fetches
+it. The folder is checked before anything is asked: a folder
 inside a record's folder, or a name a plan cannot hold, stops the command.
 Once the plan is made, it is looked at as `--apply` will carry it out, the
 folder standing for the mirror: a folder that cannot be adopted as it is
@@ -851,8 +921,8 @@ stopped (a crash, a signal, a closed terminal, a full disk) is left where
 it stopped, and the same command goes on from there: no file is moved
 twice, none is left under two names, and the store ends as it would have.
 Once applied, the baseline is done: another `gex sync baseline` is
-refused, and the files to fetch are left to fetch (this version's
-`gex sync run` plans their fetch).
+refused, and the files to fetch are left to fetch (the next
+`gex sync run` fetches them).
 
 After the apply the folder is gone from its old path: it is the mirror,
 `<root>/nzgd/mirror`, and whatever still reads the old path fails. A

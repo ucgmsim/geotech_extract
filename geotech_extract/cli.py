@@ -481,10 +481,12 @@ sync_app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
     help="Keep a mirror of the data source's files equal to what the source lists. "
-    "This version makes the plan (gex sync run --plan-only): it lists the source, "
-    "compares the listing with what is held and writes what it would do, and "
-    "changes nothing in the mirror. And it adopts, once, a folder of files held "
-    "before the sync as the mirror (gex sync baseline: a dry run, then --apply).",
+    "gex sync run lists the source, compares the listing with what is held, plans, "
+    "and carries the plan out: it fetches what is listed and not held, takes to "
+    "the archive what left or changed, renames what was renamed, and writes the "
+    "catalog and a report; with --plan-only it stops at the plan. gex sync "
+    "baseline adopts, once, a folder of files held before the sync as the mirror "
+    "(a dry run, then --apply).",
     pretty_exceptions_enable=False,
 )
 app.add_typer(sync_app, name="sync")
@@ -492,11 +494,16 @@ app.add_typer(sync_app, name="sync")
 
 @sync_app.command(
     "run",
-    short_help="List NZGD's records and files, and plan what the mirror needs.",
+    short_help="Bring the mirror to what NZGD lists: list, plan, fetch, apply.",
     help="List every record of NZGD with its files, compare the listing with the "
-    "sync's store and the mirror, and write a plan and a report into "
-    "state/runs/ under the source's root. This version makes the plan only and "
-    "changes nothing in the mirror. The API key is read from NZGD_API_KEY.",
+    "sync's store and the mirror, write a plan and its report into state/runs/ "
+    "under the source's root, and carry the plan out: fetch each file to fetch "
+    "into staging/, move it into the mirror, take what left or changed to "
+    "archive/<run>/, rename what NZGD renamed, record every move in the store, "
+    "and write the catalog and the run's report. A run that stops is taken up "
+    "by the next where it stopped. Files that could not be fetched do not fail "
+    "the command: the report names them, and the next run fetches them. The API "
+    "key is read from NZGD_API_KEY, and only when a request must be made.",
 )
 def sync_run_command(
     workspace: WorkspaceArgument,
@@ -504,8 +511,9 @@ def sync_run_command(
         bool,
         typer.Option(
             "--plan-only",
-            help="Stop once the plan and the report are written. Needed: this "
-            "version cannot yet carry out a plan.",
+            help="Stop once the plan and its report are written: nothing in the "
+            "mirror, the archive or staging is changed. Refused for a run whose "
+            "plan is being carried out.",
         ),
     ] = False,
     allow_large_plan: Annotated[
@@ -520,12 +528,24 @@ def sync_run_command(
             "to fetch than max_fetched_files, less room on the disk than twice "
             "the bytes to fetch. And, before the plan: more known records "
             "missing from the listing than max_records_gone, which are then all "
-            "asked for. With --plan-only the plan's safeguards only show in the "
-            "report; this one lets the asking through.",
+            "asked for; and a missing record that still answers, which is then "
+            "kept as known rather than ending the run. With --plan-only the "
+            "plan's safeguards only show in the report.",
+        ),
+    ] = False,
+    abandon: Annotated[
+        bool,
+        typer.Option(
+            "--abandon",
+            help="End the run that has not ended, when its plan no longer fits "
+            "the folder: one that stopped before its plan began to be carried "
+            "out (before phase apply). It is ended as stopped; no key is read, "
+            "no request made and nothing moved. The next run begins anew, "
+            "lists again, and empties staging/. Given alone.",
         ),
     ] = False,
 ) -> None:
-    """List the source, compare it with what is held, and write a plan.
+    """List the source, compare it with what is held, plan, and carry the plan out.
 
     Parameters
     ----------
@@ -535,20 +555,27 @@ def sync_run_command(
         Stop once the plan and the report are written.
     allow_large_plan : bool
         Let a plan through that trips a safeguard.
+    abandon : bool
+        End the unfinished run, alone.
 
     Raises
     ------
     typer.Exit
         With status 1, after printing a one-line message, if the
         configuration is missing or cannot be used, the source is held by
-        another, the key is not set, the run stops, or the store, the
-        network or the filesystem fails (see :func:`_sync_errors`).
+        another, the key is needed and not set, the run stops or is not
+        abandoned, or the store, the network or the filesystem fails (see
+        :func:`_sync_errors`).
     """
     target = Workspace(workspace)
     with _sync_errors():
         config = load_config(target.config_path)
         sync_run.run(
-            target, config, plan_only=plan_only, allow_large_plan=allow_large_plan
+            target,
+            config,
+            plan_only=plan_only,
+            allow_large_plan=allow_large_plan,
+            abandon=abandon,
         )
 
 

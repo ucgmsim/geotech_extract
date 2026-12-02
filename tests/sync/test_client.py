@@ -1,3 +1,4 @@
+import contextlib
 import json
 from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager
@@ -370,6 +371,62 @@ def test_a_key_of_visible_ascii_can_be_sent() -> None:
 def test_an_address_that_is_not_https_is_refused(store: Store) -> None:
     with pytest.raises(ValueError, match="https"):
         NzgdApi(FakeNzgd([]), KEY, Limiter(store), base_url="http://made-up.test/v1")
+
+
+def test_a_request_the_transport_cannot_send_stops_in_one_line_once(
+    store: Store,
+) -> None:
+    # The transport's ValueError ("cannot be sent": an unreadable proxy
+    # address, say) would be the same at every try: a stop, asked once. Its
+    # words here hold the whole URL and the key: the worst a transport does.
+    sent = []
+
+    class Unsendable:
+        def open(
+            self, method: str, url: str, headers: Mapping[str, str], timeout: float
+        ) -> AbstractContextManager[Response]:
+            sent.append(url)
+            raise ValueError(f"{method} {url} {dict(headers)}: cannot be sent")
+
+    time = FakeTime()
+    api = NzgdApi(Unsendable(), KEY, Limiter(store, clock=time.clock, sleep=time.sleep))
+
+    with pytest.raises(SyncStop) as raised:
+        api.page(0)
+
+    words = str(raised.value)
+    assert words.startswith("GET api.nzgd.org.nz/v1/Investigation: ")
+    assert "cannot be sent" in words
+    assert "\n" not in words
+    for secret in (KEY, "?", "$top", "$filter", "Id gt", "Id%20gt"):
+        assert secret not in words
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None or raised.value.__suppress_context__
+    assert len(sent) == 1
+    assert time.sleeps == []
+
+
+def test_a_value_error_once_answered_is_not_taken_for_a_request_not_sent(
+    store: Store,
+) -> None:
+    class Breaking:
+        status = 200
+        headers: Mapping[str, str] = {}
+
+        def read(self, size: int = -1) -> bytes:
+            raise ValueError("made up: a fault while the body is read")
+
+    class Answering:
+        def open(
+            self, method: str, url: str, headers: Mapping[str, str], timeout: float
+        ) -> AbstractContextManager[Response]:
+            return contextlib.nullcontext(Breaking())
+
+    time = FakeTime()
+    api = NzgdApi(Answering(), KEY, Limiter(store, clock=time.clock, sleep=time.sleep))
+
+    with pytest.raises(ValueError, match="made up: a fault while the body is read"):
+        api.count()
 
 
 # Rate limits.

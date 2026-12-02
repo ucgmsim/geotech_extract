@@ -1,0 +1,1267 @@
+"""``gex sync run``, whole: a plan carried out, taken up after a stop anywhere.
+
+Every test builds a source's root and a workspace in ``tmp_path`` and runs
+the command against a made-up API and a made-up file store
+(``fake_blobs.FakeSite``) on a made-up clock (``fake_api.FakeTime``). A stop
+is made by a made-up ``BaseException`` (:class:`_Kill`) that nothing in the
+command catches, as a killed process would leave things.
+
+The scenario most tests share is :func:`_third_run`: a template made once
+(a first run that fetches everything, then a second that first misses two
+records), and the listing of a third run in which a file changed at the
+source, one was renamed with a new file at its old name, one left, a record
+left for the second time, one came back, and one is new.
+"""
+
+import contextlib
+import csv
+import gzip
+import logging
+import shutil
+from collections import Counter
+from collections.abc import Generator, Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import pytest
+
+from geotech_extract.config import RunConfig
+from geotech_extract.credentials import MissingSecretError
+from geotech_extract.sync import (
+    apply,
+    apply_run,
+    catalog,
+    common,
+    compare,
+    fetch,
+    folder,
+    model,
+)
+from geotech_extract.sync import plan as sync_plan
+from geotech_extract.sync import run as sync_run
+from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.model import Action, KnownFile
+from geotech_extract.sync.store import Store
+from geotech_extract.sync.transport import Response, Transport
+from geotech_extract.workspace import Workspace
+from tests.sync import prepared
+from tests.sync.fake_api import (
+    KEY,
+    START,
+    FakeNzgd,
+    FakeTime,
+    Request,
+    file_entry,
+    file_id,
+    record,
+)
+from tests.sync.fake_blobs import HOST, SIGNATURE, FakeBlobs, FakeSite
+
+TYPES = ("CPT",)
+DAY = 24 * 3600
+CHANGED = "2025-06-01T00:00:00.0"
+"""A ``LastModifiedOn`` later than the one :func:`file_entry` gives."""
+BIG = 2_500_000
+"""The length of the one blob of the third run read in several pieces (the
+file store's client reads a megabyte at a time)."""
+
+
+class _Kill(BaseException):
+    """A made-up stop that nothing in the command catches, as a killed process."""
+
+
+@pytest.fixture(autouse=True)
+def api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+
+
+def content(number: int, length: int = 2500) -> bytes:
+    """Made-up bytes of a blob, told apart by their number."""
+    return (f"made-up blob {number}\n".encode() * length)[:length]
+
+
+# A site, and the transport that can be told to kill.
+
+
+@dataclass
+class Killer:
+    """Raises :class:`_Kill` at the n-th call of one point, counting every call."""
+
+    point: str | None = None
+    n: int = 0
+    seen: Counter[str] = field(default_factory=Counter)
+    fired: bool = False
+
+    def tick(self, point: str) -> None:
+        self.seen[point] += 1
+        if point == self.point and self.seen[point] == self.n:
+            self.fired = True
+            raise _Kill(f"made up: killed at call {self.n} of {point}")
+
+
+class _Reading:
+    """An answer of the file store whose body's reads are counted, and may kill."""
+
+    def __init__(self, answer: Response, killer: Killer) -> None:
+        self.status = answer.status
+        self.headers = answer.headers
+        self._answer = answer
+        self._killer = killer
+
+    def read(self, size: int = -1) -> bytes:
+        self._killer.tick("read")
+        return self._answer.read(size)
+
+
+class Killing:
+    """The made-up site, each request and each read of a blob's body a point."""
+
+    def __init__(self, inner: Transport, killer: Killer) -> None:
+        self.inner = inner
+        self.killer = killer
+
+    def open(
+        self, method: str, url: str, headers: Mapping[str, str], timeout: float
+    ) -> AbstractContextManager[Response]:
+        self.killer.tick("open")
+        opened = self.inner.open(method, url, headers, timeout)
+        if urlsplit(url).netloc == HOST and method == "GET":
+            return self._reading(opened)
+        return opened
+
+    @contextlib.contextmanager
+    def _reading(self, opened: AbstractContextManager[Response]) -> Generator[Response]:
+        with opened as answer:
+            yield _Reading(answer, self.killer)
+
+
+@dataclass
+class Site:
+    """A workspace whose source's root is in a test's folder; the made-up site."""
+
+    folder: Path
+    workspace: Workspace
+    config: RunConfig
+    layout: SourceLayout
+    time: FakeTime
+    files: FakeBlobs
+    nzgd: "_Nzgd"
+    killer: Killer
+    transport: Transport
+
+    def run(
+        self,
+        *,
+        plan_only: bool = False,
+        allow_large_plan: bool = False,
+        abandon: bool = False,
+    ) -> None:
+        sync_run.run(
+            self.workspace,
+            self.config,
+            plan_only=plan_only,
+            allow_large_plan=allow_large_plan,
+            abandon=abandon,
+            transport=self.transport,
+            clock=self.time.clock,
+            sleep=self.time.sleep,
+        )
+
+    def lists(
+        self, record_id: int, *files: tuple[int, str], record_type: str = "CPT"
+    ) -> None:
+        """List a record with its files, by number and name; their blobs put."""
+        entries = []
+        for number, name in files:
+            data = content(number)
+            entries.append(file_entry(file_id(number), name, FileSize=len(data)))
+            self.files.put(record_id, file_id(number), data)
+        self.nzgd.records.append(record(record_id, record_type, files=entries))
+
+    def row(self, record_id: int) -> dict[str, Any]:
+        return next(row for row in self.nzgd.records if row["Id"] == record_id)
+
+    def entry(self, record_id: int, number: int) -> dict[str, Any]:
+        return next(
+            entry
+            for entry in self.row(record_id)["Files"]
+            if entry["FileId"] == file_id(number)
+        )
+
+    def unlist(self, record_id: int) -> None:
+        self.nzgd.records.remove(self.row(record_id))
+
+    def change(self, record_id: int, number: int, data: bytes) -> None:
+        """Change a listed file at the source: its time, its size and its blob."""
+        entry = self.entry(record_id, number)
+        entry["LastModifiedOn"] = CHANGED
+        entry["FileSize"] = len(data)
+        self.files.put(record_id, file_id(number), data)
+
+    def runs(self) -> list[tuple[int, str, str]]:
+        with Store(self.layout.store) as store:
+            return store.connection_for_tests.execute(
+                "SELECT run_id, phase, note FROM run ORDER BY run_id"
+            ).fetchall()
+
+    def last_run(self) -> int:
+        return self.runs()[-1][0]
+
+    def events(self, run_id: int) -> list[tuple[str, int | None, str | None, str]]:
+        with Store(self.layout.store) as store:
+            return [
+                (kind, record_id, an_id, words)
+                for _, kind, record_id, an_id, words in store.events(run_id)
+            ]
+
+    def kinds(self, run_id: int) -> list[str]:
+        return [kind for kind, _, _, _ in self.events(run_id)]
+
+    def run_dir(self, run_id: int | None = None) -> Path:
+        run_id = self.last_run() if run_id is None else run_id
+        with Store(self.layout.store) as store:
+            (started_at,) = store.connection_for_tests.execute(
+                "SELECT started_at FROM run WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        return self.layout.run_dir(model.run_name(started_at, run_id))
+
+    def run_name(self, run_id: int | None = None) -> str:
+        return self.run_dir(run_id).name
+
+    def report(self, run_id: int | None = None) -> str:
+        return (self.run_dir(run_id) / "report.txt").read_text(encoding="utf-8")
+
+    def plan(self, run_id: int | None = None) -> list[Action]:
+        return sync_plan.read_plan(self.run_dir(run_id) / "plan.tsv")
+
+    def actions(self, run_id: int | None = None) -> list[Action]:
+        with Store(self.layout.store) as store:
+            return store.actions(self.last_run() if run_id is None else run_id)
+
+    def pending(self, run_id: int | None = None) -> list[tuple[int, Action]]:
+        with Store(self.layout.store) as store:
+            return store.pending_actions(self.last_run() if run_id is None else run_id)
+
+    def known(self, record_id: int, number: int) -> KnownFile:
+        with Store(self.layout.store) as store:
+            return next(
+                known
+                for known in store.known_files(record_id)
+                if known.file_id == file_id(number)
+            )
+
+    def gets(self, start: int = 0) -> list[tuple[int, str]]:
+        """The blobs asked for whole (GET), by record and file id, from a request on."""
+        return [
+            _blob(request)
+            for request in self.files.requests[start:]
+            if request.method == "GET"
+        ]
+
+    def api_paths(self, start: int = 0) -> list[str]:
+        return [request.path for request in self.nzgd.requests[start:]]
+
+
+def _blob(request: Request) -> tuple[int, str]:
+    _, _, record_id, an_id = urlsplit(request.url).path.split("/")
+    return int(record_id), an_id
+
+
+class _Nzgd(FakeNzgd):
+    """The made-up API, but that the count and the pages leave out ``hidden``
+    records, which still answer when asked for one by one."""
+
+    def __init__(self, records: list[dict[str, Any]], *, blobs: FakeBlobs) -> None:
+        super().__init__(records, blobs=blobs)
+        self.hidden: set[int] = set()
+
+    def _answer(self, method: str, url: str) -> Any:
+        path = urlsplit(url).path
+        if not path.endswith(("/Investigation", "/Investigation/$count")):
+            return super()._answer(method, url)
+        kept = self.records
+        self.records = [row for row in kept if row["Id"] not in self.hidden]
+        try:
+            return super()._answer(method, url)
+        finally:
+            self.records = kept
+
+
+def _site(
+    folder: Path, *, now: float = START, types: tuple[str, ...] = TYPES, **sync: int
+) -> Site:
+    root = folder / "data"
+    root.mkdir(exist_ok=True)
+    workspace = Workspace(folder / "ws")
+    workspace.create()
+    options: dict[str, Any] = {"root": str(root), "types": list(types)}
+    if sync:
+        options["sync"] = sync
+    config = RunConfig(source="nzgd", source_options=options, parameters={}, context={})
+    time = FakeTime(now)
+    files = FakeBlobs(time)
+    nzgd = _Nzgd([], blobs=files)
+    killer = Killer()
+    return Site(
+        folder,
+        workspace,
+        config,
+        SourceLayout(root / "nzgd"),
+        time,
+        files,
+        nzgd,
+        killer,
+        Killing(FakeSite(nzgd, files), killer),
+    )
+
+
+# What a site holds at the end.
+
+_TIMES = ("fetched_at", "held_modified_at", "checked_at")
+"""The columns of ``file`` that hold a time of the clock."""
+
+
+def _tree(path: Path) -> dict[str, bytes]:
+    """Every file under a folder, by its path relative to it, and its bytes."""
+    if not path.exists():
+        return {}
+    return {
+        each.relative_to(path).as_posix(): each.read_bytes()
+        for each in sorted(path.rglob("*"))
+        if each.is_file()
+    }
+
+
+def _rows(site: Site) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    """Every row of ``record``, and of ``file`` with its times aside."""
+    with Store(site.layout.store) as store:
+        connection = store.connection_for_tests
+        records = connection.execute(
+            "SELECT * FROM record ORDER BY record_id"
+        ).fetchall()
+        cursor = connection.execute("SELECT * FROM file ORDER BY record_id, file_id")
+        names = [column[0] for column in cursor.description]
+        files = [
+            tuple(
+                None if name in _TIMES else value
+                for name, value in zip(names, row, strict=True)
+            )
+            for row in cursor.fetchall()
+        ]
+    return records, files
+
+
+def _end(site: Site) -> tuple[object, ...]:
+    """What a run leaves: the mirror, the archive, staging, the rows, the runs."""
+    return (
+        _tree(site.layout.mirror),
+        _tree(site.layout.archive),
+        _tree(site.layout.staging),
+        _rows(site),
+        [(run_id, phase) for run_id, phase, _ in site.runs()],
+        site.pending(),
+    )
+
+
+def _flat(text: str) -> str:
+    """The text with each run of white space, line breaks included, one space."""
+    return " ".join(text.split())
+
+
+# The scenario of three runs.
+
+
+def _first_listing(site: Site) -> None:
+    """Records 1 to 3, 5 and 6 of CPT with their files; 4 of BH, not configured."""
+    site.lists(1, (11, "a.pdf"), (12, "b.pdf"), (13, "c.pdf"))
+    site.lists(2, (21, "d.pdf"), (22, "e.pdf"))
+    site.lists(3, (31, "f.pdf"))
+    site.lists(4, (41, "borehole.pdf"), record_type="BH")
+    site.lists(5, (51, "g.pdf"))
+    site.lists(6, (61, "h.pdf"))
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A first run that fetched everything, a second that first missed 5 and 6,
+    and a held file (2's d.pdf) never checked against its blob."""
+    folder = tmp_path_factory.mktemp("template")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("NZGD_API_KEY", KEY)
+        site = _site(folder)
+        _first_listing(site)
+        site.run()
+        site.unlist(5)
+        site.unlist(6)
+        site.time.now += DAY
+        site.run()
+    with Store(site.layout.store) as store:
+        store.connection_for_tests.execute(
+            "UPDATE file SET checked_at = NULL WHERE record_id = 2 AND file_id = ?",
+            (file_id(21),),
+        )
+    assert [phase for _, phase, _ in site.runs()] == [model.DONE, model.DONE]
+    return folder
+
+
+def _third_run(template: Path, folder: Path) -> Site:
+    """A copy of the template, and the listing of the third run.
+
+    The blobs of the first listing are put again in the same order, so that
+    their ETags are those the store has.
+    """
+    shutil.copytree(template, folder)
+    site = _site(folder, now=START + 2 * DAY)
+    _first_listing(site)
+    site.change(1, 11, content(111))
+    site.entry(1, 12)["FileName"] = "b2.pdf"
+    new = file_entry(file_id(14), "b.pdf", FileSize=BIG)
+    site.row(1)["Files"].append({**new, "EntityKey": 1})
+    site.files.put(1, file_id(14), content(14, BIG))
+    site.row(2)["Files"] = [site.entry(2, 21)]
+    site.row(2)["Files"].append(
+        {**file_entry(file_id(23), "i.pdf", FileSize=len(content(23))), "EntityKey": 2}
+    )
+    site.files.put(2, file_id(23), content(23))
+    site.unlist(6)
+    site.lists(7, (71, "j.pdf"))
+    return site
+
+
+# The whole.
+
+
+def test_a_first_run_fetches_every_listed_file_into_the_mirror(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+
+    site.run()
+
+    mirror = _tree(site.layout.mirror)
+    assert mirror == {
+        f"{record_id}/{name}": content(number)
+        for record_id, number, name in [
+            (1, 11, "a.pdf"),
+            (1, 12, "b.pdf"),
+            (1, 13, "c.pdf"),
+            (2, 21, "d.pdf"),
+            (2, 22, "e.pdf"),
+            (3, 31, "f.pdf"),
+            (5, 51, "g.pdf"),
+            (6, 61, "h.pdf"),
+        ]
+    }
+    assert list(site.layout.staging.rglob("*")) == []
+    with Store(site.layout.store) as store:
+        files = list(store.known_files())
+        blobs = site.files.blobs
+        for known in files:
+            assert known.status == model.HELD
+            assert known.origin == "production"
+            assert known.bytes == len(blobs[(known.record_id, known.file_id)].content)
+            assert known.etag == blobs[(known.record_id, known.file_id)].etag
+            assert known.sha256 == fetch_sha(
+                blobs[(known.record_id, known.file_id)].content
+            )
+        assert len(files) == 8
+        assert {known.record_id for known in store.known_records()} == {
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+        }
+    assert site.runs() == [(1, model.DONE, "")]
+    with gzip.open(site.layout.catalog, "rt", encoding="utf-8", newline="") as text:
+        rows = list(csv.reader(text))
+    assert rows[0][0] == "Id"
+    assert [row[0] for row in rows[1:]] == ["1", "2", "3", "4", "5", "6"]
+    report = site.report()
+    flat = _flat(report)
+    assert f"run {site.run_name()} of nzgd" in flat
+    assert "ended as done" in flat
+    assert "NZGD counted 6 records before the listing and 6 after" in flat
+    assert "8 fetch: new file" in flat
+    assert "Safeguards: none was tripped." in flat
+    assert "What left NZGD:" in report
+    assert "Fetched: 8 files" in flat
+    assert "Not fetched: none." in flat
+    assert "The catalog: 6 records" in flat
+    assert str(site.layout.catalog) in flat
+    assert "Events (" in report
+    assert "The run's log is run.log beside this report." in flat
+
+
+def fetch_sha(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+def test_a_second_run_on_an_unchanged_api_plans_nothing_and_asks_azure_nothing(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    before = _tree(site.layout.mirror)
+    asked = len(site.files.requests)
+    site.time.now += 3600
+
+    site.run()
+
+    assert site.actions(2) == []
+    assert site.files.requests[asked:] == []
+    assert _tree(site.layout.mirror) == before
+    assert site.runs() == [(1, model.DONE, ""), (2, model.DONE, "")]
+
+
+def test_after_two_runs_only_the_seconds_listing_is_kept(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.time.now += 3600
+
+    site.run()
+
+    with Store(site.layout.store) as store:
+        assert store.connection_for_tests.execute(
+            "SELECT DISTINCT run_id FROM listed_record"
+        ).fetchall() == [(2,)]
+        assert store.connection_for_tests.execute(
+            "SELECT DISTINCT run_id FROM listed_file"
+        ).fetchall() == [(2,)]
+
+
+def test_one_line_names_the_run_what_it_did_and_its_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+
+    site.run()
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    assert lines[0] == (
+        f"run {site.run_name()}: 8 files fetched, 0 archived, 0 renamed; the"
+        f" report is {site.run_dir() / 'report.txt'}"
+    )
+
+
+def test_a_run_carries_out_changes_renames_and_departures(
+    template: Path, tmp_path: Path
+) -> None:
+    site = _third_run(template, tmp_path / "site")
+
+    site.run()
+
+    assert site.runs()[-1] == (3, model.DONE, "")
+    name = site.run_name()
+    assert _tree(site.layout.mirror) == {
+        "1/a.pdf": content(111),
+        "1/b.pdf": content(14, BIG),
+        "1/b2.pdf": content(12),
+        "1/c.pdf": content(13),
+        "2/d.pdf": content(21),
+        "2/i.pdf": content(23),
+        "3/f.pdf": content(31),
+        "5/g.pdf": content(51),
+        "7/j.pdf": content(71),
+    }
+    archive = _tree(site.layout.archive)
+    assert {
+        path: data for path, data in archive.items() if path != f"{name}/manifest.tsv"
+    } == {
+        f"{name}/1/a.pdf": content(11),
+        f"{name}/2/e.pdf": content(22),
+        f"{name}/6/h.pdf": content(61),
+    }
+    manifest = archive[f"{name}/manifest.tsv"].decode().splitlines()
+    assert manifest[0] == "\t".join(apply.MANIFEST_HEADER)
+    assert sorted(manifest[1:]) == sorted(
+        [
+            f"archive/{name}/1/a.pdf\tmirror/1/a.pdf\tchanged at the source\t{file_id(11)}\t2500",
+            f"archive/{name}/2/e.pdf\tmirror/2/e.pdf\tno longer listed\t{file_id(22)}\t2500",
+            f"archive/{name}/6/h.pdf\tmirror/6/h.pdf\trecord no longer listed\t{file_id(61)}\t2500",
+        ]
+    )
+    assert site.known(1, 11).status == model.HELD
+    assert site.known(1, 11).bytes == len(content(111))
+    assert site.known(1, 12).place == "mirror/1/b2.pdf"
+    assert site.known(2, 22).status == model.ARCHIVED
+    assert site.known(2, 22).place == f"archive/{name}/2/e.pdf"
+    assert site.known(6, 61).status == model.ARCHIVED
+    with Store(site.layout.store) as store:
+        statuses = {known.record_id: known.status for known in store.known_records()}
+    assert statuses == {
+        1: model.LISTED,
+        2: model.LISTED,
+        3: model.LISTED,
+        4: model.LISTED,
+        5: model.LISTED,
+        6: model.NOT_LISTED,
+        7: model.LISTED,
+    }
+    report = site.report()
+    left = report[report.index("What left NZGD:") : report.index("Fetched:")]
+    assert "Records no longer listed (1):\n  6\n" in left
+    assert "Records listed again (1):\n  5\n" in left
+    flat = _flat(left)
+    assert (
+        f"record 2, file {file_id(22)}, no longer listed: archive/{name}/2/e.pdf"
+        in flat
+    )
+    assert (
+        f"record 6, file {file_id(61)}, record no longer listed:"
+        f" archive/{name}/6/h.pdf" in flat
+    )
+    assert "a.pdf" not in left
+    assert str(site.layout.archive_dir(name) / "manifest.tsv") in flat
+    assert "1 held file the same as its blob" in _flat(report)
+
+
+# The whole, taken up after a stop anywhere.
+
+POINTS = (
+    "open",
+    "read",
+    "move",
+    "note_fetched",
+    "settle",
+    "set_phase",
+    "write_catalog",
+)
+"""Where a run is killed: the n-th request, read of a blob's body, move of a
+file, note of a file fetched, settle of a record, phase set, and catalog."""
+
+
+@contextlib.contextmanager
+def _armed(site: Site, point: str, n: int) -> Generator[None]:
+    """Kill the n-th call of a point within the block."""
+    killer = site.killer
+    killer.point, killer.n, killer.seen, killer.fired = point, n, Counter(), False
+
+    def counted(name: str, real: Any) -> Any:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            killer.tick(name)
+            return real(*args, **kwargs)
+
+        return call
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fetch, "move_new", counted("move", fetch.move_new))
+        patch.setattr(apply, "move_new", counted("move", apply.move_new))
+        for method in ("note_fetched", "settle", "set_phase"):
+            patch.setattr(Store, method, counted(method, getattr(Store, method)))
+        patch.setattr(
+            catalog, "write_catalog", counted("write_catalog", catalog.write_catalog)
+        )
+        try:
+            yield
+        finally:
+            killer.point = None
+
+
+def _noted_and_renamed(site: Site) -> set[tuple[int, str]]:
+    """The files the unfinished run noted fetched whose ``.part`` was renamed."""
+    with Store(site.layout.store) as store:
+        unfinished = store.unfinished_run(model.KIND_RUN)
+        assert unfinished is not None
+        notes = store.fetched(unfinished.run_id)
+        targets = {
+            (action.record_id, action.file_id): action.target or ""
+            for action in store.actions(unfinished.run_id)
+            if action.kind == model.FETCH
+        }
+    renamed = set()
+    for key in notes:
+        staged = folder.resolve(site.layout.root, folder.staged_place(targets[key]))
+        if not staged.with_name(staged.name + fetch.PART).exists():
+            renamed.add(key)
+    return renamed
+
+
+def test_a_run_killed_anywhere_and_run_again_ends_as_an_untouched_run(
+    template: Path, tmp_path: Path
+) -> None:
+    untouched = _third_run(template, tmp_path / "untouched")
+    untouched.run()
+    expected = _end(untouched)
+    gets = Counter(untouched.gets())
+    kills: Counter[str] = Counter()
+    for point in POINTS:
+        n = 1
+        while True:
+            site = _third_run(template, tmp_path / f"{point}-{n}")
+            with _armed(site, point, n):
+                try:
+                    site.run()
+                except _Kill:
+                    pass
+            if not site.killer.fired:
+                assert _end(site) == expected, point
+                break
+            kills[point] += 1
+            where = f"call {n} of {point}"
+            assert "stopped in phase" in _flat(site.report()), where
+            assert "_Kill: made up: killed at" in _flat(site.report()), where
+            renamed = _noted_and_renamed(site)
+            asked = len(site.files.requests)
+
+            site.run()
+
+            assert _end(site) == expected, where
+            again = site.gets(asked)
+            assert not set(again) & renamed, where
+            both = Counter(site.gets())
+            assert sum(both.values()) <= sum(gets.values()) + 1, where
+            assert all(both[blob] <= gets[blob] + 1 for blob in both), where
+            n += 1
+    # The kills the harness makes; a change of the scenario changes them.
+    assert dict(kills) == {
+        "open": 13,
+        "read": 6,
+        "move": 12,
+        "note_fetched": 4,
+        "settle": 5,
+        "set_phase": 5,
+        "write_catalog": 1,
+    }
+
+
+# The whole, as a first run's plan and the files it finds.
+
+
+def _stopped_by(
+    patch: pytest.MonkeyPatch, module: object, name: str, *, once: bool = True
+) -> None:
+    """Make a function of a module raise :class:`_Kill`, once or every time."""
+    real = getattr(module, name)
+
+    def killing(*args: Any, **kwargs: Any) -> Any:
+        if once:
+            patch.setattr(module, name, real)
+        raise _Kill(f"made up: killed in {name}")
+
+    patch.setattr(module, name, killing)
+
+
+def test_a_held_file_found_to_differ_is_marked_and_the_next_run_fetches_it(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    with Store(site.layout.store) as store:
+        store.connection_for_tests.execute(
+            "UPDATE file SET checked_at = NULL WHERE record_id = 2 AND file_id = ?",
+            (file_id(21),),
+        )
+    other = content(921)
+    site.files.put(2, file_id(21), other)
+    site.row(2)["Files"].append(
+        {**file_entry(file_id(23), "i.pdf", FileSize=len(content(23))), "EntityKey": 2}
+    )
+    site.files.put(2, file_id(23), content(23))
+    site.time.now += 3600
+
+    site.run()
+
+    marked = site.known(2, 21)
+    assert (marked.status, marked.place) == (model.TO_FETCH, "mirror/2/d.pdf")
+    assert (site.layout.mirror / "2" / "d.pdf").read_bytes() == content(21)
+    assert site.plan(2) == site.actions(2)
+    assert [(a.kind, a.file_id) for a in site.actions(2)] == [
+        (model.FETCH, file_id(23))
+    ]
+    assert site.runs()[-1] == (2, model.DONE, "")
+    report = _flat(site.report(2))
+    assert "0 held files the same as their blobs" in report
+    assert "1 differing, marked to fetch by the next run" in report
+    assert f"record 2, file {file_id(21)}: the MD5 differs" in report
+    site.time.now += 3600
+
+    site.run()
+
+    assert [(a.kind, a.reason, a.file_id) for a in site.actions(3)] == [
+        (model.ARCHIVE, compare.DIFFERS_FROM_SOURCE, file_id(21)),
+        (model.FETCH, compare.DIFFERS_FROM_SOURCE, file_id(21)),
+    ]
+    assert (site.layout.mirror / "2" / "d.pdf").read_bytes() == other
+    archived = site.layout.archive_dir(site.run_name(3)) / "2" / "d.pdf"
+    assert archived.read_bytes() == content(21)
+    assert site.known(2, 21).status == model.HELD
+
+
+def test_a_blob_gone_ends_the_run_done_and_the_next_run_fetches_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.files.remove(3, file_id(31))
+
+    site.run()
+
+    assert site.runs() == [(1, model.DONE, "")]
+    line = capsys.readouterr().out
+    assert "7 files fetched" in line
+    assert "not done, for the next run: 1 file not fetched;" in line
+    report = site.report()
+    head = _flat(report[: report.index("NZGD counted")])
+    assert "ended as done. Not done: 1 file not fetched." in head
+    not_fetched = _flat(report[report.index("Not fetched (1):") :])
+    assert f"record 3, file {file_id(31)} (mirror/3/f.pdf): " in not_fetched
+    assert "404" in not_fetched[: not_fetched.index("Checked against")]
+    assert site.known(3, 31).status == model.TO_FETCH
+    assert not (site.layout.mirror / "3" / "f.pdf").exists()
+    site.files.put(3, file_id(31), content(31))
+    site.time.now += 3600
+
+    site.run()
+
+    assert [(a.kind, a.reason) for a in site.actions(2)] == [
+        (model.FETCH, compare.STILL_TO_FETCH)
+    ]
+    assert (site.layout.mirror / "3" / "f.pdf").read_bytes() == content(31)
+    assert site.known(3, 31).status == model.HELD
+
+
+# The safeguards.
+
+
+def _holding_101(site: Site) -> None:
+    """Record 1 known, its 101 files held in the mirror; the API lists none of them,
+    and lists record 2 with a file to fetch."""
+    site.layout.create()
+    files = [prepared.listed_file(file_id(n), f"old {n}.pdf") for n in range(101)]
+    with Store(site.layout.store) as store:
+        prepared.hold(
+            store, prepared.listed_record(1, *files), mirror=site.layout.mirror
+        )
+    site.lists(1)
+    site.lists(2, (21, "d.pdf"))
+
+
+def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _holding_101(site)
+    held = _tree(site.layout.mirror)
+
+    with pytest.raises(SyncStop) as raised:
+        site.run()
+
+    words = str(raised.value)
+    assert "stops at its plan, which trips 1 safeguard: files to archive: 101" in words
+    assert str(site.run_dir() / "report.txt") in words
+    assert "--allow-large-plan" in words
+    assert site.runs() == [(1, model.PLAN, "")]
+    assert len(site.plan()) == len(site.actions()) == 103
+    report = _flat(site.report())
+    assert "stopped in phase plan: SyncStop: run" in report
+    assert "files to archive: 101" in report
+    assert site.files.requests == []
+    assert _tree(site.layout.mirror) == held
+    asked = len(site.nzgd.requests)
+
+    site.run(allow_large_plan=True)
+
+    assert site.api_paths(asked) == ["/Investigation/2/Files"]
+    assert site.runs() == [(1, model.DONE, "")]
+    assert _tree(site.layout.mirror) == {"2/d.pdf": content(21)}
+    assert len(_tree(site.layout.archive_dir(site.run_name()))) == 102
+    assert "safeguards let through" in site.kinds(1)
+    report = _flat(site.report())
+    assert (
+        "Safeguards: 1 tripped, let through by --allow-large-plan: files to"
+        " archive: 101" in report
+    )
+
+
+def test_a_run_given_allow_large_plan_keeps_a_missing_record_that_answers(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.nzgd.hidden.add(2)
+    site.time.now += 3600
+
+    site.run(allow_large_plan=True)
+
+    assert site.runs()[-1] == (2, model.DONE, "")
+    with Store(site.layout.store) as store:
+        assert store.misses(2) == {2: True}
+        (known,) = [k for k in store.known_records() if k.record_id == 2]
+    assert known.status == model.LISTED
+    assert site.known(2, 21).status == model.HELD
+    assert (site.layout.mirror / "2" / "d.pdf").exists()
+    assert (common.EVENT_ANSWERS_UNLISTED, 2) in [
+        (kind, record_id) for kind, record_id, _, _ in site.events(2)
+    ]
+    report = site.report()
+    assert "Records that answer but are not listed (1):\n  2\n" in report
+
+
+def test_without_allow_large_plan_a_missing_record_that_answers_ends_the_run(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.nzgd.hidden.add(2)
+    site.time.now += 3600
+
+    with pytest.raises(SyncStop, match="record 2 is known as listed"):
+        site.run()
+
+    assert site.runs()[-1][:2] == (2, model.STOPPED)
+    assert "The run is ended" in _flat(site.report(2))
+
+
+def test_a_plan_the_engine_refuses_stops_before_any_request_to_the_file_store(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    prepared.put(site.layout.mirror, "_LOOSE/stray.pdf")
+
+    with pytest.raises(apply.ApplyStop, match="_LOOSE"):
+        site.run()
+
+    assert site.runs() == [(1, model.PLAN, "")]
+    assert site.files.requests == []
+    assert not any(path.endswith("/Files") for path in site.api_paths())
+    assert "stopped in phase plan: ApplyStop:" in _flat(site.report())
+
+
+# Taking up.
+
+
+def test_a_run_at_fetch_is_taken_up_whatever_its_age(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, fetch, "fetch_all")
+        with pytest.raises(_Kill):
+            site.run()
+    assert site.runs() == [(1, model.FETCH, "")]
+    site.time.now += 25 * 3600
+
+    site.run()
+
+    assert site.runs() == [(1, model.DONE, "")]
+    assert site.kinds(1).count(common.EVENT_TAKEN_UP) == 1
+    assert len(_tree(site.layout.mirror)) == 8
+
+
+def test_a_run_at_apply_is_taken_up_with_no_key_and_its_own_types(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, apply_run, "apply_run")
+        with pytest.raises(_Kill):
+            site.run()
+    assert site.runs() == [(1, model.APPLY, "")]
+    asked = len(site.nzgd.requests), len(site.files.requests)
+    monkeypatch.delenv("NZGD_API_KEY")
+    site.config = RunConfig(
+        source="nzgd",
+        source_options={**site.config.source_options, "types": ["BH"]},
+        parameters={},
+        context={},
+    )
+
+    site.run()
+
+    assert (len(site.nzgd.requests), len(site.files.requests)) == asked
+    assert site.runs() == [(1, model.DONE, "")]
+    assert len(_tree(site.layout.mirror)) == 8
+    kinds = site.kinds(1)
+    assert sync_run.EVENT_TYPES_DIFFER in kinds
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert "the configured types are now BH, which the next run keeps" in log
+
+
+def test_plan_only_on_a_run_at_fetch_is_refused_and_the_run_left_as_it_is(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, fetch, "fetch_all")
+        with pytest.raises(_Kill):
+            site.run()
+    asked = len(site.nzgd.requests)
+    events = site.events(1)
+
+    with pytest.raises(SyncStop, match="--plan-only makes none"):
+        site.run(plan_only=True)
+
+    assert len(site.nzgd.requests) == asked
+    assert site.runs() == [(1, model.FETCH, "")]
+    assert site.events(1) == events
+
+
+def test_a_plan_only_run_leaves_staging_as_it_was(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.layout.create()
+    stray = site.layout.staging / "9" / "left by hand.pdf.part"
+    stray.parent.mkdir()
+    stray.write_bytes(b"made up")
+
+    site.run(plan_only=True)
+
+    assert site.runs() == [(1, model.PLANNED, "")]
+    assert _tree(site.layout.staging) == {"9/left by hand.pdf.part": b"made up"}
+    assert site.files.requests == []
+
+
+# A way on.
+
+
+def test_staging_emptied_by_hand_before_the_apply_leaves_the_files_to_fetch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, apply_run, "apply_run")
+        with pytest.raises(_Kill):
+            site.run()
+    assert site.runs() == [(1, model.APPLY, "")]
+    for each in list(site.layout.staging.iterdir()):
+        shutil.rmtree(each)
+    capsys.readouterr()
+
+    site.run()
+
+    assert site.runs() == [(1, model.DONE, "")]
+    assert _tree(site.layout.mirror) == {}
+    assert "not done, for the next run: 8 files not fetched" in capsys.readouterr().out
+    assert site.kinds(1).count(apply_run.EVENT_FETCH_LOST) == 8
+    site.time.now += 3600
+
+    site.run()
+
+    assert len(_tree(site.layout.mirror)) == 8
+    assert site.runs()[-1] == (2, model.DONE, "")
+
+
+def test_a_held_file_to_archive_removed_by_hand_holds_its_record_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.change(1, 11, content(111))
+    site.time.now += 3600
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, apply_run, "look")
+        with pytest.raises(_Kill):
+            site.run()
+    assert site.runs()[-1] == (2, model.FETCH, "")
+    (site.layout.mirror / "1" / "a.pdf").unlink()
+    capsys.readouterr()
+
+    site.run()
+
+    assert site.runs()[-1] == (2, model.DONE, "")
+    line = capsys.readouterr().out
+    assert "1 file not fetched, 1 record held back whole" in line
+    assert [
+        (r, kind)
+        for kind, r, _, _ in site.events(2)
+        if kind == apply_run.EVENT_RECORD_LEFT
+    ] == [(1, apply_run.EVENT_RECORD_LEFT)]
+    assert "Not done: 1 file not fetched, 1 record held back whole." in _flat(
+        site.report(2)
+    )
+    site.time.now += 3600
+
+    site.run()
+
+    assert [(a.kind, a.reason) for a in site.actions(3)] == [
+        (model.FETCH, compare.HELD_FILE_MISSING)
+    ]
+    assert (site.layout.mirror / "1" / "a.pdf").read_bytes() == content(111)
+
+
+def test_abandon_ends_a_run_at_fetch_and_the_next_run_empties_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, apply_run, "look")
+        with pytest.raises(_Kill):
+            site.run()
+    assert len(_tree(site.layout.staging)) == 8
+    asked = len(site.nzgd.requests), len(site.files.requests)
+    monkeypatch.delenv("NZGD_API_KEY")
+    capsys.readouterr()
+
+    site.run(abandon=True)
+
+    assert (len(site.nzgd.requests), len(site.files.requests)) == asked
+    assert site.runs() == [(1, model.STOPPED, sync_run.ABANDONED_BY_HAND)]
+    assert sync_run.ABANDONED_BY_HAND in site.kinds(1)
+    line = capsys.readouterr().out
+    assert line.startswith(f"run {site.run_name(1)} abandoned at phase fetch")
+    assert "The run is ended" in _flat(site.report(1))
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, sync_run, "list_all")
+        with pytest.raises(_Kill):
+            site.run()
+
+    assert _tree(site.layout.staging) == {}
+    assert site.kinds(2)[0] == common.EVENT_NEW_LISTING
+
+
+def _at_apply(site: Site) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, apply_run, "apply_run")
+        with pytest.raises(_Kill):
+            site.run()
+
+
+@pytest.mark.parametrize(
+    ("before", "flags", "words"),
+    [
+        (_at_apply, {}, "is at phase apply"),
+        (None, {}, "no run is unfinished"),
+        (_at_apply, {"plan_only": True}, "--abandon is given alone"),
+        (_at_apply, {"allow_large_plan": True}, "--abandon is given alone"),
+    ],
+    ids=["at apply", "no run", "plan only", "allow large plan"],
+)
+def test_abandon_is_refused_and_changes_nothing(
+    tmp_path: Path, before: Any, flags: dict[str, bool], words: str
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    if before is not None:
+        before(site)
+    runs = site.runs() if site.layout.store.exists() else None
+
+    with pytest.raises(SyncStop, match=words):
+        site.run(abandon=True, **flags)
+
+    assert (site.runs() if site.layout.store.exists() else None) == runs
+
+
+def test_no_run_to_abandon_in_a_store_that_knows_runs(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+
+    with pytest.raises(SyncStop, match="no run is unfinished"):
+        site.run(abandon=True)
+
+    assert site.runs() == [(1, model.DONE, "")]
+
+
+# Links and the key.
+
+
+class _Slow:
+    """The made-up site, whose clock moves on 301 s after each blob read whole."""
+
+    def __init__(self, inner: Transport, time: FakeTime) -> None:
+        self.inner = inner
+        self.time = time
+
+    def open(
+        self, method: str, url: str, headers: Mapping[str, str], timeout: float
+    ) -> AbstractContextManager[Response]:
+        opened = self.inner.open(method, url, headers, timeout)
+        if urlsplit(url).netloc == HOST and method == "GET":
+            return self._slow(opened)
+        return opened
+
+    @contextlib.contextmanager
+    def _slow(self, opened: AbstractContextManager[Response]) -> Generator[Response]:
+        with opened as answer:
+            yield answer
+        self.time.now += 301
+
+
+def test_nothing_written_holds_a_link_or_the_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    key = "made-up-key-for-the-whole-run-0123456789"
+    monkeypatch.setenv("NZGD_API_KEY", key)
+    caplog.set_level(logging.DEBUG)
+    site = _site(tmp_path)
+    site.nzgd.key = key
+    _first_listing(site)
+    site.transport = _Slow(site.transport, site.time)
+    # The first GET is cut short (a link past its time follows each read).
+    site.files.cut(1, 100)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, apply_run, "apply_run")
+        with pytest.raises(_Kill):
+            site.run()
+
+    site.run()
+
+    assert site.runs() == [(1, model.DONE, "")]
+    statuses = Counter(
+        (request.method, urlsplit(request.url).path) for request in site.files.requests
+    )
+    assert sum(statuses.values()) > 8
+    assert apply_run.EVENT_RECORD_LEFT not in site.kinds(1)
+    assert fetch.EVENT_RENEWED in site.kinds(1)
+    written = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert site.layout.store in written
+    for path in written:
+        data = path.read_bytes()
+        for secret in (SIGNATURE, "sig=", key):
+            assert secret.encode() not in data, (path, secret)
+    for record_ in caplog.records:
+        line = record_.getMessage()
+        for secret in (SIGNATURE, "sig=", key):
+            assert secret not in line, line
+    err = capsys.readouterr().err
+    for secret in (SIGNATURE, "sig=", key):
+        assert secret not in err
+
+
+def test_the_api_key_is_not_needed_for_a_missing_store_with_abandon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NZGD_API_KEY")
+    site = _site(tmp_path)
+
+    with pytest.raises(SyncStop, match="no run is unfinished"):
+        site.run(abandon=True)
+
+    assert not site.layout.store.exists()
+
+
+def test_no_key_and_no_store_is_refused_before_anything_is_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NZGD_API_KEY")
+    site = _site(tmp_path)
+    _first_listing(site)
+
+    with pytest.raises(MissingSecretError):
+        site.run()
+
+    assert not site.layout.store.exists()
+    assert site.nzgd.requests == []

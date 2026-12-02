@@ -1,0 +1,727 @@
+"""The reports of ``gex sync run``, for a person to read.
+
+:func:`plan_report` is the report of a run at its plan: written when the
+plan is made, it is the whole report of a plan-only run. :func:`run_report`
+is the report of a run that carries its plan out, written in its place when
+the run ends as done or stops (a plan-only run that stops too). In this
+order, each part only if the run got that far:
+
+1. the head: the run, when it began, and ``ended as done`` or ``stopped in
+   phase <phase>: <words>``; for a run done, what it did not do (files not
+   fetched, records held back whole, other actions held back); and what
+   the next ``gex sync run`` does;
+2. the counts of the listing (from ``COMPARE`` on);
+3. the plan's summary, with how many of its actions are carried out and
+   how many not (from ``PLAN`` on, once the plan is written);
+4. the safeguards: none tripped, or those ``--allow-large-plan`` let
+   through (past ``PLAN``: a run they stopped says them in its head);
+5. ``What left NZGD``: the records no longer listed, first missed, that
+   answer but are not listed, that left the configured types, and that
+   are listed again; each file archived as no longer listed, flagged
+   deleted, or of a record no longer listed, with its record, its id and
+   its place in the archive (or where it still is); the archive's manifest;
+6. ``Fetched``, ``Not fetched`` (each, and why) and ``Checked against the
+   file store`` (from ``FETCH`` on);
+7. ``The catalog`` (a run done);
+8. the run's events, those of a held file found the same as its blob
+   counted and not listed; and the log's name.
+
+What a run fetched is counted from the store's notes (the table
+``staged``) and its actions, never from events: a stop between a file's
+move into staging and its event leaves no event. The events say why a file
+was not fetched, what a check found, and what the safeguards let through.
+"""
+
+import dataclasses
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from geotech_extract.sync import apply, apply_run, check, common, compare, fetch, model
+from geotech_extract.sync import plan as sync_plan
+from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.model import Action, Run
+from geotech_extract.sync.store import Store
+
+_log = logging.getLogger(__name__)
+
+_ORDER = (*model.WORKING_PHASES, model.DONE)
+"""The phases a run goes through, in order, and the end of one done."""
+_CARRYING_OUT = (model.FETCH, model.APPLY, model.CATALOG)
+"""The phases of a run whose plan is final: it is taken up whatever its age."""
+_LEFT = (
+    compare.NO_LONGER_LISTED,
+    compare.FLAGGED_DELETED,
+    compare.RECORD_NO_LONGER_LISTED,
+)
+"""The reasons of an archive of a file that left NZGD."""
+_WHY_NOT_FETCHED = (fetch.EVENT_NOT_FETCHED, apply_run.EVENT_FETCH_LOST)
+"""The kinds of event that say why one file was not fetched."""
+_WHY_RECORD = (fetch.EVENT_NO_LINKS, apply_run.EVENT_RECORD_LEFT)
+"""The kinds of event that say why no file of a record was fetched."""
+
+
+def plan_report(
+    store: Store,
+    current: Run,
+    actions: Sequence[Action],
+    limits: sync_plan.Limits,
+    found: Sequence[str],
+    *,
+    listed_of_type: Mapping[str, int],
+    allow_large_plan: bool,
+) -> str:
+    """Write the report of a run at its plan, for a person to read.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    current : Run
+        The run.
+    actions : Sequence[Action]
+        Its plan.
+    limits : sync_plan.Limits
+        The limits of the safeguards.
+    found : Sequence[str]
+        The safeguards the plan trips (``plan.findings``).
+    listed_of_type : Mapping[str, int]
+        For each configured type, in order, how many records the listing
+        gave of it.
+    allow_large_plan : bool
+        Whether ``--allow-large-plan`` was given.
+
+    Returns
+    -------
+    str
+        The report: the run, the counts (of each configured type too), the
+        plan's summary, the safeguards, the records no longer listed and
+        first missed, and the run's events.
+    """
+    run_id = current.run_id
+    lines = common.wrapped(
+        f"gex sync run, plan only: run {current.name} of {common.SOURCE}, begun"
+        f" {current.started_at}. Nothing in the mirror was changed."
+    )
+    lines += [""]
+    lines += common.count_lines(store, run_id, listed_of_type)
+    lines += ["", f"The plan ({common.PLAN_FILE} beside this report):"]
+    lines += [f"  {line}" for line in sync_plan.summary(actions)]
+    lines += [""]
+    if found:
+        lines += common.wrapped(
+            f"Safeguards: {len(found)} tripped. A run that carries out its plan"
+            " stops at such a plan unless it is given --allow-large-plan; a"
+            " plan-only run does not."
+        )
+        for finding in found:
+            lines += common.wrapped(f"this plan would be stopped: {finding}", "  ")
+    else:
+        lines += ["Safeguards: none is tripped."]
+    lines += common.wrapped(
+        f"Limits (source.sync): max_archived_files {limits.max_archived_files},"
+        f" max_records_gone {limits.max_records_gone}, max_fetched_files"
+        f" {limits.max_fetched_files}.",
+        "  ",
+    )
+    if allow_large_plan:
+        lines += common.wrapped(
+            "--allow-large-plan was given; with --plan-only it changes nothing."
+        )
+    lines += [""]
+    lines += common.wrapped(
+        "Known records that the listing lacked and that NZGD did not give when"
+        " asked for: those lacked by a run before too are no longer listed (a"
+        " run that carries out its plan takes their folders to the archive);"
+        " the others are first missed."
+    )
+    for title, reason in (
+        ("Records no longer listed", compare.RECORD_NO_LONGER_LISTED),
+        ("Records first missed", compare.RECORD_FIRST_MISSED),
+    ):
+        lines += common.id_lines(
+            title,
+            [
+                action.record_id
+                for action in actions
+                if action.kind == model.MARK and action.reason == reason
+            ],
+        )
+    lines += common.event_lines(store, run_id)
+    lines += ["", f"The run's log is {common.LOG_FILE} beside this report."]
+    return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True)
+class Tally:
+    """What a run's plan has had done, and what not, counted from the store.
+
+    Attributes
+    ----------
+    fetched : int
+        The files fetched and moved into the mirror: the fetches done, each
+        noted in the table ``staged``.
+    archived : int
+        The archives done.
+    renamed : int
+        The renames done.
+    not_fetched : int
+        The fetches not done.
+    held_back : int
+        The records held back whole (``apply_run.EVENT_RECORD_LEFT``).
+    others : int
+        The other actions not done, of records not held back whole.
+    """
+
+    fetched: int
+    archived: int
+    renamed: int
+    not_fetched: int
+    held_back: int
+    others: int
+
+    def not_done(self) -> str:
+        """Say what was not done, for a person.
+
+        Returns
+        -------
+        str
+            ``1 file not fetched, 1 record held back whole, 2 other actions
+            held back``, each part only if it is not 0; empty if all was
+            done.
+        """
+        parts = []
+        if self.not_fetched:
+            parts.append(f"{common.counted(self.not_fetched, 'file')} not fetched")
+        if self.held_back:
+            parts.append(f"{common.counted(self.held_back, 'record')} held back whole")
+        if self.others:
+            parts.append(f"{common.counted(self.others, 'other action')} held back")
+        return ", ".join(parts)
+
+
+def tally(store: Store, run: Run) -> Tally:
+    """Count what a run's plan has had done, and what not.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The run.
+
+    Returns
+    -------
+    Tally
+        The counts.
+    """
+    run_id = run.run_id
+    actions = store.actions(run_id)
+    pending = {seq for seq, _ in store.pending_actions(run_id)}
+    notes = store.fetched(run_id)
+    held_back = {
+        record_id
+        for _, kind, record_id, _, _ in store.events(run_id)
+        if kind == apply_run.EVENT_RECORD_LEFT and record_id is not None
+    }
+    done = [action for seq, action in enumerate(actions, 1) if seq not in pending]
+    waiting = [action for seq, action in enumerate(actions, 1) if seq in pending]
+    return Tally(
+        fetched=sum(
+            action.kind == model.FETCH
+            and (action.record_id, action.file_id or "") in notes
+            for action in done
+        ),
+        archived=sum(action.kind == model.ARCHIVE for action in done),
+        renamed=sum(action.kind == model.RENAME for action in done),
+        not_fetched=sum(action.kind == model.FETCH for action in waiting),
+        held_back=len(held_back),
+        others=sum(
+            action.kind != model.FETCH and action.record_id not in held_back
+            for action in waiting
+        ),
+    )
+
+
+def _reached(run: Run, phase: str) -> bool:
+    """Tell whether a run got to a phase.
+
+    Parameters
+    ----------
+    run : Run
+        The run, at the phase it stopped in, or ``DONE``.
+    phase : str
+        A working phase.
+
+    Returns
+    -------
+    bool
+        True if the run is at that phase or a later one.
+    """
+    return _ORDER.index(run.phase) >= _ORDER.index(phase)
+
+
+def _about(record_id: int, file_id: str | None) -> str:
+    """Name a record's file, or an entry of its folder the store does not know.
+
+    Parameters
+    ----------
+    record_id : int
+        The record.
+    file_id : str or None
+        The file's id; None for an entry the store does not know.
+
+    Returns
+    -------
+    str
+        ``record <record>, file <id>``, or ``record <record>, an entry the
+        store does not know``.
+    """
+    if file_id is None:
+        return f"record {record_id}, an entry the store does not know"
+    return f"record {record_id}, file {file_id}"
+
+
+class _Report:
+    """The report of a run that carries its plan out, part by part.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The run, at the phase it stopped in, or ``DONE``.
+    layout : SourceLayout
+        The source's folders.
+    stopped : str or None
+        Why it stopped; None for a run done.
+    """
+
+    def __init__(
+        self, store: Store, run: Run, layout: SourceLayout, stopped: str | None
+    ) -> None:
+        """Read what the report needs of the run.
+
+        Parameters
+        ----------
+        store : Store
+            The sync's store.
+        run : Run
+            The run, at the phase it stopped in, or ``DONE``.
+        layout : SourceLayout
+            The source's folders.
+        stopped : str or None
+            Why it stopped; None for a run done.
+        """
+        self.store, self.run, self.layout, self.stopped = store, run, layout, stopped
+        run_id = run.run_id
+        self.actions = store.actions(run_id)
+        self.pending = {seq for seq, _ in store.pending_actions(run_id)}
+        self.events = store.events(run_id)
+        self.tally = tally(store, run)
+        self.plan_made = _reached(run, model.FETCH) or (
+            run.phase == model.PLAN
+            and (layout.run_dir(run.name) / common.PLAN_FILE).is_file()
+        )
+
+    def of_kind(self, *kinds: str) -> list[tuple[int | None, str | None, str]]:
+        """Give the run's events of some kinds.
+
+        Parameters
+        ----------
+        *kinds : str
+            The kinds.
+
+        Returns
+        -------
+        list[tuple[int or None, str or None, str]]
+            The record, file and words of each, in the order they were added.
+        """
+        return [
+            (record_id, file_id, words)
+            for _, kind, record_id, file_id, words in self.events
+            if kind in kinds
+        ]
+
+    def text(self) -> str:
+        """Write the report.
+
+        Returns
+        -------
+        str
+            The report, its parts in the module's order.
+        """
+        lines = self.head()
+        if _reached(self.run, model.COMPARE):
+            listed = common.listed_of_type(self.store, self.run.run_id, self.run.types)
+            lines += ["", *common.count_lines(self.store, self.run.run_id, listed)]
+        if self.plan_made:
+            lines += self.plan()
+        if _reached(self.run, model.FETCH):
+            lines += self.safeguards()
+        if self.plan_made:
+            lines += self.what_left()
+        if _reached(self.run, model.FETCH):
+            lines += self.fetched() + self.not_fetched() + self.checked()
+        if self.stopped is None:
+            rows = sum(1 for _ in self.store.known_records())
+            lines += [""]
+            lines += common.wrapped(
+                f"The catalog: {common.counted(rows, 'record')}, in"
+                f" {self.layout.catalog}."
+            )
+        lines += common.event_lines(
+            self.store, self.run.run_id, counted_only=(check.EVENT_SAME,)
+        )
+        lines += ["", f"The run's log is {common.LOG_FILE} beside this report."]
+        return "\n".join(lines) + "\n"
+
+    def head(self) -> list[str]:
+        """Say what the run is, how it ended, and what the next run does.
+
+        Returns
+        -------
+        list[str]
+            The lines of the head.
+        """
+        run, next_run = self.run, f"The next {common.RUN_COMMAND}"
+        begun = (
+            f"gex sync run: run {run.name} of {common.SOURCE}, begun {run.started_at},"
+        )
+        if self.stopped is None:
+            lines = common.wrapped(f"{begun} ended as done.")
+            not_done = self.tally.not_done()
+            if not_done:
+                return lines + common.wrapped(
+                    f"Not done: {not_done}. {next_run} lists the source again"
+                    " and plans them again."
+                )
+            return lines + common.wrapped(f"{next_run} lists the source again.")
+        lines = common.wrapped(f"{begun} stopped in phase {run.phase}: {self.stopped}")
+        unfinished = self.store.unfinished_run(run.kind)
+        if unfinished is None or unfinished.run_id != run.run_id:
+            return lines + common.wrapped(
+                f"The run is ended: {next_run} begins a new run, which lists the"
+                " source again."
+            )
+        left = (
+            f"The run is left unfinished at phase {run.phase}: {next_run} takes it up"
+        )
+        if run.phase in _CARRYING_OUT:
+            left += " there, whatever its age"
+        else:
+            left += (
+                " there if it began less than 24 hours before and the configured"
+                " types are its own; else it ends it, and begins a new run"
+            )
+        if run.phase != model.APPLY and run.phase != model.CATALOG:
+            left += f" ({common.RUN_COMMAND} --abandon ends it instead)"
+        return lines + common.wrapped(f"{left}.")
+
+    def plan(self) -> list[str]:
+        """Sum up the plan, with what of it is done.
+
+        Returns
+        -------
+        list[str]
+            The lines of the plan's part.
+        """
+        lines = ["", f"The plan ({common.PLAN_FILE} beside this report):"]
+        lines += [f"  {line}" for line in sync_plan.summary(self.actions)]
+        done, waiting = len(self.actions) - len(self.pending), len(self.pending)
+        if self.stopped is None:
+            words = f"{done} carried out; {waiting} held back, left for the next run."
+        else:
+            words = f"{done} carried out so far; {waiting} not yet."
+        return lines + common.wrapped(words, "  ")
+
+    def safeguards(self) -> list[str]:
+        """Say which safeguards the plan tripped, let through.
+
+        Returns
+        -------
+        list[str]
+            The lines of the safeguards' part.
+        """
+        let = list(
+            dict.fromkeys(w for _, _, w in self.of_kind(common.EVENT_LET_THROUGH))
+        )
+        if not let:
+            return ["", "Safeguards: none was tripped."]
+        lines = [
+            "",
+            *common.wrapped(
+                f"Safeguards: {len(let)} tripped, let through by --allow-large-plan:"
+            ),
+        ]
+        for finding in let:
+            lines += common.wrapped(finding, "  ")
+        return lines
+
+    def what_left(self) -> list[str]:
+        """Name the records and the files that left NZGD, and those that came back.
+
+        Returns
+        -------
+        list[str]
+            The lines of ``What left NZGD``.
+        """
+        marked: dict[str, list[int]] = {}
+        for action in self.actions:
+            if action.kind == model.MARK:
+                marked.setdefault(action.reason, []).append(action.record_id)
+        answering = [
+            r
+            for r, answered in sorted(self.store.misses(self.run.run_id).items())
+            if answered
+        ]
+        left_types = sorted(
+            {a.record_id for a in self.actions if a.reason == compare.RECORD_LEFT_TYPES}
+        )
+        lines = ["", "What left NZGD:"]
+        for title, ids in (
+            (
+                "Records no longer listed",
+                marked.get(compare.RECORD_NO_LONGER_LISTED, []),
+            ),
+            ("Records first missed", marked.get(compare.RECORD_FIRST_MISSED, [])),
+            ("Records that answer but are not listed", answering),
+            ("Records that left the configured types", left_types),
+            ("Records listed again", marked.get(compare.RECORD_LISTED_AGAIN, [])),
+        ):
+            lines += common.id_lines(title, ids)
+        gone = [
+            (seq, action)
+            for seq, action in enumerate(self.actions, 1)
+            if action.kind == model.ARCHIVE and action.reason in _LEFT
+        ]
+        title = "Files archived as no longer listed or flagged deleted"
+        lines += [f"{title} ({len(gone)}):" if gone else f"{title}: none."]
+        for seq, action in gone:
+            source = action.source or ""
+            where = (
+                f"not archived, still at {source}"
+                if seq in self.pending
+                else apply.archive_place(self.run, source)
+            )
+            about = _about(action.record_id, action.file_id)
+            lines += common.wrapped(f"{about}, {action.reason}: {where}", "  ")
+        manifest = self.layout.archive_dir(self.run.name) / apply.MANIFEST
+        if manifest.is_file():
+            return lines + common.wrapped(f"The archive's manifest: {manifest}")
+        return lines + ["The archive: nothing was archived by this run."]
+
+    def fetched(self) -> list[str]:
+        """Count the files fetched, from the store's notes.
+
+        Returns
+        -------
+        list[str]
+            The lines of ``Fetched``.
+        """
+        notes = self.store.fetched(self.run.run_id)
+        size = sum(note.bytes for note in notes.values())
+        return [
+            "",
+            *common.wrapped(
+                f"Fetched: {common.counted(len(notes), 'file')},"
+                f" {common.bytes_words(size)} (as the store notes them);"
+                f" {self.tally.fetched} moved into the mirror."
+            ),
+        ]
+
+    def not_fetched(self) -> list[str]:
+        """List each file to fetch that is not, and why.
+
+        Returns
+        -------
+        list[str]
+            The lines of ``Not fetched``.
+        """
+        waiting = [
+            action
+            for seq, action in enumerate(self.actions, 1)
+            if action.kind == model.FETCH and seq in self.pending
+        ]
+        if not waiting:
+            return ["Not fetched: none."]
+        of_file = {
+            (record_id, file_id): words
+            for record_id, file_id, words in self.of_kind(*_WHY_NOT_FETCHED)
+        }
+        of_record = {
+            record_id: words
+            for record_id, file_id, words in self.of_kind(*_WHY_RECORD)
+            if file_id is None
+        }
+        notes = self.store.fetched(self.run.run_id)
+        lines = [f"Not fetched ({len(waiting)}):"]
+        for action in waiting:
+            key = (action.record_id, action.file_id)
+            if key in of_file:
+                why = of_file[key]
+            elif action.record_id in of_record:
+                why = of_record[action.record_id]
+            elif self.stopped is not None:
+                why = "not yet: the run stopped before"
+            elif (action.record_id, action.file_id or "") in notes:
+                why = "fetched, and held back with a move it waits on"
+            else:
+                why = "held back with a move it waits on"
+            about = _about(action.record_id, action.file_id)
+            lines += common.wrapped(f"{about} ({action.target}): {why}", "  ")
+        return lines
+
+    def checked(self) -> list[str]:
+        """Count the held files checked against the file store, and list the others.
+
+        Returns
+        -------
+        list[str]
+            The lines of ``Checked against the file store``.
+        """
+        same = len(self.of_kind(check.EVENT_SAME))
+        uploads = self.of_kind(check.EVENT_UPLOAD)
+        differ = self.of_kind(check.EVENT_DIFFERS)
+        alike = (
+            "1 held file the same as its blob"
+            if same == 1
+            else f"{same} held files the same as their blobs"
+        )
+        lines = [
+            "",
+            *common.wrapped(
+                f"Checked against the file store: {alike} (counted, not listed);"
+                f" {common.counted(len(uploads), 'upload')}"
+                f" as {'it was' if len(uploads) == 1 else 'they were'}, passed by;"
+                f" {len(differ)} differing, marked to fetch by the next run."
+            ),
+        ]
+        for title, found in (
+            ("Uploads as they were, passed by", uploads),
+            ("Differing, marked to fetch by the next run", differ),
+        ):
+            if found:
+                lines += [f"{title} ({len(found)}):"]
+                for record_id, file_id, words in found:
+                    about = _about(record_id or 0, file_id)
+                    lines += common.wrapped(f"{about}: {words}", "  ")
+        return lines
+
+
+def run_report(
+    store: Store, run: Run, layout: SourceLayout, *, stopped: str | None
+) -> str:
+    """Write the report of a run that carries its plan out, done or stopped.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The run, at the phase it stopped in, or at ``DONE``.
+    layout : SourceLayout
+        The source's folders.
+    stopped : str or None
+        Why it stopped (the error's kind and words); None for a run done.
+
+    Returns
+    -------
+    str
+        The report, its parts in the module's order.
+
+    Raises
+    ------
+    StoreError
+        If the store cannot be read.
+    """
+    return _Report(store, run, layout, stopped).text()
+
+
+def write_stopped(
+    store: Store, run: Run, layout: SourceLayout, *, stopped: str
+) -> None:
+    """Write the report of a run that stopped, in place of its report, or log why not.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The run, at the phase it stopped in.
+    layout : SourceLayout
+        The source's folders.
+    stopped : str
+        Why it stopped.
+    """
+    try:
+        text = run_report(store, run, layout, stopped=stopped)
+        common.write_report(layout.run_dir(run.name), text)
+    except Exception as failure:  # noqa: BLE001 - what stopped the run goes up
+        _log.warning("the report of run %s cannot be written: %s", run.name, failure)
+
+
+def write_done(store: Store, run: Run, layout: SourceLayout) -> str:
+    """Write the report of a run done, and say what it did in one line.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The run, ended as done.
+    layout : SourceLayout
+        The source's folders.
+
+    Returns
+    -------
+    str
+        ``run <name>: <n> files fetched, <n> archived, <n> renamed``, then
+        ``; not done, for the next run: <what>`` if anything was not done,
+        then ``; the report is <path>``.
+
+    Raises
+    ------
+    StoreError
+        If the store cannot be read.
+    OSError
+        If the report cannot be written.
+    """
+    done = dataclasses.replace(run, phase=model.DONE)
+    folder = layout.run_dir(run.name)
+    common.write_report(folder, run_report(store, done, layout, stopped=None))
+    counts = tally(store, run)
+    line = (
+        f"run {run.name}: {common.counted(counts.fetched, 'file')} fetched,"
+        f" {counts.archived} archived, {counts.renamed} renamed"
+    )
+    if counts.not_done():
+        line += f"; not done, for the next run: {counts.not_done()}"
+    _log.info("%s", line)
+    return f"{line}; the report is {folder / common.REPORT_FILE}"
+
+
+def planned_line(layout: SourceLayout, run: Run, actions: int) -> str:
+    """Say in one line what a plan-only run made.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders.
+    run : Run
+        The run, ended as planned.
+    actions : int
+        How many actions its plan has.
+
+    Returns
+    -------
+    str
+        ``run <name>: a plan of <n> actions in <plan>; the report is
+        <report>``.
+    """
+    _log.info("run %s planned %s", run.name, common.counted(actions, "action"))
+    folder = layout.run_dir(run.name)
+    return (
+        f"run {run.name}: a plan of {common.counted(actions, 'action')} in"
+        f" {folder / common.PLAN_FILE}; the report is {folder / common.REPORT_FILE}"
+    )

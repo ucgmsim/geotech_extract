@@ -11,6 +11,7 @@ width, lists of records, the counts of a listing, the events).
 import logging
 import textwrap
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -48,13 +49,20 @@ EVENT_TAKEN_UP = "taken up"
 """The kind of the event of a run taken up after a stop."""
 EVENT_NEW_LISTING = "new listing"
 """The kind of the event of a run begun after the run before was ended as stopped."""
+EVENT_ANSWERS_UNLISTED = "answers but is not listed"
+"""The kind of the event of a known record that the listing lacks and that answers
+when asked for directly, kept as known since ``--allow-large-plan`` was given."""
+EVENT_LET_THROUGH = "safeguards let through"
+"""The kind of the event of a safeguard a plan trips, let through by
+``--allow-large-plan``: one a safeguard, its words the finding."""
 
 RUN_COMMAND = "gex sync run"
 """The command of a run of kind ``run``."""
 BASELINE_COMMAND = "gex sync baseline"
 """The command of a run of kind ``baseline``."""
 TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
-"""The phases at which this version takes up a run, or a baseline's dry run."""
+"""The phases at which a baseline's dry run is taken up (a run of kind ``run`` has a
+rule of its own: ``run.py``)."""
 _WAITS_FOR = {
     model.KIND_RUN: (model.KIND_BASELINE,),
     model.KIND_BASELINE: (model.KIND_RUN,),
@@ -599,7 +607,9 @@ def count_lines(
     return lines
 
 
-def event_lines(store: Store, run_id: int) -> list[str]:
+def event_lines(
+    store: Store, run_id: int, *, counted_only: Collection[str] = ()
+) -> list[str]:
     """List a run's events, for its report.
 
     Parameters
@@ -608,15 +618,29 @@ def event_lines(store: Store, run_id: int) -> list[str]:
         The sync's store.
     run_id : int
         The run.
+    counted_only : Collection[str]
+        The kinds of event that are counted, not listed (there may be one
+        for each held file).
 
     Returns
     -------
     list[str]
         An empty line, then ``Events (<count>):`` and one item an event (its
-        time, kind, record and file, and words), or ``Events: none.``
+        time, kind, record and file, and words), or ``Events: none.``; the
+        events of a kind counted only are left out of both, and an item
+        after the title says how many of each there were, if any.
     """
-    events = store.events(run_id)
+    every = store.events(run_id)
+    events = [event for event in every if event[1] not in counted_only]
+    tally = Counter(kind for _, kind, _, _, _ in every if kind in counted_only)
     lines = ["", f"Events ({len(events)}):" if events else "Events: none."]
+    for kind in dict.fromkeys(counted_only):
+        if tally[kind]:
+            lines += wrapped(
+                f"and {counted(tally[kind], 'event')} of kind {kind!r}, counted"
+                " and not listed",
+                "  ",
+            )
     for at, kind, record_id, file_id, words in events:
         about = ", ".join(
             part

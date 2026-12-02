@@ -1,8 +1,10 @@
+import http.client
 import os
 import signal
 import sqlite3
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -20,9 +22,10 @@ from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.layout import SourceLayout, source_layout
 from geotech_extract.sync.store import Store, StoreError
-from geotech_extract.sync.transport import TransportError
+from geotech_extract.sync.transport import TransportError, UrllibTransport
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
-from tests.sync.fake_api import KEY, FakeNzgd, file_entry, file_id, record
+from tests.sync.fake_api import KEY, FakeNzgd, FakeTime, file_entry, file_id, record
+from tests.sync.fake_blobs import FakeBlobs, FakeSite
 from tests.test_pipeline import _with_the_results_in_place
 
 runner = CliRunner()
@@ -615,20 +618,115 @@ def test_gex_sync_run_with_a_key_a_header_cannot_carry_exits_with_one_line(
     assert fake.requests == []
 
 
-def test_gex_sync_run_without_plan_only_exits_with_one_line(
+def _made_up_site(monkeypatch: pytest.MonkeyPatch) -> FakeSite:
+    """The made-up API and file store as the commands' transport: record 1 with
+    two files, the blob of the second gone."""
+    files = FakeBlobs(FakeTime())
+    fake = FakeNzgd(
+        [
+            record(
+                1,
+                "CPT",
+                files=[
+                    file_entry(file_id(1), "made-up.pdf", FileSize=7),
+                    file_entry(file_id(2), "made-up gone.pdf", FileSize=7),
+                ],
+            )
+        ],
+        blobs=files,
+    )
+    files.put(1, file_id(1), b"made up")
+    site = FakeSite(fake, files)
+    monkeypatch.setattr(common, "default_transport", lambda: site)
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+    return site
+
+
+def test_gex_sync_run_carries_out_its_plan_and_says_so_in_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ws = _sync_workspace(tmp_path)
-    fake = FakeNzgd([])
-    monkeypatch.setattr(common, "default_transport", lambda: fake)
-    monkeypatch.setenv("NZGD_API_KEY", KEY)
+    site = _made_up_site(monkeypatch)
 
     result = runner.invoke(app, ["sync", "run", str(ws.root)])
 
-    assert result.exit_code == 1
-    assert result.output.startswith("Error: ")
-    assert "--plan-only" in result.output
-    assert fake.requests == []
+    # A file not fetched does not fail the command: the next run fetches it.
+    assert result.exit_code == 0, result.output
+    (line,) = result.stdout.splitlines()
+    assert ": 1 file fetched, 0 archived, 0 renamed;" in line
+    assert "not done, for the next run: 1 file not fetched;" in line
+    assert line.endswith("report.txt")
+    mirror = ws.root / "data" / "nzgd" / "mirror"
+    assert (mirror / "1" / "made-up.pdf").read_bytes() == b"made up"
+    assert site.blobs.requests
+
+
+def test_gex_sync_run_abandon_ends_the_run_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    layout = SourceLayout(ws.root / "data" / "nzgd")
+    layout.create()
+    with Store(layout.store) as store:
+        store.begin_run("run", "1.2.3", "2026-12-01T10:20:30Z", types=["CPT"])
+    monkeypatch.delenv("NZGD_API_KEY", raising=False)
+
+    result = runner.invoke(app, ["sync", "run", str(ws.root), "--abandon"])
+
+    assert result.exit_code == 0, result.output
+    (line,) = result.stdout.splitlines()
+    assert "abandoned at phase list" in line
+    with Store(layout.store) as store:
+        assert store.unfinished_run("run") is None
+
+
+def test_gex_sync_run_abandon_with_plan_only_is_refused_in_one_line(
+    tmp_path: Path,
+) -> None:
+    ws = _sync_workspace(tmp_path)
+
+    result = runner.invoke(
+        app, ["sync", "run", str(ws.root), "--abandon", "--plan-only"]
+    )
+
+    _assert_one_line(result)
+    assert "--abandon is given alone" in result.output
+
+
+class _Unconnected(urllib.request.HTTPSHandler):
+    """Makes a request as in a run, up to the connection, which it never makes."""
+
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        class Connection(http.client.HTTPSConnection):
+            def connect(self) -> None:
+                raise AssertionError("a test makes no connection")
+
+        return self.do_open(Connection, req)
+
+
+@pytest.mark.parametrize("plan_only", [True, False])
+def test_gex_sync_run_with_a_proxy_that_cannot_be_read_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plan_only: bool
+) -> None:
+    # The standard library refuses the proxy's address before anything is
+    # sent: a request that cannot be sent, which the API's client stops at.
+    ws = _sync_workspace(tmp_path)
+    for name in ("HTTPS_PROXY", "NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("https_proxy", "http://madeup.test:notaport")
+    monkeypatch.setattr(
+        common, "default_transport", lambda: UrllibTransport(handlers=[_Unconnected()])
+    )
+    monkeypatch.setenv("NZGD_API_KEY", KEY)
+
+    result = runner.invoke(
+        app, ["sync", "run", str(ws.root), *(["--plan-only"] if plan_only else [])]
+    )
+
+    _assert_one_line(result)
+    assert "the request cannot be sent" in result.output
+    assert KEY not in result.output
+    assert "?" not in result.output
 
 
 @pytest.mark.parametrize(
@@ -678,14 +776,21 @@ def test_gex_sync_run_passes_its_options_on(
     result = runner.invoke(
         app, ["sync", "run", str(ws.root), "--plan-only", "--allow-large-plan"]
     )
+    again = runner.invoke(app, ["sync", "run", str(ws.root), "--abandon"])
 
     assert result.exit_code == 0, result.output
+    assert again.exit_code == 0, again.output
     assert calls == [
         (
             ws,
             load_config(ws.config_path),
-            {"plan_only": True, "allow_large_plan": True},
-        )
+            {"plan_only": True, "allow_large_plan": True, "abandon": False},
+        ),
+        (
+            ws,
+            load_config(ws.config_path),
+            {"plan_only": False, "allow_large_plan": False, "abandon": True},
+        ),
     ]
 
 
@@ -850,12 +955,23 @@ def test_the_help_of_allow_large_plan_names_every_safeguard() -> None:
         assert safeguard in words, safeguard
 
 
-def test_the_help_of_gex_sync_says_what_this_version_does() -> None:
+def test_the_help_of_gex_sync_says_what_a_run_does() -> None:
     words = _help("sync")
 
-    assert "This version makes the plan (gex sync run --plan-only)" in words
+    assert "gex sync run lists the source" in words
+    assert "fetches what is listed and not held" in words
+    assert "takes to the archive what left" in words
     assert "gex sync baseline" in words
-    assert "changes nothing in the mirror" in words
+    assert "This version" not in words
+
+
+def test_the_help_of_gex_sync_run_names_its_flags() -> None:
+    words = _help("sync", "run")
+
+    for flag in ("--plan-only", "--allow-large-plan", "--abandon"):
+        assert flag in words
+    assert "This version" not in words
+    assert "a missing record that still answers" in words
 
 
 # gex sync baseline.

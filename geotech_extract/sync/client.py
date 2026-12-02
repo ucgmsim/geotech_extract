@@ -32,6 +32,9 @@ What an answer means:
   seconds (at most 300) and asks again; the tenth such failure in a row is
   :class:`SyncStop`. Any answer ends the row.
 - Any other status (a redirect among them) is :class:`UnexpectedAnswer`.
+- A request the transport cannot send at all (its ``ValueError``: an
+  address of a proxy in the environment that cannot be read, say) is
+  :class:`SyncStop` at once: it would be the same at every try.
 
 The key goes into one request header, :data:`KEY_HEADER`, and nowhere else.
 The words of every error are ``<METHOD> <host><path>: <status or kind>`` and
@@ -640,7 +643,9 @@ class NzgdApi:
             If the API answers with a status that is not expected, or a body
             longer than :data:`MOST_BODY_BYTES`.
         SyncStop
-            At the third 429 of this client, or the tenth failure in a row.
+            At the third 429 of this client, or the tenth failure in a row;
+            or at once if the transport cannot send the request (its
+            ``ValueError``), in words of its own.
         StoreError
             If the limiter's store cannot be read or written.
         """
@@ -655,15 +660,29 @@ class NzgdApi:
         while True:
             self._limiter.wait()
             failure = None
+            answered = unsent = False
             try:
                 with self._transport.open(
                     "GET", url, self._headers, self._timeout
                 ) as answer:
+                    answered = True
                     status = answer.status
                     retry_after = answer.headers.get("retry-after")
                     body = _body(answer, request) if status == 200 else b""
             except TransportError as error:
                 failure = error
+            except ValueError:
+                if answered:
+                    raise
+                unsent = True
+            if unsent:
+                # Its words may hold the URL: they are neither passed on nor
+                # chained.
+                raise SyncStop(
+                    f"{request}: the request cannot be sent: the transport refuses"
+                    " it before anything is sent, as it would at every try (a"
+                    " proxy named in the environment that cannot be read, say)"
+                )
             if failure is not None:
                 self._failed(request, "no answer", str(failure))
                 continue

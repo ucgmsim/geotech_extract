@@ -447,24 +447,6 @@ def test_a_run_unfinished_under_other_types_is_ended_and_a_new_one_begun(
         ).fetchall() == [('["BH"]',), ('["CPT"]',)]
 
 
-def test_a_run_at_a_phase_this_version_does_not_carry_out_stops(
-    tmp_path: Path,
-) -> None:
-    site = _site(tmp_path, _rows())
-    site.layout.create()
-    with Store(site.layout.store) as store:
-        run_id = store.begin_run(
-            model.KIND_RUN, "1.2.3", _utc(START - 2 * DAY), types=TYPES
-        ).run_id
-        store.set_phase(run_id, model.FETCH)
-
-    with pytest.raises(SyncStop, match="phase fetch"):
-        site.run()
-
-    assert site.fake.requests == []
-    assert site.runs() == [(1, model.FETCH, "")]
-
-
 def test_a_run_is_refused_while_a_baseline_is_unfinished(tmp_path: Path) -> None:
     site = _site(tmp_path, _rows())
     site.layout.create()
@@ -610,20 +592,19 @@ def test_as_many_records_missing_as_the_limit_are_asked_for(tmp_path: Path) -> N
     assert _kinds(site.plan()) == {(model.MARK, "record first missed"): 20}
 
 
-@pytest.mark.parametrize(
-    ("known", "allow_large_plan"), [(1000, True), (5, False)], ids=["1000", "5"]
-)
 def test_the_first_missing_record_that_answers_stops_the_run_at_once(
-    tmp_path: Path, known: int, allow_large_plan: bool
+    tmp_path: Path,
 ) -> None:
     # The reviewer's second probe: the known records all still answer.
-    site = _site(tmp_path, [record(n, "BH") for n in range(1, known + 1)])
+    # (With --allow-large-plan such a record is kept as known instead:
+    # test_run_whole.py.)
+    site = _site(tmp_path, [record(n, "BH") for n in range(1, 6)])
     for n, body in LISTING_OF_NOTHING.items():
         site.fake.answer(n, 200, body=body)
-    _knowing(site, range(1, known + 1))
+    _knowing(site, range(1, 6))
 
     with pytest.raises(SyncStop, match="record 1 is known as listed") as raised:
-        site.run(allow_large_plan=allow_large_plan)
+        site.run()
 
     assert "answers when asked for directly" in str(raised.value)
     assert "Run 20251124T160000Z-1 is ended" in str(raised.value)
@@ -1123,16 +1104,6 @@ def test_a_key_a_header_cannot_carry_stops_before_anything_is_asked(
         assert not [piece for piece in pieces if piece in text], text
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
-
-
-def test_without_plan_only_nothing_is_asked_or_made(tmp_path: Path) -> None:
-    site = _site(tmp_path, _rows())
-
-    with pytest.raises(SyncStop, match="give --plan-only"):
-        site.run(plan_only=False)
-
-    assert site.fake.requests == []
-    assert list((tmp_path / "data").iterdir()) == []
 
 
 @pytest.mark.parametrize(
