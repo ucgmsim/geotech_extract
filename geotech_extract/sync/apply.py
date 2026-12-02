@@ -48,7 +48,8 @@ actions :func:`held_back` names of those not done but the moves the folder
 shows made. A move the folder shows made (a stop fell after it, in a call
 whose fetch was had: an old copy archived, whose new one was lost since) is
 marked done as any move found made, and what waited on it goes ahead. A
-record in ``leave`` is not looked at.
+record in ``leave`` is not looked at. :func:`held_back_now` says, by the same
+look and changing nothing, what a call made now would hold back.
 
 **Marked done** together, a record at a time, after its last move: first
 each archived file's line is appended to ``archive/<run>/manifest.tsv``
@@ -1647,6 +1648,60 @@ def check_plan(
     )
     records = carrier.look()
     return sum(len(unit.moves) for record in records for unit in record.units)
+
+
+def held_back_now(
+    store: Store,
+    run: Run,
+    layout: SourceLayout,
+    *,
+    fetched: Collection[int],
+    leave: Collection[int] = (),
+) -> set[int]:
+    """Give what :func:`carry_out` would hold back, called now with these arguments.
+
+    The look is :func:`check_plan`'s, the one :func:`carry_out` makes before
+    its first move; nothing is changed. Unlike :func:`held_back`, which reads
+    the plan alone, it reads the folder: a move it shows made is not held
+    back (it would be marked done), nor what waits only on it.
+
+    Parameters
+    ----------
+    store : Store
+        The store, which holds the run's plan.
+    run : Run
+        The run.
+    layout : SourceLayout
+        The source's folders.
+    fetched : Collection[int]
+        As :func:`carry_out` takes it.
+    leave : Collection[int]
+        As :func:`carry_out` takes it.
+
+    Returns
+    -------
+    set[int]
+        The seqs of the actions not done that an uninterrupted
+        :func:`carry_out` with these arguments would leave not done, but the
+        ``MARK`` actions of the records not in ``leave`` (never the
+        engine's): every action of a record in ``leave`` among them.
+
+    Raises
+    ------
+    ApplyStop
+        As :func:`check_plan` raises it.
+    """
+    carrier = _Carrier(store, run, layout, _no_time, fetched=fetched, leave=leave)
+    records = carrier.look()
+    carried = {
+        move.seq for record in records for unit in record.units for move in unit.moves
+    }
+    return {
+        seq
+        for seq, action in store.pending_actions(run.run_id)
+        if seq not in carried
+        and (action.kind != model.MARK or action.record_id in carrier.leave)
+    }
 
 
 def carry_out(

@@ -2899,3 +2899,162 @@ def test_the_event_of_a_ring_of_a_record_left_whole_is_passed_by(
     assert made == []
     assert files(layout) == SWAPPED
     assert pending(store, run) == [1, 2]
+
+
+# What the engine would hold back, said before it moves (fix round 0).
+
+
+def _state(layout: SourceLayout, store: Store, run: Run) -> object:
+    """Everything a look could change: every file and folder, the manifest's bytes,
+    every action's mark, every event."""
+    manifest_path = layout.archive_dir(RUN) / "manifest.tsv"
+    sql = store.connection_for_tests
+    return (
+        everything(layout),
+        folders(layout),
+        staging_folders(layout),
+        manifest_path.read_bytes() if manifest_path.exists() else None,
+        sql.execute("SELECT seq, done_at FROM action ORDER BY seq").fetchall(),
+        store.events(run.run_id),
+    )
+
+
+def held_now(
+    store: Store,
+    run: Run,
+    layout: SourceLayout,
+    *,
+    fetched: Collection[int],
+    leave: Collection[int] = (),
+) -> set[int]:
+    """The engine's word, checked to change nothing."""
+    before = _state(layout, store, run)
+    held = apply.held_back_now(store, run, layout, fetched=fetched, leave=leave)
+    assert _state(layout, store, run) == before
+    return held
+
+
+def left_pending(store: Store, run: Run, leave: Collection[int] = ()) -> set[int]:
+    """The actions pending, but the MARKs of records not left (never the engine's)."""
+    return {
+        seq
+        for seq, action in store.pending_actions(run.run_id)
+        if action.kind != model.MARK or action.record_id in leave
+    }
+
+
+def test_the_engine_says_what_it_would_hold_back_and_holds_back_that(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    _staged_kinds(layout, store, run)
+    store.set_phase(run.run_id, model.APPLY)
+
+    held = held_now(store, run, layout, fetched=FETCHED, leave=LEAVE)
+    carry_out(store, run, layout, _now, fetched=FETCHED, leave=LEAVE)
+
+    assert held == {10, 11, 12, 13}
+    assert left_pending(store, run, LEAVE) == held
+    assert held_now(store, run, layout, fetched=FETCHED, leave=LEAVE) == held
+
+
+@pytest.mark.parametrize("state", ["archived", "archived and renamed onto", "cut"])
+def test_what_the_folder_shows_made_is_not_said_held_back(
+    source: tuple[SourceLayout, Store, Run], state: str
+) -> None:
+    # The plan alone holds back the fetch, the old copy's archive and the
+    # rename onto its name; the old copy found archived, only the fetch waits.
+    layout, store, run = source
+    _not_fetched(layout, store, run)
+    archived = layout.archive_dir(RUN) / "3" / "x.pdf"
+    archived.parent.mkdir(parents=True)
+    if state == "cut":
+        os.link(layout.mirror / "3" / "x.pdf", archived)
+    else:
+        os.rename(layout.mirror / "3" / "x.pdf", archived)
+    if state == "archived and renamed onto":
+        os.rename(layout.mirror / "3" / "y.pdf", layout.mirror / "3" / "x.pdf")
+    plan = store.pending_actions(run.run_id)
+
+    held = held_now(store, run, layout, fetched=set())
+    carry_out(store, run, layout, _now, fetched=set())
+
+    assert apply.held_back(plan, set()) == {1, 2, 3}
+    assert held == {1}
+    assert left_pending(store, run) == held
+
+
+def test_every_pending_action_of_a_record_left_is_said_held_back(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    _staged_kinds(layout, store, run)
+    store.set_phase(run.run_id, model.APPLY)
+
+    held = held_now(store, run, layout, fetched=FETCHED, leave={3, 11})
+
+    assert held >= {1, 2, 3, 4, 5, 12, 13}
+    assert held == {1, 2, 3, 4, 5, 10, 11, 12, 13}
+
+
+@pytest.mark.parametrize(
+    "linked", [False, True], ids=["before the move", "between link and unlink"]
+)
+@pytest.mark.parametrize("n", range(1, STAGED_MOVES + 1))
+def test_what_is_said_held_back_holds_after_a_stop_and_its_take_up(
+    source: tuple[SourceLayout, Store, Run],
+    monkeypatch: pytest.MonkeyPatch,
+    n: int,
+    linked: bool,
+) -> None:
+    layout, store, run = source
+    _staged_kinds(layout, store, run)
+    store.set_phase(run.run_id, model.APPLY)
+    before = held_now(store, run, layout, fetched=FETCHED, leave=LEAVE)
+    crash_at_move(monkeypatch, n, linked=linked)
+    with pytest.raises(_Crash):
+        carry_out(store, run, layout, _now, fetched=FETCHED, leave=LEAVE)
+    monkeypatch.undo()
+
+    after_the_stop = held_now(store, run, layout, fetched=FETCHED, leave=LEAVE)
+    carry_out(store, run, layout, _now, fetched=FETCHED, leave=LEAVE)
+
+    assert before == after_the_stop == left_pending(store, run, LEAVE)
+    assert everything(layout) == STAGED_END
+
+
+@pytest.mark.parametrize(
+    ("plan", "fetched", "leave"),
+    [
+        (
+            [Action(model.FETCH, 3, None, "staging/3/x.pdf", "mirror/3/x.pdf", "r")],
+            {1},
+            set(),
+        ),
+        ([fetch(3, "lost.pdf")], {1}, set()),
+        ([rename(3, "x.pdf", "y.pdf"), fetch(3, "y.pdf")], set(), set()),
+    ],
+    ids=["a source", "neither staged nor moved in", "one target"],
+)
+def test_the_engine_refuses_to_say_what_it_would_refuse_to_carry_out(
+    source: tuple[SourceLayout, Store, Run],
+    plan: list[Action],
+    fetched: set[int],
+    leave: set[int],
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/x.pdf", b"x")
+    store.set_actions(run.run_id, plan)
+    with pytest.raises(ApplyStop) as looked:
+        apply.check_plan(store, run, layout, fetched=fetched, leave=leave)
+    before = _state(layout, store, run)
+
+    with pytest.raises(ApplyStop) as said:
+        apply.held_back_now(store, run, layout, fetched=fetched, leave=leave)
+
+    assert str(said.value) == str(looked.value)
+    assert said.value.record_id == looked.value.record_id == 3
+    assert _state(layout, store, run) == before
+    assert held_now(store, run, layout, fetched=fetched, leave={3}) == set(
+        range(1, len(plan) + 1)
+    )
