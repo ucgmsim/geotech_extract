@@ -2,8 +2,10 @@ import contextlib
 import hashlib
 import logging
 import os
+import shutil
 from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -1552,3 +1554,147 @@ def test_the_made_up_files_route_gives_each_files_link(store: Store) -> None:
     ]
     with pytest.raises(NotFound):
         make_api(nzgd, store, time).files(RECORD + 1)
+
+
+# A link on the API's own host (the security review's M1).
+
+
+@pytest.mark.parametrize(
+    "netloc", ["api.nzgd.org.nz", "API.NZGD.org.nz", "api.nzgd.org.nz:443"]
+)
+@pytest.mark.parametrize("method", METHODS)
+def test_a_link_on_the_api_s_own_host_is_that_file_s_failure_and_not_asked(
+    method: str, netloc: str, part: Path
+) -> None:
+    time, files = _made()
+    blobs = make_blobs(files, time)
+    link = SignedLink(f"https://{netloc}/v1/Investigation/{RECORD}?sig={SIGNATURE}")
+
+    with pytest.raises(BlobError) as raised:
+        _ask(method, blobs, link, part)
+
+    words = str(raised.value)
+    assert "the link names the API's own host" in words
+    assert words.endswith(ABOUT)
+    for secret in (SIGNATURE, "sig=", "?", "/v1/"):
+        assert secret not in words
+    assert files.requests == []
+    assert time.sleeps == []
+    assert not part.exists()
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_renewed_link_on_the_api_s_own_host_is_not_asked(
+    method: str, part: Path
+) -> None:
+    time, files = _made()
+    files.answer(1, 403)
+    blobs = make_blobs(files, time)
+
+    def renew() -> SignedLink:
+        return SignedLink(f"https://api.nzgd.org.nz/v1/x?sig={SIGNATURE}")
+
+    with pytest.raises(BlobError, match="the link names the API's own host"):
+        _ask(method, blobs, _link(files), part, renew)
+
+    assert len(files.requests) == 1
+
+
+# The disk of staging (the security review's M3).
+
+BIG = 10**18
+"""An announced length no disk has free."""
+
+
+def test_a_blob_longer_than_the_disk_has_free_is_not_fetched(part: Path) -> None:
+    time, files = _made()
+    files.answer(1, 200, {"Content-Length": str(BIG), "ETag": _etag(files)}, b"abc")
+
+    with pytest.raises(BlobError) as raised:
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    words = str(raised.value)
+    assert f"200 of {BIG} bytes" in words
+    assert "more than the disk of staging has free, less a reserve of 1 GiB" in words
+    assert words.endswith(ABOUT)
+    assert not part.exists()
+    assert len(files.requests) == 1
+
+
+@pytest.mark.parametrize(("spare", "fetched"), [(0, True), (-1, False)])
+def test_the_reserve_of_the_disk_is_one_gib(
+    part: Path, monkeypatch: pytest.MonkeyPatch, spare: int, fetched: bool
+) -> None:
+    time, files = _made()
+    real = shutil.disk_usage
+
+    def usage(path: Any) -> Any:
+        assert Path(path) == part.parent
+        found = real(path)
+        return type(found)(found.total, found.used, len(CONTENT) + 2**30 + spare)
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    blobs = make_blobs(files, time)
+
+    if fetched:
+        assert blobs.download(_link(files), part, ABOUT, never).bytes == len(CONTENT)
+    else:
+        with pytest.raises(BlobError, match="less a reserve of 1 GiB"):
+            blobs.download(_link(files), part, ABOUT, never)
+
+
+def test_a_body_is_never_written_past_its_announced_length(part: Path) -> None:
+    time, files = _made()
+    headers = {"Content-Length": "10", "ETag": _etag(files)}
+    files.answer(1, 200, headers, CONTENT)
+
+    got = make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert got.bytes == 10
+    assert part.read_bytes() == CONTENT[:10]
+
+
+# Numbers of more than 20 digits in a header (the security review's L4).
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("digits", [21, 5000])
+def test_a_content_length_of_more_than_20_digits_is_an_answer_not_expected(
+    method: str, digits: int, part: Path
+) -> None:
+    time, files = _made()
+    files.answer(1, 200, {"Content-Length": "9" * digits, "ETag": _etag(files)}, b"x")
+
+    with pytest.raises(BlobError) as raised:
+        _ask(method, make_blobs(files, time), _link(files), part)
+
+    words = str(raised.value)
+    assert "200 with a content-length of more than 20 digits" in words
+    assert "not an answer expected" in words
+    assert len(words) < 300
+
+
+def test_a_content_length_of_20_digits_is_read(part: Path) -> None:
+    time, files = _made()
+    files.answer(1, 200, {"Content-Length": "9" * 20, "ETag": _etag(files)}, b"x")
+
+    with pytest.raises(BlobError, match="more than the disk of staging has free"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+
+def test_a_206_of_a_content_range_of_5000_digits_is_another_range(part: Path) -> None:
+    time, files = _made()
+    files.cut(1, CUT)
+    files.answer(
+        2,
+        206,
+        {
+            "Content-Length": "1",
+            "Content-Range": f"bytes {CUT}-{'9' * 5000}/{'9' * 5000}",
+            "ETag": _etag(files),
+        },
+        b"x",
+    )
+
+    with pytest.raises(BlobError, match="206 of another range than asked for"):
+        make_blobs(files, time).download(_link(files), part, ABOUT, never)

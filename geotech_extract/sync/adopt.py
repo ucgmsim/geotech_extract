@@ -157,7 +157,12 @@ from geotech_extract.sync.catalog import write_catalog
 from geotech_extract.sync.client import NzgdApi
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.folder import resolve, scan
-from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
+from geotech_extract.sync.layout import (
+    SourceLayout,
+    configured_types,
+    refuse_others,
+    source_layout,
+)
 from geotech_extract.sync.listing import list_all
 from geotech_extract.sync.model import Action, KnownFile, KnownRecord, Run
 from geotech_extract.sync.store import RowRefused, Store
@@ -314,6 +319,7 @@ def baseline(
     """
     common.check_source(workspace, config)
     layout = source_layout(workspace, config)
+    refuse_others(layout)
     types = configured_types(config)
     limits = plan.limits_of(config)
     if apply:
@@ -347,8 +353,7 @@ def baseline(
             else None
         )
         current = _current_baseline(store, clock, types, inputs, unfinished)
-        run_dir = layout.run_dir(current.name)
-        run_dir.mkdir(exist_ok=True)
+        run_dir = common.run_folder(layout, current.name)
         baselining = _Baselining(
             store=store,
             run=current,
@@ -432,6 +437,7 @@ def abandon(
     """
     common.check_source(workspace, config)
     layout = source_layout(workspace, config)
+    refuse_others(layout)
     if not layout.store.is_file():
         raise SyncStop(_NOTHING_TO_ABANDON)
     with (
@@ -449,6 +455,7 @@ def abandon(
                 f" abandoned, since what was moved stays moved; {_APPLY_COMMAND}"
                 " takes it up; nothing was changed"
             )
+        run_dir = common.existing_run_folder(layout, name)
         now = times.utc_text(clock())
         store.end_run(
             unfinished.run_id,
@@ -462,8 +469,7 @@ def abandon(
             " moved; a new dry run begins a new baseline, which lists again"
         )
         store.add_event(unfinished.run_id, EVENT_ABANDONED, words, now=now)
-        run_dir = layout.run_dir(name)
-        if run_dir.is_dir():
+        if run_dir is not None:
             with common.run_log(run_dir / common.LOG_FILE):
                 _log.info("baseline %s: %s", name, words)
     say(
@@ -1465,8 +1471,7 @@ def _apply(
         waiting = _waiting(store, layout, types, applying=True)
         if waiting is None:
             raise SyncStop(_NO_PLAN)
-        run_dir = layout.run_dir(waiting.name)
-        run_dir.mkdir(exist_ok=True)
+        run_dir = common.run_folder(layout, waiting.name)
         applying = _Applying(
             store=store,
             run=waiting,

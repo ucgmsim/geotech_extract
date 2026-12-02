@@ -8,7 +8,10 @@ as stopped; and the pieces of a report for a person (lines wrapped to its
 width, lists of records, the counts of a listing, the events).
 """
 
+import errno
 import logging
+import os
+import stat
 import textwrap
 import time
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
@@ -23,6 +26,7 @@ from geotech_extract.logs import RedactingFormatter
 from geotech_extract.sync import model, plan, times
 from geotech_extract.sync.client import Limiter, NzgdApi, sendable_key
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
+from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.listing import EVENT_LISTED
 from geotech_extract.sync.model import Action, Run
 from geotech_extract.sync.store import Store, StoreError
@@ -237,7 +241,8 @@ def run_log(path: Path) -> Generator[None]:
 
     The log takes the records of level INFO and above, whatever the caller
     set: the logger ``geotech_extract.sync`` is set to INFO for the block if
-    it lets less through, and its level is put back after.
+    it lets less through, and its level is put back after. The log is
+    opened without following a symbolic link at its name.
 
     Parameters
     ----------
@@ -248,8 +253,26 @@ def run_log(path: Path) -> Generator[None]:
     ------
     None
         Control, while the records go to the log.
+
+    Raises
+    ------
+    SyncStop
+        If a symbolic link is at the log's name: nothing is written through
+        it.
     """
-    handler = logging.FileHandler(path, encoding="utf-8")
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+    try:
+        descriptor = os.open(path, flags, 0o666)
+    except OSError as error:
+        if error.errno != errno.ELOOP:
+            raise
+        raise SyncStop(
+            f"the run's log {path} is a symbolic link, which is not followed:"
+            " nothing is written through it; a person removes it, then gives the"
+            " command again"
+        ) from None
+    stream = os.fdopen(descriptor, "a", encoding="utf-8")
+    handler = logging.StreamHandler(stream)
     handler.setLevel(logging.INFO)
     formatter = RedactingFormatter(_LOG_FORMAT, datefmt=times.UTC_FORMAT)
     formatter.converter = time.gmtime
@@ -267,6 +290,88 @@ def run_log(path: Path) -> Generator[None]:
         logger.removeHandler(handler)
         logger.setLevel(level)
         handler.close()
+        stream.close()
+
+
+def _refuse_a_link(path: Path) -> None:
+    """Refuse a run's folder that is there and is not a folder itself.
+
+    Parameters
+    ----------
+    path : Path
+        The run's folder.
+
+    Raises
+    ------
+    SyncStop
+        If a symbolic link (to a folder or not) or a file is at its name.
+    """
+    state = os.lstat(path)
+    if not stat.S_ISDIR(state.st_mode):
+        raise SyncStop(
+            f"the run's folder {path} is a symbolic link or a file, not a folder:"
+            " nothing is written through it; a person removes it, then gives the"
+            " command again"
+        )
+
+
+def run_folder(layout: SourceLayout, name: str) -> Path:
+    """Make a run's folder, ``state/runs/<run>``, if absent, and give it: a folder itself.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders.
+    name : str
+        The run's name.
+
+    Returns
+    -------
+    Path
+        The run's folder.
+
+    Raises
+    ------
+    SyncStop
+        If a symbolic link or a file is at its name: nothing is written
+        through it.
+    """
+    path = layout.run_dir(name)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except FileExistsError:
+        pass  # A link that names nothing, or a file: refused below.
+    _refuse_a_link(path)
+    return path
+
+
+def existing_run_folder(layout: SourceLayout, name: str) -> Path | None:
+    """Give a run's folder if it is there: a folder itself.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders.
+    name : str
+        The run's name.
+
+    Returns
+    -------
+    Path or None
+        The run's folder; None if nothing is at its name.
+
+    Raises
+    ------
+    SyncStop
+        If a symbolic link or a file is at its name: nothing is written
+        through it.
+    """
+    path = layout.run_dir(name)
+    try:
+        _refuse_a_link(path)
+    except FileNotFoundError:
+        return None
+    return path
 
 
 def note_stop(

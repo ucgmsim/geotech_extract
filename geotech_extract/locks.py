@@ -70,7 +70,8 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
     Parameters
     ----------
     path : Path
-        The lock file. It is made if absent; its folder must exist.
+        The lock file. It is made if absent; its folder must exist. A
+        symbolic link at its name is not followed.
     shared : bool
         True to hold the lock beside other shared holders, False to hold it
         alone.
@@ -92,8 +93,11 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
         words, its process id and the time it took the lock.
     FileNotFoundError
         If the folder of ``path`` does not exist.
+    OSError
+        If a symbolic link is at the name of ``path`` (``ELOOP``): nothing is
+        opened through it.
     """
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o666)
     try:
         operation = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
         try:

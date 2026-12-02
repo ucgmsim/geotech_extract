@@ -92,6 +92,31 @@ def test_a_redirect_is_not_followed() -> None:
     assert len(handler.asked) == 1
 
 
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://[bad",
+        "javascript:alert(1)",
+        "https://elsewhere.test/x?sig=made-up",
+        "https://\u00e9lsewhere.test/x",
+        "",
+    ],
+)
+def test_a_redirect_is_an_answer_whatever_its_location(
+    status: int, location: str
+) -> None:
+    # The Location is never parsed: a 3xx is given back as it came.
+    handler = Answering(lambda req: _answer(status, {"Location": location}, b"", URL))
+
+    with UrllibTransport(handlers=[handler]).open(
+        "GET", URL, {KEY_HEADER: KEY}, 1.0
+    ) as answer:
+        assert answer.status == status
+
+    assert len(handler.asked) == 1
+
+
 def test_only_https_is_sent() -> None:
     handler = Answering(lambda req: pytest.fail("nothing is to be sent"))
 

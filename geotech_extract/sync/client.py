@@ -9,8 +9,8 @@ to their blobs (:meth:`NzgdApi.files`). It asks one request at a time, through a
 a run, :class:`~geotech_extract.sync.transport.UrllibTransport`; a made-up
 one in tests), and every request it makes, a request asked again
 included, first waits on a :class:`Limiter`: at most 250 requests in any
-300 s, counted in the sync's store, so that the limit holds across a
-restart.
+300 s, and a margin of 2 s, counted in the sync's store, so that the limit
+holds across a restart.
 
 What an answer means:
 
@@ -29,7 +29,8 @@ What an answer means:
   and so is a 429 that asks for more than an hour (the run holds the
   source's lock: a person should look). The wait is the limiter's
   (:meth:`Limiter.hold_off`), kept in the store, so that a client that
-  starts after a stop waits too (at most an hour).
+  starts after a stop waits too (at most an hour). A ``Retry-After`` of
+  more than 20 digits is :class:`UnexpectedAnswer` (the 300 s kept first).
 - A 5xx, or no answer at all
   (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8, ...
   seconds (at most 300) and asks again; the tenth such failure in a row is
@@ -61,7 +62,13 @@ from urllib.parse import quote, urlsplit
 from geotech_extract.sync.errors import FailuresInARow, SyncStop, UnexpectedAnswer
 from geotech_extract.sync.links import LinkedFile, SignedLink
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.transport import Response, Transport, TransportError, where
+from geotech_extract.sync.transport import (
+    MOST_DIGITS,
+    Response,
+    Transport,
+    TransportError,
+    where,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -87,8 +94,10 @@ _LONGEST_HOLD_OFF = 3600.0
 """The longest a limiter holds off, in seconds, whatever end it recorded."""
 _LONGEST_BACKOFF = 300.0
 """The longest wait after a failure, in seconds."""
-_PAST_THE_WINDOW = 0.001
-"""Seconds to wait past a request that is exactly one window old."""
+_MARGIN = 2.0
+"""Seconds past its window that a request still counts. Our clock times a request
+when it is sent, the API when it arrives: while their times of travel differ by
+less than this, the API sees no more than the limit in any window."""
 _MOST_FAILURES = 10
 """The failure in a row that stops a client."""
 _LONGEST_WINDOW = 600.0
@@ -136,10 +145,11 @@ class _Refusal(Exception):  # noqa: N818 - an answer, told apart before it is a 
 class Limiter:
     """The rate limit of the requests to the API, counted in the store.
 
-    At most ``limit`` requests are made in any ``window`` seconds. The time
-    of each request is recorded in the store before the request is made, so
-    that a process that starts after a crash, or another limiter on the same
-    store, counts it. A recorded time later than the clock (the clock
+    At most ``limit`` requests are made in any ``window`` seconds and the
+    margin of 2 s more (:data:`_MARGIN`: the API counts a request when it
+    arrives, we when it is sent). The time of each request is recorded in
+    the store before the request is made, so that a process that starts
+    after a crash, or another limiter on the same store, counts it. A recorded time later than the clock (the clock
     stepped back) counts as made when the limiter first saw it so, so that
     it never holds a request back longer than one window.
 
@@ -155,8 +165,8 @@ class Limiter:
     limit : int
         The most requests in a window.
     window : float
-        The window, in seconds; at most 600, as long as the store remembers
-        a request.
+        The window, in seconds; with the margin at most 600, as long as the
+        store remembers a request.
     clock : Callable[[], float]
         The time, in seconds since the epoch.
     sleep : Callable[[float], None]
@@ -181,7 +191,7 @@ class Limiter:
         limit : int
             The most requests in a window.
         window : float
-            The window, in seconds; at most 600.
+            The window, in seconds; with the margin at most 600.
         clock : Callable[[], float]
             The time, in seconds since the epoch.
         sleep : Callable[[float], None]
@@ -193,10 +203,11 @@ class Limiter:
             If the limit is below 1, or the window not above 0 or longer than
             the store remembers.
         """
-        if limit < 1 or not 0 < window <= _LONGEST_WINDOW:
+        if limit < 1 or not 0 < window <= _LONGEST_WINDOW - _MARGIN:
             raise ValueError(
                 f"a limit of {limit} requests in {window} s: there must be room"
-                f" for one, in a window of at most {_LONGEST_WINDOW:.0f} s"
+                " for one, in a window of at most"
+                f" {_LONGEST_WINDOW - _MARGIN:.0f} s (with the margin, {_MARGIN:.0f} s)"
             )
         self._store = store
         self._limit = limit
@@ -244,7 +255,8 @@ class Limiter:
         """Sleep until a request may be made, then record it as made now.
 
         A request may be made once the hold-off has ended, and while fewer
-        than ``limit`` requests are in the window.
+        than ``limit`` requests are in the window and the margin: a request
+        counts until it is more than ``window`` and 2 s old.
 
         Raises
         ------
@@ -261,20 +273,19 @@ class Limiter:
                 )
                 self._sleep(held - now)
                 continue
+            edge = self._window + _MARGIN
             ends = sorted(
                 end
                 for end in (
-                    self._counted_at(at, now) + self._window
-                    for at in self._store.request_times(now - self._window)
+                    self._counted_at(at, now) + edge
+                    for at in self._store.request_times(now - edge)
                 )
-                if end >= now
+                if end > now
             )
             if len(ends) < self._limit:
                 break
-            # Once all but limit - 1 of them have left the window.
-            # The window is closed: a request made exactly one window ago still
-            # counts, so wait a moment past it.
-            delay = ends[len(ends) - self._limit] - now + _PAST_THE_WINDOW
+            # Once all but limit - 1 of them have left the window and the margin.
+            delay = ends[len(ends) - self._limit] - now
             _log.debug("waiting %.1f s for the rate limit", delay)
             self._sleep(delay)
         self._store.add_request(now)
@@ -350,7 +361,7 @@ def _refuse_constant(name: str) -> NoReturn:
     raise ValueError(f"{name} is not JSON")
 
 
-def _retry_after(value: str | None) -> int:
+def _retry_after(value: str | None) -> int | None:
     """Read how long a 429 says to wait.
 
     Parameters
@@ -360,13 +371,15 @@ def _retry_after(value: str | None) -> int:
 
     Returns
     -------
-    int
-        Its seconds, if it is a whole number of them; 0 if it is anything
-        else (absent, a date, a fraction, a sign, rubbish).
+    int or None
+        Its seconds, if it is a whole number of them of at most
+        :data:`~geotech_extract.sync.transport.MOST_DIGITS` digits; None if
+        it has more (an answer not expected: ``int`` is not called); 0 if it
+        is anything else (absent, a date, a fraction, a sign, rubbish).
     """
     text = (value or "").strip()
     if text.isascii() and text.isdigit():
-        return int(text)
+        return int(text) if len(text) <= MOST_DIGITS else None
     return 0
 
 
@@ -811,6 +824,9 @@ class NzgdApi:
 
         Raises
         ------
+        UnexpectedAnswer
+            If its ``Retry-After`` is a number of more than 20 digits; the
+            wait of 300 s is kept first, as for any 429.
         SyncStop
             At the third 429 of this client, or at one whose ``Retry-After``
             asks for more than 3600 s.
@@ -819,6 +835,12 @@ class NzgdApi:
         """
         self._rate_limits += 1
         asked = _retry_after(retry_after)
+        if asked is None:
+            self._limiter.hold_off(_RATE_LIMIT_WAIT)
+            raise UnexpectedAnswer(
+                f"{request}: 429 with a Retry-After of more than {MOST_DIGITS}"
+                " digits, an answer this client does not expect"
+            )
         delay = min(max(_RATE_LIMIT_WAIT, asked), _LONGEST_RETRY_AFTER)
         self._limiter.hold_off(delay)
         if self._rate_limits >= _MOST_RATE_LIMITS:

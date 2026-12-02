@@ -683,10 +683,23 @@ def test_the_report_counts_the_listed_records_of_each_configured_type(
     assert "this plan would be stopped: no record of type SCP is listed" in report
 
 
-def test_a_name_that_cannot_be_stored_stops_the_run_in_the_comparison(
+def test_a_name_that_cannot_be_stored_is_planned_under_its_id(
     tmp_path: Path,
 ) -> None:
+    # The security review's L3: it no longer stops every run.
     site = _site(tmp_path, [record(1, "CPT", files=[file_entry(file_id(1), "???")])])
+
+    site.run()
+
+    assert site.runs() == [(1, model.PLANNED, "")]
+    fetches = [a.target for a in site.plan() if a.kind == model.FETCH]
+    assert fetches == [f"mirror/1/{file_id(1)}"]
+
+
+def test_a_name_that_cannot_be_given_even_by_its_id_stops_the_run(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, [record(1, "CPT", files=[file_entry("????????", "§§")])])
 
     with pytest.raises(UnstorableName):
         site.run()

@@ -1062,7 +1062,7 @@ def test_251_records_give_one_sleep_of_the_limiter(tmp_path: Path) -> None:
 
     assert len(site.nzgd.requests) == 251
     assert len(site.time.sleeps) == 1
-    assert site.time.sleeps[0] == pytest.approx(300, abs=1)
+    assert site.time.sleeps[0] == pytest.approx(302, abs=1)
     assert site.runs() == [(1, model.KIND_VERIFY, model.DONE, "")]
 
 

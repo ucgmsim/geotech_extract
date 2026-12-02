@@ -1,10 +1,34 @@
-"""Where a data source's mirror, archive and state live under one root."""
+"""Where a data source's mirror, archive and state live under one root, and whose they are.
 
+A sync writes and deletes files in the source's folder, ``<root>/<name>``.
+An account that could write in it, or in one of its folders, could put a
+symbolic link where the sync is about to write or delete, and have it write
+or delete the files of the account that runs the sync elsewhere. So every
+``gex sync`` command first refuses a source's folder that is not the
+caller's own, or that its group or others can write
+(:func:`refuse_others`), and makes what it makes writable and readable by
+the caller alone, and readable by its group (:func:`made_private`: a umask
+of 027, folders 750 and files 640).
+"""
+
+import os
+import pwd
+import stat
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.config import ConfigError, RunConfig
+from geotech_extract.sync.errors import SyncStop
 from geotech_extract.workspace import Workspace
+
+UMASK = 0o027
+"""The umask of a ``gex sync`` command: what it makes is writable by the caller
+alone, and readable by no one but the caller and its group (folders 750, files
+640)."""
+_WRITABLE_BY_OTHERS = stat.S_IWGRP | stat.S_IWOTH
+"""The bits of a mode that let an account other than the owner write."""
 
 
 @dataclass(frozen=True)
@@ -174,6 +198,106 @@ class SourceLayout:
             self.runs,
         ):
             folder.mkdir(parents=True, exist_ok=True)
+
+    def own_folders(self) -> tuple[Path, ...]:
+        """Name the folders that must be the caller's alone: see :func:`refuse_others`.
+
+        Returns
+        -------
+        tuple[Path, ...]
+            The source's folder, ``state/``, ``state/runs/``, ``mirror/``,
+            ``archive/`` and ``staging/``.
+        """
+        return (
+            self.root,
+            self.state,
+            self.runs,
+            self.mirror,
+            self.archive,
+            self.staging,
+        )
+
+
+def _account(uid: int) -> str:
+    """Name an account by its id.
+
+    Parameters
+    ----------
+    uid : int
+        The account's id.
+
+    Returns
+    -------
+    str
+        Its name, or its id if it has none on this machine.
+    """
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+def refuse_others(layout: SourceLayout) -> None:
+    """Refuse a source's folder that is not the caller's own, or that others can write.
+
+    Each of the source's folders that is there (:meth:`SourceLayout.own_folders`,
+    a symbolic link followed to the folder it names) must be owned by the
+    caller (the effective user) and writable neither by its group nor by
+    others. Nothing is read or written but their state.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders.
+
+    Raises
+    ------
+    SyncStop
+        At the first that is not, in one line that names it, its owner and
+        its mode, and the mend: ``chmod -R g-w,o-w`` by its owner.
+    """
+    caller = os.geteuid()
+    for folder in layout.own_folders():
+        try:
+            state = folder.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        if state.st_uid == caller and not state.st_mode & _WRITABLE_BY_OTHERS:
+            continue
+        owner = _account(state.st_uid)
+        if state.st_uid != caller:
+            wrong = f"is owned by {owner}, not by {_account(caller)}, who runs gex"
+            mend = f", and the sync is run as {owner}"
+        else:
+            wrong = "can be written by its group or by others"
+            mend = ""
+        raise SyncStop(
+            f"the sync's folder {folder} {wrong} (owner {owner}, mode"
+            f" {stat.filemode(state.st_mode)}): the source's folders must be"
+            " the own of the account that runs the sync, and writable by it"
+            " alone, since an account that can write in them could have the"
+            " sync write or delete files elsewhere. Nothing was done. Its owner"
+            f" mends it: chmod -R g-w,o-w {folder}{mend}"
+        )
+
+
+@contextmanager
+def made_private() -> Generator[None]:
+    """Make what a block makes the caller's alone to write: the umask :data:`UMASK`.
+
+    The umask is the process's: it is set for the block and put back after,
+    however the block ends.
+
+    Yields
+    ------
+    None
+        Control, under the umask.
+    """
+    before = os.umask(UMASK)
+    try:
+        yield
+    finally:
+        os.umask(before)
 
 
 def has_root(config: RunConfig) -> bool:

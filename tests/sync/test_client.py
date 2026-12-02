@@ -68,9 +68,9 @@ def test_the_251st_request_within_300_s_waits_until_the_first_is_300_s_old(
     assert time.sleeps == []
     limiter.wait()
 
-    # The window is closed, so it waits a moment past the 300 s.
-    assert time.sleeps == [pytest.approx(50.001)]
-    assert time.now == pytest.approx(START + 300.001)
+    # It waits past the 300 s by the margin of 2 s.
+    assert time.sleeps == [52.0]
+    assert time.now == START + 302.0
     assert store.request_times(START + 300.0) == [time.now]
 
 
@@ -104,7 +104,7 @@ def test_a_new_limiter_on_the_same_store_counts_the_requests_of_the_one_before(
     with Store(path) as store:
         Limiter(store, clock=time.clock, sleep=time.sleep).wait()
 
-    assert time.sleeps == [pytest.approx(290.001)]
+    assert time.sleeps == [292.0]
 
 
 def test_a_request_is_recorded_before_wait_returns(store: Store) -> None:
@@ -134,6 +134,22 @@ def test_no_window_of_the_limiter_holds_more_than_the_limit(store: Store) -> Non
     assert time.sleeps, "the steps were meant to reach the limit"
 
 
+def test_no_302_s_hold_more_than_250_requests_burst_or_not(store: Store) -> None:
+    # The margin holds for every request after a burst too, not only the
+    # first: the API counts a request when it arrives, our clock when it is
+    # sent (the security review's L2).
+    time = FakeTime()
+    limiter = Limiter(store, clock=time.clock, sleep=time.sleep)
+    made = []
+    for step in [0.0] * 250 + [0.5, 1.0, 0.0, 1.9, 0.25] * 60:
+        time.now += step
+        limiter.wait()
+        made.append(time.now)
+
+    for first in made:
+        assert sum(first <= at < first + 302.0 for at in made) <= 250
+
+
 def test_a_request_recorded_later_than_now_counts_as_made_now(store: Store) -> None:
     # The clock stepped back an hour after 250 requests were made.
     for _ in range(250):
@@ -146,7 +162,7 @@ def test_a_request_recorded_later_than_now_counts_as_made_now(store: Store) -> N
         time.now += 0.5
         limiter.wait()
 
-    assert time.sleeps == [pytest.approx(300.001)]
+    assert time.sleeps == [302.0]
 
 
 def test_a_hold_off_delays_the_next_request_of_a_new_limiter_too(
@@ -446,7 +462,7 @@ def test_a_429_waits_what_retry_after_says_when_that_is_longer(
     assert len(fake.requests) == 2
 
 
-@pytest.mark.parametrize("seconds", ["3601", "86400", "99999999999999999999999"])
+@pytest.mark.parametrize("seconds", ["3601", "86400", "99999999999999999999"])
 def test_a_429_that_asks_for_more_than_an_hour_stops(
     store: Store, seconds: str
 ) -> None:
@@ -485,6 +501,28 @@ def test_a_429_waits_300_s_otherwise(store: Store, headers: dict[str, str]) -> N
 
     assert make_api(fake, store, time).count() == 3
     assert time.sleeps == [300]
+
+
+@pytest.mark.parametrize("digits", [21, 23, 5000])
+def test_a_retry_after_of_more_than_20_digits_is_an_answer_not_expected(
+    store: Store, digits: int
+) -> None:
+    fake = FakeNzgd(_records(3))
+    fake.answer(1, 429, {"Retry-After": "9" * digits})
+    time = FakeTime()
+
+    with pytest.raises(UnexpectedAnswer) as raised:
+        make_api(fake, store, time).count()
+
+    words = str(raised.value)
+    assert words == (
+        "GET api.nzgd.org.nz/v1/Investigation/$count: 429 with a Retry-After of"
+        " more than 20 digits, an answer this client does not expect"
+    )
+    assert time.sleeps == []
+    assert len(fake.requests) == 1
+    # The wait a 429 asks for at least is kept, as for any 429.
+    assert store.not_before() == START + 300.0
 
 
 def test_the_third_429_of_a_client_stops(store: Store) -> None:
@@ -963,7 +1001,7 @@ def test_the_request_for_the_links_waits_on_the_limiter(store: Store) -> None:
 
     assert make_api(fake, store, time).files(12) == []
 
-    assert time.sleeps == [pytest.approx(290.001)]
+    assert time.sleeps == [292.0]
     assert store.request_times(START + 1.0) == [time.now]
 
 

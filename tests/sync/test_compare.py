@@ -804,9 +804,25 @@ def test_two_held_files_at_one_place_stop_the_run(store: Store, mirror: Path) ->
         _compare(store, run_id, mirror)
 
 
-def test_an_unstorable_listed_name_names_its_record(store: Store, mirror: Path) -> None:
+def test_an_unstorable_listed_name_is_fetched_under_its_id(
+    store: Store, mirror: Path
+) -> None:
     run_id = begin_run(store)
-    add_listing(store, run_id, listed_record(12, listed_file(A, "???")))
+    add_listing(
+        store, run_id, listed_record(12, listed_file(A, "???"), listed_file(B, "b.pdf"))
+    )
+    assert _compare(store, run_id, mirror) == [
+        _fetch(12, A, A, c.NEW_FILE),
+        _fetch(12, B, "b.pdf", c.NEW_FILE),
+        _mark(12, c.NEW_RECORD),
+    ]
+
+
+def test_a_name_that_cannot_be_given_even_by_its_id_names_its_record(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    add_listing(store, run_id, listed_record(12, listed_file("????????", "§§")))
     with pytest.raises(UnstorableName, match="record 12"):
         _compare(store, run_id, mirror)
 

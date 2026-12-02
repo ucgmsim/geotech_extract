@@ -113,7 +113,12 @@ from geotech_extract.sync.blobs import Blobs
 from geotech_extract.sync.client import NzgdApi
 from geotech_extract.sync.common import ABANDONED_BY_HAND
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
-from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
+from geotech_extract.sync.layout import (
+    SourceLayout,
+    configured_types,
+    refuse_others,
+    source_layout,
+)
 from geotech_extract.sync.listing import list_all
 from geotech_extract.sync.model import Action, Run
 from geotech_extract.sync.store import Store, StoreError
@@ -224,6 +229,7 @@ def run(
     """
     common.check_source(workspace, config)
     layout = source_layout(workspace, config)
+    refuse_others(layout)
     types = configured_types(config)
     wanted = tuple(sorted(set(types)))
     limits = plan.limits_of(config)
@@ -277,8 +283,7 @@ def run(
                 allow_large_plan=allow_large_plan,
                 now=lambda: times.utc_text(clock()),
             )
-            run_dir = layout.run_dir(current.name)
-            run_dir.mkdir(exist_ok=True)
+            run_dir = common.run_folder(layout, current.name)
             with common.run_log(run_dir / common.LOG_FILE):
                 if warning is not None:
                     _log.warning("%s", warning)
@@ -355,6 +360,7 @@ def _abandon(
                 f" and is finished, not abandoned; {common.RUN_COMMAND} takes it"
                 " up. Nothing was changed"
             )
+        run_dir = common.existing_run_folder(layout, name)
         now = times.utc_text(clock())
         store.end_run(unfinished.run_id, model.STOPPED, now, note=ABANDONED_BY_HAND)
         words = (
@@ -364,8 +370,7 @@ def _abandon(
             " and empties staging"
         )
         store.add_event(unfinished.run_id, ABANDONED_BY_HAND, words, now=now)
-        run_dir = layout.run_dir(name)
-        if run_dir.is_dir():
+        if run_dir is not None:
             with common.run_log(run_dir / common.LOG_FILE):
                 _log.info("run %s: %s", name, words)
                 report.write_stopped(store, unfinished, layout, stopped=words)

@@ -1090,3 +1090,40 @@ def test_nothing_written_or_logged_holds_a_link(  # [link]
         if path.is_file() and not path.is_symlink():
             assert b"sig=" not in path.read_bytes(), path
     site.store = Store(site.layout.store)
+
+
+# A link on the API's own host (the security review's M1).
+
+
+class _OnTheApiHost:
+    """Links of the made-up file store, but those of one record on the API's host."""
+
+    def __init__(self, files: FakeBlobs, record_id: int) -> None:
+        self.files = files
+        self.record_id = record_id
+
+    def link(self, record_id: int, file_id: str) -> str:
+        if record_id == self.record_id:
+            return f"https://api.nzgd.org.nz/v1/Investigation/{record_id}?sig=x"
+        return self.files.link(record_id, file_id)
+
+
+def test_a_link_on_the_api_s_host_is_not_asked_and_the_file_not_fetched(
+    site: Site,
+) -> None:
+    a = site.to_fetch(3, 1, "a.xls")
+    site.to_fetch(5, 2, "b.xls")
+    run = site.begin()
+    site.nzgd.blobs = _OnTheApiHost(site.files, 3)
+
+    assert site.fetch(run) == 1
+
+    (event,) = [e for e in site.events() if e[0] == EVENT_NOT_FETCHED]
+    assert event[:3] == (EVENT_NOT_FETCHED, 3, a)
+    assert "the link names the API's own host" in event[3]
+    assert "sig=" not in event[3]
+    # Every request to the API's host was the API's client's, and counted.
+    api = [r for r in site.nzgd.requests if r.url.startswith("https://api.")]
+    assert len(api) == len(site.store.request_times(0.0))
+    assert all("/Investigation/3?" not in r.url for r in site.nzgd.requests)
+    assert site.staging() == {"5/b.xls": content(2)}

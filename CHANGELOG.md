@@ -853,6 +853,24 @@ Changes that alter what the package produces or how it is used.
   (an address of a proxy in the environment it cannot read) stops a
   command of the sync with one line, as other stops do, where it ended in a
   traceback. See "Keeping a mirror of NZGD" in the README.
+- Every `gex sync` command refuses, in one line and before its lock, a
+  source's folder (`<root>/nzgd` and its `state/`, `state/runs/`,
+  `mirror/`, `archive/`, `staging/`) that another account owns or that its
+  group or others can write, naming its owner and mode and the mend
+  (`chmod -R g-w,o-w` by its owner); it makes what it makes under a umask
+  of 027 (folders 750, files 640); and it opens no run's log, lock or run's
+  folder through a symbolic link.
+- A file whose blob is longer than the disk of `staging/` has free, less a
+  reserve of 1 GiB, is not fetched (that file's failure, nothing written);
+  nor is one whose link names the API's own host: no request goes there
+  uncounted by the client's limit. A number of more than 20 digits in a
+  header, and a redirect whatever its `Location`, is an answer not expected,
+  in its usual words. The client's limit keeps a margin of 2 s past its
+  window of 300 s.
+- A listed name the rule of names cannot store (nothing left, more than 239
+  bytes, ending `.part`) no longer stops every run: the file is stored under
+  its id, with the listed extension (`<id>.pdf`). Every name that could be
+  stored before is stored as before; a baseline still stops at such a name.
 - `gex sync verify <workspace> [--records N] [--replace-uploads]` checks
   each held file never checked (those a baseline adopted) against its blob
   in NZGD's file store: one pass, in order of id, over the listed records

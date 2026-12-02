@@ -1,10 +1,26 @@
 import logging
+import os
 from collections.abc import Generator
 from types import SimpleNamespace
 
 import pytest
 
 from geotech_extract import credentials, logs
+
+
+@pytest.fixture(autouse=True, scope="session")
+def umask_of_a_private_account() -> Generator[None, None, None]:
+    """Run the session under a umask of 022, whatever the developer's own.
+
+    Every ``gex sync`` command refuses a source's folder that its group or
+    others can write (``sync.layout.refuse_others``), and the tests make
+    such folders by hand: under a umask of 002, common for an account with
+    a group of its own, they would be group-writable. The check is not
+    weakened for the tests; the folders they make are the caller's alone.
+    """
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
 
 
 @pytest.fixture(autouse=True)

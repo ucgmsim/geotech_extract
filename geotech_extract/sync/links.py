@@ -73,10 +73,31 @@ class SignedLink:
         bool
             True if it is visible ASCII only (a request line cannot carry
             white space, a control character or other characters), is
-            ``https``, and names a host, with a port that is a number if it
-            names one.
+            ``https``, and names a plain host: a host name or an address,
+            with a port from 1 to 65535 if it names one; no user, no ``%``,
+            nothing else.
         """
         return _askable(self._url)
+
+    def on_host(self, host: str) -> bool:
+        """Tell whether the link names a host, whatever the case and the port.
+
+        Parameters
+        ----------
+        host : str
+            A host name.
+
+        Returns
+        -------
+        bool
+            True if the link's host, read as the standard library reads it,
+            is ``host``, letter case aside.
+        """
+        try:
+            named = urlsplit(self._url).hostname
+        except ValueError:
+            return False
+        return named is not None and named == host.lower()
 
     def host(self) -> str:
         """Name the link's host, for the words of an error or a log line.

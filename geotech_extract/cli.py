@@ -26,7 +26,7 @@ from geotech_extract.sync import adopt
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
-from geotech_extract.sync.layout import source_layout
+from geotech_extract.sync.layout import made_private, source_layout
 from geotech_extract.sync.store import StoreError
 from geotech_extract.sync.transport import TransportError
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
@@ -576,7 +576,7 @@ def sync_run_command(
         :func:`_sync_errors`).
     """
     target = Workspace(workspace)
-    with _sync_errors():
+    with _sync_errors(), made_private():
         config = load_config(target.config_path)
         sync_run.run(
             target,
@@ -703,7 +703,7 @@ def sync_baseline_command(
                 "--abandon and --apply cannot be given together: --abandon ends"
                 " the baseline unapplied, and --apply carries out its plan"
             )
-        with _sync_errors():
+        with _sync_errors(), made_private():
             adopt.abandon(target, load_config(target.config_path))
         return
     if mirror is None:
@@ -711,7 +711,7 @@ def sync_baseline_command(
             "Missing option '--mirror': the folder to adopt is needed, but with"
             " --abandon"
         )
-    with _sync_errors():
+    with _sync_errors(), made_private():
         config = load_config(target.config_path)
         adopt.baseline(
             target,
@@ -802,7 +802,7 @@ def sync_verify_command(
         fails (see :func:`_sync_errors`).
     """
     target = Workspace(workspace)
-    with _sync_errors():
+    with _sync_errors(), made_private():
         config = load_config(target.config_path)
         if abandon:
             others = records is not None or replace_uploads

@@ -49,6 +49,17 @@ class Part:
         self._sha256 = hashlib.sha256()
         self._md5 = hashlib.md5(usedforsecurity=False)
 
+    @property
+    def folder(self) -> Path:
+        """The folder of the file it is written into.
+
+        Returns
+        -------
+        Path
+            The file's folder.
+        """
+        return self._path.parent
+
     def rest(self) -> dict[str, str]:
         """Give the headers of the next request.
 

@@ -20,8 +20,13 @@ import urllib.error
 import urllib.request
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from typing import Any, Protocol
+from typing import IO, Any, Protocol
 from urllib.parse import urlsplit
+
+MOST_DIGITS = 20
+"""The most digits of a number in a header that a client reads (``Content-Length``,
+``Retry-After``): one of more is an answer not expected, refused before ``int``
+is called (which is slow on thousands of digits, and refuses more than 4300)."""
 
 
 class Response(Protocol):
@@ -189,38 +194,39 @@ class _UrllibResponse:
 
 
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
-    """Follow no redirect: a 3xx is given back as an answer."""
+    """Follow no redirect, nor read where it points: a 3xx is given back as an answer."""
 
-    def redirect_request(
+    def http_error_302(
         self,
         req: urllib.request.Request,
-        fp: Any,
+        fp: IO[bytes],
         code: int,
         msg: str,
-        headers: Any,
-        newurl: str,
+        headers: http.client.HTTPMessage,
     ) -> None:
         """Refuse to follow a redirect, so that the key goes nowhere else.
 
-        Giving no request, it leaves the 3xx to the standard library's
-        handler of errors, which raises it as an ``HTTPError``: the
-        transport's answer.
+        Its ``Location`` is not read: a value the standard library cannot
+        parse would otherwise be raised as a request that cannot be sent.
+        Giving nothing, it leaves the 3xx to the standard library's handler
+        of errors, which raises it as an ``HTTPError``: the transport's
+        answer.
 
         Parameters
         ----------
         req : urllib.request.Request
             The request that was redirected.
-        fp : Any
+        fp : IO[bytes]
             The answer's body.
         code : int
             The answer's status.
         msg : str
             The answer's reason.
-        headers : Any
+        headers : http.client.HTTPMessage
             The answer's headers.
-        newurl : str
-            Where the answer redirects to.
         """
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
 class UrllibTransport:

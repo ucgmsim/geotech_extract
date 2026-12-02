@@ -107,7 +107,8 @@ store does not have at ``mirror/<record>/<stored name>``, or two such files
 at one place (whether or not a regular file is there); a mirror that is
 not a folder, a folder inside a folder of the mirror, or a name in the
 mirror that a plan cannot hold (not UTF-8, or with a tab or a line break).
-A listed name that cannot be stored raises
+A listed name the rule of names cannot store is stored under the file's id
+(``names.stored_names``); one that cannot be named even so raises
 :class:`~geotech_extract.sync.errors.UnstorableName`.
 """
 
@@ -642,7 +643,9 @@ class _Comparison:
         }
         try:
             names = stored_names(
-                [entry for entry in first.values() if not entry.is_deleted], taken
+                [entry for entry in first.values() if not entry.is_deleted],
+                taken,
+                unstorable_by_id=True,
             )
         except UnstorableName as error:
             raise UnstorableName(f"record {record_id}: {error}") from error

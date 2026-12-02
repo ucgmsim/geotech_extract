@@ -15,13 +15,17 @@ a plain host (a host name or an address, with a port from 1 to 65535 if it
 names one; no user, no ``%``, nothing else). A link that fails, or a request
 the transport cannot send (its ``ValueError``), is :class:`BlobError` (``the
 link cannot be asked for``), without counting in the row of failures below:
-it is that file's failure, not the server's.
+it is that file's failure, not the server's. So is a link that names the
+API's own host (``api.nzgd.org.nz``, whatever its case and port): a request
+there would not be counted by the API's limiter, so it is not made.
 
 What an answer means, to either:
 
 - 200 (or, to a download asked to go on, 206) is the blob. It must name its
-  ``Content-Length``, a whole number, and its ``ETag``; else
-  :class:`BlobError`.
+  ``Content-Length``, a whole number of at most 20 digits, and its ``ETag``;
+  else :class:`BlobError`. A download's 200 whose length is more than the
+  disk of staging has free, less a reserve of 1 GiB, is :class:`BlobError`
+  before a byte is written; and no more than that length is ever written.
 - 403: the link is refused, most often because its time has run out.
   ``renew`` is called for a new link and the request is asked again with
   it, at once; a download keeps what it has. ``renew`` giving None, or the
@@ -65,15 +69,18 @@ other.
 import base64
 import hashlib
 import logging
+import shutil
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from geotech_extract.sync.client import BASE_URL
 from geotech_extract.sync.errors import FailuresInARow
 from geotech_extract.sync.links import SignedLink
 from geotech_extract.sync.part import READ_BYTES, Part
-from geotech_extract.sync.transport import Transport, TransportError
+from geotech_extract.sync.transport import MOST_DIGITS, Transport, TransportError
 
 _log = logging.getLogger(__name__)
 
@@ -89,6 +96,10 @@ _MOST_TRIES = 5
 """The failure in a row, in one call, that gives that file up."""
 _MOST_CHANGES = 2
 """The change of the blob, seen in one download, that ends it."""
+_API_HOST = urlsplit(BASE_URL).hostname or ""
+"""The API's own host, which a link must not name: its requests are the limiter's."""
+_RESERVE = 2**30
+"""The bytes the disk of staging keeps free, at least, after a blob: 1 GiB."""
 
 
 class BlobError(RuntimeError):
@@ -171,10 +182,12 @@ def _whole_number(text: str | None) -> int | None:
     Returns
     -------
     int or None
-        Its number, if it is ASCII digits; None if it is anything else.
+        Its number, if it is ASCII digits, at most
+        :data:`~geotech_extract.sync.transport.MOST_DIGITS` of them; None if
+        it is anything else (``int`` is not called on more).
     """
     text = (text or "").strip()
-    if text.isascii() and text.isdigit():
+    if text.isascii() and text.isdigit() and len(text) <= MOST_DIGITS:
         return int(text)
     return None
 
@@ -297,12 +310,21 @@ class _Call:
         Raises
         ------
         BlobError
-            If the link is not visible ASCII only, not ``https``, or names
-            no host (or a port that is not a number). Its words name the
-            host, or ``no host``, and nothing else of the link.
+            If the link is not visible ASCII only, not ``https``, or does not
+            name a plain host (a host name or an address, with a port from 1
+            to 65535 if any; no user, no ``%``); or if it names the API's own
+            host, whose requests the limiter counts. Its words name the host,
+            or ``no host``, and nothing else of the link.
         """
         if not self.link.askable():
             raise BlobError(self.say("the link cannot be asked for"))
+        if self.link.on_host(_API_HOST):
+            raise BlobError(
+                self.say(
+                    "the link names the API's own host, whose requests only the"
+                    " API's client makes, counted by its limiter: not asked"
+                )
+            )
 
     def say(self, kind: str) -> str:
         """Word what became of the request.
@@ -373,10 +395,19 @@ class _Call:
         Raises
         ------
         BlobError
-            If it has no ``Content-Length`` that is a whole number, or no
+            If it has no ``Content-Length`` that is a whole number of at most
+            20 digits (one of more is not an answer expected), or no
             ``ETag``.
         """
-        length = _whole_number(headers.get("content-length"))
+        text = (headers.get("content-length") or "").strip()
+        if text.isascii() and text.isdigit() and len(text) > MOST_DIGITS:
+            raise BlobError(
+                self.say(
+                    f"{status} with a content-length of more than {MOST_DIGITS}"
+                    " digits (not an answer expected)"
+                )
+            )
+        length = _whole_number(text)
         if length is None:
             raise BlobError(self.say(f"{status} without content-length"))
         etag = headers.get("etag")
@@ -395,8 +426,10 @@ class _Call:
         Raises
         ------
         BlobError
-            For a 404, the third 403 of the call, a 403 without a new link,
-            or a status not expected.
+            For a 404, the third 403 of the call, a 403 without a new link
+            or with one that cannot be asked for, a status not expected; or
+            at the fifth failure in a row (a 5xx, a 429) of the call: the
+            file is given up.
         FailuresInARow
             At the tenth failure in a row (a 5xx, a 429) of the
             :class:`Blobs`.
@@ -591,11 +624,22 @@ class Blobs:
         Raises
         ------
         BlobError
-            For an answer without its length or ETag, a 206 of another range
-            than asked for, or a second change of the blob.
+            For an answer without its length or ETag, a 200 of a length the
+            disk of staging has no room for (less a reserve of 1 GiB), a 206
+            of another range than asked for, or a second change of the blob.
         """
         length, etag = call.whole(status, headers)
         if status == 200:
+            # What is written so far is cut when the 200 begins the body again.
+            room = shutil.disk_usage(body.folder).free + body.have - _RESERVE
+            if length > room:
+                raise BlobError(
+                    call.say(
+                        f"200 of {length} bytes, more than the disk of staging has"
+                        " free, less a reserve of 1 GiB"
+                        f" ({max(room, 0)} bytes): not fetched"
+                    )
+                )
             if body.etag is not None:
                 if etag != body.etag:
                     call.changed()

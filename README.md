@@ -632,6 +632,21 @@ are made by the first run:
     state/runs/<run>/            each run's plan.tsv, report.txt and run.log
 ```
 
+The source's folder must be the own of the account that runs the sync, and
+writable by it alone. Every `gex sync` command first refuses, in one line
+and before it takes the lock, a `<root>/nzgd/` (or its `state/`,
+`state/runs/`, `mirror/`, `archive/` or `staging/`) that another account
+owns or that its group or others can write; the line names the folder, its
+owner and its mode, and the mend, `chmod -R g-w,o-w <folder>` by its owner.
+An account that could write there could put a symbolic link where the sync
+is about to write or delete, and have it write or delete files elsewhere:
+the check keeps any such account out, so the sync does not also walk its
+folders by directory descriptors. A run's log, the source's lock and a
+run's folder are never opened through a symbolic link. What a `gex sync`
+command makes is writable by the caller alone and readable by its group
+only (a umask of 027: folders 750, files 640), since the mirrored reports
+hold personal data.
+
 A run carries its plan out in three phases after the plan:
 
 1. **Fetch.** For each record with a file to fetch, one request to the
@@ -645,7 +660,10 @@ A run carries its plan out in three phases after the plan:
    checked by its length and MD5, and one that differs is marked, for the
    next run to archive its copy and fetch it (this run's plan is final). A
    file that cannot be had (its blob gone, no link) is noted and passed by;
-   it stays to fetch. A record whose links NZGD refuses (401, 403) while
+   it stays to fetch; so does a file whose blob is longer than the disk of
+   `staging/` has free, less a reserve of 1 GiB (nothing of it is written),
+   and one whose link names the API's own host (no request is made there
+   that the client's limit does not count). A record whose links NZGD refuses (401, 403) while
    it still answers the count is not had, the same. A record whose
    requests fail for good (ten failures in a row, or no answer) stops a run
    once: the stop is noted at the record, and the next call passes the
@@ -669,7 +687,13 @@ A run carries its plan out in three phases after the plan:
 
 A record's folder holds the files NZGD lists for that record, and the
 store knows each by its record and its file id: a file that NZGD lists
-under two records is held twice, a copy in each record's folder.
+under two records is held twice, a copy in each record's folder. A file is
+stored under the name NZGD lists, keeping its letters, digits, spaces,
+`-`, `_` and `.`; a second file of one name (letter case aside) gets the
+first eight characters of its id before its extension. A name that leaves
+nothing so, is longer than 239 bytes or ends in `.part` is stored under the
+file's id instead, with the listed extension if it is 1 to 10 letters or
+digits (`<file id>.pdf`).
 
 A run is named by the time it began and its number
 (`20261201T102030Z-3`). It prints one line: the files fetched, archived
@@ -731,7 +755,8 @@ folder is mended, or the run abandoned. A plan-only run is not stopped by
 the safeguards; its report lists those its plan trips.
 
 The client asks NZGD's API one request at a time, at most 250 in any
-300 seconds, so a listing of all of NZGD (some 4,500 pages of 50
+300 seconds and 2 more (a margin: NZGD counts a request when it arrives,
+the client when it sends it), so a listing of all of NZGD (some 4,500 pages of 50
 records) takes about 90 minutes; the run's log says how far it has come
 every 100 pages. The times of recent requests are kept in the store, so
 that the limit holds across a restart. A refused key (401, 403) stops the
@@ -741,7 +766,8 @@ an hour. That wait is kept in the store too, so a run begun right after
 a stop waits it out (an hour at most) before it asks. A server error or
 no answer is asked again after 2, 4, 8, ... seconds, up to 300, and the
 tenth in a row stops the run. An answer the
-sync was not built for, or a listing with fewer records than NZGD
+sync was not built for (a redirect, whatever it points to; a number of more
+than 20 digits in a header), or a listing with fewer records than NZGD
 counted both before and after it, stops it too.
 
 A run that stops (a signal, a closed terminal, a full disk, a refusal) is

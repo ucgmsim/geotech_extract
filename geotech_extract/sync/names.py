@@ -8,6 +8,15 @@ end. A name the rule leaves empty, ``.`` or ``..``, ending in ``.part``
 filesystem's 255, less the 16 of the ``.<8 hex>.moving`` a file is given
 while it is set aside to break a ring of renames) cannot be stored.
 
+A run's comparison does not stop at a listed name the rule cannot store
+(``unstorable_by_id``): such a file is named by its file id, with the listed
+name's extension if that is 1 to 10 ASCII letters or digits and the rule
+keeps it so (``§§.pdf`` of 300 bytes -> ``<id>.pdf``; ``x.part`` -> ``<id>``),
+and that name goes through the rule, and through the rule of names taken
+below, as any name. A name the rule can store is named as it always was. The
+baseline (``sync/baseline.py``) keeps the rule as it was: such a name stops
+it.
+
 Within one record's folder two names that are equal when case-folded
 (``str.casefold``) are one name, since the mirror is copied to a store that
 does not tell case apart. A held file keeps the name it has while that name
@@ -18,6 +27,7 @@ with the first eight characters of its id before its suffix
 """
 
 import os
+import re
 from collections.abc import Mapping, Sequence
 
 from geotech_extract.sync.errors import UnstorableName
@@ -32,6 +42,8 @@ _WRITING_SUFFIX = ".part"
 MOST_NAME_BYTES = 239
 """The longest a stored name may be, in bytes of UTF-8: with the 16 bytes of the
 ``.<8 hex>.moving`` of a file set aside, a filesystem's 255."""
+_EXTENSION = re.compile(r"[A-Za-z0-9]{1,10}")
+"""The extension of a listed name that a file named by its id keeps."""
 
 
 def _utf_8_bytes(name: str) -> int:
@@ -141,8 +153,39 @@ def _with_id(name: str, file_id: str) -> str:
     return named
 
 
+def _by_id(listed: ListedFile) -> str:
+    """Name a file whose listed name the rule cannot store, by its id.
+
+    Parameters
+    ----------
+    listed : ListedFile
+        The file, as listed.
+
+    Returns
+    -------
+    str
+        Its id with the listed name's extension, if that is 1 to 10 ASCII
+        letters or digits and the rule keeps the name so; else its id alone;
+        cleaned by the rule.
+
+    Raises
+    ------
+    UnstorableName
+        If even its id cannot be stored by the rule.
+    """
+    extension = os.path.splitext(listed.name)[1].removeprefix(".")
+    if _EXTENSION.fullmatch(extension):
+        named = f"{listed.file_id}.{extension}"
+        if _storable(named):
+            return cleaned(named)
+    return cleaned(listed.file_id)
+
+
 def stored_names(
-    files: Sequence[ListedFile], taken: Mapping[str, str]
+    files: Sequence[ListedFile],
+    taken: Mapping[str, str],
+    *,
+    unstorable_by_id: bool = False,
 ) -> dict[str, str]:
     """Name a record's listed files in its folder.
 
@@ -157,6 +200,10 @@ def stored_names(
         is, but for case, its cleaned listed name, and is a name the rule
         could give; of two held files claiming one name, the first listed
         keeps it. An id not among ``files`` takes no name.
+    unstorable_by_id : bool
+        Whether a file whose listed name the rule cannot store is named by
+        its id (see the module), as a run's comparison names it; else that
+        name is refused, as the baseline refuses it.
 
     Returns
     -------
@@ -167,8 +214,9 @@ def stored_names(
     Raises
     ------
     UnstorableName
-        If a listed name cannot be stored by the rule, or a file whose
-        cleaned name is taken cannot be named with its id either.
+        If a listed name cannot be stored by the rule (with
+        ``unstorable_by_id``, if the file's id cannot either), or a file
+        whose cleaned name is taken cannot be named with its id either.
     """
     first: dict[str, ListedFile] = {}
     for listed in files:
@@ -176,7 +224,12 @@ def stored_names(
     wanted: dict[str, str] = {}
     for file_id, listed in first.items():
         try:
-            wanted[file_id] = cleaned(listed.name)
+            try:
+                wanted[file_id] = cleaned(listed.name)
+            except UnstorableName:
+                if not unstorable_by_id:
+                    raise
+                wanted[file_id] = _by_id(listed)
         except UnstorableName as error:
             raise UnstorableName(f"file {file_id}: {error}") from error
     names: dict[str, str] = {}
