@@ -24,10 +24,12 @@ record's id, nor named as the archive's own names (:data:`MANIFEST`,
 copy that does not tell case apart, too); its target is not given (the run
 gives it). A rename's source and target are both in its record's own
 folder, ``mirror/<record>/``; so is a fetch's target, and a fetch has no
-source (its file is at its staged place). No two actions share a source, nor
-a target (fetches, fetched or not, among them). An action that is anything
-else is refused before any move of the call (:class:`ApplyStop`, naming it,
-and its record: :attr:`ApplyStop.record_id`).
+source (its file is at its staged place), and its staged file is a regular
+file. No two actions share a source, nor a target. Fetches (fetched or not)
+are checked only given ``fetched``, and the actions of a record in ``leave``
+not at all. An action that is anything else is refused before any move of
+the call (:class:`ApplyStop`, naming it, and its record:
+:attr:`ApplyStop.record_id`).
 
 **The order.** Records by ascending id (``NO_RECORD`` first). Within a record,
 the moves form chains: a move goes before the move whose target is its
@@ -48,8 +50,10 @@ actions :func:`held_back` names of those not done but the moves the folder
 shows made. A move the folder shows made (a stop fell after it, in a call
 whose fetch was had: an old copy archived, whose new one was lost since) is
 marked done as any move found made, and what waited on it goes ahead. A
-record in ``leave`` is not looked at. :func:`held_back_now` says, by the same
-look and changing nothing, what a call made now would hold back.
+record in ``leave`` is not looked at, but to refuse it if it has begun (a
+move of it made or cut and not marked: a record begun is finished, not left;
+:func:`begun_now` names such records). :func:`held_back_now` says, by the
+same look and changing nothing, what a call made now would hold back.
 
 **Marked done** together, a record at a time, after its last move: first
 each archived file's line is appended to ``archive/<run>/manifest.tsv``
@@ -210,7 +214,7 @@ def archive_place(run: Run, source: str) -> str:
 
 @dataclass(frozen=True)
 class _Move:
-    """An archive or a rename of the plan, its paths checked.
+    """An archive, a rename or a fetch of the plan, its paths checked.
 
     Attributes
     ----------
@@ -220,7 +224,8 @@ class _Move:
         The action.
     source, target : str
         Where it takes the file from and puts it, relative to the source's
-        folder; an archive's target is its place in the archive.
+        folder; an archive's target is its place in the archive, a fetch's
+        source its staged place.
     """
 
     seq: int
@@ -347,15 +352,15 @@ def _in_its_folder(record_id: int, path: str, *, rename: bool) -> bool:
     path : str
         The path, relative to the source's folder.
     rename : bool
-        Whether the action is a rename, which only a record's own folder may
-        hold.
+        Whether only a record's own folder may hold the path: a rename's
+        source and target, a fetch's target.
 
     Returns
     -------
     bool
         True for ``mirror/<record>/<name>``; for a file of no record, also
         ``mirror/<name>`` and ``mirror/<folder>/<name>`` in a folder not named
-        by a record's id, unless it is a rename.
+        by a record's id, unless ``rename``.
     """
     parts = path.split("/")
     if parts[0] != "mirror" or len(parts) not in (2, 3):
@@ -528,7 +533,7 @@ def _look(
 
 
 def _movable(state: os.stat_result, step: _Step) -> None:
-    """Refuse a source that is neither a file nor a symbolic link.
+    """Refuse a source that is neither a file nor a symbolic link, or a staged link.
 
     Parameters
     ----------
@@ -541,12 +546,20 @@ def _movable(state: os.stat_result, step: _Step) -> None:
     ------
     ApplyStop
         If it is a folder, or anything else that is not a regular file or a
-        symbolic link.
+        symbolic link; or, a fetch's staged file, a symbolic link (a fetched
+        file is a regular file; an archive or a rename moves a link as it is).
     """
+    named = _named(step.move.seq, step.move.action)
     if not (stat.S_ISREG(state.st_mode) or stat.S_ISLNK(state.st_mode)):
         raise ApplyStop(
-            f"{_named(step.move.seq, step.move.action)}: its source {step.source}"
-            " is not a file or a symbolic link; nothing was moved",
+            f"{named}: its source {step.source} is not a file or a symbolic link;"
+            " nothing was moved",
+            record_id=step.move.action.record_id,
+        )
+    if step.move.action.kind == model.FETCH and stat.S_ISLNK(state.st_mode):
+        raise ApplyStop(
+            f"{named}: its source {step.source} is a symbolic link, not the regular"
+            " file a fetch moves in; nothing was moved",
             record_id=step.move.action.record_id,
         )
 
@@ -652,6 +665,37 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
         )
     cut = made > 0 and look(steps[made - 1], source=True) is not None
     return made, cut
+
+
+def _made_quietly(steps: list[_Step]) -> int:
+    """Find how many moves of a chain the folder shows made, never stopping.
+
+    The test of :func:`_judge`, from the chain's last move back: a move whose
+    source is gone and target there, or whose source and target are one
+    file, means it and every move before it were made. Nothing else is
+    checked, and a name that cannot be read is taken for one not moved:
+    where :func:`_judge` does not stop, the two agree.
+
+    Parameters
+    ----------
+    steps : list[_Step]
+        The chain, in the order its moves are made.
+
+    Returns
+    -------
+    int
+        How many of its moves the folder shows made (the last perhaps cut).
+    """
+    for index in range(len(steps) - 1, -1, -1):
+        step = steps[index]
+        try:
+            source = _lstat(step.source_path)
+            target = _lstat(step.target_path)
+        except OSError:
+            continue
+        if target is not None and (source is None or _one_file(source, target)):
+            return index + 1
+    return 0
 
 
 def _chains_and_rings(
@@ -809,7 +853,7 @@ class _Failed(Exception):  # noqa: N818 - a move that failed, with its step
 
 
 class _Carrier:
-    """Carry out a run's archives and renames.
+    """Carry out a run's archives, renames and fetched files, or look at them.
 
     Parameters
     ----------
@@ -1079,10 +1123,21 @@ class _Carrier:
         ApplyStop
             If an action is refused (also a done one, or two that share a
             source or a target), an event of a ring broken matches no ring of
-            the plan, or the folder is in a state no stop could have left.
-            Nothing is moved. The actions of a record in ``leave`` are not
-            looked at.
+            the plan, or the folder is in a state no stop could have left;
+            or if a record in ``leave`` has begun (:meth:`begun`: the only
+            look taken at its actions, which stops at nothing else). Nothing
+            is moved.
         """
+        begun = self.begun(self.leave) if self.leave else {}
+        if begun:
+            record_id = min(begun)
+            move = begun[record_id]
+            raise ApplyStop(
+                f"record {record_id} is to be left whole, but it has begun: the folder"
+                f" shows {_named(move.seq, move.action)} made and it is not marked"
+                " done; a record begun is finished, not left; nothing was moved",
+                record_id=record_id,
+            )
         pending_actions = self.store.pending_actions(self.run.run_id)
         pending = {seq for seq, _ in pending_actions}
         fetched = self.fetched
@@ -1254,6 +1309,90 @@ class _Carrier:
                 )
             broken.add((record_id, words))
         return broken
+
+    def begun(self, records: Collection[int] | None = None) -> dict[int, _Move]:
+        """Find the records whose moves the folder shows begun, never stopping for one.
+
+        The actions not done that the engine would move (archives, renames,
+        and the fetches in ``fetched``) are grouped into chains and rings as
+        the look groups them, an action the look would refuse left out, and
+        judged quietly: a chain with a move the folder shows made or cut
+        (:func:`_made_quietly`), a ring with a file set aside, or closed by
+        its event, has begun. Nothing is changed.
+
+        Parameters
+        ----------
+        records : Collection[int] or None
+            The records to look at; every record if None.
+
+        Returns
+        -------
+        dict[int, _Move]
+            By record begun, a move of it shown made (a ring's first member).
+        """
+        fetched = self.fetched or frozenset()
+        by_record: dict[int, list[_Move]] = {}
+        sources: set[str] = set()
+        targets: set[str] = set()
+        for seq, action in self.store.pending_actions(self.run.run_id):
+            if records is not None and action.record_id not in records:
+                continue
+            if action.kind == model.FETCH and seq not in fetched:
+                continue
+            if action.kind not in (model.ARCHIVE, model.RENAME, model.FETCH):
+                continue
+            try:
+                move = _checked(seq, action, self.run, self.root)
+            except ApplyStop:
+                continue
+            if move.source in sources or move.target in targets:
+                continue
+            sources.add(move.source)
+            targets.add(move.target)
+            by_record.setdefault(action.record_id, []).append(move)
+        noted = {
+            (record_id, words)
+            for _, kind, record_id, _, words in self.store.events(self.run.run_id)
+            if kind == RING_BROKEN
+        }
+        begun: dict[int, _Move] = {}
+        for record_id in sorted(by_record):
+            chains, rings = _chains_and_rings(by_record[record_id])
+            for chain in chains:
+                steps = [self.step(move, move.source, move.target) for move in chain]
+                made = _made_quietly(steps)
+                if made:
+                    begun.setdefault(record_id, chain[made - 1])
+            for ring in rings:
+                if self.ring_begun(ring, noted=(record_id, _ring_words(ring)) in noted):
+                    begun.setdefault(record_id, ring[0])
+        return begun
+
+    def ring_begun(self, ring: list[_Move], *, noted: bool) -> bool:
+        """Tell, never stopping, whether a ring of renames was begun.
+
+        Parameters
+        ----------
+        ring : list[_Move]
+            The ring, from its member of the lowest seq.
+        noted : bool
+            Whether the event of its breaking is in the store.
+
+        Returns
+        -------
+        bool
+            True if a file is set aside for it (in progress), or its event
+            is in the store (closed, or in progress): as :meth:`judge_ring`
+            finds it.
+        """
+        holder, name = ring[0].target.rsplit("/", 1)
+        pattern = re.compile(re.escape(name) + _MOVING)
+        try:
+            with os.scandir(self.path(holder)) as entries:
+                aside = any(pattern.fullmatch(entry.name) for entry in entries)
+        except OSError:
+            aside = False
+        return aside or noted
 
     def judge_ring(self, ring: list[_Move], *, noted: bool) -> _Unit:
         """Judge a ring of renames from the folder and its event.
@@ -1494,7 +1633,8 @@ class _Carrier:
         except OSError as error:
             raise ApplyStop(
                 f"cannot finish record {record.record_id}: {error}; its actions are"
-                " not marked done"
+                " not marked done",
+                record_id=record.record_id,
             ) from error
         self.in_manifest.update(
             move.source for move in done if move.action.kind == model.ARCHIVE
@@ -1704,6 +1844,41 @@ def held_back_now(
     }
 
 
+def begun_now(
+    store: Store, run: Run, layout: SourceLayout, *, fetched: Collection[int]
+) -> set[int]:
+    """Give the records whose moves have begun: a move made or cut and not marked.
+
+    A record begun is to be finished, not left (:func:`carry_out` refuses a
+    ``leave`` that names one). The moves are those :func:`carry_out` would
+    make with ``fetched``, grouped into chains and rings as its look groups
+    them and judged by the same test of made; but where that look would
+    stop at one record's folder, this passes it by (an action the look
+    refuses is left out, a name that cannot be read is taken for one not
+    moved): a caller may ask it of a record it means to leave because the
+    look refused it. Nothing is changed.
+
+    Parameters
+    ----------
+    store : Store
+        The store, which holds the run's plan.
+    run : Run
+        The run.
+    layout : SourceLayout
+        The source's folders.
+    fetched : Collection[int]
+        As :func:`carry_out` takes it.
+
+    Returns
+    -------
+    set[int]
+        The records with an action not done whose move the folder shows made
+        (or cut between link and unlink), or a ring of whose renames was
+        begun.
+    """
+    return set(_Carrier(store, run, layout, _no_time, fetched=fetched).begun())
+
+
 def carry_out(
     store: Store,
     run: Run,
@@ -1736,7 +1911,10 @@ def carry_out(
         marked. Only with ``fetched``.
     settle : Settle or None
         Called with a record and the seqs of its actions carried out, in
-        place of the store's marks; None to mark them in the store.
+        place of the store's marks; None to mark them in the store. What it
+        raises goes up as it is: the record's moves are made, the engine has
+        marked nothing, and the next call finds them made and hands it the
+        same seqs.
 
     Returns
     -------
@@ -1748,12 +1926,14 @@ def carry_out(
     ------
     ApplyStop
         If the run has ended or is not at phase ``APPLY``, an action is
-        refused, the manifest is not a regular file, or the folder is in a
-        state no stop could have left (nothing is moved); or if a move fails
-        (what was carried out before it is marked done, and nothing after it
-        is moved).
+        refused, the manifest is not a regular file, the folder is in a
+        state no stop could have left, or a record in ``leave`` has begun
+        (nothing is moved); or if a move fails (what was carried out before
+        it is marked done, and nothing after it is moved).
     ValueError
         If ``leave`` is given without ``fetched``.
+    Exception
+        Whatever ``settle`` raises, as it is (see ``settle``).
     """
     unfinished = store.unfinished_run(run.kind)
     if unfinished is None or unfinished.run_id != run.run_id:
