@@ -69,3 +69,42 @@ def test_every_pool_of_the_package_is_a_worker_pool() -> None:
         if path.name != "pools.py" and makes_a_pool.search(path.read_text())
     ]
     assert others == []
+
+
+def _sighup_is(_task: int) -> str:
+    handler = signal.getsignal(signal.SIGHUP)
+    if handler is signal.SIG_DFL:
+        return "default"
+    if handler is signal.SIG_IGN:
+        return "ignored"
+    return "a handler"
+
+
+@pytest.fixture
+def a_handler_of_sighup() -> Iterator[None]:
+    """Give the test's process a handler of SIGHUP, as `gex` gives itself one."""
+
+    def leave(signum: int, _frame: object) -> None:
+        raise SystemExit(128 + signum)
+
+    before = signal.signal(signal.SIGHUP, leave)
+    yield
+    signal.signal(signal.SIGHUP, before)
+
+
+@pytest.mark.usefixtures("a_handler_of_sighup")
+def test_a_worker_does_not_inherit_the_handler_of_sighup() -> None:
+    # A closed terminal must end a worker at once too, not through the
+    # parent's handler (the hazard of SIGTERM above).
+    with worker_pool(2) as pool:
+        assert set(pool.map(_sighup_is, range(8))) == {"default"}
+
+
+def test_a_sighup_ignored_stays_ignored_in_the_workers() -> None:
+    # Under nohup the workers outlive the terminal, as gex itself does.
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with worker_pool(2) as pool:
+            assert set(pool.map(_sighup_is, range(8))) == {"ignored"}
+    finally:
+        signal.signal(signal.SIGHUP, before)

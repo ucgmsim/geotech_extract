@@ -1447,14 +1447,17 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
         (:func:`id_registry`). The registry is held alone, by its lock
         (:func:`registry_lock`), from before its rows are looked for until
         it is written; what is at its place is looked at before the lock
-        too (a folder, or a file that is not a registry, is refused).
+        too (a folder, or a file that is not a registry, is refused). One
+        line names the registry made, by its full path.
 
     Raises
     ------
     PipelineError
         If there is no as-extracted database, or a registry is already
-        there: a registry is never written over; or if the lock of the
-        registry cannot be made or opened.
+        there: a registry is never written over; if the workspace's own
+        registry (``state/id_registry.db``) is there and another is in use,
+        as :func:`build_databases` refuses it, before the lock; or if the
+        lock of the registry cannot be made or opened.
     ConfigError
         If the place of the registry cannot be found, or holds a folder or
         a file that is not a registry. Nothing is written.
@@ -1466,6 +1469,7 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
     _require(layout.as_extracted_db, "the as-extracted database", "gex build-db")
     registry = id_registry(workspace, config)
     _refuse_what_is_not_a_registry(registry, config, under_the_lock=False)
+    _refuse_to_pass_by_the_own_registry(workspace, registry)
 
     from geotech_extract.db.registry import Registry
 
@@ -1479,7 +1483,7 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
             )
         registry.parent.mkdir(parents=True, exist_ok=True)
         Registry.restore(registry, layout.as_extracted_db)
-    say(f"{registry.name}: made again from {layout.as_extracted_db.name}")
+    say(f"{registry.resolve()}: made again from {layout.as_extracted_db.name}")
 
 
 def summarise(workspace: Workspace, config: RunConfig) -> None:

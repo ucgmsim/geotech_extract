@@ -78,11 +78,19 @@ Changes that alter what the package produces or how it is used.
 - The configuration refuses a string that holds a signed link (a `sig=`
   parameter) in any written form: percent-encoded once or more, with JSON
   escapes, quoted, or after `&amp;`.
-- `gex extract` holds the source's lock shared while it reads the mirror
-  under `source.root` (its files are the mirror, by default or named in
-  `files_dir`), so that `gex sync` cannot change the mirror under it; it is
-  refused while a sync holds the lock. A workspace whose files are
-  elsewhere takes no lock, `root` set or not.
+- `gex extract` holds the source's lock shared while it reads a sync's
+  mirror: the mirror under `source.root` (by default or named in
+  `files_dir`), or any folder named `mirror` with a `state/lock` beside it,
+  whatever `root`, the source's name and `files_dir` say; so that
+  `gex sync` cannot change the mirror under it; it is refused while a sync
+  holds the lock, and while a `gex sync run` or `gex sync baseline` of that
+  mirror is unfinished at its apply or its catalog (the mirror half
+  applied), reading the sync's store only. `gex restore-registry` is
+  refused, as `gex build-db` is, while the workspace's own registry is
+  passed by, and names the registry it made by its full path. The workers
+  of a stage end at once on a hangup, as on SIGTERM, unless it was ignored
+  when they were made. A workspace whose files are
+  elsewhere than a sync's mirror takes no lock, `root` set or not.
 - The package needs a POSIX system (Linux or macOS): its locks are `fcntl`
   locks, and it moves files by hard links. It is built and tested for one
   Linux machine and a local filesystem.

@@ -813,9 +813,17 @@ moving nothing; the next run lists again and empties `staging/`. A run
 in its apply or its catalog is not abandoned: its plan is half carried
 out, and the next `gex sync run` finishes it. A run holds the source's lock
 alone for its whole length; `gex extract` holds it shared while it reads
-the mirror (when its files are the mirror under `source.root`), so the two never run at once, and
-a second `gex sync run` is refused with the name of the one that holds
-the lock.
+a sync's mirror, so the two never run at once, and a second
+`gex sync run` is refused with the name of the one that holds the lock.
+The files of a workspace are a sync's mirror when they are the mirror
+under its `source.root`, or when their folder is named `mirror` and has a
+`state/lock` beside it, whatever `root`, the source's name and `files_dir`
+say: a workspace that names the mirror in `files_dir` alone holds its lock
+too. And `gex extract` is refused, in one line, while a `gex sync run` or
+a `gex sync baseline` of that mirror has not ended and is at its apply or
+its catalog (the mirror half applied, its catalog old): finish it with its
+command first. To tell, it only reads the sync's store, and makes or
+changes none.
 
 ### Adopting files you already hold
 
@@ -1178,7 +1186,9 @@ registry passed by) makes nothing, not the lock nor its folder.
   with.
 - A copy of the registry is in `as_extracted.db` and in `curated.db`
   (`id_registry`). A registry that was lost is made again from the first
-  with `gex restore-registry`.
+  with `gex restore-registry`, which names the registry it made by its full
+  path; it is refused, as every `gex build-db` is, while the workspace's
+  own `state/id_registry.db` is there and another registry is in use.
 - An id whose reading a build no longer has is retired (`retired_id`, with
   the reason) and never given again. A build that would retire more than
   one in twenty of the ids of a kind is refused, since so many readings gone

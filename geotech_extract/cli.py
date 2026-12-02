@@ -22,7 +22,7 @@ from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
-from geotech_extract.sync import adopt
+from geotech_extract.sync import adopt, reading
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
@@ -244,10 +244,15 @@ def _run_step(
     step : Callable[[Workspace, RunConfig], None]
         The step, called with the workspace and its configuration.
     reads_source : bool
-        True if the step reads the source's files: when they are the
-        mirror under ``source.root`` (:func:`pipeline.reads_the_mirror`),
-        the source's lock is then held shared around the step, so that a
-        sync cannot move files under it. Files elsewhere are not locked.
+        True if the step reads the source's files: when they are a sync's
+        mirror, the mirror under ``source.root``
+        (:func:`pipeline.reads_the_mirror`) or a folder named ``mirror``
+        beside a ``state/lock`` (:func:`~geotech_extract.sync.reading.sync_of`),
+        that sync's lock is held shared around the step, so that a sync
+        cannot move files under it, and the step is refused while a run of
+        that sync is half applied
+        (:func:`~geotech_extract.sync.reading.refuse_half_applied`). Files
+        elsewhere are not locked.
 
     Raises
     ------
@@ -256,29 +261,40 @@ def _run_step(
         configuration is missing or invalid, the folder of the source's
         files cannot be found, another run holds the workspace, the source
         or its registry of ids, the source's state folder or lock cannot be
-        made or opened, or the step cannot do its work.
+        made or opened, a run of the sync read is half applied, or the step
+        cannot do its work.
     """
     target = Workspace(workspace)
     try:
         config = load_config(target.config_path)
         with target.lock(), contextlib.ExitStack() as stack:
-            if reads_source and pipeline.reads_the_mirror(target, config):
-                layout = source_layout(target, config)
-                try:
-                    layout.state.mkdir(parents=True, exist_ok=True)
-                    stack.enter_context(
-                        hold(
-                            layout.lock, shared=True, holder=f"gex extract {workspace}"
+            if reads_source:
+                by_root = (
+                    source_layout(target, config)
+                    if pipeline.reads_the_mirror(target, config)
+                    else None
+                )
+                files = pipeline.source_files_dir(target, config)
+                for layout in reading.syncs_read(files, by_root):
+                    try:
+                        layout.state.mkdir(parents=True, exist_ok=True)
+                        stack.enter_context(
+                            hold(
+                                layout.lock,
+                                shared=True,
+                                holder=f"gex extract {workspace}",
+                            )
                         )
-                    )
-                except OSError as error:
-                    _fail(error)
+                    except OSError as error:
+                        _fail(error)
+                    reading.refuse_half_applied(layout)
             step(target, config)
     except (
         ConfigError,
         WorkspaceLockedError,
         LockHeldError,
         pipeline.PipelineError,
+        SyncStop,
     ) as error:
         typer.echo(redact(f"Error: {error}"), err=True)
         raise typer.Exit(code=1) from error

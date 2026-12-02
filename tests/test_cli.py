@@ -1,3 +1,4 @@
+import contextlib
 import http.client
 import os
 import signal
@@ -19,6 +20,7 @@ from geotech_extract.credentials import MissingSecretError, get_secret
 from geotech_extract.db.registry import Registry
 from geotech_extract.pipeline import Layout
 from geotech_extract.sync import adopt, common
+from geotech_extract.sync import model as sync_model
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop, UnstorableName
@@ -1672,3 +1674,193 @@ def test_gex_sync_verify_without_a_store_ends_with_one_line(
     assert "nothing to verify" in result.output
     assert site.nzgd.requests == []
     assert not (ws.root / "data" / "nzgd").exists()
+
+
+# A sync's mirror is known by its folder (the security review's M4), and is
+# not read half applied (the branch review's M-9).
+
+
+def _a_sync_s_folder(top: Path) -> SourceLayout:
+    """A sync's folder elsewhere: its mirror, and its state with a lock."""
+    layout = SourceLayout(top / "nzgd")
+    layout.create()
+    layout.lock.touch()
+    return layout
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [],  # no root: files_dir alone names the mirror
+        ['root = "data"'],  # a root that is not the mirror's
+    ],
+    ids=["no root", "another root"],
+)
+def test_extract_of_a_sync_s_mirror_known_by_its_folder_holds_its_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lines: list[str]
+) -> None:
+    ws = ready_workspace(tmp_path)
+    (ws.root / "data").mkdir()
+    sync = _a_sync_s_folder(tmp_path / "elsewhere")
+    with ws.config_path.open("a", encoding="utf-8") as config_file:
+        config_file.write("\n".join([f'files_dir = "{sync.mirror}"', *lines, ""]))
+    ran = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+
+    with locks.hold(sync.lock, shared=False, holder="gex sync somewhere"):
+        refused = runner.invoke(app, ["extract", str(ws.root)])
+    held = []
+
+    def fake_extract(workspace: Workspace, config: object, **given: object) -> None:
+        with (
+            pytest.raises(locks.LockHeldError),
+            locks.hold(sync.lock, shared=False, holder="a writer"),
+        ):
+            pass
+        held.append(1)
+
+    monkeypatch.setattr(pipeline, "extract", fake_extract)
+    allowed = runner.invoke(app, ["extract", str(ws.root)])
+
+    _assert_one_line(refused)
+    assert "gex sync somewhere" in refused.output
+    assert not ran
+    assert allowed.exit_code == 0, allowed.output
+    assert held == [1]
+
+
+def test_extract_of_a_sync_s_mirror_by_a_link_holds_its_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = ready_workspace(tmp_path)
+    sync = _a_sync_s_folder(tmp_path / "elsewhere")
+    (tmp_path / "files").symlink_to(sync.mirror)
+    with ws.config_path.open("a", encoding="utf-8") as config_file:
+        config_file.write(f'files_dir = "{tmp_path / "files"}"\n')
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: None)
+
+    with locks.hold(sync.lock, shared=False, holder="gex sync somewhere"):
+        result = runner.invoke(app, ["extract", str(ws.root)])
+
+    _assert_one_line(result)
+    assert "gex sync somewhere" in result.output
+
+
+def test_extract_of_a_folder_named_mirror_without_a_lock_beside_takes_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = ready_workspace(tmp_path)
+    mirror = tmp_path / "elsewhere" / "mirror"
+    mirror.mkdir(parents=True)
+    with ws.config_path.open("a", encoding="utf-8") as config_file:
+        config_file.write(f'files_dir = "{mirror}"\n')
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: None)
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    assert result.exit_code == 0, result.output
+    assert not (tmp_path / "elsewhere" / "state").exists()
+
+
+def _run_at(layout: SourceLayout, kind: str, phase: str | None) -> str:
+    """A run of a kind in the sync's store, at a phase, or ended as done (None)."""
+    with Store(layout.store) as store:
+        run = store.begin_run(kind, "1.2.3", "2026-12-01T00:00:00Z", types=("CPT",))
+        if phase is None:
+            store.end_run(run.run_id, sync_model.DONE, "2026-12-01T01:00:00Z")
+        else:
+            for each in sync_model.WORKING_PHASES[1:]:
+                store.set_phase(run.run_id, each)
+                if each == phase:
+                    break
+    return run.name
+
+
+@pytest.mark.parametrize(
+    ("kind", "phase", "way"),
+    [
+        (sync_model.KIND_RUN, sync_model.APPLY, "gex sync run"),
+        (sync_model.KIND_RUN, sync_model.CATALOG, "gex sync run"),
+        (sync_model.KIND_BASELINE, sync_model.APPLY, "gex sync baseline"),
+        (sync_model.KIND_BASELINE, sync_model.CATALOG, "gex sync baseline"),
+    ],
+)
+@pytest.mark.parametrize("by", ["root", "folder"])
+def test_extract_is_refused_while_a_run_of_the_source_is_half_applied(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    phase: str,
+    way: str,
+    by: str,
+) -> None:
+    if by == "root":
+        ws, layout = _workspace_with_a_source_root(tmp_path)
+        layout.create()
+    else:
+        ws = ready_workspace(tmp_path)
+        layout = _a_sync_s_folder(tmp_path / "elsewhere")
+        with ws.config_path.open("a", encoding="utf-8") as config_file:
+            config_file.write(f'files_dir = "{layout.mirror}"\n')
+    name = _run_at(layout, kind, phase)
+    ran = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    _assert_one_line(result)
+    assert f"{kind} {name}" in result.output
+    assert f"at phase {phase}" in result.output
+    assert way in result.output
+    assert not ran
+
+
+@pytest.mark.parametrize(
+    ("kind", "phase"),
+    [
+        (sync_model.KIND_RUN, sync_model.PLAN),
+        (sync_model.KIND_RUN, sync_model.FETCH),
+        (sync_model.KIND_RUN, None),
+        (sync_model.KIND_BASELINE, sync_model.PLAN),
+        (sync_model.KIND_VERIFY, sync_model.FETCH),
+    ],
+)
+def test_extract_is_allowed_while_no_run_is_half_applied(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    phase: str | None,
+) -> None:
+    ws, layout = _workspace_with_a_source_root(tmp_path)
+    layout.create()
+    _run_at(layout, kind, phase)
+    ran = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    assert result.exit_code == 0, result.output
+    assert ran == [1]
+
+
+def test_the_store_is_only_read_and_never_made_by_an_extraction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, layout = _workspace_with_a_source_root(tmp_path)
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: None)
+
+    result = runner.invoke(app, ["extract", str(ws.root)])
+
+    assert result.exit_code == 0, result.output
+    assert not layout.store.exists()
+    # A store of version 1 stays of version 1.
+    with Store(layout.store) as store:
+        store.connection_for_tests.execute("DROP TABLE staged")
+        store.connection_for_tests.execute("UPDATE store_info SET schema_version = 1")
+    result = runner.invoke(app, ["extract", str(ws.root)])
+    assert result.exit_code == 0, result.output
+    with contextlib.closing(sqlite3.connect(layout.store)) as connection:
+        (version,) = connection.execute(
+            "SELECT schema_version FROM store_info"
+        ).fetchone()
+    assert version == 1

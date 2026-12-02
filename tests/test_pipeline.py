@@ -1884,3 +1884,42 @@ def test_curate_needs_the_as_extracted_database(workspace: Workspace) -> None:
 def test_curate_checks_its_settings_first(workspace: Workspace) -> None:
     with pytest.raises(ConfigError, match=r"parameters\.curation must be a table"):
         pipeline.curate(workspace, RunConfig("local", {}, {}, {}))
+
+
+def test_restore_registry_is_refused_while_the_workspace_s_own_is_passed_by(
+    built: SimpleNamespace, workspace: Workspace, root: tuple[str, Path]
+) -> None:
+    # The guard of gex build-db (the branch review's deferred Minor of task 10).
+    setting, source = root
+    rooted = config({"root": setting})
+    layout = Layout(workspace)
+    layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(built.as_extracted, layout.as_extracted_db)
+    own = workspace.root / "state" / "id_registry.db"
+    own.parent.mkdir(parents=True, exist_ok=True)
+    Registry(own).commit()
+    kept = own.read_bytes()
+
+    with pytest.raises(PipelineError, match="in this workspace, but its builds now"):
+        pipeline.restore_registry(workspace, rooted)
+
+    assert own.read_bytes() == kept
+    assert not (source / "state").exists()
+
+
+def test_restore_registry_names_the_registry_by_its_full_path(
+    built: SimpleNamespace,
+    workspace: Workspace,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    layout = Layout(workspace)
+    layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(built.as_extracted, layout.as_extracted_db)
+    capsys.readouterr()
+
+    pipeline.restore_registry(workspace, config())
+
+    registry = (workspace.root / "state" / "id_registry.db").resolve()
+    assert capsys.readouterr().out == (
+        f"{registry}: made again from {layout.as_extracted_db.name}\n"
+    )

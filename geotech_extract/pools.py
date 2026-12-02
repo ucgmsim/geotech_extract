@@ -9,8 +9,8 @@ for ever on a lock one of them holds. A stage was seen to hang so, at its
 very end, until the worker was killed.
 
 The pool made here avoids both halves of that: its workers answer the
-termination signal by ending at once, and when the work is done they are
-left to come to their own end before the pool is given up.
+termination signal, and a hangup, by ending at once, and when the work is
+done they are left to come to their own end before the pool is given up.
 """
 
 import contextlib
@@ -21,8 +21,16 @@ from collections.abc import Generator
 
 
 def _end_at_once_when_terminated() -> None:
-    """Give a worker the default answer to the termination signal."""
+    """Give a worker the default answer to the termination signal and to a hangup.
+
+    ``gex`` answers a hangup (a terminal closed) as it answers the
+    termination signal, and a worker would inherit that handler too. A
+    hangup ignored when the worker was made (``nohup``) stays ignored, as
+    ``gex`` leaves it ignored itself.
+    """
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
 @contextlib.contextmanager
