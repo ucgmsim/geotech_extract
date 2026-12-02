@@ -13,6 +13,8 @@ from geotech_extract import cli, locks, logs, pipeline
 from geotech_extract.cli import app
 from geotech_extract.config import ConfigError, load_config
 from geotech_extract.credentials import MissingSecretError, get_secret
+from geotech_extract.db.registry import Registry
+from geotech_extract.pipeline import Layout
 from geotech_extract.sync import adopt, common
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.errors import SyncStop, UnstorableName
@@ -21,6 +23,7 @@ from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.sync.transport import TransportError
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
 from tests.sync.fake_api import KEY, FakeNzgd, file_entry, file_id, record
+from tests.test_pipeline import _with_the_results_in_place
 
 runner = CliRunner()
 SECRET = "s3cr3t-value-0123456789"
@@ -442,6 +445,77 @@ def test_extract_of_the_mirror_named_in_files_dir_holds_the_source_lock(
     assert not ran
 
 
+@pytest.mark.parametrize("mirror", [True, False])
+@pytest.mark.parametrize(
+    ("arguments", "step"),
+    [
+        (["build-db"], "build_databases"),
+        (["curate"], "curate"),
+        (["index"], "build_index"),
+    ],
+)
+def test_a_step_that_reads_no_source_files_takes_no_source_lock(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    arguments: list[str],
+    step: str,
+    mirror: bool,
+) -> None:
+    """It runs while a sync holds the source, and needs no mirror."""
+    ws, layout = _workspace_with_a_source_root(tmp_path, mirror=mirror)
+    layout.state.mkdir(parents=True)
+    ran = []
+    monkeypatch.setattr(pipeline, step, lambda *args, **kwargs: ran.append(1))
+
+    with locks.hold(layout.lock, shared=False, holder="gex sync somewhere"):
+        result = runner.invoke(app, [arguments[0], str(ws.root), *arguments[1:]])
+
+    assert result.exit_code == 0, result.output
+    assert ran == [1]
+
+
+def test_build_db_refuses_to_pass_by_the_workspace_s_registry_in_one_line(
+    tmp_path: Path,
+) -> None:
+    """The workspace kept its registry; it now numbers with the source's."""
+    ws, layout = _workspace_with_a_source_root(tmp_path)
+    _with_the_results_in_place(ws)
+    own = ws.root / "state" / "id_registry.db"
+    Registry(own).commit()
+    kept = own.read_bytes()
+
+    result = runner.invoke(app, ["build-db", str(ws.root), "--first-build"])
+
+    _assert_one_line(result)
+    assert f"a registry of ids is at {own}, in this workspace" in result.output
+    assert f"with the registry at {layout.id_registry}" in result.output
+    assert own.read_bytes() == kept
+    assert not layout.state.exists()
+    assert not Layout(ws).as_extracted_db.exists()
+
+
+@pytest.mark.parametrize("first_build", [[], ["--first-build"]])
+def test_build_db_refuses_a_registry_named_that_is_a_folder_in_one_line(
+    tmp_path: Path, first_build: list[str]
+) -> None:
+    ws = ready_workspace(tmp_path)
+    with ws.config_path.open("a", encoding="utf-8") as config_file:
+        config_file.write('id_registry = "results"\n')
+    _with_the_results_in_place(ws)
+
+    result = runner.invoke(app, ["build-db", str(ws.root), *first_build])
+
+    _assert_one_line(result)
+    assert result.output == (
+        f"Error: source.id_registry names {ws.root / 'results'}, which is a "
+        "folder, not a registry of ids\n"
+    )
+    assert "a registry of ids is at" not in result.output
+    # No lock beside the folder: only the workspace's own run lock.
+    assert list(ws.root.rglob("*lock*")) == [ws.lock_path]
+    assert not Layout(ws).as_extracted_db.exists()
+
+
 def test_extract_without_the_mirror_under_the_root_ends_with_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -731,6 +805,25 @@ def test_extract_where_the_sources_folder_is_a_file_ends_with_one_line(
     result = runner.invoke(app, ["extract", str(ws.root)])
 
     _assert_one_line(result)
+    assert not ran
+
+
+@needs_permissions
+def test_extract_where_the_source_lock_cannot_be_made_ends_with_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mirror is there, but its state folder cannot be made."""
+    ws, layout = _workspace_with_a_source_root(tmp_path)
+    ran: list[int] = []
+    monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
+    layout.root.chmod(0o555)
+    try:
+        result = runner.invoke(app, ["extract", str(ws.root)])
+    finally:
+        layout.root.chmod(0o755)
+
+    _assert_one_line(result)
+    assert "Permission denied" in result.output
     assert not ran
 
 

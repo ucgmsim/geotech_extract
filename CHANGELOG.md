@@ -47,18 +47,27 @@ Changes that alter what the package produces or how it is used.
   (`investigation_catalog`), and its registry of ids in
   `<root>/<name>/state/id_registry.db` (`id_registry`, a new setting): the
   one registry of the source, which every build of it shares. A build
-  workspace then needs only `name`, `root` and `types` under `[source]`. A
-  workspace without `root` keeps its registry in its own `state/`, as
-  before. A workspace that set `root` before this version and keeps its
-  registry in its own `state/` is refused at its next `gex build-db` until
-  that registry is copied to the source's place by hand, or named in
+  workspace then needs only `name` and `root` under `[source]` (`types` is
+  read by `gex sync` alone). A build of only a part of the source names a
+  registry of its own in `id_registry`: in the shared one it would be
+  refused for retiring the ids of the rest. A workspace without `root`
+  keeps its registry in its own `state/`, as before. A workspace that set
+  `root` before this version and keeps its registry in its own `state/` is
+  refused at its next `gex build-db`, with or without `--first-build`,
+  until that registry is copied to the source's place by hand, or named in
   `id_registry`: nothing copies or moves a registry, and nothing is
-  numbered afresh.
-- `gex build-db` and `gex restore-registry` hold the source's registry of
-  ids alone, by its lock `state/id_registry.lock` beside it, from before
-  they read it until they have written it. Another command is refused in
-  one line that names the holder, and writes nothing. No lock is made for
-  a registry that is not the source's.
+  numbered afresh. A first build is refused whenever the workspace's own
+  registry is there and another is in use. A place of the registry that
+  holds a folder, or a file that is not a registry, is refused in one line
+  that names the setting and the path, and nothing is written.
+- `gex build-db` and `gex restore-registry` hold a registry of ids outside
+  the workspace (the source's, or one named in `id_registry`) alone, by the
+  lock beside it (the file of its name with `.lock`: `state/id_registry.lock`
+  for the source's), from before they read it until they have written it.
+  Another command is refused in one line that names the holder, and writes
+  nothing; so are two workspaces that reach one registry, one through its
+  root and one by naming it. No lock is made for the workspace's own
+  registry.
 - The configuration refuses a string that holds a signed link (a `sig=`
   parameter) in any written form: percent-encoded once or more, with JSON
   escapes, quoted, or after `&amp;`.

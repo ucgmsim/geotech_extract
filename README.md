@@ -52,7 +52,9 @@ is found as follows:
 source's `name` (see [Keeping a mirror of NZGD](#keeping-a-mirror-of-nzgd)).
 So a build workspace whose `[source]` sets `root` and names none of the three
 reads the mirror and the catalog that the sync keeps, and numbers with the
-one registry of ids of the source, which every build of the source shares. The
+one registry of ids of the source, which every build of the source shares
+(see [Ids](#ids)). A build workspace needs only `name` and `root` under
+`[source]`: `types` is read by `gex sync` alone. The
 known keys of `[source]` are `name`, `root`, `types`, `files_dir`,
 `investigation_catalog`, `id_registry` and a `sync` table of limits
 (`max_archived_files`, `max_records_gone`, `max_fetched_files`); any other key
@@ -621,6 +623,8 @@ are made by the first run:
     state/investigation_catalog.csv.gz
                                  the catalog of the records the store knows
     state/lock                   the source's lock
+    state/id_registry.db         the registry of ids of the source's builds
+    state/id_registry.lock       its lock
     state/runs/<run>/            each run's plan.tsv, report.txt and run.log
 ```
 
@@ -861,15 +865,15 @@ folder takes its `files_dir` and `investigation_catalog` out of its
 [source]
 name = "nzgd"
 root = "/srv/geotech_data"
-types = ["SCP", "RC", "W", "RO", "SNC", "HVSR", "DMT"]
 ```
 
-Such a workspace numbers with the source's registry of ids,
+(`types` is read by `gex sync` alone, not by a build.) Such a workspace
+numbers with the source's registry of ids,
 `<root>/nzgd/state/id_registry.db`, too (see [Ids](#ids)). Nothing puts a
 registry there: copy the registry of the last build there, once, before the
 next `gex build-db`, or name the old one in `id_registry`. Until then the
-build is refused, as it is without a registry, and nothing is numbered
-afresh.
+build is refused, with or without `--first-build` (which would pass the
+workspace's registry by), and nothing is numbered afresh.
 
 #### Abandoning a baseline
 
@@ -937,17 +941,31 @@ records from 10,000,001, soundings from 20,000,001, boreholes from
 30,000,001, velocity profiles from 40,000,001 and dilatometer tests from
 50,000,001. The ids are kept in a registry, which each build reads and
 extends: the workspace's own `state/id_registry.db`, or, in a workspace
-whose `[source]` sets `root`, the source's `<root>/<name>/state/id_registry.db`,
-shared by every build of the source (`id_registry` names another). The
-source's registry is held by one command at a time: while `gex build-db` or
-`gex restore-registry` holds its lock (`state/id_registry.lock` beside it),
+whose `[source]` sets `root`, the source's `<root>/<name>/state/id_registry.db`
+(`id_registry` names another). Every build of a source shares the root's
+registry. So a build of only a part of the source (some types, some
+records) must name a registry of its own in `id_registry`: once the shared
+registry holds the ids of the rest of the source, such a build is refused
+for retiring them (more than one in twenty of the ids of a kind), and, were
+that let through, it would mark the rest of the source's ids as retired.
+
+A registry outside the workspace is held by one command at a time: while
+`gex build-db` or `gex restore-registry` holds its lock (the file beside it
+of its name with `.lock`, `state/id_registry.lock` for the source's),
 another is refused with the name of the one that holds it, and writes
-nothing.
+nothing; two workspaces that reach one registry, one through its root and
+one by naming it, refuse each other too. The workspace's own registry has no
+lock but the workspace's. A place of the registry that holds a folder, or a
+file that is not a registry, is refused in one line that names the setting
+and the path.
 
 - The first build, which begins the registry, is told that it is the first:
   `gex build-db my-workspace --first-build`. Every later build needs the
   registry of the build before it and is refused without it, because it
-  would give every reading another id.
+  would give every reading another id. A first build is refused, too, while
+  the workspace's own `state/id_registry.db` is there and another registry
+  is in use (under the root, or named): copy it to the place in use, or
+  name it in `id_registry`, for its ids to go on.
 - A copy of the registry is in `as_extracted.db` and in `curated.db`
   (`id_registry`). A registry that was lost is made again from the first
   with `gex restore-registry`.
