@@ -9,11 +9,17 @@ files the run fetched. It is the mirror image of
 :func:`~geotech_extract.sync.compare.compare`: once its rows are in the
 store and the folder is as the actions carried out leave it, the next
 comparison of the same listing plans nothing for what was carried out and
-plans again what was not (a file not fetched as still to fetch). It is
-pure: it reads no store, folder or clock,
-and logs nothing; the caller writes its rows (``Store.settle``) in the
-transaction that marks the actions done. Given its own result it gives it
-again, so that a record settled twice is settled alike.
+plans again what was not (a file not fetched as still to fetch), but in
+three cases: after an ARCHIVE found made without its FETCH, the file is to
+fetch without a copy, and the next plan may move its fetch's target and
+rename other held files; a record first missed, compared again on the same
+listing, is missed a second time and goes; and a held file that phase
+FETCH marked to fetch after the plan was made keeps its copy's row, and
+the next plan archives the copy under its id and fetches the file. It is
+pure: it reads no store, folder or clock, and logs nothing; the caller
+writes its rows (``Store.settle``) in the transaction that marks the
+actions done. Given its own result it gives it again, so that a record
+settled twice is settled alike.
 
 An action is a file's if it carries the file's id; a ``MARK`` is always
 carried out. The rows are whole: every column that no rule below decides is
@@ -51,11 +57,14 @@ id that is listed or has a row.
   2. a RENAME carried out: ``stored_name`` and ``place`` the target's;
   3. an ARCHIVE carried out: ``TO_FETCH``, no copy;
   4. no row, or a row ``ARCHIVED`` or ``NOT_HELD``: ``TO_FETCH``, no copy;
-  5. a row ``TO_FETCH`` with a ``place`` and no ARCHIVE of its id among the
-     record's actions: ``TO_FETCH``, no copy (the comparison found no copy
-     standing there; a stale place left in the row would stop every later
-     comparison at two copies at one place once another file takes that
-     name);
+  5. a row ``TO_FETCH`` with a ``place``, a FETCH of its id among the
+     record's actions and no ARCHIVE of its id: ``TO_FETCH``, no copy (the
+     comparison found no copy standing there: the place is stale, and left
+     in the row it would stop every later comparison at two copies at one
+     place once another file takes that name). A row ``TO_FETCH`` with a
+     ``place`` and no action of its id was marked after the plan was made,
+     by phase FETCH's check of a held file: its copy stands, and it is as
+     it was (rule 7);
   6. a row whose ``place`` is the target of another file's RENAME or FETCH
      carried out: ``TO_FETCH``, no copy (its copy was not there, or the
      move could not have been made: a held file missing whose fetch is held
@@ -63,7 +72,7 @@ id that is listed or has a row.
      every later comparison at two copies at one place);
   7. else as it was: a held file with nothing to do, or whose fetch is held
      back; a copy that stands whose ARCHIVE is held back (it is still in
-     the mirror).
+     the mirror); a file marked to fetch after the plan (its copy stands).
 
   A row that stays ``HELD`` (rule 7) with a FETCH not carried out keeps its
   ``listed_size`` and ``last_modified_on``, so that the next comparison
@@ -496,6 +505,7 @@ def _listed_file(
         or (
             row.status == model.TO_FETCH
             and row.place is not None
+            and model.FETCH in actions
             and model.ARCHIVE not in actions
         )
         or (

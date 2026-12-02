@@ -477,6 +477,45 @@ def test_a_file_to_fetch_whose_place_holds_no_copy_loses_its_stale_place() -> No
     assert got == (_known(listed), [_no_copy(stale, model.TO_FETCH)])
 
 
+def test_a_file_marked_to_fetch_after_the_plan_keeps_its_copys_row() -> None:
+    # Phase FETCH found the held copy not the blob and marked it (mark_to_fetch:
+    # every column kept), after the plan, which names it nowhere: its copy
+    # stands, and the next run archives it under its id and fetches it.
+    old = listed_file(A, "a.pdf")
+    new = listed_file(A, "a?.pdf", original_name="again.pdf")
+    listed = listed_record(3, new)
+    marked = _stands(3, old, "a.pdf")
+    got = _settled(listed, _known(listed), [marked], [])
+    assert got == (_known(listed), [_as_listed(marked, new)])
+
+
+def test_a_file_marked_after_the_plan_keeps_its_row_beside_moves_of_other_files() -> (
+    None
+):
+    a, b, c_entry = (
+        listed_file(A, "a.pdf"),
+        listed_file(B, "b.pdf"),
+        listed_file(C, "c.pdf"),
+    )
+    listed = listed_record(3, a, b, c_entry)
+    marked = _stands(3, a, "a.pdf")
+    held = _held(3, listed_file(B, "old b.pdf"), "old b.pdf")
+    actions = _done(
+        _rename(3, B, "old b.pdf", "b.pdf"),
+        _fetch(3, C, "c.pdf", c.NEW_FILE),
+        _archive(3, None, "stray.txt", c.UNKNOWN_TO_STORE),
+    )
+    got = _settled(listed, _known(listed), [marked, held], actions, {C: FETCHED})
+    assert got == (
+        _known(listed),
+        [
+            marked,
+            _as_listed(held, b, stored_name="b.pdf", place="mirror/3/b.pdf"),
+            _fetched_at(_to_fetch(3, c_entry), "c.pdf"),
+        ],
+    )
+
+
 def test_a_copy_that_stands_whose_archive_is_held_back_stays_as_it_was() -> None:
     old = listed_file(A, "a.pdf")
     new = listed_file(A, "b.pdf", **CHANGED)
@@ -1149,11 +1188,12 @@ class _Site:
         self.store.connection_for_tests.execute("PRAGMA synchronous = OFF")
         self.catalog: dict[int, ListedRecord] = {}
         self.counts: dict[str, int] = {}
-        self.last: tuple[list[tuple[int, Action]], set[int], set[int]] = (
-            [],
-            set(),
-            set(),
-        )
+        self.last: tuple[
+            list[tuple[int, Action]],
+            set[int],
+            set[int],
+            dict[tuple[int, str], KnownFile],
+        ] = ([], set(), set(), {})
 
     def count(self, what: str, by: int = 1) -> None:
         self.counts[what] = self.counts.get(what, 0) + by
@@ -1343,6 +1383,49 @@ class _Site:
             assert row.sha256 == hashlib.sha256(content).hexdigest()
             assert folder.resolve(self.root, row.place or "").read_bytes() == content
 
+    def mark_after_the_plan(
+        self, plan: Sequence[tuple[int, Action]]
+    ) -> dict[tuple[int, str], KnownFile]:
+        """Mark held files to fetch as phase FETCH does, after the plan is made.
+
+        Of each record with a fetch, a share of the held files that no action
+        names (phase FETCH checks those never checked; the rows do not read
+        ``checked_at``, so any is taken here): ``Store.mark_to_fetch``, every
+        other column kept, the copy left where it is.
+
+        Returns
+        -------
+        dict[tuple[int, str], KnownFile]
+            Each file marked, by record and id, its row as marked.
+        """
+        named = {(a.record_id, a.file_id) for _, a in plan if a.file_id is not None}
+        fetching = {a.record_id for _, a in plan if a.kind == model.FETCH}
+        share = self.rng.choice((0.0, 0.3, 1.0))
+        marked = {}
+        for row in list(self.store.known_files()):
+            if (
+                row.status == model.HELD
+                and row.record_id in fetching
+                and (row.record_id, row.file_id) not in named
+                and self.rng.random() < share
+            ):
+                self.store.mark_to_fetch(row.record_id, row.file_id)
+                key = (row.record_id, row.file_id)
+                marked[key] = dataclasses.replace(row, status=model.TO_FETCH)
+        return marked
+
+    def check_marked(self, marked: Mapping[tuple[int, str], KnownFile]) -> None:
+        """Each file marked after the plan is still to fetch, its copy's row kept."""
+        copy = ("status", "stored_name", "place", "bytes", "sha256", "etag")
+        copy += ("fetched_at", "origin", "held_modified_at", "checked_at")
+        rows_now = {(r.record_id, r.file_id): r for r in self.store.known_files()}
+        for key, row in marked.items():
+            now = rows_now[key]
+            assert [getattr(now, name) for name in copy] == [
+                getattr(row, name) for name in copy
+            ]
+            assert folder.resolve(self.root, now.place or "").is_file()
+
     def run_once(self, *, found_made: bool = False) -> tuple[list[Action], set[int]]:
         """One run: list, disturb, compare, carry out in part, settle, compare again.
 
@@ -1376,6 +1459,7 @@ class _Site:
         )
         self.store.set_actions(run.run_id, first)
         plan = self.store.pending_actions(run.run_id)
+        marked = self.mark_after_the_plan(plan)
         share = rng.choice((0.0, 0.5, 0.9, 1.0))
         fetched = {
             seq for seq, a in plan if a.kind == model.FETCH and rng.random() < share
@@ -1400,6 +1484,7 @@ class _Site:
         contents = self.carry_out(run, plan, carried)
         self.settle(run, listed, plan, carried, fetched, settled)
         self.store.seen_by(run.run_id)
+        self.check_marked(marked)
         self.check_folder(run, plan, carried, contents)
         second = c.compare(
             self.store, run.run_id, types, self.mirror, keep_answering=True
@@ -1410,7 +1495,8 @@ class _Site:
         self.count("carried out", len(carried))
         self.count("held back", len(plan) - len(carried))
         self.count("found made", len(made))
-        self.last = (plan, carried, made)
+        self.count("marked after the plan", len(marked))
+        self.last = (plan, carried, made, marked)
         return second, settled
 
 
@@ -1509,17 +1595,35 @@ def _check_missed_again(second: Sequence[Action], missed: set[int]) -> None:
         }
 
 
+def _differs(marked: Mapping[tuple[int, str], KnownFile]) -> list[Action]:
+    """What the next comparison plans for files marked after the plan: the pair it
+    gives a copy that stands, its archive under its id and its fetch."""
+    pairs = []
+    for (record_id, an_id), row in marked.items():
+        reason = c.DIFFERS_FROM_SOURCE
+        pairs.append(Action(model.ARCHIVE, record_id, an_id, row.place, None, reason))
+        pairs.append(Action(model.FETCH, record_id, an_id, None, row.place, reason))
+    return pairs
+
+
 def _run_and_check(site: _Site) -> None:
-    """Carry a site through one run; the next comparison plans exactly what is left."""
+    """Carry a site through one run; the next comparison plans exactly what is left.
+
+    What is left: the actions not carried out, and for each file marked after
+    the plan, the archive of its copy under its id and its fetch.
+    """
     second, _ = site.run_once()
-    plan, carried, _ = site.last
+    plan, carried, _, marked = site.last
     missed = _missed_and_settled(plan, carried)
     left = sorted(
-        (
-            _still(a)
-            for seq, a in plan
-            if seq not in carried and a.record_id not in missed
-        ),
+        [
+            *(
+                _still(a)
+                for seq, a in plan
+                if seq not in carried and a.record_id not in missed
+            ),
+            *_differs(marked),
+        ],
         key=model.action_key,
     )
     again = sorted(
@@ -1563,13 +1667,14 @@ def _run_found_made_and_check(site: _Site) -> None:
     file, and nothing else but renames.
     """
     second, _ = site.run_once(found_made=True)
-    plan, carried, made = site.last
+    plan, carried, made, marked = site.last
     missed = _missed_and_settled(plan, carried)
     left = Counter(
         _for_its_file(a)
         for seq, a in plan
         if seq not in carried and a.record_id not in missed
     )
+    left.update(_for_its_file(a) for a in _differs(marked))
     again = Counter(_for_its_file(a) for a in second if a.record_id not in missed)
     assert left - again == Counter()
     extra = again - left
