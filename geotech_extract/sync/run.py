@@ -1,10 +1,11 @@
 """``gex sync run``: list the source, plan, and carry the plan out.
 
-:func:`run` brings together the pieces of a run of the sync: the listing,
-the comparison, the plan, the fetch (:mod:`~geotech_extract.sync.fetch`),
-the apply (:mod:`~geotech_extract.sync.apply_run`), the catalog and the
-reports (:mod:`~geotech_extract.sync.report`). Its sibling, ``gex sync
-baseline``, which adopts a folder of files held before the sync, is
+:func:`run` brings together the pieces of a run of the sync: which run a call
+goes on with (:mod:`~geotech_extract.sync.take_up`), the listing, the
+comparison, the plan, the fetch (:mod:`~geotech_extract.sync.fetch`), the
+apply (:mod:`~geotech_extract.sync.apply_run`), the catalog and the reports
+(:mod:`~geotech_extract.sync.report`). Its sibling, ``gex sync baseline``,
+which adopts a folder of files held before the sync, is
 :func:`geotech_extract.sync.adopt.baseline`; what the two share is in
 :mod:`geotech_extract.sync.common`.
 
@@ -12,17 +13,10 @@ Before anything is asked, the configuration is checked (the source must be
 ``nzgd``, with ``source.root`` and ``source.types``); the source's folders
 are made if absent; the source's lock is held exclusively for the whole
 call; and the store is opened. A run is refused while a baseline has not
-ended: both write the plan and the mirror.
-
-**Taking up.** The run of kind ``run`` that has not ended is taken up at
-its phase, with an event that says so: at ``LIST``, ``COMPARE`` or
-``PLAN`` if it began less than 24 hours ago and keeps the files of the
-types configured now (a run records its types when it begins), else it is
-ended as stopped, with the note ``abandoned`` or ``the configured types
-changed``, and a new run begun, with an event that says why; at ``FETCH``,
-``APPLY`` or ``CATALOG`` whatever its age, with its own types (its plan is
-final), the event :data:`EVENT_TYPES_DIFFER` and a warning saying so if the
-configured types are others, and ``--plan-only`` refused.
+ended: both write the plan and the mirror. The run is then taken up or begun,
+and ``--plan-only`` or ``--allow-large-plan`` refused where they do not fit,
+by the rule of :mod:`~geotech_extract.sync.take_up` (a refusal asks nothing
+and reads no key).
 
 The API key is read from ``NZGD_API_KEY`` (refused if a request header
 cannot carry it) before a run is begun or taken up, and only if the phase to
@@ -37,11 +31,9 @@ nothing. Without ``--plan-only``, once the run is known, staging is swept
    goes on after the last record it stored.
 2. ``COMPARE``: each known record that the listing lacks is asked for
    directly and the answer noted, unless the run noted it before. If more
-   are missing than ``source.sync.max_records_gone``, the run stops before
-   any is asked, unless ``--allow-large-plan`` is given. One that still
-   answers stops it at once, unless ``--allow-large-plan`` is given: it is
-   then kept as known, with the event ``common.EVENT_ANSWERS_UNLISTED``. A
-   stop here leaves the listing in doubt, and the run is ended (see below).
+   are missing than ``source.sync.max_records_gone``, none is asked: the
+   listing is in doubt, and the run is ended (see below). One that still
+   answers is kept as known, with the event ``common.EVENT_ANSWERS_UNLISTED``.
    Then the listing is compared with the store and the mirror
    (:func:`~geotech_extract.sync.compare.compare`).
 3. ``PLAN``: the plan is stored, and written to ``plan.tsv`` beside
@@ -49,10 +41,15 @@ nothing. Without ``--plan-only``, once the run is known, staging is swept
    (:func:`~geotech_extract.sync.report.plan_report`), in the run's folder.
    With ``--plan-only`` the run ends as
    :data:`~geotech_extract.sync.model.PLANNED`. Else a plan that trips a
-   safeguard (``plan.findings``) stops the run, naming them and the
-   report, unless ``--allow-large-plan`` lets it through (the event
-   ``common.EVENT_LET_THROUGH``, one a safeguard); and so does a plan the
-   engine would refuse (``apply.check_plan``), before anything is
+   safeguard (``plan.findings``, and the known records missing from the
+   listing that answer) stops the run, its words naming them, the plan and
+   its report, until when ``--allow-large-plan`` is taken, ``--abandon`` and
+   ``--plan-only``. ``--allow-large-plan`` (honoured only taking up a run at
+   ``PLAN``) lets through the plan made again only if it is the plan an
+   earlier call wrote (``plan.tsv`` and the store's, action for action), each
+   safeguard with the event ``common.EVENT_LET_THROUGH``; another plan is
+   written in its place and stops the run again. Then a plan the engine would
+   refuse (``apply.check_plan``) stops the run before anything is
    downloaded. A run taken up here makes its plan again.
 4. ``FETCH``: the files to fetch are put into staging
    (:func:`~geotech_extract.sync.fetch.fetch_all`), and the look before the
@@ -60,14 +57,17 @@ nothing. Without ``--plan-only``, once the run is known, staging is swept
 5. ``APPLY``: the plan is carried out
    (:func:`~geotech_extract.sync.apply_run.apply_run`).
 6. ``CATALOG``: the catalog of the records the store knows is written
-   (:func:`~geotech_extract.sync.catalog.write_catalog`); the run ends as
-   :data:`~geotech_extract.sync.model.DONE`; the listings of the runs ended
-   before it are cleared (``Store.clear_listings``); and the report of the
-   run (:func:`~geotech_extract.sync.report.run_report`) is written. Files
-   not fetched and records held back do not fail the command: the next run
-   plans them again, and the report and the one line say how many.
+   (:func:`~geotech_extract.sync.catalog.write_catalog`), and the report of
+   the run done (:func:`~geotech_extract.sync.report.run_report`); then the
+   run ends as :data:`~geotech_extract.sync.model.DONE`, and the listings of
+   the runs ended before it are cleared (``Store.clear_listings``; a failure
+   is logged). Files not fetched and records held back do not fail the
+   command: the next run plans them again, and the report and the one line
+   say how many.
 
-While the run works, the records of level INFO and above of the loggers of
+At the start of ``FETCH``, ``APPLY`` and ``CATALOG`` the report is written as
+that of a run under way, which a run cut off (a crash, a kill) leaves. While
+the run works, the records of level INFO and above of the loggers of
 ``geotech_extract.sync`` go to ``run.log`` in the run's folder, redacted,
 whatever level the caller set. A run that stops is left unfinished at its
 phase, for the next run to take up; an event of kind ``stopped`` records
@@ -89,7 +89,7 @@ import dataclasses
 import logging
 import shutil
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import geotech_extract
@@ -106,6 +106,7 @@ from geotech_extract.sync import (
     model,
     plan,
     report,
+    take_up,
     times,
 )
 from geotech_extract.sync.blobs import Blobs
@@ -115,33 +116,38 @@ from geotech_extract.sync.layout import SourceLayout, configured_types, source_l
 from geotech_extract.sync.listing import list_all
 from geotech_extract.sync.model import Action, Run
 from geotech_extract.sync.store import Store, StoreError
+from geotech_extract.sync.take_up import (
+    ABANDON_COMMAND,
+    ABANDONED_AFTER,
+    EVENT_ABANDONED,
+    EVENT_TYPES_CHANGED,
+    EVENT_TYPES_DIFFER,
+)
 from geotech_extract.sync.transport import Transport
 from geotech_extract.workspace import Workspace
 
+__all__ = [
+    "ABANDONED_AFTER",
+    "ABANDONED_BY_HAND",
+    "ABANDON_COMMAND",
+    "EVENT_ABANDONED",
+    "EVENT_TYPES_CHANGED",
+    "EVENT_TYPES_DIFFER",
+    "run",
+]
+"""The command, and the names of the rule of taking up (kept here, where they
+were before :mod:`~geotech_extract.sync.take_up` held the rule)."""
+
 _log = logging.getLogger(__name__)
 
-ABANDONED_AFTER = 24 * 3600.0
-"""How long after it began, in seconds, a run unfinished before its plan is final
-is no longer taken up."""
-EVENT_ABANDONED = "abandoned run"
-"""The kind of the event of a run begun after another was ended as abandoned."""
-EVENT_TYPES_CHANGED = "types changed"
-"""The kind of the event of a run begun after another, of other types, was ended."""
-EVENT_TYPES_DIFFER = "types differ"
-"""The kind of the event of a run taken up at or after ``FETCH`` under other
-configured types than its own."""
 ABANDONED_BY_HAND = "abandoned by hand"
 """The note, and the kind of the event, of a run ended by ``--abandon``."""
-ABANDON_COMMAND = f"{common.RUN_COMMAND} --abandon"
-"""The command that ends a run whose plan is not yet being carried out."""
-_CARRYING_OUT = (model.FETCH, model.APPLY, model.CATALOG)
-"""The phases of a run whose plan is final: taken up whatever its age."""
-_ASKING_NOTHING = (model.APPLY, model.CATALOG)
-"""The phases from which a run makes no request: no key is read."""
 _NOTHING_TO_ABANDON = (
     f"no run is unfinished: --abandon ends the run of {common.RUN_COMMAND} that"
     " has not ended, and none waits; nothing was changed"
 )
+_SHOWN_IDS = 10
+"""How many ids of records the finding of the records that answer names."""
 
 
 def run(
@@ -172,11 +178,11 @@ def run(
         Stop once the plan is written: nothing in the mirror, the archive
         or staging is changed.
     allow_large_plan : bool
-        Let a plan through its safeguards; let the asking for more known
-        records missing from the listing than ``max_records_gone`` through;
-        and keep a missing record that still answers as known. A plan-only
-        run is not stopped by the plan's safeguards; its report says that it
-        was given.
+        Carry out the plan an earlier call wrote and stopped at for its
+        safeguards: honoured only taking up a run at ``PLAN`` (see the
+        module's docstring and :mod:`~geotech_extract.sync.take_up`);
+        refused otherwise without ``plan_only``, with which it changes
+        nothing but a line of the report.
     abandon : bool
         End the unfinished run, alone (see the module's docstring).
     transport : Transport or None
@@ -196,17 +202,17 @@ def run(
     SyncStop
         If the key holds a character a request header cannot carry, before
         anything is asked and no run is begun (the words hold nothing of the
-        key); if a baseline has not ended, or ``--plan-only`` is given for a
-        run whose plan is final, before anything is asked; with ``abandon``,
-        if another flag is given, no run is unfinished or it is at ``APPLY``
-        or ``CATALOG`` (nothing is changed); or if the run must stop (the
-        API refuses the key or answers what is not expected, the listing is
-        short, more known records are missing from it than
-        ``max_records_gone`` without ``allow_large_plan``, one that is
-        missing still answers without it, the comparison meets what it was
-        not built for, the plan trips a safeguard without it, the engine
-        refuses the plan, staging or the folder is not as it can be, the
-        client stops).
+        key); if a baseline has not ended, ``--plan-only`` is given for a run
+        whose plan is final, or ``--allow-large-plan`` for no run waiting at
+        its plan, before anything is asked; with ``abandon``, if another flag
+        is given, no run is unfinished or it is at ``APPLY`` or ``CATALOG``
+        (nothing is changed); or if the run must stop (the API refuses the
+        key or answers what is not expected, the listing is short, more
+        known records are missing from it than ``max_records_gone``, the
+        comparison meets what it was not built for, the plan trips a
+        safeguard, is not the plan written before though the flag is given,
+        or the engine refuses it, staging or the folder is not as it can be,
+        the client stops).
     LockHeldError
         If another holds the source's lock. Nothing is asked.
     MissingSecretError
@@ -220,26 +226,40 @@ def run(
     common.check_source(workspace, config)
     layout = source_layout(workspace, config)
     types = configured_types(config)
+    wanted = tuple(sorted(set(types)))
     limits = plan.limits_of(config)
     if abandon:
         _abandon(workspace, layout, clock, others=plan_only or allow_large_plan)
         return
+    command = f"{common.RUN_COMMAND} {workspace.root}"
+    flag = allow_large_plan and not plan_only
+    if flag and not layout.store.is_file():
+        raise SyncStop(
+            take_up.refusal(
+                f"no run of {common.RUN_COMMAND} waits at its plan", command
+            )
+        )
     layout.create()
-    with hold(
-        layout.lock, shared=False, holder=f"{common.RUN_COMMAND} {workspace.root}"
-    ):
+    with hold(layout.lock, shared=False, holder=command):
         # Without a store a run is begun, at LIST: the key is read first, so
         # that nothing is made without it.
         key = None if layout.store.is_file() else common.read_key()
         with Store(layout.store) as store:
             common.refuse_while_another_waits(store, model.KIND_RUN)
             unfinished = store.unfinished_run(model.KIND_RUN)
-            _refuse_plan_only(unfinished, plan_only=plan_only)
+            take_up.refuse(
+                unfinished,
+                plan_only=plan_only,
+                allow_large_plan=allow_large_plan,
+                now=clock(),
+                types=wanted,
+                command=command,
+            )
             if key is None and (
-                unfinished is None or unfinished.phase not in _ASKING_NOTHING
+                unfinished is None or unfinished.phase not in model.APPLYING_PHASES
             ):
                 key = common.read_key()
-            current, warning = _current_run(store, clock, types, unfinished)
+            current, warning = take_up.current_run(store, clock(), wanted, unfinished)
             carrier = transport if transport is not None else common.default_transport()
             running = _Running(
                 api=None
@@ -271,133 +291,6 @@ def run(
     say(line)
 
 
-def _refuse_plan_only(unfinished: Run | None, *, plan_only: bool) -> None:
-    """Refuse ``--plan-only`` for a run whose plan is final.
-
-    Parameters
-    ----------
-    unfinished : Run or None
-        The run of kind ``run`` not ended, if any.
-    plan_only : bool
-        Whether ``--plan-only`` was given.
-
-    Raises
-    ------
-    SyncStop
-        If it was, and the run is at ``FETCH``, ``APPLY`` or ``CATALOG``.
-        The run is left as it is.
-    """
-    if not plan_only or unfinished is None or unfinished.phase not in _CARRYING_OUT:
-        return
-    way = f"{common.RUN_COMMAND} without --plan-only takes it up"
-    if unfinished.phase == model.FETCH:
-        way += f", or {ABANDON_COMMAND} ends it"
-    raise SyncStop(
-        f"run {unfinished.name} has not ended and is at phase {unfinished.phase}:"
-        f" its plan is final and is being carried out, so --plan-only makes none;"
-        f" {way}. Nothing was asked or changed"
-    )
-
-
-def _current_run(
-    store: Store,
-    clock: Callable[[], float],
-    types: Collection[str],
-    unfinished: Run | None,
-) -> tuple[Run, str | None]:
-    """Take up the run not ended, or begin one.
-
-    Parameters
-    ----------
-    store : Store
-        The sync's store.
-    clock : Callable[[], float]
-        The time, in seconds since the epoch.
-    types : Collection[str]
-        The configured types of record.
-    unfinished : Run or None
-        The run of kind ``run`` not ended, if any.
-
-    Returns
-    -------
-    tuple[Run, str or None]
-        The run not ended, if it is at ``FETCH`` or later, or it began less
-        than 24 hours ago and keeps the files of the configured types; else
-        a new run, after the one not ended (if any) is ended as stopped,
-        abandoned or for its types. And a warning for the run's log, that a
-        run was ended or is taken up under other configured types; None if
-        there is none. A new run begun after a run ended as stopped has an
-        event of kind ``new listing`` that names it and its note.
-
-    Raises
-    ------
-    StoreError
-        If the store refuses a write.
-    """
-    now = clock()
-    wanted = tuple(sorted(set(types)))
-    if unfinished is None:
-        return (
-            common.begin_run(store, model.KIND_RUN, times.utc_text(now), wanted),
-            None,
-        )
-    late = now - times.utc_seconds(unfinished.started_at) >= ABANDONED_AFTER
-    carrying_out = unfinished.phase in _CARRYING_OUT
-    if carrying_out or (not late and unfinished.types == wanted):
-        store.add_event(
-            unfinished.run_id,
-            common.EVENT_TAKEN_UP,
-            f"at phase {unfinished.phase}",
-            now=times.utc_text(now),
-        )
-        if unfinished.types == wanted:
-            return unfinished, None
-        words = (
-            f"it keeps the files of the types {common.named_types(unfinished.types)},"
-            " as when it began, since its plan is final: the configured types are"
-            f" now {common.named_types(wanted)}, which the next run keeps"
-        )
-        store.add_event(
-            unfinished.run_id, EVENT_TYPES_DIFFER, words, now=times.utc_text(now)
-        )
-        return unfinished, (
-            f"run {unfinished.name}, begun at {unfinished.started_at}, is taken up"
-            f" at phase {unfinished.phase}; {words}"
-        )
-    if late:
-        note, kind = "abandoned", EVENT_ABANDONED
-        words = "was ended as abandoned"
-        warning = (
-            f"run {unfinished.name}, begun at {unfinished.started_at}, was not"
-            " taken up after 24 hours: ended as abandoned"
-        )
-    else:
-        note, kind = "the configured types changed", EVENT_TYPES_CHANGED
-        words = (
-            f"kept the files of the types {common.named_types(unfinished.types)},"
-            " and was ended: the configured types are now"
-            f" {common.named_types(wanted)}"
-        )
-        warning = (
-            f"run {unfinished.name}, begun at {unfinished.started_at}, kept the"
-            f" files of the types {common.named_types(unfinished.types)}; the"
-            f" configured types are now {common.named_types(wanted)}: it is ended,"
-            " and a new run begun"
-        )
-    store.end_run(unfinished.run_id, model.STOPPED, times.utc_text(now), note=note)
-    current = store.begin_run(
-        model.KIND_RUN, geotech_extract.__version__, times.utc_text(now), types=wanted
-    )
-    store.add_event(
-        current.run_id,
-        kind,
-        f"run {unfinished.name}, begun at {unfinished.started_at} and left"
-        f" unfinished at phase {unfinished.phase}, {words}",
-        now=times.utc_text(now),
-    )
-    return current, warning
-
-
 def _abandon(
     workspace: Workspace,
     layout: SourceLayout,
@@ -422,7 +315,8 @@ def _abandon(
     ------
     SyncStop
         If another flag was given, no store is there (nothing is made), no
-        run is unfinished, or it is at ``APPLY`` or ``CATALOG``. Nothing is
+        run is unfinished (the words name a baseline that waits, and its
+        ``--abandon``), or it is at ``APPLY`` or ``CATALOG``. Nothing is
         changed.
     LockHeldError
         If another holds the source's lock.
@@ -443,9 +337,17 @@ def _abandon(
     ):
         unfinished = store.unfinished_run(model.KIND_RUN)
         if unfinished is None:
+            waiting = store.unfinished_run(model.KIND_BASELINE)
+            if waiting is not None:
+                raise SyncStop(
+                    f"no run of {common.RUN_COMMAND} is unfinished; the baseline"
+                    f" {waiting.name} has not ended (it is at phase {waiting.phase}):"
+                    f" {common.BASELINE_COMMAND} --abandon ends it, while its folder"
+                    " has not moved. Nothing was changed"
+                )
             raise SyncStop(_NOTHING_TO_ABANDON)
         name, phase = unfinished.name, unfinished.phase
-        if phase in _ASKING_NOTHING:
+        if phase in model.APPLYING_PHASES:
             raise SyncStop(
                 f"run {name} is at phase {phase}: its plan is half carried out,"
                 f" and is finished, not abandoned; {common.RUN_COMMAND} takes it"
@@ -563,8 +465,9 @@ class _Running:
                     run_id,
                     self.types,
                     self.layout.mirror,
-                    keep_answering=self.allow_large_plan,
+                    keep_answering=True,
                 )
+                written = self._plan_written() if phase == model.PLAN else None
                 if phase == model.COMPARE:
                     self.store.set_phase(run_id, model.PLAN)
                     phase = model.PLAN
@@ -572,11 +475,12 @@ class _Running:
                 if self.plan_only:
                     self.store.end_run(run_id, model.PLANNED, self.now())
                     return report.planned_line(self.layout, self.run, len(actions))
-                self._through_the_safeguards(found)
+                self._through_the_safeguards(found, read=written == list(actions))
                 apply.check_plan(self.store, self.run, self.layout)
                 self.store.set_phase(run_id, model.FETCH)
                 phase = model.FETCH
             if phase == model.FETCH:
+                self._under_way(phase)
                 fetch.fetch_all(
                     self.client(),
                     self.blobs,
@@ -589,12 +493,20 @@ class _Running:
                 self.store.set_phase(run_id, model.APPLY)
                 phase = model.APPLY
             if phase == model.APPLY:
+                self._under_way(phase)
                 apply_run.apply_run(self.store, self.run, self.layout, self.now)
                 self.store.set_phase(run_id, model.CATALOG)
                 phase = model.CATALOG
+            self._under_way(phase)
             catalog.write_catalog(self.store, self.layout.catalog)
+            # The report of the run done is written before the run ends, so
+            # that a run done never keeps another: a stop between the two
+            # leaves it at CATALOG, to be written again.
+            line = report.write_done(self.store, self.run, self.layout)
             self.store.end_run(run_id, model.DONE, self.now())
         except BaseException as error:
+            if phase == model.CATALOG and self._ended():
+                raise  # Ended as done, its report written: no stop to note.
             common.note_stop(
                 self.store, self.run, phase, error, self.now, command=common.RUN_COMMAND
             )
@@ -614,31 +526,77 @@ class _Running:
                 " the next run clears them",
                 failure,
             )
-        return report.write_done(self.store, self.run, self.layout)
+        return line
+
+    def _ended(self) -> bool:
+        """Tell whether the run has ended, as far as the store can say.
+
+        Returns
+        -------
+        bool
+            True if it is no longer the unfinished run of its kind; False if
+            it is, or the store cannot be read.
+        """
+        try:
+            unfinished = self.store.unfinished_run(self.run.kind)
+        except StoreError:
+            return False
+        return unfinished is None or unfinished.run_id != self.run.run_id
+
+    def _under_way(self, phase: str) -> None:
+        """Write the report of the run as under way at a phase.
+
+        Parameters
+        ----------
+        phase : str
+            The phase it begins.
+        """
+        current = dataclasses.replace(self.run, phase=phase)
+        report.write_under_way(self.store, current, self.layout)
+
+    def _plan_written(self) -> list[Action] | None:
+        """Read the plan an earlier call of the run stored and wrote.
+
+        Returns
+        -------
+        list[Action] or None
+            The store's plan, if ``plan.tsv`` in the run's folder reads back
+            as it, action for action; None if no plan was written, or the
+            file is another.
+        """
+        stored = self.store.actions(self.run.run_id)
+        path = self.layout.run_dir(self.run.name) / common.PLAN_FILE
+        try:
+            written = plan.read_plan(path)
+        except (OSError, ValueError):
+            return None
+        return stored if written == stored else None
 
     def _ask_for_the_missing(self) -> None:
         """Ask for each known record the listing lacks, unless the run did.
+
+        One that answers is noted, and kept as known: the plan's safeguards
+        name it.
 
         Raises
         ------
         ListingInDoubt
             Before any is asked, if more are missing than
-            ``max_records_gone`` and ``--allow-large-plan`` was not given; or,
-            without it, at the first that answers, which is noted. Either way
-            the listing is in doubt: the run is ended, and the next lists
-            again.
+            ``max_records_gone``: the listing is in doubt, the run is ended,
+            and the next lists again.
         """
         run_id = self.run.run_id
         name = self.run.name
         missing = compare.missing_records(self.store, run_id)
         limit = self.limits.max_records_gone
-        if len(missing) > limit and not self.allow_large_plan:
+        if len(missing) > limit:
             raise ListingInDoubt(
                 f"{len(missing)} known records are missing from the listing, more"
                 f" than the limit of {limit} (source.sync.max_records_gone); none"
                 f" was asked for. The listing may be wrong: run {name} is ended."
-                " Look at it, and give --allow-large-plan to the next gex sync"
-                " run, which lists the source again and asks for them all",
+                " Look at it; if that many records have truly left NZGD, raise"
+                " source.sync.max_records_gone for the next gex sync run, which"
+                " lists the source again and asks for them all",
                 note=(
                     f"{len(missing)} known records were missing from the listing,"
                     f" more than the limit of {limit}: the listing is in doubt"
@@ -655,24 +613,13 @@ class _Running:
                 record_id,
                 "answered" if answered else "did not answer",
             )
-            if answered and not self.allow_large_plan:
-                raise ListingInDoubt(
-                    f"record {record_id} is known as listed and the listing lacks"
-                    " it, yet it answers when asked for directly: the listing"
-                    f" cannot be trusted. Run {name} is ended; the next gex sync"
-                    " run lists the source again",
-                    note=(
-                        f"record {record_id} answered when asked for directly:"
-                        " the listing is in doubt"
-                    ),
-                )
             if answered:
                 self.store.add_event(
                     run_id,
                     common.EVENT_ANSWERS_UNLISTED,
                     "known as listed, it is not in the listing, yet answers when"
                     " asked for directly: it is kept as known, its files as they"
-                    " are, since --allow-large-plan was given",
+                    " are, and the plan's safeguards name it",
                     record_id=record_id,
                     now=self.now(),
                 )
@@ -688,12 +635,15 @@ class _Running:
         Returns
         -------
         list[str]
-            The safeguards it trips (``plan.findings``).
+            The safeguards it trips: the known records missing from the
+            listing that answer, if any, then ``plan.findings``.
         """
         run_id = self.run.run_id
         self.store.set_actions(run_id, actions)
         listed_of_type = common.listed_of_type(self.store, run_id, self.types)
-        found = plan.findings(
+        answering = sorted(r for r, said in self.store.misses(run_id).items() if said)
+        found = [_answering(answering)] if answering else []
+        found += plan.findings(
             actions,
             self.limits,
             bytes_to_fetch=_bytes_to_fetch(self.store, run_id, actions),
@@ -712,38 +662,89 @@ class _Running:
         common.write_plan_and_report(self.layout.run_dir(self.run.name), actions, text)
         return found
 
-    def _through_the_safeguards(self, found: Sequence[str]) -> None:
-        """Stop at a plan that trips a safeguard, unless told to let it through.
+    def _through_the_safeguards(self, found: Sequence[str], *, read: bool) -> None:
+        """Stop at a plan that trips a safeguard, or that the flag is given for unread.
 
         Parameters
         ----------
         found : Sequence[str]
             The safeguards the plan trips.
+        read : bool
+            Whether the plan is the one an earlier call of the run wrote.
 
         Raises
         ------
         SyncStop
-            If it trips one and ``--allow-large-plan`` was not given: the
-            words name each and the report. The run stays at ``PLAN``.
+            Without ``--allow-large-plan``, if the plan trips a safeguard;
+            with it, if the plan is not the one written before (it is written
+            now in its place). The run stays at ``PLAN``; the words name the
+            plan, its report, until when the flag is taken, and the ways on.
         """
-        if not found:
-            return
-        if not self.allow_large_plan:
-            run_dir = self.layout.run_dir(self.run.name)
+        run_dir = self.layout.run_dir(self.run.name)
+        where = (
+            f"the plan, {run_dir / common.PLAN_FILE}, and its report,"
+            f" {run_dir / common.REPORT_FILE}"
+        )
+        flag = (
+            f"{common.RUN_COMMAND} --allow-large-plan until"
+            f" {take_up.deadline(self.run)} ({take_up.HOURS} hours after the run"
+            " began)"
+        )
+        ways = (
+            f"{take_up.ABANDON_COMMAND} drops the run; {common.RUN_COMMAND}"
+            " --plan-only would end it as planned, and the flag would no longer be"
+            " taken"
+        )
+        trips = f"{common.counted(len(found), 'safeguard')}: {'; '.join(found)}"
+        if self.allow_large_plan and not read:
             raise SyncStop(
-                f"run {self.run.name} stops at its plan, which trips"
-                f" {common.counted(len(found), 'safeguard')}: {'; '.join(found)}."
-                f" Nothing was fetched or moved. Read the plan,"
-                f" {run_dir / common.PLAN_FILE}, and its report,"
-                f" {run_dir / common.REPORT_FILE}; to carry it out, give"
-                f" --allow-large-plan to the next {common.RUN_COMMAND}, which takes"
-                " the run up and plans again from the same listing"
+                f"run {self.run.name}: the plan made again from its listing is not"
+                " the plan written before (the folder or the store changed since,"
+                " or no plan was written): it is written now in its place, with"
+                f" its report, and nothing was fetched or moved"
+                + (f"; it trips {trips}" if found else "")
+                + f". Read {where}; to carry it out, give {flag} again. {ways}"
             )
-        for finding in found:
-            _log.warning("a safeguard let through by --allow-large-plan: %s", finding)
-            self.store.add_event(
-                self.run.run_id, common.EVENT_LET_THROUGH, finding, now=self.now()
+        if self.allow_large_plan:
+            for finding in found:
+                _log.warning(
+                    "a safeguard let through by --allow-large-plan: %s", finding
+                )
+                self.store.add_event(
+                    self.run.run_id, common.EVENT_LET_THROUGH, finding, now=self.now()
+                )
+            return
+        if found:
+            raise SyncStop(
+                f"run {self.run.name} stops at its plan, which trips {trips}."
+                f" Nothing was fetched or moved. Read {where}; to carry it out,"
+                f" give {flag}: it takes the run up, makes the plan again from the"
+                f" same listing, and carries it out only if it is this plan. {ways}"
             )
+
+
+def _answering(record_ids: Sequence[int]) -> str:
+    """Name the known records missing from the listing that answer, as a finding.
+
+    Parameters
+    ----------
+    record_ids : Sequence[int]
+        Their ids, ascending.
+
+    Returns
+    -------
+    str
+        The finding: how many, the first ids, and that the listing may be
+        wrong.
+    """
+    shown = ", ".join(str(record_id) for record_id in record_ids[:_SHOWN_IDS])
+    if len(record_ids) > _SHOWN_IDS:
+        shown += f", and {len(record_ids) - _SHOWN_IDS} more"
+    return (
+        "known records missing from the listing that answer when asked for"
+        f" directly: {len(record_ids)} ({shown}); the listing may be wrong: they"
+        " are kept as known, their files as they are"
+    )
 
 
 def _bytes_to_fetch(store: Store, run_id: int, actions: Sequence[Action]) -> int:

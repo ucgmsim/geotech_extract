@@ -818,11 +818,26 @@ Changes that alter what the package produces or how it is used.
   file to archive taken away by hand), is passed by or held back, the run
   ends as done, and the command succeeds: the line and the report say how
   many, and the next run plans them again. A plan that trips a safeguard
-  stops the run before anything is fetched, and the next
-  `gex sync run --allow-large-plan` takes it up and lets it through,
-  without listing again; so does a plan the apply would refuse. A run that
-  stops anywhere (a crash, a signal, a full disk) is taken up where it
-  stopped, its report saying where and why: a file in staging is not
+  stops the run at its plan before anything is fetched; its one line names
+  the findings, the plan and the report, and until when the flag is taken
+  (24 hours after the run began). `gex sync run --allow-large-plan` carries
+  out only a plan an earlier call wrote: taking up a run waiting at its
+  plan within those 24 hours, it makes the plan again from the same
+  listing, without listing again, and carries it out if it is the plan
+  written before, action for action; another plan is written in its place
+  and the run stops again. Given when no run waits at its plan (none, one
+  still listing, one too old, or one `--plan-only` ended), the flag is
+  refused, asking nothing and changing nothing; with `--plan-only`, or for
+  a run past its plan, it changes nothing. A plan the apply would refuse
+  stops the run at its plan too, and the flag does not let it through: the
+  folder is mended, or the run abandoned. A known record that the listing
+  lacks and that NZGD still gives is kept as known, and the plan's
+  safeguards name it (a plan-only run lists it and ends); the run is no
+  longer ended for it. A run that stops (a signal, a closed terminal, a full
+  disk) is taken up where it stopped, its report saying where and why (a
+  run cut off by a crash or a kill leaves its report saying it is under way
+  at its phase); a closed terminal (SIGHUP) now ends any `gex` command as
+  SIGTERM does: a file in staging is not
   fetched again, and nothing is moved twice or left under two names; once
   its plan is final (from the fetch on) a run is taken up whatever its age
   and with the types it began with, `--plan-only` is refused for it, and
@@ -831,9 +846,8 @@ Changes that alter what the package produces or how it is used.
   files the run fetched. `gex sync run <workspace> --abandon` ends the
   unfinished run before its apply (a plan that no longer fits the folder),
   with no key and no request; the next run lists again and empties
-  staging. With `--allow-large-plan`, a known record that the listing
-  lacks and that NZGD still gives is kept as known and named in the report,
-  rather than ending the run. A request the standard library cannot send
+  staging; while only a baseline waits, `--abandon` points to
+  `gex sync baseline --abandon`. A request the standard library cannot send
   (an address of a proxy in the environment it cannot read) stops a
   command of the sync with one line, as other stops do, where it ended in a
   traceback. See "Keeping a mirror of NZGD" in the README.
@@ -848,9 +862,9 @@ Changes that alter what the package produces or how it is used.
   up where it stopped by the next, if it began less than 24 hours before
   and keeps the files of the types configured now. More known records
   missing from the listing than `max_records_gone` stop the run before
-  any is asked for, and one that NZGD still gives stops it at once (but
-  with `--allow-large-plan`); both end the run, so that the next lists the
-  source again. The
+  any is asked for and end it, so that the next lists the source again
+  (raising `max_records_gone` has them all asked for); one that NZGD still
+  gives is kept as known and named among the plan's safeguards. The
   report names the safeguards the plan trips, whose limits
   `[source.sync]` sets, among them a configured type of which NZGD lists
   no record. A held file that NZGD changed is planned to the archive and

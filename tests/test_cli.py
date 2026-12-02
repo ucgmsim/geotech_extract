@@ -151,6 +151,7 @@ def test_run_installs_the_safeguards_and_runs_the_command(
     monkeypatch.setattr(sys, "argv", ["gex", "--version"])
     monkeypatch.setattr(sys, "excepthook", sys.excepthook)
     previous = signal.getsignal(signal.SIGTERM)
+    hangup = signal.getsignal(signal.SIGHUP)
     try:
         with pytest.raises(SystemExit) as raised:
             cli.run()
@@ -158,9 +159,12 @@ def test_run_installs_the_safeguards_and_runs_the_command(
         assert capsys.readouterr().out.strip() == geotech_extract.__version__
         assert sys.excepthook is cli._redacting_excepthook
         assert signal.getsignal(signal.SIGTERM) is cli._exit_on_sigterm
+        # A terminal closed (SIGHUP) ends a command as SIGTERM does.
+        assert signal.getsignal(signal.SIGHUP) is cli._exit_on_sigterm
         assert len(logs._installed_handlers) == 1
     finally:
         signal.signal(signal.SIGTERM, previous)
+        signal.signal(signal.SIGHUP, hangup)
 
 
 def test_an_uncaught_exception_in_a_command_is_redacted_end_to_end(
@@ -189,7 +193,7 @@ from pathlib import Path
 from geotech_extract import cli
 from geotech_extract.fileio import atomic_path
 
-signal.signal(signal.SIGTERM, cli._exit_on_sigterm)
+signal.signal(getattr(signal, sys.argv[2]), cli._exit_on_sigterm)
 with atomic_path(Path(sys.argv[1])) as temporary_path:
     temporary_path.write_bytes(b"partial")
     print("writing", flush=True)
@@ -197,16 +201,20 @@ with atomic_path(Path(sys.argv[1])) as temporary_path:
 """
 
 
-def test_sigterm_during_a_write_leaves_no_temporary_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_sigterm_during_a_write_leaves_no_temporary_file(
+    tmp_path: Path, name: str
+) -> None:
+    number = getattr(signal, name)
     writer = subprocess.Popen(
-        [sys.executable, "-c", SLOW_WRITE, str(tmp_path / "out.bin")],
+        [sys.executable, "-c", SLOW_WRITE, str(tmp_path / "out.bin"), name],
         stdout=subprocess.PIPE,
         text=True,
     )
     assert writer.stdout is not None
     assert writer.stdout.readline().strip() == "writing"
-    writer.send_signal(signal.SIGTERM)
-    assert writer.wait(timeout=10) == 128 + signal.SIGTERM
+    writer.send_signal(number)
+    assert writer.wait(timeout=10) == 128 + number
     assert list(tmp_path.iterdir()) == []
 
 
@@ -971,7 +979,25 @@ def test_the_help_of_gex_sync_run_names_its_flags() -> None:
     for flag in ("--plan-only", "--allow-large-plan", "--abandon"):
         assert flag in words
     assert "This version" not in words
-    assert "a missing record that still answers" in words
+    assert "Carry out the plan an earlier gex sync run wrote" in words
+    assert "within 24 hours of the run's start" in words
+    assert "known records missing from the listing that still answer" in words
+    assert "until its apply" in words
+    assert "only when a request must be made" not in words
+
+
+def test_gex_sync_run_with_the_flag_and_no_run_waiting_is_refused_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _sync_workspace(tmp_path)
+    site = _made_up_site(monkeypatch)
+
+    result = runner.invoke(app, ["sync", "run", str(ws.root), "--allow-large-plan"])
+
+    _assert_one_line(result)
+    assert "no run of gex sync run waits" in result.output
+    assert site.nzgd.requests == []
+    assert not (ws.root / "data" / "nzgd").exists()
 
 
 # gex sync baseline.

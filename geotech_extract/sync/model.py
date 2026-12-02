@@ -58,6 +58,15 @@ WORKING_PHASES = (LIST, COMPARE, PLAN, FETCH, APPLY, CATALOG)
 ENDING_PHASES = (PLANNED, DONE, STOPPED)
 """The phases a run ends in."""
 PHASES = WORKING_PHASES + ENDING_PHASES
+CARRYING_OUT_PHASES = (FETCH, APPLY, CATALOG)
+"""The phases of a run whose plan is final and being carried out: it is not taken
+back to an earlier phase, and an unfinished one is taken up whatever its age."""
+APPLYING_PHASES = (APPLY, CATALOG)
+"""The phases of a run whose plan is being moved into the mirror: it asks nothing
+more of the source, and is finished, never abandoned."""
+TAKEN_UP_WITHIN = 24 * 3600.0
+"""How long after it began, in seconds, a run unfinished before its plan is final
+is taken up; after that it is ended, and a new run lists again."""
 
 KIND_RUN = "run"
 """A run that brings the mirror to what the source lists (``gex sync run``)."""

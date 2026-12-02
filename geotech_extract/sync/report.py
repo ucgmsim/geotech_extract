@@ -3,13 +3,16 @@
 :func:`plan_report` is the report of a run at its plan: written when the
 plan is made, it is the whole report of a plan-only run. :func:`run_report`
 is the report of a run that carries its plan out, written in its place when
-the run ends as done or stops (a plan-only run that stops too). In this
-order, each part only if the run got that far:
+the run begins each phase of carrying it out (``FETCH``, ``APPLY``,
+``CATALOG``: what a run cut off leaves), and when it ends as done or stops (a
+plan-only run that stops too). In this order, each part only if the run got
+that far:
 
-1. the head: the run, when it began, and ``ended as done`` or ``stopped in
-   phase <phase>: <words>``; for a run done, what it did not do (files not
-   fetched, records held back whole, other actions held back); and what
-   the next ``gex sync run`` does;
+1. the head: the run, when it began, and ``ended as done``, ``is under way
+   at phase <phase>`` or ``stopped in phase <phase>: <words>``; for a run
+   done, what it did not do (files not fetched, records held back whole,
+   other actions held back); and what the next ``gex sync run`` does, by the
+   rule of :mod:`~geotech_extract.sync.take_up`;
 2. the counts of the listing (from ``COMPARE`` on);
 3. the plan's summary, with how many of its actions are carried out and
    how many not (from ``PLAN`` on, once the plan is written);
@@ -37,7 +40,16 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from geotech_extract.sync import apply, apply_run, check, common, compare, fetch, model
+from geotech_extract.sync import (
+    apply,
+    apply_run,
+    check,
+    common,
+    compare,
+    fetch,
+    model,
+    take_up,
+)
 from geotech_extract.sync import plan as sync_plan
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action, Run
@@ -47,8 +59,6 @@ _log = logging.getLogger(__name__)
 
 _ORDER = (*model.WORKING_PHASES, model.DONE)
 """The phases a run goes through, in order, and the end of one done."""
-_CARRYING_OUT = (model.FETCH, model.APPLY, model.CATALOG)
-"""The phases of a run whose plan is final: it is taken up whatever its age."""
 _LEFT = (
     compare.NO_LONGER_LISTED,
     compare.FLAGGED_DELETED,
@@ -290,11 +300,11 @@ class _Report:
     store : Store
         The sync's store.
     run : Run
-        The run, at the phase it stopped in, or ``DONE``.
+        The run, at the phase it stopped in or is under way at, or ``DONE``.
     layout : SourceLayout
         The source's folders.
     stopped : str or None
-        Why it stopped; None for a run done.
+        Why it stopped; None for a run done or under way.
     """
 
     def __init__(
@@ -307,13 +317,15 @@ class _Report:
         store : Store
             The sync's store.
         run : Run
-            The run, at the phase it stopped in, or ``DONE``.
+            The run, at the phase it stopped in or is under way at, or
+            ``DONE``.
         layout : SourceLayout
             The source's folders.
         stopped : str or None
-            Why it stopped; None for a run done.
+            Why it stopped; None for a run done or under way.
         """
         self.store, self.run, self.layout, self.stopped = store, run, layout, stopped
+        self.done = run.phase == model.DONE
         run_id = run.run_id
         self.actions = store.actions(run_id)
         self.pending = {seq for seq, _ in store.pending_actions(run_id)}
@@ -363,7 +375,7 @@ class _Report:
             lines += self.what_left()
         if _reached(self.run, model.FETCH):
             lines += self.fetched() + self.not_fetched() + self.checked()
-        if self.stopped is None:
+        if self.done:
             rows = sum(1 for _ in self.store.known_records())
             lines += [""]
             lines += common.wrapped(
@@ -388,7 +400,7 @@ class _Report:
         begun = (
             f"gex sync run: run {run.name} of {common.SOURCE}, begun {run.started_at},"
         )
-        if self.stopped is None:
+        if self.done:
             lines = common.wrapped(f"{begun} ended as done.")
             not_done = self.tally.not_done()
             if not_done:
@@ -397,6 +409,12 @@ class _Report:
                     " and plans them again."
                 )
             return lines + common.wrapped(f"{next_run} lists the source again.")
+        if self.stopped is None:
+            return common.wrapped(
+                f"{begun} is under way at phase {run.phase}. If no"
+                f" {common.RUN_COMMAND} is running now, the run was cut off (a crash,"
+                f" a kill, a closed terminal): {self.taken_up()}"
+            )
         lines = common.wrapped(f"{begun} stopped in phase {run.phase}: {self.stopped}")
         unfinished = self.store.unfinished_run(run.kind)
         if unfinished is None or unfinished.run_id != run.run_id:
@@ -404,19 +422,31 @@ class _Report:
                 f"The run is ended: {next_run} begins a new run, which lists the"
                 " source again."
             )
-        left = (
-            f"The run is left unfinished at phase {run.phase}: {next_run} takes it up"
+        return lines + common.wrapped(
+            f"The run is left unfinished at phase {run.phase}: {self.taken_up()}"
         )
-        if run.phase in _CARRYING_OUT:
-            left += " there, whatever its age"
+
+    def taken_up(self) -> str:
+        """Say what the next run does with this one, left unfinished at its phase.
+
+        Returns
+        -------
+        str
+            The words, by the rule of :mod:`~geotech_extract.sync.take_up`.
+        """
+        phase = self.run.phase
+        words = f"The next {common.RUN_COMMAND} takes it up there"
+        if phase in model.CARRYING_OUT_PHASES:
+            words += ", whatever its age"
         else:
-            left += (
-                " there if it began less than 24 hours before and the configured"
-                " types are its own; else it ends it, and begins a new run"
+            words += (
+                f" if it began less than {take_up.HOURS} hours before and the"
+                " configured types are its own; else it ends it, and begins a new"
+                " run"
             )
-        if run.phase != model.APPLY and run.phase != model.CATALOG:
-            left += f" ({common.RUN_COMMAND} --abandon ends it instead)"
-        return lines + common.wrapped(f"{left}.")
+        if phase not in model.APPLYING_PHASES:
+            words += f" ({take_up.ABANDON_COMMAND} ends it instead)"
+        return f"{words}."
 
     def plan(self) -> list[str]:
         """Sum up the plan, with what of it is done.
@@ -429,7 +459,7 @@ class _Report:
         lines = ["", f"The plan ({common.PLAN_FILE} beside this report):"]
         lines += [f"  {line}" for line in sync_plan.summary(self.actions)]
         done, waiting = len(self.actions) - len(self.pending), len(self.pending)
-        if self.stopped is None:
+        if self.done:
             words = f"{done} carried out; {waiting} held back, left for the next run."
         else:
             words = f"{done} carried out so far; {waiting} not yet."
@@ -564,6 +594,8 @@ class _Report:
                 why = of_record[action.record_id]
             elif self.stopped is not None:
                 why = "not yet: the run stopped before"
+            elif not self.done:
+                why = "not yet"
             elif (action.record_id, action.file_id or "") in notes:
                 why = "fetched, and held back with a move it waits on"
             else:
@@ -612,18 +644,20 @@ class _Report:
 def run_report(
     store: Store, run: Run, layout: SourceLayout, *, stopped: str | None
 ) -> str:
-    """Write the report of a run that carries its plan out, done or stopped.
+    """Write the report of a run that carries its plan out: done, under way or stopped.
 
     Parameters
     ----------
     store : Store
         The sync's store.
     run : Run
-        The run, at the phase it stopped in, or at ``DONE``.
+        The run, at the phase it stopped in or is under way at, or at
+        ``DONE``.
     layout : SourceLayout
         The source's folders.
     stopped : str or None
-        Why it stopped (the error's kind and words); None for a run done.
+        Why it stopped (the error's kind and words); None for a run done or
+        under way.
 
     Returns
     -------
@@ -661,6 +695,25 @@ def write_stopped(
         _log.warning("the report of run %s cannot be written: %s", run.name, failure)
 
 
+def write_under_way(store: Store, run: Run, layout: SourceLayout) -> None:
+    """Write the report of a run under way, in place of its report, or log why not.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The run, at the phase it begins.
+    layout : SourceLayout
+        The source's folders.
+    """
+    try:
+        text = run_report(store, run, layout, stopped=None)
+        common.write_report(layout.run_dir(run.name), text)
+    except Exception as failure:  # noqa: BLE001 - only what a run cut off leaves
+        _log.warning("the report of run %s cannot be written: %s", run.name, failure)
+
+
 def write_done(store: Store, run: Run, layout: SourceLayout) -> str:
     """Write the report of a run done, and say what it did in one line.
 
@@ -669,7 +722,7 @@ def write_done(store: Store, run: Run, layout: SourceLayout) -> str:
     store : Store
         The sync's store.
     run : Run
-        The run, ended as done.
+        The run, its catalog written: it is ended as done right after.
     layout : SourceLayout
         The source's folders.
 

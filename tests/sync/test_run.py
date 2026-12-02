@@ -3,6 +3,7 @@ import dataclasses
 import io
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
@@ -511,22 +512,25 @@ def _knowing(site: Site, record_ids: range) -> None:
         connection.execute("COMMIT")
 
 
+@pytest.mark.parametrize("allow_large_plan", [False, True])
 def test_more_records_missing_than_the_limit_stop_the_run_before_any_is_asked(
-    tmp_path: Path,
+    tmp_path: Path, allow_large_plan: bool
 ) -> None:
     # The reviewer's first probe: an API that counts and lists nothing, and
-    # a store that knows 1,000 records.
+    # a store that knows 1,000 records. With --plan-only the flag changes
+    # nothing.
     site = _site(tmp_path, [])
     _knowing(site, range(1, 1001))
 
     with pytest.raises(SyncStop) as raised:
-        site.run()
+        site.run(allow_large_plan=allow_large_plan)
 
-    words = str(raised.value)
+    words = _flat(str(raised.value))
     assert "1000 known records are missing from the listing" in words
     assert "more than the limit of 20 (source.sync.max_records_gone)" in words
     assert "none was asked for" in words
-    assert "--allow-large-plan" in words
+    assert "raise source.sync.max_records_gone" in words
+    assert "--allow-large-plan" not in words
     assert [request.path for request in site.fake.requests] == [
         "/Investigation/$count",
         "/Investigation",
@@ -561,8 +565,12 @@ def test_a_run_ended_for_too_many_missing_records_is_followed_by_a_new_listing(
         " 20: the listing is in doubt"
     )
     assert site.runs() == [(1, model.STOPPED, note)]
+    site.config = dataclasses.replace(
+        site.config,
+        source_options={**site.config.source_options, "sync": {"max_records_gone": 25}},
+    )
 
-    site.run(allow_large_plan=True)
+    site.run()
 
     again = [request.path for request in site.fake.requests[asked:]]
     assert again[:3] == [
@@ -592,65 +600,49 @@ def test_as_many_records_missing_as_the_limit_are_asked_for(tmp_path: Path) -> N
     assert _kinds(site.plan()) == {(model.MARK, "record first missed"): 20}
 
 
-def test_the_first_missing_record_that_answers_stops_the_run_at_once(
-    tmp_path: Path,
+@pytest.mark.parametrize("allow_large_plan", [False, True])
+def test_missing_records_that_answer_are_kept_and_named_among_the_safeguards(
+    tmp_path: Path, allow_large_plan: bool
 ) -> None:
-    # The reviewer's second probe: the known records all still answer.
-    # (With --allow-large-plan such a record is kept as known instead:
-    # test_run_whole.py.)
+    # The reviewer's second probe: the known records all still answer. A
+    # plan-only run keeps them and names them; the flag changes nothing.
     site = _site(tmp_path, [record(n, "BH") for n in range(1, 6)])
     for n, body in LISTING_OF_NOTHING.items():
         site.fake.answer(n, 200, body=body)
     _knowing(site, range(1, 6))
 
-    with pytest.raises(SyncStop, match="record 1 is known as listed") as raised:
-        site.run()
+    site.run(allow_large_plan=allow_large_plan)
 
-    assert "answers when asked for directly" in str(raised.value)
-    assert "Run 20251124T160000Z-1 is ended" in str(raised.value)
-    assert [request.path for request in site.fake.requests[3:]] == ["/Investigation/1"]
-    assert site.runs() == [
-        (
-            1,
-            model.STOPPED,
-            "record 1 answered when asked for directly: the listing is in doubt",
-        )
+    assert [request.path for request in site.fake.requests[3:]] == [
+        f"/Investigation/{n}" for n in range(1, 6)
     ]
-    assert site.events(1) == ["listed", "stopped"]
+    assert site.runs() == [(1, model.PLANNED, "")]
+    assert site.events(1) == ["listed", *["answers but is not listed"] * 5]
     with Store(site.layout.store) as store:
-        assert store.misses(1) == {1: True}
-
-
-def test_a_run_ended_for_a_missing_record_that_answers_is_followed_by_a_new_listing(
-    tmp_path: Path,
-) -> None:
-    site = _site(tmp_path, [record(n, "CPT") for n in range(1, 6)])
-    for n, body in LISTING_OF_NOTHING.items():
-        site.fake.answer(n, 200, body=body)
-    _knowing(site, range(1, 6))
-    with pytest.raises(SyncStop, match="record 1 is known as listed"):
-        site.run()
-    asked = len(site.fake.requests)
-
-    site.run()
-
-    assert [request.path for request in site.fake.requests[asked:]] == [
-        "/Investigation/$count",
-        "/Investigation",
-        "/Investigation",
-        "/Investigation/$count",
-    ]
-    assert site.fake.pages_asked()[-2:] == [0, 5]
-    assert [(run_id, phase) for run_id, phase, _ in site.runs()] == [
-        (1, model.STOPPED),
-        (2, model.PLANNED),
-    ]
-    assert site.events(2)[0] == "new listing"
+        assert store.misses(1) == {n: True for n in range(1, 6)}
     assert site.plan() == []
+    report = site.report()
     assert (
-        "(record 1 answered when asked for directly: the listing is in doubt);"
-        " this run lists the source again"
-    ) in _flat(site.report())
+        "this plan would be stopped: known records missing from the listing that"
+        " answer when asked for directly: 5 (1, 2, 3, 4, 5); the listing may be"
+        " wrong" in _flat(report)
+    )
+    flag = "--allow-large-plan was given; with --plan-only it changes nothing.\n"
+    assert (flag in report) is allow_large_plan
+    (tmp_path / "unflagged").mkdir()
+    unflagged = _site(tmp_path / "unflagged", [record(n, "BH") for n in range(1, 6)])
+    for n, body in LISTING_OF_NOTHING.items():
+        unflagged.fake.answer(n, 200, body=body)
+    _knowing(unflagged, range(1, 6))
+    unflagged.run()
+    assert unflagged.plan() == site.plan()
+    assert _times_aside(report.replace(flag, "")) == _times_aside(
+        unflagged.report().replace(str(unflagged.run_dir()), str(site.run_dir()))
+    )
+
+
+def _times_aside(text: str) -> str:
+    return re.sub(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z", "<time>", text)
 
 
 def test_an_api_with_no_records_and_a_store_that_knows_none_plans_nothing(

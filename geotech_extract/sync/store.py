@@ -375,8 +375,7 @@ def _carrying_out(phase: str) -> bool:
         True from ``FETCH`` on: the plan is final, and the run is not taken
         back to an earlier phase.
     """
-    order = model.WORKING_PHASES
-    return order.index(phase) >= order.index(model.FETCH)
+    return phase in model.CARRYING_OUT_PHASES
 
 
 def _check_row(

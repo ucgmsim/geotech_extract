@@ -597,3 +597,31 @@ def test_the_report_of_a_plan_is_as_it_was(store: Store, layout: SourceLayout) -
         "\n"
         "The run's log is run.log beside this report.\n"
     )
+
+
+# A run under way.
+
+
+@pytest.mark.parametrize(
+    ("phase", "abandon"),
+    [(model.FETCH, True), (model.APPLY, False), (model.CATALOG, False)],
+)
+def test_the_head_of_a_run_under_way_says_what_a_run_cut_off_becomes(
+    store: Store, layout: SourceLayout, phase: str, abandon: bool
+) -> None:
+    run = _run(store, layout, phase, [_fetch(1, 1)])
+
+    text = _flat(report.run_report(store, run, layout, stopped=None))
+
+    assert text.startswith(
+        f"gex sync run: run {run.name} of nzgd, begun {NOW}, is under way at phase"
+        f" {phase}. If no gex sync run is running now, the run was cut off (a"
+        " crash, a kill, a closed terminal): The next gex sync run takes it up"
+        " there, whatever its age"
+    )
+    assert ("(gex sync run --abandon ends it instead)" in text) is abandon
+    assert "1 fetch: new file" in text
+    assert "0 carried out so far; 1 not yet." in text
+    assert "(mirror/1/a.pdf): not yet" in text
+    assert "The catalog:" not in text
+    assert "ended as done" not in text

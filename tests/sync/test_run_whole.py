@@ -17,6 +17,7 @@ import contextlib
 import csv
 import gzip
 import logging
+import os
 import shutil
 from collections import Counter
 from collections.abc import Generator, Mapping
@@ -45,7 +46,8 @@ from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action, KnownFile
-from geotech_extract.sync.store import Store
+from geotech_extract.sync.store import Store, StoreError
+from geotech_extract.sync.times import utc_seconds, utc_text
 from geotech_extract.sync.transport import Response, Transport
 from geotech_extract.workspace import Workspace
 from tests.sync import prepared
@@ -848,6 +850,19 @@ def _holding_101(site: Site) -> None:
     site.lists(2, (21, "d.pdf"))
 
 
+def _started_at(site: Site, run_id: int) -> str:
+    with Store(site.layout.store) as store:
+        (started_at,) = store.connection_for_tests.execute(
+            "SELECT started_at FROM run WHERE run_id = ?", (run_id,)
+        ).fetchone()
+    return started_at
+
+
+def _deadline(site: Site, run_id: int) -> str:
+    """The time until which the flag is taken for a run: its start and 24 hours."""
+    return utc_text(utc_seconds(_started_at(site, run_id)) + DAY)
+
+
 def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
     tmp_path: Path,
 ) -> None:
@@ -860,21 +875,26 @@ def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
 
     words = str(raised.value)
     assert "stops at its plan, which trips 1 safeguard: files to archive: 101" in words
+    assert str(site.run_dir() / "plan.tsv") in words
     assert str(site.run_dir() / "report.txt") in words
-    assert "--allow-large-plan" in words
+    assert f"--allow-large-plan until {_deadline(site, 1)}" in words
+    assert "gex sync run --abandon drops the run" in words
+    assert "gex sync run --plan-only would end it" in words
     assert site.runs() == [(1, model.PLAN, "")]
     assert len(site.plan()) == len(site.actions()) == 103
     report = _flat(site.report())
-    assert "stopped in phase plan: SyncStop: run" in report
-    assert "files to archive: 101" in report
+    assert f"stopped in phase plan: SyncStop: {_flat(words)}" in report
     assert site.files.requests == []
     assert _tree(site.layout.mirror) == held
     asked = len(site.nzgd.requests)
+    written = (site.run_dir() / "plan.tsv").read_bytes()
 
     site.run(allow_large_plan=True)
 
     assert site.api_paths(asked) == ["/Investigation/2/Files"]
     assert site.runs() == [(1, model.DONE, "")]
+    assert (site.run_dir() / "plan.tsv").read_bytes() == written
+    assert site.pending() == []
     assert _tree(site.layout.mirror) == {"2/d.pdf": content(21)}
     assert len(_tree(site.layout.archive_dir(site.run_name()))) == 102
     assert "safeguards let through" in site.kinds(1)
@@ -885,7 +905,264 @@ def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
     )
 
 
-def test_a_run_given_allow_large_plan_keeps_a_missing_record_that_answers(
+# The flag carries out only a plan an earlier call wrote.
+
+
+def _snapshot(site: Site) -> tuple[object, ...]:
+    """Every file of the source's folder but its lock, and every row of the store."""
+    files = {
+        path: data
+        for path, data in _tree(site.layout.root).items()
+        if not path.startswith(("state/lock", "state/sync.sqlite"))
+    }
+    if not site.layout.store.exists():
+        return files, None
+    with Store(site.layout.store) as store:
+        rows = list(store.connection_for_tests.iterdump())
+    return files, rows
+
+
+def _stopped_at_its_plan(site: Site) -> None:
+    """A first run of the first listing, its 8 fetches over the limit of 0."""
+    _first_listing(site)
+    with pytest.raises(SyncStop, match="stops at its plan"):
+        site.run()
+    assert site.runs() == [(1, model.PLAN, "")]
+
+
+def _too_late(site: Site) -> None:
+    _stopped_at_its_plan(site)
+    site.time.now += 25 * 3600
+
+
+def _looked_at_again(site: Site) -> None:
+    _stopped_at_its_plan(site)
+    site.run(plan_only=True)
+    assert site.runs() == [(1, model.PLANNED, "")]
+
+
+def _ended_in_doubt(site: Site) -> None:
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        for record_id in range(1, 22):
+            prepared.add_known_record(store, record_id)
+    with pytest.raises(SyncStop, match="21 known records are missing"):
+        site.run()
+    assert site.runs()[0][1] == model.STOPPED
+
+
+def _stopped_in_the_listing(site: Site) -> None:
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, sync_run, "list_all")
+        with pytest.raises(_Kill):
+            site.run()
+    assert site.runs() == [(1, model.LIST, "")]
+
+
+@pytest.mark.parametrize(
+    ("before", "found"),
+    [
+        (_too_late, "waits at its plan, but began at"),
+        (_looked_at_again, "no run of gex sync run waits"),
+        (_ended_in_doubt, "no run of gex sync run waits"),
+        (_stopped_in_the_listing, "is at phase list"),
+    ],
+    ids=["25 hours", "plan only between", "ended in doubt", "at its listing"],
+)
+def test_the_flag_without_a_plan_written_before_is_refused_and_asks_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: Any, found: str
+) -> None:
+    site = _site(tmp_path, max_fetched_files=0)
+    before(site)
+    asked = len(site.nzgd.requests), len(site.files.requests)
+    then = _snapshot(site)
+    monkeypatch.delenv("NZGD_API_KEY")
+
+    with pytest.raises(SyncStop) as raised:
+        site.run(allow_large_plan=True)
+
+    words = _flat(str(raised.value))
+    assert "--allow-large-plan carries out the plan" in words
+    assert found in words
+    assert f"gex sync run {site.workspace.root} without it" in words
+    assert "Nothing was asked or changed" in words
+    assert (len(site.nzgd.requests), len(site.files.requests)) == asked
+    assert _snapshot(site) == then
+
+
+def test_the_flag_on_an_empty_root_is_refused_and_makes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NZGD_API_KEY")
+    site = _site(tmp_path)
+    _first_listing(site)
+
+    with pytest.raises(SyncStop, match="no run of gex sync run waits"):
+        site.run(allow_large_plan=True)
+
+    assert not site.layout.root.exists()
+    assert site.nzgd.requests == []
+
+
+def test_the_flag_is_refused_for_a_plan_kept_under_other_types(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, max_fetched_files=0)
+    _stopped_at_its_plan(site)
+    then = _snapshot(site)
+    site.config = RunConfig(
+        source="nzgd",
+        source_options={**site.config.source_options, "types": ["BH"]},
+        parameters={},
+        context={},
+    )
+
+    with pytest.raises(SyncStop, match="kept the files of the types CPT"):
+        site.run(allow_large_plan=True)
+
+    assert _snapshot(site) == then
+
+
+def test_the_flag_within_24_hours_carries_out_the_plan_written_before(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, max_fetched_files=0)
+    _stopped_at_its_plan(site)
+    written = site.actions(1)
+    plan_file = (site.run_dir() / "plan.tsv").read_bytes()
+    asked = len(site.nzgd.requests)
+    site.time.now += 23 * 3600
+
+    site.run(allow_large_plan=True)
+
+    assert site.runs() == [(1, model.DONE, "")]
+    assert all(
+        not path.startswith("/Investigation/$count") for path in site.api_paths(asked)
+    )
+    assert not any(path == "/Investigation" for path in site.api_paths(asked))
+    assert site.actions(1) == written
+    assert (site.run_dir() / "plan.tsv").read_bytes() == plan_file
+    assert site.pending() == []
+    assert len(_tree(site.layout.mirror)) == 8
+
+
+def test_a_plan_made_again_that_is_another_is_written_and_stops_the_flag(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.change(1, 11, content(111))
+    site.config = RunConfig(
+        source="nzgd",
+        source_options={
+            **site.config.source_options,
+            "sync": {"max_archived_files": 0},
+        },
+        parameters={},
+        context={},
+    )
+    site.time.now += 3600
+    with pytest.raises(SyncStop, match="files to archive: 1"):
+        site.run()
+    first = site.plan(2)
+    assert [(a.kind, a.reason) for a in first] == [
+        (model.ARCHIVE, compare.CHANGED_AT_SOURCE),
+        (model.FETCH, compare.CHANGED_AT_SOURCE),
+    ]
+    (site.layout.mirror / "1" / "a.pdf").unlink()
+    asked = len(site.files.requests)
+
+    with pytest.raises(SyncStop) as raised:
+        site.run(allow_large_plan=True)
+
+    words = _flat(str(raised.value))
+    assert "is not the plan written before" in words
+    assert f"until {_deadline(site, 2)}" in words
+    assert site.runs()[-1] == (2, model.PLAN, "")
+    again = site.plan(2)
+    assert again == site.actions(2) != first
+    assert [(a.kind, a.reason) for a in again] == [
+        (model.FETCH, compare.HELD_FILE_MISSING)
+    ]
+    assert site.files.requests[asked:] == []
+    assert "is not the plan written before" in _flat(site.report(2))
+
+    site.run(allow_large_plan=True)
+
+    assert site.runs()[-1] == (2, model.DONE, "")
+    assert (site.layout.mirror / "1" / "a.pdf").read_bytes() == content(111)
+
+
+def test_the_flag_needs_the_stores_plan_and_its_file_to_be_the_plan_made_again(
+    tmp_path: Path,
+) -> None:
+    # The store holds a plan its file does not (the file's write failed):
+    # the flag takes neither for the plan written before.
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.change(1, 11, content(111))
+    site.config = RunConfig(
+        source="nzgd",
+        source_options={
+            **site.config.source_options,
+            "sync": {"max_archived_files": 0},
+        },
+        parameters={},
+        context={},
+    )
+    site.time.now += 3600
+    with pytest.raises(SyncStop, match="files to archive: 1"):
+        site.run()
+    first = site.plan(2)
+    held = site.layout.mirror / "1" / "a.pdf"
+    kept = held.read_bytes()
+    held.unlink()
+
+    def full(path: Path, actions: list[Action]) -> None:
+        raise OSError(28, "made up: no space left on the device")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sync_plan, "write_plan", full)
+        with pytest.raises(OSError, match="no space left"):
+            site.run()
+    assert site.plan(2) == first != site.actions(2)
+    held.write_bytes(kept)
+    asked = len(site.files.requests)
+
+    with pytest.raises(SyncStop, match="is not the plan written before"):
+        site.run(allow_large_plan=True)
+
+    assert site.files.requests[asked:] == []
+    assert site.plan(2) == site.actions(2) == first
+
+    site.run(allow_large_plan=True)
+
+    assert site.runs()[-1] == (2, model.DONE, "")
+    assert held.read_bytes() == content(111)
+
+
+def test_the_flag_on_a_run_at_fetch_takes_it_up_as_without_it(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, fetch, "fetch_all")
+        with pytest.raises(_Kill):
+            site.run()
+    site.time.now += 25 * 3600
+
+    site.run(allow_large_plan=True)
+
+    assert site.runs() == [(1, model.DONE, "")]
+    assert common.EVENT_LET_THROUGH not in site.kinds(1)
+    assert len(_tree(site.layout.mirror)) == 8
+
+
+def test_a_missing_record_that_answers_stops_at_the_plan_and_the_flag_keeps_it(
     tmp_path: Path,
 ) -> None:
     site = _site(tmp_path)
@@ -893,37 +1170,38 @@ def test_a_run_given_allow_large_plan_keeps_a_missing_record_that_answers(
     site.run()
     site.nzgd.hidden.add(2)
     site.time.now += 3600
+
+    with pytest.raises(SyncStop) as raised:
+        site.run()
+
+    words = _flat(str(raised.value))
+    assert (
+        "known records missing from the listing that answer when asked for"
+        " directly: 1 (2)" in words
+    )
+    assert "the listing may be wrong" in words
+    assert site.runs()[-1] == (2, model.PLAN, "")
+    with Store(site.layout.store) as store:
+        assert store.misses(2) == {2: True}
+    answering = [
+        words
+        for kind, record_id, _, words in site.events(2)
+        if kind == common.EVENT_ANSWERS_UNLISTED
+    ]
+    assert len(answering) == 1
+    assert "--allow-large-plan" not in answering[0]
 
     site.run(allow_large_plan=True)
 
     assert site.runs()[-1] == (2, model.DONE, "")
     with Store(site.layout.store) as store:
-        assert store.misses(2) == {2: True}
         (known,) = [k for k in store.known_records() if k.record_id == 2]
     assert known.status == model.LISTED
     assert site.known(2, 21).status == model.HELD
     assert (site.layout.mirror / "2" / "d.pdf").exists()
-    assert (common.EVENT_ANSWERS_UNLISTED, 2) in [
-        (kind, record_id) for kind, record_id, _, _ in site.events(2)
-    ]
     report = site.report()
     assert "Records that answer but are not listed (1):\n  2\n" in report
-
-
-def test_without_allow_large_plan_a_missing_record_that_answers_ends_the_run(
-    tmp_path: Path,
-) -> None:
-    site = _site(tmp_path)
-    _first_listing(site)
-    site.run()
-    site.nzgd.hidden.add(2)
-    site.time.now += 3600
-
-    with pytest.raises(SyncStop, match="record 2 is known as listed"):
-        site.run()
-
-    assert site.runs()[-1][:2] == (2, model.STOPPED)
-    assert "The run is ended" in _flat(site.report(2))
+    assert "Safeguards: 1 tripped, let through by --allow-large-plan" in _flat(report)
 
 
 def test_a_plan_the_engine_refuses_stops_before_any_request_to_the_file_store(
@@ -1265,3 +1543,228 @@ def test_no_key_and_no_store_is_refused_before_anything_is_made(
 
     assert not site.layout.store.exists()
     assert site.nzgd.requests == []
+
+
+# The end of a run, and its report while it carries its plan out (M1, M2).
+
+
+def _killed_after(patch: pytest.MonkeyPatch, owner: object, name: str) -> None:
+    """Make a method or function run, then raise :class:`_Kill`, once."""
+    real = getattr(owner, name)
+
+    def then_killed(*args: Any, **kwargs: Any) -> Any:
+        patch.setattr(owner, name, real)
+        real(*args, **kwargs)
+        raise _Kill(f"made up: killed after {name}")
+
+    patch.setattr(owner, name, then_killed)
+
+
+@pytest.mark.parametrize(
+    ("owner", "name", "after"),
+    [(Store, "clear_listings", False), (Store, "end_run", True)],
+    ids=["at clear_listings", "right after end_run"],
+)
+def test_a_kill_once_the_run_is_done_leaves_its_report_of_a_run_done(
+    tmp_path: Path, owner: object, name: str, after: bool
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        if after:
+            _killed_after(patch, owner, name)
+        else:
+            _stopped_by(patch, owner, name)
+        with pytest.raises(_Kill):
+            site.run()
+
+    assert site.runs() == [(1, model.DONE, "")]
+    report = _flat(site.report())
+    assert "ended as done" in report
+    assert "The catalog: 6 records" in report
+    assert "plan only" not in report
+
+
+def test_a_full_disk_while_the_report_of_a_run_done_is_written_leaves_it_to_finish(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    real = common.write_report
+
+    def full(folder: Path, text: str) -> None:
+        if "ended as done" in _flat(text):
+            raise OSError(28, "made up: no space left on the device")
+        real(folder, text)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(common, "write_report", full)
+        with pytest.raises(OSError, match="no space left"):
+            site.run()
+    assert site.runs() == [(1, model.CATALOG, "")]
+    assert "stopped in phase catalog: OSError" in _flat(site.report())
+
+    site.run()
+
+    assert site.runs() == [(1, model.DONE, "")]
+    assert "ended as done" in _flat(site.report())
+
+
+def test_a_failure_to_clear_the_listings_is_logged_and_the_run_ends_well(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+
+    def refusing(store: Store, keep: int) -> int:
+        raise StoreError("made up: the listings cannot be cleared")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Store, "clear_listings", refusing)
+        site.run()
+
+    assert site.runs() == [(1, model.DONE, "")]
+    assert "8 files fetched" in capsys.readouterr().out
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert "the listings of the runs before cannot be cleared" in log
+
+
+@pytest.mark.parametrize(
+    ("owner", "name", "phase"),
+    [
+        (fetch, "fetch_all", model.FETCH),
+        (apply_run, "apply_run", model.APPLY),
+        (catalog, "write_catalog", model.CATALOG),
+    ],
+)
+def test_a_run_carrying_out_its_plan_has_a_report_that_says_so(
+    tmp_path: Path, owner: object, name: str, phase: str
+) -> None:
+    # What a crash or a closed terminal leaves: the report as it was when the
+    # process died, here read at the moment the phase begins.
+    site = _site(tmp_path)
+    _first_listing(site)
+    seen: list[str] = []
+
+    def looking(*args: Any, **kwargs: Any) -> Any:
+        seen.append(_flat(site.report()))
+        raise _Kill("made up: killed")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(owner, name, looking)
+        with pytest.raises(_Kill):
+            site.run()
+
+    (report,) = seen
+    assert f"is under way at phase {phase}" in report
+    assert "If no gex sync run is running now, the run was cut off" in report
+    assert "plan only" not in report
+    assert "Nothing in the mirror was changed" not in report
+
+
+# What no other test pins (M9).
+
+
+def _at_catalog(site: Site) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, catalog, "write_catalog")
+        with pytest.raises(_Kill):
+            site.run()
+    assert site.runs() == [(1, model.CATALOG, "")]
+
+
+def test_a_run_at_its_catalog_refuses_plan_only_and_abandon_and_needs_no_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    _at_catalog(site)
+    events = site.events(1)
+
+    with pytest.raises(SyncStop, match="--plan-only makes none"):
+        site.run(plan_only=True)
+    with pytest.raises(SyncStop, match="is at phase catalog"):
+        site.run(abandon=True)
+    assert site.events(1) == events
+    asked = len(site.nzgd.requests), len(site.files.requests)
+    monkeypatch.delenv("NZGD_API_KEY")
+
+    site.run()
+
+    assert site.runs() == [(1, model.DONE, "")]
+    assert (len(site.nzgd.requests), len(site.files.requests)) == asked
+
+
+def test_a_stop_of_the_sweep_is_noted_with_its_report(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, fetch, "fetch_all")
+        with pytest.raises(_Kill):
+            site.run()
+    os.mkfifo(site.layout.staging / "made up pipe")
+
+    with pytest.raises(SyncStop, match="neither a file, a symbolic link nor a folder"):
+        site.run()
+
+    assert site.kinds(1)[-1] == common.EVENT_STOPPED
+    assert "stopped in phase fetch: SyncStop: staging holds" in _flat(site.report())
+
+
+def test_a_plan_only_run_that_stops_has_a_report_that_says_so(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, sync_run, "list_all")
+        with pytest.raises(_Kill):
+            site.run(plan_only=True)
+
+    report = _flat(site.report())
+    assert "stopped in phase list: _Kill: made up: killed in list_all" in report
+    assert "The run is left unfinished at phase list" in report
+
+
+def test_abandon_says_so_in_the_runs_log(tmp_path: Path) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, fetch, "fetch_all")
+        with pytest.raises(_Kill):
+            site.run()
+
+    site.run(abandon=True)
+
+    log = (site.run_dir(1) / "run.log").read_text(encoding="utf-8")
+    assert "the run was abandoned by gex sync run --abandon at phase fetch" in log
+
+
+def test_abandon_while_only_a_baseline_waits_points_to_the_baselines(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    site.layout.create()
+    with Store(site.layout.store) as store:
+        store.begin_run(model.KIND_BASELINE, "1.2.3", prepared.NOW, types=TYPES)
+
+    with pytest.raises(SyncStop) as raised:
+        site.run(abandon=True)
+
+    words = str(raised.value)
+    assert "no run of gex sync run is unfinished" in words
+    assert "gex sync baseline --abandon" in words
+
+
+def test_a_run_at_its_plan_24_hours_old_is_ended_and_a_new_one_lists_again(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path, max_fetched_files=0)
+    _stopped_at_its_plan(site)
+    asked = len(site.nzgd.requests)
+    site.time.now += 25 * 3600
+
+    with pytest.raises(SyncStop, match="stops at its plan"):
+        site.run()
+
+    assert site.runs() == [(1, model.STOPPED, "abandoned"), (2, model.PLAN, "")]
+    assert "/Investigation" in site.api_paths(asked)
+    assert site.kinds(2)[0] == sync_run.EVENT_ABANDONED

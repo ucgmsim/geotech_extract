@@ -503,7 +503,8 @@ app.add_typer(sync_app, name="sync")
     "and write the catalog and the run's report. A run that stops is taken up "
     "by the next where it stopped. Files that could not be fetched do not fail "
     "the command: the report names them, and the next run fetches them. The API "
-    "key is read from NZGD_API_KEY, and only when a request must be made.",
+    "key is read from NZGD_API_KEY by a run until its apply: a run taken up at "
+    "its apply or its catalog needs none.",
 )
 def sync_run_command(
     workspace: WorkspaceArgument,
@@ -520,17 +521,22 @@ def sync_run_command(
         bool,
         typer.Option(
             "--allow-large-plan",
-            help="Let a run through, once, that trips a safeguard. Those of the "
-            "plan: more files to archive than max_archived_files, more records "
-            "no longer listed than max_records_gone, a record with files in the "
-            "mirror that left the configured types, a configured type of which "
-            "no record is listed, a held file lost without a copy, more files "
-            "to fetch than max_fetched_files, less room on the disk than twice "
-            "the bytes to fetch. And, before the plan: more known records "
-            "missing from the listing than max_records_gone, which are then all "
-            "asked for; and a missing record that still answers, which is then "
-            "kept as known rather than ending the run. With --plan-only the "
-            "plan's safeguards only show in the report.",
+            help="Carry out the plan an earlier gex sync run wrote and stopped "
+            "at for its safeguards, within 24 hours of the run's start: the run "
+            "is taken up, its plan made again from the same listing, and carried "
+            "out only if it is the plan written before (else the new plan is "
+            "written and the run stops again). Given when no run waits at its "
+            "plan, it is refused and nothing is asked. The safeguards: more "
+            "files to archive than max_archived_files, more records no longer "
+            "listed than max_records_gone, a record with files in the mirror "
+            "that left the configured types, a configured type of which no "
+            "record is listed, a held file lost without a copy, more files to "
+            "fetch than max_fetched_files, less room on the disk than twice the "
+            "bytes to fetch, and known records missing from the listing that "
+            "still answer when asked for directly (kept as known). And more "
+            "known records missing from the listing than max_records_gone end "
+            "the run before any is asked for: raise max_records_gone to have "
+            "them asked. With --plan-only the flag changes nothing.",
         ),
     ] = False,
     abandon: Annotated[
@@ -554,7 +560,7 @@ def sync_run_command(
     plan_only : bool
         Stop once the plan and the report are written.
     allow_large_plan : bool
-        Let a plan through that trips a safeguard.
+        Carry out the plan an earlier call wrote and stopped at.
     abandon : bool
         End the unfinished run, alone.
 
@@ -761,11 +767,15 @@ def run() -> None:
 
     This is the console entry point. It routes log output and warnings
     through the redacting formatter, prints any uncaught exception with
-    secrets removed, and makes a termination signal exit cleanly.
+    secrets removed, and makes a termination signal (SIGTERM, and SIGHUP: a
+    terminal closed) exit cleanly.
     """
     configure_logging()
     sys.excepthook = _redacting_excepthook
     signal.signal(signal.SIGTERM, _exit_on_sigterm)
+    # A terminal closed (SIGHUP) ends a command as SIGTERM does, so that a
+    # run of the sync records its stop.
+    signal.signal(signal.SIGHUP, _exit_on_sigterm)
     # Calling the underlying Click command, not `app()`, keeps Typer from
     # replacing the exception hook installed above.
     typer.main.get_command(app)()

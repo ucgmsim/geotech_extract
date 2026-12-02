@@ -685,27 +685,41 @@ size) is taken to the archive, and its new copy fetched, whether or not
 its name changed too. A known record that the
 listing lacks is asked for directly: if NZGD does not give it, it is
 first missed, and when a run before missed it too, it is no longer
-listed. If NZGD still gives one, the run stops at once, since the
-listing cannot then be trusted; and if more known records are missing
-from the listing than `max_records_gone`, the run stops before it asks
-for any. With `--allow-large-plan` it asks for them all, and a record
-that still gives an answer is kept as known (its files as they are) and
-named in the report. The
+listed. One that NZGD still gives is kept as known (its files as they
+are), and the plan's safeguards name it, since the listing may then be
+wrong. If more known records are missing from the listing than
+`max_records_gone`, the run is ended before it asks for any (the listing
+is in doubt): if that many records have truly left NZGD, raise
+`max_records_gone` for the next run, which lists again and asks for them
+all. The
 safeguards are: more files to archive than
 `max_archived_files`, more records no longer listed than
 `max_records_gone`, a record with files in the mirror that left the
 configured types, a configured type of which the listing gives no record
 (a typo in `types`, or a type NZGD no longer has), a held file that is to
 leave the mirror but is already gone from it, more files to fetch than
-`max_fetched_files`, and less room
-on the disk than twice the bytes to fetch. A run stops at a plan that
-trips one, before anything is fetched or moved, for a person to read the
-plan; the next `gex sync run --allow-large-plan` takes the run up and lets
-it through (the report names what it let through), without listing again.
-A plan the apply would refuse (a folder of the mirror named as the
-archive's own names, say) stops the run there too. A plan-only run is not
-stopped by the safeguards; `--allow-large-plan` is only noted in its
-report.
+`max_fetched_files`, less room
+on the disk than twice the bytes to fetch, and known records missing from
+the listing that NZGD still gives. A run stops at a plan that trips one,
+before anything is fetched or moved, for a person to read `plan.tsv` and
+the report; its one line says where they are and until when the flag below
+is taken. `gex sync run --allow-large-plan`, within 24 hours of the run's
+start, takes the run up and makes its plan again from the same listing
+(asking nothing more of the API than the links of the files to fetch):
+if that plan is the one written before, action for action, it carries it
+out (the report names what it let through); if not (the folder or the
+store changed between the two calls), it writes the new plan in its place
+and stops again, for it to be read. The flag carries out only a plan an
+earlier call wrote: given when no run waits at its plan (none is
+unfinished, it is still listing, it began 24 hours ago or more, or
+`--plan-only` ended it), it is refused, asking nothing and changing
+nothing. Taking up a run past its plan it changes nothing; with
+`--plan-only` it changes nothing either. `gex sync run --abandon` drops a
+run waiting at its plan. Apart from the safeguards, a plan the apply would
+refuse (a folder of the mirror named as the archive's own names, say)
+stops the run at its plan too; the flag does not let it through: the
+folder is mended, or the run abandoned. A plan-only run is not stopped by
+the safeguards; its report lists those its plan trips.
 
 The client asks NZGD's API one request at a time, at most 250 in any
 300 seconds, so a listing of all of NZGD (some 4,500 pages of 50
@@ -721,16 +735,15 @@ tenth in a row stops the run. An answer the
 sync was not built for, or a listing with fewer records than NZGD
 counted both before and after it, stops it too.
 
-A run that stops (a crash, a signal, a closed terminal, a full disk, a
-refusal) is left unfinished, its report saying where and why, and the next
-`gex sync run` takes it up where it stopped: a listing goes on after the
-last record it stored, a file already in staging is not fetched again,
-and no file is moved twice or left under two names. Two stops end the run
-instead, because what is in doubt is its
-listing, which taking it up would only use again: a known record that
-the listing lacks yet NZGD still gives, and more known records missing
-from the listing than `max_records_gone` (both but with
-`--allow-large-plan`). The next `gex sync run` then
+A run that stops (a signal, a closed terminal, a full disk, a refusal) is
+left unfinished, its report saying where and why; one cut off without a
+word (a crash, a kill) leaves its report saying it is under way at its
+phase. The next `gex sync run` takes it up where it stopped: a listing
+goes on after the last record it stored, a file already in staging is not
+fetched again, and no file is moved twice or left under two names. One
+stop ends the run instead, because what is in doubt is its
+listing, which taking it up would only use again: more known records
+missing from the listing than `max_records_gone`. The next `gex sync run` then
 begins a new run that lists the source again, and its report says which
 run was ended and why. An unfinished run that began 24 hours or more
 before is ended as abandoned, and a new one is begun, as is one begun
