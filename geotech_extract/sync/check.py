@@ -12,15 +12,19 @@ copy's and it gives no MD5, or gives ours; else :data:`UPLOAD` if our copy
 is a PDF (its stored name ends ``.pdf``, in any case) of exactly the size
 NZGD lists and the blob is of another length: NZGD wrote its PDFs anew in
 November 2024, and such a copy is the report as it was uploaded (P1 of the
-design); else :data:`DIFFERS`. Our copy's length is its length at its place
-when it is checked (the ``bytes`` of its row, read afresh).
+design); else :data:`DIFFERS`. Our copy's length is the ``bytes`` of its
+row; where the row has none, its length at its place when it is checked.
 
 **What is noted** (:func:`check_held`), by event of the run, with the file's
 record and id: no link (:data:`EVENT_NO_LINK`), our copy not a regular file
 at its place or not readable (:data:`EVENT_COPY_MISSING`), or the blob not
 had (:data:`EVENT_NO_BLOB`, with the words of the
 :class:`~geotech_extract.sync.blobs.BlobError`): no verdict, and the row
-stays as it is, never checked. :data:`SAME`: the row's ``checked_at`` and
+stays as it is, never checked. A copy whose length at its place is not the
+``bytes`` its row has is not the copy the store knows: it is marked to fetch,
+with :data:`EVENT_DIFFERS`, and its blob is not asked for (no verdict could
+make the row true again: its ``bytes`` and ``sha256`` are another copy's).
+:data:`SAME`: the row's ``checked_at`` and
 ``etag`` (the blob's), and :data:`EVENT_SAME`. :data:`UPLOAD`: its
 ``checked_at`` alone (its ``etag`` stays: no blob is the same), and
 :data:`EVENT_UPLOAD`; or, told to replace uploads, as one that differs.
@@ -165,8 +169,9 @@ def check_held(
 ) -> str | None:
     """Check a held file against its blob, and note what was found.
 
-    The blob is asked for once (``Blobs.head``), with ``renew`` for a new
-    link if the file store refuses it. What is noted is the module's.
+    The blob is asked for once at most (``Blobs.head``), with ``renew`` for
+    a new link if the file store refuses it; not for a copy whose length is
+    not the one its row has. What is noted is the module's.
 
     Parameters
     ----------
@@ -193,8 +198,9 @@ def check_held(
     Returns
     -------
     str or None
-        The verdict (:data:`SAME`, :data:`UPLOAD` or :data:`DIFFERS`); None
-        if there is none: no link, no copy, or no blob.
+        The verdict (:data:`SAME`, :data:`UPLOAD` or :data:`DIFFERS`; a copy
+        not of its row's length :data:`DIFFERS`); None if there is none: no
+        link, no copy, or no blob.
 
     Raises
     ------
@@ -229,6 +235,14 @@ def check_held(
         note(EVENT_COPY_MISSING, "our copy is not a regular file at its place")
         return None
     path, ours = copy
+    if known.bytes is not None and known.bytes != ours:
+        store.mark_to_fetch(record_id, file_id)
+        note(
+            EVENT_DIFFERS,
+            "our copy is not of the length the store has: ours"
+            f" {ours} bytes, the store's {known.bytes} bytes",
+        )
+        return DIFFERS
     try:
         head = blobs.head(link, about(record_id, file_id), renew)
     except BlobError as error:

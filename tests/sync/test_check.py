@@ -374,21 +374,52 @@ def test_a_pdf_the_same_as_its_blob_is_noted_without_an_md5(source: Source) -> N
     assert source.events() == [(EVENT_SAME, RECORD, FILE, f"{len(CONTENT)} bytes")]
 
 
-def test_the_length_of_our_copy_is_its_length_at_its_place(source: Source) -> None:
-    source.hold("x.pdf")
-    blob = source.files.put(RECORD, FILE, CONTENT, md5=False)
-    for stale in (None, len(CONTENT) + 7):
-        source.store.connection_for_tests.execute(
-            "UPDATE file SET bytes = ?, checked_at = NULL", (stale,)
+@pytest.mark.parametrize("md5", [True, False])
+@pytest.mark.parametrize("name", ["x.xls", "x.pdf"])
+def test_a_row_without_a_length_is_judged_by_the_length_of_our_copy(
+    source: Source, name: str, md5: bool
+) -> None:
+    source.hold(name)
+    blob = source.files.put(RECORD, FILE, CONTENT, md5=md5)
+    source.store.connection_for_tests.execute("UPDATE file SET bytes = NULL")
+
+    assert source.check(source.row()) == SAME
+
+    assert (source.row().checked_at, source.row().etag) == (NOW, blob.etag)
+    assert source.heads() == 1
+
+
+@pytest.mark.parametrize("md5", [True, False])
+@pytest.mark.parametrize("name", ["x.xls", "x.pdf"])
+def test_a_copy_not_of_the_length_the_store_has_is_marked_without_a_request(
+    source: Source, name: str, md5: bool
+) -> None:
+    # The row says 3000 bytes; the copy, changed in place, is 4000 bytes
+    # equal to the blob.
+    served = bytes(range(250)) * 16
+    source.hold(name, served)
+    source.store.connection_for_tests.execute(
+        "UPDATE file SET bytes = 3000, sha256 = ?", ("5" * 64,)
+    )
+    known = source.row()
+    source.files.put(RECORD, FILE, served, md5=md5)
+
+    assert source.check(known) == DIFFERS
+
+    assert source.files.requests == []
+    assert source.row() == dataclasses.replace(known, status=model.TO_FETCH)
+    assert source.row().checked_at is None
+    assert source.events() == [
+        (
+            EVENT_DIFFERS,
+            RECORD,
+            FILE,
+            (
+                "our copy is not of the length the store has: ours 4000 bytes,"
+                " the store's 3000 bytes"
+            ),
         )
-
-        assert source.check(source.row()) == SAME
-
-    assert source.row().etag == blob.etag
-    # And a copy changed in place, its row still of the blob's length.
-    (source.layout.mirror / str(RECORD) / "x.pdf").write_bytes(SERVED)
-    source.store.connection_for_tests.execute("UPDATE file SET checked_at = NULL")
-    assert source.check(source.row()) == DIFFERS
+    ]
 
 
 def test_an_upload_as_it_was_is_noted_checked_and_left(source: Source) -> None:

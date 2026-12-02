@@ -617,6 +617,27 @@ def test_an_empty_blob_is_an_empty_file_and_an_event_if_listed_above_zero(
     assert site.nzgd.requests == asked
 
 
+def test_an_empty_blobs_listed_size_is_its_first_entrys_and_none_is_no_size(
+    site: Site,
+) -> None:
+    a = site.to_fetch(3, 1, "a.xls", b"")
+    site.listed[3][-1] = listed_file(a, "a.xls", size=None)
+    b = site.to_fetch(3, 2, "b.xls", b"")  # listed 0, then 99
+    site.listed[3].append(listed_file(b, "b again.xls", size=99))
+    c = site.to_fetch(3, 3, "c.xls", b"", listed_size=77)  # listed 77, then 0
+    site.listed[3].append(listed_file(c, "c again.xls", size=0))
+    run = site.begin()
+
+    assert site.fetch(run) == 3
+
+    assert site.events() == [
+        (EVENT_FETCHED, 3, a, "0 bytes"),
+        (EVENT_FETCHED, 3, b, "0 bytes"),
+        (EVENT_FETCHED, 3, c, "0 bytes"),
+        (EVENT_EMPTY, 3, c, "listed as 77 bytes; its blob is empty"),
+    ]
+
+
 # The held files of a record whose links were asked for.
 
 
@@ -743,6 +764,7 @@ def test_a_stop_after_the_note_and_before_the_rename_costs_one_more_download(
 
     assert site.store.fetched(run.run_id) == {(3, a): fetched(site, 3, a, content(1))}
     assert site.staging() == {"3/a.xls.part": content(1)}
+    assert [kind for kind, *_ in site.events()] == []  # the event follows the rename
 
     assert sweep(site.store, run, site.layout) == 1
     assert not (site.layout.staging / "3").exists()
@@ -758,6 +780,10 @@ def test_a_stop_after_the_note_and_before_the_rename_costs_one_more_download(
     }
     assert site.watched.answers == [("GET", a, 200)] * 2 + [("GET", b, 200)]
     assert site.staging() == {"3/a.xls": content(1), "3/b.xls": content(2)}
+    assert site.events() == [
+        (EVENT_FETCHED, 3, a, "3000 bytes"),
+        (EVENT_FETCHED, 3, b, "3000 bytes"),
+    ]
 
 
 def test_a_key_refused_stops_the_phase(site: Site) -> None:
@@ -807,6 +833,7 @@ def test_staged_gives_each_pending_fetch_noted_whose_copy_is_there(
 ) -> None:
     good = site.to_fetch(3, 1, "good.xls")
     short = site.to_fetch(3, 2, "short.xls")
+    long = site.to_fetch(3, 9, "long.xls")
     linked = site.to_fetch(3, 3, "linked.xls")
     absent = site.to_fetch(3, 4, "absent.xls")
     site.to_fetch(3, 5, "unnoted.xls")
@@ -816,6 +843,7 @@ def test_staged_gives_each_pending_fetch_noted_whose_copy_is_there(
     run = site.begin()
     path = site.stage(3, "good.xls", good, content(1))
     site.stage(3, "short.xls", short, content(2)).write_bytes(content(2)[:-1])
+    site.stage(3, "long.xls", long, content(9)).write_bytes(content(9) + b"x")
     # A link and a folder, each noted of its own length: not regular files.
     target = site.stage(3, "linked.xls", linked, content(3))
     target.rename(tmp_path / "elsewhere.xls")
@@ -932,14 +960,62 @@ def test_a_staging_that_is_not_a_folder_stops_the_sweep(
     (tmp_path / "elsewhere" / "kept.txt").write_bytes(b"kept")
     site.layout.staging.symlink_to(tmp_path / "elsewhere")
 
-    with pytest.raises(SyncStop, match="staging"):
+    words = (
+        "staging is not a folder but a symbolic link or a file: nothing is fetched"
+        " into it, nor swept from it, until a person mends it"
+    )
+    with pytest.raises(SyncStop) as stopped:
         sweep(site.store, run, site.layout)
-    with pytest.raises(SyncStop, match="staging"):
+    assert str(stopped.value) == words
+    with pytest.raises(SyncStop) as stopped:
         site.fetch(run)
+    assert str(stopped.value) == words
 
     assert (tmp_path / "elsewhere" / "kept.txt").read_bytes() == b"kept"
     assert site.nzgd.requests == []
     assert site.watched.answers == []
+
+
+def mirror_files(layout: SourceLayout) -> dict[str, bytes]:
+    return {
+        path.relative_to(layout.mirror).as_posix(): path.read_bytes()
+        for path in sorted(layout.mirror.rglob("*"))
+        if path.is_file()
+    }
+
+
+@pytest.mark.parametrize("kind", ["link to the mirror's folder", "file"])
+def test_a_record_folder_of_staging_that_is_not_a_folder_stops_the_fetch(
+    site: Site, kind: str
+) -> None:
+    a = site.to_fetch(3, 1, "a.xls")
+    site.held(3, 2, "b.xls")
+    run = site.begin()
+    record_folder = site.layout.staging / "3"
+    if kind == "file":
+        record_folder.write_bytes(b"left by hand")
+    else:
+        record_folder.symlink_to(site.layout.mirror / "3")
+    before = mirror_files(site.layout)
+
+    # No sweep before the call.
+    with pytest.raises(SyncStop) as stopped:
+        site.fetch(run)
+
+    assert str(stopped.value) == (
+        "staging/3 is not a folder but a symbolic link or a file: nothing is"
+        " fetched into it; the sweep at the start of the next call removes it"
+    )
+    assert mirror_files(site.layout) == before
+    assert [answer for answer in site.watched.answers if answer[1] == a] == []
+    assert site.store.fetched(run.run_id) == {}
+    # As the words say: the sweep removes it (a link not followed), and the
+    # next call fetches.
+    assert sweep(site.store, run, site.layout) == 1
+    assert mirror_files(site.layout) == before
+    assert site.fetch(run) == 1
+    assert site.staging() == {"3/a.xls": content(1)}
+    assert mirror_files(site.layout) == before
 
 
 # [link] Nothing written or logged holds a link.

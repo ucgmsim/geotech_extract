@@ -199,14 +199,21 @@ def _folder_or_none(layout: SourceLayout, path: Path) -> None:
     ------
     SyncStop
         If something is at the name and is not a folder (a symbolic link, a
-        file); its words name it.
+        file); its words name it, and say who mends it: a person, for
+        ``staging`` itself; the sweep at the start of the next call, for a
+        folder in it.
     """
     state = _state(path)
     if state is not None and not stat.S_ISDIR(state.st_mode):
+        named = f"{path.relative_to(layout.root).as_posix()} is not a folder but a"
+        if path == layout.staging:
+            raise SyncStop(
+                f"{named} symbolic link or a file: nothing is fetched into it, nor"
+                " swept from it, until a person mends it"
+            )
         raise SyncStop(
-            f"{path.relative_to(layout.root).as_posix()} is not a folder but a"
-            " symbolic link or a file: nothing is fetched into it, nor swept from"
-            " it, until a person mends it"
+            f"{named} symbolic link or a file: nothing is fetched into it; the"
+            " sweep at the start of the next call removes it"
         )
 
 
