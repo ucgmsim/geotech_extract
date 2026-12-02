@@ -9,6 +9,13 @@ for PDFs, its MD5), or its bytes (:meth:`Blobs.download`, into a file the
 caller names). These requests go to the file store's host, not the API's:
 the API's limiter does not count them, and they carry no key.
 
+A link is checked before it is asked for, the one given and each one
+``renew`` gives: visible ASCII only (no white space, control character or
+other character, which a request line cannot carry), ``https``, and a host
+(with a port that is a number, if it names one). A link that fails is
+:class:`BlobError`, at once, without a request and without counting in the
+row of failures below: it is that file's failure, not the server's.
+
 What an answer means, to either:
 
 - 200 (or, to a download asked to go on, 206) is the blob. It must name its
@@ -145,6 +152,70 @@ def md5_of(path: Path) -> str:
     return base64.b64encode(digest.digest()).decode("ascii")
 
 
+def _visible_ascii(text: str) -> bool:
+    """Tell whether a text holds visible ASCII characters only (``!`` to ``~``).
+
+    Parameters
+    ----------
+    text : str
+        Any text.
+
+    Returns
+    -------
+    bool
+        False if it holds white space, a control character or a character
+        that is not ASCII.
+    """
+    return all("!" <= character <= "~" for character in text)
+
+
+def _askable(url: str) -> bool:
+    """Tell whether a link can be asked for at all.
+
+    Parameters
+    ----------
+    url : str
+        The link.
+
+    Returns
+    -------
+    bool
+        True if it is visible ASCII only (a request line cannot carry white
+        space, a control character or other characters), is ``https``, and
+        names a host, with a port that is a number if it names one.
+    """
+    if not _visible_ascii(url):
+        return False
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises ValueError for a port not a number
+    except ValueError:
+        return False
+    return parts.scheme == "https" and bool(parts.hostname)
+
+
+def _host_of(url: str) -> str:
+    """Name a link's host, for the words of an error or a log line.
+
+    Parameters
+    ----------
+    url : str
+        The link.
+
+    Returns
+    -------
+    str
+        Its host (with its port, without a user), or ``no host`` if it names
+        none that can be read and written as it is.
+    """
+    try:
+        netloc = urlsplit(url).netloc
+    except ValueError:
+        return "no host"
+    host = netloc.rpartition("@")[2]
+    return host if host and _visible_ascii(host) else "no host"
+
+
 def _whole_number(text: str | None) -> int | None:
     """Read a header that gives a number of bytes.
 
@@ -250,6 +321,11 @@ class _Call:
             The caller's words for the file.
         renew : Renew
             Gives a new link for the same file.
+
+        Raises
+        ------
+        BlobError
+            If the link cannot be asked for (see :meth:`_check`).
         """
         self._row = row
         self.method = method
@@ -257,6 +333,24 @@ class _Call:
         self._about = about
         self._renew = renew
         self._refusals = 0
+        self._check()
+
+    def _check(self) -> None:
+        """Refuse a link that cannot be asked for, before any request.
+
+        Such a link would fail as no answer every time, and the tenth would
+        stop the run at the same file each time: it is this file's failure,
+        not the server's, and is not counted in the row.
+
+        Raises
+        ------
+        BlobError
+            If the link is not visible ASCII only, not ``https``, or names
+            no host (or a port that is not a number). Its words name the
+            host, or ``no host``, and nothing else of the link.
+        """
+        if not _askable(self.link.reveal()):
+            raise BlobError(self.say("the link cannot be asked for"))
 
     def say(self, kind: str) -> str:
         """Word what became of the request.
@@ -269,10 +363,10 @@ class _Call:
         Returns
         -------
         str
-            ``<METHOD> <host>: <kind>, <about>``: the link's host only.
+            ``<METHOD> <host>: <kind>, <about>``: the link's host only, or
+            ``no host``.
         """
-        host = urlsplit(self.link.reveal()).netloc.rpartition("@")[2]
-        return f"{self.method} {host}: {kind}, {self._about}"
+        return f"{self.method} {_host_of(self.link.reveal())}: {kind}, {self._about}"
 
     def failed(self, kind: str) -> None:
         """Wait after a failure, or stop at the tenth in a row of the :class:`Blobs`.
@@ -351,7 +445,8 @@ class _Call:
         Raises
         ------
         BlobError
-            At the third 403 of the call, or if no new link is had.
+            At the third 403 of the call, if no new link is had, or if the
+            new link cannot be asked for.
         """
         self._refusals += 1
         if self._refusals >= _MOST_REFUSALS:
@@ -361,6 +456,7 @@ class _Call:
         if link is None:
             raise BlobError(self.say("403 (and no new link)"))
         self.link = link
+        self._check()
 
 
 class _Body:

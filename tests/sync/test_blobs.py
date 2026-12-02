@@ -669,6 +669,142 @@ def test_the_third_403_of_one_call_is_a_blob_error(method: str, part: Path) -> N
     assert len(files.requests) == 5
 
 
+# A link that cannot be asked for.
+
+
+def _unaskable(scheme: str, netloc: str, path: str) -> str:
+    """Make a link the transport cannot send, its query signed."""
+    return f"{scheme}://{netloc}/madeup-container/{path}?sv=2025-01-05&sig={SIGNATURE}"
+
+
+UNASKABLE = [
+    pytest.param(_unaskable("http", HOST, "MadeUpBlob.pdf"), HOST, id="not https"),
+    pytest.param(_unaskable("https", "", "MadeUpBlob.pdf"), "no host", id="no host"),
+    pytest.param(
+        _unaskable("https", "[madeup", "MadeUpBlob.pdf"), "no host", id="a host unread"
+    ),
+    pytest.param(
+        _unaskable("https", "made up.test", "MadeUpBlob.pdf"),
+        "no host",
+        id="white space in the host",
+    ),
+    pytest.param(
+        _unaskable("https", f"{HOST}:port", "MadeUpBlob.pdf"),
+        f"{HOST}:port",
+        id="a port not a number",
+    ),
+    pytest.param(_unaskable("https", HOST, "MadeUp Blob.pdf"), HOST, id="a space"),
+    pytest.param(_unaskable("https", HOST, "MadeUp\tBlob.pdf"), HOST, id="a tab"),
+    pytest.param(_unaskable("https", HOST, "MadeUp\nBlob.pdf"), HOST, id="a new line"),
+    pytest.param(_unaskable("https", HOST, "MadeUp\x00Blob.pdf"), HOST, id="a NUL"),
+    pytest.param(_unaskable("https", HOST, "MadeUp\x7fBlob.pdf"), HOST, id="a DEL"),
+    pytest.param(
+        _unaskable("https", HOST, "MadeUp Blob.pdf"), HOST, id="a no-break space"
+    ),
+    pytest.param(_unaskable("https", HOST, "MadeUpBlobé.pdf"), HOST, id="not ASCII"),
+    pytest.param(
+        " " + _unaskable("https", HOST, "MadeUpBlob.pdf"), HOST, id="a space first"
+    ),
+    pytest.param("", "no host", id="empty"),
+]
+LINK_PIECES = ("madeup-container", "MadeUp", ".pdf", "sv=", "sig=", SIGNATURE, "?")
+"""Pieces of the path and the query of every link in UNASKABLE."""
+
+
+@pytest.mark.parametrize(("link", "host"), UNASKABLE)
+@pytest.mark.parametrize("method", METHODS)
+def test_a_link_that_cannot_be_asked_for_is_its_files_failure(
+    method: str,
+    link: str,
+    host: str,
+    part: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    time, files = _made()
+
+    with pytest.raises(BlobError) as raised:
+        _ask(method, make_blobs(files, time), SignedLink(link), part)
+
+    error = raised.value
+    assert str(error) == f"{method} {host}: the link cannot be asked for, {ABOUT}"
+    assert files.requests == []
+    assert time.sleeps == []
+    assert not part.exists()
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    for text in (str(error), repr(error), caplog.text):
+        for piece in LINK_PIECES:
+            assert piece not in text
+
+
+def test_nine_links_that_cannot_be_asked_for_then_a_good_one_answers(
+    part: Path,
+) -> None:
+    time, files = _made()
+    blobs = make_blobs(files, time)
+
+    for link, _ in [param.values for param in UNASKABLE[:9]]:
+        with pytest.raises(BlobError, match="the link cannot be asked for"):
+            blobs.head(SignedLink(str(link)), ABOUT, never)
+    head = blobs.head(_link(files), ABOUT, never)
+
+    assert head.length == len(CONTENT)
+    assert len(files.requests) == 1
+    assert time.sleeps == []
+
+
+def test_a_link_that_cannot_be_asked_for_leaves_the_row_as_it_was(
+    part: Path,
+) -> None:
+    time, files = _made()
+    for n in range(1, 10):
+        files.answer(n, 503)
+    files.answer(10, 400)
+    files.answer(11, 503)
+    blobs = make_blobs(files, time)
+    with pytest.raises(BlobError, match="400"):
+        blobs.head(_link(files), ABOUT, never)  # nine failures in a row, not ended
+
+    # Not counted: else the first of them would be the tenth, a stop.
+    for link, _ in [param.values for param in UNASKABLE]:
+        with pytest.raises(BlobError, match="the link cannot be asked for"):
+            blobs.download(SignedLink(str(link)), part, ABOUT, never)
+    # Nor ended: the next failure is the tenth.
+    with pytest.raises(SyncStop, match="10 failures in a row"):
+        blobs.head(_link(files), ABOUT, never)
+
+    assert time.sleeps == ROW
+    assert len(files.requests) == 11
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_new_link_that_cannot_be_asked_for_is_a_blob_error(
+    method: str, part: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    time, files = _made()
+    files.answer(1, 403)
+    renewed = []
+
+    def renew() -> SignedLink | None:
+        renewed.append(1)
+        return SignedLink(_unaskable("https", HOST, "MadeUp Blob.pdf"))
+
+    with pytest.raises(BlobError) as raised:
+        _ask(method, make_blobs(files, time), _link(files), part, renew)
+
+    assert str(raised.value) == (
+        f"{method} {HOST}: the link cannot be asked for, {ABOUT}"
+    )
+    assert renewed == [1]
+    assert len(files.requests) == 1
+    assert time.sleeps == []
+    for text in (str(raised.value), repr(raised.value), caplog.text):
+        for piece in LINK_PIECES:
+            assert piece not in text
+
+
 # Failures, and the row of them.
 
 
