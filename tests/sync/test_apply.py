@@ -11,7 +11,7 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -44,7 +44,14 @@ def _now() -> str:
 
 
 def carry_out(
-    store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]
+    store: Store,
+    run: Run,
+    layout: SourceLayout,
+    now: Callable[[], str],
+    *,
+    fetched: Collection[int] | None = None,
+    leave: Collection[int] = (),
+    settle: apply.Settle | None = None,
 ) -> int:
     """The engine, called as the baseline's apply calls it: its run at APPLY.
 
@@ -59,7 +66,9 @@ def carry_out(
         and unfinished.phase != model.APPLY
     ):
         store.set_phase(run.run_id, model.APPLY)
-    return apply.carry_out(store, run, layout, now)
+    return apply.carry_out(
+        store, run, layout, now, fetched=fetched, leave=leave, settle=settle
+    )
 
 
 def _begin(root: Path) -> tuple[SourceLayout, Store, Run]:
@@ -2045,3 +2054,848 @@ def test_it_logs_its_start_its_progress_and_its_end(
         "4 moves made so far",
     ]
     assert messages[-1].startswith("5 actions carried out or found done")
+
+
+# Staged files moved in, and what is held back (plan 4).
+
+FILE_C = "cccccccc-3333-3333-3333-333333333333"
+FILE_D = "dddddddd-4444-4444-4444-444444444444"
+
+
+def fetch(record: int, name: str, file_id: str | None = None) -> Action:
+    return Action(model.FETCH, record, file_id, None, f"mirror/{record}/{name}", "new")
+
+
+def mark(record: int) -> Action:
+    return Action(model.MARK, record, None, None, None, "listed")
+
+
+def everything(layout: SourceLayout) -> dict[str, bytes | str]:
+    """As :func:`files`, with every file under staging/ too."""
+    found = files(layout)
+    for folder, _, names in os.walk(layout.staging):
+        for name in names:
+            path = Path(folder) / name
+            found[path.relative_to(layout.root).as_posix()] = path.read_bytes()
+    return found
+
+
+def staging_folders(layout: SourceLayout) -> set[str]:
+    return {
+        Path(folder).relative_to(layout.root).as_posix()
+        for folder, _, _ in os.walk(layout.staging)
+    }
+
+
+class Settling:
+    """A caller's settle: keeps each call, and marks the seqs done (if asked to)."""
+
+    def __init__(self, store: Store, run: Run, *, marks: bool = True) -> None:
+        self.store, self.run, self.marks = store, run, marks
+        self.calls: list[tuple[int, list[int]]] = []
+
+    def __call__(self, record_id: int, seqs: Sequence[int]) -> None:
+        self.calls.append((record_id, list(seqs)))
+        if self.marks:
+            self.store.settle(self.run.run_id, seqs, NOW)
+
+
+def settled(calls: list[tuple[int, list[int]]]) -> dict[int, list[int]]:
+    """The seqs settled, by record, from the calls of a settle that marks."""
+    by_record: dict[int, list[int]] = {}
+    for record_id, seqs in calls:
+        by_record.setdefault(record_id, []).extend(seqs)
+    return {record_id: sorted(seqs) for record_id, seqs in by_record.items()}
+
+
+@pytest.mark.parametrize("settling", [False, True], ids=["marked", "settled"])
+def test_a_staged_file_is_moved_in_and_its_staging_folder_goes(
+    source: tuple[SourceLayout, Store, Run],
+    monkeypatch: pytest.MonkeyPatch,
+    settling: bool,
+) -> None:
+    layout, store, run = source
+    write(layout, "staging/3/x.pdf", b"fetched")
+    store.set_actions(run.run_id, [mark(3), fetch(3, "x.pdf", FILE_A)])
+    settle = Settling(store, run, marks=False) if settling else None
+    made = count_moves(monkeypatch)
+
+    assert carry_out(store, run, layout, _now, fetched={2}, settle=settle) == 1
+
+    assert everything(layout) == {"mirror/3/x.pdf": b"fetched"}
+    assert [(s.name, t.name) for s, t in made] == [("x.pdf", "x.pdf")]
+    assert staging_folders(layout) == {"staging"}
+    one_name_each(layout)
+    if settle is None:
+        assert pending(store, run) == [1]
+    else:
+        assert settle.calls == [(3, [2])]
+        assert pending(store, run) == [1, 2]
+
+
+def test_a_staged_file_is_moved_onto_the_name_of_the_copy_it_replaces(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/x.pdf", b"old")
+    write(layout, "staging/3/x.pdf", b"new")
+    store.set_actions(
+        run.run_id,
+        [fetch(3, "x.pdf", FILE_A), archive(3, "x.pdf", "replaced", FILE_A)],
+    )
+    made = count_moves(monkeypatch)
+
+    assert carry_out(store, run, layout, _now, fetched={1}) == 2
+
+    assert everything(layout) == {
+        "mirror/3/x.pdf": b"new",
+        f"archive/{RUN}/3/x.pdf": b"old",
+    }
+    assert [
+        (s.relative_to(layout.root).as_posix(), t.relative_to(layout.root).as_posix())
+        for s, t in made
+    ] == [
+        ("mirror/3/x.pdf", f"archive/{RUN}/3/x.pdf"),
+        ("staging/3/x.pdf", "mirror/3/x.pdf"),
+    ]
+    assert manifest(layout) == [
+        HEADER,
+        [f"archive/{RUN}/3/x.pdf", "mirror/3/x.pdf", "replaced", FILE_A, "3"],
+    ]
+    assert staging_folders(layout) == {"staging"}
+    assert pending(store, run) == []
+
+
+def test_a_file_is_renamed_and_a_staged_file_takes_its_old_name(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/a.pdf", b"A")
+    write(layout, "staging/3/a.pdf", b"new")
+    store.set_actions(
+        run.run_id, [fetch(3, "a.pdf", FILE_B), rename(3, "a.pdf", "b.pdf", FILE_A)]
+    )
+    made = count_moves(monkeypatch)
+
+    assert carry_out(store, run, layout, _now, fetched={1}) == 2
+
+    assert everything(layout) == {"mirror/3/a.pdf": b"new", "mirror/3/b.pdf": b"A"}
+    assert [(s.parent.parent.name, s.name, t.name) for s, t in made] == [
+        ("mirror", "a.pdf", "b.pdf"),
+        ("staging", "a.pdf", "a.pdf"),
+    ]
+    one_name_each(layout)
+
+
+def test_two_files_swap_names_and_a_staged_third_comes_in(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/a.pdf", b"A")
+    write(layout, "mirror/3/b.pdf", b"B")
+    write(layout, "staging/3/c.pdf", b"C")
+    store.set_actions(
+        run.run_id,
+        [rename(3, "a.pdf", "b.pdf"), fetch(3, "c.pdf"), rename(3, "b.pdf", "a.pdf")],
+    )
+
+    assert carry_out(store, run, layout, _now, fetched={2}) == 3
+
+    assert everything(layout) == {
+        "mirror/3/a.pdf": b"B",
+        "mirror/3/b.pdf": b"A",
+        "mirror/3/c.pdf": b"C",
+    }
+    one_name_each(layout)
+    assert [record for record, _ in ring_events(store, run)] == [3]
+
+
+def test_a_staging_folder_that_keeps_a_file_stays(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    write(layout, "staging/3/x.pdf", b"fetched")
+    write(layout, "staging/3/y.pdf.0123abcd.part", b"half")
+    store.set_actions(run.run_id, [fetch(3, "x.pdf"), fetch(3, "y.pdf")])
+
+    assert carry_out(store, run, layout, _now, fetched={1}) == 1
+
+    assert everything(layout) == {
+        "mirror/3/x.pdf": b"fetched",
+        "staging/3/y.pdf.0123abcd.part": b"half",
+    }
+    assert pending(store, run) == [2]
+
+
+def _not_fetched(layout: SourceLayout, store: Store, run: Run) -> None:
+    """A fetch that failed; the copy it replaces; a rename onto that copy's name."""
+    write(layout, "mirror/3/x.pdf", b"old A")
+    write(layout, "mirror/3/y.pdf", b"B")
+    write(layout, "mirror/3/z.pdf", b"Z")
+    store.set_actions(
+        run.run_id,
+        [
+            fetch(3, "x v2.pdf", FILE_A),
+            archive(3, "x.pdf", "replaced", FILE_A),
+            rename(3, "y.pdf", "x.pdf", FILE_B),
+            archive(3, "z.pdf", "not listed", FILE_C),
+        ],
+    )
+
+
+def test_a_fetch_not_fetched_holds_back_its_old_copy_and_what_waits_on_its_name(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    _not_fetched(layout, store, run)
+
+    assert apply.held_back(store.pending_actions(run.run_id), set()) == {1, 2, 3}
+    assert carry_out(store, run, layout, _now, fetched=set()) == 1
+
+    assert everything(layout) == {
+        "mirror/3/x.pdf": b"old A",
+        "mirror/3/y.pdf": b"B",
+        f"archive/{RUN}/3/z.pdf": b"Z",
+    }
+    assert pending(store, run) == [1, 2, 3]
+    assert [line[1] for line in manifest(layout)[1:]] == ["mirror/3/z.pdf"]
+    made = count_moves(monkeypatch)
+
+    assert carry_out(store, run, layout, _now, fetched=set()) == 0
+
+    assert made == []
+    assert pending(store, run) == [1, 2, 3]
+
+
+AFTER_THE_OLD_COPY = {
+    "mirror/3/x.pdf": b"B",
+    f"archive/{RUN}/3/x.pdf": b"old A",
+    f"archive/{RUN}/3/z.pdf": b"Z",
+}
+"""The old copy archived by an earlier call, its fetch since lost: what then follows."""
+
+
+def test_an_old_copy_held_back_and_found_archived_is_marked_with_its_line(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A stop after the archive of the old copy, and the staged file lost
+    # since: the archive is marked, as any move found made; it is not held
+    # back, so the rename that waited on its name is carried out; the fetch
+    # waits for the next run.
+    layout, store, run = source
+    _not_fetched(layout, store, run)
+    write(layout, f"archive/{RUN}/3/x.pdf", b"old A")
+    os.unlink(layout.mirror / "3" / "x.pdf")
+    settle = Settling(store, run)
+    made = count_moves(monkeypatch)
+
+    assert apply.check_plan(store, run, layout, fetched=set()) == 3
+    assert carry_out(store, run, layout, _now, fetched=set(), settle=settle) == 3
+
+    assert [(s.name, t.name) for s, t in made] == [
+        ("z.pdf", "z.pdf"),
+        ("y.pdf", "x.pdf"),
+    ]
+    assert everything(layout) == AFTER_THE_OLD_COPY
+    assert manifest(layout)[1:] == [
+        [f"archive/{RUN}/3/x.pdf", "mirror/3/x.pdf", "replaced", FILE_A, "5"],
+        [f"archive/{RUN}/3/z.pdf", "mirror/3/z.pdf", "not listed", FILE_C, "1"],
+    ]
+    assert settle.calls == [(3, [2, 3, 4])]
+    assert pending(store, run) == [1]
+
+    assert carry_out(store, run, layout, _now, fetched=set(), settle=settle) == 0
+
+    assert len(made) == 2
+    assert len(settle.calls) == 1
+
+
+def test_moves_held_back_and_found_made_are_marked(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The old copy archived and a file renamed onto its name by an earlier
+    # call, the fetch's staged file lost since: the folder is a chain made
+    # in part, which is taken up as such; the fetch waits.
+    layout, store, run = source
+    _not_fetched(layout, store, run)
+    write(layout, f"archive/{RUN}/3/x.pdf", b"old A")
+    os.rename(layout.mirror / "3" / "y.pdf", layout.mirror / "3" / "x.pdf")
+    made = count_moves(monkeypatch)
+
+    assert carry_out(store, run, layout, _now, fetched=set()) == 3
+
+    assert [s.name for s, _ in made] == ["z.pdf"]
+    assert everything(layout) == AFTER_THE_OLD_COPY
+    assert pending(store, run) == [1]
+
+
+def test_an_old_copy_held_back_and_found_cut_is_finished_by_an_unlink(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    _not_fetched(layout, store, run)
+    archived = layout.archive_dir(RUN) / "3" / "x.pdf"
+    archived.parent.mkdir(parents=True)
+    os.link(layout.mirror / "3" / "x.pdf", archived)
+    made = count_moves(monkeypatch)
+
+    assert carry_out(store, run, layout, _now, fetched=set()) == 3
+
+    assert [s.name for s, _ in made] == ["z.pdf", "y.pdf"]
+    assert everything(layout) == AFTER_THE_OLD_COPY
+    one_name_each(layout)
+    assert pending(store, run) == [1]
+
+
+def test_what_is_held_back_is_read_from_the_plan_alone() -> None:
+    plan = list(
+        enumerate(
+            [
+                mark(3),
+                fetch(3, "x v2.pdf", FILE_A),
+                archive(3, "x.pdf", "replaced", FILE_A),
+                rename(3, "y.pdf", "x.pdf", FILE_B),
+                fetch(3, "y.pdf", FILE_C),  # fetched, onto a name held
+                archive(3, "w.pdf", "replaced", FILE_C),  # so its old copy stays
+                rename(3, "v.pdf", "w.pdf"),
+                archive(3, "z.pdf", "not listed", FILE_D),
+                fetch(5, "a.pdf", FILE_D),
+                mark(5),
+                fetch(3, "n.pdf", FILE_B),
+                archive(3, "m.pdf"),  # an archive of no file id
+            ],
+            start=1,
+        )
+    )
+
+    assert apply.held_back(plan, {5, 9, 11}, leave={5}) == {2, 3, 4, 5, 6, 7, 9, 10}
+    assert apply.held_back(plan, {2, 5, 9, 11}) == set()
+    assert apply.held_back(plan, {2, 5, 11}) == {9}
+
+
+def test_a_record_left_whole_is_neither_looked_at_nor_moved_nor_marked(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/x.pdf", b"old")
+    write(layout, "mirror/3/a.pdf", b"A")
+    write(layout, "mirror/3/b.pdf", b"another file")
+    write(layout, "staging/3/x.pdf", b"new")
+    write(layout, "staging/3/c.pdf", b"C")
+    write(layout, "mirror/5/p.pdf", b"P")
+    write(layout, "staging/5/q.pdf", b"Q")
+    store.set_actions(
+        run.run_id,
+        [
+            mark(3),
+            archive(3, "x.pdf", "replaced", FILE_A),
+            fetch(3, "x.pdf", FILE_A),
+            rename(3, "a.pdf", "b.pdf"),  # refused, were it looked at
+            fetch(3, "c.pdf"),
+            Action(model.FETCH, 3, None, "staging/3/d.pdf", "mirror/3/d.pdf", "r"),
+            archive(5, "p.pdf"),
+            fetch(5, "q.pdf"),
+        ],
+    )
+    before = everything(layout)
+    settle = Settling(store, run)
+
+    assert apply.check_plan(store, run, layout, fetched={3, 5, 8}, leave={3}) == 2
+    assert (
+        carry_out(store, run, layout, _now, fetched={3, 5, 8}, leave={3}, settle=settle)
+        == 2
+    )
+
+    assert settle.calls == [(5, [7, 8])]
+    assert everything(layout) == {
+        **{key: value for key, value in before.items() if "/5/" not in key},
+        f"archive/{RUN}/5/p.pdf": b"P",
+        "mirror/5/q.pdf": b"Q",
+    }
+    assert pending(store, run) == [1, 2, 3, 4, 5, 6]
+
+
+def test_leave_is_read_only_with_fetched(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    store.set_actions(run.run_id, [fetch(3, "x.pdf")])
+
+    with pytest.raises(ValueError, match="leave"):
+        apply.check_plan(store, run, layout, leave={3})
+    with pytest.raises(ValueError, match="leave"):
+        carry_out(store, run, layout, _now, leave={3})
+
+
+# Refused before any move, naming the record.
+
+
+@pytest.mark.parametrize("how", ["the look", "carry_out"])
+@pytest.mark.parametrize(
+    ("plan", "fetched", "words", "record_id"),
+    [
+        (
+            [Action(model.FETCH, 3, None, "staging/3/x.pdf", "mirror/3/x.pdf", "r")],
+            {2},
+            "action 2 .*has a source",
+            3,
+        ),
+        ([Action(model.FETCH, 3, None, None, None, "r")], {2}, "has no target", 3),
+        (
+            [Action(model.FETCH, 3, None, None, "mirror/4/x.pdf", "r")],
+            {2},
+            r"action 2 \(fetch mirror/4/x.pdf\).*not in its record's folder",
+            3,
+        ),
+        (
+            [Action(model.FETCH, 3, None, None, "mirror/x.pdf", "r")],
+            set(),
+            "not in its record's folder",
+            3,
+        ),
+        (
+            [Action(model.FETCH, 3, None, None, "mirror/3/sub/x.pdf", "r")],
+            {2},
+            "not in its record's folder",
+            3,
+        ),
+        (
+            [Action(model.FETCH, 3, None, None, "staging/3/x.pdf", "r")],
+            {2},
+            "not in its record's folder",
+            3,
+        ),
+        (
+            [Action(model.FETCH, 3, None, None, "mirror/../3/x.pdf", "r")],
+            {2},
+            "not one of the source's folder",
+            3,
+        ),
+        (
+            [Action(model.FETCH, NO_RECORD, None, None, "mirror/x.pdf", "r")],
+            {2},
+            "not in its record's folder",
+            NO_RECORD,
+        ),
+        (
+            [fetch(3, "y.pdf"), fetch(3, "y.pdf")],
+            {2},
+            "action 3 .*the same target as action 2",
+            3,
+        ),
+        (
+            [rename(3, "x.pdf", "y.pdf"), fetch(3, "y.pdf")],
+            set(),
+            "action 3 .*the same target as action 2",
+            3,
+        ),
+        ([fetch(3, "lost.pdf")], {2}, "neither its source .* nor its target", 3),
+        ([fetch(3, "x.pdf")], {2}, "action 2 .*another file", 3),
+        ([fetch(3, "d")], {2}, "action 2 .*not a file or a symbolic link", 3),
+    ],
+    ids=[
+        "a source",
+        "no target",
+        "another record's folder",
+        "directly in the mirror, not fetched",
+        "a folder in a folder",
+        "a target in staging",
+        "a path that leaves",
+        "no record's",
+        "two fetches onto one name",
+        "a rename and a fetch not fetched onto one name",
+        "neither staged nor moved in",
+        "a target held by a file no action moves",
+        "a staged folder",
+    ],
+)
+def test_a_fetch_out_of_place_is_refused_before_any_move_naming_its_record(
+    source: tuple[SourceLayout, Store, Run],
+    plan: list[Action],
+    fetched: set[int],
+    words: str,
+    record_id: int,
+    how: str,
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/x.pdf", b"x")
+    write(layout, "staging/3/x.pdf", b"staged x")
+    write(layout, "staging/3/y.pdf", b"staged y")
+    write(layout, "staging/3/d/inner.pdf", b"inner")
+    store.set_actions(run.run_id, [_first_record(layout), *plan])
+    before = everything(layout)
+
+    with pytest.raises(ApplyStop, match=words) as raised:
+        if how == "the look":
+            apply.check_plan(store, run, layout, fetched=fetched)
+        else:
+            carry_out(store, run, layout, _now, fetched=fetched)
+
+    assert raised.value.record_id == record_id
+    assert everything(layout) == before
+    _nothing_moved(layout, store, run, files(layout))
+
+
+@pytest.mark.parametrize("how", ["the look", "carry_out"])
+@pytest.mark.parametrize(
+    ("place", "record_id"),
+    [("staging", None), ("staging/3", 3), ("mirror", None), ("mirror/3", 3)],
+)
+def test_a_folder_on_the_way_of_a_fetch_that_is_not_one_is_refused(
+    tmp_path: Path,
+    source: tuple[SourceLayout, Store, Run],
+    place: str,
+    record_id: int | None,
+    how: str,
+) -> None:
+    layout, store, run = source
+    write(layout, "staging/3/x.pdf", b"x")
+    store.set_actions(run.run_id, [fetch(3, "x.pdf")])
+    path = layout.root / place
+    outside = tmp_path / "outside"
+    if path.exists():
+        path.rename(outside)
+    else:
+        outside.mkdir()
+    path.symlink_to(outside, target_is_directory=True)
+    before = sorted((folder, names) for folder, _, names in os.walk(tmp_path))
+
+    with pytest.raises(ApplyStop, match=f"{place} is not a folder") as raised:
+        if how == "the look":
+            apply.check_plan(store, run, layout, fetched={1})
+        else:
+            carry_out(store, run, layout, _now, fetched={1})
+
+    assert raised.value.record_id == record_id
+    assert sorted((folder, names) for folder, _, names in os.walk(tmp_path)) == before
+    assert pending(store, run) == [1]
+
+
+def test_a_refusal_of_no_one_records_action_names_no_record(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/x.pdf", b"x")
+    write(layout, f"archive/{RUN}/manifest.tsv", b"not the header\n")
+    store.set_actions(run.run_id, [archive(3, "x.pdf")])
+
+    with pytest.raises(ApplyStop, match="manifest .* is damaged") as raised:
+        carry_out(store, run, layout, _now, fetched=set())
+
+    assert raised.value.record_id is None
+
+
+def test_a_refusal_of_an_archive_or_a_rename_names_its_record(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/5/a.pdf", b"a")
+    write(layout, "mirror/5/b.pdf", b"another file")
+    store.set_actions(run.run_id, [rename(5, "a.pdf", "b.pdf")])
+
+    with pytest.raises(ApplyStop, match="another file") as raised:
+        apply.check_plan(store, run, layout)
+
+    assert raised.value.record_id == 5
+
+
+def test_a_move_that_fails_settles_what_was_carried_out_and_names_its_record(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    write(layout, "mirror/3/x.pdf", b"old")
+    write(layout, "staging/3/x.pdf", b"new")
+    store.set_actions(
+        run.run_id, [archive(3, "x.pdf", "replaced", FILE_A), fetch(3, "x.pdf", FILE_A)]
+    )
+    settle = Settling(store, run)
+    calls = [0]
+    real = fileio.move_new
+
+    def failing(source: Path, target: Path) -> None:
+        calls[0] += 1
+        if calls[0] == 2:
+            raise PermissionError(13, "made-up refusal")
+        real(source, target)
+
+    monkeypatch.setattr(apply, "move_new", failing)
+
+    with pytest.raises(ApplyStop, match=r"action 2 \(fetch .*made-up") as raised:
+        carry_out(store, run, layout, _now, fetched={2}, settle=settle)
+
+    assert raised.value.record_id == 3
+    assert settle.calls == [(3, [1])]
+    assert everything(layout) == {
+        "staging/3/x.pdf": b"new",
+        f"archive/{RUN}/3/x.pdf": b"old",
+    }
+
+
+# Taking up a staged file's move after a stop.
+
+
+def _old_copy_and_staged(layout: SourceLayout, store: Store, run: Run) -> Path:
+    write(layout, "mirror/3/x.pdf", b"old")
+    write(layout, "staging/3/x.pdf", b"new")
+    store.set_actions(
+        run.run_id, [archive(3, "x.pdf", "replaced", FILE_A), fetch(3, "x.pdf", FILE_A)]
+    )
+    archived = layout.archive_dir(RUN) / "3" / "x.pdf"
+    archived.parent.mkdir(parents=True)
+    return archived
+
+
+@pytest.mark.parametrize(
+    ("state", "moves_left"),
+    [
+        ("nothing made", [("mirror", "archive"), ("staging", "mirror")]),
+        ("the archive cut", [("staging", "mirror")]),
+        ("the archive made", [("staging", "mirror")]),
+        ("the fetch cut", []),
+        ("both made, not marked", []),
+    ],
+)
+def test_an_archive_and_a_staged_file_onto_its_name_are_taken_up_at_each_state(
+    source: tuple[SourceLayout, Store, Run],
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    moves_left: list[tuple[str, str]],
+) -> None:
+    layout, store, run = source
+    archived = _old_copy_and_staged(layout, store, run)
+    at, staged = layout.mirror / "3" / "x.pdf", layout.staging / "3" / "x.pdf"
+    if state == "the archive cut":
+        os.link(at, archived)
+    elif state != "nothing made":
+        os.rename(at, archived)
+    if state == "the fetch cut":
+        os.link(staged, at)
+    elif state == "both made, not marked":
+        os.rename(staged, at)
+    made = count_moves(monkeypatch)
+    settle = Settling(store, run)
+
+    assert carry_out(store, run, layout, _now, fetched={2}, settle=settle) == 2
+
+    assert [
+        (s.relative_to(layout.root).parts[0], t.relative_to(layout.root).parts[0])
+        for s, t in made
+    ] == moves_left
+    assert everything(layout) == {
+        "mirror/3/x.pdf": b"new",
+        f"archive/{RUN}/3/x.pdf": b"old",
+    }
+    assert manifest(layout)[1:] == [
+        [f"archive/{RUN}/3/x.pdf", "mirror/3/x.pdf", "replaced", FILE_A, "3"]
+    ]
+    assert staging_folders(layout) == {"staging"}
+    one_name_each(layout)
+    assert settle.calls == [(3, [1, 2])]
+    assert pending(store, run) == []
+
+
+def test_a_settle_that_raises_leaves_the_moves_made_and_is_asked_again(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    _old_copy_and_staged(layout, store, run)
+
+    def refusing(record_id: int, seqs: Sequence[int]) -> None:
+        raise _Crash
+
+    with pytest.raises(_Crash):
+        carry_out(store, run, layout, _now, fetched={2}, settle=refusing)
+
+    after = {"mirror/3/x.pdf": b"new", f"archive/{RUN}/3/x.pdf": b"old"}
+    assert everything(layout) == after
+    assert pending(store, run) == [1, 2]
+    made = count_moves(monkeypatch)
+    settle = Settling(store, run)
+
+    assert carry_out(store, run, layout, _now, fetched={2}, settle=settle) == 2
+
+    assert made == []
+    assert settle.calls == [(3, [1, 2])]
+    assert everything(layout) == after
+    assert len(manifest(layout)) == 2
+
+
+def _staged_kinds(layout: SourceLayout, store: Store, run: Run) -> None:
+    """A plan of every kind of staged move, with what is held back, and its folder."""
+    for relative, content in [
+        ("mirror/3/x.pdf", b"old A"),
+        ("staging/3/x.pdf", b"new A"),
+        ("mirror/3/a.pdf", b"B"),
+        ("staging/3/a.pdf", b"C"),
+        ("mirror/5/p.pdf", b"P"),
+        ("mirror/5/q.pdf", b"Q"),
+        ("staging/5/r.pdf", b"R"),
+        ("staging/7/n.pdf", b"N"),
+        ("mirror/9/m.pdf", b"old D"),
+        ("mirror/11/k.pdf", b"K"),
+        ("staging/11/j.pdf", b"J"),
+    ]:
+        write(layout, relative, content)
+    store.set_actions(
+        run.run_id,
+        [
+            mark(3),
+            fetch(3, "x.pdf", FILE_A),
+            archive(3, "x.pdf", "replaced", FILE_A),
+            rename(3, "a.pdf", "b.pdf", FILE_B),
+            fetch(3, "a.pdf", FILE_C),
+            rename(5, "p.pdf", "q.pdf"),
+            rename(5, "q.pdf", "p.pdf"),
+            fetch(5, "r.pdf"),
+            fetch(7, "n.pdf"),
+            fetch(9, "m.pdf", FILE_D),
+            archive(9, "m.pdf", "replaced", FILE_D),
+            archive(11, "k.pdf"),
+            fetch(11, "j.pdf"),
+        ],
+    )
+
+
+FETCHED = {2, 5, 8, 9, 13}
+LEAVE = {11}
+STAGED_MOVES = 9
+STAGED_END = {
+    "mirror/3/x.pdf": b"new A",
+    "mirror/3/a.pdf": b"C",
+    "mirror/3/b.pdf": b"B",
+    "mirror/5/p.pdf": b"Q",
+    "mirror/5/q.pdf": b"P",
+    "mirror/5/r.pdf": b"R",
+    "mirror/7/n.pdf": b"N",
+    "mirror/9/m.pdf": b"old D",
+    "mirror/11/k.pdf": b"K",
+    "staging/11/j.pdf": b"J",
+    f"archive/{RUN}/3/x.pdf": b"old A",
+}
+
+
+def test_the_plan_of_every_staged_kind_ends_as_expected(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    _staged_kinds(layout, store, run)
+    settle = Settling(store, run)
+    made = count_moves(monkeypatch)
+
+    assert apply.check_plan(store, run, layout, fetched=FETCHED, leave=LEAVE) == 8
+    assert (
+        carry_out(store, run, layout, _now, settle=settle, fetched=FETCHED, leave=LEAVE)
+        == 8
+    )
+
+    assert len(made) == STAGED_MOVES
+    assert everything(layout) == STAGED_END
+    assert staging_folders(layout) == {"staging", "staging/11"}
+    assert [line[1] for line in manifest(layout)[1:]] == ["mirror/3/x.pdf"]
+    assert settle.calls == [(3, [2, 3, 4, 5]), (5, [6, 7, 8]), (7, [9])]
+    assert pending(store, run) == [1, 10, 11, 12, 13]
+
+
+def _finish_staged(
+    layout: SourceLayout, store: Store, run: Run, settle: Settling
+) -> None:
+    """Call again until done; check the end against the uninterrupted call's."""
+    assert (
+        carry_out(store, run, layout, _now, settle=settle, fetched=FETCHED, leave=LEAVE)
+        >= 0
+    )
+    assert everything(layout) == STAGED_END
+    assert staging_folders(layout) == {"staging", "staging/11"}
+    assert [line[1] for line in manifest(layout)[1:]] == ["mirror/3/x.pdf"]
+    assert settled(settle.calls) == {3: [2, 3, 4, 5], 5: [6, 7, 8], 7: [9]}
+    assert pending(store, run) == [1, 10, 11, 12, 13]
+    one_name_each(layout)
+    assert [record for record, _ in ring_events(store, run)] == [5]
+
+
+@pytest.mark.parametrize(
+    "linked", [False, True], ids=["before the move", "between link and unlink"]
+)
+@pytest.mark.parametrize("n", range(1, STAGED_MOVES + 1))
+def test_a_stop_at_any_move_of_a_staged_plan_is_taken_up(
+    source: tuple[SourceLayout, Store, Run],
+    monkeypatch: pytest.MonkeyPatch,
+    n: int,
+    linked: bool,
+) -> None:
+    layout, store, run = source
+    _staged_kinds(layout, store, run)
+    settle = Settling(store, run)
+    crash_at_move(monkeypatch, n, linked=linked)
+    with pytest.raises(_Crash):
+        carry_out(store, run, layout, _now, settle=settle, fetched=FETCHED, leave=LEAVE)
+    monkeypatch.undo()
+
+    _finish_staged(layout, store, run, settle)
+
+
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_a_stop_at_a_settle_of_a_staged_plan_is_taken_up(
+    source: tuple[SourceLayout, Store, Run],
+    monkeypatch: pytest.MonkeyPatch,
+    n: int,
+) -> None:
+    layout, store, run = source
+    _staged_kinds(layout, store, run)
+    settle = Settling(store, run)
+    crash_at_call(monkeypatch, store, "settle", n)
+    with pytest.raises(_Crash):
+        carry_out(store, run, layout, _now, settle=settle, fetched=FETCHED, leave=LEAVE)
+    monkeypatch.undo()
+    asked = settle.calls.pop()
+
+    _finish_staged(layout, store, run, settle)
+    assert asked in settle.calls
+
+
+def test_a_staging_folder_emptied_before_a_failure_goes_when_the_record_ends(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    write(layout, "staging/3/x.pdf", b"new")
+    write(layout, "mirror/3/a.pdf", b"A")
+    store.set_actions(run.run_id, [fetch(3, "x.pdf"), rename(3, "a.pdf", "b.pdf")])
+    calls = [0]
+    real = fileio.move_new
+
+    def failing(source: Path, target: Path) -> None:
+        calls[0] += 1
+        if calls[0] == 2:
+            raise PermissionError(13, "made-up refusal")
+        real(source, target)
+
+    monkeypatch.setattr(apply, "move_new", failing)
+    with pytest.raises(ApplyStop, match="action 2 .*made-up"):
+        carry_out(store, run, layout, _now, fetched={1})
+    assert pending(store, run) == [2]
+    monkeypatch.undo()
+
+    assert carry_out(store, run, layout, _now, fetched={1}) == 1
+
+    assert everything(layout) == {"mirror/3/x.pdf": b"new", "mirror/3/b.pdf": b"A"}
+    assert staging_folders(layout) == {"staging"}
+
+
+def test_the_event_of_a_ring_of_a_record_left_whole_is_passed_by(
+    source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, store, run = source
+    _swap(layout, store, run)
+    crash_at_call(monkeypatch, store, "mark_actions_done", 1)
+    with pytest.raises(_Crash):
+        carry_out(store, run, layout, _now, fetched=set())
+    monkeypatch.undo()
+    assert len(ring_events(store, run)) == 1
+    made = count_moves(monkeypatch)
+
+    assert apply.check_plan(store, run, layout, fetched=set(), leave={3}) == 0
+    assert carry_out(store, run, layout, _now, fetched=set(), leave={3}) == 0
+
+    assert made == []
+    assert files(layout) == SWAPPED
+    assert pending(store, run) == [1, 2]

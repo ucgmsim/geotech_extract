@@ -53,6 +53,44 @@ def test_a_path_that_leaves_the_root_or_the_three_folders_is_refused(
 
 
 @pytest.mark.parametrize(
+    ("target", "staged"),
+    [
+        ("mirror/12/a.pdf", "staging/12/a.pdf"),
+        ("mirror/1/a b.0123abcd.pdf", "staging/1/a b.0123abcd.pdf"),
+    ],
+)
+def test_a_fetched_file_is_staged_beside_its_records_other_fetched_files(
+    target: str, staged: str
+) -> None:
+    assert folder.staged_place(target) == staged
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "mirror/a.pdf",
+        "mirror/abc/a.pdf",
+        "mirror/0/a.pdf",
+        "mirror/012/a.pdf",
+        "mirror/12/sub/a.pdf",
+        "mirror/12/..",
+        "mirror/12/.",
+        "mirror/12/",
+        "mirror/12/a\0.pdf",
+        "staging/12/a.pdf",
+        "archive/x/12/a.pdf",
+        "Mirror/12/a.pdf",
+        "mirror",
+    ],
+)
+def test_a_place_not_of_a_records_file_in_the_mirror_has_no_staged_place(
+    target: str,
+) -> None:
+    with pytest.raises(SyncStop, match="not a place of a record's file in the mirror"):
+        folder.staged_place(target)
+
+
+@pytest.mark.parametrize(
     ("text", "fits"),
     [
         ("a b.pdf", True),

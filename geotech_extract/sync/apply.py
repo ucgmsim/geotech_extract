@@ -1,11 +1,16 @@
-"""Carrying out a plan's archives and renames in the mirror, safely enough to stop anywhere.
+"""Carrying out a plan's moves in the mirror, safely enough to stop anywhere.
 
 :func:`carry_out` carries out the ``ARCHIVE`` and ``RENAME`` actions of a
-run's plan that are not done; ``FETCH`` and ``MARK`` actions are left as they
-are. Nothing is deleted and nothing is overwritten: every move is made by
+run's plan that are not done. Given the fetches whose file is fetched
+(``fetched``), it also moves each such file in, from its place in staging
+(:func:`~geotech_extract.sync.folder.staged_place`), and holds back what
+cannot be carried out yet; without it, ``FETCH`` actions are left as they
+are, and ``MARK`` actions always. Nothing is deleted and nothing is
+overwritten: every move is made by
 :func:`~geotech_extract.fileio.move_new`, which refuses a name that exists;
 a file leaves the mirror only into the archive, at :func:`archive_place`;
-the only thing removed is a record's folder left empty. A symbolic link is
+the only thing removed is a record's folder (of the mirror, or of staging)
+left empty. A symbolic link is
 moved as the link it is, never followed. :func:`check_plan` makes the same
 look at a plan as :func:`carry_out` makes before its first move, changing
 nothing, with any folder standing for ``mirror/``: a plan can be judged
@@ -18,15 +23,19 @@ record's id, nor named as the archive's own names (:data:`MANIFEST`,
 :data:`LOOSE`) in any case, which its place in the archive would share (on a
 copy that does not tell case apart, too); its target is not given (the run
 gives it). A rename's source and target are both in its record's own
-folder, ``mirror/<record>/``. No two actions share a source, nor a target.
-An action that is anything else is refused before any move of the call
-(:class:`ApplyStop`, naming it).
+folder, ``mirror/<record>/``; so is a fetch's target, and a fetch has no
+source (its file is at its staged place). No two actions share a source, nor
+a target (fetches, fetched or not, among them). An action that is anything
+else is refused before any move of the call (:class:`ApplyStop`, naming it,
+and its record: :attr:`ApplyStop.record_id`).
 
 **The order.** Records by ascending id (``NO_RECORD`` first). Within a record,
 the moves form chains: a move goes before the move whose target is its
 source, so that every target is free when its move is made. An archive
 always begins a chain, since nothing is moved into the archive's names. Every
 archive of the record is made first, then the renames, chain after chain. A
+fetched file is moved as a rename is, after the move whose source is its
+target; nothing is moved onto its staged place, so it ends a chain. A
 ring of renames (two files that swap names; three in a ring) is broken by
 first moving its member of the lowest seq aside, to ``<its target>.<8
 hex>.moving`` in the same folder; the event :data:`RING_BROKEN` is committed
@@ -34,13 +43,23 @@ to the store, naming the record and each of the ring's actions by seq, source
 and target; the others are moved round; and the member set aside is moved to
 its target.
 
+**Held back**, given ``fetched``: not moved, not marked, left pending, the
+actions :func:`held_back` names of those not done but the moves the folder
+shows made. A move the folder shows made (a stop fell after it, in a call
+whose fetch was had: an old copy archived, whose new one was lost since) is
+marked done as any move found made, and what waited on it goes ahead. A
+record in ``leave`` is not looked at.
+
 **Marked done** together, a record at a time, after its last move: first
 each archived file's line is appended to ``archive/<run>/manifest.tsv``
 (:data:`MANIFEST_HEADER`, tab-separated) and flushed to disk, then the
-record's folders left empty are removed, then the actions are marked.
+record's folders left empty are removed (in staging too), then the actions
+are marked: by the caller's ``settle`` if it gives one (with the record's
+rows, in one transaction), else in the store.
 
 **Taken up after a stop**, from the folder: the whole plan is judged before
-the first move. A chain is judged from its last move back: the last move
+the first move (a fetched file's move as a rename's). A chain is judged
+from its last move back: the last move
 whose own state shows it was made (its source gone, or its source and target
 one file, the stop having fallen between link and unlink) means every move
 before it was made, its source and target being refilled by the moves after;
@@ -63,7 +82,8 @@ changed under the call) marks the actions carried out so far, but those of a
 ring not yet closed, and stops; nothing after it is moved.
 
 The caller writes the tables ``record`` and ``file``; this writes only the
-actions' marks and the events of rings.
+actions' marks (none, given ``settle``) and the events of rings and of the
+manifest mended.
 """
 
 import logging
@@ -71,7 +91,7 @@ import os
 import re
 import secrets
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -108,8 +128,41 @@ _MOVING = r"\.[0-9a-f]{8}\.moving"
 """What follows a target's name in the name of a file set aside."""
 
 
+Settle = Callable[[int, Sequence[int]], None]
+"""The caller's way to mark a record's actions done: given the record and the
+seqs carried out, it marks them done (and writes the record's rows) in one
+transaction of the store."""
+
+
 class ApplyStop(SyncStop):
-    """Raised when a plan cannot be carried out safely; its words name the action."""
+    """Raised when a plan cannot be carried out safely; its words name the action.
+
+    Parameters
+    ----------
+    words : str
+        Why, naming the action.
+    record_id : int or None
+        The record of the action the words name; None if they name no one
+        record's action (the archive's manifest, a folder shared by records).
+
+    Attributes
+    ----------
+    record_id : int or None
+        As given.
+    """
+
+    def __init__(self, words: str, *, record_id: int | None = None) -> None:
+        """Make the stop.
+
+        Parameters
+        ----------
+        words : str
+            Why, naming the action.
+        record_id : int or None
+            The record of the action the words name, if one record's.
+        """
+        super().__init__(words)
+        self.record_id = record_id
 
 
 def archive_place(run: Run, source: str) -> str:
@@ -272,13 +325,14 @@ def _named(seq: int, action: Action) -> str:
     -------
     str
         ``action <seq> (<kind> <source> -> <target>)``, without the target
-        if it has none.
+        if it has none; for a fetch, ``action <seq> (fetch <target>)``.
     """
-    where = (
-        action.source
-        if action.target is None
-        else f"{action.source} -> {action.target}"
-    )
+    if action.kind == model.FETCH:
+        where = action.target
+    elif action.target is None:
+        where = action.source
+    else:
+        where = f"{action.source} -> {action.target}"
     return f"action {seq} ({action.kind} {where})"
 
 
@@ -313,14 +367,14 @@ def _in_its_folder(record_id: int, path: str, *, rename: bool) -> bool:
 
 
 def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
-    """Check an archive's or a rename's paths, and give its move.
+    """Check an archive's, a rename's or a fetch's paths, and give its move.
 
     Parameters
     ----------
     seq : int
         Its place in the plan.
     action : Action
-        The action, an archive or a rename.
+        The action, an archive, a rename or a fetch.
     run : Run
         The run.
     root : Path
@@ -329,43 +383,69 @@ def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
     Returns
     -------
     _Move
-        Its move.
+        Its move; a fetch's is from its staged place
+        (:func:`~geotech_extract.sync.folder.staged_place`) to its target.
 
     Raises
     ------
     ApplyStop
-        If a path is missing, out of place, or would leave the source's
-        folder; if an archive has a target, or its source is in a folder of
-        the mirror named as the archive's own names (:data:`MANIFEST`,
-        :data:`LOOSE`) in any case, which would then share them; if a
-        rename's target is its source; or if a field of an archive's line of
-        the manifest holds a tab or a line break.
+        Naming the action's record: if a path is missing, out of place, or
+        would leave the source's folder; if a fetch has a source; if an
+        archive has a target, or its source is in a folder of the mirror
+        named as the archive's own names (:data:`MANIFEST`, :data:`LOOSE`)
+        in any case, which would then share them; if a rename's target is
+        its source; or if a field of an archive's line of the manifest holds
+        a tab or a line break.
     """
     named = _named(seq, action)
-    if action.source is None:
-        raise ApplyStop(f"{named} has no source")
-    if action.kind == model.ARCHIVE:
-        if action.target is not None:
-            raise ApplyStop(
-                f"{named} has a target; an archive's place is given by the run"
-            )
-        target = None
-    elif action.target is None:
-        raise ApplyStop(f"{named} has no target")
-    else:
-        target = action.target
-    rename = target is not None
-    for path in (action.source, target):
-        if path is None:
-            continue
+    record_id = action.record_id
+
+    def check(path: str, *, rename: bool) -> None:
+        """Refuse a path that leaves the source's folder or its record's folder.
+
+        Parameters
+        ----------
+        path : str
+            The path.
+        rename : bool
+            Whether only a record's own folder may hold it.
+        """
         try:
             folder.resolve(root, path)
         except SyncStop as error:
-            raise ApplyStop(f"{named}: {error}") from error
-        if not _in_its_folder(action.record_id, path, rename=rename):
+            raise ApplyStop(f"{named}: {error}", record_id=record_id) from error
+        if not _in_its_folder(record_id, path, rename=rename):
             raise ApplyStop(
-                f"{named}: {path} is not in its record's folder of the mirror"
+                f"{named}: {path} is not in its record's folder of the mirror",
+                record_id=record_id,
             )
+
+    if action.kind == model.FETCH:
+        if action.source is not None:
+            raise ApplyStop(
+                f"{named} has a source; a fetched file comes from its place in staging",
+                record_id=record_id,
+            )
+        if action.target is None:
+            raise ApplyStop(f"{named} has no target", record_id=record_id)
+        check(action.target, rename=True)
+        return _Move(seq, action, folder.staged_place(action.target), action.target)
+    if action.source is None:
+        raise ApplyStop(f"{named} has no source", record_id=record_id)
+    if action.kind == model.ARCHIVE:
+        if action.target is not None:
+            raise ApplyStop(
+                f"{named} has a target; an archive's place is given by the run",
+                record_id=record_id,
+            )
+        target = None
+    elif action.target is None:
+        raise ApplyStop(f"{named} has no target", record_id=record_id)
+    else:
+        target = action.target
+    for path in (action.source, target):
+        if path is not None:
+            check(path, rename=target is not None)
     if target is None:
         parts = action.source.split("/")
         reserved = _RESERVED.get(parts[1].casefold()) if len(parts) == 3 else None
@@ -373,7 +453,8 @@ def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
             raise ApplyStop(
                 f"{named}: mirror/{parts[1]} is named as {reserved}, a"
                 " name the archive keeps for its own: the folder must be renamed"
-                " before the mirror can hold it"
+                " before the mirror can hold it",
+                record_id=record_id,
             )
         target = archive_place(run, action.source)
         fields = [target, action.source, action.reason]
@@ -382,10 +463,11 @@ def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
         if not all(folder.one_field(each) for each in fields):
             raise ApplyStop(
                 f"{named}: a field of its line of the manifest holds a tab or a"
-                " line break"
+                " line break",
+                record_id=record_id,
             )
     elif target == action.source:
-        raise ApplyStop(f"{named} renames a file to its own name")
+        raise ApplyStop(f"{named} renames a file to its own name", record_id=record_id)
     return _Move(seq, action, action.source, target)
 
 
@@ -408,7 +490,9 @@ def _lstat(path: Path) -> os.stat_result | None:
         return None
 
 
-def _look(path: Path, where: str, named: str) -> os.stat_result | None:
+def _look(
+    path: Path, where: str, named: str, record_id: int | None
+) -> os.stat_result | None:
     """Read a name's own state before any move, stopping at what cannot be read.
 
     Parameters
@@ -419,6 +503,8 @@ def _look(path: Path, where: str, named: str) -> os.stat_result | None:
         The name, relative to the source's folder, for the words.
     named : str
         The action that reads it, for the words.
+    record_id : int or None
+        The record the stop names, if one record's.
 
     Returns
     -------
@@ -435,7 +521,8 @@ def _look(path: Path, where: str, named: str) -> os.stat_result | None:
         return _lstat(path)
     except OSError as error:
         raise ApplyStop(
-            f"{named}: {where} cannot be read: {error}; nothing was moved"
+            f"{named}: {where} cannot be read: {error}; nothing was moved",
+            record_id=record_id,
         ) from error
 
 
@@ -458,7 +545,8 @@ def _movable(state: os.stat_result, step: _Step) -> None:
     if not (stat.S_ISREG(state.st_mode) or stat.S_ISLNK(state.st_mode)):
         raise ApplyStop(
             f"{_named(step.move.seq, step.move.action)}: its source {step.source}"
-            " is not a file or a symbolic link; nothing was moved"
+            " is not a file or a symbolic link; nothing was moved",
+            record_id=step.move.action.record_id,
         )
 
 
@@ -524,9 +612,10 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
             The name's own state; None if nothing has that name.
         """
         named = _named(step.move.seq, step.move.action)
+        record_id = step.move.action.record_id
         if source:
-            return _look(step.source_path, step.source, named)
-        return _look(step.target_path, step.target, named)
+            return _look(step.source_path, step.source, named, record_id)
+        return _look(step.target_path, step.target, named, record_id)
 
     made = 0
     for index in range(len(steps) - 1, -1, -1):
@@ -544,18 +633,21 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
         if index == made - 1:
             raise ApplyStop(
                 f"{named}: neither its source {step.source} nor its target"
-                f" {step.target} is there; nothing was moved"
+                f" {step.target} is there; nothing was moved",
+                record_id=step.move.action.record_id,
             )
         raise ApplyStop(
             f"{named}: {step.target} is not there, though a move after it was"
-            " made; nothing was moved"
+            " made; nothing was moved",
+            record_id=step.move.action.record_id,
         )
     if made == 0 and look(steps[0], source=False) is not None:
         first = steps[0]
         raise ApplyStop(
             f"{_named(first.move.seq, first.move.action)}: its target"
             f" {first.target} is there, another file that no action of the plan"
-            " moves; nothing was moved"
+            " moves; nothing was moved",
+            record_id=first.move.action.record_id,
         )
     cut = made > 0 and look(steps[made - 1], source=True) is not None
     return made, cut
@@ -632,6 +724,63 @@ def _ring_words(moves: list[_Move]) -> str:
     )
 
 
+def held_back(
+    plan: Sequence[tuple[int, Action]],
+    fetched: Collection[int],
+    leave: Collection[int] = (),
+) -> set[int]:
+    """Give the actions of a plan that are held back: not moved, not marked.
+
+    Held back: every action of a record in ``leave``; a fetch not in
+    ``fetched``; the archive of the same record and file id as a fetch held
+    back (the copy it would replace stays where it is); and, until none is
+    added, every move whose target is the source of a move held back. The
+    plan alone decides. :func:`carry_out` gives it the actions not done but
+    those the folder shows made, which it marks done as any move found
+    made: what waited only on one of them is then not held back.
+
+    Parameters
+    ----------
+    plan : Sequence[tuple[int, Action]]
+        The actions not done, each with its seq (``Store.pending_actions``).
+    fetched : Collection[int]
+        The seqs of the fetches whose file is fetched.
+    leave : Collection[int]
+        The records held back whole.
+
+    Returns
+    -------
+    set[int]
+        The seqs held back.
+    """
+    actions = dict(plan)
+    onto: dict[str, list[int]] = {}
+    archives: dict[tuple[int, str | None], list[int]] = {}
+    for seq, action in plan:
+        if action.kind in (model.RENAME, model.FETCH) and action.target is not None:
+            onto.setdefault(action.target, []).append(seq)
+        elif action.kind == model.ARCHIVE and action.file_id is not None:
+            archives.setdefault((action.record_id, action.file_id), []).append(seq)
+    waiting = [
+        seq
+        for seq, action in plan
+        if action.record_id in leave
+        or (action.kind == model.FETCH and seq not in fetched)
+    ]
+    held: set[int] = set()
+    while waiting:
+        seq = waiting.pop()
+        if seq in held:
+            continue
+        held.add(seq)
+        action = actions[seq]
+        if action.kind == model.FETCH:
+            waiting += archives.get((action.record_id, action.file_id), [])
+        elif action.kind in (model.ARCHIVE, model.RENAME) and action.source is not None:
+            waiting += onto.get(action.source, [])
+    return held
+
+
 class _Failed(Exception):  # noqa: N818 - a move that failed, with its step
     """Raised by a move that fails, with the step.
 
@@ -673,6 +822,13 @@ class _Carrier:
         Gives the time, in UTC.
     mirror : Path or None
         The folder a plan's ``mirror/`` names; the source's mirror if None.
+    fetched : Collection[int] or None
+        The seqs of the fetches whose file is fetched; None to pass every
+        fetch by and hold nothing back.
+    leave : Collection[int]
+        The records held back whole; only with ``fetched``.
+    settle : Settle or None
+        Marks a record's actions done; the store's marks if None.
     """
 
     def __init__(
@@ -683,6 +839,9 @@ class _Carrier:
         now: Callable[[], str],
         *,
         mirror: Path | None = None,
+        fetched: Collection[int] | None = None,
+        leave: Collection[int] = (),
+        settle: Settle | None = None,
     ) -> None:
         """Begin.
 
@@ -700,17 +859,35 @@ class _Carrier:
             The folder a plan's ``mirror/`` names; the source's mirror if
             None. Every other path (the archive's) is under the source's
             folder.
+        fetched : Collection[int] or None
+            The seqs of the fetches whose file is fetched; None to pass
+            every fetch by and hold nothing back.
+        leave : Collection[int]
+            The records held back whole; only with ``fetched``.
+        settle : Settle or None
+            Marks a record's actions done; the store's marks if None.
+
+        Raises
+        ------
+        ValueError
+            If ``leave`` is given without ``fetched``.
         """
+        if fetched is None and leave:
+            raise ValueError("leave is read only with fetched: give both")
         self.store = store
         self.run = run
         self.root = layout.root
         self.mirror = layout.mirror if mirror is None else mirror
         self.now = now
+        self.fetched = None if fetched is None else frozenset(fetched)
+        self.leave = frozenset(leave)
+        self.settle = settle
         self.manifest = layout.archive_dir(run.name) / MANIFEST
         self.moves_made = 0
         self.marked = 0
         self.in_manifest: set[str] = set()
         self.torn: tuple[int, int] | None = None
+        self.staged_records: set[int] = set()
 
     def path(self, relative: str) -> Path:
         """Find a plan's path, its words checked.
@@ -887,12 +1064,14 @@ class _Carrier:
         self.torn = None
 
     def survey(self) -> list[_Record]:
-        """Check the run's archives and renames, and judge them from the folder.
+        """Check the run's moves, and judge them from the folder.
 
         Returns
         -------
         list[_Record]
-            The records, by id, with their chains and rings.
+            The records, by id, with their chains and rings; given
+            ``fetched``, without what is held back (:func:`held_back` of the
+            actions not done, less the moves the folder shows made).
 
         Raises
         ------
@@ -900,43 +1079,72 @@ class _Carrier:
             If an action is refused (also a done one, or two that share a
             source or a target), an event of a ring broken matches no ring of
             the plan, or the folder is in a state no stop could have left.
-            Nothing is moved.
+            Nothing is moved. The actions of a record in ``leave`` are not
+            looked at.
         """
-        pending = {seq for seq, _ in self.store.pending_actions(self.run.run_id)}
+        pending_actions = self.store.pending_actions(self.run.run_id)
+        pending = {seq for seq, _ in pending_actions}
+        fetched = self.fetched
+        kinds = (model.ARCHIVE, model.RENAME)
+        if fetched is not None:
+            kinds += (model.FETCH,)
         plan = [
             _checked(seq, action, self.run, self.root)
             for seq, action in enumerate(self.store.actions(self.run.run_id), start=1)
-            if action.kind in (model.ARCHIVE, model.RENAME)
+            if action.kind in kinds and action.record_id not in self.leave
         ]
         for end in ("source", "target"):
             first: dict[str, _Move] = {}
             for move in plan:
+                if end == "source" and move.action.kind == model.FETCH:
+                    continue
                 other = first.setdefault(getattr(move, end), move)
                 if other is not move:
                     raise ApplyStop(
                         f"{_named(move.seq, move.action)} has the same {end} as"
-                        f" action {other.seq}"
+                        f" action {other.seq}",
+                        record_id=move.action.record_id,
                     )
-        moves = [move for move in plan if move.seq in pending]
+        self.staged_records = {
+            move.action.record_id for move in plan if move.action.kind == model.FETCH
+        }
+        moves = [
+            move
+            for move in plan
+            if move.seq in pending
+            and (move.action.kind != model.FETCH or move.seq in (fetched or ()))
+        ]
         self.check_folders(moves)
         broken = self.ring_events(plan)
         by_record: dict[int, list[_Move]] = {}
         for move in moves:
             by_record.setdefault(move.action.record_id, []).append(move)
-        records = []
+        records: dict[int, _Record] = {}
+        chains_judged: list[tuple[_Record, list[_Move], list[_Step], int, bool]] = []
         for record_id in sorted(by_record):
-            record = _Record(record_id)
+            record = records[record_id] = _Record(record_id)
             chains, rings = _chains_and_rings(by_record[record_id])
             for chain in chains:
                 steps = [self.step(move, move.source, move.target) for move in chain]
-                made, cut = _judge(steps)
-                record.units.append(_Unit(chain, steps, made - cut, cut))
+                chains_judged.append((record, chain, steps, *_judge(steps)))
             for ring in rings:
                 noted = (record_id, _ring_words(ring)) in broken
                 record.units.append(self.judge_ring(ring, noted=noted))
+        held: set[int] = set()
+        if fetched is not None:
+            # A move the folder shows made is not held back, nor what waits on it.
+            made = {
+                move.seq for _, chain, _, n, _ in chains_judged for move in chain[:n]
+            }
+            plan_left = [pair for pair in pending_actions if pair[0] not in made]
+            held = held_back(plan_left, fetched, self.leave)
+        for record, chain, steps, n, cut in chains_judged:
+            end = next((i for i, m in enumerate(chain) if m.seq in held), len(chain))
+            if end:
+                record.units.append(_Unit(chain[:end], steps[:end], n - cut, cut))
+        for record in records.values():
             record.units.sort(key=lambda unit: min(move.seq for move in unit.moves))
-            records.append(record)
-        return records
+        return [record for record in records.values() if record.units]
 
     def look(self) -> list[_Record]:
         """Check the plan, judge it from the folder, and read the manifest.
@@ -962,9 +1170,9 @@ class _Carrier:
         """Refuse a folder on the way of a move that is not a real folder.
 
         For every move, ``mirror``, the folder of its source and of its
-        target, and for an archive ``archive`` and ``archive/<run>``, must
-        each be a folder by its own state (not a symbolic link, not a file)
-        where it is there; each is read once.
+        target, for an archive ``archive`` and ``archive/<run>``, and for a
+        fetched file ``staging``, must each be a folder by its own state (not
+        a symbolic link, not a file) where it is there; each is read once.
 
         Parameters
         ----------
@@ -975,9 +1183,10 @@ class _Carrier:
         ------
         ApplyStop
             If one is not a folder, or cannot be read, naming the first action
-            whose way it is on.
+            whose way it is on, and its record if the folder is one record's.
         """
         first: dict[str, _Move] = {}
+        shared = {"mirror", "staging", "archive", f"archive/{self.run.name}"}
         for move in moves:
             places = [
                 "mirror",
@@ -986,16 +1195,20 @@ class _Carrier:
             ]
             if move.action.kind == model.ARCHIVE:
                 places += ["archive", f"archive/{self.run.name}"]
+            elif move.action.kind == model.FETCH:
+                places.append("staging")
             for place in places:
                 first.setdefault(place, move)
         for place in sorted(first, key=lambda place: (place.count("/"), place)):
             move = first[place]
             named = _named(move.seq, move.action)
-            state = _look(self.place(place), place, named)
+            record_id = None if place in shared else move.action.record_id
+            state = _look(self.place(place), place, named, record_id)
             if state is not None and not stat.S_ISDIR(state.st_mode):
                 raise ApplyStop(
                     f"{named}: {place} is not a folder (it is a symbolic link, or a"
-                    " file); nothing was moved"
+                    " file); nothing was moved",
+                    record_id=record_id,
                 )
 
     def ring_events(self, plan: list[_Move]) -> set[tuple[int | None, str]]:
@@ -1004,7 +1217,8 @@ class _Carrier:
         Parameters
         ----------
         plan : list[_Move]
-            Every archive and rename of the plan, done or not, by seq.
+            Every move of the plan, done or not, by seq, but those of a
+            record in ``leave``, whose events are passed by.
 
         Returns
         -------
@@ -1028,13 +1242,14 @@ class _Carrier:
         }
         broken = set()
         for _, kind, record_id, _, words in self.store.events(self.run.run_id):
-            if kind != RING_BROKEN:
+            if kind != RING_BROKEN or record_id in self.leave:
                 continue
             if (record_id, words) not in rings:
                 raise ApplyStop(
                     f"the event {RING_BROKEN!r} of record {record_id} ({words})"
                     " matches no ring of renames of the plan: the plan was changed"
-                    " after a ring of it was broken; nothing was moved"
+                    " after a ring of it was broken; nothing was moved",
+                    record_id=record_id,
                 )
             broken.add((record_id, words))
         return broken
@@ -1066,6 +1281,7 @@ class _Carrier:
         holder, name = first.target.rsplit("/", 1)
         pattern = re.compile(re.escape(name) + _MOVING)
         named = _named(first.seq, first.action)
+        record_id = first.action.record_id
         try:
             with os.scandir(self.path(holder)) as entries:
                 aside = sorted(
@@ -1075,34 +1291,40 @@ class _Carrier:
             aside = []
         except OSError as error:
             raise ApplyStop(
-                f"{named}: {holder} cannot be read: {error}; nothing was moved"
+                f"{named}: {holder} cannot be read: {error}; nothing was moved",
+                record_id=record_id,
             ) from error
         if len(aside) > 1:
-            raise ApplyStop(f"{named}: two files are set aside for it: {aside}")
+            raise ApplyStop(
+                f"{named}: two files are set aside for it: {aside}",
+                record_id=record_id,
+            )
         if aside:
             steps = self.ring_steps(ring, f"{holder}/{aside[0]}")
             made, cut = _judge(steps)
             return _Unit(ring, steps, made - cut, cut, words, noted)
         if noted:
             for move in ring:
-                if _look(self.path(move.source), move.source, named) is None:
+                if _look(self.path(move.source), move.source, named, record_id) is None:
                     raise ApplyStop(
                         f"{_named(move.seq, move.action)}: the ring of renames it is"
-                        f" part of was closed, but {move.source} is not there"
+                        f" part of was closed, but {move.source} is not there",
+                        record_id=record_id,
                     )
             return _Unit(ring, [], 0, ring_words=words, noted=True)
         for move in ring:
-            state = _look(self.path(move.source), move.source, named)
+            state = _look(self.path(move.source), move.source, named, record_id)
             if state is None:
                 raise ApplyStop(
                     f"{_named(move.seq, move.action)}: its source is not there, and"
                     " the ring of renames it is part of was never begun; nothing"
-                    " was moved"
+                    " was moved",
+                    record_id=record_id,
                 )
             _movable(state, self.step(move, move.source, move.target))
         while True:
             parked = f"{first.target}.{secrets.token_hex(4)}.moving"
-            if _look(self.path(parked), parked, named) is None:
+            if _look(self.path(parked), parked, named, record_id) is None:
                 break
         return _Unit(
             ring, self.ring_steps(ring, parked), 0, ring_words=words, noted=False
@@ -1170,7 +1392,8 @@ class _Carrier:
                 f"{_named(step.move.seq, step.move.action)}: cannot move"
                 f" {step.source} to {step.target}: {failed.error}; the actions"
                 " carried out before it are marked done, and nothing after it is"
-                " moved"
+                " moved",
+                record_id=step.move.action.record_id,
             ) from failed.error
         self.finish(record, emptied=True)
 
@@ -1218,13 +1441,16 @@ class _Carrier:
     def finish(self, record: _Record, *, emptied: bool) -> None:
         """Write the lines of a record's archived files and mark its actions done.
 
+        They are marked by the caller's settle if it gave one, else in the
+        store.
+
         Parameters
         ----------
         record : _Record
             The record.
         emptied : bool
             Whether its moves are all made, so that its folders left empty
-            are removed.
+            (in the mirror, and in staging) are removed.
 
         Raises
         ------
@@ -1254,13 +1480,14 @@ class _Carrier:
             if lines:
                 _append(self.manifest, lines)
             if emptied:
-                for place in sorted(
-                    {
-                        move.source.rsplit("/", 1)[0]
-                        for move in done
-                        if move.action.kind == model.ARCHIVE
-                    }
-                ):
+                places = {
+                    move.source.rsplit("/", 1)[0]
+                    for move in done
+                    if move.action.kind == model.ARCHIVE
+                }
+                if record.record_id in self.staged_records:
+                    places.add(f"staging/{record.record_id}")
+                for place in sorted(places):
                     if place != "mirror":
                         _remove_if_empty(self.path(place))
         except OSError as error:
@@ -1272,9 +1499,11 @@ class _Carrier:
             move.source for move in done if move.action.kind == model.ARCHIVE
         )
         if done:
-            self.store.mark_actions_done(
-                self.run.run_id, [move.seq for move in done], self.now()
-            )
+            seqs = [move.seq for move in done]
+            if self.settle is None:
+                self.store.mark_actions_done(self.run.run_id, seqs, self.now())
+            else:
+                self.settle(record.record_id, seqs)
             self.marked += len(done)
 
 
@@ -1325,7 +1554,7 @@ def _append(manifest: Path, lines: list[str]) -> None:
 
 
 def _remove_if_empty(path: Path) -> None:
-    """Remove a folder of the mirror if it is empty, and flush its parent.
+    """Remove a folder of the mirror or of staging if it is empty, and flush its parent.
 
     Parameters
     ----------
@@ -1358,22 +1587,30 @@ def _no_time() -> str:
 
 
 def check_plan(
-    store: Store, run: Run, layout: SourceLayout, *, mirror: Path | None = None
+    store: Store,
+    run: Run,
+    layout: SourceLayout,
+    *,
+    mirror: Path | None = None,
+    fetched: Collection[int] | None = None,
+    leave: Collection[int] = (),
 ) -> int:
-    """Look at the archives and renames of a run's plan as :func:`carry_out` does first.
+    """Look at the moves of a run's plan as :func:`carry_out` does first.
 
     The same code as :func:`carry_out` runs before its first move: every
-    archive and rename of the plan is checked (its paths in place, an
-    archive without a target and not from a folder named as the archive's
-    own names, no two actions with one source or one target, the fields of
-    its manifest line), the events of rings broken
+    archive and rename of the plan (and fetch, given ``fetched``) is
+    checked (its paths in place, an archive without a target and not from a
+    folder named as the archive's own names, a fetch without a source, no
+    two actions with one source or one target, the fields of its manifest
+    line), the events of rings broken
     must match rings of the plan, the folders on the way of the moves still
     to be made must be folders, each chain and ring is judged from the
     folder (a source that is not a file or a symbolic link, a target held
     by a file no action moves, ...), and the archive's manifest, if it is
     there, is read. Nothing is changed: no folder is made, the manifest is
     not cut or written, nothing is marked, and no event is written. The
-    run's phase is not looked at.
+    run's phase is not looked at; nor are the actions of a record in
+    ``leave``.
 
     Parameters
     ----------
@@ -1387,27 +1624,42 @@ def check_plan(
     mirror : Path or None
         The folder that stands for ``mirror/`` (a folder to adopt, before it
         is moved in); the source's mirror if None.
+    fetched : Collection[int] or None
+        As :func:`carry_out` takes it.
+    leave : Collection[int]
+        As :func:`carry_out` takes it.
 
     Returns
     -------
     int
-        How many archives and renames are still to be carried out.
+        How many actions :func:`carry_out` would carry out or find done.
 
     Raises
     ------
     ApplyStop
         If :func:`carry_out` would refuse the plan before its first move, in
-        its words.
+        its words, naming the record as it would.
+    ValueError
+        If ``leave`` is given without ``fetched``.
     """
-    carrier = _Carrier(store, run, layout, _no_time, mirror=mirror)
+    carrier = _Carrier(
+        store, run, layout, _no_time, mirror=mirror, fetched=fetched, leave=leave
+    )
     records = carrier.look()
     return sum(len(unit.moves) for record in records for unit in record.units)
 
 
 def carry_out(
-    store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]
+    store: Store,
+    run: Run,
+    layout: SourceLayout,
+    now: Callable[[], str],
+    *,
+    fetched: Collection[int] | None = None,
+    leave: Collection[int] = (),
+    settle: Settle | None = None,
 ) -> int:
-    """Carry out the archives and renames of a run's plan that are not done.
+    """Carry out the moves of a run's plan that are not done.
 
     Parameters
     ----------
@@ -1416,15 +1668,26 @@ def carry_out(
     run : Run
         The run, unfinished, at phase ``APPLY`` (as the store has it).
     layout : SourceLayout
-        The source's folders; the mirror and the archive are on one
-        filesystem.
+        The source's folders; the mirror, the archive and staging are on
+        one filesystem.
     now : Callable[[], str]
         Gives the time, in UTC, for the marks and the events.
+    fetched : Collection[int] or None
+        The seqs of the plan's fetches whose file is fetched, in staging (or
+        moved in before a stop): each is moved in. None to pass every fetch
+        by and hold nothing back, as the baseline does.
+    leave : Collection[int]
+        The records held back whole: nothing of them is looked at, moved or
+        marked. Only with ``fetched``.
+    settle : Settle or None
+        Called with a record and the seqs of its actions carried out, in
+        place of the store's marks; None to mark them in the store.
 
     Returns
     -------
     int
-        How many actions it carried out or found done, and marked done.
+        How many actions it carried out or found done, and marked done (or
+        handed to ``settle``).
 
     Raises
     ------
@@ -1434,6 +1697,8 @@ def carry_out(
         state no stop could have left (nothing is moved); or if a move fails
         (what was carried out before it is marked done, and nothing after it
         is moved).
+    ValueError
+        If ``leave`` is given without ``fetched``.
     """
     unfinished = store.unfinished_run(run.kind)
     if unfinished is None or unfinished.run_id != run.run_id:
@@ -1447,13 +1712,14 @@ def carry_out(
             f" out only at phase {model.APPLY}, which a run reaches once its plan"
             " is final; nothing was moved"
         )
-    carrier = _Carrier(store, run, layout, now)
+    carrier = _Carrier(
+        store, run, layout, now, fetched=fetched, leave=leave, settle=settle
+    )
     records = carrier.look()
     carrier.mend()
     total = sum(len(unit.moves) for record in records for unit in record.units)
-    _log.info(
-        "carrying out %d actions of run %s (archives and renames)", total, run.name
-    )
+    kinds = "archives and renames" if fetched is None else "with fetched files"
+    _log.info("carrying out %d actions of run %s (%s)", total, run.name, kinds)
     for record in records:
         carrier.carry(record)
     _log.info(

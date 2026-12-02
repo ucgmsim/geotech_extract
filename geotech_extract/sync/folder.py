@@ -2,7 +2,8 @@
 
 A plan names a file by its path relative to the source's folder, with ``/``
 between the parts: ``mirror/<record>/<name>`` (:func:`place`),
-``archive/<run>/...``, ``staging/<record>/<name>``. :func:`resolve` turns
+``archive/<run>/...``, ``staging/<record>/<name>`` (:func:`staged_place`, where
+a file fetched for a place of the mirror waits). :func:`resolve` turns
 such a path into one under the source's folder, and refuses any other.
 
 :func:`scan` reads the names in the mirror once, and stops at what the sync
@@ -63,6 +64,42 @@ def place(record_id: int, stored_name: str) -> str:
         ``mirror/<record>/<stored name>``.
     """
     return f"mirror/{record_id}/{stored_name}"
+
+
+def staged_place(target: str) -> str:
+    """Give the place in staging of a file fetched for a place of the mirror.
+
+    Parameters
+    ----------
+    target : str
+        Its place in the mirror, ``mirror/<record>/<name>``.
+
+    Returns
+    -------
+    str
+        ``staging/<record>/<name>``.
+
+    Raises
+    ------
+    SyncStop
+        If the place is not that of a file in a record's folder of the
+        mirror: three parts, the first ``mirror``, the second a record's id
+        in decimal (:func:`record_of`), the last not empty, ``.`` or ``..``,
+        and no NUL.
+    """
+    parts = target.split("/")
+    if (
+        len(parts) != 3
+        or parts[0] != "mirror"
+        or record_of(parts[1]) == NO_RECORD
+        or parts[2] in ("", ".", "..")
+        or "\0" in target
+    ):
+        raise SyncStop(
+            f"{target!r} is not a place of a record's file in the mirror: no fetched"
+            " file is staged for it"
+        )
+    return "/".join(["staging", *parts[1:]])
 
 
 def resolve(root: Path, relative: str) -> Path:
