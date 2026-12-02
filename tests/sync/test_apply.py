@@ -9,7 +9,9 @@ leave things; or by a state of the folder prepared by hand.
 
 import logging
 import os
+import random
 import re
+import shutil
 import stat
 from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path
@@ -3314,3 +3316,216 @@ def test_after_a_stop_the_record_begun_is_named_and_none_once_taken_up(
     assert begun == (set() if first_of_its_record and not linked else {record})
     assert _begun(store, run, layout, FETCHED) == set()
     assert everything(layout) == STAGED_END
+
+
+# Fix round 2: a record has begun only where the folder proves a move.
+
+
+def _p6(layout: SourceLayout, store: Store, run: Run, case: str) -> None:
+    """The reviewer's probe P6: nothing moved; record 3's staged file lost."""
+    same = case == "the new bytes as the old"
+    write(layout, "mirror/3/x.pdf", b"same" if same else b"old X")
+    write(layout, "staging/3/x.pdf", b"same" if same else b"new X")
+    write(layout, "mirror/5/k.pdf", b"K")
+    store.set_actions(
+        run.run_id,
+        [
+            archive(3, "x.pdf", "replaced", FILE_A),
+            fetch(3, "x.pdf", FILE_A),
+            archive(5, "k.pdf"),
+        ],
+    )
+    if case == "staging a file":
+        for path in sorted(layout.staging.rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        layout.staging.rmdir()
+        layout.staging.write_bytes(b"x")
+    else:
+        (layout.staging / "3" / "x.pdf").unlink()
+
+
+@pytest.mark.parametrize(
+    "case", ["the staged file lost", "staging a file", "the new bytes as the old"]
+)
+def test_a_fetch_whose_staged_file_is_lost_has_not_begun_and_its_record_is_left(
+    source: tuple[SourceLayout, Store, Run], case: str
+) -> None:
+    layout, store, run = source
+    _p6(layout, store, run, case)
+    words = (
+        "staging is not a folder"
+        if case == "staging a file"
+        else "x.pdf is not there, though a move after it was made"
+    )
+
+    assert _begun(store, run, layout, {2}) == set()
+    with pytest.raises(ApplyStop, match=words) as refused:
+        carry_out(store, run, layout, _now, fetched={2})
+    assert "has begun" not in str(refused.value)
+    assert carry_out(store, run, layout, _now, fetched={2}, leave={3}) == 1
+
+    assert pending(store, run) == [1, 2]
+    assert files(layout) == {
+        "mirror/3/x.pdf": b"same" if case == "the new bytes as the old" else b"old X",
+        f"archive/{RUN}/5/k.pdf": b"K",
+    }
+
+
+def test_actions_on_one_place_make_no_chain_that_reads_as_begun(
+    source: tuple[SourceLayout, Store, Run],
+) -> None:
+    # A plan the look refuses (a fetch onto a name a ring holds) and a stale
+    # fetched: kept, the first two would read as a rename then a fetch, made.
+    layout, store, run = source
+    write(layout, "mirror/3/a.pdf", b"A")
+    write(layout, "mirror/3/b.pdf", b"B")
+    store.set_actions(
+        run.run_id,
+        [fetch(3, "a.pdf"), rename(3, "a.pdf", "b.pdf"), rename(3, "b.pdf", "a.pdf")],
+    )
+
+    assert _begun(store, run, layout, {1}) == set()
+    with pytest.raises(ApplyStop, match="the same target as action 1") as refused:
+        apply.check_plan(store, run, layout, fetched={1})
+    assert refused.value.record_id == 3
+    assert apply.check_plan(store, run, layout, fetched={1}, leave={3}) == 0
+
+
+def _untouched_site(
+    layout: SourceLayout, store: Store, run: Run, rng: random.Random
+) -> set[int]:
+    """A random plan on a folder where no move was ever made, then changed by
+    hand (staged files removed; files of the mirror removed or files put on
+    free targets; record folders swapped; staging made a file); the fetched a
+    caller would give: the fetches whose staged file is there, or whose target
+    holds its bytes."""
+    files: dict[str, bytes] = {}
+    actions: list[Action] = []
+    counter = iter(range(10**6))
+
+    def content() -> bytes:
+        return f"content {next(counter)}".encode()
+
+    for record in sorted(rng.sample(range(1, 30), rng.randint(2, 5))):
+        names = iter(f"r{record}-n{k}.pdf" for k in range(100))
+        for _ in range(rng.randint(1, 4)):
+            kind = rng.choice(
+                ["archive", "rename", "chain", "ring", "replace", "new", "away"]
+            )
+            if kind == "archive":
+                x = next(names)
+                files[f"mirror/{record}/{x}"] = content()
+                actions.append(archive(record, x))
+            elif kind == "rename":
+                x, y = next(names), next(names)
+                files[f"mirror/{record}/{x}"] = content()
+                actions.append(rename(record, x, y))
+            elif kind == "chain":
+                x, y, z = next(names), next(names), next(names)
+                files[f"mirror/{record}/{x}"] = content()
+                files[f"mirror/{record}/{y}"] = content()
+                actions += [rename(record, x, y), rename(record, y, z)]
+            elif kind == "ring":
+                x, y = next(names), next(names)
+                files[f"mirror/{record}/{x}"] = content()
+                files[f"mirror/{record}/{y}"] = content()
+                actions += [rename(record, x, y), rename(record, y, x)]
+            elif kind == "replace":
+                x, file_id = (
+                    next(names),
+                    f"{next(counter):08x}-0000-0000-0000-000000000000",
+                )
+                files[f"mirror/{record}/{x}"] = old = content()
+                files[f"staging/{record}/{x}"] = (
+                    old if rng.random() < 0.3 else content()
+                )
+                actions += [
+                    archive(record, x, "replaced", file_id),
+                    fetch(record, x, file_id),
+                ]
+            elif kind == "new":
+                x = next(names)
+                files[f"staging/{record}/{x}"] = content()
+                actions.append(fetch(record, x))
+            else:
+                x, y = next(names), next(names)
+                files[f"mirror/{record}/{x}"] = content()
+                files[f"staging/{record}/{x}"] = content()
+                actions += [rename(record, x, y), fetch(record, x)]
+    rng.shuffle(actions)
+    for relative, data in files.items():
+        write(layout, relative, data)
+    store.set_actions(run.run_id, actions)
+    staged = {
+        a.target.replace("mirror/", "staging/", 1)
+        for a in actions
+        if a.kind == model.FETCH and a.target is not None
+    }
+    for relative in sorted(staged & set(files)):
+        if rng.random() < 0.4:
+            (layout.root / relative).unlink()
+    # Files of the mirror removed, or files put on free targets, not both: a
+    # source removed with files on every target up to it is, by names, a chain
+    # made (a limit of names, not of the engine).
+    by_hand = rng.choice(["removed", "put on targets", "neither"])
+    for relative in sorted(files):
+        if (
+            by_hand == "removed"
+            and relative.startswith("mirror/")
+            and rng.random() < 0.2
+        ):
+            (layout.root / relative).unlink()
+    for action in actions:
+        target = action.target
+        if (
+            by_hand == "put on targets"
+            and target is not None
+            and action.kind != model.ARCHIVE
+            and rng.random() < 0.3
+            and not (layout.root / target).exists()
+        ):
+            write(layout, target, content())
+    records = sorted({a.record_id for a in actions})
+    if len(records) > 1 and rng.random() < 0.2:
+        one, other = (layout.mirror / str(r) for r in rng.sample(records, 2))
+        for path in (one, other):
+            path.mkdir(exist_ok=True)
+        one.rename(layout.mirror / "swapping")
+        other.rename(one)
+        (layout.mirror / "swapping").rename(other)
+    if rng.random() < 0.1:
+        shutil.rmtree(layout.staging)
+        layout.staging.write_bytes(b"not a folder")
+    fetched = set()
+    for seq, action in enumerate(actions, start=1):
+        if action.kind != model.FETCH or action.target is None:
+            continue
+        place = action.target.replace("mirror/", "staging/", 1)
+        at_target = layout.root / action.target
+        if (layout.root / place).is_file() or (
+            at_target.is_file() and at_target.read_bytes() == files[place]
+        ):
+            fetched.add(seq)
+    return fetched
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_where_no_move_was_ever_made_no_record_has_begun_and_each_can_be_left(
+    tmp_path: Path, seed: int
+) -> None:
+    layout, store, run = _begin(tmp_path / "nzgd")
+    with store:
+        fetched = _untouched_site(layout, store, run, random.Random(seed))
+
+        assert _begun(store, run, layout, fetched) == set()
+        leave: set[int] = set()
+        for _ in range(40):
+            try:
+                apply.check_plan(store, run, layout, fetched=fetched, leave=leave)
+                break
+            except ApplyStop as refused:
+                assert "has begun" not in str(refused)
+                if refused.record_id is None:
+                    break
+                assert refused.record_id not in leave
+                leave.add(refused.record_id)

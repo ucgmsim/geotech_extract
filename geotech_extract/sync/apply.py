@@ -96,6 +96,7 @@ import os
 import re
 import secrets
 import stat
+from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -668,13 +669,15 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
 
 
 def _made_quietly(steps: list[_Step]) -> int:
-    """Find how many moves of a chain the folder shows made, never stopping.
+    """Find how many moves of a chain the folder proves made, never stopping.
 
     The test of :func:`_judge`, from the chain's last move back: a move whose
     source is gone and target there, or whose source and target are one
-    file, means it and every move before it were made. Nothing else is
-    checked, and a name that cannot be read is taken for one not moved:
-    where :func:`_judge` does not stop, the two agree.
+    file, means it and every move before it were made, if every move before
+    it shows its target too; else it proves nothing, and the moves before it
+    are judged. A name that cannot be read is taken for one not moved, and a
+    target that cannot be read for one not there: where :func:`_judge` does
+    not stop, the two agree.
 
     Parameters
     ----------
@@ -686,6 +689,25 @@ def _made_quietly(steps: list[_Step]) -> int:
     int
         How many of its moves the folder shows made (the last perhaps cut).
     """
+
+    def there(step: _Step) -> bool:
+        """Tell whether a step's target is there, one that cannot be read not.
+
+        Parameters
+        ----------
+        step : _Step
+            The step.
+
+        Returns
+        -------
+        bool
+            Whether its target is there.
+        """
+        try:
+            return _lstat(step.target_path) is not None
+        except OSError:
+            return False
+
     for index in range(len(steps) - 1, -1, -1):
         step = steps[index]
         try:
@@ -693,7 +715,11 @@ def _made_quietly(steps: list[_Step]) -> int:
             target = _lstat(step.target_path)
         except OSError:
             continue
-        if target is not None and (source is None or _one_file(source, target)):
+        if (
+            target is not None
+            and (source is None or _one_file(source, target))
+            and all(there(before) for before in steps[:index])
+        ):
             return index + 1
     return 0
 
@@ -1316,7 +1342,8 @@ class _Carrier:
         The actions not done that the engine would move (archives, renames,
         and the fetches in ``fetched``) are grouped into chains and rings as
         the look groups them, an action the look would refuse left out, and
-        judged quietly: a chain with a move the folder shows made or cut
+        every action that shares a source or a target with another; and
+        judged quietly: a chain with a move the folder proves made or cut
         (:func:`_made_quietly`), a ring with a file set aside, or closed by
         its event, has begun. Nothing is changed.
 
@@ -1331,9 +1358,7 @@ class _Carrier:
             By record begun, a move of it shown made (a ring's first member).
         """
         fetched = self.fetched or frozenset()
-        by_record: dict[int, list[_Move]] = {}
-        sources: set[str] = set()
-        targets: set[str] = set()
+        moves: list[_Move] = []
         for seq, action in self.store.pending_actions(self.run.run_id):
             if records is not None and action.record_id not in records:
                 continue
@@ -1342,14 +1367,15 @@ class _Carrier:
             if action.kind not in (model.ARCHIVE, model.RENAME, model.FETCH):
                 continue
             try:
-                move = _checked(seq, action, self.run, self.root)
+                moves.append(_checked(seq, action, self.run, self.root))
             except ApplyStop:
                 continue
-            if move.source in sources or move.target in targets:
-                continue
-            sources.add(move.source)
-            targets.add(move.target)
-            by_record.setdefault(action.record_id, []).append(move)
+        sources = Counter(move.source for move in moves)
+        targets = Counter(move.target for move in moves)
+        by_record: dict[int, list[_Move]] = {}
+        for move in moves:
+            if sources[move.source] == 1 and targets[move.target] == 1:
+                by_record.setdefault(move.action.record_id, []).append(move)
         noted = {
             (record_id, words)
             for _, kind, record_id, _, words in self.store.events(self.run.run_id)
@@ -1750,8 +1776,8 @@ def check_plan(
     by a file no action moves, ...), and the archive's manifest, if it is
     there, is read. Nothing is changed: no folder is made, the manifest is
     not cut or written, nothing is marked, and no event is written. The
-    run's phase is not looked at; nor are the actions of a record in
-    ``leave``.
+    run's phase is not looked at; the actions of a record in ``leave`` only
+    to refuse it if it has begun (:func:`begun_now`).
 
     Parameters
     ----------
@@ -1907,8 +1933,9 @@ def carry_out(
         moved in before a stop): each is moved in. None to pass every fetch
         by and hold nothing back, as the baseline does.
     leave : Collection[int]
-        The records held back whole: nothing of them is looked at, moved or
-        marked. Only with ``fetched``.
+        The records held back whole: nothing of them is moved or marked, and
+        they are looked at only to refuse one that has begun
+        (:func:`begun_now`). Only with ``fetched``.
     settle : Settle or None
         Called with a record and the seqs of its actions carried out, in
         place of the store's marks; None to mark them in the store. What it
