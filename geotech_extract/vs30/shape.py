@@ -84,6 +84,15 @@ _VS30_RUN = Table(
             nullable=False,
         ),
         Column(
+            "curation_started_at",
+            "TEXT",
+            "When the curation that made that curated database began (UTC): the "
+            "started_at of its curation_run. A curated database made again of one "
+            "build keeps the build id, and not this.",
+            nullable=False,
+            form="time",
+        ),
+        Column(
             "settings",
             "TEXT",
             "The settings of the step ([parameters.vs30]), as JSON.",

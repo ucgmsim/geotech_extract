@@ -90,7 +90,11 @@ def write(
     (``methods.METHODS``), the inputs and the estimates. Its ``build_info``
     gives the build id of the curated database, the role ``vs30 estimates``
     and the version of the shape of the estimates, and the rest from the
-    run. When the rows are written, no column may hold another type than it
+    run. ``vs30_run`` gives the build id too, and when the curation that
+    made the curated database began (the ``started_at`` of its
+    ``curation_run``): a curated database made again of one build keeps
+    the build id, so that alone does not say which one the estimates are
+    of. When the rows are written, no column may hold another type than it
     declares and no row may name a row that is not there; and every test of
     ``vs30_input`` must have a row of ``vs30_estimate`` for every
     combination of its kind: a sounding one for each CPT correlation and Vs30
@@ -130,8 +134,9 @@ def write(
     Vs30Error
         If ``database`` is ``curated`` itself, which is then not touched; if
         ``curated`` is not the curated database of a build of this version
-        of the shape; if the run's time is not written in UTC, or its
-        settings are not JSON or hold an absolute path; if a row does not
+        of the shape, or has no run of curation; if the run's time is not
+        written in UTC, or its settings are not JSON or hold an absolute
+        path; if a row does not
         hold to the shape of the file (a word of no closed set, a value on a
         row without an estimate or none on a row with one, a column of the
         other kind of test given, two rows of one test or of one
@@ -146,7 +151,7 @@ def write(
             f"{database} is the curated database itself; the Vs30 estimates go "
             "to a file of their own"
         )
-    build_id = _curated_build_id(curated)
+    build_id, curation_started_at = _of_the_curated(curated)
     build = schema.BuildInfo(
         build_id=build_id,
         package_version=run.package_version,
@@ -191,6 +196,7 @@ def write(
                             run.git_commit,
                             VERSION,
                             build_id,
+                            curation_started_at,
                             run.settings,
                         )
                     ],
@@ -222,8 +228,8 @@ def write(
     }
 
 
-def _curated_build_id(curated: Path) -> str:
-    """Give the build id of a curated database, or refuse it.
+def _of_the_curated(curated: Path) -> tuple[str, str]:
+    """Give a curated database's build id and when its curation began, or refuse it.
 
     Parameters
     ----------
@@ -232,14 +238,18 @@ def _curated_build_id(curated: Path) -> str:
 
     Returns
     -------
-    str
-        Its build id.
+    tuple[str, str]
+        Its build id, and the ``started_at`` of its run of curation: of the
+        row of ``curation_run`` of the greatest ``run_id`` (a curated
+        database of the package has one). A curated database made again of
+        one build keeps the build id, and not this.
 
     Raises
     ------
     Vs30Error
         If it is no database of the package, not the curated database of a
-        build, or of another version of the shape.
+        build, or of another version of the shape; or if it has no run of
+        curation (no row of ``curation_run``, or no such table).
     """
     try:
         found = schema.identity(curated)
@@ -252,7 +262,23 @@ def _curated_build_id(curated: Path) -> str:
         )
     if found.schema_version != schema.SCHEMA_VERSION:
         raise Vs30Error(schema.of_another_version(curated, found.schema_version))
-    return found.build_id
+    connection = sqlite3.connect(f"{curated.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        latest = connection.execute(
+            "SELECT started_at FROM curation_run ORDER BY run_id DESC LIMIT 1"
+        ).fetchone()
+    except sqlite3.Error as error:
+        raise Vs30Error(
+            f"{curated} does not say which curation made it (curation_run): {error}"
+        ) from error
+    finally:
+        connection.close()
+    if latest is None:
+        raise Vs30Error(
+            f"{curated} does not say which curation made it: its curation_run has "
+            "no row; make it again with `gex curate`"
+        )
+    return found.build_id, latest[0]
 
 
 def _refuse_a_test_without_all_its_estimates(connection: sqlite3.Connection) -> None:

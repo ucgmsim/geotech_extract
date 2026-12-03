@@ -630,3 +630,134 @@ def test_a_combined_file_with_estimates_is_not_written_over(
         files.combine_with(estimates)
 
     assert with_vs30.read_bytes() == before
+
+
+def _nothing_at(target: Path) -> bool:
+    """Whether nothing was left where a combined file would go, nor beside it."""
+    return not target.parent.exists() or list(target.parent.iterdir()) == []
+
+
+def test_estimates_of_another_curation_of_the_build_are_refused(
+    files: Files, estimates: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Curation run again keeps the build id and the ids of the tests, not its run.
+
+    The estimates are made; the curated database is then made again with
+    another setting, which keeps the flat sounding of record 11 that the
+    first left out. The build id is the same, and every test the estimates
+    name is still there, but the tests are not those that were estimated.
+    """
+    ((first,),) = _query(files.curated, "select started_at from curation_run")
+    again = "2001-02-03T04:05:06Z"
+    # The two curations would else begin in one second, as a test runs.
+    monkeypatch.setattr(run, "_now", lambda: again)
+    settings = {
+        **SETTINGS,
+        "quality_filter": {**SETTINGS["quality_filter"], "constant_columns": []},
+    }
+    run.curate(
+        files.as_extracted,
+        files.curated,
+        files.folder / "reports",
+        settings,
+        "0.9.0",
+        "abc1234",
+    )
+    assert schema.identity(files.curated).build_id == "b1"
+    assert _query(files.curated, "select count(*) from cpt") == [(3,)]
+    target = files.folder / "out" / "combined_with_vs30.db"
+    given = [files.curated, files.site_context, estimates]
+    before = [path.read_bytes() for path in given]
+
+    with pytest.raises(combine.CombineError) as raised:
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=estimates
+        )
+
+    assert str(raised.value) == (
+        f"the Vs30 estimates of {estimates} were made from another curation of "
+        f"the build b1: of the curated database whose curation began at {first}, "
+        f"and {files.curated} is of the curation that began at {again}; run "
+        "`gex vs30` again"
+    )
+    assert _nothing_at(target)
+    assert [path.read_bytes() for path in given] == before
+
+    # Made again of the curated database as it is, they are taken.
+    files.estimate()
+    combine.combine(
+        files.curated, [files.site_context], target, vs30_estimates=estimates
+    )
+    assert _query(target, "select test_kind, count(*) from vs30_input group by 1") == [
+        ("cpt", 3)
+    ]
+    assert _query(target, "select curation_started_at from vs30_run") == [(again,)]
+
+
+def test_estimates_whose_run_names_another_build_are_refused(
+    files: Files, estimates: Path
+) -> None:
+    changed = _changed_copy(
+        files, estimates, "update vs30_run set curated_build_id = 'b9'"
+    )
+    target = files.folder / "out" / "combined_with_vs30.db"
+
+    with pytest.raises(combine.CombineError) as raised:
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=changed
+        )
+
+    assert str(raised.value) == (
+        f"{changed} says in build_info that its estimates are of the build b1, "
+        "and in vs30_run of the build b9: it is not the file `gex vs30` wrote; "
+        "make it again with `gex vs30`"
+    )
+    assert _nothing_at(target)
+
+
+def test_an_input_under_another_record_than_its_test_is_refused(
+    files: Files, estimates: Path
+) -> None:
+    first = _query(estimates, "select min(test_id) from vs30_input")[0][0]
+    ((held,),) = _query(
+        files.curated, "select record_id from cpt where cpt_id = ?", first
+    )
+    changed = _changed_copy(
+        files,
+        estimates,
+        f"update vs30_input set record_id = 10000099 where test_id = {first}",
+    )
+    target = files.folder / "out" / "combined_with_vs30.db"
+
+    with pytest.raises(combine.CombineError) as raised:
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=changed
+        )
+
+    assert str(raised.value) == (
+        f"the Vs30 estimates give the cpt {first} the record 10000099, and "
+        f"{files.curated} holds it under the record {held} (1 test(s) in all): "
+        "the estimates are not of this curated database; make them again with "
+        "`gex vs30`"
+    )
+    assert _nothing_at(target)
+
+
+@pytest.mark.parametrize(
+    "table", ["vs30_run", "vs30_method", "vs30_input", "vs30_estimate"]
+)
+def test_a_damaged_file_of_estimates_is_refused_in_words(
+    files: Files, estimates: Path, table: str
+) -> None:
+    damaged = _changed_copy(files, estimates, f"drop table {table}")
+    target = files.folder / "out" / "combined_with_vs30.db"
+
+    with pytest.raises(combine.CombineError) as raised:
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=damaged
+        )
+
+    said = str(raised.value)
+    assert said.startswith(f"{damaged} cannot be read as a file of Vs30 estimates: ")
+    assert table in said
+    assert _nothing_at(target)

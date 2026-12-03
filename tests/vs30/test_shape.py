@@ -200,6 +200,7 @@ def test_the_run_and_the_methods_have_the_columns_of_the_plan() -> None:
         "git_commit",
         "shape_version",
         "curated_build_id",
+        "curation_started_at",
         "settings",
     ]
     assert _columns("vs30_method") == [
@@ -213,8 +214,15 @@ def test_the_run_and_the_methods_have_the_columns_of_the_plan() -> None:
         "valid_range",
         "note",
     ]
-    made_at = _table(vs30_shape.VS30_ESTIMATES, "vs30_run").columns[1]
+    run = _table(vs30_shape.VS30_ESTIMATES, "vs30_run")
+    made_at = run.columns[1]
     assert made_at.form == "time"
+    # The curation the estimates were made from: a curated database made
+    # again of one build keeps its build id, and not this.
+    (started,) = (c for c in run.columns if c.name == "curation_started_at")
+    assert (started.type, started.form, started.nullable) == ("TEXT", "time", False)
+    assert "curation_run" in started.description
+    assert "started_at" in started.description
 
 
 def test_the_words_are_the_constants_of_the_code() -> None:

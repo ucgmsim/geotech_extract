@@ -771,9 +771,12 @@ Changes that alter what the package produces or how it is used.
   under `[parameters.vs30]`. `gex combine --with-vs30` puts the estimates
   in one file with the tests, `databases/combined_with_vs30.db` (role
   `combined with vs30 estimates`), which `read.open_database` opens as a
-  combined file; it refuses estimates of another build or of another
-  version of their shape, and an `--output` named `combined.db`. Without
-  `--with-vs30`, `gex combine` makes the file it made before.
+  combined file; it refuses estimates of another build, of another
+  curation of the build (`vs30_run.curation_started_at`: after
+  `gex curate`, run `gex vs30` again) or of another version of their
+  shape, and an `--output` named `combined.db`. Without `--with-vs30`,
+  `gex combine` makes the file it made before, and refuses an `--output`
+  named `combined_with_vs30.db`.
 - `gex sync baseline <workspace> --mirror <folder> [--other-names <file>]
   [--earlier-catalog <file>] [--apply]` adopts, once, a folder of files held
   before the sync as the mirror, for a sync store that knows no record yet.

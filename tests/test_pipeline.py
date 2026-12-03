@@ -1939,6 +1939,30 @@ def test_combine_with_vs30_refuses_the_name_of_the_combined_file(
     assert other.exists()
 
 
+def test_combine_without_vs30_refuses_the_name_of_the_file_with_them(
+    built: SimpleNamespace, workspace: Workspace, tmp_path: Path
+) -> None:
+    """A file without the estimates must not take the name of the file with them."""
+    _with_the_built_databases(built, workspace)
+    elsewhere = tmp_path / "out" / "combined_with_vs30.db"
+
+    for output in (workspace.databases_dir / "combined_with_vs30.db", elsewhere):
+        with pytest.raises(PipelineError) as raised:
+            pipeline.combine(workspace, config(), output=output)
+        assert str(raised.value) == (
+            f"{output} is named as the combined file with the Vs30 estimates, "
+            "combined_with_vs30.db; a file without them must not go out under "
+            "that name: give another with --output, or leave it out for "
+            "combined.db"
+        )
+
+    assert not elsewhere.parent.exists()
+    assert sorted(path.name for path in workspace.databases_dir.iterdir()) == [
+        "curated.db",
+        "site_context.db",
+    ]
+
+
 def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
     built: SimpleNamespace, workspace: Workspace
 ) -> None:

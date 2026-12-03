@@ -1507,15 +1507,19 @@ def combine(
         Put the Vs30 estimates (``databases/vs30_estimates.db``, made by
         ``gex vs30``) in the file too. They are not part of the published
         database, so such a file never goes out under the name of the
-        combined file, ``combined.db``, wherever it is.
+        combined file, ``combined.db``, wherever it is; and a file without
+        them never under the name ``combined_with_vs30.db``.
 
     Raises
     ------
     PipelineError
         If the estimates are asked for and ``output`` is named
-        ``combined.db``; if the curated database, the site context or the
-        estimates asked for are missing; if they are not of one build; or if
-        a combined file is already there. Nothing is written.
+        ``combined.db``, or they are not and it is named
+        ``combined_with_vs30.db``; if the curated database, the site
+        context or the estimates asked for are missing; if they are not of
+        one build, or the estimates were made from another curation of the
+        build than the curated database as it is (``gex vs30`` makes them
+        again); or if a combined file is already there. Nothing is written.
     """
     layout = Layout(workspace)
     if with_vs30 and output is not None and output.name == layout.combined_db.name:
@@ -1524,6 +1528,17 @@ def combine(
             f"{layout.combined_db.name}; a file with them must not go out under "
             "that name: give another with --output, or leave it out for "
             f"{layout.combined_with_vs30_db.name}"
+        )
+    if (
+        not with_vs30
+        and output is not None
+        and output.name == layout.combined_with_vs30_db.name
+    ):
+        raise PipelineError(
+            f"{output} is named as the combined file with the Vs30 estimates, "
+            f"{layout.combined_with_vs30_db.name}; a file without them must not go "
+            "out under that name: give another with --output, or leave it out for "
+            f"{layout.combined_db.name}"
         )
     _require(layout.curated_db, "the curated database", "gex curate")
     _require(layout.site_context_db, "the site context", "gex build-db")

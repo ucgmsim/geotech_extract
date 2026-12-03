@@ -153,9 +153,80 @@ def test_a_file_is_written_and_read_back_row_for_row(
         _values(method) for method in methods.METHODS
     ]
     curated = schema.identity(build / "curated.db").build_id
+    ((started,),) = _query(build / "curated.db", "select started_at from curation_run")
     assert _query(database, "select * from vs30_run") == [
-        (1, RUN.made_at, "0.9.0", "abc1234", vs30_shape.VERSION, curated, RUN.settings)
+        (
+            1,
+            RUN.made_at,
+            "0.9.0",
+            "abc1234",
+            vs30_shape.VERSION,
+            curated,
+            started,
+            RUN.settings,
+        )
     ]
+
+
+def _curated_with_runs(build: Path, folder: Path, *statements: str) -> Path:
+    """Copy the curated database, and change its runs of curation by the statements."""
+    curated = folder / "curated.db"
+    shutil.copy(build / "curated.db", curated)
+    connection = sqlite3.connect(curated)
+    try:
+        for statement in statements:
+            connection.execute(statement)
+        connection.commit()
+    finally:
+        connection.close()
+    return curated
+
+
+def test_the_run_names_the_latest_curation_of_the_curated_database(
+    tmp_path: Path, build: Path
+) -> None:
+    """A curated database of the package has one run; of several, the last counts."""
+    curated = _curated_with_runs(
+        build,
+        tmp_path,
+        "insert into curation_run (run_id, started_at, finished_at,"
+        " package_version, git_commit, settings) values"
+        " (3, '2031-01-01T00:00:00Z', null, '0.9.0', 'abc1234', '{}'),"
+        " (2, '2032-01-01T00:00:00Z', null, '0.9.0', 'abc1234', '{}')",
+    )
+    database = tmp_path / "vs30_estimates.db"
+    tests = _tests()
+
+    store.write(
+        database,
+        curated=curated,
+        run=RUN,
+        inputs=_inputs(tests),
+        estimates=_estimates(tests),
+    )
+
+    assert _query(database, "select curation_started_at from vs30_run") == [
+        ("2031-01-01T00:00:00Z",)
+    ]
+
+
+def test_a_curated_database_without_a_run_of_curation_is_refused(
+    tmp_path: Path, build: Path
+) -> None:
+    curated = _curated_with_runs(build, tmp_path, "delete from curation_run")
+    database = tmp_path / "vs30_estimates.db"
+    tests = _tests()
+
+    with pytest.raises(store.Vs30Error, match=r"curated\.db.*curation_run"):
+        store.write(
+            database,
+            curated=curated,
+            run=RUN,
+            inputs=_inputs(tests),
+            estimates=_estimates(tests),
+        )
+
+    assert not database.exists()
 
 
 def test_the_file_says_what_it_is(tmp_path: Path, build: Path) -> None:

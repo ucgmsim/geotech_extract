@@ -66,15 +66,79 @@ def _identity(path: Path, role: str) -> schema.Identity:
     return found
 
 
+_OF_THE_ESTIMATES = ("a file of Vs30 estimates", "make it again with `gex vs30`")
+_OF_THE_CURATED = (f"the {shape.CURATED} database", "make it again with `gex curate`")
+"""What a file is read as, and what makes it again, for the words of a refusal."""
+
+
+def _unreadable(path: Path, of: tuple[str, str], error: sqlite3.Error) -> CombineError:
+    """Say that a file cannot be read as what it is given as.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+    of : tuple[str, str]
+        What it is read as, and what makes it again.
+    error : sqlite3.Error
+        What SQLite said.
+
+    Returns
+    -------
+    CombineError
+        The refusal, naming the file.
+    """
+    read_as, remedy = of
+    return CombineError(f"{path} cannot be read as {read_as}: {error}; {remedy}")
+
+
+def _rows(path: Path, sql: str, of: tuple[str, str]) -> list[tuple]:
+    """Read rows of a database, refusing it in words if it cannot be read.
+
+    Parameters
+    ----------
+    path : Path
+        The database. It is opened read-only.
+    sql : str
+        The query.
+    of : tuple[str, str]
+        What the database is read as, and what makes it again, for the
+        words of a refusal.
+
+    Returns
+    -------
+    list[tuple]
+        The rows.
+
+    Raises
+    ------
+    CombineError
+        If SQLite cannot run the query on the database (a table or a column
+        that is not there, a file that is damaged), naming the file.
+    """
+    connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        return connection.execute(sql).fetchall()
+    except sqlite3.Error as error:
+        raise _unreadable(path, of, error) from error
+    finally:
+        connection.close()
+
+
 def _refuse_estimates_not_of(path: Path, curated: Path, build_id: str) -> None:
     """Check that a file holds the Vs30 estimates of a curated database.
+
+    The build id alone does not tie the estimates to the curated database:
+    one made again of the same build (``gex curate`` with other settings)
+    keeps it, and the ids of its tests. The run of the estimates says when
+    the curation they were made from began, and that is compared too.
 
     Parameters
     ----------
     path : Path
         The file said to hold the estimates.
     curated : Path
-        The curated database, for the words of a refusal.
+        The curated database.
     build_id : str
         The build id of the curated database.
 
@@ -84,7 +148,12 @@ def _refuse_estimates_not_of(path: Path, curated: Path, build_id: str) -> None:
         If the file is no database of this package; if its role is not
         ``vs30 estimates``, its version not that of the shape of the
         estimates of this version of the package, or its build id not the
-        curated database's. The refusal says which, and what the file says.
+        curated database's; if its ``vs30_run`` names another build than
+        its ``build_info``; or if the curation it was made from is not the
+        one that made the curated database (``vs30_run.curation_started_at``
+        is not the ``started_at`` of the curated database's
+        ``curation_run``). The refusal says which, and what each file says.
+        A file whose tables cannot be read is refused in words, naming it.
     """
     try:
         found = schema.identity(path)
@@ -108,6 +177,42 @@ def _refuse_estimates_not_of(path: Path, curated: Path, build_id: str) -> None:
             f"{curated} is of the build {build_id}: only the estimates of the "
             "curated database of a build name its tests; make them again with "
             "`gex vs30`"
+        )
+    runs = _rows(
+        path,
+        "SELECT curated_build_id, curation_started_at FROM vs30_run",
+        _OF_THE_ESTIMATES,
+    )
+    if len(runs) != 1:
+        read_as, remedy = _OF_THE_ESTIMATES
+        raise CombineError(
+            f"{path} cannot be read as {read_as}: its vs30_run has {len(runs)} "
+            f"rows, not one; {remedy}"
+        )
+    ((run_build_id, made_from),) = runs
+    if run_build_id != found.build_id:
+        raise CombineError(
+            f"{path} says in build_info that its estimates are of the build "
+            f"{found.build_id}, and in vs30_run of the build {run_build_id}: it is "
+            "not the file `gex vs30` wrote; make it again with `gex vs30`"
+        )
+    curations = _rows(
+        curated,
+        "SELECT started_at FROM curation_run ORDER BY run_id DESC LIMIT 1",
+        _OF_THE_CURATED,
+    )
+    if not curations:
+        raise CombineError(
+            f"{curated} does not say which curation made it: its curation_run has "
+            "no row; make it again with `gex curate`"
+        )
+    ((held,),) = curations
+    if made_from != held:
+        raise CombineError(
+            f"the Vs30 estimates of {path} were made from another curation of the "
+            f"build {build_id}: of the curated database whose curation began at "
+            f"{made_from}, and {curated} is of the curation that began at {held}; "
+            "run `gex vs30` again"
         )
 
 
@@ -150,6 +255,53 @@ def _refuse_a_test_not_held(connection: sqlite3.Connection, curated: Path) -> No
         f"the Vs30 estimates name the {kind} {test_id}, which {curated} does not "
         f"hold ({tests} test(s) in all): the estimates are not of this curated "
         "database; make them again with `gex vs30`"
+    )
+
+
+def _refuse_a_test_under_another_record(
+    connection: sqlite3.Connection, curated: Path
+) -> None:
+    """Refuse estimates that give a test another record than the tests do.
+
+    ``vs30_input.record_id`` is the record of the test as the curated
+    database held it when the estimates were made; no reference checks it.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the combined file, its rows copied.
+    curated : Path
+        The curated database, for the words of a refusal.
+
+    Raises
+    ------
+    CombineError
+        If a row of ``vs30_input`` gives its sounding or borehole another
+        ``record_id`` than its row of ``cpt`` or ``borehole``: naming the
+        first in the order of the key (kind, then id), both records, and how
+        many there are.
+    """
+    apart = (
+        "SELECT i.test_kind, i.test_id, i.record_id, t.record_id"
+        " FROM main.vs30_input i JOIN ("
+        " SELECT ? AS test_kind, cpt_id AS test_id, record_id FROM main.cpt"
+        " UNION ALL SELECT ?, borehole_id, record_id FROM main.borehole"
+        ") t ON t.test_kind = i.test_kind AND t.test_id = i.test_id"
+        " WHERE i.record_id != t.record_id"
+    )
+    kinds = (estimate.CPT, estimate.BOREHOLE)
+    first = connection.execute(
+        f"{apart} ORDER BY i.test_kind, i.test_id LIMIT 1", kinds
+    ).fetchone()
+    if first is None:
+        return
+    (tests,) = connection.execute(f"SELECT count(*) FROM ({apart})", kinds).fetchone()
+    kind, test_id, given, held = first
+    raise CombineError(
+        f"the Vs30 estimates give the {kind} {test_id} the record {given}, and "
+        f"{curated} holds it under the record {held} ({tests} test(s) in all): "
+        "the estimates are not of this curated database; make them again with "
+        "`gex vs30`"
     )
 
 
@@ -227,12 +379,16 @@ def combine(
         build than the curated database (for the estimates: if the file
         is not of the role ``vs30 estimates``, of the version of their
         shape that this package writes, and of the curated database's
-        build); if two files of one role are given; if the combined file
-        is already there; if the estimates name a test that the curated
-        database does not hold; or if the file that was made holds a value
-        of another type than its column declares or a row that names a row
-        that does not exist. Nothing is left where the combined file would
-        go.
+        build; if its ``vs30_run`` names another build; or if it was made
+        from another curation than the one that made the curated
+        database); if two files of one role are given; if the combined
+        file is already there; if the file of estimates cannot be read or
+        copied (a table that is not there, a damaged file); if the
+        estimates name a test that the curated database does not hold, or
+        give a test another record than it does; or if the file that was
+        made holds a value of another type than its column declares or a
+        row that names a row that does not exist. Nothing is left where the
+        combined file would go.
     """
     if not others:
         raise CombineError(
@@ -334,14 +490,20 @@ def combine(
                     )
                 connection.execute("DETACH DATABASE source")
             if vs30_estimates is not None:
-                connection.execute(
-                    "ATTACH DATABASE ? AS source",
-                    (f"{vs30_estimates.resolve().as_uri()}?mode=ro",),
-                )
-                with connection:
-                    counts.update(_copy(connection, vs30_shape.OWN_TABLES))
-                connection.execute("DETACH DATABASE source")
+                try:
+                    connection.execute(
+                        "ATTACH DATABASE ? AS source",
+                        (f"{vs30_estimates.resolve().as_uri()}?mode=ro",),
+                    )
+                    with connection:
+                        counts.update(_copy(connection, vs30_shape.OWN_TABLES))
+                    connection.execute("DETACH DATABASE source")
+                except sqlite3.Error as error:
+                    raise _unreadable(
+                        vs30_estimates, _OF_THE_ESTIMATES, error
+                    ) from error
                 _refuse_a_test_not_held(connection, curated)
+                _refuse_a_test_under_another_record(connection, curated)
             faults = schema.type_faults(connection, tables)
             orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
         finally:

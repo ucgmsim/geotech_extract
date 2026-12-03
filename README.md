@@ -26,6 +26,7 @@ gex index my-workspace      # build the record index from the source's catalog
 gex extract my-workspace    # CPT traces and values, borehole data, velocity profiles, dilatometer tests
 gex build-db my-workspace --first-build   # every reading of every file, and the site context
 gex curate my-workspace     # one row for each physical test: the database to use
+gex vs30 my-workspace       # optional: Vs30 estimates, not part of the published database
 gex combine my-workspace    # optional: the curated database and the site context in one file
 gex summary my-workspace    # one row per record, as CSV
 ```
@@ -1302,7 +1303,10 @@ The estimates are not part of the published database. They go to a file of
 their own, `databases/vs30_estimates.db`, of the build of `curated.db`;
 `gex combine --with-vs30` puts them in one file with the tests,
 `databases/combined_with_vs30.db` (never under the name `combined.db`),
-which `read.open_database` opens as it opens a combined file.
+which `read.open_database` opens as it opens a combined file. The estimates
+are of the curated database as it was when they were made: after
+`gex curate` is run again, `gex combine --with-vs30` refuses them until
+`gex vs30` is run again.
 
 ```bash
 gex vs30 my-workspace                  # databases/vs30_estimates.db
