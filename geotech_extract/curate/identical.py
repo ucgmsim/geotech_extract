@@ -124,7 +124,6 @@ def same_in_two_records(
         A row (``NOT_MERGED_COLUMNS``) for each pair of standing tests of
         two records that are the same.
     """
-    records = state.picture.records
     number = operator.attrgetter(shape.kind_of_test(kind).id_column)
     same: dict[Hashable, list[tuple[int, int, int]]] = defaultdict(list)
     for record in state.records_with(kind):
@@ -137,24 +136,67 @@ def same_in_two_records(
         for (one, test_id, count), (other, other_id, _) in combinations(alike, 2):
             if one == other:
                 continue
-            apart = state.distance_m(one, other)
             rows.append(
-                {
-                    "kind": kind,
-                    "source_record_id_a": records[one].number,
-                    "source_record_id_b": records[other].number,
-                    "record_id_a": one,
-                    "record_id_b": other,
-                    "test_id_a": test_id,
-                    "test_id_b": other_id,
-                    "investigation_name_a": records[one].name,
-                    "investigation_name_b": records[other].name,
-                    "distance_m": None if apart is None else round(apart, 1),
-                    "n_readings": count,
-                    "reason": NOT_MERGED_FOR_THIS_KIND,
-                }
+                _not_merged_row(
+                    state,
+                    kind,
+                    (one, test_id),
+                    (other, other_id),
+                    count,
+                    NOT_MERGED_FOR_THIS_KIND,
+                )
             )
     return rows
+
+
+def _not_merged_row(
+    state: State,
+    kind: str,
+    one: tuple[int, int],
+    other: tuple[int, int],
+    count: int,
+    reason: str,
+) -> dict:
+    """Make a row of the report of readings that are the same and not merged.
+
+    Parameters
+    ----------
+    state : State
+        What stands, for the records.
+    kind : str
+        The kind of the two tests.
+    one : tuple[int, int]
+        A record and its test.
+    other : tuple[int, int]
+        The other record and its test.
+    count : int
+        The number of readings of the first test.
+    reason : str
+        Why the two are not merged.
+
+    Returns
+    -------
+    dict
+        The row, by ``NOT_MERGED_COLUMNS``: the distance between the two
+        records to the decimetre (None if one of them has no place).
+    """
+    records = state.picture.records
+    (record_id, test_id), (other_record_id, other_test_id) = one, other
+    apart = state.distance_m(record_id, other_record_id)
+    return {
+        "kind": kind,
+        "source_record_id_a": records[record_id].number,
+        "source_record_id_b": records[other_record_id].number,
+        "record_id_a": record_id,
+        "record_id_b": other_record_id,
+        "test_id_a": test_id,
+        "test_id_b": other_test_id,
+        "investigation_name_a": records[record_id].name,
+        "investigation_name_b": records[other_record_id].name,
+        "distance_m": None if apart is None else round(apart, 1),
+        "n_readings": count,
+        "reason": reason,
+    }
 
 
 _NO_PLACE = "one of the two has no place"
@@ -402,23 +444,6 @@ def _of_one_borehole(
     """
     records = state.picture.records
 
-    def distance_m(one: int, other: int) -> float | None:
-        """Give the distance between two records.
-
-        Parameters
-        ----------
-        one : int
-            A record.
-        other : int
-            Another.
-
-        Returns
-        -------
-        float or None
-            The distance in metres; None if one of them has no place.
-        """
-        return state.distance_m(one, other)
-
     def two_boreholes(one: int, other: int) -> str | None:
         """Say why two records are two boreholes.
 
@@ -435,7 +460,7 @@ def _of_one_borehole(
             The reason, or None.
         """
         return why_not_the_same_borehole(
-            distance_m(one, other), records[one].name, records[other].name, rules
+            state.distance_m(one, other), records[one].name, records[other].name, rules
         )
 
     most_readings: dict[tuple[int, int], int] = defaultdict(int)
@@ -471,22 +496,15 @@ def _of_one_borehole(
         if reason is None:
             kept.append(pair)
             continue
-        apart = distance_m(one, other)
         not_merged.append(
-            {
-                "kind": BOREHOLE,
-                "source_record_id_a": records[one].number,
-                "source_record_id_b": records[other].number,
-                "record_id_a": one,
-                "record_id_b": other,
-                "test_id_a": test[1],
-                "test_id_b": other_test[1],
-                "investigation_name_a": records[one].name,
-                "investigation_name_b": records[other].name,
-                "distance_m": None if apart is None else round(apart, 1),
-                "n_readings": n_readings[test],
-                "reason": reason,
-            }
+            _not_merged_row(
+                state,
+                BOREHOLE,
+                (one, test[1]),
+                (other, other_test[1]),
+                n_readings[test],
+                reason,
+            )
         )
     return kept
 
