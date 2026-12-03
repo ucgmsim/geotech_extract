@@ -170,3 +170,20 @@ def test_a_folder_that_is_not_of_a_record_is_passed_over(
     traces = extract(inputs, tmp_path / "out", defaults)
 
     assert sorted(traces) == [KPA_RECORD, MPA_RECORD]
+
+
+def test_the_folders_of_the_cpt_records_are_listed_in_natural_order(
+    tmp_path: Path,
+) -> None:
+    index = tmp_path / "index.csv"
+    pd.DataFrame(
+        {"nzgd_id": [10, 2, 3, 4], "Type": ["SCP", "SCP", "BH", "SCP"]}
+    ).to_csv(index, index=False)
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ("10", "2", "3"):
+        (source / name).mkdir()
+    # A file named as a record is not its folder; record 4 has none.
+    (source / "4").write_text("x")
+
+    assert run.cpt_record_dirs(index, source) == [source / "2", source / "10"]

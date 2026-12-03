@@ -7,12 +7,38 @@ from pathlib import Path
 
 import pandas as pd
 from natsort import natsorted
-from tqdm import tqdm
 
 from geotech_extract.cpt import record
 from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import CptParameters
-from geotech_extract.pools import worker_pool
+from geotech_extract.pools import imap_with_progress
+
+
+def cpt_record_dirs(index_path: Path, source_dir: Path) -> list[Path]:
+    """List the folders of the CPT records of a source.
+
+    Parameters
+    ----------
+    index_path : Path
+        The record index; its ``Type`` column says which records are CPTs
+        (``SCP``).
+    source_dir : Path
+        The folder of source files, one sub-folder for each record, named
+        with the record's number.
+
+    Returns
+    -------
+    list[Path]
+        The folder of each CPT record that has one, in natural order of
+        their names.
+    """
+    index = pd.read_csv(index_path)
+    cpt_ids = {
+        str(record_id) for record_id in index.loc[index["Type"] == "SCP", "nzgd_id"]
+    }
+    return natsorted(
+        path for path in source_dir.glob("*") if path.is_dir() and path.name in cpt_ids
+    )
 
 
 def extract_traces(
@@ -47,13 +73,7 @@ def extract_traces(
     workers : int, optional
         How many processes to run; one for each processor if not given.
     """
-    index = pd.read_csv(index_path)
-    cpt_ids = {
-        str(record_id) for record_id in index.loc[index["Type"] == "SCP", "nzgd_id"]
-    }
-    record_dirs = natsorted(
-        path for path in source_dir.glob("*") if path.is_dir() and path.name in cpt_ids
-    )
+    record_dirs = cpt_record_dirs(index_path, source_dir)
     process = functools.partial(
         record.process_one_record,
         parameters=parameters,
@@ -62,10 +82,14 @@ def extract_traces(
     )
     sheets_path.parent.mkdir(parents=True, exist_ok=True)
     with (
-        worker_pool(os.cpu_count() if workers is None else workers) as pool,
+        imap_with_progress(
+            process,
+            record_dirs,
+            processes=os.cpu_count() if workers is None else workers,
+        ) as results,
         writing_text(sheets_path) as report,
     ):
         writer = csv.DictWriter(report, fieldnames=record.REPORT_COLUMNS)
         writer.writeheader()
-        for rows in tqdm(pool.imap(process, record_dirs), total=len(record_dirs)):
+        for rows in results:
             writer.writerows(rows)

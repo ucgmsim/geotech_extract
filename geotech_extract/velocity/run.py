@@ -13,14 +13,13 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from tqdm import tqdm
 
 from geotech_extract.dilatometer import ags
 from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
 from geotech_extract.dilatometer.run import RECORD_TYPE as DILATOMETER_RECORD
 from geotech_extract.fileio import atomic_path
 from geotech_extract.parameters import VelocityParameters
-from geotech_extract.pools import worker_pool
+from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
 from geotech_extract.velocity import sheets
 from geotech_extract.velocity.profiles import (
@@ -472,13 +471,13 @@ def extract_velocity_profiles(
 
     report: list[dict[str, Any]] = []
     measurements: list[dict[str, Any]] = []
-    with worker_pool(workers or os.cpu_count()) as pool:
-        results = pool.imap(
-            functools.partial(_profiles_of, parameters=parameters),
-            tasks,
-            chunksize=_RECORDS_PER_TASK,
-        )
-        for record_report, record_measurements in tqdm(results, total=len(tasks)):
+    with imap_with_progress(
+        functools.partial(_profiles_of, parameters=parameters),
+        tasks,
+        processes=workers or os.cpu_count(),
+        chunksize=_RECORDS_PER_TASK,
+    ) as results:
+        for record_report, record_measurements in results:
             report.extend(record_report)
             measurements.extend(record_measurements)
 

@@ -432,3 +432,15 @@ def test_the_report_gives_no_row_numbers_for_rows_of_pairs(tmp_path: Path) -> No
         row["u_column"],
     ) == (2, 4, 6, 8)
     assert (row["fs_unit_stated"], row["u_unit_stated"]) == ("kpa", "kpa")
+
+
+def test_the_files_of_a_record_are_listed_in_natural_order(tmp_path: Path) -> None:
+    for name in ("b10.xlsx", "b2.xlsx", "a.ags"):
+        (tmp_path / name).write_text("x")
+    (tmp_path / "folder").mkdir()
+
+    assert record.record_files(tmp_path) == [
+        tmp_path / "a.ags",
+        tmp_path / "b2.xlsx",
+        tmp_path / "b10.xlsx",
+    ]

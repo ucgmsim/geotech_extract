@@ -255,6 +255,23 @@ def _read_sheet(
     return SheetResult(file_name, sheet.name, made, "", row)
 
 
+def record_files(record_dir: Path) -> list[Path]:
+    """List the files of a record's folder.
+
+    Parameters
+    ----------
+    record_dir : Path
+        The folder of a record.
+
+    Returns
+    -------
+    list[Path]
+        Its files (not the folders in it), in the natural order of their
+        names.
+    """
+    return natsorted(path for path in record_dir.glob("*") if path.is_file())
+
+
 def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult]:
     """Read every sheet of the data files of a record.
 
@@ -276,7 +293,7 @@ def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult
         its result says so.
     """
     record_name = record_dir.name
-    files = natsorted(path for path in record_dir.glob("*") if path.is_file())
+    files = record_files(record_dir)
     sheet_files = [path for path in files if path.suffix.lower() in _SHEET_SUFFIXES]
     ags_files = [path for path in files if path.suffix.lower() in grids.AGS_SUFFIXES]
     if not sheet_files and not ags_files:

@@ -21,7 +21,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import tqdm
 from pdfminer.converter import PDFPageAggregator
 from pdfminer.layout import (
     LAParams,
@@ -44,7 +43,7 @@ from geotech_extract.borehole.utils import (
 )
 from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import BoreholeParameters
-from geotech_extract.pools import worker_pool
+from geotech_extract.pools import imap_with_progress
 
 # Configure warnings
 warnings.simplefilter("error", np.exceptions.RankWarning)
@@ -1004,19 +1003,14 @@ def _mine_files(
         )
         for borehole_id, path in file_tuples
     ]
-    with worker_pool(os.cpu_count()) as pool:
-        return list(
-            tqdm.tqdm(
-                pool.imap(
-                    functools.partial(
-                        process_borehole_no_exceptions,
-                        efficiency_bounds=efficiency_bounds,
-                    ),
-                    tasks,
-                ),
-                total=len(tasks),
-            )
-        )
+    with imap_with_progress(
+        functools.partial(
+            process_borehole_no_exceptions, efficiency_bounds=efficiency_bounds
+        ),
+        tasks,
+        processes=os.cpu_count(),
+    ) as mined:
+        return list(mined)
 
 
 PAGES_REPORT_COLUMNS = (

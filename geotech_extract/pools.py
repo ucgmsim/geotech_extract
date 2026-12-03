@@ -17,7 +17,9 @@ import contextlib
 import multiprocessing
 import multiprocessing.pool
 import signal
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Iterable, Sequence
+
+from tqdm import tqdm
 
 
 def _end_at_once_when_terminated() -> None:
@@ -62,3 +64,38 @@ def worker_pool(
         pool.close()
     finally:
         pool.join()
+
+
+@contextlib.contextmanager
+def imap_with_progress[T, R](
+    function: Callable[[T], R],
+    items: Sequence[T],
+    *,
+    processes: int | None = None,
+    chunksize: int = 1,
+) -> Generator[Iterable[R]]:
+    """Run a function over items in a pool of workers, in order, under a progress bar.
+
+    Parameters
+    ----------
+    function : Callable[[T], R]
+        What a worker runs on each item.
+    items : Sequence[T]
+        The items, in order; the bar counts them.
+    processes : int, optional
+        How many workers, as :func:`worker_pool` takes it: one for each
+        processor if not given.
+    chunksize : int, default 1
+        How many items a worker is handed at a time.
+
+    Yields
+    ------
+    Iterable[R]
+        The results, in the order of the items, under an unlabelled
+        ``tqdm`` bar. The pool is that of :func:`worker_pool`: when the
+        block ends without an error its workers are waited for, also if
+        not every result was taken; when it fails, by the error of a worker
+        or of the block, they are terminated and the error goes on.
+    """
+    with worker_pool(processes) as pool:
+        yield tqdm(pool.imap(function, items, chunksize), total=len(items))

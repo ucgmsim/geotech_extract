@@ -30,12 +30,11 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from tqdm import tqdm
 
 from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
 from geotech_extract.fileio import atomic_path
-from geotech_extract.pools import worker_pool
+from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
 from geotech_extract.velocity import sheets
 
@@ -787,9 +786,13 @@ def extract_dilatometer_tests(
     ]
 
     result = Results()
-    with worker_pool(workers or os.cpu_count()) as pool:
-        of_the_records = pool.imap(_tests_of, tasks, chunksize=_RECORDS_PER_TASK)
-        for of_a_record in tqdm(of_the_records, total=len(tasks)):
+    with imap_with_progress(
+        _tests_of,
+        tasks,
+        processes=workers or os.cpu_count(),
+        chunksize=_RECORDS_PER_TASK,
+    ) as of_the_records:
+        for of_a_record in of_the_records:
             result.extend(of_a_record)
 
     _write(tests_path, result.tests, TESTS_COLUMNS, ["readings"])

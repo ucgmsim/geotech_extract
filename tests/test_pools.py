@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import geotech_extract
-from geotech_extract.pools import worker_pool
+from geotech_extract.pools import imap_with_progress, worker_pool
 
 
 def _sigterm_is_the_default(_task: int) -> bool:
@@ -108,3 +108,57 @@ def test_a_sighup_ignored_stays_ignored_in_the_workers() -> None:
             assert set(pool.map(_sighup_is, range(8))) == {"ignored"}
     finally:
         signal.signal(signal.SIGHUP, before)
+
+
+def _fails_on_three(task: int) -> int:
+    if task == 3:
+        raise ValueError(f"task {task} failed")
+    return task
+
+
+def test_a_pool_with_a_bar_gives_the_results_in_order(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with imap_with_progress(_same, range(20), processes=2, chunksize=3) as results:
+        workers = multiprocessing.active_children()
+        assert list(results) == list(range(20))
+    assert [worker.exitcode for worker in workers] == [0, 0]
+    # The bar counts the items, and has no label.
+    assert "| 20/20 [" in capsys.readouterr().err
+
+
+def test_the_error_of_a_worker_reaches_the_caller_and_ends_the_pool() -> None:
+    with (
+        pytest.raises(ValueError, match="task 3 failed"),
+        imap_with_progress(_fails_on_three, range(8), processes=2) as results,
+    ):
+        workers = multiprocessing.active_children()
+        for _ in results:
+            pass
+    assert len(workers) == 2
+    assert not any(worker.is_alive() for worker in workers)
+
+
+def test_a_consumer_that_stops_early_leaves_the_workers_to_end() -> None:
+    taken = []
+    with imap_with_progress(_same, range(50), processes=2) as results:
+        workers = multiprocessing.active_children()
+        for result in results:
+            taken.append(result)
+            if len(taken) == 3:
+                break
+    assert taken == [0, 1, 2]
+    # Waited for, not terminated: they came to their own end.
+    assert [worker.exitcode for worker in workers] == [0, 0]
+
+
+def test_an_error_of_the_consumer_terminates_the_workers() -> None:
+    with (
+        pytest.raises(RuntimeError, match="stop"),
+        imap_with_progress(_same, range(50), processes=2) as results,
+    ):
+        workers = multiprocessing.active_children()
+        next(iter(results))
+        raise RuntimeError("stop")
+    assert len(workers) == 2
+    assert not any(worker.is_alive() for worker in workers)

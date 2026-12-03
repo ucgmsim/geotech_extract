@@ -56,7 +56,6 @@ from typing import Annotated, Any
 import chardet
 import numpy as np
 import pandas as pd
-import tqdm
 import typer
 
 from geotech_extract import constants
@@ -71,7 +70,7 @@ from geotech_extract.borehole.utils import (
 from geotech_extract.config import load_defaults
 from geotech_extract.fileio import atomic_path
 from geotech_extract.parameters import BoreholeParameters, borehole_parameters
-from geotech_extract.pools import worker_pool
+from geotech_extract.pools import imap_with_progress
 
 # Initialize Typer app
 app = typer.Typer()
@@ -1953,15 +1952,8 @@ def mine_borehole_log(
         warnings_dir=warnings_dir,
         parameters=parameters,
     )
-    with worker_pool() as pool:
-        results = [
-            result
-            for result in tqdm.tqdm(
-                pool.imap(worker, input_file_tuples),
-                total=len(input_file_tuples),
-            )
-            if result is not None
-        ]
+    with imap_with_progress(worker, input_file_tuples) as mined:
+        results = [result for result in mined if result is not None]
 
     reports = [result.report for result in results]
     log_rows = [result.log_row for result in results]

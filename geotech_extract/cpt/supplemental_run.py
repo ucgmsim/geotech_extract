@@ -16,11 +16,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
-from natsort import natsorted
-from tqdm import tqdm
-
 from geotech_extract.cpt import grids, supplemental
+from geotech_extract.cpt.record import record_files
+from geotech_extract.cpt.run import cpt_record_dirs
 from geotech_extract.cpt.supplemental import (
     ASSUMED_GROUNDWATER_LEVEL,
     COLLAPSE_DEPTH,
@@ -32,7 +30,7 @@ from geotech_extract.cpt.supplemental import (
     Finding,
 )
 from geotech_extract.fileio import writing_text
-from geotech_extract.pools import worker_pool
+from geotech_extract.pools import imap_with_progress
 
 _LOG = logging.getLogger(__name__)
 
@@ -128,26 +126,21 @@ def extract_supplemental_values(
     workers : int, optional
         How many processes to run; one for each processor if not given.
     """
-    index = pd.read_csv(index_path)
-    cpt_ids = {
-        str(record_id) for record_id in index.loc[index["Type"] == "SCP", "nzgd_id"]
-    }
+    record_dirs = cpt_record_dirs(index_path, source_dir)
     of_the_trace = _traces(sheets_path)
-    jobs = [
-        (path, of_the_trace.get(path.name, {}))
-        for path in natsorted(
-            path
-            for path in source_dir.glob("*")
-            if path.is_dir() and path.name in cpt_ids
-        )
-    ]
+    jobs = [(path, of_the_trace.get(path.name, {})) for path in record_dirs]
     for path in (values_path, findings_path, record_values_path, unread_path):
         path.parent.mkdir(parents=True, exist_ok=True)
     cells: Counter[tuple[str, str]] = Counter()
     records: dict[tuple[str, str], list[str]] = {}
     examples: dict[tuple[str, str], list[str]] = {}
     with (
-        worker_pool(os.cpu_count() if workers is None else workers) as pool,
+        imap_with_progress(
+            _read_job,
+            jobs,
+            processes=os.cpu_count() if workers is None else workers,
+            chunksize=8,
+        ) as reads,
         writing_text(values_path) as values_file,
         writing_text(findings_path) as findings_file,
         writing_text(record_values_path) as records_file,
@@ -158,7 +151,7 @@ def extract_supplemental_values(
         values.writerow(VALUE_COLUMNS)
         findings.writerow(FINDING_COLUMNS)
         of_records.writerow(RECORD_COLUMNS)
-        for read in tqdm(pool.imap(_read_job, jobs, chunksize=8), total=len(jobs)):
+        for read in reads:
             values.writerows(read["values"])
             findings.writerows(read["findings"])
             of_records.writerow(read["record"])
@@ -269,7 +262,7 @@ def read_record(
     findings: list[list[Any]] = []
     unread: list[tuple[str, str, str, str]] = []
     of_files: dict[str, list[Finding]] = {}
-    for path in natsorted(path for path in record_dir.glob("*") if path.is_file()):
+    for path in record_files(record_dir):
         if path.suffix.lower() not in _SUFFIXES:
             continue
         try:
