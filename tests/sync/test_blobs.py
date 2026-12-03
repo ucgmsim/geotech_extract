@@ -27,7 +27,7 @@ from geotech_extract.sync.client import (
 )
 from geotech_extract.sync.errors import FailuresInARow, SyncStop
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.transport import Response, Transport
+from geotech_extract.sync.transport import Response, Transport, Unsendable
 from tests.sync.fake_api import (
     KEY,
     FakeNzgd,
@@ -932,7 +932,7 @@ def test_a_request_the_transport_cannot_send_is_its_files_failure(
     with pytest.raises(BlobError, match="400"):
         blobs.head(_link(files), ABOUT, never)  # four failures in a row
     words = f"{method} {HOST}/madeup-container/MadeUpBlob.pdf: cannot be sent"
-    files.fail(6, ValueError(f"{words} (made up)"))
+    files.fail(6, Unsendable(f"{words} (made up)"))
     files.answer(7, 503)
 
     with pytest.raises(BlobError) as raised:
@@ -1420,7 +1420,7 @@ def _blob_errors(part: Path) -> list[BaseException]:
             errors.append(raised.value)
         # A request the transport cannot send, its words the whole link.
         time, files = _made()
-        files.fail(1, ValueError(f"{method} {files.link(RECORD, FILE)}: not sent"))
+        files.fail(1, Unsendable(f"{method} {files.link(RECORD, FILE)}: not sent"))
         with pytest.raises(RuntimeError) as raised:
             _ask(method, make_blobs(files, time), _link(files), part)
         errors.append(raised.value)

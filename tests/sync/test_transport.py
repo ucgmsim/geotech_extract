@@ -14,6 +14,7 @@ from geotech_extract.sync.client import BASE_URL, KEY_HEADER
 from geotech_extract.sync.transport import (
     MOST_DIGITS,
     TransportError,
+    Unsendable,
     UrllibTransport,
     header_number,
 )
@@ -133,6 +134,31 @@ def test_only_https_is_sent() -> None:
         transport.open("GET", plain, {}, 1.0),
     ):
         pass
+
+
+@pytest.mark.parametrize(
+    ("url", "refused"),
+    [
+        ("http://api.nzgd.org.nz/v1/Investigation", None),
+        (URL, ValueError("made up: refused before anything is sent")),
+        (URL, http.client.InvalidURL("made up: refused before anything is sent")),
+    ],
+)
+def test_a_request_that_can_never_be_sent_is_unsendable_a_value_error(
+    url: str, refused: BaseException | None
+) -> None:
+    handler = Answering(
+        (lambda req: pytest.fail("nothing is to be sent"))
+        if refused is None
+        else _raise(refused)
+    )
+
+    transport = UrllibTransport(handlers=[handler])
+
+    with pytest.raises(Unsendable) as raised, transport.open("GET", url, {}, 1.0):
+        pass
+
+    assert isinstance(raised.value, ValueError)
 
 
 def _raise(error: BaseException) -> Callable[[urllib.request.Request], Any]:

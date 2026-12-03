@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from geotech_extract.sync import transport
 from geotech_extract.sync.client import (
     BASE_URL,
     KEY_HEADER,
@@ -392,7 +393,7 @@ def test_an_address_that_is_not_https_is_refused(store: Store) -> None:
 def test_a_request_the_transport_cannot_send_stops_in_one_line_once(
     store: Store,
 ) -> None:
-    # The transport's ValueError ("cannot be sent": an unreadable proxy
+    # The transport's Unsendable ("cannot be sent": an unreadable proxy
     # address, say) would be the same at every try: a stop, asked once. Its
     # words here hold the whole URL and the key: the worst a transport does.
     sent = []
@@ -402,7 +403,9 @@ def test_a_request_the_transport_cannot_send_stops_in_one_line_once(
             self, method: str, url: str, headers: Mapping[str, str], timeout: float
         ) -> AbstractContextManager[Response]:
             sent.append(url)
-            raise ValueError(f"{method} {url} {dict(headers)}: cannot be sent")
+            raise transport.Unsendable(
+                f"{method} {url} {dict(headers)}: cannot be sent"
+            )
 
     time = FakeTime()
     api = NzgdApi(Unsendable(), KEY, Limiter(store, clock=time.clock, sleep=time.sleep))

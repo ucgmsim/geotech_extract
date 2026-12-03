@@ -8,7 +8,7 @@ for itself the requests about the records it is told are broken:
   ``TransportError``), answers ``401`` or ``403`` (refused, for that
   record alone), answers ``429 <seconds>`` (slow down, with that
   ``Retry-After``), or cannot be sent (``unsendable``: the transport's
-  ``ValueError``), every time;
+  ``Unsendable``), every time;
 - ``blobs``: every request to the file store for a record's blobs (a HEAD,
   a GET) answers ``500``.
 
@@ -25,7 +25,12 @@ from contextlib import AbstractContextManager
 from urllib.parse import urlsplit
 
 from geotech_extract.sync.client import BASE_URL
-from geotech_extract.sync.transport import Response, Transport, TransportError
+from geotech_extract.sync.transport import (
+    Response,
+    Transport,
+    TransportError,
+    Unsendable,
+)
 from tests.sync.fake_api import FakeResponse
 from tests.sync.fake_blobs import HOST
 
@@ -80,7 +85,7 @@ class Breaking:
                 after = how.removeprefix("429 ")
                 return contextlib.nullcontext(FakeResponse(429, {"retry-after": after}))
             if how == "unsendable":
-                raise ValueError("made up: a request the transport cannot send")
+                raise Unsendable("made up: a request the transport cannot send")
             assert how is None, how
         blob = _BLOB.fullmatch(parts.path)
         if parts.netloc == HOST and blob is not None and int(blob[1]) in self.blobs:

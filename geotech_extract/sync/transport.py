@@ -6,8 +6,8 @@ error status is an answer, not an exception. In a run it is
 :class:`UrllibTransport`, the standard library's HTTPS client, which follows
 no redirect; a test gives a made-up one. When no answer comes, or one breaks
 off while it is read, it raises :class:`TransportError`; a request it cannot
-send at all (not HTTPS, a URL the standard library refuses) is a
-``ValueError``, raised before anything is sent.
+send at all (not HTTPS, a URL the standard library refuses) is
+:class:`Unsendable`, a ``ValueError``, raised before anything is sent.
 
 The words of every error name the request as :func:`where` does,
 ``<METHOD> <host><path>``, and what became of it: never the query, a header
@@ -109,10 +109,19 @@ class Transport(Protocol):
 
         Raises
         ------
+        Unsendable
+            If the request can never be sent: nothing is sent.
         TransportError
             If no answer came, or it broke off while it was read.
         """
         ...
+
+
+class Unsendable(ValueError):  # noqa: N818 - the request, not a fault of the code
+    """Raised before anything is sent, for a request the transport can never send.
+
+    Its words name the request as :func:`where` does, and why.
+    """
 
 
 class TransportError(RuntimeError):
@@ -304,7 +313,7 @@ class UrllibTransport:
 
         Raises
         ------
-        ValueError
+        Unsendable
             If the URL is not HTTPS, or the standard library cannot send the
             request (``http.client.InvalidURL`` among the reasons). Nothing
             is sent.
@@ -313,7 +322,7 @@ class UrllibTransport:
         """
         request = where(method, url)
         if urlsplit(url).scheme != "https":
-            raise ValueError(f"{request}: only https is sent")
+            raise Unsendable(f"{request}: only https is sent")
         # What the standard library raises may hold the URL, its query
         # included: its words are not passed on, and it is not chained.
         answer: Any = None
@@ -328,7 +337,7 @@ class UrllibTransport:
         except (ValueError, http.client.InvalidURL) as error:
             # http.client refuses the URL before anything is sent, and would
             # at every try: not a failure to get an answer.
-            failure = ValueError(
+            failure = Unsendable(
                 f"{request}: the request cannot be sent ({type(error).__name__})"
             )
         except (OSError, http.client.HTTPException) as error:

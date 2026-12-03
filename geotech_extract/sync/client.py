@@ -37,8 +37,8 @@ What an answer means:
   :class:`~geotech_extract.sync.errors.FailuresInARow`, the one stop a record
   stops a run once for (``sync/stops.py``). Any answer ends the row.
 - Any other status (a redirect among them) is :class:`UnexpectedAnswer`.
-- A request the transport cannot send at all (its ``ValueError``: an
-  address of a proxy in the environment that cannot be read, say) is
+- A request the transport cannot send at all (its
+  :class:`~geotech_extract.sync.transport.Unsendable`: an address of a proxy in the environment that cannot be read, say) is
   :class:`SyncStop` at once: it would be the same at every try.
 
 The key goes into one request header, :data:`KEY_HEADER`, and nowhere else.
@@ -68,6 +68,7 @@ from geotech_extract.sync.transport import (
     Response,
     Transport,
     TransportError,
+    Unsendable,
     header_number,
     where,
 )
@@ -743,7 +744,7 @@ class NzgdApi:
         SyncStop
             At the third 429 of this client, or one that asks for more than
             an hour; or at once if the transport cannot send the request (its
-            ``ValueError``), in words of its own.
+            ``Unsendable``), in words of its own.
         StoreError
             If the limiter's store cannot be read or written.
         """
@@ -758,20 +759,17 @@ class NzgdApi:
         while True:
             self._limiter.wait()
             failure = None
-            answered = unsent = False
+            unsent = False
             try:
                 with self._transport.open(
                     "GET", url, self._headers, self._timeout
                 ) as answer:
-                    answered = True
                     status = answer.status
                     retry_after = answer.headers.get("retry-after")
                     body = _body(answer, request) if status == 200 else b""
             except TransportError as error:
                 failure = error
-            except ValueError:
-                if answered:
-                    raise
+            except Unsendable:
                 unsent = True
             if unsent:
                 # Its words may hold the URL: they are neither passed on nor

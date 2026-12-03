@@ -13,7 +13,7 @@ A link is checked before it is asked for, the one given and each one
 ``renew`` gives (``SignedLink.askable``): visible ASCII only, ``https``, and
 a plain host (a host name or an address, with a port from 1 to 65535 if it
 names one; no user, no ``%``, nothing else). A link that fails, or a request
-the transport cannot send (its ``ValueError``), is :class:`BlobError` (``the
+the transport cannot send (its ``Unsendable``), is :class:`BlobError` (``the
 link cannot be asked for``), without counting in the row of failures below:
 it is that file's failure, not the server's. So is a link that names the
 API's own host (``api.nzgd.org.nz``, whatever its case and port): a request
@@ -84,6 +84,7 @@ from geotech_extract.sync.transport import (
     MOST_DIGITS,
     Transport,
     TransportError,
+    Unsendable,
     header_number,
 )
 
@@ -464,9 +465,7 @@ class Blobs:
                     headers = dict(answer.headers)
             except TransportError:
                 pass
-            except ValueError:
-                if answered:
-                    raise
+            except Unsendable:
                 unsent = True
             if unsent:
                 raise BlobError(call.say("the link cannot be asked for"))
@@ -606,12 +605,11 @@ class Blobs:
         differences = 0
         while True:
             status = 0
-            answered = reading = whole = broke = unsent = False
+            reading = whole = broke = unsent = False
             try:
                 with self._transport.open(
                     "GET", call.link.reveal(), body.rest(), self._timeout
                 ) as answer:
-                    answered = True
                     status = answer.status
                     _log.debug("%s", call.say(str(status)))
                     if status in (200, 206):
@@ -619,9 +617,7 @@ class Blobs:
                         whole = reading and body.take(answer)
             except TransportError:
                 broke = True
-            except ValueError:
-                if answered:
-                    raise
+            except Unsendable:
                 unsent = True
             if unsent:
                 raise BlobError(call.say("the link cannot be asked for"))
