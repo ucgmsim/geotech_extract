@@ -16,12 +16,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from geotech_extract.cpt.grids import stored_sheet_name
 from geotech_extract.cpt.record import TRACE
 from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError, columns_of
+from geotech_extract.sounding_names import stored_sheet_name
 
 _TRACE_COLUMNS = ["Depth", "qc", "fs", "u"]
 _VALUE_COLUMNS = {

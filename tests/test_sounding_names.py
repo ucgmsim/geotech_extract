@@ -2,7 +2,11 @@
 
 import pytest
 
-from geotech_extract.sounding_names import sheet_relation, sounding_relation
+from geotech_extract.sounding_names import (
+    sheet_relation,
+    sounding_relation,
+    stored_sheet_name,
+)
 
 
 @pytest.mark.parametrize(
@@ -62,3 +66,13 @@ def test_the_rule_for_two_records_is_not_the_rule_for_a_sheet(
     name: str, other_name: str, relation: str
 ) -> None:
     assert sounding_relation(name, other_name) == relation
+
+
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [("CPT-01", "CPT_01"), ("A-B-C", "A_B_C"), ("CPT 01", "CPT 01"), ("", "")],
+)
+def test_every_hyphen_of_the_name_of_a_sheet_is_stored_as_an_underscore(
+    name: str, stored: str
+) -> None:
+    assert stored_sheet_name(name) == stored

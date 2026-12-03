@@ -1,4 +1,4 @@
-"""Compare the names of soundings and boreholes by their labels."""
+"""Compare the names of soundings and boreholes; write the stored name of a sheet."""
 
 import itertools
 import re
@@ -177,3 +177,20 @@ def sheet_relation(sheet_name: str | None, investigation_name: str | None) -> st
     ):
         return "conflicts"
     return "agrees"
+
+
+def stored_sheet_name(name: str) -> str:
+    """Write the name of a worksheet as the sheets of a CPT record are named.
+
+    Parameters
+    ----------
+    name : str
+        The name of a worksheet, as its workbook has it.
+
+    Returns
+    -------
+    str
+        The name with every hyphen as an underscore: ``CPT-01`` is
+        ``CPT_01``.
+    """
+    return name.replace("-", "_")

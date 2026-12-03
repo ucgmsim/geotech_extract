@@ -22,6 +22,7 @@ from python_ags4 import AGS4
 from geotech_extract.cpt.tables import number
 from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.ags import location_column
+from geotech_extract.sounding_names import stored_sheet_name
 
 # The files read as sheets: a logger's own file (".cpt") is text too.
 SHEET_SUFFIXES = suffixes.WORKBOOK | suffixes.TEXT | {".cpt"}
@@ -181,23 +182,6 @@ def read_sheets(path: Path) -> list[Sheet]:
         _sheet(stored_sheet_name(name), _with_decimal_points(grid))
         for name, grid in grids.items()
     ]
-
-
-def stored_sheet_name(name: str) -> str:
-    """Write the name of a worksheet as the sheets of a CPT record are named.
-
-    Parameters
-    ----------
-    name : str
-        The name of a worksheet, as its workbook has it.
-
-    Returns
-    -------
-    str
-        The name with every hyphen as an underscore: ``CPT-01`` is
-        ``CPT_01``.
-    """
-    return name.replace("-", "_")
 
 
 def _sheet(name: str, grid: list[list[Any]]) -> Sheet:
