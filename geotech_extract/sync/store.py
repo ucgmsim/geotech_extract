@@ -494,10 +494,7 @@ class Store:
             If ``store_info`` does not hold one row, or names a version that
             is neither, or cannot be read.
         """
-        with self._refusing(self._cannot_read("its version")) as connection:
-            rows = connection.execute(
-                "SELECT schema_version FROM store_info"
-            ).fetchall()
+        rows = self._rows("its version", "SELECT schema_version FROM store_info")
         if len(rows) != 1:
             raise StoreError(
                 f"{self._path} is not a sync store: its table store_info has "
@@ -633,6 +630,56 @@ class Store:
         """
         return f"cannot read {what} from the sync store {self._path}"
 
+    def _rows(self, what: str, query: str, parameters: Sequence[Any] = ()) -> list[Any]:
+        """Read rows of the store, all of them, in its own words if SQLite refuses.
+
+        Parameters
+        ----------
+        what : str
+            What is read, for the words of a refusal (:meth:`_cannot_read`).
+        query : str
+            The statement.
+        parameters : Sequence[Any]
+            Its values.
+
+        Returns
+        -------
+        list[Any]
+            Its rows.
+
+        Raises
+        ------
+        StoreError
+            If SQLite refuses, or a value asked with is one it cannot hold.
+        """
+        with self._refusing(self._cannot_read(what)) as connection:
+            return connection.execute(query, parameters).fetchall()
+
+    def _one(self, what: str, query: str, parameters: Sequence[Any] = ()) -> Any:
+        """Read one row of the store, in its own words if SQLite refuses.
+
+        Parameters
+        ----------
+        what : str
+            What is read, for the words of a refusal (:meth:`_cannot_read`).
+        query : str
+            The statement.
+        parameters : Sequence[Any]
+            Its values.
+
+        Returns
+        -------
+        Any
+            Its first row; None if it has none.
+
+        Raises
+        ------
+        StoreError
+            If SQLite refuses, or a value asked with is one it cannot hold.
+        """
+        with self._refusing(self._cannot_read(what)) as connection:
+            return connection.execute(query, parameters).fetchone()
+
     def _ended_at(self, run_id: int) -> str | None:
         """Read when a run ended.
 
@@ -651,10 +698,9 @@ class Store:
         StoreError
             If there is no such run, or the store cannot be read.
         """
-        with self._refusing(self._cannot_read(f"run {run_id}")) as connection:
-            row = connection.execute(
-                "SELECT ended_at FROM run WHERE run_id = ?", (run_id,)
-            ).fetchone()
+        row = self._one(
+            f"run {run_id}", "SELECT ended_at FROM run WHERE run_id = ?", (run_id,)
+        )
         if row is None:
             raise StoreError(f"there is no run {run_id}")
         return row[0]
@@ -801,13 +847,12 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the unfinished run of kind {kind!r}")
-        with self._refusing(refusal) as connection:
-            row = connection.execute(
-                f"SELECT {_RUN_COLUMNS} FROM run"
-                " WHERE kind = ? AND ended_at IS NULL ORDER BY run_id DESC LIMIT 1",
-                (kind,),
-            ).fetchone()
+        row = self._one(
+            f"the unfinished run of kind {kind!r}",
+            f"SELECT {_RUN_COLUMNS} FROM run"
+            " WHERE kind = ? AND ended_at IS NULL ORDER BY run_id DESC LIMIT 1",
+            (kind,),
+        )
         return None if row is None else _run(row)
 
     def last_ended_run(self, kind: str) -> tuple[Run, str] | None:
@@ -830,13 +875,12 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the last ended run of kind {kind!r}")
-        with self._refusing(refusal) as connection:
-            row = connection.execute(
-                f"SELECT {_RUN_COLUMNS}, note FROM run"
-                " WHERE kind = ? AND ended_at IS NOT NULL ORDER BY run_id DESC LIMIT 1",
-                (kind,),
-            ).fetchone()
+        row = self._one(
+            f"the last ended run of kind {kind!r}",
+            f"SELECT {_RUN_COLUMNS}, note FROM run"
+            " WHERE kind = ? AND ended_at IS NOT NULL ORDER BY run_id DESC LIMIT 1",
+            (kind,),
+        )
         if row is None:
             return None
         return _run(row), row[5]
@@ -953,12 +997,11 @@ class Store:
         StoreError
             If there is no such run, or the store cannot be read.
         """
-        refusal = self._cannot_read(f"the counts of run {run_id}")
-        with self._refusing(refusal) as connection:
-            row = connection.execute(
-                "SELECT count_before, count_after FROM run WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
+        row = self._one(
+            f"the counts of run {run_id}",
+            "SELECT count_before, count_after FROM run WHERE run_id = ?",
+            (run_id,),
+        )
         if row is None:
             raise StoreError(f"there is no run {run_id}")
         return row[0], row[1]
@@ -1024,13 +1067,12 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the events of run {run_id}")
-        with self._refusing(refusal) as connection:
-            return connection.execute(
-                "SELECT at, kind, record_id, file_id, words FROM event"
-                " WHERE run_id = ? ORDER BY event_id",
-                (run_id,),
-            ).fetchall()
+        return self._rows(
+            f"the events of run {run_id}",
+            "SELECT at, kind, record_id, file_id, words FROM event"
+            " WHERE run_id = ? ORDER BY event_id",
+            (run_id,),
+        )
 
     def stream_events(
         self, run_id: int, *, leaving_out: Collection[str] = ()
@@ -1091,17 +1133,16 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the events of run {run_id}")
-        with self._refusing(refusal) as connection:
-            return {
-                kind: (events, once)
-                for kind, events, once in connection.execute(
-                    "SELECT kind, count(*), count(DISTINCT coalesce(record_id, '')"
-                    " || '/' || coalesce(file_id, '')) FROM event WHERE run_id = ?"
-                    " GROUP BY kind",
-                    (run_id,),
-                )
-            }
+        return {
+            kind: (events, once)
+            for kind, events, once in self._rows(
+                f"the events of run {run_id}",
+                "SELECT kind, count(*), count(DISTINCT coalesce(record_id, '')"
+                " || '/' || coalesce(file_id, '')) FROM event WHERE run_id = ?"
+                " GROUP BY kind",
+                (run_id,),
+            )
+        }
 
     def records_of_events(self, run_id: int, kinds: Collection[str]) -> int:
         """Count the records a run's events of some kinds are about, each once.
@@ -1124,13 +1165,12 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the events of run {run_id}")
-        with self._refusing(refusal) as connection:
-            (count,) = connection.execute(
-                "SELECT count(DISTINCT record_id) FROM event WHERE run_id = ?"
-                " AND kind IN (SELECT value FROM json_each(?))",
-                (run_id, json.dumps(list(kinds), ensure_ascii=False)),
-            ).fetchone()
+        (count,) = self._one(
+            f"the events of run {run_id}",
+            "SELECT count(DISTINCT record_id) FROM event WHERE run_id = ?"
+            " AND kind IN (SELECT value FROM json_each(?))",
+            (run_id, json.dumps(list(kinds), ensure_ascii=False)),
+        )
         return count
 
     def has_event(
@@ -1163,11 +1203,9 @@ class Store:
         if record_id is not None:
             query += " AND record_id = ?"
             parameters += (record_id,)
-        refusal = self._cannot_read(f"the events of run {run_id}")
-        with self._refusing(refusal) as connection:
-            (found,) = connection.execute(
-                f"SELECT EXISTS ({query})", parameters
-            ).fetchone()
+        (found,) = self._one(
+            f"the events of run {run_id}", f"SELECT EXISTS ({query})", parameters
+        )
         return bool(found)
 
     # The limiter's memory.
@@ -1213,13 +1251,14 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        with self._refusing(self._cannot_read("the requests")) as connection:
-            return [
-                at
-                for (at,) in connection.execute(
-                    "SELECT at FROM request WHERE at >= ? ORDER BY at", (since,)
-                )
-            ]
+        return [
+            at
+            for (at,) in self._rows(
+                "the requests",
+                "SELECT at FROM request WHERE at >= ? ORDER BY at",
+                (since,),
+            )
+        ]
 
     def set_not_before(self, at: float) -> None:
         """Record that no request is to be made to the API before a time.
@@ -1258,10 +1297,7 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        with self._refusing(self._cannot_read("the hold-off")) as connection:
-            row = connection.execute(
-                "SELECT not_before FROM hold_off WHERE one = 1"
-            ).fetchone()
+        row = self._one("the hold-off", "SELECT not_before FROM hold_off WHERE one = 1")
         return None if row is None else row[0]
 
     # A listing in progress.
@@ -1352,13 +1388,11 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the listing of run {run_id}")
-        with self._refusing(refusal) as connection:
-            (last,) = connection.execute(
-                "SELECT coalesce(max(record_id), 0) FROM listed_record"
-                " WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
+        (last,) = self._one(
+            f"the listing of run {run_id}",
+            "SELECT coalesce(max(record_id), 0) FROM listed_record WHERE run_id = ?",
+            (run_id,),
+        )
         return last
 
     def listed_count(self, run_id: int) -> int:
@@ -1379,11 +1413,11 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the listing of run {run_id}")
-        with self._refusing(refusal) as connection:
-            (count,) = connection.execute(
-                "SELECT count(*) FROM listed_record WHERE run_id = ?", (run_id,)
-            ).fetchone()
+        (count,) = self._one(
+            f"the listing of run {run_id}",
+            "SELECT count(*) FROM listed_record WHERE run_id = ?",
+            (run_id,),
+        )
         return count
 
     def listed_of_type(self, run_id: int) -> dict[str, int]:
@@ -1405,15 +1439,14 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the listing of run {run_id}")
-        with self._refusing(refusal) as connection:
-            return dict(
-                connection.execute(
-                    "SELECT type, count(*) FROM listed_record WHERE run_id = ?"
-                    " GROUP BY type ORDER BY type",
-                    (run_id,),
-                ).fetchall()
+        return dict(
+            self._rows(
+                f"the listing of run {run_id}",
+                "SELECT type, count(*) FROM listed_record WHERE run_id = ?"
+                " GROUP BY type ORDER BY type",
+                (run_id,),
             )
+        )
 
     def listed_records(self, run_id: int) -> Iterator[ListedRecord]:
         """Read a run's listing, record by record.
@@ -1772,15 +1805,13 @@ class Store:
         """
         after: tuple[int, str] = (0, "")
         while True:
-            with self._refusing(
-                self._cannot_read("the files without a hash")
-            ) as connection:
-                rows = connection.execute(
-                    f"SELECT {_KNOWN_FILE_COLUMNS} FROM file WHERE status = ?"
-                    " AND sha256 IS NULL AND (record_id, file_id) > (?, ?)"
-                    " ORDER BY record_id, file_id LIMIT ?",
-                    (model.HELD, *after, _PAGE),
-                ).fetchall()
+            rows = self._rows(
+                "the files without a hash",
+                f"SELECT {_KNOWN_FILE_COLUMNS} FROM file WHERE status = ?"
+                " AND sha256 IS NULL AND (record_id, file_id) > (?, ?)"
+                " ORDER BY record_id, file_id LIMIT ?",
+                (model.HELD, *after, _PAGE),
+            )
             if not rows:
                 return
             for row in rows:
@@ -1834,16 +1865,15 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the misses of run {run_id}")
-        with self._refusing(refusal) as connection:
-            return {
-                record_id: bool(answered)
-                for record_id, answered in connection.execute(
-                    "SELECT record_id, answered FROM miss WHERE run_id = ?"
-                    " ORDER BY record_id",
-                    (run_id,),
-                )
-            }
+        return {
+            record_id: bool(answered)
+            for record_id, answered in self._rows(
+                f"the misses of run {run_id}",
+                "SELECT record_id, answered FROM miss WHERE run_id = ?"
+                " ORDER BY record_id",
+                (run_id,),
+            )
+        }
 
     # The plan.
 
@@ -1924,16 +1954,15 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the plan of run {run_id}")
-        with self._refusing(refusal) as connection:
-            return [
-                Action(*row)
-                for row in connection.execute(
-                    "SELECT kind, record_id, file_id, source, target, reason"
-                    " FROM action WHERE run_id = ? ORDER BY seq",
-                    (run_id,),
-                )
-            ]
+        return [
+            Action(*row)
+            for row in self._rows(
+                f"the plan of run {run_id}",
+                "SELECT kind, record_id, file_id, source, target, reason"
+                " FROM action WHERE run_id = ? ORDER BY seq",
+                (run_id,),
+            )
+        ]
 
     def pending_actions(self, run_id: int) -> list[tuple[int, Action]]:
         """Read the actions of a run's plan that are not done.
@@ -1954,16 +1983,15 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the plan of run {run_id}")
-        with self._refusing(refusal) as connection:
-            return [
-                (seq, Action(*rest))
-                for seq, *rest in connection.execute(
-                    "SELECT seq, kind, record_id, file_id, source, target, reason"
-                    " FROM action WHERE run_id = ? AND done_at IS NULL ORDER BY seq",
-                    (run_id,),
-                )
-            ]
+        return [
+            (seq, Action(*rest))
+            for seq, *rest in self._rows(
+                f"the plan of run {run_id}",
+                "SELECT seq, kind, record_id, file_id, source, target, reason"
+                " FROM action WHERE run_id = ? AND done_at IS NULL ORDER BY seq",
+                (run_id,),
+            )
+        ]
 
     def mark_actions_done(self, run_id: int, seqs: Sequence[int], now: str) -> None:
         """Record that actions of a run's plan were carried out, all or none.
@@ -2167,13 +2195,12 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the files run {run_id} fetched")
-        with self._refusing(refusal) as connection:
-            rows = connection.execute(
-                f"SELECT record_id, file_id, {_STAGED_COLUMNS} FROM staged"
-                " WHERE run_id = ? ORDER BY record_id, file_id",
-                (run_id,),
-            ).fetchall()
+        rows = self._rows(
+            f"the files run {run_id} fetched",
+            f"SELECT record_id, file_id, {_STAGED_COLUMNS} FROM staged"
+            " WHERE run_id = ? ORDER BY record_id, file_id",
+            (run_id,),
+        )
         return {
             (record_id, file_id): Fetched(length, sha256, etag, bool(md5_checked), at)
             for record_id, file_id, length, sha256, etag, md5_checked, at in rows
@@ -2272,26 +2299,26 @@ class Store:
         """
         if limit <= 0:
             return []
-        with self._refusing(self._cannot_read("the records to check")) as connection:
-            return [
-                record_id
-                for (record_id,) in connection.execute(
-                    "SELECT record_id FROM record WHERE record_id > ? AND status = ?"
-                    " AND type IN (SELECT value FROM json_each(?))"
-                    " AND EXISTS (SELECT 1 FROM file"
-                    " WHERE file.record_id = record.record_id AND file.status = ?"
-                    " AND (file.checked_at IS NULL OR (? AND file.etag IS NULL)))"
-                    " ORDER BY record_id LIMIT ?",
-                    (
-                        after,
-                        model.LISTED,
-                        json.dumps(list(types), ensure_ascii=False),
-                        model.HELD,
-                        uploads,
-                        limit,
-                    ),
-                ).fetchall()
-            ]
+        return [
+            record_id
+            for (record_id,) in self._rows(
+                "the records to check",
+                "SELECT record_id FROM record WHERE record_id > ? AND status = ?"
+                " AND type IN (SELECT value FROM json_each(?))"
+                " AND EXISTS (SELECT 1 FROM file"
+                " WHERE file.record_id = record.record_id AND file.status = ?"
+                " AND (file.checked_at IS NULL OR (? AND file.etag IS NULL)))"
+                " ORDER BY record_id LIMIT ?",
+                (
+                    after,
+                    model.LISTED,
+                    json.dumps(list(types), ensure_ascii=False),
+                    model.HELD,
+                    uploads,
+                    limit,
+                ),
+            )
+        ]
 
     def last_record_of(self, run_id: int, kind: str) -> int | None:
         """Find the highest record a run's events of a kind are about.
@@ -2314,12 +2341,11 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        refusal = self._cannot_read(f"the events of run {run_id}")
-        with self._refusing(refusal) as connection:
-            (last,) = connection.execute(
-                "SELECT max(record_id) FROM event WHERE run_id = ? AND kind = ?",
-                (run_id, kind),
-            ).fetchone()
+        (last,) = self._one(
+            f"the events of run {run_id}",
+            "SELECT max(record_id) FROM event WHERE run_id = ? AND kind = ?",
+            (run_id, kind),
+        )
         return last
 
     # The listings of runs that have ended.
