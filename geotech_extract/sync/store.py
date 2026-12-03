@@ -220,35 +220,43 @@ def _sqlite_says(error: sqlite3.Error) -> str:
     return str(error)
 
 
-_PUT_RECORD = (
-    "INSERT INTO record (record_id, type, fields, created_at, status,"
-    " first_seen_run, last_seen_run, first_missed_run)"
-    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-    " ON CONFLICT (record_id) DO UPDATE SET type = excluded.type,"
-    " fields = excluded.fields, created_at = excluded.created_at,"
-    " status = excluded.status,"
-    " first_seen_run = coalesce(record.first_seen_run,"
-    " excluded.first_seen_run),"
-    f" last_seen_run = CASE WHEN excluded.status = '{model.LISTED}'"
-    " THEN excluded.last_seen_run"
-    " ELSE coalesce(record.last_seen_run, excluded.last_seen_run) END,"
-    " first_missed_run = excluded.first_missed_run"
+def _upsert_record(first_seen_run: str, last_seen_run: str) -> str:
+    """Give a statement that writes a record in place of its row.
+
+    Parameters
+    ----------
+    first_seen_run, last_seen_run : str
+        What the row's two seen runs become where the record has a row; every
+        other column takes the record's value.
+
+    Returns
+    -------
+    str
+        The statement; its values are :func:`_record_values`'s.
+    """
+    return (
+        "INSERT INTO record (record_id, type, fields, created_at, status,"
+        " first_seen_run, last_seen_run, first_missed_run)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT (record_id) DO UPDATE SET type = excluded.type,"
+        " fields = excluded.fields, created_at = excluded.created_at,"
+        f" status = excluded.status, first_seen_run = {first_seen_run},"
+        f" last_seen_run = {last_seen_run},"
+        " first_missed_run = excluded.first_missed_run"
+    )
+
+
+_PUT_RECORD = _upsert_record(
+    "coalesce(record.first_seen_run, excluded.first_seen_run)",
+    f"CASE WHEN excluded.status = '{model.LISTED}' THEN excluded.last_seen_run"
+    " ELSE coalesce(record.last_seen_run, excluded.last_seen_run) END",
 )
 """The statement that writes a record as a run knows it, in place of its row
-(:meth:`Store.put_records`); its values are :func:`_record_values`."""
+(:meth:`Store.put_records`); its values are :func:`_record_values` with the run."""
 
-_SETTLE_RECORD = (
-    "INSERT INTO record (record_id, type, fields, created_at, status,"
-    " first_seen_run, last_seen_run, first_missed_run)"
-    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-    " ON CONFLICT (record_id) DO UPDATE SET type = excluded.type,"
-    " fields = excluded.fields, created_at = excluded.created_at,"
-    " status = excluded.status, first_seen_run = excluded.first_seen_run,"
-    " last_seen_run = excluded.last_seen_run,"
-    " first_missed_run = excluded.first_missed_run"
-)
+_SETTLE_RECORD = _upsert_record("excluded.first_seen_run", "excluded.last_seen_run")
 """The statement that writes a record whole, as given, in place of its row
-(:meth:`Store.settle`); its values are :func:`_record_row`."""
+(:meth:`Store.settle`); its values are :func:`_record_values` without a run."""
 
 _STAGED_COLUMNS = "bytes, sha256, etag, md5_checked, fetched_at"
 """The columns of ``staged`` that a ``Fetched`` carries, in the order of its
@@ -268,43 +276,10 @@ _PUT_FILE = (
 and file id (:meth:`Store.put_files`); its values are :func:`_file_values`."""
 
 
-def _record_values(run_id: int, record: KnownRecord, refusal: str) -> tuple[Any, ...]:
-    """Give the values of :data:`_PUT_RECORD` for a record.
-
-    Parameters
-    ----------
-    run_id : int
-        The run that writes it: a record ``LISTED`` was seen by it.
-    record : KnownRecord
-        The record.
-    refusal : str
-        What the store says, before why, if its fields cannot be written.
-
-    Returns
-    -------
-    tuple[Any, ...]
-        The values, in the statement's order.
-
-    Raises
-    ------
-    StoreError
-        If its fields are not a mapping of JSON values.
-    """
-    listed = record.status == model.LISTED
-    return (
-        record.record_id,
-        record.type,
-        _fields_json(record.record_id, record.fields, refusal),
-        record.created_at,
-        record.status,
-        run_id if listed else record.first_seen_run,
-        run_id if listed else record.last_seen_run,
-        record.first_missed_run,
-    )
-
-
-def _record_row(record: KnownRecord, refusal: str) -> tuple[Any, ...]:
-    """Give the values of :data:`_SETTLE_RECORD` for a record: every column as given.
+def _record_values(
+    record: KnownRecord, refusal: str, *, run_id: int | None = None
+) -> tuple[Any, ...]:
+    """Give the values of :data:`_PUT_RECORD` or :data:`_SETTLE_RECORD` for a record.
 
     Parameters
     ----------
@@ -312,25 +287,30 @@ def _record_row(record: KnownRecord, refusal: str) -> tuple[Any, ...]:
         The record.
     refusal : str
         What the store says, before why, if its fields cannot be written.
+    run_id : int or None
+        The run that writes it, for :data:`_PUT_RECORD`: a record ``LISTED``
+        was seen by it, and takes it as both its seen runs. None for
+        :data:`_SETTLE_RECORD`: every column as given.
 
     Returns
     -------
     tuple[Any, ...]
-        The values, in the statement's order.
+        The values, in the statements' order.
 
     Raises
     ------
     StoreError
         If its fields are not a mapping of JSON values.
     """
+    seen = run_id is not None and record.status == model.LISTED
     return (
         record.record_id,
         record.type,
         _fields_json(record.record_id, record.fields, refusal),
         record.created_at,
         record.status,
-        record.first_seen_run,
-        record.last_seen_run,
+        run_id if seen else record.first_seen_run,
+        run_id if seen else record.last_seen_run,
         record.first_missed_run,
     )
 
@@ -1613,7 +1593,7 @@ class Store:
             self._require_unfinished(run_id)
             connection.executemany(
                 _PUT_RECORD,
-                (_record_values(run_id, record, refusal) for record in records),
+                (_record_values(record, refusal, run_id=run_id) for record in records),
             )
 
     def put_files(self, files: Iterable[KnownFile]) -> None:
@@ -1684,9 +1664,10 @@ class Store:
             self._require_unfinished(run_id)
             for record in records:
                 what = f"record {record.record_id}"
+                refused = f"the store refuses {what}"
                 try:
-                    values = _record_values(run_id, record, f"the store refuses {what}")
-                    row = _record_row(record, f"the store refuses {what}")
+                    values = _record_values(record, refused, run_id=run_id)
+                    row = _record_values(record, refused)
                 except StoreError as error:
                     raise RowRefused(str(error)) from error
                 # As put_records writes it on the store as it is, then as
@@ -2021,7 +2002,7 @@ class Store:
             self._require_unfinished(run_id)
             _mark_done(connection, run_id, seqs, now, refusal)
             if record is not None:
-                connection.execute(_SETTLE_RECORD, _record_row(record, refusal))
+                connection.execute(_SETTLE_RECORD, _record_values(record, refusal))
             connection.executemany(_PUT_FILE, (_file_values(known) for known in files))
 
     def seen_by(self, run_id: int) -> int:

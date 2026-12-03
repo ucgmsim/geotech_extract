@@ -2266,7 +2266,7 @@ class _Killed(BaseException):
     """A stop that no handler of the store catches, as a kill would be."""
 
 
-@pytest.mark.parametrize("at", ["_record_row", "_file_values"])
+@pytest.mark.parametrize("at", ["_record_values", "_file_values"])
 def test_a_settlement_stopped_between_its_statements_leaves_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str
 ) -> None:
@@ -2326,7 +2326,7 @@ record (a file's values)."""
 @pytest.mark.parametrize(
     ("name", "nth", "killed"),
     [
-        ("_record_row", 1, True),
+        ("_record_values", 1, True),
         ("_file_values", 1, True),
         ("_file_values", 2, True),
         ("_file_values", 3, False),
