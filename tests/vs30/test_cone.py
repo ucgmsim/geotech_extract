@@ -200,14 +200,13 @@ def stepped_by_hand(
 ) -> tuple[float, float, float, float]:
     """Hegazy and Mayne (2006) eq. 2a and 2b, and the factor of eq. 3 and 4.
 
-    Returns F, the Ic of the first step's Q (eq. 2c, with the limit of 1.7
-    of Youd and Idriss 2001, p. 301, on pa/s'v), and (pa/s'v)^0.5 and
-    (pa/s'v)^0.75.
+    Returns F, the Ic of the first step's Q (eq. 2c as printed, without a
+    limit), and (pa/s'v)^0.5 and (pa/s'v)^0.75.
     """
     friction = fs_kpa / (q_kpa - total_kpa) * 100
-    ratio = PA_KPA / effective_kpa
-    q = (q_kpa - total_kpa) / PA_KPA * min(ratio, 1.7)
+    q = (q_kpa - total_kpa) / effective_kpa
     ic = math.sqrt((3.47 - math.log10(q)) ** 2 + (math.log10(friction) + 1.22) ** 2)
+    ratio = PA_KPA / effective_kpa
     return friction, ic, ratio**0.5, ratio**0.75
 
 
@@ -252,7 +251,7 @@ def test_the_limit_can_bind_at_the_third_step_only() -> None:
     # between 34.6 and 49.3 kPa: (pa/s'v)^0.5 is under 1.7 and
     # (pa/s'v)^0.75 over it, so of the two later steps the limit of Youd
     # and Idriss (2001, p. 301) binds at the third alone. Its first step
-    # (pa/s'v over 1.7, limited too) is not clay-like.
+    # (eq. 2c, no limit) is not clay-like.
     state = example(1.5, 0.03, 0.0, 3.5, 2.0)
     qc = 1500.0
     total, effective = state.total_stress_kpa[-1], state.effective_stress_kpa[-1]
@@ -271,48 +270,42 @@ def test_the_limit_can_bind_at_the_third_step_only() -> None:
     assert ic[-1] == pytest.approx(ic_of(expected, friction), rel=1e-6)
 
 
-@pytest.mark.parametrize(
-    ("depth_m", "qc_mpa", "fs_mpa", "u2_mpa", "water_depth_m"),
-    [
-        (0.001, 20.0, 0.1, 0.0, 1.0),
-        (0.001, 8.0, 0.05, 0.05, 0.0),
-        (0.002, 20.0, 0.1, 0.0, 0.0),
-    ],
-)
-def test_the_limit_holds_at_the_first_step_near_the_surface(
-    depth_m: float, qc_mpa: float, fs_mpa: float, u2_mpa: float, water_depth_m: float
-) -> None:
-    # Near the surface s'v goes to 0, and the first step's Q = (q - sv)/s'v
-    # of Hegazy and Mayne (2006) eq. 2c would grow without bound and stand
-    # as clay-like. Youd and Idriss (2001, p. 301, eq. 13) limit (pa/s'v)^n
-    # at 1.7 for every n, the first step's n = 1 included.
+def test_the_first_step_grows_without_bound_near_the_surface() -> None:
+    # As printed, the first step has no limit: Q = (q - sv)/s'v (Hegazy and
+    # Mayne 2006 eq. 2c; Youd and Idriss 2001 eq. 17, p. 302). As s'v goes
+    # to 0 near the surface Q grows without bound, its Ic is clay-like, and
+    # it stands as q1N. This is the published behaviour, not an oversight;
+    # the caller bounds the velocities it accepts.
     state = cone.cone_state(
-        np.array([depth_m, 1.0]),
-        np.full(2, qc_mpa),
-        np.full(2, fs_mpa),
-        np.full(2, u2_mpa),
+        np.array([0.001, 1.0]),
+        np.full(2, 20.0),
+        np.full(2, 0.1),
+        np.full(2, 0.0),
         net_area_ratio=0.8,
-        water_depth_m=water_depth_m,
+        water_depth_m=1.0,
     )
 
     with no_warning():
         q1n, ic = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
 
-    assert PA_KPA / state.effective_stress_kpa[0] > 1000
+    total, effective = state.total_stress_kpa[0], state.effective_stress_kpa[0]
     assert np.isfinite(q1n).all()
     assert np.isfinite(ic).all()
-    assert q1n[0] <= 1.7 * qc_mpa * 1000 / PA_KPA * (1 + 1e-12)
+    assert q1n[0] > 1e5
+    assert q1n[0] == pytest.approx((20_000.0 - total) / effective, rel=1e-12)
+    assert ic[0] > 2.6
 
 
-def test_a_clay_like_reading_at_a_low_stress_takes_the_limited_first_step() -> None:
+def test_a_clay_like_reading_at_a_low_stress_takes_the_first_step_as_printed() -> None:
     # A made-up soft clay at 2 m, water at 1 m: pa/s'v is over 1.7, and the
-    # first step's Q with the limit is clay-like, so it stands (Hegazy and
-    # Mayne 2006 eq. 2a to 2c with the limit of Youd and Idriss 2001, p. 301).
+    # first step's Q = (q - sv)/s'v, with no limit, is clay-like, so it
+    # stands (Hegazy and Mayne 2006 eq. 2a to 2c; Youd and Idriss 2001,
+    # eq. 17).
     state = example(0.3, 0.02, 0.1, 2.0, 1.0)
     qc = 300.0
     total, effective = state.total_stress_kpa[-1], state.effective_stress_kpa[-1]
     friction = 20.0 / (qc - total) * 100
-    expected = (qc - total) / PA_KPA * 1.7
+    expected = (qc - total) / effective
 
     assert PA_KPA / effective > 1.7
     assert ic_of(expected, friction) > 2.6
@@ -323,10 +316,10 @@ def test_a_clay_like_reading_at_a_low_stress_takes_the_limited_first_step() -> N
     assert ic[-1] == pytest.approx(ic_of(expected, friction), rel=1e-9)
 
 
-def test_the_first_step_is_eq_2c_where_the_limit_does_not_bind() -> None:
-    # Example B (s'v 63.1 kPa, above 58.8): pa/s'v is under 1.7, so the
-    # first step is Hegazy and Mayne (2006) eq. 2c as printed, Q = (q -
-    # sv)/s'v, and it stands (clay-like), as before the limit was put on it.
+def test_the_first_step_is_eq_2c_as_printed() -> None:
+    # Example B (s'v 63.1 kPa, above 58.8, where a limit of 1.7 on pa/s'v
+    # could not bind either way): the first step is Hegazy and Mayne (2006)
+    # eq. 2c, Q = (q - sv)/s'v, and it stands (clay-like).
     state = example(*EXAMPLE_B)
     total, effective = state.total_stress_kpa[-1], state.effective_stress_kpa[-1]
 
@@ -334,13 +327,12 @@ def test_the_first_step_is_eq_2c_where_the_limit_does_not_bind() -> None:
     q1n, ic = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
 
     assert q1n[-1] == pytest.approx((1000.0 - total) / effective, rel=1e-12)
-    # The value of commit 5300806, before the limit, to its printed digits.
+    # The value of commit 5300806, to its printed digits.
     assert q1n[-1] == pytest.approx(13.756677, abs=5e-7)
     assert ic[-1] > 2.6
 
-    # Example C (s'v 26.8 kPa): its limited first step is not clay-like, so
-    # it goes on to the second step, where the limit gives 136.00 (audit
-    # section 7).
+    # Example C (s'v 26.8 kPa): its first step is not clay-like, so it goes
+    # on to the second step, where the limit gives 136.00 (audit section 7).
     state = example(*EXAMPLE_C)
     total, effective = state.total_stress_kpa[-1], state.effective_stress_kpa[-1]
     _, ic_first, _, _ = stepped_by_hand(8000.0, 50.0, total, effective)

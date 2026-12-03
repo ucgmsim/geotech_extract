@@ -309,22 +309,22 @@ def stepped_normalisation(
     The steps are Hegazy and Mayne's eq. 2a to 4, which they take from
     Robertson and Wride (1998) through Youd and Idriss (2001); unlike Youd
     and Idriss's own second step (p. 302), their eq. 3 does not subtract the
-    total stress. With q the resistance given, first ``Q = ((q - sv)/pa)
-    min(pa/s'v, limit)`` (n = 1) and ``F = fs / (q - sv) 100``, and ``Ic =
-    ((3.47 - log Q)^2 + (log F + 1.22)^2)^0.5``; where Ic is above 2.6 the
-    soil is clay-like and Q stands. Elsewhere ``q1N = (q/pa)
-    min((pa/s'v)^0.5, limit)`` and Ic again with it; where that Ic is above
-    2.6, ``q1N = (q/pa) min((pa/s'v)^m, limit)`` with m the middle exponent,
-    and Ic again. An Ic of exactly 2.6 is not above 2.6: at the first step
-    it goes on to the second, and at the second it stands.
+    total stress. With q the resistance given, first ``Q = (q - sv)/s'v``
+    (n = 1) and ``F = fs / (q - sv) 100``, and ``Ic = ((3.47 - log Q)^2 +
+    (log F + 1.22)^2)^0.5``; where Ic is above 2.6 the soil is clay-like
+    and Q stands. Elsewhere ``q1N = (q/pa) min((pa/s'v)^0.5, limit)`` and Ic
+    again with it; where that Ic is above 2.6, ``q1N = (q/pa)
+    min((pa/s'v)^m, limit)`` with m the middle exponent, and Ic again. An
+    Ic of exactly 2.6 is not above 2.6: at the first step it goes on to the
+    second, and at the second it stands.
 
-    The limit of 1.7 on ``(pa/s'v)^n`` is Youd and Idriss's (p. 301, eq. 13),
-    for every n. Hegazy and Mayne print their first step (eq. 2c) without
-    it, but say that their normalised resistance is determined according to
-    Youd and Idriss; without it, Q near the surface, where s'v goes to 0,
-    would grow without bound and stand as clay-like. Where ``pa/s'v`` is at
-    most the limit (s'v of 58.8 kPa or more with 1.7), the first step is
-    eq. 2c as printed.
+    The first step is as Hegazy and Mayne's eq. 2c and Youd and Idriss's
+    eq. 17 (p. 302) print it, without a limit. The limit of 1.7 is the one
+    Youd and Idriss state for CQ = ``(pa/s'v)^n`` of qc1N (eq. 12 and 13,
+    p. 301), which the second and third steps compute. The first step's Q
+    has no bound as the effective stress goes to 0, so a reading within a
+    centimetre or so of the surface can get a q1N of 1e5 and more; the
+    caller meets that by bounding the velocities it accepts.
 
     Parameters
     ----------
@@ -337,8 +337,8 @@ def stepped_normalisation(
         The exponent of the third step, from 0.5 to 1: 0.75 in Hegazy and
         Mayne (2006), 0.7 in Youd and Idriss (2001).
     limit : float, optional
-        The largest value of ``(pa/s'v)^n`` at every step, finite and at
-        least 1: 1.7 in Youd and Idriss (2001, p. 301).
+        The largest value of ``(pa/s'v)^n`` in the second and the third
+        step, finite and at least 1: 1.7 in Youd and Idriss (2001, p. 301).
 
     Returns
     -------
@@ -393,8 +393,8 @@ def stepped_normalisation(
         """
         return np.sqrt((3.47 - np.log10(normalised)) ** 2 + friction_term)
 
-    # Eq. 2c: n = 1, the net resistance, with the limit of Youd and Idriss.
-    q1n = net_kpa[usable] / pa * np.minimum(pa_over_effective, limit)
+    # Eq. 2c (Youd and Idriss eq. 17): n = 1, the net resistance, no limit.
+    q1n = net_kpa[usable] / effective_kpa[usable]
     ic = index(q1n)
     # Eq. 3: n = 0.5, where the soil is not clay-like.
     not_clay_like = ~(ic > _CLAY_LIKE_IC)
