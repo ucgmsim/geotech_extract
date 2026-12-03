@@ -586,7 +586,7 @@ class _Comparison:
                 record_id,
                 reason,
                 file_id=None if copy is None else copy.file_id,
-                source=f"mirror/{folder_name}/{entry.name}",
+                source=folder.place(folder_name, entry.name),
             )
 
     def _take_out(

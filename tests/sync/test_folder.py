@@ -8,6 +8,21 @@ from geotech_extract.sync.errors import SyncStop
 
 def test_a_files_place_is_in_its_records_folder_of_the_mirror() -> None:
     assert folder.place(12, "a b.pdf") == "mirror/12/a b.pdf"
+    assert folder.place("abc", "a b.pdf") == "mirror/abc/a b.pdf"
+
+
+def test_the_name_a_place_gives_a_file_in_its_records_folder() -> None:
+    assert folder.stored_name_of(12, "mirror/12/a b.pdf") == "a b.pdf"
+    assert folder.stored_name_of(12, folder.place(12, "x")) == "x"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [None, "mirror/12/", "mirror/13/a.pdf", "mirror/12/x/a.pdf", "staging/12/a.pdf"],
+)
+def test_a_place_outside_the_records_folder_gives_no_name(target: str | None) -> None:
+    with pytest.raises(ValueError, match="is not a place in the folder of record 12"):
+        folder.stored_name_of(12, target)
 
 
 @pytest.mark.parametrize(

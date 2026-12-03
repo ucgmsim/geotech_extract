@@ -105,7 +105,7 @@ The files come ordered by id, as ``Store.known_files`` gives a record's.
 import dataclasses
 from collections.abc import Mapping, Sequence
 
-from geotech_extract.sync import compare, model
+from geotech_extract.sync import compare, folder, model
 from geotech_extract.sync.apply import archive_place
 from geotech_extract.sync.model import (
     Action,
@@ -294,35 +294,6 @@ def _carried_out(actions: _Actions, kind: str) -> Action | None:
     return action if done else None
 
 
-def _stored_name(record_id: int, target: str | None) -> str:
-    """Give the name a target gives a file in its record's folder.
-
-    Parameters
-    ----------
-    record_id : int
-        The record.
-    target : str or None
-        The target of a FETCH or RENAME of one of its files.
-
-    Returns
-    -------
-    str
-        Its last part.
-
-    Raises
-    ------
-    ValueError
-        If it is not ``mirror/<record>/<name>``.
-    """
-    prefix = f"mirror/{record_id}/"
-    name = "" if target is None else target.removeprefix(prefix)
-    if target is None or not target.startswith(prefix) or not name or "/" in name:
-        raise ValueError(
-            f"{target!r} is not a place in the folder of record {record_id}"
-        )
-    return name
-
-
 def _record_row(
     run: Run,
     listed: ListedRecord | None,
@@ -481,7 +452,7 @@ def _listed_file(
         return dataclasses.replace(
             listed,
             status=model.HELD,
-            stored_name=_stored_name(record_id, fetch.target),
+            stored_name=folder.stored_name_of(record_id, fetch.target),
             place=fetch.target,
             bytes=got.bytes,
             sha256=got.sha256,
@@ -495,7 +466,7 @@ def _listed_file(
     if rename is not None:
         return dataclasses.replace(
             listed,
-            stored_name=_stored_name(record_id, rename.target),
+            stored_name=folder.stored_name_of(record_id, rename.target),
             place=rename.target,
         )
     if (

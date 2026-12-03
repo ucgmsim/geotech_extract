@@ -1,7 +1,8 @@
 """The source's folder: what the mirror holds, and the paths a plan names.
 
 A plan names a file by its path relative to the source's folder, with ``/``
-between the parts: ``mirror/<record>/<name>`` (:func:`place`),
+between the parts: ``mirror/<record>/<name>`` (:func:`place`, and its inverse
+:func:`stored_name_of`),
 ``archive/<run>/...``, ``staging/<record>/<name>`` (:func:`staged_place`, where
 a file fetched for a place of the mirror waits). :func:`resolve` turns
 such a path into one under the source's folder, and refuses any other.
@@ -48,22 +49,53 @@ class Entry:
     regular: bool
 
 
-def place(record_id: int, stored_name: str) -> str:
-    """Give the place of a file in the mirror, as a plan names it.
+def place(folder: int | str, name: str) -> str:
+    """Give the place of a file in a folder of the mirror, as a plan names it.
 
     Parameters
     ----------
-    record_id : int
-        The record whose folder holds it.
-    stored_name : str
+    folder : int or str
+        The folder that holds it: a record's id, or the name of a folder.
+    name : str
         Its name in that folder.
 
     Returns
     -------
     str
-        ``mirror/<record>/<stored name>``.
+        ``mirror/<folder>/<name>``.
     """
-    return f"mirror/{record_id}/{stored_name}"
+    return f"mirror/{folder}/{name}"
+
+
+def stored_name_of(record_id: int, target: str | None) -> str:
+    """Give the name a place of the mirror gives a file in its record's folder.
+
+    The inverse of :func:`place`, for a record.
+
+    Parameters
+    ----------
+    record_id : int
+        The record.
+    target : str or None
+        The target of a FETCH or RENAME of one of its files.
+
+    Returns
+    -------
+    str
+        Its last part.
+
+    Raises
+    ------
+    ValueError
+        If it is not ``mirror/<record>/<name>``.
+    """
+    prefix = f"mirror/{record_id}/"
+    name = "" if target is None else target.removeprefix(prefix)
+    if target is None or not target.startswith(prefix) or not name or "/" in name:
+        raise ValueError(
+            f"{target!r} is not a place in the folder of record {record_id}"
+        )
+    return name
 
 
 def staged_place(target: str) -> str:
