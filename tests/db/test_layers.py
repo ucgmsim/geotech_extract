@@ -1,6 +1,10 @@
 """The database side reads what the stages wrote without loading the stages."""
 
 import ast
+import json
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import geotech_extract
@@ -66,9 +70,27 @@ def _modules_of_the_database_side() -> dict[str, Path]:
     return {
         ".".join(
             ("geotech_extract", *path.relative_to(PACKAGE).with_suffix("").parts)
-        ): path
+        ).removesuffix(".__init__"): path
         for path in paths
     }
+
+
+def _is_of_a_stage(module: str) -> bool:
+    parts = module.split(".")
+    return len(parts) > 1 and parts[0] == "geotech_extract" and parts[1] in STAGES
+
+
+def _loaded(module: str) -> set[str]:
+    """Name every module that importing one loads, in an interpreter of its own."""
+    program = (
+        "import importlib, json, sys; "
+        f"importlib.import_module({module!r}); "
+        "print(json.dumps(sorted(sys.modules)))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", program], capture_output=True, text=True, check=True
+    )
+    return set(json.loads(done.stdout))
 
 
 def test_the_database_side_imports_no_stage_but_what_it_shares() -> None:
@@ -100,3 +122,29 @@ def test_the_guard_sees_an_import_of_a_stage(tmp_path: Path) -> None:
         "geotech_extract.dilatometer.run",
         "geotech_extract.borehole.results",
     }
+
+
+def test_the_database_side_loads_no_stage_but_what_it_shares() -> None:
+    """The same rule at run time: what the guard above cannot see is loaded too.
+
+    A relative import, ``from geotech_extract import <stage>``, or an import
+    of a module that itself imports a stage, loads modules that the reading
+    of the imports above does not name. Each module of the database side is
+    imported alone; the modules of a stage it loads must be those that the
+    modules of the database side it loads may import (``ALLOWED``), and what
+    importing those loads.
+    """
+    watched = sorted(_modules_of_the_database_side())
+    shared = sorted(set().union(*ALLOWED.values()))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        loaded = dict(zip(watched + shared, pool.map(_loaded, watched + shared)))
+
+    found = {}
+    for module in watched:
+        allowed = set().union(
+            *(ALLOWED.get(other, set()) for other in watched if other in loaded[module])
+        )
+        brought = set().union(*(loaded[other] for other in allowed))
+        stages = {name for name in loaded[module] if _is_of_a_stage(name)}
+        found[module] = stages - brought
+    assert found == {module: set() for module in watched}
