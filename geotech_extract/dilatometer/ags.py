@@ -28,7 +28,6 @@ from pathlib import Path
 
 import pandas as pd
 
-from geotech_extract.borehole.ags_parser import load_ags_tables
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.supplemental import Finding
 from geotech_extract.dilatometer import setup
@@ -43,6 +42,7 @@ from geotech_extract.dilatometer.layouts import (
     number_of,
     under_what_they_are,
 )
+from geotech_extract.files.ags_parser import load_ags_tables
 
 TESTS_GROUP = "DMTG"
 READINGS_GROUP = "DMTT"

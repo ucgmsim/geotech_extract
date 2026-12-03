@@ -60,7 +60,6 @@ import typer
 
 from geotech_extract import constants
 from geotech_extract.borehole import groundwater, increments
-from geotech_extract.borehole.ags_parser import load_ags_tables
 from geotech_extract.borehole.results import write as write_result
 from geotech_extract.borehole.utils import (
     SPTReport,
@@ -69,6 +68,7 @@ from geotech_extract.borehole.utils import (
 )
 from geotech_extract.config import load_defaults
 from geotech_extract.fileio import atomic_path
+from geotech_extract.files.ags_parser import load_ags_tables
 from geotech_extract.parameters import BoreholeParameters, borehole_parameters
 from geotech_extract.pools import imap_with_progress
 

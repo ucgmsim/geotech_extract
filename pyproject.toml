@@ -101,6 +101,7 @@ known-first-party = ["geotech_extract"]
 # does not yet meet. These lists may only shrink.
 "geotech_extract/borehole/**.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
 "geotech_extract/cpt/**.py" = ["E722", "RUF015", "SIM102"]
+"geotech_extract/files/ags_parser.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
 "tests/context/test_build.py" = ["ANN001"]
 "tests/context/test_rasters.py" = ["ANN001"]
 
@@ -111,6 +112,7 @@ exclude = [
   "geotech_extract/borehole",
   "geotech_extract/context",
   "geotech_extract/cpt",
+  "geotech_extract/files/ags_parser.py",
 ]
 
 [tool.coverage.run]
@@ -118,13 +120,13 @@ exclude = [
 # Everything not listed here is held to the gate. This list may only shrink.
 omit = [
   "geotech_extract/borehole/ags_miner.py",
-  "geotech_extract/borehole/ags_parser.py",
   "geotech_extract/borehole/miner.py",
   "geotech_extract/cpt/conditioning.py",
   "geotech_extract/cpt/extraction.py",
   "geotech_extract/cpt/output.py",
   "geotech_extract/cpt/select_columns.py",
   "geotech_extract/cpt/validation.py",
+  "geotech_extract/files/ags_parser.py",
 ]
 
 [tool.npdlint]
@@ -136,6 +138,7 @@ extend-exclude = [
   "geotech_extract/borehole/",
   "geotech_extract/context/",
   "geotech_extract/cpt/",
+  "geotech_extract/files/ags_parser.py",
 ]
 numpydoc-compat = false
 select = [

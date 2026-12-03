@@ -17,7 +17,7 @@ from geotech_extract.borehole.ags_miner import (
     _try_context_based_match,
     _try_single_prefix_match,
 )
-from geotech_extract.borehole.ags_parser import load_ags_tables
+from geotech_extract.files.ags_parser import load_ags_tables
 
 
 class TestSimpleMatching:
