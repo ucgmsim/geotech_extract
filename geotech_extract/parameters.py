@@ -514,13 +514,12 @@ def _unit_weights(table: Mapping[str, Any]) -> dict[str, tuple[float, float]]:
         type it does not allow, or a row is not two positive numbers.
     """
     path = "parameters.vs30.soil_unit_weights_kn_per_m3"
-    soil_types = _soil_types()
-    for soil in soil_types:
+    for soil in shape.SOIL_TYPES:
         if soil not in table:
             raise ConfigError(f"{path}.{soil} is missing")
     weights = {}
     for soil, pair in table.items():
-        if soil not in soil_types:
+        if soil not in shape.SOIL_TYPES:
             raise ConfigError(f"{path}.{soil} is not a soil type of the database")
         if (
             not isinstance(pair, list | tuple)
@@ -540,22 +539,6 @@ def _unit_weights(table: Mapping[str, Any]) -> dict[str, tuple[float, float]]:
             raise ConfigError(message)
         weights[soil] = (float(pair[0]), float(pair[1]))
     return weights
-
-
-def _soil_types() -> tuple[str, ...]:
-    """Name the soil types the database allows.
-
-    Returns
-    -------
-    tuple[str, ...]
-        The words of the ``soil_type`` column of ``soil_layer_type``.
-    """
-    for table in shape.TABLES:
-        if table.name == "soil_layer_type":
-            for column in table.columns:
-                if column.name == "soil_type":
-                    return tuple(column.words)
-    raise AssertionError("soil_layer_type.soil_type is not in the shape")
 
 
 def vs30_parameters(parameters: Mapping[str, Any]) -> Vs30Parameters:
