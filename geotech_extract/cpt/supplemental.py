@@ -61,7 +61,6 @@ __all__ = [
     "Unread",
     "choose",
     "finding_row",
-    "read_grid",
     "read_sheet",
     "reason_of",
 ]
@@ -326,9 +325,7 @@ class Choice:
     distinct: int
 
 
-def read_sheet(
-    sheet: "Sheet", trace_ends: Collection[float] = (), analysis: bool | None = None
-) -> Reading:
+def read_sheet(sheet: "Sheet", trace_ends: Collection[float] = ()) -> Reading:
     """Read the values beside the trace of a sheet.
 
     Parameters
@@ -338,9 +335,6 @@ def read_sheet(
     trace_ends : Collection[float], optional
         The depths, in metres, at which the traces read from the file of
         the sheet end.
-    analysis : bool or None, optional
-        Whether the sheet holds what an analysis was given; by the name of
-        the sheet if None.
 
     Returns
     -------
@@ -348,14 +342,14 @@ def read_sheet(
         The findings of the sheet and its cells that were not understood.
         Nothing for a sheet whose name says it is of another kind of test
         (a dynamic probe has a termination and a predrill of its own). In
-        a sheet of an analysis the groundwater level is not read: it is
-        what the analysis was given, not a reading.
+        a sheet whose name says it holds what an analysis was given, the
+        groundwater level is not read: it is what the analysis was given,
+        not a reading.
     """
     name = sheet.name.lower()
     if labels.SHEET_OF_ANOTHER_TEST.search(name):
         return Reading((), ())
-    if analysis is None:
-        analysis = labels.SHEET_OF_AN_ANALYSIS.search(name) is not None
+    analysis = labels.SHEET_OF_AN_ANALYSIS.search(name) is not None
     return _Reader(sheet.grid, trace_ends, analysis).read()
 
 
@@ -383,7 +377,9 @@ def of_another_test(sheet_names: Iterable[str]) -> bool:
 def read_grid(
     grid: Sequence[Sequence[Any]], trace_ends: Collection[float] = ()
 ) -> Reading:
-    """Read the values beside the trace in a grid of cells.
+    """Read the values beside the trace in a grid of cells, as a sheet of no analysis.
+
+    The tests read grids by it; the stage reads sheets (:func:`read_sheet`).
 
     Parameters
     ----------
