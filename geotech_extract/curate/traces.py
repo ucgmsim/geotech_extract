@@ -121,8 +121,10 @@ def trace_score(a: np.ndarray, b: np.ndarray, step: float) -> float:
     """
     if a.shape[0] < 2 or b.shape[0] < 2:
         return math.inf
-    a_depth_finite = a[np.isfinite(a[:, 0])]
-    b_depth_finite = b[np.isfinite(b[:, 0])]
+    a_dfinite_mask = np.isfinite(a[:, 0])
+    b_dfinite_mask = np.isfinite(b[:, 0])
+    a_depth_finite = a[a_dfinite_mask]
+    b_depth_finite = b[b_dfinite_mask]
     if a_depth_finite.shape[0] < 2 or b_depth_finite.shape[0] < 2:
         return math.inf
     lo = max(a_depth_finite[:, 0].min(), b_depth_finite[:, 0].min())
@@ -132,8 +134,6 @@ def trace_score(a: np.ndarray, b: np.ndarray, step: float) -> float:
     grid = np.arange(lo, hi + step / 2, step)
     if grid.size < 2:
         return math.inf
-    a_dfinite_mask = np.isfinite(a[:, 0])
-    b_dfinite_mask = np.isfinite(b[:, 0])
     a_dfinite = a[a_dfinite_mask, 0]
     b_dfinite = b[b_dfinite_mask, 0]
     total = 0.0

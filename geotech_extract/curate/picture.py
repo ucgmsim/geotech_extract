@@ -849,16 +849,6 @@ class Readings:
 
         return _kept(self._traces, cpt_id, _TRACES_KEPT, read)
 
-    def forget(self, cpt_id: int) -> None:
-        """Drop a trace from memory, as when one of its channels is emptied.
-
-        Parameters
-        ----------
-        cpt_id : int
-            The sounding.
-        """
-        self._traces.pop(cpt_id, None)
-
     def fingerprint(self, cpt_id: int) -> bytes:
         """Give the fingerprint of the readings of a sounding.
 

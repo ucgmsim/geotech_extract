@@ -21,7 +21,7 @@ from rapidfuzz import fuzz
 from sklearn.neighbors import BallTree
 
 from geotech_extract.curate import identical
-from geotech_extract.curate.distance import haversine_m
+from geotech_extract.curate.distance import EARTH_RADIUS_M, haversine_m
 from geotech_extract.curate.groups import connected_components_from_edges
 from geotech_extract.curate.picture import Readings, Record
 from geotech_extract.curate.state import BOREHOLE, CPT, State, Test
@@ -36,8 +36,6 @@ from geotech_extract.sounding_names import sounding_relation
 
 _EARLIEST_YEAR = 1900
 """A day before this year is a placeholder, not a day."""
-
-_EARTH_RADIUS_M = 6371008.8
 
 _SHARE_OF_PAIRS_SAMPLED = 0.5
 """The share of the pairs that did not match that are kept for calibration,
@@ -202,7 +200,7 @@ def _near_each_other(
     tree = BallTree(places, metric="haversine")
     pairs = []
     for at, near_it in enumerate(
-        tree.query_radius(places, r=radius_m / _EARTH_RADIUS_M)
+        tree.query_radius(places, r=radius_m / EARTH_RADIUS_M)
     ):
         pairs.extend((at, int(other)) for other in near_it if int(other) > at)
     return [(records[one], records[other]) for one, other in sorted(pairs)]
@@ -294,10 +292,14 @@ def merge(
         likeness, best = features(
             one, other, held_in_pairs(one), held_in_pairs(other), step
         )
-        matched = best is not None and is_a_match(likeness, thresholds)
-        if kind == BOREHOLE and sounding_relation(one.name, other.name) == "conflicts":
-            matched = False
-        if matched and best is not None:
+        if (
+            best is not None
+            and is_a_match(likeness, thresholds)
+            and not (
+                kind == BOREHOLE
+                and sounding_relation(one.name, other.name) == "conflicts"
+            )
+        ):
             pair = ((kind, best[0]), (kind, best[1]))
             pairs.append((one.record_id, pair))
             evidence[frozenset(pair)] = likeness

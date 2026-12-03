@@ -37,13 +37,4 @@ def connected_components_from_edges(
     n = len(nodes_sorted)
     graph = csr_matrix((data, (rows, cols)), shape=(n, n))
     _, labels = connected_components(graph, directed=False)
-    # Relabel the components from 1 in order of first occurrence
-    seen: dict[int, int] = {}
-    next_id = 1
-    out: dict[int, int] = {}
-    for node, lbl in zip(nodes_sorted, labels):
-        if lbl not in seen:
-            seen[int(lbl)] = next_id
-            next_id += 1
-        out[node] = seen[int(lbl)]
-    return out
+    return {node: int(label) + 1 for node, label in zip(nodes_sorted, labels)}

@@ -2,6 +2,9 @@
 
 import math
 
+EARTH_RADIUS_M = 6371008.8
+"""The Earth's mean radius, in metres."""
+
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Return the great-circle distance between two points.
@@ -22,7 +25,7 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     float
         The distance in metres, on a sphere of the Earth's mean radius.
     """
-    r = 6371008.8
+    r = EARTH_RADIUS_M
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
     dlam = math.radians(lon2 - lon1)

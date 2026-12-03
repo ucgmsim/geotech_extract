@@ -2,10 +2,11 @@
 
 import math
 from collections.abc import Sequence
+from unittest.mock import patch
 
 import pytest
 
-from geotech_extract.curate import soundings
+from geotech_extract.curate import soundings, values
 from geotech_extract.curate.picture import Sheet
 from geotech_extract.curate.state import State
 from tests.curate.making import DEPTHS, Traces, a_picture, a_record, a_sheet, trace
@@ -25,7 +26,8 @@ def _run(
     def choose(of: State, stands: Sheet, cluster: Sequence[Sheet]) -> None:
         chosen.append((stands.key[1:], [sheet.key[1:] for sheet in cluster]))
 
-    soundings.consolidate(state, Traces(traces), SETTINGS, choose)
+    with patch.object(values, "of_the_cluster", choose):
+        soundings.consolidate(state, Traces(traces), SETTINGS)
     return state, chosen
 
 

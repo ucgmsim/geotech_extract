@@ -8,7 +8,7 @@ values from the sheets of its cluster.
 """
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from itertools import combinations
 from typing import Any
 
@@ -24,8 +24,6 @@ THROUGH_ANOTHER = "joined through another"
 """How a folded sounding is like the one that stands for it: the same
 readings; readings that agree within the tolerance; or neither, and both
 are like a third copy."""
-
-ChooseValues = Callable[[State, Sheet, Sequence[Sheet]], None]
 
 
 def match(
@@ -250,12 +248,7 @@ def _extent(sheet: Sheet, readings: Readings) -> tuple[float, float]:
     return readings.extent(CPT, sheet.cpt_id)
 
 
-def consolidate(
-    state: State,
-    readings: Readings,
-    settings: Mapping[str, Any],
-    choose_values: ChooseValues = values.of_the_cluster,
-) -> None:
+def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -> None:
     """Fold the copies of each sounding of each record into one.
 
     Parameters
@@ -267,12 +260,6 @@ def consolidate(
     settings : Mapping[str, Any]
         The settings of curation: ``near_identical.trace_score_max`` and
         ``near_identical.trace_resample_step_m`` are used.
-    choose_values : ChooseValues, optional
-        What gives the sheet that stands its values from the sheets of
-        its cluster: it is called with the state, that sheet, and it
-        together with the sheets folded into it, before they are folded.
-        :func:`geotech_extract.curate.values.of_the_cluster` unless
-        another is given.
 
     Notes
     -----
@@ -280,7 +267,10 @@ def consolidate(
     within those of the one that stands is folded into it; one that
     reaches beyond stays a sounding of its own (one copy has the pore
     pressure, the other goes deeper: neither is lost). A sheet of values
-    of the cluster is weighed and dropped.
+    of the cluster is weighed and dropped. The sheet that stands takes its
+    values from the sheets of its cluster
+    (:func:`geotech_extract.curate.values.of_the_cluster`) before they are
+    folded.
     """
     score_max = settings["near_identical"]["trace_score_max"]
     step = settings["near_identical"]["trace_resample_step_m"]
@@ -304,7 +294,7 @@ def consolidate(
                     covered.append(sheet)
             if not covered:
                 continue
-            choose_values(state, stands, [stands, *covered])
+            values.of_the_cluster(state, stands, [stands, *covered])
             for sheet in covered:
                 if sheet.cpt_id is None:
                     state.drop_sheet(sheet.key)
