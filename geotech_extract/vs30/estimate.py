@@ -214,11 +214,11 @@ class Borehole:
     modelled_water_depth_m: float | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class InputRow:
     """One row of ``vs30_input``: what one sounding's or borehole's estimates took.
 
-    A field is None where it is of the other kind of test.
+    A field is None where it is of the other kind of test, and is not given.
 
     Parameters
     ----------
@@ -297,28 +297,28 @@ class InputRow:
     record_id: int
     water_depth_m: float
     water_depth_origin: str
-    net_area_ratio: float | None
-    net_area_ratio_origin: str | None
-    hammer_energy_ratio_percent: float | None
-    hammer_energy_ratio_origin: str | None
-    borehole_diameter_mm: float | None
-    borehole_diameter_origin: str | None
+    net_area_ratio: float | None = None
+    net_area_ratio_origin: str | None = None
+    hammer_energy_ratio_percent: float | None = None
+    hammer_energy_ratio_origin: str | None = None
+    borehole_diameter_mm: float | None = None
+    borehole_diameter_origin: str | None = None
     readings_used: int
     readings_left_out: int
-    readings_with_default_unit_weight: int | None
-    readings_without_pore_pressure: int | None
+    readings_with_default_unit_weight: int | None = None
+    readings_without_pore_pressure: int | None = None
     deepest_reading_m: float | None
-    tests_refused: int | None
-    tests_with_n_50_or_more: int | None
-    tests_with_n_zero: int | None
-    tests_with_n_zero_not_used: int | None
-    tests_unusable: int | None
-    tests_in_gravel: int | None
-    tests_in_other_soil: int | None
-    tests_in_layer_of_several_soils: int | None
-    tests_in_a_gap_of_the_log: int | None
-    tests_outside_the_log: int | None
-    has_soil_log: int | None
+    tests_refused: int | None = None
+    tests_with_n_50_or_more: int | None = None
+    tests_with_n_zero: int | None = None
+    tests_with_n_zero_not_used: int | None = None
+    tests_unusable: int | None = None
+    tests_in_gravel: int | None = None
+    tests_in_other_soil: int | None = None
+    tests_in_layer_of_several_soils: int | None = None
+    tests_in_a_gap_of_the_log: int | None = None
+    tests_outside_the_log: int | None = None
+    has_soil_log: int | None = None
 
 
 # The place of a test of a borehole with no log: clay, in no gap and in no
@@ -429,26 +429,11 @@ def estimates_of_a_sounding(
         water_depth_origin=water.origin,
         net_area_ratio=float(area.value),
         net_area_ratio_origin=area.origin,
-        hammer_energy_ratio_percent=None,
-        hammer_energy_ratio_origin=None,
-        borehole_diameter_mm=None,
-        borehole_diameter_origin=None,
         readings_used=readings_used,
         readings_left_out=readings_left_out,
         readings_with_default_unit_weight=readings_with_default_unit_weight,
         readings_without_pore_pressure=readings_without_pore_pressure,
         deepest_reading_m=deepest_reading_m,
-        tests_refused=None,
-        tests_with_n_50_or_more=None,
-        tests_with_n_zero=None,
-        tests_with_n_zero_not_used=None,
-        tests_unusable=None,
-        tests_in_gravel=None,
-        tests_in_other_soil=None,
-        tests_in_layer_of_several_soils=None,
-        tests_in_a_gap_of_the_log=None,
-        tests_outside_the_log=None,
-        has_soil_log=None,
     )
     return row, estimates
 
@@ -543,16 +528,12 @@ def estimates_of_a_borehole(
         record_id=borehole.record_id,
         water_depth_m=float(water.value),
         water_depth_origin=water.origin,
-        net_area_ratio=None,
-        net_area_ratio_origin=None,
         hammer_energy_ratio_percent=float(energy.value),
         hammer_energy_ratio_origin=energy.origin,
         borehole_diameter_mm=float(diameter.value),
         borehole_diameter_origin=diameter.origin,
         readings_used=len(chosen.depth_m),
         readings_left_out=chosen.unusable + zeros_not_used,
-        readings_with_default_unit_weight=None,
-        readings_without_pore_pressure=None,
         deepest_reading_m=max(chosen.depth_m, default=None),
         tests_refused=chosen.refused,
         tests_with_n_50_or_more=chosen.n_50_or_more,
