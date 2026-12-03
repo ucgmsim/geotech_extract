@@ -97,7 +97,7 @@ import re
 import secrets
 import stat
 from collections import Counter
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -710,6 +710,26 @@ def _made_quietly(steps: list[_Step]) -> int:
     return 0
 
 
+def _by_record(moves: Iterable[_Move]) -> dict[int, list[_Move]]:
+    """Group moves by their record.
+
+    Parameters
+    ----------
+    moves : Iterable[_Move]
+        The moves.
+
+    Returns
+    -------
+    dict[int, list[_Move]]
+        By record, in the order the records first come, its moves in their
+        order.
+    """
+    grouped: dict[int, list[_Move]] = {}
+    for move in moves:
+        grouped.setdefault(move.action.record_id, []).append(move)
+    return grouped
+
+
 def _chains_and_rings(
     moves: list[_Move],
 ) -> tuple[list[list[_Move]], list[list[_Move]]]:
@@ -1008,6 +1028,21 @@ class _Carrier:
             move, source, target, self.path(source), self.path(target), completes
         )
 
+    def chain_steps(self, chain: list[_Move]) -> list[_Step]:
+        """Make the steps of a chain of moves, one a move.
+
+        Parameters
+        ----------
+        chain : list[_Move]
+            The chain, in the order its moves are made.
+
+        Returns
+        -------
+        list[_Step]
+            Each move's step, from its source to its target.
+        """
+        return [self.step(move, move.source, move.target) for move in chain]
+
     # Before any move.
 
     def read_manifest(self) -> None:
@@ -1184,16 +1219,14 @@ class _Carrier:
         ]
         self.check_folders(moves)
         broken = self.ring_events(plan)
-        by_record: dict[int, list[_Move]] = {}
-        for move in moves:
-            by_record.setdefault(move.action.record_id, []).append(move)
+        by_record = _by_record(moves)
         records: dict[int, _Record] = {}
         chains_judged: list[tuple[_Record, list[_Move], list[_Step], int, bool]] = []
         for record_id in sorted(by_record):
             record = records[record_id] = _Record(record_id)
             chains, rings = _chains_and_rings(by_record[record_id])
             for chain in chains:
-                steps = [self.step(move, move.source, move.target) for move in chain]
+                steps = self.chain_steps(chain)
                 chains_judged.append((record, chain, steps, *_judge(steps)))
             for ring in rings:
                 noted = (record_id, _ring_words(ring)) in broken
@@ -1300,12 +1333,9 @@ class _Carrier:
             plan, done or not, in its record: the plan was changed after a
             ring of it was broken.
         """
-        by_record: dict[int, list[_Move]] = {}
-        for move in plan:
-            by_record.setdefault(move.action.record_id, []).append(move)
         rings = {
             (record_id, _ring_words(ring))
-            for record_id, moves in by_record.items()
+            for record_id, moves in _by_record(plan).items()
             for ring in _chains_and_rings(moves)[1]
         }
         broken = set()
@@ -1360,10 +1390,11 @@ class _Carrier:
                 continue
         sources = Counter(move.source for move in moves)
         targets = Counter(move.target for move in moves)
-        by_record: dict[int, list[_Move]] = {}
-        for move in moves:
-            if sources[move.source] == 1 and targets[move.target] == 1:
-                by_record.setdefault(move.action.record_id, []).append(move)
+        by_record = _by_record(
+            move
+            for move in moves
+            if sources[move.source] == 1 and targets[move.target] == 1
+        )
         noted = {
             (record_id, words)
             for _, _, record_id, _, words in self.store.events(
@@ -1374,14 +1405,42 @@ class _Carrier:
         for record_id in sorted(by_record):
             chains, rings = _chains_and_rings(by_record[record_id])
             for chain in chains:
-                steps = [self.step(move, move.source, move.target) for move in chain]
-                made = _made_quietly(steps)
+                made = _made_quietly(self.chain_steps(chain))
                 if made:
                     begun.setdefault(record_id, chain[made - 1])
             for ring in rings:
                 if self.ring_begun(ring, noted=(record_id, _ring_words(ring)) in noted):
                     begun.setdefault(record_id, ring[0])
         return begun
+
+    def set_aside(self, ring: list[_Move]) -> Iterator[str]:
+        """Give the names of the files set aside for a ring, as its folder is read.
+
+        Parameters
+        ----------
+        ring : list[_Move]
+            The ring, from its member of the lowest seq.
+
+        Yields
+        ------
+        str
+            The name of each entry of the folder of its first member's target
+            that is that target's name and a ``.<8 hex>.moving``.
+
+        Raises
+        ------
+        OSError
+            If the folder cannot be read (it is not there among the reasons),
+            for the caller to stop at or pass by.
+        SyncStop
+            If the folder is not one of the source's folder.
+        """
+        holder, name = ring[0].target.rsplit("/", 1)
+        pattern = re.compile(re.escape(name) + _MOVING)
+        with os.scandir(self.path(holder)) as entries:
+            for entry in entries:
+                if pattern.fullmatch(entry.name):
+                    yield entry.name
 
     def ring_begun(self, ring: list[_Move], *, noted: bool) -> bool:
         """Tell, never stopping, whether a ring of renames was begun.
@@ -1400,11 +1459,8 @@ class _Carrier:
             is in the store (closed, or in progress): as :meth:`judge_ring`
             finds it.
         """
-        holder, name = ring[0].target.rsplit("/", 1)
-        pattern = re.compile(re.escape(name) + _MOVING)
         try:
-            with os.scandir(self.path(holder)) as entries:
-                aside = any(pattern.fullmatch(entry.name) for entry in entries)
+            aside = any(self.set_aside(ring))
         except OSError:
             aside = False
         return aside or noted
@@ -1433,15 +1489,11 @@ class _Carrier:
         """
         first = ring[0]
         words = _ring_words(ring)
-        holder, name = first.target.rsplit("/", 1)
-        pattern = re.compile(re.escape(name) + _MOVING)
+        holder = first.target.rsplit("/", 1)[0]
         named = _named(first.seq, first.action)
         record_id = first.action.record_id
         try:
-            with os.scandir(self.path(holder)) as entries:
-                aside = sorted(
-                    entry.name for entry in entries if pattern.fullmatch(entry.name)
-                )
+            aside = sorted(self.set_aside(ring))
         except (FileNotFoundError, NotADirectoryError):
             aside = []
         except OSError as error:
