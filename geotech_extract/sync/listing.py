@@ -21,7 +21,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from geotech_extract.catalog_columns import CATALOG_FIELDS
-from geotech_extract.sync.client import NzgdApi
+from geotech_extract.sync.client import NzgdApi, is_whole
 from geotech_extract.sync.errors import ListingInDoubt, UnexpectedAnswer
 from geotech_extract.sync.model import ListedFile, ListedRecord
 from geotech_extract.sync.store import Store
@@ -87,7 +87,7 @@ def parse_record(row: Mapping[str, Any], types: Collection[str]) -> ListedRecord
     if not isinstance(row, Mapping):
         raise UnexpectedAnswer("a row of the listing is not an object")
     record_id = row.get("Id")
-    if not isinstance(record_id, int) or isinstance(record_id, bool) or record_id < 1:
+    if not is_whole(record_id) or record_id < 1:
         raise UnexpectedAnswer(
             "a row of the listing has no Id that is a whole number above 0"
         )
@@ -164,9 +164,7 @@ def _parse_file(place: str, entry: object) -> ListedFile:
     if not isinstance(name, str):
         raise UnexpectedAnswer(f"{place} has no FileName that is a text")
     size = entry.get("FileSize")
-    if size is not None and (
-        not isinstance(size, int) or isinstance(size, bool) or size < 0
-    ):
+    if size is not None and (not is_whole(size) or size < 0):
         raise UnexpectedAnswer(
             f"{place}: its FileSize is neither a whole number of 0 or more nor null"
         )

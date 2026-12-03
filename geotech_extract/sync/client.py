@@ -56,7 +56,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Sequence
-from typing import Any, NoReturn
+from typing import Any, NoReturn, TypeGuard
 from urllib.parse import quote, urlsplit
 
 from geotech_extract.sync.backoff import FailureRow
@@ -328,7 +328,7 @@ def sendable_key(key: str) -> bool:
     return bool(key) and all("!" <= character <= "~" for character in key)
 
 
-def _is_whole(value: object) -> bool:
+def is_whole(value: object) -> TypeGuard[int]:
     """Tell whether a value is a whole number, and not a boolean.
 
     Parameters
@@ -473,7 +473,7 @@ class NzgdApi:
         """
         request, body = self._ask_found("/Investigation/$count")
         value = _json(request, body)
-        if not _is_whole(value) or value < 0:
+        if not is_whole(value) or value < 0:
             raise UnexpectedAnswer(
                 f"{request}: 200, but the body is not a whole number of 0 or more"
             )
@@ -509,7 +509,7 @@ class NzgdApi:
         StoreError
             If the limiter's store cannot be read or written.
         """
-        if not _is_whole(after_id) or after_id < 0:
+        if not is_whole(after_id) or after_id < 0:
             raise ValueError(
                 f"a page is asked after a whole number of 0 or more, not {after_id!r}"
             )
@@ -562,7 +562,7 @@ class NzgdApi:
             return False
         answer = _json(request, body)
         found = answer.get("Id") if isinstance(answer, dict) else None
-        if not _is_whole(found) or found != record_id:
+        if not is_whole(found) or found != record_id:
             raise UnexpectedAnswer(
                 f"{request}: 200, but the body is not an object with the record's Id"
             )
