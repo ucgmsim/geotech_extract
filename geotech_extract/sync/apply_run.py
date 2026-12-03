@@ -14,13 +14,15 @@
    record listed or known and not held back has its rows worked out by
    :func:`~geotech_extract.sync.rows.after` from every action of its plan:
    one done before is carried out, a ``MARK`` always, a pending move unless
-   ``apply.held_back_now`` (the engine's own judgement) names it; the moves
+   the engine's own judgement (``apply.look_plan``, as
+   ``apply.held_back_now``) names it; the moves
    held back are given as not carried out. Its rows that are not those the
    store has go, a record at a time, to ``Store.check_rows``. A record it
    refuses is held back whole (``leave``) with the event
    :data:`EVENT_RECORD_LEFT` (the store's words), once in a run; a record
    the run has that event for is held back by every later look.
-3. ``apply.check_plan`` gives :attr:`Look.moves`. Before ``APPLY``, a
+3. The same look gives :attr:`Look.moves`, made again (``apply.check_plan``)
+   if step 2 held a record back. Before ``APPLY``, a
    refusal of the engine's look (here or in step 2) that names a record
    holds it back as a refused row does, and the look is made again; one of
    no record goes up. At ``APPLY`` every refusal goes up, its words saying
@@ -318,9 +320,12 @@ class _Call:
         )
         for record_id in sorted(left):
             self.hold_back(record_id, left[record_id])
-        self.held = self.engines(apply.held_back_now)
+        moves, self.held = self.engines(apply.look_plan)
+        looked = set(self.leave)
         self.check_rows()
-        moves = self.engines(apply.check_plan)
+        if self.leave != looked:
+            # A record refused by the store's checks is held back: look again.
+            moves = self.engines(apply.check_plan)
         _log.info(
             "the look: %d fetched files backed, %d records held back, %d moves",
             len(self.fetched),
@@ -353,7 +358,7 @@ class _Call:
         Parameters
         ----------
         judge : Callable[..., T]
-            ``apply.held_back_now`` or ``apply.check_plan``, asked with what
+            ``apply.look_plan`` or ``apply.check_plan``, asked with what
             is fetched and what is held back, again after each record it
             refuses is held back.
 

@@ -1907,17 +1907,56 @@ def held_back_now(
     ApplyStop
         As :func:`check_plan` raises it.
     """
+    return look_plan(store, run, layout, fetched=fetched, leave=leave)[1]
+
+
+def look_plan(
+    store: Store,
+    run: Run,
+    layout: SourceLayout,
+    *,
+    fetched: Collection[int],
+    leave: Collection[int] = (),
+) -> tuple[int, set[int]]:
+    """Give, by one look, what :func:`check_plan` and :func:`held_back_now` give.
+
+    Parameters
+    ----------
+    store : Store
+        The store, which holds the run's plan.
+    run : Run
+        The run.
+    layout : SourceLayout
+        The source's folders.
+    fetched : Collection[int]
+        As :func:`carry_out` takes it.
+    leave : Collection[int]
+        As :func:`carry_out` takes it.
+
+    Returns
+    -------
+    tuple[int, set[int]]
+        How many actions :func:`carry_out` would carry out or find done, and
+        the seqs it would hold back, as :func:`held_back_now` gives them.
+
+    Raises
+    ------
+    ApplyStop
+        As :func:`check_plan` raises it.
+    """
     carrier = _Carrier(store, run, layout, _no_time, fetched=fetched, leave=leave)
     records = carrier.look()
+    moves = sum(len(unit.moves) for record in records for unit in record.units)
     carried = {
         move.seq for record in records for unit in record.units for move in unit.moves
     }
-    return {
+    held = {
         seq
         for seq, action in carrier.pending_actions
         if seq not in carried
         and (action.kind != model.MARK or action.record_id in carrier.leave)
     }
+    return moves, held
 
 
 def begun_now(

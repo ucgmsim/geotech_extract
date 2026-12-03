@@ -2955,9 +2955,12 @@ def held_now(
     fetched: Collection[int],
     leave: Collection[int] = (),
 ) -> set[int]:
-    """The engine's word, checked to change nothing."""
+    """The engine's word, checked to change nothing, and to be look_plan's."""
     before = _state(layout, store, run)
     held = apply.held_back_now(store, run, layout, fetched=fetched, leave=leave)
+    moves = apply.check_plan(store, run, layout, fetched=fetched, leave=leave)
+    looked = apply.look_plan(store, run, layout, fetched=fetched, leave=leave)
+    assert looked == (moves, held)
     assert _state(layout, store, run) == before
     return held
 
