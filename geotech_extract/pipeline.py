@@ -30,7 +30,119 @@ from geotech_extract.source_places import (
 from geotech_extract.sql import connect_read_only
 from geotech_extract.workspace import Workspace
 
-EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt", "velocity", "dilatometer")
+
+@dataclass(frozen=True)
+class _Stage:
+    """A kind of extraction: what it clears before it runs, and what a build needs of it.
+
+    Each output is named by its property of :class:`Layout`.
+
+    Parameters
+    ----------
+    kind : str
+        The kind, as ``gex extract --only`` names it.
+    emptied : tuple[str, ...]
+        The folders it removes, and everything in them, before it runs.
+    made : tuple[str, ...]
+        The folders it then makes anew, which are there also where it puts
+        nothing into them.
+    removed : tuple[str, ...]
+        The files it then removes.
+    needed : tuple[tuple[str, str], ...]
+        What a build needs of it, each with the words that a build refused
+        without it names it by, in the order a build looks for them.
+    owed : str
+        The command that a build refused without them is told to run.
+    """
+
+    kind: str
+    emptied: tuple[str, ...] = ()
+    made: tuple[str, ...] = ()
+    removed: tuple[str, ...] = ()
+    needed: tuple[tuple[str, str], ...] = ()
+    owed: str = "gex extract"
+
+
+_STAGES = (
+    # A record gets a file in each folder only if it has something to put
+    # there, so what an earlier run wrote must not stay.
+    _Stage(
+        "cpt-traces",
+        emptied=("cpt_trace_dir", "failed_cpt_trace_dir"),
+        needed=(
+            ("cpt_trace_dir", "the CPT traces"),
+            ("cpt_sheets", "the report of the CPT sheets"),
+        ),
+    ),
+    _Stage(
+        "cpt-supplemental",
+        emptied=("supplemental_dir",),
+        needed=(
+            ("supplemental_values", "the CPT supplemental values"),
+            ("supplemental_findings", "the findings of the CPT supplemental values"),
+        ),
+    ),
+    # A record gets a result only if a file of it gives a report, so what an
+    # earlier run wrote must not stay; the folder is there also where no file
+    # gives a report. The reports are written when mining ends, so those of
+    # an earlier run must not outlive a run that stops before then.
+    _Stage(
+        "spt",
+        emptied=("spt_ags_warnings_dir", "spt_results_dir"),
+        made=("spt_results_dir",),
+        removed=(
+            "spt_ags_log",
+            "spt_ags_groundwater",
+            "spt_ags_increments",
+            "spt_pdf_pages",
+        ),
+        needed=(
+            ("spt_results_dir", "the borehole results"),
+            (
+                "spt_results_complete",
+                (
+                    "the mark that the borehole stage ended (without it the "
+                    "borehole results are not whole)"
+                ),
+            ),
+            ("spt_ags_groundwater", "the report of water readings"),
+        ),
+    ),
+    # Both files are written when the search ends, so those of an earlier run
+    # must not outlive a run that stops before then.
+    _Stage(
+        "velocity",
+        removed=("velocity_columns", "velocity_measurements"),
+        needed=(
+            ("velocity_columns", "the report of velocity columns"),
+            ("velocity_measurements", "the velocity readings"),
+        ),
+    ),
+    # The files are written when the search ends, so those of an earlier run
+    # must not outlive a run that stops before then. A workspace extracted
+    # before there was a dilatometer stage has every result but these: it is
+    # told the one kind of extraction that is owed.
+    _Stage(
+        "dilatometer",
+        removed=(
+            "dilatometer_tests",
+            "dilatometer_readings",
+            "dilatometer_findings",
+            "dilatometer_as_reported",
+            "dilatometer_sheets",
+        ),
+        needed=(
+            ("dilatometer_tests", "the dilatometer tests"),
+            ("dilatometer_readings", "the readings of the dilatometer tests"),
+            ("dilatometer_findings", "the findings of the dilatometer tests"),
+        ),
+        owed="gex extract --only dilatometer",
+    ),
+)
+"""The kinds of extraction, in the order they run."""
+_STAGE = {stage.kind: stage for stage in _STAGES}
+
+EXTRACT_KINDS = tuple(stage.kind for stage in _STAGES)
 _MODEL_KEYS = (
     "westerhoff_2018_gwl",
     "nlm_2025_gwd",
@@ -513,6 +625,26 @@ def _empty_folder(folder: Path) -> None:
         shutil.rmtree(folder)
 
 
+def _clear(layout: Layout, kind: str) -> None:
+    """Clear what an earlier run of a kind of extraction left, before it runs.
+
+    Parameters
+    ----------
+    layout : Layout
+        The places of the workspace's files.
+    kind : str
+        The kind of extraction: its folders are emptied (:func:`_empty_folder`)
+        and made anew, and its files removed, as :data:`_STAGES` declares.
+    """
+    stage = _STAGE[kind]
+    for name in stage.emptied:
+        _empty_folder(getattr(layout, name))
+    for name in stage.made:
+        getattr(layout, name).mkdir(parents=True)
+    for name in stage.removed:
+        getattr(layout, name).unlink(missing_ok=True)
+
+
 def _require(path: Path, what: str, made_by: str) -> None:
     """Refuse to continue without an input that an earlier step makes.
 
@@ -692,10 +824,7 @@ def extract(
     if "cpt-traces" in wanted:
         from geotech_extract.cpt.run import extract_traces
 
-        # A record gets a file in each folder only if it has something to
-        # put there, so what an earlier run wrote must not stay.
-        _empty_folder(layout.cpt_trace_dir)
-        _empty_folder(layout.failed_cpt_trace_dir)
+        _clear(layout, "cpt-traces")
         extract_traces(
             layout.record_index,
             source_dir,
@@ -716,7 +845,7 @@ def extract(
             "the report of the CPT sheets",
             "gex extract --only cpt-traces",
         )
-        _empty_folder(layout.supplemental_dir)
+        _clear(layout, "cpt-supplemental")
         extract_supplemental_values(
             layout.record_index,
             source_dir,
@@ -731,21 +860,7 @@ def extract(
     if "spt" in wanted:
         from geotech_extract.borehole.run import mine_boreholes
 
-        _empty_folder(layout.spt_ags_warnings_dir)
-        # A record gets a result only if a file of it gives a report, so
-        # what an earlier run wrote must not stay.
-        _empty_folder(layout.spt_results_dir)
-        # The folder is there also where no file gives a report.
-        layout.spt_results_dir.mkdir(parents=True)
-        # The reports are written when mining ends, so those of an earlier
-        # run must not outlive a run that stops before then.
-        for report in (
-            layout.spt_ags_log,
-            layout.spt_ags_groundwater,
-            layout.spt_ags_increments,
-            layout.spt_pdf_pages,
-        ):
-            report.unlink(missing_ok=True)
+        _clear(layout, "spt")
         mine_boreholes(
             layout.record_index,
             source_dir,
@@ -762,10 +877,7 @@ def extract(
     if "velocity" in wanted:
         from geotech_extract.velocity.run import extract_velocity_profiles
 
-        # Both files are written when the search ends, so those of an
-        # earlier run must not outlive a run that stops before then.
-        for output in (layout.velocity_columns, layout.velocity_measurements):
-            output.unlink(missing_ok=True)
+        _clear(layout, "velocity")
         extract_velocity_profiles(
             layout.record_index,
             source_dir,
@@ -778,19 +890,16 @@ def extract(
     if "dilatometer" in wanted:
         from geotech_extract.dilatometer import run as dilatometer
 
-        outputs = (
+        _clear(layout, "dilatometer")
+        dilatometer.extract_dilatometer_tests(
+            layout.record_index,
+            source_dir,
             layout.dilatometer_tests,
             layout.dilatometer_readings,
             layout.dilatometer_findings,
             layout.dilatometer_as_reported,
             layout.dilatometer_sheets,
-        )
-        # The files are written when the search ends, so those of an
-        # earlier run must not outlive a run that stops before then.
-        for output in outputs:
-            output.unlink(missing_ok=True)
-        dilatometer.extract_dilatometer_tests(
-            layout.record_index, source_dir, *outputs, **worker_option
+            **worker_option,
         )
 
 
@@ -870,32 +979,9 @@ def build_databases(
     """
     layout = Layout(workspace)
     _require(layout.record_index, "the record index", "gex index")
-    _require(layout.cpt_trace_dir, "the CPT traces", "gex extract")
-    _require(layout.cpt_sheets, "the report of the CPT sheets", "gex extract")
-    _require(layout.supplemental_values, "the CPT supplemental values", "gex extract")
-    _require(
-        layout.supplemental_findings,
-        "the findings of the CPT supplemental values",
-        "gex extract",
-    )
-    _require(layout.spt_results_dir, "the borehole results", "gex extract")
-    _require(
-        layout.spt_results_complete,
-        "the mark that the borehole stage ended (without it the borehole "
-        "results are not whole)",
-        "gex extract",
-    )
-    _require(layout.spt_ags_groundwater, "the report of water readings", "gex extract")
-    _require(layout.velocity_columns, "the report of velocity columns", "gex extract")
-    _require(layout.velocity_measurements, "the velocity readings", "gex extract")
-    # A workspace extracted before there was a dilatometer stage has every
-    # result but these: it is told the one kind of extraction that is owed.
-    for path, what in (
-        (layout.dilatometer_tests, "the dilatometer tests"),
-        (layout.dilatometer_readings, "the readings of the dilatometer tests"),
-        (layout.dilatometer_findings, "the findings of the dilatometer tests"),
-    ):
-        _require(path, what, "gex extract --only dilatometer")
+    for stage in _STAGES:
+        for name, what in stage.needed:
+            _require(getattr(layout, name), what, stage.owed)
 
     from geotech_extract.config import canonical_json
     from geotech_extract.db import assemble, schema, shape, site_context

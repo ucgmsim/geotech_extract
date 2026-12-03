@@ -637,6 +637,57 @@ def test_the_kinds_of_extraction_are_run_in_this_order() -> None:
     )
 
 
+def test_each_kind_of_extraction_names_results_of_the_layout(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    for stage in pipeline._STAGES:
+        names = [
+            *stage.emptied,
+            *stage.made,
+            *stage.removed,
+            *(name for name, _ in stage.needed),
+        ]
+        for name in names:
+            assert isinstance(getattr(Layout, name), property), name
+            assert getattr(layout, name).is_relative_to(workspace.results_dir)
+
+
+def test_a_kind_of_extraction_clears_what_it_declares_and_nothing_else(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    places = {
+        name: getattr(layout, name)
+        for stage in pipeline._STAGES
+        for name in (*stage.emptied, *stage.removed)
+    }
+    for kind in pipeline.EXTRACT_KINDS:
+        for name, place in places.items():
+            if name in ("cpt_trace_dir", "failed_cpt_trace_dir", "supplemental_dir"):
+                place.mkdir(parents=True, exist_ok=True)
+                (place / "earlier.csv").write_text("x\n")
+            elif name in ("spt_ags_warnings_dir", "spt_results_dir"):
+                place.mkdir(parents=True, exist_ok=True)
+                (place / "earlier.json").write_text("x\n")
+            else:
+                place.parent.mkdir(parents=True, exist_ok=True)
+                place.write_text("x\n")
+        stage = pipeline._STAGE[kind]
+
+        pipeline._clear(layout, kind)
+
+        for name, place in places.items():
+            if name in stage.made:
+                assert list(place.iterdir()) == [], (kind, name)
+            elif name in (*stage.emptied, *stage.removed):
+                assert not place.exists(), (kind, name)
+            else:
+                assert place.exists(), (kind, name)
+                if place.is_dir():
+                    assert list(place.iterdir()), (kind, name)
+
+
 def test_the_dilatometer_tests_are_extracted_into_their_own_folder(
     workspace: Workspace,
 ) -> None:
