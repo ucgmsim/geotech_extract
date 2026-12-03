@@ -22,9 +22,11 @@ from typing import Any
 from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.cells import given, strict_number
 from geotech_extract.cpt import supplemental_labels as labels
+from geotech_extract.cpt.supplemental_run import FINDING_COLUMNS
 from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.soundings import as_stored
+from geotech_extract.dilatometer import run as dilatometer_stage
 from geotech_extract.inputs import InputError, read_as_text
 
 QUANTITY_OF = {
@@ -43,25 +45,11 @@ _SAME = 1e-9
 """Two values of the same reader are one if they differ by less."""
 
 
-_OF_A_FINDING = (
-    "nzgd_id",
-    "file_name",
-    "sheet_name",
-    "quantity",
-    "value",
-    "kind",
-    "label",
-    "written",
-    "row",
-    "column",
-    "note",
-)
-"""The columns that are read of the report of the findings of the CPT sheets."""
-
-OF_A_DILATOMETER_FINDING = (*_OF_A_FINDING, "test_sheet_name", "test_name", "push")
-"""The columns that are read of the findings of the dilatometer stage: those
-of a finding of a CPT sheet, and the sheet, name and push of the test the
-finding is of (all empty where the file does not say whose it is)."""
+OF_A_DILATOMETER_FINDING = dilatometer_stage.FINDINGS_COLUMNS
+"""The columns that are read of the findings of the dilatometer stage, as the
+stage writes them: those of a finding of a CPT sheet
+(``supplemental_run.FINDING_COLUMNS``), and the sheet, name and push of the
+test the finding is of (all empty where the file does not say whose it is)."""
 
 _KIND_COLUMN = {
     "measured_gwl_m": "measured_gwl_kind",
@@ -313,7 +301,7 @@ def load_cpt(
     ids = itertools.count(first)
     linked: set[tuple[int, str]] = set()
     for row in read_as_text(
-        findings_path, _OF_A_FINDING, "cpt-supplemental", whole=("nzgd_id",)
+        findings_path, FINDING_COLUMNS, "cpt-supplemental", whole=("nzgd_id",)
     ).to_dict("records"):
         number = int(row["nzgd_id"])
         finding = {
