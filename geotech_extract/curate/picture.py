@@ -428,7 +428,8 @@ def read_sheets(
     for record_id, file, sheet, quantity, *rest in connection.execute(
         "SELECT record_id, source_file, source_sheet, quantity, value, kind,"
         " label_as_written, value_as_written, label_row, label_column, note"
-        " FROM finding WHERE test_kind = 'cpt' ORDER BY finding_id"
+        " FROM finding WHERE test_kind = ? ORDER BY finding_id",
+        (shape.CPT,),
     ):
         # In the form the soundings have their sheets in, as the loader of
         # the findings joins the two.

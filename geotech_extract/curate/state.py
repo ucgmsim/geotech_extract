@@ -24,13 +24,14 @@ from geotech_extract.curate.picture import (
     natural,
     source_order,
 )
+from geotech_extract.db import shape
 
 Test = tuple[str, int]
 """A test: its kind (``cpt``, ``borehole``, ``velocity_profile``,
 ``dilatometer``) and its id."""
 
-CPT, BOREHOLE, PROFILE = "cpt", "borehole", "velocity_profile"
-DILATOMETER = "dilatometer"
+CPT, BOREHOLE, PROFILE = shape.CPT, shape.BOREHOLE, shape.VELOCITY_PROFILE
+DILATOMETER = shape.DILATOMETER
 
 
 @dataclass(frozen=True)

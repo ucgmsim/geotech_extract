@@ -16,13 +16,79 @@ from dataclasses import dataclass, replace
 from geotech_extract import constants
 from geotech_extract.cpt import supplemental_labels as labels
 
-ID_RANGES = {
-    "record": 10_000_001,
-    "cpt": 20_000_001,
-    "borehole": 30_000_001,
-    "velocity_profile": 40_000_001,
-    "dilatometer": 50_000_001,
-}
+RECORD = "record"
+CPT = "cpt"
+BOREHOLE = "borehole"
+VELOCITY_PROFILE = "velocity_profile"
+DILATOMETER = "dilatometer"
+
+
+@dataclass(frozen=True)
+class KindOfTest:
+    """A kind of test: the word for it, its table and the range of its ids.
+
+    Attributes
+    ----------
+    kind : str
+        The word for the kind, as ``test_kind`` columns hold it; the name
+        of its table.
+    id_start : int
+        The first id of the kind.
+    meaning : str
+        What a test of the kind is, for the vocabulary of ``test_kind``.
+    meaning_of_id : str
+        What an id of the kind is given to, for the vocabulary of the
+        kinds of id.
+    has_findings : bool
+        Whether its readers find values beside it (``finding``).
+    """
+
+    kind: str
+    id_start: int
+    meaning: str
+    meaning_of_id: str
+    has_findings: bool
+
+    @property
+    def table(self) -> str:
+        """The table of the tests of the kind.
+
+        Returns
+        -------
+        str
+            Its name, which is the kind.
+        """
+        return self.kind
+
+    @property
+    def id_column(self) -> str:
+        """The column that gives a test of the kind its id.
+
+        Returns
+        -------
+        str
+            ``<kind>_id``.
+        """
+        return f"{self.kind}_id"
+
+
+TESTS = (
+    KindOfTest(CPT, 20_000_001, "A sounding.", "A reading of a sounding.", True),
+    KindOfTest(BOREHOLE, 30_000_001, "A borehole.", "A reading of a borehole.", True),
+    KindOfTest(
+        VELOCITY_PROFILE,
+        40_000_001,
+        "A velocity profile.",
+        "A velocity profile.",
+        False,
+    ),
+    KindOfTest(
+        DILATOMETER, 50_000_001, "A dilatometer test.", "A dilatometer test.", True
+    ),
+)
+"""Each kind of test, in the order in which every list of them is given."""
+
+ID_RANGES = {RECORD: 10_000_001, **{test.kind: test.id_start for test in TESTS}}
 """The first id of each kind. Each kind has a range of its own, far above
 the numbers of a source and the ids of the databases of the old shape, so
 that an id looked up as one of those finds nothing."""
@@ -31,8 +97,8 @@ ID_SPAN = 10_000_000
 """How many ids a kind has before it would reach the next kind's."""
 
 KINDS_OF_ID = tuple(ID_RANGES)
-KINDS_OF_TEST = ("cpt", "borehole", "velocity_profile", "dilatometer")
-KINDS_OF_TEST_WITH_FINDINGS = ("cpt", "borehole", "dilatometer")
+KINDS_OF_TEST = tuple(test.kind for test in TESTS)
+KINDS_OF_TEST_WITH_FINDINGS = tuple(test.kind for test in TESTS if test.has_findings)
 
 FILE_OF_THE_INVESTIGATION = "file of the investigation"
 AGS_FILE = "AGS file"
@@ -1409,11 +1475,8 @@ _DAYS = (("record", "investigation_date"),)
 """The columns that hold a day."""
 
 _IDS = {
-    ("record", "record_id"): "record",
-    ("cpt", "cpt_id"): "cpt",
-    ("borehole", "borehole_id"): "borehole",
-    ("velocity_profile", "velocity_profile_id"): "velocity_profile",
-    ("dilatometer", "dilatometer_id"): "dilatometer",
+    (RECORD, "record_id"): RECORD,
+    **{(test.table, test.id_column): test.kind for test in TESTS},
 }
 """The columns that give a record or a test its id, and the kind of each."""
 
@@ -1545,18 +1608,10 @@ def table(name: str) -> Table:
 
 
 _KIND_OF_ID = {
-    "record": "A record.",
-    "cpt": "A reading of a sounding.",
-    "borehole": "A reading of a borehole.",
-    "velocity_profile": "A velocity profile.",
-    "dilatometer": "A dilatometer test.",
+    RECORD: "A record.",
+    **{test.kind: test.meaning_of_id for test in TESTS},
 }
-_KIND_OF_TEST = {
-    "cpt": "A sounding.",
-    "borehole": "A borehole.",
-    "velocity_profile": "A velocity profile.",
-    "dilatometer": "A dilatometer test.",
-}
+_KIND_OF_TEST = {test.kind: test.meaning for test in TESTS}
 _KIND_OF_LEVEL = {
     labels.MEASURED: "The file says the level was measured (dipped).",
     labels.DERIVED: "The file says the level was derived, as from the pore "

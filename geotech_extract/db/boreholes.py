@@ -15,6 +15,7 @@ from typing import Any
 import pandas as pd
 
 from geotech_extract.borehole import counts, results
+from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.inputs import InputError
@@ -177,7 +178,7 @@ def load(
             )
     ids = registry.number(
         [
-            Reading("borehole", records[result.record][1], (result.kind,))
+            Reading(shape.BOREHOLE, records[result.record][1], (result.kind,))
             for result in found
         ],
         build_id,

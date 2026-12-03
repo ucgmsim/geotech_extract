@@ -228,7 +228,8 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
             for record_id, key in con.execute(
                 "SELECT j.record_id, g.reading_key FROM rejected_test j"
                 " JOIN id_registry g ON g.kind = j.test_kind AND g.id = j.test_id"
-                " WHERE j.test_kind = 'cpt'"
+                " WHERE j.test_kind = ?",
+                (shape.CPT,),
             )
         }
         sheets: dict[int, list[Sheet]] = {}

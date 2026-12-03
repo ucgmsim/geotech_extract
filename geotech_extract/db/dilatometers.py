@@ -14,11 +14,12 @@ from pathlib import Path
 import pandas as pd
 
 from geotech_extract.cells import number_of_text
+from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.inputs import InputError, read_as_text
 
-KIND = "dilatometer"
+KIND = shape.DILATOMETER
 """The kind of the stage, as ``gex extract --only`` names it, and the kind
 of the ids of its tests."""
 

@@ -289,7 +289,9 @@ def load(
             raise InputError(f"a trace is of record {number}, which has no row")
         keys.append((number, file, sheet))
         readings.append(
-            Reading("cpt", records[number][1], (file, sheet, ""), fingerprint(trace))
+            Reading(
+                shape.CPT, records[number][1], (file, sheet, ""), fingerprint(trace)
+            )
         )
     ids = dict(zip(keys, registry.number(readings, build_id), strict=True))
 

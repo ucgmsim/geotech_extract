@@ -136,7 +136,7 @@ def load(
         of_an_ags_file = profile["source_kind"] == shape.AGS_FILE
         keyed.append(
             Reading(
-                "velocity_profile",
+                shape.VELOCITY_PROFILE,
                 records[int(profile["nzgd_id"])][1],
                 tuple(
                     str(profile[name])

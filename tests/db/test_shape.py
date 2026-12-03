@@ -100,6 +100,27 @@ def test_the_ranges_of_the_ids() -> None:
     assert shape.ID_SPAN == 10_000_000
 
 
+def test_each_kind_of_test_names_its_table_and_the_column_of_its_id() -> None:
+    assert [test.kind for test in shape.TESTS] == [
+        shape.CPT,
+        shape.BOREHOLE,
+        shape.VELOCITY_PROFILE,
+        shape.DILATOMETER,
+    ]
+    assert list(shape.ID_RANGES.items()) == [
+        (shape.RECORD, 10_000_001),
+        *((test.kind, test.id_start) for test in shape.TESTS),
+    ]
+    for test in shape.TESTS:
+        declared = shape.table(test.table)
+        assert declared.key == (test.id_column,)
+        [column] = [c for c in declared.columns if c.name == test.id_column]
+        assert column.id_of == test.kind
+        assert shape.WORDS["merged_test", "test_kind", test.kind] == test.meaning
+        assert shape.WORDS["id_registry", "kind", test.kind] == test.meaning_of_id
+        assert (("finding", "test_kind", test.kind) in shape.WORDS) == test.has_findings
+
+
 def test_the_tables_of_the_design_are_all_declared() -> None:
     assert {table.name for table in shape.TABLES} == {
         "record",

@@ -40,12 +40,7 @@ _OF_THE_RECORD = (
 )
 """The columns of a record that are given beside each of its tests."""
 
-_ID_OF = {
-    "cpt": ("cpt", "cpt_id"),
-    "borehole": ("borehole", "borehole_id"),
-    "velocity_profile": ("velocity_profile", "velocity_profile_id"),
-    "dilatometer": ("dilatometer", "dilatometer_id"),
-}
+_ID_OF = {test.kind: (test.table, test.id_column) for test in shape.TESTS}
 """The table and the id column of each kind of test."""
 
 _CONTEXT = "context"
@@ -789,7 +784,9 @@ def cpt_readings(
     ValueError
         If not exactly one of ``cpt_id`` and ``source_record_id`` is given.
     """
-    return _rows_of(con, "cpt_reading", _tests(con, "cpt", cpt_id, source_record_id))
+    return _rows_of(
+        con, "cpt_reading", _tests(con, shape.CPT, cpt_id, source_record_id)
+    )
 
 
 def spt_tests(
@@ -823,7 +820,7 @@ def spt_tests(
         given.
     """
     return _rows_of(
-        con, "spt_test", _tests(con, "borehole", borehole_id, source_record_id)
+        con, "spt_test", _tests(con, shape.BOREHOLE, borehole_id, source_record_id)
     )
 
 
@@ -859,7 +856,7 @@ def soil_layers(
         If not exactly one of ``borehole_id`` and ``source_record_id`` is
         given.
     """
-    tests = _tests(con, "borehole", borehole_id, source_record_id)
+    tests = _tests(con, shape.BOREHOLE, borehole_id, source_record_id)
     layers = _rows_of(con, "soil_layer", tests)
     types: dict[tuple[int, int], list[str]] = {}
     for hole, layer, soil_type in con.execute(
@@ -907,7 +904,7 @@ def density_layers(
         given.
     """
     return _rows_of(
-        con, "density_layer", _tests(con, "borehole", borehole_id, source_record_id)
+        con, "density_layer", _tests(con, shape.BOREHOLE, borehole_id, source_record_id)
     )
 
 
@@ -944,7 +941,7 @@ def velocity_readings(
     return _rows_of(
         con,
         "velocity_reading",
-        _tests(con, "velocity_profile", velocity_profile_id, source_record_id),
+        _tests(con, shape.VELOCITY_PROFILE, velocity_profile_id, source_record_id),
     )
 
 
@@ -983,7 +980,7 @@ def dilatometer_readings(
     return _rows_of(
         con,
         "dilatometer_reading",
-        _tests(con, "dilatometer", dilatometer_id, source_record_id),
+        _tests(con, shape.DILATOMETER, dilatometer_id, source_record_id),
     )
 
 
@@ -1030,9 +1027,9 @@ def findings(
         If not exactly one of the four is given.
     """
     of_a_test = {
-        "cpt_id": ("cpt", cpt_id),
-        "borehole_id": ("borehole", borehole_id),
-        "dilatometer_id": ("dilatometer", dilatometer_id),
+        "cpt_id": (shape.CPT, cpt_id),
+        "borehole_id": (shape.BOREHOLE, borehole_id),
+        "dilatometer_id": (shape.DILATOMETER, dilatometer_id),
     }
     given = [
         name

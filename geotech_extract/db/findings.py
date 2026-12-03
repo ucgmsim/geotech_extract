@@ -314,7 +314,7 @@ def load_cpt(
             (
                 finding_id,
                 _record_id(records, number),
-                "cpt",
+                shape.CPT,
                 str(row["file_name"]),
                 # As the stage writes it, a space at its end and all: it is
                 # the name its sounding has, and the two are joined on it.
@@ -337,7 +337,9 @@ def load_cpt(
         if cpt_id is None or column is None or (cpt_id, column) in linked:
             continue
         if is_the_value_of(soundings[cpt_id], finding):
-            connection.execute(_LINK, ("cpt", cpt_id, finding_id, finding["quantity"]))
+            connection.execute(
+                _LINK, (shape.CPT, cpt_id, finding_id, finding["quantity"])
+            )
             linked.add((cpt_id, column))
     return written
 
@@ -406,7 +408,7 @@ def load_dilatometer(
             (
                 finding_id,
                 _record_id(records, number),
-                "dilatometer",
+                shape.DILATOMETER,
                 str(row["file_name"]),
                 # As the file has it: no test is joined on this name.
                 str(row["sheet_name"]) or None,
@@ -459,7 +461,9 @@ def load_dilatometer(
                 " WHERE dilatometer_id = ?",
                 (value, kind, dilatometer_id),
             )
-        connection.execute(_LINK, ("dilatometer", dilatometer_id, finding_id, quantity))
+        connection.execute(
+            _LINK, (shape.DILATOMETER, dilatometer_id, finding_id, quantity)
+        )
     return written
 
 
@@ -516,7 +520,7 @@ def load_borehole(
             (
                 finding_id,
                 _record_id(records, number),
-                "borehole",
+                shape.BOREHOLE,
                 str(row["AGS_file_name"]),
                 None,
                 None,
@@ -533,7 +537,8 @@ def load_borehole(
         borehole_id = borehole_ids.get((number, "AGS"))
         if adopted and borehole_id is not None:
             connection.execute(
-                _LINK, ("borehole", borehole_id, finding_id, shape.GROUNDWATER_LEVEL)
+                _LINK,
+                (shape.BOREHOLE, borehole_id, finding_id, shape.GROUNDWATER_LEVEL),
             )
     for result in results:
         if result.hammer_efficiency_percent is None:
@@ -544,7 +549,7 @@ def load_borehole(
             (
                 finding_id,
                 _record_id(records, result.record),
-                "borehole",
+                shape.BOREHOLE,
                 result.source_file,
                 None,
                 None,
@@ -571,6 +576,7 @@ def load_borehole(
             and abs(held[0] - float(result.hammer_efficiency_percent)) <= _SAME
         ):
             connection.execute(
-                _LINK, ("borehole", borehole_id, finding_id, shape.HAMMER_EFFICIENCY)
+                _LINK,
+                (shape.BOREHOLE, borehole_id, finding_id, shape.HAMMER_EFFICIENCY),
             )
     return written

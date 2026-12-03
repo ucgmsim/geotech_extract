@@ -30,14 +30,6 @@ from geotech_extract.sql import read_only_uri
 _CHANNEL_OF = {"u2_mpa": shape.PORE_PRESSURE}
 """The channel that each column of the readings that may be emptied is."""
 
-_TESTS = (
-    (CPT, "cpt", "cpt_id"),
-    (BOREHOLE, "borehole", "borehole_id"),
-    (PROFILE, "velocity_profile", "velocity_profile_id"),
-    (DILATOMETER, "dilatometer", "dilatometer_id"),
-)
-"""Each kind of test with its table and the column of its id."""
-
 _VALUES_WITH_A_FINDING = (
     "measured_gwl_m",
     "assumed_gwl_m",
@@ -317,12 +309,12 @@ def _link_the_boreholes(connection: sqlite3.Connection) -> None:
     """
     connection.execute(
         "INSERT INTO value_source (test_kind, test_id, finding_id, quantity)"
-        " SELECT 'borehole', p.borehole_id, v.finding_id, v.quantity"
+        " SELECT ?, p.borehole_id, v.finding_id, v.quantity"
         " FROM source.value_source v JOIN part_from p ON p.from_id = v.test_id"
         " AND ((v.quantity = ? AND p.part = 'level')"
         " OR (v.quantity = ? AND p.part = 'efficiency'))"
-        " WHERE v.test_kind = 'borehole'",
-        (shape.GROUNDWATER_LEVEL, shape.HAMMER_EFFICIENCY),
+        " WHERE v.test_kind = ?",
+        (BOREHOLE, shape.GROUNDWATER_LEVEL, shape.HAMMER_EFFICIENCY, BOREHOLE),
     )
 
 
@@ -469,8 +461,9 @@ def _copy_the_findings(connection: sqlite3.Connection, state: State) -> None:
         written,
     ) in connection.execute(
         "SELECT finding_id, record_id, source_file, source_sheet, quantity, value,"
-        " kind, value_as_written FROM source.finding WHERE test_kind = 'cpt'"
-        " ORDER BY finding_id"
+        " kind, value_as_written FROM source.finding WHERE test_kind = ?"
+        " ORDER BY finding_id",
+        (CPT,),
     ):
         # In the form the soundings have their sheets in.
         of_sheet.setdefault(
@@ -610,7 +603,8 @@ def _unresolved(connection: sqlite3.Connection) -> list[tuple[str, int, int]]:
         a test that is no row.
     """
     faults = []
-    for kind, table, column in _TESTS:
+    for test in shape.TESTS:
+        kind, table, column = test.kind, test.table, test.id_column
         faults.extend(
             connection.execute(
                 f"SELECT ?, s.{column}, (r.{column} IS NOT NULL)"
@@ -651,7 +645,8 @@ def _unresolved(connection: sqlite3.Connection) -> list[tuple[str, int, int]]:
             " WHERE r.merged_into_record_id IS NOT m.into_record_id"
         ).fetchall()
     )
-    for kind, table, column in _TESTS:
+    for test in shape.TESTS:
+        kind, table, column = test.kind, test.table, test.id_column
         # No test is left under a record that is merged into another.
         faults.extend(
             connection.execute(
