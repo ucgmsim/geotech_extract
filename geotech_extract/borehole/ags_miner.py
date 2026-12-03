@@ -713,34 +713,30 @@ def _load_index_data(index_path: Path) -> pd.DataFrame:
     return pd.DataFrame(columns=["nzgd_id", "InvestigationId"])
 
 
-def _get_investigation_id(nzgd_id: int, index_path: Path) -> str | None:
-    """Return the raw InvestigationId string for the given nzgd_id.
+def investigation_names(index: pd.DataFrame) -> dict[Any, str | None]:
+    """Give the InvestigationId of each record of the index, as the AGS miner reads it.
 
     Parameters
     ----------
-    nzgd_id : int
-        The NZGD ID to look up.
-    index_path : Path
-        The record index file to look it up in.
+    index : pd.DataFrame
+        The record index, read with pandas' words for a missing value.
 
     Returns
     -------
-    str | None
-        The InvestigationId string if found, None otherwise.
+    dict[Any, str | None]
+        By ``nzgd_id``, the ``InvestigationId`` of the record's first row,
+        without the spaces around it; None where that cell is missing or
+        empty. Empty if the index has no ``InvestigationId`` column.
     """
-    index_df = _load_index_data(index_path)
-    if index_df.empty or "InvestigationId" not in index_df.columns:
-        return None
-
-    matches = index_df.loc[index_df["nzgd_id"] == nzgd_id, "InvestigationId"]
-    if matches.empty:
-        return None
-
-    value = matches.iloc[0]
-    if pd.isna(value) or value == "":
-        return None
-
-    return str(value).strip()
+    if "InvestigationId" not in index.columns:
+        return {}
+    names: dict[Any, str | None] = {}
+    for nzgd_id, value in zip(index["nzgd_id"], index["InvestigationId"], strict=True):
+        if nzgd_id not in names:
+            names[nzgd_id] = (
+                None if pd.isna(value) or value == "" else str(value).strip()
+            )
+    return names
 
 
 def _filter_by_investigation(
@@ -1082,7 +1078,7 @@ def _build_loca_diagnostics(
 def process_borehole(
     borehole_id: int,
     report: Path,
-    index_path: Path,
+    investigation_id: str | None,
     parameters: BoreholeParameters,
 ) -> BoreholeProcessingResult:
     """Process a borehole report to extract SPT values and soil types.
@@ -1093,9 +1089,9 @@ def process_borehole(
         The borehole ID.
     report : Path
         The path to the borehole report AGS.
-    index_path : Path
-        The record index file, from which the borehole's InvestigationId is
-        read.
+    investigation_id : str or None
+        The borehole's InvestigationId, as :func:`investigation_names` gives
+        it.
     parameters : BoreholeParameters
         The density keywords to look for and the bounds of an accepted
         groundwater level.
@@ -1109,8 +1105,6 @@ def process_borehole(
 
     """
     tables, headings = load_ags_tables(report)
-
-    investigation_id = _get_investigation_id(borehole_id, index_path)
 
     diagnostics = _build_loca_diagnostics(
         tables,
@@ -1648,8 +1642,7 @@ _FIGURE_WITHIN_OF_LABEL = 200
 
 
 def process_borehole_no_exceptions(
-    borehole_file_tuple: tuple[int, Path],
-    index_path: Path,
+    borehole_file_tuple: tuple[int, Path, str | None],
     warnings_dir: Path,
     parameters: BoreholeParameters,
 ) -> BoreholeProcessingResult | None:
@@ -1657,11 +1650,9 @@ def process_borehole_no_exceptions(
 
     Parameters
     ----------
-    borehole_file_tuple : tuple[int, Path]
-        A tuple containing (borehole_id, file_path).
-    index_path : Path
-        The record index file, from which the borehole's InvestigationId is
-        read.
+    borehole_file_tuple : tuple[int, Path, str | None]
+        A tuple containing (borehole_id, file_path, investigation_id), the
+        last as :func:`investigation_names` gives it.
     warnings_dir : Path
         The folder that receives this file's extraction status CSV.
     parameters : BoreholeParameters
@@ -1676,7 +1667,7 @@ def process_borehole_no_exceptions(
 
     """
 
-    borehole_id, report = borehole_file_tuple
+    borehole_id, report, investigation_id = borehole_file_tuple
 
     # Create a unique extraction status file for this worker process
     # Use process ID and borehole ID to ensure uniqueness
@@ -1687,7 +1678,7 @@ def process_borehole_no_exceptions(
     status_logger = ExtractionStatusLogger(status_file, borehole_id, report.name)
     with status_logger:
         try:
-            result = process_borehole(borehole_id, report, index_path, parameters)
+            result = process_borehole(borehole_id, report, investigation_id, parameters)
 
             # Update extraction status based on actual results
             if result:
@@ -1860,7 +1851,7 @@ def mine_individual_borehole(
     result = process_borehole(
         borehole_id,
         borehole_ags,
-        index_path,
+        investigation_names(_load_index_data(index_path)).get(borehole_id),
         borehole_parameters(load_defaults()["parameters"]),
     )
     spt_report = result.report
@@ -1882,9 +1873,8 @@ def mine_individual_borehole(
 
 
 def mine_borehole_log(
-    input_file_tuples: list[tuple[int, Path]],
+    input_file_tuples: list[tuple[int, Path, str | None]],
     results_dir: Path,
-    index_path: Path,
     log_path: Path,
     warnings_dir: Path,
     groundwater_path: Path,
@@ -1895,15 +1885,13 @@ def mine_borehole_log(
 
     Parameters
     ----------
-    input_file_tuples : list[tuple[int, Path]]
-        List of tuples of borehole ID and path to the borehole log AGS files.
+    input_file_tuples : list[tuple[int, Path, str | None]]
+        List of tuples of borehole ID, path to the borehole log AGS file
+        and the borehole's InvestigationId (see :func:`investigation_names`).
     results_dir : Path
         The folder of the results of the stage, where each report is
         written to a file of its own (see
         :func:`geotech_extract.borehole.results.write`).
-    index_path : Path
-        The record index file, from which each borehole's InvestigationId is
-        read.
     log_path : Path
         Path of the CSV log of location-ID matching to write, one row per
         mined file. Its parent folder is created.
@@ -1929,7 +1917,6 @@ def mine_borehole_log(
     # Each worker process receives the paths and parameters with its task.
     worker = partial(
         process_borehole_no_exceptions,
-        index_path=index_path,
         warnings_dir=warnings_dir,
         parameters=parameters,
     )

@@ -147,11 +147,14 @@ def mine_boreholes(
         The record types to mine, the density keywords to look for and the
         bounds of an accepted groundwater level.
     """
-    nzgd_index_df = read_index(record_index, empty_only=False)
+    whole_index = read_index(record_index, empty_only=False)
 
-    nzgd_index_df = nzgd_index_df[
-        nzgd_index_df["TypeDisplay"].isin(list(parameters.record_types))
+    nzgd_index_df = whole_index[
+        whole_index["TypeDisplay"].isin(list(parameters.record_types))
     ]
+    # The name of each borehole as the AGS miner matches it to the locations
+    # of a file: without the spaces around it.
+    investigations = ags_miner.investigation_names(whole_index)
 
     pdf_files = []
     ags_files = []
@@ -166,7 +169,7 @@ def mine_boreholes(
         ags_file = ags_file_to_mine(nzgd_id, source_dir / str(nzgd_id))
         if ags_file is None:
             continue
-        ags_files.append((nzgd_id, ags_file))
+        ags_files.append((nzgd_id, ags_file, investigations.get(nzgd_id)))
         for left_out in sorted(available_files):
             if left_out.suffix.lower() == suffixes.AGS and left_out != ags_file:
                 warnings.warn(
@@ -178,7 +181,6 @@ def mine_boreholes(
     ags_miner.mine_borehole_log(
         ags_files,
         results_dir,
-        record_index,
         ags_log,
         warnings_dir,
         groundwater,

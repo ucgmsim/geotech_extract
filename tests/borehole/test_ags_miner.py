@@ -17,20 +17,30 @@ from tests.borehole import synthetic
 RECORD = 7
 
 
+def _naming(borehole: str) -> str:
+    """Give the InvestigationId of the record, which names a borehole."""
+    return f"Site A [{borehole}]"
+
+
 def _index_naming(path: Path, borehole: str) -> Path:
     """Write an index whose InvestigationId for the record names a borehole."""
     return synthetic.write_index(
-        path, [{"nzgd_id": RECORD, "InvestigationId": f"Site A [{borehole}]"}]
+        path, [{"nzgd_id": RECORD, "InvestigationId": _naming(borehole)}]
     )
+
+
+def _name_in(index: pd.DataFrame) -> str | None:
+    """Give the record's InvestigationId in an index, as the AGS miner reads it."""
+    return ags_miner.investigation_names(index).get(RECORD)
 
 
 def test_the_index_loader_reads_the_path_it_is_given(tmp_path: Path) -> None:
     first = _index_naming(tmp_path / "first.csv", "BH01")
     second = _index_naming(tmp_path / "second.csv", "BH02")
 
-    assert ags_miner._get_investigation_id(RECORD, first) == "Site A [BH01]"
-    assert ags_miner._get_investigation_id(RECORD, second) == "Site A [BH02]"
-    assert ags_miner._get_investigation_id(RECORD, first) == "Site A [BH01]"
+    assert _name_in(ags_miner._load_index_data(first)) == "Site A [BH01]"
+    assert _name_in(ags_miner._load_index_data(second)) == "Site A [BH02]"
+    assert _name_in(ags_miner._load_index_data(first)) == "Site A [BH01]"
     assert list(ags_miner._load_index_data(second)["InvestigationId"]) == [
         "Site A [BH02]"
     ]
@@ -44,7 +54,44 @@ def test_a_missing_index_is_reported_by_the_path_given(tmp_path: Path) -> None:
 
     assert index.empty
     assert list(index.columns) == ["nzgd_id", "InvestigationId"]
-    assert ags_miner._get_investigation_id(RECORD, missing) is None
+    assert _name_in(index) is None
+
+
+def test_the_name_of_a_record_is_that_of_its_first_row_without_its_spaces() -> None:
+    index = pd.DataFrame(
+        {
+            "nzgd_id": [RECORD, 8, 9, 10, 11, 11, 12, 12],
+            "InvestigationId": [
+                "  Site A [BH01] ",
+                "",
+                float("nan"),
+                "   ",
+                "first",
+                "second",
+                float("nan"),
+                "after a missing one",
+            ],
+        }
+    )
+
+    names = ags_miner.investigation_names(index)
+
+    assert names == {
+        RECORD: "Site A [BH01]",
+        8: None,
+        9: None,
+        # Spaces alone are no missing cell: the name is empty.
+        10: "",
+        11: "first",
+        12: None,
+    }
+    assert names.get(13) is None
+
+
+def test_an_index_without_names_gives_none() -> None:
+    assert ags_miner.investigation_names(pd.DataFrame({"nzgd_id": [RECORD]})) == {}
+    empty = pd.DataFrame(columns=pd.Index(["nzgd_id", "InvestigationId"]))
+    assert _name_in(empty) is None
 
 
 def test_an_unreadable_index_is_reported_by_the_path_given(tmp_path: Path) -> None:
@@ -57,12 +104,12 @@ def test_an_unreadable_index_is_reported_by_the_path_given(tmp_path: Path) -> No
     assert index.empty
 
 
-def test_the_borehole_mined_is_the_one_the_given_index_names(
+def test_the_borehole_mined_is_the_one_the_given_name_names(
     tmp_path: Path, default_parameters: BoreholeParameters
 ) -> None:
     ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
-    first = _index_naming(tmp_path / "first.csv", "BH01")
-    second = _index_naming(tmp_path / "second.csv", "BH02")
+    first = _naming("BH01")
+    second = _naming("BH02")
 
     from_first = ags_miner.process_borehole(RECORD, ags_file, first, default_parameters)
     from_second = ags_miner.process_borehole(
@@ -94,7 +141,7 @@ def test_mining_an_ags_file_writes_its_result_and_the_logs(
     default_parameters: BoreholeParameters,
 ) -> None:
     ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
     results_dir = tmp_path / "records"
     log = tmp_path / "logs" / "ags_log.csv"
     warnings_dir = tmp_path / "ags_warnings"
@@ -102,9 +149,8 @@ def test_mining_an_ags_file_writes_its_result_and_the_logs(
     readings = tmp_path / "logs" / "ags_groundwater_readings.csv"
 
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)],
+        [(RECORD, ags_file, name)],
         results_dir,
-        index,
         log,
         warnings_dir,
         readings,
@@ -168,7 +214,7 @@ def test_worker_processes_use_the_parameters_they_are_given(
     default_parameters: BoreholeParameters,
 ) -> None:
     ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
     results_dir = tmp_path / "records"
     # The file gives BH01 a groundwater level of 2.5 m, and its soil
     # descriptions hold "silty", which is not a density word by default.
@@ -177,9 +223,8 @@ def test_worker_processes_use_the_parameters_they_are_given(
     )
 
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)],
+        [(RECORD, ags_file, name)],
         results_dir,
-        index,
         tmp_path / "ags_log.csv",
         tmp_path / "ags_warnings",
         tmp_path / "ags_groundwater_readings.csv",
@@ -194,9 +239,9 @@ def test_the_groundwater_depth_is_the_earliest_usable_reading_of_the_borehole(
     tmp_path: Path, default_parameters: BoreholeParameters
 ) -> None:
     ags_file = synthetic.write_water_ags(tmp_path / "Borehole_7.ags")
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
 
-    result = ags_miner.process_borehole(RECORD, ags_file, index, default_parameters)
+    result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
     assert result.report.extracted_gwl == 4.1
     assert [
@@ -228,12 +273,12 @@ def test_another_boreholes_readings_are_not_used_and_do_not_change_the_log(
     tmp_path: Path, default_parameters: BoreholeParameters
 ) -> None:
     ags_file = synthetic.write_water_ags(tmp_path / "Borehole_7.ags")
-    index = _index_naming(tmp_path / "index.csv", "BH02")
+    name = _naming("BH02")
 
     # The drilling progress group holds rows of BH01 only.
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        result = ags_miner.process_borehole(RECORD, ags_file, index, default_parameters)
+        result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
     assert result.report.extracted_gwl == 0.8
     assert [
@@ -255,20 +300,15 @@ def test_mining_writes_every_reading_to_the_groundwater_report(
     other_record = 5
     first_file = synthetic.write_water_ags(tmp_path / "7" / "Borehole_7.ags")
     second_file = synthetic.write_water_ags(tmp_path / "5" / "Borehole_5.ags")
-    index = synthetic.write_index(
-        tmp_path / "index.csv",
-        [
-            {"nzgd_id": RECORD, "InvestigationId": "Site A [BH01]"},
-            {"nzgd_id": other_record, "InvestigationId": "Site A [BH02]"},
-        ],
-    )
     results_dir = tmp_path / "records"
     readings = tmp_path / "spt" / "ags_groundwater_readings.csv"
 
     ags_miner.mine_borehole_log(
-        [(RECORD, first_file), (other_record, second_file)],
+        [
+            (RECORD, first_file, "Site A [BH01]"),
+            (other_record, second_file, "Site A [BH02]"),
+        ],
         results_dir,
-        index,
         tmp_path / "ags_log.csv",
         tmp_path / "ags_warnings",
         readings,
@@ -328,14 +368,13 @@ def test_a_run_without_readings_writes_a_report_with_only_its_header(
     content = ags_file.read_bytes()
     without_water = content[: content.index(b'"GROUP","WSTG"')]
     ags_file.write_bytes(without_water.replace(b'"75.00"', b'""'))
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
     results_dir = tmp_path / "records"
     readings = tmp_path / "ags_groundwater_readings.csv"
 
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)],
+        [(RECORD, ags_file, name)],
         results_dir,
-        index,
         tmp_path / "ags_log.csv",
         tmp_path / "ags_warnings",
         readings,
@@ -350,9 +389,9 @@ def test_an_older_format_file_gives_its_earliest_dated_reading(
     tmp_path: Path, default_parameters: BoreholeParameters
 ) -> None:
     ags_file = synthetic.write_old_format_ags(tmp_path / "Borehole_7.ags")
-    index = _index_naming(tmp_path / "index.csv", "BH301")
+    name = _naming("BH301")
 
-    result = ags_miner.process_borehole(RECORD, ags_file, index, default_parameters)
+    result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
     assert list(result.report.spt_measurements["Depth"]) == ["1.50"]
     assert result.report.extracted_gwl == 2.1
@@ -373,7 +412,7 @@ def test_water_rows_that_cannot_be_read_do_not_cost_a_file_its_other_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ags_file = synthetic.write_water_ags(tmp_path / "Borehole_7.ags")
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
 
     def fail(*arguments: object) -> None:
         raise ValueError("two location columns")
@@ -384,7 +423,7 @@ def test_water_rows_that_cannot_be_read_do_not_cost_a_file_its_other_data(
         UserWarning,
         match=r"Could not read the water readings of .*Borehole_7\.ags: two location",
     ):
-        result = ags_miner.process_borehole(RECORD, ags_file, index, default_parameters)
+        result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
     assert list(result.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
     assert result.report.extracted_gwl is None
@@ -398,13 +437,12 @@ def test_an_efficiency_of_a_few_percent_in_an_ags_file_is_not_stored(
     ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
     # BH01's energy ratio becomes 4 per cent.
     ags_file.write_bytes(ags_file.read_bytes().replace(b'"72"', b'"4"'))
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
     results_dir = tmp_path / "records"
 
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)],
+        [(RECORD, ags_file, name)],
         results_dir,
-        index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
         tmp_path / "logs" / "ags_groundwater_readings.csv",
@@ -428,13 +466,12 @@ def _stored_efficiency_of_ags(
         assert description in content
         content = content.replace(description, replacement)
     ags_file.write_bytes(content)
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
     results_dir = tmp_path / "records"
 
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)],
+        [(RECORD, ags_file, name)],
         results_dir,
-        index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
         tmp_path / "logs" / "ags_groundwater_readings.csv",
@@ -501,13 +538,12 @@ def _mine_increments(
     ags_file = synthetic.write_increments_ags(
         tmp_path / "Borehole_7.ags", with_the_test_that_has_its_n
     )
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
     results_dir = tmp_path / "records"
     report = tmp_path / "logs" / "ags_spt_increments.csv"
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)],
+        [(RECORD, ags_file, name)],
         results_dir,
-        index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
         tmp_path / "logs" / "ags_groundwater_readings.csv",
@@ -615,13 +651,12 @@ def _mine_spts(
 ) -> tuple[Path, Path]:
     """Mine a file that logs BH01 with the given SPTs; return the results and the report."""
     ags_file = synthetic.write_spt_ags(tmp_path / "Borehole_7.ags", tests)
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
     results_dir = tmp_path / "records"
     report = tmp_path / "logs" / "ags_spt_increments.csv"
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)],
+        [(RECORD, ags_file, name)],
         results_dir,
-        index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
         tmp_path / "logs" / "ags_groundwater_readings.csv",
@@ -1126,13 +1161,12 @@ def test_tests_with_only_their_reported_result_are_still_stored(
     )
     ags_file = tmp_path / "Borehole_7.ags"
     ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
     results_dir = tmp_path / "records"
 
     ags_miner.mine_borehole_log(
-        [(RECORD, ags_file)],
+        [(RECORD, ags_file, name)],
         results_dir,
-        index,
         tmp_path / "logs" / "ags_log.csv",
         tmp_path / "ags_warnings",
         tmp_path / "logs" / "ags_groundwater_readings.csv",
@@ -1155,8 +1189,8 @@ def _tests_of(
     ags_file = synthetic.write_spt_ags(
         tmp_path / "Borehole_7.ags", tests, energy_ratios
     )
-    index = _index_naming(tmp_path / "index.csv", "BH01")
-    result = ags_miner.process_borehole(RECORD, ags_file, index, parameters)
+    name = _naming("BH01")
+    result = ags_miner.process_borehole(RECORD, ags_file, name, parameters)
     return result.report.spt_measurements.reset_index(drop=True)
 
 
@@ -1250,10 +1284,10 @@ def test_each_test_keeps_its_own_energy_ratio(
         ],
         energy_ratios=["72", "81", ""],
     )
-    index = _index_naming(tmp_path / "index.csv", "BH01")
+    name = _naming("BH01")
 
     report = ags_miner.process_borehole(
-        RECORD, ags_file, index, default_parameters
+        RECORD, ags_file, name, default_parameters
     ).report
 
     ratios = report.spt_measurements["energy_ratio_percent"].tolist()
