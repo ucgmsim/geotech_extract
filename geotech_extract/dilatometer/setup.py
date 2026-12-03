@@ -23,7 +23,7 @@ depth was got.
 """
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -409,6 +409,48 @@ def gives_p1(readings: Sequence[Reading], calibration_b_kpa: float) -> bool | No
     return all(abs(p1 - (b - calibration_b_kpa)) <= TOLERANCE_KPA for b, p1 in pairs)
 
 
+def units_that_hold(
+    readings: Sequence[Reading],
+    calibration_b: float | None,
+    factors: Iterable[float],
+    tried: Callable[[float, float], Iterable[tuple[Sequence[Reading], float]]],
+) -> tuple[list[float], bool]:
+    """Find the units in which a test's readings bear its calibration out.
+
+    Parameters
+    ----------
+    readings : Sequence[Reading]
+        The readings of the test, as written.
+    calibration_b : float or None
+        Its calibration ΔB, as written.
+    factors : Iterable[float]
+        The factors to kPa of the units in question.
+    tried : Callable[[float, float], Iterable[tuple[Sequence[Reading], float]]]
+        For a factor and ΔB as written, the readings and the ΔB in kPa to
+        try under it.
+
+    Returns
+    -------
+    tuple[list[float], bool]
+        The factors under which p1 = B − ΔB holds within 1 kPa in every
+        reading that has both (:func:`gives_p1`) in one of their tries, and
+        whether the readings could tell: they have a reading with both B
+        and p1, the calibration is given, and no unit holds. Nothing holds
+        and nothing could be told without a calibration.
+    """
+    if calibration_b is None:
+        return [], False
+    holding = [
+        factor
+        for factor in factors
+        if any(
+            gives_p1(tried_readings, b)
+            for tried_readings, b in tried(factor, calibration_b)
+        )
+    ]
+    return holding, gives_p1(readings, 0.0) is not None and not holding
+
+
 def calibrations_borne_out(
     calibration_a: float | None,
     calibration_b: float | None,
@@ -449,13 +491,13 @@ def calibrations_borne_out(
     stated = _KPA_OF.get(unit.lower())
     if stated is None and unit:
         return None, None, f"the calibrations are headed {unit}: not stored"
-    holding = [
-        factor
-        for factor in _KPA_OF.values()
-        if gives_p1(readings, scaled(calibration_b, factor))
-    ]
+    holding, checked = units_that_hold(
+        readings,
+        calibration_b,
+        _KPA_OF.values(),
+        lambda factor, b: [(readings, scaled(b, factor))],
+    )
     if len(holding) != 1:
-        checked = gives_p1(readings, calibration_b) is not None and not holding
         return None, None, NOT_BORNE_OUT if checked else CANNOT_BE_CHECKED
     (factor,) = holding
     if stated is None:

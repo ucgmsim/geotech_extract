@@ -507,23 +507,17 @@ def _in_kpa(
         return _scaled(readings, None), (
             f"the readings are headed {units}: A, B and C not stored"
         )
-    holding = (
-        set()
-        if calibration_b is None
-        else {
-            factor
-            for factor in _KPA_OF
+    # The calibration may be in either unit, whatever the readings are in.
+    holding, checked = setup.units_that_hold(
+        readings,
+        calibration_b,
+        _KPA_OF,
+        lambda factor, b: [
+            (_scaled(readings, factor), setup.scaled(b, of_the_calibration))
             for of_the_calibration in _KPA_OF
-            if setup.gives_p1(
-                _scaled(readings, factor),
-                setup.scaled(calibration_b, of_the_calibration),
-            )
-        }
+        ],
     )
     if len(holding) != 1:
-        checked = calibration_b is not None and (
-            setup.gives_p1(readings, 0.0) is not None and not holding
-        )
         told = NOT_BORNE_OUT if checked else CANNOT_BE_CHECKED
         return _scaled(readings, None), told
     (factor,) = holding

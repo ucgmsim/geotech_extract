@@ -432,3 +432,31 @@ def test_a_p1_above_its_b_reading_is_counted() -> None:
     )
 
     assert setup.remarks(readings, None, None) == ("p1 above B in 1 reading",)
+
+
+def _held(readings: list[layouts.Reading], calibration_b: float | None) -> tuple:
+    """Try the calibration as written in kPa and in bar, as a workbook does."""
+    return setup.units_that_hold(
+        readings,
+        calibration_b,
+        (1.0, 100.0),
+        lambda factor, b: [(readings, setup.scaled(b, factor))],
+    )
+
+
+def test_the_units_that_hold_are_those_in_which_p1_is_b_less_the_calibration() -> None:
+    # B 300 and p1 260: a ΔB of 40 kPa, or of 0.40 bar.
+    readings = [layouts.Reading(0.2, (100.0, 300.0, None, 107.75, 260.0, None), ())]
+
+    assert _held(readings, 40.0) == ([1.0], False)
+    assert _held(readings, 0.40) == ([100.0], False)
+    # Neither unit holds, and the readings could tell.
+    assert _held(readings, 7.0) == ([], True)
+
+
+def test_whether_a_unit_holds_cannot_be_told_without_both_b_and_p1() -> None:
+    without_p1 = [layouts.Reading(0.2, (100.0, 300.0, None, 107.75, None, None), ())]
+    readings = [layouts.Reading(0.2, (100.0, 300.0, None, 107.75, 260.0, None), ())]
+
+    assert _held(without_p1, 40.0) == ([], False)
+    assert _held(readings, None) == ([], False)
