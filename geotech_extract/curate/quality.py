@@ -70,7 +70,7 @@ def check(settings: Mapping[str, Any]) -> None:
 
 def constant_columns(
     connection: sqlite3.Connection, columns: Sequence[str], min_rows: int
-) -> dict[int, dict[str, tuple[float, int]]]:
+) -> dict[int, tuple[int, dict[str, tuple[float, int]]]]:
     """Find the soundings of which a column has one value in every reading.
 
     Parameters
@@ -84,10 +84,11 @@ def constant_columns(
 
     Returns
     -------
-    dict[int, dict[str, tuple[float, int]]]
-        For each such sounding: each column with one value, that value,
-        and how many readings have it. A column that is empty throughout,
-        or has fewer values than ``min_rows``, is not among them.
+    dict[int, tuple[int, dict[str, tuple[float, int]]]]
+        For each such sounding: how many readings it has; and each column
+        with one value, that value, and how many readings have it. A
+        column that is empty throughout, or has fewer values than
+        ``min_rows``, is not among them.
     """
     if not columns:
         return {}
@@ -99,16 +100,37 @@ def constant_columns(
         f"(count({column}) >= :least AND count(DISTINCT {column}) = 1)"
         for column in columns
     )
-    found: dict[int, dict[str, tuple[float, int]]] = {}
-    for cpt_id, *counts in connection.execute(
-        f"SELECT cpt_id, {counted} FROM cpt_reading GROUP BY cpt_id HAVING {flat}",
+    found: dict[int, tuple[int, dict[str, tuple[float, int]]]] = {}
+    for cpt_id, readings, *counts in connection.execute(
+        f"SELECT cpt_id, count(*), {counted} FROM cpt_reading GROUP BY cpt_id"
+        f" HAVING {flat}",
         {"least": min_rows},
     ):
         for place, column in enumerate(columns):
             values, distinct, value = counts[3 * place : 3 * place + 3]
             if values >= min_rows and distinct == 1:
-                found.setdefault(cpt_id, {})[column] = (value, values)
+                found.setdefault(cpt_id, (readings, {}))[1][column] = (value, values)
     return found
+
+
+def _of(
+    flat: Mapping[str, tuple[float, int]], columns: Sequence[str]
+) -> dict[str, tuple[float, int]]:
+    """Give the columns with one value that are among some columns.
+
+    Parameters
+    ----------
+    flat : Mapping[str, tuple[float, int]]
+        The columns of a sounding with one value (:func:`constant_columns`).
+    columns : Sequence[str]
+        The columns asked for.
+
+    Returns
+    -------
+    dict[str, tuple[float, int]]
+        Those of them with one value, in the order of ``columns``.
+    """
+    return {column: flat[column] for column in columns if column in flat}
 
 
 def apply(
@@ -135,14 +157,18 @@ def apply(
     to_reject = _columns(settings.get("constant_columns", []))
     to_empty = _columns(settings.get("emptied_if_constant", []))
     min_rows = settings.get("min_non_null_rows", 3)
+    # One pass over the readings finds both.
+    found = sorted(
+        constant_columns(
+            connection, list(dict.fromkeys([*to_reject, *to_empty])), min_rows
+        ).items()
+    )
     held_a_rejected: dict[int, int] = {}
-    for cpt_id, flat in sorted(
-        constant_columns(connection, to_reject, min_rows).items()
-    ):
+    for cpt_id, (readings, of_any) in found:
+        flat = _of(of_any, to_reject)
+        if not flat:
+            continue
         record_id = state.holder((CPT, cpt_id))
-        (readings,) = connection.execute(
-            "SELECT count(*) FROM cpt_reading WHERE cpt_id = ?", (cpt_id,)
-        ).fetchone()
         detail = {column: value for column, (value, _) in flat.items()}
         state.reject(
             (CPT, cpt_id), shape.CONSTANT_COLUMN, {**detail, "readings": readings}
@@ -158,8 +184,7 @@ def apply(
         if not left:
             state.reject_record(record_id, rejected)
     # After the rejections: a sounding that is gone has no channel to empty.
-    for cpt_id, flat in sorted(
-        constant_columns(connection, to_empty, min_rows).items()
-    ):
-        if state.standing((CPT, cpt_id)):
+    for cpt_id, (_, of_any) in found:
+        flat = _of(of_any, to_empty)
+        if flat and state.standing((CPT, cpt_id)):
             state.emptied[cpt_id] = flat

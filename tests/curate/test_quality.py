@@ -149,6 +149,51 @@ def test_a_record_left_with_a_sheet_that_gives_a_value_keeps_its_row(
     assert [sheet.source_sheet for sheet in state.sheets_of(record)] == ["Header"]
 
 
+def test_the_readings_are_read_once_for_both_rules(extracted: Extracted) -> None:
+    record = extracted.record(7)
+    flat = extracted.sounding(record, "a.csv", None, _flat_qc(DEPTHS))
+    emptied = extracted.sounding(record, "b.csv", None, trace(DEPTHS, u=0.0))
+    # A column of both lists: the sounding is rejected, and nothing is emptied.
+    both = extracted.sounding(
+        record, "c.csv", None, [(depth, 0.0, 0.01 * depth, 0.0) for depth in DEPTHS]
+    )
+    read: list[str] = []
+    extracted.connection.set_trace_callback(read.append)
+
+    state = _applied(extracted, {**SETTINGS, "constant_columns": ["qc_mpa", "u2_mpa"]})
+
+    assert sum("cpt_reading" in statement for statement in read) == 1
+    assert state.rejected["cpt", flat].detail == {"qc_mpa": 0.0, "readings": 40}
+    assert state.rejected["cpt", both].detail == {
+        "qc_mpa": 0.0,
+        "u2_mpa": 0.0,
+        "readings": 40,
+    }
+    assert state.rejected["cpt", emptied].detail == {"u2_mpa": 0.0, "readings": 40}
+    assert state.emptied == {}
+
+
+def test_the_columns_of_a_flat_sounding_keep_the_order_of_the_settings(
+    extracted: Extracted,
+) -> None:
+    record = extracted.record(7)
+    cpt = extracted.sounding(
+        record, "a.csv", None, [(depth, 0.0, 0.01, 0.0) for depth in DEPTHS]
+    )
+
+    state = _applied(
+        extracted,
+        {
+            **SETTINGS,
+            "constant_columns": ["fs_mpa", "qc_mpa", "fs_mpa"],
+            "emptied_if_constant": ["u2_mpa", "fs_mpa"],
+        },
+    )
+
+    assert list(state.rejected["cpt", cpt].detail) == ["fs_mpa", "qc_mpa", "readings"]
+    assert state.emptied == {}
+
+
 def test_settings_that_name_no_column_do_nothing(extracted: Extracted) -> None:
     record = extracted.record(7)
     flat = extracted.sounding(record, "a.csv", None, _flat_qc(DEPTHS))
