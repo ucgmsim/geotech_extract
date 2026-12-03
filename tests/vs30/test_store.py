@@ -345,6 +345,12 @@ _BROKEN = {
     ),
     "an input of a borehole with a cone": _input_changed(1, net_area_ratio=0.8),
     "an input of a borehole without its counts": _input_changed(1, tests_unusable=None),
+    "an input of a borehole without its count of gravel": _input_changed(
+        1, tests_in_gravel=None
+    ),
+    "an input of a sounding with a count of the log": _input_changed(
+        0, tests_in_a_gap_of_the_log=0
+    ),
     "an origin of no closed set": _input_changed(0, water_depth_origin="guessed"),
     "a log that is neither had nor not": _input_changed(1, has_soil_log=2),
     "two rows of one test": lambda tests: [tests[0], *tests],
@@ -403,7 +409,16 @@ def test_a_failed_outcome_has_a_reason_and_no_value(
     row, estimates = _tests()[1]
     failed = tuple(
         Estimate(
-            e.vs_method, e.vs30_method, FAILED, "ValueError: x", None, None, None, 0
+            e.vs_method,
+            e.vs30_method,
+            FAILED,
+            "ValueError: x",
+            None,
+            None,
+            None,
+            None,
+            None,
+            0,
         )
         for e in estimates
     )

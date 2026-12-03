@@ -21,6 +21,7 @@ import collections
 import contextlib
 import functools
 import itertools
+import math
 import multiprocessing.pool
 import os
 import sqlite3
@@ -292,13 +293,12 @@ def boreholes_of(
 
     Of each borehole: its SPT tests in order of ``test_number``, each with
     its own hammer efficiency; the layers of its log that name a soil type
-    (a layer with none cannot stand for a soil, and is left out), each with
-    the soil types it names; the bottom of the log, which is the bottom of
-    the kept layer with the greatest top where the log gives it (the
-    deepest such bottom where kept layers share that top); the hammer
-    efficiency, the diameter and the measured depth of the water of
-    ``borehole``; and the NLM 2025 depth of the water at its record, from
-    the site context.
+    (a layer with none cannot stand for a soil, and is left out, so that the
+    stretch it held is a gap of the log), each with the soil types it names
+    and its bottom where the log states one (a bottom above the layer's top
+    is no bottom); the hammer efficiency, the diameter and the measured
+    depth of the water of ``borehole``; and the NLM 2025 depth of the water
+    at its record, from the site context.
 
     A test with no N and no refusal whose blows were counted over a main
     drive of less than 300 mm stopped short: it is given the refusal
@@ -351,8 +351,10 @@ def boreholes_of(
                 borehole_id=borehole_id,
                 record_id=record_id,
                 tests=tuple(test for test, _ in own_tests),
-                layers=tuple(Layer(top_m, soils) for top_m, soils, _ in own_layers),
-                log_bottom_m=_log_bottom_m(own_layers),
+                layers=tuple(
+                    Layer(top_m, soils, _stated_bottom_m(top_m, bottom_m))
+                    for top_m, soils, bottom_m in own_layers
+                ),
                 energy_ratio_percent=efficiency,
                 energy_ratio_of_tests=tuple(ratio for _, ratio in own_tests),
                 diameter_mm=diameter_mm,
@@ -706,31 +708,26 @@ def _layers(
     return layers
 
 
-def _log_bottom_m(
-    layers: Sequence[tuple[float, tuple[str, ...], float | None]],
-) -> float | None:
-    """Give the bottom of a log: that of its layer with the greatest top.
+def _stated_bottom_m(top_m: float, bottom_m: float | None) -> float | None:
+    """Give the bottom a log states for a layer, if it can be one.
 
     Parameters
     ----------
-    layers : Sequence[tuple[float, tuple[str, ...], float | None]]
-        The top, the soil types and the bottom of each layer kept.
+    top_m : float
+        The layer's top.
+    bottom_m : float | None
+        The bottom the database holds for it; None if it holds none.
 
     Returns
     -------
     float | None
-        The deepest bottom given of the layers with the greatest top; None
-        if there are no layers or none of those gives a bottom.
+        The bottom, where it is a finite number at or below the top; None
+        otherwise (the database does not require a layer's bottom to lie
+        below its top).
     """
-    if not layers:
+    if bottom_m is None or not (math.isfinite(bottom_m) and bottom_m >= top_m):
         return None
-    last_top_m = max(top_m for top_m, _, _ in layers)
-    bottoms = [
-        bottom_m
-        for top_m, _, bottom_m in layers
-        if top_m == last_top_m and bottom_m is not None
-    ]
-    return max(bottoms, default=None)
+    return bottom_m
 
 
 def _read_only(path: Path) -> sqlite3.Connection:

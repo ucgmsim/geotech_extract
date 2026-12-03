@@ -90,6 +90,12 @@ _N60 = (
     "the unit weights of the step's settings; a layer of the log runs from its "
     "top to the next layer's top."
 )
+_STAIRCASE = (
+    "The profile is averaged as a staircase: each reading's velocity holds "
+    "between the midpoints with its neighbours, the first from the surface "
+    "(profile_top_m and largest_gap_m of each estimate say where its profile "
+    "starts and its largest gap)."
+)
 _DEVIATION_OF_THE_PROFILE = (
     "The standard deviation of ln Vs30 is the profile's: the step's setting "
     "profile_ln_stddev (0.2 by default: the measurement uncertainty of Foster et "
@@ -271,10 +277,8 @@ METHODS: tuple[Method, ...] = (
         THE_PAPER,
         "A profile that reaches 30 m: the average is the definition of Vs30, not "
         "a fit to data.",
-        "The time-averaged velocity to 30 m (Boore 2004, eq. 1 and 2) of the "
-        "profile as a staircase: each reading's velocity holds between the "
-        "midpoints with its neighbours, the first from the surface. Only where "
-        f"the profile reaches 30 m. {_DEVIATION_OF_THE_PROFILE}.",
+        "The time-averaged velocity to 30 m (Boore 2004, eq. 1 and 2), only where "
+        f"the profile reaches 30 m. {_STAIRCASE} {_DEVIATION_OF_THE_PROFILE}.",
     ),
     Method(
         "boore_2004",
@@ -288,7 +292,7 @@ METHODS: tuple[Method, ...] = (
         "row of the whole metres of the profile's depth. Fitted to 135 "
         "Californian boreholes. The tables were checked against the papers when "
         "the audit was written; the papers were not at hand when the code was "
-        f"reviewed. {_DEVIATION_THROUGH_THE_RELATION}",
+        f"reviewed. {_STAIRCASE} {_DEVIATION_THROUGH_THE_RELATION}",
     ),
     Method(
         "boore_2011",
@@ -308,7 +312,7 @@ METHODS: tuple[Method, ...] = (
         "or rock-like; the paper says it over-predicts soft sites (by a factor of "
         "about 1/0.6 at 5 m), and from a 10 m profile at 200 m/s it gives about "
         "29 % more than Boore 2004. Both are computed and labelled; neither is "
-        f"fitted to New Zealand. {_DEVIATION_THROUGH_THE_RELATION}",
+        f"fitted to New Zealand. {_STAIRCASE} {_DEVIATION_THROUGH_THE_RELATION}",
     ),
 )
 """The methods: the CPT correlations, the SPT correlations and the Vs30

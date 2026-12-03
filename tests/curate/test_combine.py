@@ -608,10 +608,11 @@ def test_estimates_that_name_a_test_the_curated_database_does_not_hold_are_refus
         " hammer_energy_ratio_origin, borehole_diameter_mm,"
         " borehole_diameter_origin, readings_used, readings_left_out,"
         " tests_refused, tests_with_n_50_or_more, tests_with_n_zero,"
-        " tests_unusable, tests_in_other_soil, tests_in_layer_of_several_soils,"
+        " tests_unusable, tests_in_gravel, tests_in_other_soil,"
+        " tests_in_layer_of_several_soils, tests_in_a_gap_of_the_log,"
         " tests_outside_the_log, has_soil_log) values ('borehole',"
         f" {first}, {record_id}, 2.0, 'default', 60.0, 'default', 100.0,"
-        " 'default', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
+        " 'default', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
     )
     with pytest.raises(combine.CombineError, match=f"borehole {first}"):
         combine.combine(

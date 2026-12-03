@@ -47,7 +47,7 @@ from geotech_extract.vs30.inputs import (
     water_depth_of_a_borehole,
     water_depth_of_a_sounding,
 )
-from geotech_extract.vs30.profile import VS30_METHODS, Vs30, vs30_of
+from geotech_extract.vs30.profile import VS30_METHODS, vs30_of
 from geotech_extract.vs30.spt import Layer
 from geotech_extract.vs30.spt_correlations import (
     SPT_CORRELATIONS,
@@ -91,6 +91,13 @@ class Estimate:
     profile_depth_m : float | None
         The depth of the deepest reading or test with a Vs within the bounds
         by this correlation; None if there is none.
+    profile_top_m : float | None
+        The depth of the shallowest such reading or test, whose Vs the
+        profile holds from the surface down to it; None if there is none.
+    largest_gap_m : float | None
+        The largest distance between two successive such readings or tests,
+        across which each one's Vs is held to their midpoint; None with
+        fewer than two.
     readings_used : int
         How many readings or tests have a Vs within the bounds by this
         correlation: the readings of its profile.
@@ -103,6 +110,8 @@ class Estimate:
     vs30_m_per_s: float | None
     ln_stddev: float | None
     profile_depth_m: float | None
+    profile_top_m: float | None
+    largest_gap_m: float | None
     readings_used: int
 
 
@@ -167,9 +176,8 @@ class Borehole:
     tests : tuple[SptTest, ...]
         Its SPT tests, in any order.
     layers : tuple[Layer, ...]
-        The layers of its log, in any order; none if it has no log.
-    log_bottom_m : float | None
-        The bottom of the log's last layer, where the log gives it.
+        The layers of its log, in any order, each with its bottom where the
+        log states it; none if it has no log.
     energy_ratio_percent : float | None
         The hammer's energy ratio the file gives for the borehole.
     energy_ratio_of_tests : tuple[float | None, ...]
@@ -186,7 +194,6 @@ class Borehole:
     record_id: int
     tests: tuple[SptTest, ...]
     layers: tuple[Layer, ...]
-    log_bottom_m: float | None
     energy_ratio_percent: float | None
     energy_ratio_of_tests: tuple[float | None, ...]
     diameter_mm: float | None
@@ -245,15 +252,20 @@ class InputRow:
     tests_unusable : int | None
         Of a borehole: the tests left out for no N and no refusal, or no
         depth above 0.
+    tests_in_gravel : int | None
+        Of a borehole: the tests used whose soil type is gravel.
     tests_in_other_soil : int | None
         Of a borehole: the tests used whose soil type is none of sand, silt,
         clay and gravel.
     tests_in_layer_of_several_soils : int | None
         Of a borehole: the tests used in a layer whose log names more than
         one soil type.
+    tests_in_a_gap_of_the_log : int | None
+        Of a borehole: the tests used that lie below the stated bottom of
+        the layer they are given to and above the next layer's top.
     tests_outside_the_log : int | None
-        Of a borehole with a log: the tests used above the first layer's top
-        or below the log's last bottom.
+        Of a borehole: the tests used above the first layer's top or below
+        the stated bottom of the last layer.
     has_soil_log : int | None
         Of a borehole: 1 if it has a log, 0 if not.
     """
@@ -278,31 +290,23 @@ class InputRow:
     tests_with_n_50_or_more: int | None
     tests_with_n_zero: int | None
     tests_unusable: int | None
+    tests_in_gravel: int | None
     tests_in_other_soil: int | None
     tests_in_layer_of_several_soils: int | None
+    tests_in_a_gap_of_the_log: int | None
     tests_outside_the_log: int | None
     has_soil_log: int | None
 
 
-@dataclass(frozen=True)
-class _SoilOfATest:
-    """The soil a borehole's test lies in, as the log gives it.
-
-    Parameters
-    ----------
-    soil_type : str
-        The soil type that stands for the test's layer: clay where there is
-        no log.
-    of_several : bool
-        Whether the log names more than one soil type for that layer.
-    outside_the_log : bool
-        Whether the test lies above the first layer's top or below the log's
-        last bottom.
-    """
-
-    soil_type: str
-    of_several: bool
-    outside_the_log: bool
+# The place of a test of a borehole with no log: clay, in no gap and in no
+# layer of several soils, outside nothing.
+_WITHOUT_A_LOG = spt.PlaceInTheLog(
+    spt.CLAY,
+    of_several=False,
+    above_the_log=False,
+    in_a_gap=False,
+    below_the_log=False,
+)
 
 
 def estimates_of_a_sounding(
@@ -414,8 +418,10 @@ def estimates_of_a_sounding(
         tests_with_n_50_or_more=None,
         tests_with_n_zero=None,
         tests_unusable=None,
+        tests_in_gravel=None,
         tests_in_other_soil=None,
         tests_in_layer_of_several_soils=None,
+        tests_in_a_gap_of_the_log=None,
         tests_outside_the_log=None,
         has_soil_log=None,
     )
@@ -432,13 +438,15 @@ def estimates_of_a_borehole(
     ratio and the diameter by ``inputs``. Each test's N60 is by ``spt.n60``,
     its effective stress is taken at its depth plus
     ``spt_stress_depth_offset_m``, and its soil type is that of the layer it
-    lies in (``spt.soil_type_at``): a layer runs from its top to the next
-    layer's top and the last runs on downward, so a test above the first top
-    takes the first layer's soil and a test below the log's last bottom the
-    last layer's, and both are counted as outside the log. With no log the
-    soil is clay. Kwak et al. (2015) take the N that stands for the test, so
-    a refused test, counted at the refused test's N, takes their refusal
-    row.
+    lies in by the tops (``spt.place_in_the_log``): a layer runs from its
+    top to the next layer's top and the last runs on downward, so a test in
+    a gap of the log takes the layer above, a test above the first top the
+    first layer's soil and a test below the last layer's stated bottom the
+    last layer's. A test in a gap is counted, and a test above or below the
+    log is counted as outside it; below a layer that states no bottom
+    neither can be told, and nothing is counted. With no log the soil is
+    clay. Kwak et al. (2015) take the N that stands for the test, so a
+    refused test, counted at the refused test's N, takes their refusal row.
 
     Parameters
     ----------
@@ -464,7 +472,12 @@ def estimates_of_a_borehole(
         borehole.energy_ratio_percent, borehole.energy_ratio_of_tests, parameters
     )
     diameter = borehole_diameter(borehole.diameter_mm, parameters)
-    soils = tuple(_soil_of_a_test(depth_m, borehole) for depth_m in chosen.depth_m)
+    places = tuple(
+        spt.place_in_the_log(depth_m, borehole.layers)
+        if borehole.layers
+        else _WITHOUT_A_LOG
+        for depth_m in chosen.depth_m
+    )
     depth_m = np.array(chosen.depth_m, dtype=float)
     estimates = tuple(
         estimate
@@ -476,7 +489,7 @@ def estimates_of_a_borehole(
                 _spt_profile,
                 _SPT_VS[name],
                 chosen,
-                soils,
+                places,
                 borehole.layers,
                 water=water,
                 energy=energy,
@@ -507,9 +520,13 @@ def estimates_of_a_borehole(
         tests_with_n_50_or_more=chosen.n_50_or_more,
         tests_with_n_zero=chosen.n_zero,
         tests_unusable=chosen.unusable,
-        tests_in_other_soil=sum(soil.soil_type not in _FOUR_SOILS for soil in soils),
-        tests_in_layer_of_several_soils=sum(soil.of_several for soil in soils),
-        tests_outside_the_log=sum(soil.outside_the_log for soil in soils),
+        tests_in_gravel=sum(place.soil_type == spt.GRAVEL for place in places),
+        tests_in_other_soil=sum(place.soil_type not in _FOUR_SOILS for place in places),
+        tests_in_layer_of_several_soils=sum(place.of_several for place in places),
+        tests_in_a_gap_of_the_log=sum(place.in_a_gap for place in places),
+        tests_outside_the_log=sum(
+            place.above_the_log or place.below_the_log for place in places
+        ),
         has_soil_log=int(bool(borehole.layers)),
     )
     return row, estimates
@@ -583,39 +600,6 @@ def _deepest_reading_kept_m(
     return float(np.max(depth_m[kept]))
 
 
-def _soil_of_a_test(depth_m: float, borehole: Borehole) -> _SoilOfATest:
-    """Give the soil a borehole's test lies in.
-
-    Parameters
-    ----------
-    depth_m : float
-        The depth of the test: a finite number above 0.
-    borehole : Borehole
-        The borehole.
-
-    Returns
-    -------
-    _SoilOfATest
-        Clay where the borehole has no log. Otherwise the soil type of the
-        layer the test lies in by ``spt.soil_type_at``, or of the first
-        layer for a test above its top; a test above the first top or below
-        the log's last bottom is outside the log.
-    """
-    if not borehole.layers:
-        return _SoilOfATest(spt.CLAY, of_several=False, outside_the_log=False)
-    soil_type, of_several = spt.soil_type_at(depth_m, borehole.layers)
-    outside_the_log = (
-        borehole.log_bottom_m is not None and depth_m > borehole.log_bottom_m
-    )
-    if soil_type is None:
-        # Above the first layer's top: the first layer's soil.
-        first_top_m = min(layer.top_m for layer in borehole.layers)
-        soil_type, of_several = spt.soil_type_at(first_top_m, borehole.layers)
-        outside_the_log = True
-    assert soil_type is not None, "a layer's top lies in that layer"
-    return _SoilOfATest(soil_type, of_several, outside_the_log)
-
-
 def _brandenberg_vs(
     n60: float, n_value: float, stress_kpa: float, soil_type: str
 ) -> float:
@@ -673,7 +657,7 @@ _SPT_VS: Mapping[str, Callable[[float, float, float, str], float]] = MappingProx
 def _spt_profile(
     vs_of_a_test: Callable[[float, float, float, str], float],
     chosen: TestsChosen,
-    soils: tuple[_SoilOfATest, ...],
+    places: tuple[spt.PlaceInTheLog, ...],
     layers: tuple[Layer, ...],
     *,
     water: Chosen,
@@ -689,8 +673,8 @@ def _spt_profile(
         The correlation, as one test's (N60, N, s'v, soil type) to Vs.
     chosen : TestsChosen
         The tests used and the N that stands for each.
-    soils : tuple[_SoilOfATest, ...]
-        The soil of each test used.
+    places : tuple[spt.PlaceInTheLog, ...]
+        The place in the log, and the soil taken, of each test used.
     layers : tuple[Layer, ...]
         The layers of the log; none if there is no log.
     water : Chosen
@@ -708,8 +692,8 @@ def _spt_profile(
         Vs in m/s, one value a test used, in the order of ``chosen``.
     """
     vs_m_per_s = np.empty(len(chosen.depth_m))
-    for index, (depth_m, n_value, soil) in enumerate(
-        zip(chosen.depth_m, chosen.n_value, soils, strict=True)
+    for index, (depth_m, n_value, place) in enumerate(
+        zip(chosen.depth_m, chosen.n_value, places, strict=True)
     ):
         n60 = spt.n60(
             n_value,
@@ -723,7 +707,7 @@ def _spt_profile(
             water_depth_m=water.value,
             unit_weights=parameters.soil_unit_weights_kn_per_m3,
         )
-        vs_m_per_s[index] = vs_of_a_test(n60, n_value, stress_kpa, soil.soil_type)
+        vs_m_per_s[index] = vs_of_a_test(n60, n_value, stress_kpa, place.soil_type)
     return vs_m_per_s
 
 
@@ -756,14 +740,10 @@ def _estimates_of_a_profile(
     tuple[Estimate, ...]
         One estimate a method, in the order of ``VS30_METHODS``.
     """
-    readings_used = 0
-    profile_depth_m = None
+    extent = _NO_PROFILE
     try:
         vs_m_per_s = _within_bounds(vs_at_each_reading(), parameters.vs_bounds_m_per_s)
-        has_vs = np.isfinite(vs_m_per_s)
-        readings_used = int(np.count_nonzero(has_vs))
-        if readings_used:
-            profile_depth_m = float(np.max(depth_m[has_vs]))
+        extent = _extent_of(depth_m[np.isfinite(vs_m_per_s)])
         vs30s = vs30_of(
             depth_m,
             vs_m_per_s,
@@ -773,20 +753,72 @@ def _estimates_of_a_profile(
     except (ArithmeticError, ValueError, FloatingPointError) as error:
         reason = f"{type(error).__name__}: {error}"
         return tuple(
-            Estimate(
-                vs_method,
-                method,
-                FAILED,
-                reason,
-                None,
-                None,
-                profile_depth_m,
-                readings_used,
-            )
+            _row(vs_method, method, FAILED, reason, None, None, extent)
             for method in VS30_METHODS
         )
     return tuple(
-        _estimate_of(vs_method, vs30, profile_depth_m, readings_used) for vs30 in vs30s
+        _row(
+            vs_method,
+            vs30.method,
+            ESTIMATED if vs30.reason is None else NOT_ELIGIBLE,
+            vs30.reason,
+            vs30.vs30_m_per_s,
+            vs30.ln_stddev,
+            extent,
+        )
+        for vs30 in vs30s
+    )
+
+
+@dataclass(frozen=True)
+class _Extent:
+    """How far a correlation's profile reaches, and how many readings it has.
+
+    Parameters
+    ----------
+    deepest_m : float | None
+        The depth of its deepest reading; None if it has none.
+    shallowest_m : float | None
+        The depth of its shallowest reading; None if it has none.
+    largest_gap_m : float | None
+        The largest distance between two successive readings; None with
+        fewer than two.
+    readings : int
+        How many readings it has.
+    """
+
+    deepest_m: float | None
+    shallowest_m: float | None
+    largest_gap_m: float | None
+    readings: int
+
+
+_NO_PROFILE = _Extent(None, None, None, 0)
+"""The extent of a profile with no reading."""
+
+
+def _extent_of(depth_m: np.ndarray) -> _Extent:
+    """Give the extent of a profile from the depths of its readings.
+
+    Parameters
+    ----------
+    depth_m : np.ndarray
+        The depth of each reading of the profile, in any order.
+
+    Returns
+    -------
+    _Extent
+        Its deepest and shallowest reading, its largest gap and the number
+        of its readings.
+    """
+    in_order = np.sort(depth_m)
+    if in_order.size == 0:
+        return _NO_PROFILE
+    return _Extent(
+        deepest_m=float(in_order[-1]),
+        shallowest_m=float(in_order[0]),
+        largest_gap_m=float(np.max(np.diff(in_order))) if in_order.size > 1 else None,
+        readings=int(in_order.size),
     )
 
 
@@ -814,47 +846,50 @@ def _within_bounds(
     return np.where(within, vs_m_per_s, math.nan)
 
 
-def _estimate_of(
-    vs_method: str, vs30: Vs30, profile_depth_m: float | None, readings_used: int
+def _row(
+    vs_method: str,
+    vs30_method: str,
+    outcome: str,
+    reason: str | None,
+    vs30_m_per_s: float | None,
+    ln_stddev: float | None,
+    extent: _Extent,
 ) -> Estimate:
-    """Give the row of one combination from its Vs30.
+    """Give the row of one combination.
 
     Parameters
     ----------
     vs_method : str
         The correlation's name.
-    vs30 : Vs30
-        The Vs30 of its profile by one method, or why there is none.
-    profile_depth_m : float | None
-        The depth of the profile's deepest reading.
-    readings_used : int
-        The readings of the profile.
+    vs30_method : str
+        The Vs30 method's name.
+    outcome : str
+        ``estimated``, ``not eligible`` or ``failed``.
+    reason : str | None
+        Why there is no estimate; None where there is one.
+    vs30_m_per_s : float | None
+        The estimate; None where there is none.
+    ln_stddev : float | None
+        The standard deviation of ln Vs30; None where there is no estimate.
+    extent : _Extent
+        The extent of the correlation's profile.
 
     Returns
     -------
     Estimate
-        ``estimated`` with the value, or ``not eligible`` with the reason.
+        The row.
     """
-    if vs30.reason is None:
-        return Estimate(
-            vs_method,
-            vs30.method,
-            ESTIMATED,
-            None,
-            vs30.vs30_m_per_s,
-            vs30.ln_stddev,
-            profile_depth_m,
-            readings_used,
-        )
     return Estimate(
-        vs_method,
-        vs30.method,
-        NOT_ELIGIBLE,
-        vs30.reason,
-        None,
-        None,
-        profile_depth_m,
-        readings_used,
+        vs_method=vs_method,
+        vs30_method=vs30_method,
+        outcome=outcome,
+        reason=reason,
+        vs30_m_per_s=vs30_m_per_s,
+        ln_stddev=ln_stddev,
+        profile_depth_m=extent.deepest_m,
+        profile_top_m=extent.shallowest_m,
+        largest_gap_m=extent.largest_gap_m,
+        readings_used=extent.readings,
     )
 
 
@@ -874,6 +909,6 @@ def _not_eligible(vs_method: str, reason: str) -> tuple[Estimate, ...]:
         One ``not eligible`` row a method, with no reading used.
     """
     return tuple(
-        Estimate(vs_method, method, NOT_ELIGIBLE, reason, None, None, None, 0)
+        _row(vs_method, method, NOT_ELIGIBLE, reason, None, None, _NO_PROFILE)
         for method in VS30_METHODS
     )

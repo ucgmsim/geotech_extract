@@ -154,6 +154,16 @@ def test_kwaks_model_for_no_blow_is_one_for_all_groups() -> None:
     assert "one row for all groups" in kwak.note
 
 
+def test_the_three_vs30_methods_say_the_staircase() -> None:
+    """Each reading's Vs between the midpoints; the first's from the surface."""
+    notes = {method.method: method.note for method in methods.METHODS}
+
+    for name in VS30_METHODS:
+        assert "between the midpoints with its neighbours" in notes[name], name
+        assert "the first from the surface" in notes[name], name
+        assert "profile_top_m" in notes[name], name
+
+
 def test_the_extrapolations_take_a_profile_short_of_30_m() -> None:
     """A profile at 29.6 m takes the row of 29 m (Boore 2004 and 2011, Table 2)."""
     ranges = {method.method: method.valid_range for method in methods.METHODS}

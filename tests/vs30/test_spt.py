@@ -324,6 +324,112 @@ def test_soil_type_at_refuses_a_depth_that_cannot_be_used(depth_m: float) -> Non
         spt.soil_type_at(depth_m, soil_log((0.0, "clay")))
 
 
+# Where a depth lies in the log: its layer, a gap, above or below the log
+
+# Sand from 1 to 3 m, a gap to 5 m, clay and silt from 5 to 8 m, gravel from
+# 8 to 10 m.
+LOG_WITH_A_GAP = (
+    spt.Layer(1.0, ("sand",), 3.0),
+    spt.Layer(5.0, ("silt", "clay"), 8.0),
+    spt.Layer(8.0, ("gravel",), 10.0),
+)
+
+
+def place(
+    soil_type: str,
+    *,
+    of_several: bool = False,
+    above_the_log: bool = False,
+    in_a_gap: bool = False,
+    below_the_log: bool = False,
+) -> spt.PlaceInTheLog:
+    return spt.PlaceInTheLog(
+        soil_type,
+        of_several=of_several,
+        above_the_log=above_the_log,
+        in_a_gap=in_a_gap,
+        below_the_log=below_the_log,
+    )
+
+
+def test_a_layer_may_give_its_bottom() -> None:
+    assert spt.Layer(1.0, ("sand",), 2.5).bottom_m == 2.5
+    assert spt.Layer(1.0, ("sand",)).bottom_m is None
+    # A layer of no thickness: its bottom is not below its top.
+    assert spt.Layer(1.0, ("sand",), 1.0).bottom_m == 1.0
+
+
+@pytest.mark.parametrize("bottom_m", [0.5, math.nan, math.inf, -math.inf])
+def test_a_bottom_above_the_top_or_not_a_number_is_refused(bottom_m: float) -> None:
+    with pytest.raises(ValueError, match="bottom"):
+        spt.Layer(1.0, ("sand",), bottom_m)
+
+
+@pytest.mark.parametrize(
+    ("depth_m", "expected"),
+    [
+        # Above the first top: the first layer's soil.
+        (0.5, place("sand", above_the_log=True)),
+        (2.0, place("sand")),
+        # On a layer's bottom is in that layer.
+        (3.0, place("sand")),
+        # Below sand's bottom and above the next top: the layer above.
+        (4.0, place("sand", in_a_gap=True)),
+        (5.0, place("clay", of_several=True)),
+        (8.0, place("gravel")),
+        (10.0, place("gravel")),
+        # Below the last layer's bottom: the last layer's soil.
+        (12.0, place("gravel", below_the_log=True)),
+    ],
+)
+def test_the_place_of_a_depth_in_a_log_with_bottoms(
+    depth_m: float, expected: spt.PlaceInTheLog
+) -> None:
+    assert spt.place_in_the_log(depth_m, LOG_WITH_A_GAP) == expected
+    assert spt.place_in_the_log(depth_m, reversed(LOG_WITH_A_GAP)) == expected
+
+
+def test_a_log_without_bottoms_has_no_gap_and_no_known_end() -> None:
+    layers = soil_log((0.0, "clay"), (3.0, "sand"))
+
+    assert spt.place_in_the_log(2.9, layers) == place("clay")
+    assert spt.place_in_the_log(40.0, layers) == place("sand")
+
+
+def test_layers_with_one_top_have_the_deepest_bottom_given() -> None:
+    layers = (
+        spt.Layer(3.0, ("sand",), 4.0),
+        spt.Layer(3.0, ("clay",), 6.0),
+        spt.Layer(3.0, ("peat",)),
+        spt.Layer(7.0, ("gravel",), 9.0),
+    )
+
+    # One layer from 3 to 6 m, for which clay stands: 5 m is in it, 6.5 m
+    # in the gap below it.
+    assert spt.place_in_the_log(5.0, layers) == place("clay", of_several=True)
+    assert spt.place_in_the_log(6.5, layers) == place(
+        "clay", of_several=True, in_a_gap=True
+    )
+
+
+def test_a_layer_whose_bottom_lies_below_the_next_top_leaves_no_gap() -> None:
+    layers = (spt.Layer(0.0, ("sand",), 4.0), spt.Layer(3.0, ("clay",), 5.0))
+
+    assert spt.place_in_the_log(3.5, layers) == place("clay")
+    assert spt.place_in_the_log(6.0, layers) == place("clay", below_the_log=True)
+
+
+def test_a_log_of_no_layers_has_no_place() -> None:
+    with pytest.raises(ValueError, match="no layers"):
+        spt.place_in_the_log(2.0, [])
+
+
+@pytest.mark.parametrize("depth_m", [-0.1, math.nan, math.inf])
+def test_the_place_of_a_depth_that_cannot_be_used_is_refused(depth_m: float) -> None:
+    with pytest.raises(ValueError, match="depth"):
+        spt.place_in_the_log(depth_m, LOG_WITH_A_GAP)
+
+
 @pytest.mark.parametrize(
     ("top_m", "soils", "message"),
     [

@@ -70,24 +70,32 @@ def default_unit_weights() -> Mapping[str, tuple[float, float]]:
     return vs30_parameters(defaults).soil_unit_weights_kn_per_m3
 
 
-def soil_log(*layers: tuple[float, str | tuple[str, ...]]) -> list[Layer]:
+LayerGiven = (
+    tuple[float, str | tuple[str, ...]] | tuple[float, str | tuple[str, ...], float]
+)
+"""A layer's top, the soil type or types its log names, and its bottom if given."""
+
+
+def soil_log(*layers: LayerGiven) -> list[Layer]:
     """Make a borehole's log of soil layers.
 
     Parameters
     ----------
-    *layers : tuple[float, str | tuple[str, ...]]
+    *layers : LayerGiven
         Each layer's top in m and the soil type, or the soil types, its log
-        names, in the order the layers are to be given.
+        names, and its bottom in m if the log gives one, in the order the
+        layers are to be given.
 
     Returns
     -------
     list[Layer]
         The layers, in the order given.
     """
-    return [
-        Layer(top_m, (soils,) if isinstance(soils, str) else soils)
-        for top_m, soils in layers
-    ]
+    made = []
+    for top_m, soils, *bottom_m in layers:
+        named = (soils,) if isinstance(soils, str) else soils
+        made.append(Layer(top_m, named, *bottom_m))
+    return made
 
 
 def sounding_of(readings: Mapping[str, np.ndarray], **fields: Any) -> Sounding:
@@ -140,8 +148,8 @@ def borehole_of(
         The layers of its log; none if it has no log.
     **fields : Any
         Any other field of ``Borehole``. A field not given: ids of 1, no
-        bottom of the log, no energy ratio of the borehole or of any test, no
-        diameter and no depth of the water.
+        energy ratio of the borehole or of any test, no diameter and no depth
+        of the water.
 
     Returns
     -------
@@ -151,7 +159,6 @@ def borehole_of(
     values: dict[str, Any] = {
         "borehole_id": 1,
         "record_id": 1,
-        "log_bottom_m": None,
         "energy_ratio_percent": None,
         "energy_ratio_of_tests": (None,) * len(tests),
         "diameter_mm": None,

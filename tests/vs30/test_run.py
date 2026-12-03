@@ -1,6 +1,7 @@
 """The run of the Vs30 step: every sounding and every borehole of a curated database."""
 
 import dataclasses
+import shutil
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
@@ -350,14 +351,13 @@ def test_each_borehole_is_read_with_its_tests_its_log_and_its_values(
             SptTest(7.5, 45.0, None),
             SptTest(9.0, None, "in the main drive"),
         ),
-        # The layers without a soil type are left out; the log ends at the
-        # bottom of the last layer kept.
+        # The layers without a soil type are left out, each layer with its
+        # bottom: the one left out from 1 to 3 m is a gap of the log.
         layers=(
-            Layer(0.0, ("sand",)),
-            Layer(3.0, ("clay", "silt")),
-            Layer(6.0, ("gravel",)),
+            Layer(0.0, ("sand",), 1.0),
+            Layer(3.0, ("clay", "silt"), 6.0),
+            Layer(6.0, ("gravel",), 9.5),
         ),
-        log_bottom_m=9.5,
         energy_ratio_percent=None,
         energy_ratio_of_tests=(70.0, None, 70.0, 70.0, 70.0, 70.0),
         diameter_mm=100.0,
@@ -373,13 +373,50 @@ def test_each_borehole_is_read_with_its_tests_its_log_and_its_values(
             SptTest(6.0, 25.0, None),
         ),
         layers=(),
-        log_bottom_m=None,
         energy_ratio_percent=None,
         energy_ratio_of_tests=(None, None, None),
         diameter_mm=None,
         measured_water_depth_m=None,
         modelled_water_depth_m=4.4,
     )
+
+
+def test_a_test_where_the_log_names_no_soil_type_lies_in_a_gap_of_the_log(
+    build: SimpleNamespace,
+) -> None:
+    """The layer from 1 to 3 m names no soil type: the test at 1.5 m is in a gap.
+
+    It takes the sand above. The tests at 7.5 and 9.0 m lie in the gravel,
+    above the log's end at 9.5 m.
+    """
+    (logged,) = _boreholes(build, [LOGGED])
+
+    row, _ = estimates_of_a_borehole(logged, PARAMETERS)
+
+    assert row.tests_in_a_gap_of_the_log == 1
+    assert row.tests_in_gravel == 2
+    assert row.tests_outside_the_log == 0
+
+
+def test_a_bottom_above_its_layers_top_is_read_as_none(
+    build: SimpleNamespace, tmp_path: Path
+) -> None:
+    curated = tmp_path / "curated.db"
+    shutil.copy(build.curated, curated)
+    connection = sqlite3.connect(curated)
+    connection.execute(
+        "update soil_layer set bottom_depth_m = 5.0"
+        " where borehole_id = ? and top_depth_m = 6.0",
+        (LOGGED,),
+    )
+    connection.commit()
+    connection.close()
+
+    (logged,) = _boreholes(
+        SimpleNamespace(curated=curated, site_context=build.site_context), [LOGGED]
+    )
+
+    assert logged.layers[-1] == Layer(6.0, ("gravel",))
 
 
 def test_tests_are_read_in_the_order_of_the_ids_given(build: SimpleNamespace) -> None:

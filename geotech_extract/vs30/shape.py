@@ -163,10 +163,25 @@ _OF_A_BOREHOLE = (
     "tests_with_n_50_or_more",
     "tests_with_n_zero",
     "tests_unusable",
+    "tests_in_gravel",
     "tests_in_other_soil",
     "tests_in_layer_of_several_soils",
+    "tests_in_a_gap_of_the_log",
     "tests_outside_the_log",
     "has_soil_log",
+)
+
+# How a profile of Vs is averaged (Boore 2004, eq. 1 and 2, as a staircase),
+# which an estimate whose profile starts deep or has a wide gap rests on.
+_STAIRCASE = (
+    "The profile holds the first reading's Vs from the surface down to it, and "
+    "each reading's between the midpoints with its neighbours"
+)
+# Where a layer states no bottom, a gap below it or the log's end is not known.
+_WITHOUT_A_BOTTOM = (
+    "Where {which} states no bottom, {what} is not known and nothing is counted "
+    "{where}: most logs read from PDF give no bottoms. Of a borehole without a "
+    "log: 0."
 )
 
 
@@ -337,10 +352,20 @@ _VS30_INPUT = Table(
             "below 0, or no depth above 0.",
         ),
         Column(
+            "tests_in_gravel",
+            "INTEGER",
+            "Of a borehole: the tests used whose soil type is gravel. Brandenberg "
+            "et al. (2010) did not fit gravel and give these tests the clay "
+            "coefficients; Kwak et al. (2015) have a gravel group of their own.",
+        ),
+        Column(
             "tests_in_other_soil",
             "INTEGER",
             "Of a borehole: the tests used whose soil type is none of sand, silt, "
-            "clay and gravel.",
+            "clay and gravel. Brandenberg et al. (2010) give these tests the clay "
+            "coefficients, as they do those of tests_in_gravel: the two together "
+            "are the tests they take as clay whose soil is not clay. Kwak et al. "
+            "(2015) put each soil type in one of their seven groups.",
         ),
         Column(
             "tests_in_layer_of_several_soils",
@@ -349,10 +374,24 @@ _VS30_INPUT = Table(
             "one soil type.",
         ),
         Column(
+            "tests_in_a_gap_of_the_log",
+            "INTEGER",
+            "Of a borehole: the tests used that lie below the stated bottom of "
+            "the layer above them and above the next layer's top. The layer above "
+            "is taken, for their soil and for the weight of the ground. "
+            + _WITHOUT_A_BOTTOM.format(
+                which="a layer", what="a gap below it", where="for it"
+            ),
+        ),
+        Column(
             "tests_outside_the_log",
             "INTEGER",
-            "Of a borehole with a log: the tests used above the first layer's top "
-            "or below the log's last bottom; of one without: 0.",
+            "Of a borehole: the tests used above the first layer's top, which "
+            "take the first layer, or below the stated bottom of the last layer, "
+            "which take the layer above them, the last. "
+            + _WITHOUT_A_BOTTOM.format(
+                which="the last layer", what="the log's end", where="below it"
+            ),
         ),
         Column(
             "has_soil_log",
@@ -430,6 +469,23 @@ _VS30_ESTIMATE = Table(
             "REAL",
             "The depth of the deepest reading or test with a Vs within the "
             "step's bounds by the correlation; empty if none.",
+            "m",
+        ),
+        Column(
+            "profile_top_m",
+            "REAL",
+            "The depth of the shallowest reading or test with a Vs within the "
+            f"step's bounds by the correlation; empty if none. {_STAIRCASE}: an "
+            "estimate whose profile starts deep rests on that assumption.",
+            "m",
+        ),
+        Column(
+            "largest_gap_m",
+            "REAL",
+            "The largest distance between two successive readings or tests with a "
+            "Vs within the step's bounds by the correlation; empty with fewer than "
+            f"two. {_STAIRCASE}: an estimate whose profile has a wide gap rests on "
+            "that assumption.",
             "m",
         ),
         Column(

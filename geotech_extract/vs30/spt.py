@@ -8,13 +8,16 @@ and the soil group of that type in each correlation (Kwak et al. 2015, p.
 at a depth, summed layer by layer from the unit weights of the log's soil
 types. Every stress here is in kPa.
 
-A borehole's log is taken by its layers' tops alone. A layer runs from its
-top to the next layer's top, and the last runs on downward; the bottoms a log
-gives are not used, so a gap between one layer's bottom and the next layer's
-top belongs to the layer above, and a depth below the end of the log lies in
-the last layer. A depth above the first layer's top lies in no layer, but its
-stress is taken with the first layer's weight. Layers that share a top are
-one layer, naming the soils of all of them.
+The soil of a depth and its stress are taken from the layers' tops. A layer
+runs from its top to the next layer's top, and the last runs on downward, so
+a gap between one layer's stated bottom and the next layer's top belongs to
+the layer above, and a depth below the log's stated end lies in the last
+layer. A depth above the first layer's top lies in no layer, but its stress
+is taken with the first layer's weight. Layers that share a top are one
+layer, naming the soils of all of them, whose bottom is the deepest of their
+stated bottoms. The bottoms a log states say only where a depth lies outside
+the layers it names (``place_in_the_log``): in a gap of the log or below its
+end. Where a log states no bottoms, neither is known.
 """
 
 import bisect
@@ -80,10 +83,11 @@ _BOREHOLE_DIAMETER_FACTORS = (1.0, 1.05, 1.15)
 class Layer:
     """A layer of a borehole's log.
 
-    A layer runs from its top to the top of the next layer of the log; the
-    last runs on downward. The bottom a log gives for a layer is not used: a
-    gap below a layer belongs to it, and a depth below the end of the log
-    lies in the last layer.
+    For its soil and its weight a layer runs from its top to the top of the
+    next layer of the log, and the last runs on downward: a gap below a
+    layer belongs to it, and a depth below the end of the log lies in the
+    last layer. The bottom the log states for the layer says whether a depth
+    lies in such a gap or below the end (``place_in_the_log``).
 
     Parameters
     ----------
@@ -91,16 +95,21 @@ class Layer:
         The depth of the layer's top: a finite number, 0 or more.
     soil_types : tuple[str, ...]
         The soil types the log names for the layer, one or several.
+    bottom_m : float | None, optional
+        The depth of the layer's bottom as the log states it: a finite
+        number, not above the top. None where the log states none.
 
     Raises
     ------
     ValueError
-        If the top is not a finite number of 0 or more, or the soil types
-        are not a tuple of one or more names.
+        If the top is not a finite number of 0 or more, the soil types are
+        not a tuple of one or more names, or the bottom is given and is not
+        a finite number at or below the top.
     """
 
     top_m: float
     soil_types: tuple[str, ...]
+    bottom_m: float | None = None
 
     def __post_init__(self) -> None:
         """Refuse a layer that cannot be used.
@@ -108,8 +117,9 @@ class Layer:
         Raises
         ------
         ValueError
-            If the top is not a finite number of 0 or more, or the soil
-            types are not a tuple of one or more names.
+            If the top is not a finite number of 0 or more, the soil types
+            are not a tuple of one or more names, or the bottom is given and
+            is not a finite number at or below the top.
         """
         _check_depth(self.top_m, "The top of a layer")
         if not (
@@ -121,6 +131,41 @@ class Layer:
                 "The soil types of a layer must be a tuple of one or more names, "
                 f"not {self.soil_types!r}."
             )
+        if self.bottom_m is not None and not (
+            math.isfinite(self.bottom_m) and self.bottom_m >= self.top_m
+        ):
+            raise ValueError(
+                "The bottom of a layer must be a finite number at or below its top "
+                f"({self.top_m} m), not {self.bottom_m}."
+            )
+
+
+@dataclass(frozen=True)
+class PlaceInTheLog:
+    """Where a depth lies in a borehole's log, and the soil that stands for it.
+
+    Parameters
+    ----------
+    soil_type : str
+        The soil type that stands for the layer taken: the layer the depth
+        lies in by the tops (the layer above a gap, the last layer below the
+        log's end), or the first layer for a depth above its top.
+    of_several : bool
+        Whether that layer names more than one soil type.
+    above_the_log : bool
+        Whether the depth lies above the first layer's top.
+    in_a_gap : bool
+        Whether the depth lies below the stated bottom of the layer taken and
+        above the next layer's top.
+    below_the_log : bool
+        Whether the depth lies below the stated bottom of the last layer.
+    """
+
+    soil_type: str
+    of_several: bool
+    above_the_log: bool
+    in_a_gap: bool
+    below_the_log: bool
 
 
 def soil_type_at(depth_m: float, layers: Iterable[Layer]) -> tuple[str | None, bool]:
@@ -161,12 +206,64 @@ def soil_type_at(depth_m: float, layers: Iterable[Layer]) -> tuple[str | None, b
     """
     _check_depth(depth_m, "The depth")
     ordered = _in_order(layers)
-    tops = [layer.top_m for layer in ordered]
-    index = bisect.bisect_right(tops, depth_m) - 1
+    index = _index_of_the_layer_at(depth_m, ordered)
     if index < 0:
         return None, False
     soil_types = ordered[index].soil_types
     return _standing_soil_type(soil_types), len(soil_types) > 1
+
+
+def place_in_the_log(depth_m: float, layers: Iterable[Layer]) -> PlaceInTheLog:
+    """Give where a depth lies in a borehole's log, and the soil taken there.
+
+    The soil is that of ``soil_type_at``: the layer the depth lies in by the
+    tops, which is the layer above a gap of the log and the last layer below
+    its end; for a depth above the first layer's top, the first layer's.
+    Then the place: above the log, above the first layer's top; in a gap,
+    below the stated bottom of its layer and above the next layer's top;
+    below the log, below the stated bottom of the last layer. A depth on a
+    bottom lies in its layer. Where a layer states no bottom, no depth below
+    it is in a gap or below the log: the log does not say where that layer
+    ends. The layers may be given in any order of top, and are read once;
+    layers that share a top are one layer, whose bottom is the deepest of
+    their stated bottoms (none if none of them states one).
+
+    Parameters
+    ----------
+    depth_m : float
+        The depth: a finite number, 0 or more.
+    layers : Iterable[Layer]
+        The layers of the borehole's log: one or more.
+
+    Returns
+    -------
+    PlaceInTheLog
+        The soil type taken, whether its layer names several, and where the
+        depth lies.
+
+    Raises
+    ------
+    ValueError
+        If the depth is not a finite number of 0 or more, or there are no
+        layers.
+    """
+    _check_depth(depth_m, "The depth")
+    ordered = _in_order(layers)
+    if not ordered:
+        raise ValueError("A log of no layers has no place for a depth.")
+    index = _index_of_the_layer_at(depth_m, ordered)
+    taken = ordered[max(index, 0)]
+    below_its_bottom = (
+        index >= 0 and taken.bottom_m is not None and depth_m > taken.bottom_m
+    )
+    is_last = index == len(ordered) - 1
+    return PlaceInTheLog(
+        _standing_soil_type(taken.soil_types),
+        of_several=len(taken.soil_types) > 1,
+        above_the_log=index < 0,
+        in_a_gap=below_its_bottom and not is_last,
+        below_the_log=below_its_bottom and is_last,
+    )
 
 
 def effective_stress_at_kpa(
@@ -348,15 +445,43 @@ def _in_order(layers: Iterable[Layer]) -> list[Layer]:
     -------
     list[Layer]
         One layer a top, in order of top, naming the soil types of every
-        layer given with that top, each once and in alphabetical order.
+        layer given with that top, each once and in alphabetical order, with
+        the deepest of their stated bottoms (none if none states one).
     """
     soil_types_at: dict[float, set[str]] = {}
+    bottoms_at: dict[float, list[float]] = {}
     for layer in layers:
         soil_types_at.setdefault(layer.top_m, set()).update(layer.soil_types)
+        bottoms = bottoms_at.setdefault(layer.top_m, [])
+        if layer.bottom_m is not None:
+            bottoms.append(layer.bottom_m)
     return [
-        Layer(top_m, tuple(sorted(soil_types_at[top_m])))
+        Layer(
+            top_m,
+            tuple(sorted(soil_types_at[top_m])),
+            max(bottoms_at[top_m], default=None),
+        )
         for top_m in sorted(soil_types_at)
     ]
+
+
+def _index_of_the_layer_at(depth_m: float, ordered: list[Layer]) -> int:
+    """Give the position of the layer a depth lies in, by the layers' tops.
+
+    Parameters
+    ----------
+    depth_m : float
+        The depth.
+    ordered : list[Layer]
+        The layers, as ``_in_order`` gives them.
+
+    Returns
+    -------
+    int
+        The position of the last layer whose top is at or above the depth;
+        -1 if the depth lies above the first top or there are no layers.
+    """
+    return bisect.bisect_right([layer.top_m for layer in ordered], depth_m) - 1
 
 
 def _standing_soil_type(soil_types: tuple[str, ...]) -> str:

@@ -129,7 +129,10 @@ def expected_of(
     vs_m_per_s = np.asarray(vs_m_per_s, dtype=float)
     has_vs = np.isfinite(vs_m_per_s)
     used = int(np.count_nonzero(has_vs))
-    deepest = float(np.max(depth_m[has_vs])) if used else None
+    in_the_profile = np.sort(depth_m[has_vs])
+    deepest = float(in_the_profile[-1]) if used else None
+    shallowest = float(in_the_profile[0]) if used else None
+    largest_gap = float(np.max(np.diff(in_the_profile))) if used >= 2 else None
     # A Vs30 with a reason has no value: its row is not eligible.
     return tuple(
         Estimate(
@@ -140,6 +143,8 @@ def expected_of(
             vs30.vs30_m_per_s,
             vs30.ln_stddev,
             deepest,
+            shallowest,
+            largest_gap,
             used,
         )
         for vs30 in vs30_of(
@@ -240,6 +245,8 @@ def test_a_sounding_with_no_pore_pressure_has_no_estimate_by_robertson_2009_alon
             method,
             NOT_ELIGIBLE,
             NO_PORE_PRESSURE,
+            None,
+            None,
             None,
             None,
             None,
@@ -412,13 +419,17 @@ def test_a_sounding_with_no_usable_reading_has_no_state_and_skips_not_encountere
         tests_with_n_50_or_more=None,
         tests_with_n_zero=None,
         tests_unusable=None,
+        tests_in_gravel=None,
         tests_in_other_soil=None,
         tests_in_layer_of_several_soils=None,
+        tests_in_a_gap_of_the_log=None,
         tests_outside_the_log=None,
         has_soil_log=None,
     )
     assert estimates == tuple(
-        Estimate(name, method, NOT_ELIGIBLE, FEWER_THAN_2, None, None, None, 0)
+        Estimate(
+            name, method, NOT_ELIGIBLE, FEWER_THAN_2, None, None, None, None, None, 0
+        )
         for name, method in itertools.product(CONE_CORRELATIONS, VS30_METHODS)
     )
 
@@ -494,8 +505,10 @@ def test_the_input_row_of_a_sounding_for_each_water_origin(
         tests_with_n_50_or_more=None,
         tests_with_n_zero=None,
         tests_unusable=None,
+        tests_in_gravel=None,
         tests_in_other_soil=None,
         tests_in_layer_of_several_soils=None,
+        tests_in_a_gap_of_the_log=None,
         tests_outside_the_log=None,
         has_soil_log=None,
     )
@@ -634,9 +647,50 @@ def test_a_velocity_on_a_bound_is_kept_and_one_beyond_it_is_not(
     rows = rows_of(estimates, "mcgann_2015")
     assert rows == expected_of("mcgann_2015", readings["depth_m"], kept)
     assert all(row.readings_used == 19 for row in rows)
-    # The deepest reading with a Vs within the bounds.
+    # The deepest and the shallowest reading with a Vs within the bounds, and
+    # the largest step between two of them: from 1.5 m (the third reading)
+    # to 3.5 m (the seventh), the fourth to the sixth being left out.
     assert all(row.profile_depth_m == 11.5 for row in rows)
+    assert all(row.profile_top_m == 1.0 for row in rows)
+    assert all(row.largest_gap_m == 2.0 for row in rows)
     np.testing.assert_array_equal(vs_m_per_s, given)
+
+
+def test_an_estimate_says_where_its_profile_starts_and_its_largest_gap(
+    params: Vs30Parameters,
+) -> None:
+    """The first reading's Vs is held from the surface, a gap's sides to its midpoint.
+
+    A sounding predrilled to 2 m, with no reading from 5 to 8 m: every
+    correlation's profile starts at 2 m and has a gap of 3 m.
+    """
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0, from_depth_m=2.0)
+    outside_the_gap = (readings["depth_m"] <= 5.0) | (readings["depth_m"] >= 8.0)
+    readings = {name: values[outside_the_gap] for name, values in readings.items()}
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+
+    with no_warning():
+        _, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert {(row.profile_top_m, row.largest_gap_m) for row in estimates} == {(2.0, 3.0)}
+    assert {row.profile_depth_m for row in estimates} == {12.0}
+
+
+def test_a_profile_of_one_reading_has_no_gap_and_one_of_none_no_top(
+    params: Vs30Parameters,
+) -> None:
+    one = sounding_of(
+        uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 0.5), measured_water_depth_m=WATER_M
+    )
+    none = sounding_of(
+        {name: np.empty(0) for name in ("depth_m", "qc_mpa", "fs_mpa", "u2_mpa")}
+    )
+
+    _, of_one = estimates_of_a_sounding(one, params)
+    _, of_none = estimates_of_a_sounding(none, params)
+
+    assert {(row.profile_top_m, row.largest_gap_m) for row in of_one} == {(0.5, None)}
+    assert {(row.profile_top_m, row.largest_gap_m) for row in of_none} == {(None, None)}
 
 
 def test_other_bounds_are_taken_from_the_parameters(params: Vs30Parameters) -> None:
@@ -688,6 +742,8 @@ def test_a_failure_in_one_combination_is_its_outcome_alone(
             None,
             None,
             None,
+            None,
+            None,
             0,
         )
         for method in VS30_METHODS
@@ -726,6 +782,8 @@ def test_a_failure_of_vs30_of_is_the_outcome_of_its_correlation(
             None,
             None,
             12.0,
+            0.5,
+            0.5,
             24,
         )
         for method in VS30_METHODS
@@ -774,6 +832,8 @@ def test_a_failure_in_one_spt_correlation_is_its_outcome_alone(
             None,
             None,
             None,
+            None,
+            None,
             0,
         )
         for method in VS30_METHODS
@@ -807,6 +867,7 @@ def test_one_test_that_cannot_be_used_fails_its_correlations_whole(
         )
         assert (row.vs30_m_per_s, row.ln_stddev) == (None, None)
         assert (row.readings_used, row.profile_depth_m) == (0, None)
+        assert (row.profile_top_m, row.largest_gap_m) == (None, None)
 
 
 # --- boreholes ----------------------------------------------------------------
@@ -853,8 +914,7 @@ def test_a_borehole_of_six_tests_in_sand_over_clay_with_a_refusal(
 ) -> None:
     borehole = borehole_of(
         *SAND_OVER_CLAY_TESTS,
-        layers=soil_log((0.0, "sand"), (5.0, "clay")),
-        log_bottom_m=12.0,
+        layers=soil_log((0.0, "sand", 5.0), (5.0, "clay", 12.0)),
         borehole_id=4,
         record_id=40,
         measured_water_depth_m=2.0,
@@ -884,8 +944,10 @@ def test_a_borehole_of_six_tests_in_sand_over_clay_with_a_refusal(
         tests_with_n_50_or_more=1,
         tests_with_n_zero=0,
         tests_unusable=0,
+        tests_in_gravel=0,
         tests_in_other_soil=0,
         tests_in_layer_of_several_soils=0,
+        tests_in_a_gap_of_the_log=0,
         tests_outside_the_log=0,
         has_soil_log=1,
     )
@@ -954,7 +1016,7 @@ def test_a_test_outside_the_log_takes_the_nearest_layers_soil_and_is_counted(
 ) -> None:
     # The log begins at 1 m and ends at 8 m; the middle layer names clay and
     # silt (clay stands for it), the last peat (none of the four soils).
-    layers = soil_log((1.0, "sand"), (3.0, ("silt", "clay")), (6.0, "peat"))
+    layers = soil_log((1.0, "sand"), (3.0, ("silt", "clay")), (6.0, "peat", 8.0))
     tests = (
         SptTest(0.5, 5.0, None),  # above the first top: sand, outside
         SptTest(2.0, 10.0, None),  # sand
@@ -963,14 +1025,16 @@ def test_a_test_outside_the_log_takes_the_nearest_layers_soil_and_is_counted(
         SptTest(8.0, 7.0, None),  # on the log's bottom: peat, inside
         SptTest(9.0, 6.0, None),  # below the log's bottom: peat, outside
     )
-    borehole = borehole_of(*tests, layers=layers, log_bottom_m=8.0)
+    borehole = borehole_of(*tests, layers=layers)
 
     with no_warning():
         row, estimates = estimates_of_a_borehole(borehole, params)
 
     assert (row.water_depth_m, row.water_depth_origin) == (2.0, inputs.DEFAULT)
+    assert row.tests_in_gravel == 0
     assert row.tests_in_other_soil == 3
     assert row.tests_in_layer_of_several_soils == 1
+    assert row.tests_in_a_gap_of_the_log == 0
     assert row.tests_outside_the_log == 2
     assert row.has_soil_log == 1
     assert row.readings_used == 6
@@ -1016,15 +1080,125 @@ def test_a_test_outside_the_log_takes_the_nearest_layers_soil_and_is_counted(
         assert methods[BOORE_2011].outcome == ESTIMATED
 
 
+def spt_profiles(
+    tests: tuple[SptTest, ...],
+    soils: list[str],
+    layers: list[spt.Layer],
+    params: Vs30Parameters,
+    *,
+    water_depth_m: float,
+) -> dict[str, tuple[Estimate, ...]]:
+    """The rows of both SPT correlations, each test given the soil named.
+
+    By the package's own N60, stress and correlations, with the default
+    energy ratio (75 %) and diameter (150 mm); every test has an N above 0.
+    """
+    depth_m = np.array([test.depth_m for test in tests])
+    weights = params.soil_unit_weights_kn_per_m3
+    expected = {}
+    for name in SPT_CORRELATIONS:
+        vs_m_per_s = []
+        for test, soil in zip(tests, soils, strict=True):
+            assert test.n_value is not None
+            n60 = spt.n60(
+                test.n_value,
+                test.depth_m,
+                energy_ratio_percent=75.0,
+                borehole_diameter_mm=150.0,
+            )
+            stress = spt.effective_stress_at_kpa(
+                test.depth_m + OFFSET_M,
+                layers,
+                water_depth_m=water_depth_m,
+                unit_weights=weights,
+            )
+            vs_m_per_s.append(
+                spt_correlations.brandenberg_2010(
+                    n60, stress, spt.BRANDENBERG_GROUP_OF[soil]
+                )
+                if name == "brandenberg_2010"
+                else spt_correlations.kwak_2015(
+                    n60, test.n_value, stress, spt.KWAK_GROUP_OF[soil]
+                )
+            )
+        expected[name] = expected_of(name, depth_m, np.array(vs_m_per_s))
+    return expected
+
+
+def test_a_test_in_a_gap_of_the_log_takes_the_layer_above_and_is_counted(
+    params: Vs30Parameters,
+) -> None:
+    # Sand to 2 m, a gap to 4 m, gravel to 7 m, a gap to 9 m, then a layer of
+    # clay and gravel (clay stands for it) to 12 m, the log's end.
+    layers = soil_log(
+        (0.0, "sand", 2.0), (4.0, "gravel", 7.0), (9.0, ("gravel", "clay"), 12.0)
+    )
+    tests = (
+        SptTest(1.0, 6.0, None),  # sand
+        SptTest(3.0, 8.0, None),  # in the gap below the sand: sand
+        SptTest(5.0, 20.0, None),  # gravel
+        SptTest(8.0, 25.0, None),  # in the gap below the gravel: gravel
+        SptTest(10.0, 12.0, None),  # clay and gravel: clay
+        SptTest(13.0, 15.0, None),  # below the log's end: clay, outside
+    )
+    borehole = borehole_of(*tests, layers=layers, measured_water_depth_m=2.5)
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert row.tests_in_a_gap_of_the_log == 2
+    assert row.tests_outside_the_log == 1
+    # Brandenberg et al. (2010) take the clay coefficients for the gravel.
+    assert row.tests_in_gravel == 2
+    assert row.tests_in_other_soil == 0
+    assert row.tests_in_layer_of_several_soils == 2
+    soils = [spt.SAND, spt.SAND, spt.GRAVEL, spt.GRAVEL, spt.CLAY, spt.CLAY]
+    expected = spt_profiles(tests, soils, layers, params, water_depth_m=2.5)
+    for name in SPT_CORRELATIONS:
+        assert_close(rows_of(estimates, name), expected[name])
+        assert by_method(rows_of(estimates, name))[BOORE_2004].outcome == ESTIMATED
+
+
+def test_a_log_without_bottoms_counts_no_test_below_its_end(
+    params: Vs30Parameters,
+) -> None:
+    """Most logs read from PDF give no bottom: where the log ends is not known."""
+    layers = soil_log((0.0, "sand"), (3.0, "clay"))
+    tests = (
+        SptTest(1.5, 6.0, None),
+        SptTest(4.0, 8.0, None),
+        SptTest(20.0, 30.0, None),
+        SptTest(25.0, 35.0, None),
+    )
+    borehole = borehole_of(*tests, layers=layers, measured_water_depth_m=2.0)
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert row.tests_outside_the_log == 0
+    assert row.tests_in_a_gap_of_the_log == 0
+    expected = spt_profiles(
+        tests,
+        [spt.SAND, spt.CLAY, spt.CLAY, spt.CLAY],
+        layers,
+        params,
+        water_depth_m=2.0,
+    )
+    for name in SPT_CORRELATIONS:
+        assert_close(rows_of(estimates, name), expected[name])
+
+
 def test_a_borehole_with_no_log_is_clay(params: Vs30Parameters) -> None:
-    borehole = borehole_of(*NO_LOG_TESTS, measured_water_depth_m=2.0, log_bottom_m=None)
+    borehole = borehole_of(*NO_LOG_TESTS, measured_water_depth_m=2.0)
 
     with no_warning():
         row, estimates = estimates_of_a_borehole(borehole, params)
 
     assert row.has_soil_log == 0
+    assert row.tests_in_gravel == 0
     assert row.tests_in_other_soil == 0
     assert row.tests_in_layer_of_several_soils == 0
+    assert row.tests_in_a_gap_of_the_log == 0
     assert row.tests_outside_the_log == 0
     assert row.readings_used == 4
     assert row.deepest_reading_m == 10.5
@@ -1145,13 +1319,17 @@ def test_a_borehole_whose_every_test_is_left_out(params: Vs30Parameters) -> None
         tests_with_n_50_or_more=0,
         tests_with_n_zero=1,
         tests_unusable=5,
+        tests_in_gravel=0,
         tests_in_other_soil=0,
         tests_in_layer_of_several_soils=0,
+        tests_in_a_gap_of_the_log=0,
         tests_outside_the_log=0,
         has_soil_log=1,
     )
     assert estimates == tuple(
-        Estimate(name, method, NOT_ELIGIBLE, FEWER_THAN_2, None, None, None, 0)
+        Estimate(
+            name, method, NOT_ELIGIBLE, FEWER_THAN_2, None, None, None, None, None, 0
+        )
         for name, method in itertools.product(SPT_CORRELATIONS, VS30_METHODS)
     )
 

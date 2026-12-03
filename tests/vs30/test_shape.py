@@ -374,6 +374,55 @@ def test_the_readings_without_pore_pressure_say_what_each_correlation_does_there
     assert "every correlation but" not in column.description
 
 
+def _described(table: str) -> dict[str, str]:
+    return {
+        column.name: column.description
+        for column in _table(vs30_shape.VS30_ESTIMATES, table).columns
+    }
+
+
+def test_where_a_profile_starts_and_its_largest_gap_follow_its_depth() -> None:
+    """The staircase holds the first reading from the surface, a gap's sides to its midpoint."""
+    columns = _columns("vs30_estimate")
+    at = columns.index("profile_depth_m")
+    described = _described("vs30_estimate")
+
+    assert columns[at : at + 3] == ["profile_depth_m", "profile_top_m", "largest_gap_m"]
+    for name in ("profile_top_m", "largest_gap_m"):
+        assert "from the surface" in described[name], name
+        assert "midpoints" in described[name], name
+        assert "assumption" in described[name], name
+
+
+def test_the_counts_of_the_log_stand_together() -> None:
+    columns = _columns("vs30_input")
+    at = columns.index("tests_in_gravel")
+
+    assert columns[at:] == [
+        "tests_in_gravel",
+        "tests_in_other_soil",
+        "tests_in_layer_of_several_soils",
+        "tests_in_a_gap_of_the_log",
+        "tests_outside_the_log",
+        "has_soil_log",
+    ]
+
+
+def test_the_counts_of_the_log_say_which_soil_was_taken_and_what_is_not_known() -> None:
+    described = _described("vs30_input")
+
+    # Brandenberg et al. (2010) give clay coefficients to gravel and to the
+    # other soils; Kwak et al. (2015) have a gravel group of their own.
+    for name in ("tests_in_gravel", "tests_in_other_soil"):
+        assert "clay coefficients" in described[name], name
+    assert "Kwak" in described["tests_in_gravel"]
+    # A log without bottoms has no known gaps and no known end.
+    for name in ("tests_in_a_gap_of_the_log", "tests_outside_the_log"):
+        assert "layer above" in described[name], name
+        assert "no bottoms" in described[name], name
+        assert "nothing is counted" in described[name], name
+
+
 def test_an_estimate_names_a_correlation_of_its_kind_of_test_and_a_vs30_method() -> (
     None
 ):
