@@ -224,8 +224,6 @@ def test_one_soil() -> None:
         (("sand", "gravel"), "sand"),
         (("gravel", "silt", "peat"), "silt"),
         (("peat", "gravel"), "gravel"),
-        (("sandstone", "peat"), "sandstone"),
-        (("peat", "sandstone"), "peat"),
         (("topsoil", "silt", "clay", "boulders"), "clay"),
     ],
 )
@@ -235,6 +233,26 @@ def test_a_layer_of_several_soils_takes_the_finest_of_the_four(
     layers = soil_log((0.0, soils))
 
     assert spt.soil_type_at(2.0, layers) == (standing, True)
+
+
+@pytest.mark.parametrize(
+    ("soils", "standing"),
+    [
+        # None of clay, silt, sand, gravel named: the first of the names in
+        # alphabetical order, whatever the order given (the database keeps
+        # no order of a layer's soils).
+        (("siltstone", "sandstone"), "sandstone"),
+        (("peat", "topsoil"), "peat"),
+        (("cobbles", "basalt"), "basalt"),
+        (("sandstone", "peat"), "peat"),
+        (("topsoil", "concrete", "asphalt"), "asphalt"),
+    ],
+)
+def test_a_layer_of_other_materials_takes_the_first_alphabetically(
+    soils: tuple[str, ...], standing: str
+) -> None:
+    for given in (soils, tuple(reversed(soils))):
+        assert spt.soil_type_at(2.0, soil_log((0.0, given))) == (standing, True)
 
 
 def test_a_soil_named_twice_is_not_several() -> None:
@@ -277,11 +295,27 @@ def test_layers_are_taken_in_order_of_top() -> None:
     assert layers == given
 
 
-def test_of_two_layers_with_one_top_the_later_given_stands() -> None:
-    layers = soil_log((0.0, "clay"), (3.0, ("sand", "silt")), (3.0, "gravel"))
+def test_layers_with_one_top_are_one_layer_naming_the_soils_of_all() -> None:
+    sand_and_clay = soil_log((0.0, "gravel"), (3.0, "sand"), (3.0, "clay"))
+    three = soil_log((0.0, "clay"), (3.0, ("sand", "peat")), (3.0, "gravel"))
 
-    assert spt.soil_type_at(4.0, layers) == ("gravel", False)
-    assert spt.soil_type_at(4.0, list(reversed(layers))) == ("silt", True)
+    for layers in (sand_and_clay, list(reversed(sand_and_clay))):
+        assert spt.soil_type_at(4.0, layers) == ("clay", True)
+        assert spt.soil_type_at(1.0, layers) == ("gravel", False)
+    for layers in (three, list(reversed(three))):
+        assert spt.soil_type_at(4.0, layers) == ("sand", True)
+
+
+def test_layers_with_one_top_naming_one_soil_are_not_several() -> None:
+    layers = soil_log((0.0, "clay"), (3.0, "sand"), (3.0, "sand"))
+
+    assert spt.soil_type_at(4.0, layers) == ("sand", False)
+
+
+def test_the_soil_type_of_layers_given_once_over() -> None:
+    log = soil_log((0.0, "clay"), (3.0, "sand"))
+
+    assert spt.soil_type_at(4.0, (layer for layer in log)) == ("sand", False)
 
 
 @pytest.mark.parametrize("depth_m", [-0.1, math.nan, math.inf, -math.inf])
@@ -450,7 +484,7 @@ def test_a_layer_of_several_soils_weighs_as_the_soil_that_stands_for_it() -> Non
     assert several == by_hand(19 * 2.0 + 17 * 4.0 - WATER_KN_PER_M3 * 4.0)
 
 
-def test_the_stress_takes_layers_in_order_of_top_and_the_later_of_one_top() -> None:
+def test_the_stress_takes_layers_in_order_of_top() -> None:
     weights = default_unit_weights()
     in_order = spt.effective_stress_at_kpa(
         9.0,
@@ -458,7 +492,7 @@ def test_the_stress_takes_layers_in_order_of_top_and_the_later_of_one_top() -> N
         water_depth_m=2.0,
         unit_weights=weights,
     )
-    layers = soil_log((6.0, "gravel"), (3.0, "peat"), (0.0, "clay"), (3.0, "sand"))
+    layers = soil_log((6.0, "gravel"), (3.0, "sand"), (0.0, "clay"))
     given = list(layers)
 
     found = spt.effective_stress_at_kpa(
@@ -467,6 +501,70 @@ def test_the_stress_takes_layers_in_order_of_top_and_the_later_of_one_top() -> N
 
     assert found == in_order
     assert layers == given
+
+
+def test_layers_with_one_top_weigh_as_the_soil_that_stands_for_them() -> None:
+    weights = default_unit_weights()
+    one_layer = spt.effective_stress_at_kpa(
+        9.0,
+        soil_log((0.0, "peat"), (3.0, "clay"), (6.0, "gravel")),
+        water_depth_m=2.0,
+        unit_weights=weights,
+    )
+    merged = soil_log((6.0, "gravel"), (3.0, "sand"), (0.0, "peat"), (3.0, "clay"))
+
+    for layers in (merged, list(reversed(merged))):
+        found = spt.effective_stress_at_kpa(
+            9.0, layers, water_depth_m=2.0, unit_weights=weights
+        )
+
+        # Sand and clay at 3 m are one layer, for which clay stands: peat
+        # 3 kN/m3 to the water at 2 m, 10 to 3 m; clay 18 below the water
+        # to 6 m (sand would be 20); gravel 17 to 9 m; less 9.81 x 7.
+        assert found == one_layer
+        assert found == by_hand(
+            3 * 2.0 + 10 * 1.0 + 18 * 3.0 + 17 * 3.0 - WATER_KN_PER_M3 * 7.0
+        )
+
+
+def test_a_depth_above_the_first_top_takes_the_weight_of_the_first_layer() -> None:
+    found = spt.effective_stress_at_kpa(
+        1.0,
+        soil_log((2.0, "sand"), (4.0, "clay")),
+        water_depth_m=0.5,
+        unit_weights=default_unit_weights(),
+    )
+
+    # Sand 18 to the water at 0.5 m, 20 to 1 m, less 9.81 x 0.5; the clay
+    # below plays no part.
+    assert found == by_hand(18 * 0.5 + 20 * 0.5 - WATER_KN_PER_M3 * 0.5)
+
+
+def test_water_inside_the_last_layer_cuts_it() -> None:
+    found = spt.effective_stress_at_kpa(
+        8.0,
+        soil_log((0.0, "clay"), (3.0, "sand")),
+        water_depth_m=5.0,
+        unit_weights=default_unit_weights(),
+    )
+
+    # Clay 16 to 3 m; sand 18 from 3 to the water at 5 m, 20 from 5 to 8 m;
+    # less 9.81 x 3.
+    assert found == by_hand(16 * 3.0 + 18 * 2.0 + 20 * 3.0 - WATER_KN_PER_M3 * 3.0)
+
+
+def test_the_stress_of_layers_given_once_over() -> None:
+    weights = default_unit_weights()
+    log = soil_log((0.0, "sand"))
+
+    found = spt.effective_stress_at_kpa(
+        5.0, (layer for layer in log), water_depth_m=10.0, unit_weights=weights
+    )
+
+    assert found == spt.effective_stress_at_kpa(
+        5.0, tuple(log), water_depth_m=10.0, unit_weights=weights
+    )
+    assert found == by_hand(18 * 5.0)
 
 
 def test_the_unit_weights_given_are_not_changed() -> None:

@@ -7,11 +7,19 @@ and the soil group of that type in each correlation (Kwak et al. 2015, p.
 1921; Brandenberg et al. 2010, Table 4.1); and the vertical effective stress
 at a depth, summed layer by layer from the unit weights of the log's soil
 types. Every stress here is in kPa.
+
+A borehole's log is taken by its layers' tops alone. A layer runs from its
+top to the next layer's top, and the last runs on downward; the bottoms a log
+gives are not used, so a gap between one layer's bottom and the next layer's
+top belongs to the layer above, and a depth below the end of the log lies in
+the last layer. A depth above the first layer's top lies in no layer, but its
+stress is taken with the first layer's weight. Layers that share a top are
+one layer, naming the soils of all of them.
 """
 
 import bisect
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -20,7 +28,8 @@ from geotech_extract.vs30.cone import WATER_UNIT_WEIGHT_KN_PER_M3
 SAND, SILT, CLAY, GRAVEL = "sand", "silt", "clay", "gravel"
 
 # The four soils the old code knew, finest first: of a layer that names
-# several soils, the finest of these that it names stands for it.
+# several soils, the finest of these that it names stands for it; of one that
+# names none of them, the first of its names in alphabetical order.
 _FINEST_FIRST = (CLAY, SILT, SAND, GRAVEL)
 
 # Kwak et al. (2015), p. 1921: seven soil groups, (1) rock, (2) gravel and
@@ -72,7 +81,9 @@ class Layer:
     """A layer of a borehole's log.
 
     A layer runs from its top to the top of the next layer of the log; the
-    last runs on downward.
+    last runs on downward. The bottom a log gives for a layer is not used: a
+    gap below a layer belongs to it, and a depth below the end of the log
+    lies in the last layer.
 
     Parameters
     ----------
@@ -112,24 +123,28 @@ class Layer:
             )
 
 
-def soil_type_at(depth_m: float, layers: Sequence[Layer]) -> tuple[str | None, bool]:
+def soil_type_at(depth_m: float, layers: Iterable[Layer]) -> tuple[str | None, bool]:
     """Give the soil type that stands for the layer a depth lies in.
 
     A layer runs from its top to the next layer's top, so a depth on a top
     lies in the layer below it; the last layer runs on downward, and a depth
     above the first layer's top lies in no layer. The layers may be given in
-    any order of top; of two with one top, the later given stands.
+    any order of top, and are read once; layers that share a top are one
+    layer naming the soils of all of them.
 
     Of a layer that names one soil type, that type stands for it. Of a layer
     that names several, the finest of clay, silt, sand and gravel that it
     names, in that order; another material only when it names none of the
-    four, and then the first it names.
+    four, and then the first of its names in alphabetical order. The order
+    in which the names are given plays no part: the database keeps no order
+    of a layer's soil types, so the order a caller gives them in means
+    nothing.
 
     Parameters
     ----------
     depth_m : float
         The depth: a finite number, 0 or more.
-    layers : Sequence[Layer]
+    layers : Iterable[Layer]
         The layers of the borehole's log; none if it has no log.
 
     Returns
@@ -151,12 +166,12 @@ def soil_type_at(depth_m: float, layers: Sequence[Layer]) -> tuple[str | None, b
     if index < 0:
         return None, False
     soil_types = ordered[index].soil_types
-    return _standing_soil_type(soil_types), len(set(soil_types)) > 1
+    return _standing_soil_type(soil_types), len(soil_types) > 1
 
 
 def effective_stress_at_kpa(
     depth_m: float,
-    layers: Sequence[Layer],
+    layers: Iterable[Layer],
     *,
     water_depth_m: float,
     unit_weights: Mapping[str, tuple[float, float]],
@@ -168,17 +183,17 @@ def effective_stress_at_kpa(
     layer the water cuts split there. A layer weighs as the soil type that
     stands for it (``soil_type_at``). The pore pressure, ``9.81 (z - water
     depth)`` below the water and 0 above it, is taken off. The layers may be
-    given in any order of top; of two with one top, the later given stands.
-    The first layer's weight is taken from the surface down to its top (a
-    log given by its layers' tops leaves no other stretch outside a layer);
-    with no layers, the soil is clay throughout. Water standing above the
-    ground is not modelled.
+    given in any order of top, and are read once; layers that share a top
+    are one layer naming the soils of all of them. The first layer's weight
+    is taken from the surface down to its top (a log given by its layers'
+    tops leaves no other stretch outside a layer); with no layers, the soil
+    is clay throughout. Water standing above the ground is not modelled.
 
     Parameters
     ----------
     depth_m : float
         The depth: a finite number, 0 or more.
-    layers : Sequence[Layer]
+    layers : Iterable[Layer]
         The layers of the borehole's log; none if it has no log.
     water_depth_m : float
         The depth of the water table below the surface: a finite number, 0
@@ -199,6 +214,7 @@ def effective_stress_at_kpa(
         or more, or a soil type the layers name (clay, where there are no
         layers) has no unit weights.
     """
+    layers = tuple(layers)
     _check_depth(depth_m, "The depth")
     if not math.isfinite(water_depth_m):
         raise ValueError(
@@ -320,21 +336,27 @@ def _check_depth(depth_m: float, what: str) -> None:
         raise ValueError(f"{what} must be a finite number of 0 or more, not {depth_m}.")
 
 
-def _in_order(layers: Sequence[Layer]) -> list[Layer]:
-    """Put a log's layers in order of top, the later of two with one top kept.
+def _in_order(layers: Iterable[Layer]) -> list[Layer]:
+    """Put a log's layers in order of top, those that share a top made one.
 
     Parameters
     ----------
-    layers : Sequence[Layer]
-        The layers, in any order.
+    layers : Iterable[Layer]
+        The layers, in any order; read once.
 
     Returns
     -------
     list[Layer]
-        One layer a top, in order of top.
+        One layer a top, in order of top, naming the soil types of every
+        layer given with that top, each once and in alphabetical order.
     """
-    by_top = {layer.top_m: layer for layer in layers}
-    return [by_top[top_m] for top_m in sorted(by_top)]
+    soil_types_at: dict[float, set[str]] = {}
+    for layer in layers:
+        soil_types_at.setdefault(layer.top_m, set()).update(layer.soil_types)
+    return [
+        Layer(top_m, tuple(sorted(soil_types_at[top_m])))
+        for top_m in sorted(soil_types_at)
+    ]
 
 
 def _standing_soil_type(soil_types: tuple[str, ...]) -> str:
@@ -348,10 +370,11 @@ def _standing_soil_type(soil_types: tuple[str, ...]) -> str:
     Returns
     -------
     str
-        The finest of clay, silt, sand and gravel named; the first named if
-        none of the four is.
+        The finest of clay, silt, sand and gravel named; if none of the four
+        is, the first of the names in alphabetical order, so that the order
+        they are given in plays no part.
     """
     for soil_type in _FINEST_FIRST:
         if soil_type in soil_types:
             return soil_type
-    return soil_types[0]
+    return min(soil_types)
