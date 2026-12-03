@@ -19,7 +19,7 @@ import numpy as np
 from python_ags4 import AGS4
 
 from geotech_extract.cpt.tables import number
-from geotech_extract.velocity import sheets
+from geotech_extract.files import sheets
 
 WORKBOOK_SUFFIXES = frozenset({".xls", ".xlsx", ".xlsm"})
 # A logger's own file (".cpt") is text too.

@@ -34,9 +34,9 @@ import pandas as pd
 from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
 from geotech_extract.fileio import atomic_path
+from geotech_extract.files import sheets
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
-from geotech_extract.velocity import sheets
 
 RECORD_TYPE = "DMT"
 """The type the source gives a record of a flat dilatometer test."""

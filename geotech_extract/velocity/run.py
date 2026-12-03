@@ -18,10 +18,10 @@ from geotech_extract.dilatometer import ags
 from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
 from geotech_extract.dilatometer.run import RECORD_TYPE as DILATOMETER_RECORD
 from geotech_extract.fileio import atomic_path
+from geotech_extract.files import sheets
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
-from geotech_extract.velocity import sheets
 from geotech_extract.velocity.profiles import (
     VelocityColumn,
     comment,

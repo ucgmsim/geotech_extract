@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from geotech_extract.velocity import sheets
+from geotech_extract.files import sheets
 from tests.dilatometer.synthetic import GridOf
 from tests.velocity.synthetic import write_workbook
 
