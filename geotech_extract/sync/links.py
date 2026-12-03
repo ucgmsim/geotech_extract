@@ -276,7 +276,7 @@ def parse_linked_files(request: str, record_id: int, entries: Any) -> list[Linke
     return list(linked.values())
 
 
-def _visible_ascii(text: str) -> bool:
+def visible_ascii(text: str) -> bool:
     """Tell whether a text holds visible ASCII characters only (``!`` to ``~``).
 
     Parameters
@@ -337,7 +337,7 @@ def _askable(url: str) -> bool:
         names a plain host (:func:`_plain_netloc`): the forms the standard
         library would refuse to send, or would send somewhere else, are not.
     """
-    if not _visible_ascii(url):
+    if not visible_ascii(url):
         return False
     try:
         parts = urlsplit(url)

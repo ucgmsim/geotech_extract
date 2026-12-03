@@ -65,7 +65,7 @@ from urllib.parse import quote, urlsplit
 from geotech_extract.sync.backoff import FailureRow
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.limiter import Limiter
-from geotech_extract.sync.links import LinkedFile, parse_linked_files
+from geotech_extract.sync.links import LinkedFile, parse_linked_files, visible_ascii
 from geotech_extract.sync.transport import (
     BASE_URL,
     KEY_HEADER,
@@ -147,7 +147,7 @@ def sendable_key(key: str) -> bool:
         (``!`` to ``~``): no white space, no control character, nothing
         else.
     """
-    return bool(key) and all("!" <= character <= "~" for character in key)
+    return bool(key) and visible_ascii(key)
 
 
 def is_whole(value: object) -> TypeGuard[int]:
