@@ -9,7 +9,7 @@ from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError, read_as_text
-from geotech_extract.velocity.run import ACCEPTED
+from geotech_extract.result_files import ACCEPTED
 
 _PROFILE_KEY = [
     "nzgd_id",

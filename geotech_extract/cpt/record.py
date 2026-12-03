@@ -22,10 +22,7 @@ from geotech_extract.cpt import grids, tables, trace
 from geotech_extract.cpt.names import QUANTITIES
 from geotech_extract.files import suffixes
 from geotech_extract.parameters import CptParameters
-
-TRACE = "trace"
-NO_TRACE = "no trace"
-NOT_USED = "not used"
+from geotech_extract.result_files import NO_TRACE, NOT_USED, TRACE
 
 REPORT_COLUMNS = (
     "nzgd_id",

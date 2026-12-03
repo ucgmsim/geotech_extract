@@ -32,7 +32,7 @@ from geotech_extract.db.registry import Registry, RegistryError
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.records import read_index
 from geotech_extract.inputs import columns_of
-from geotech_extract.velocity.run import ACCEPTED
+from geotech_extract.result_files import ACCEPTED
 
 
 @dataclass(frozen=True)

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from geotech_extract.cpt import grids, supplemental
-from geotech_extract.cpt.record import TRACE, record_files
+from geotech_extract.cpt.record import record_files
 from geotech_extract.cpt.run import cpt_record_dirs
 from geotech_extract.cpt.supplemental import (
     ASSUMED_GROUNDWATER_LEVEL,
@@ -31,6 +31,7 @@ from geotech_extract.cpt.supplemental import (
 )
 from geotech_extract.fileio import writing_text
 from geotech_extract.pools import imap_with_progress
+from geotech_extract.result_files import FINDING_COLUMNS, TRACE
 
 _LOG = logging.getLogger(__name__)
 
@@ -49,21 +50,6 @@ VALUE_COLUMNS = (
     "termination_reason_as_written",
 )
 """The columns of the values of each sheet."""
-
-FINDING_COLUMNS = (
-    "nzgd_id",
-    "file_name",
-    "sheet_name",
-    "quantity",
-    "value",
-    "kind",
-    "label",
-    "written",
-    "row",
-    "column",
-    "note",
-)
-"""The columns of the report of every finding."""
 
 RECORD_COLUMNS = (
     "nzgd_id",

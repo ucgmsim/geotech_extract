@@ -22,6 +22,7 @@ from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.records import DILATOMETER, read_index
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import imap_with_progress
+from geotech_extract.result_files import ACCEPTED, REJECTED
 from geotech_extract.sounding_names import sheet_relation
 from geotech_extract.velocity.profiles import (
     VelocityColumn,
@@ -29,11 +30,6 @@ from geotech_extract.velocity.profiles import (
     profile_of_rows,
     velocity_columns,
 )
-
-ACCEPTED = "accepted"
-"""The decision on a velocity column that is a profile of the record."""
-REJECTED = "rejected"
-"""The decision on one that is not."""
 
 COLUMN_REPORT_COLUMNS = (
     "nzgd_id",

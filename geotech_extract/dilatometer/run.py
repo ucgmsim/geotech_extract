@@ -38,6 +38,9 @@ from geotech_extract.fileio import atomic_path
 from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.records import DILATOMETER, read_index
 from geotech_extract.pools import imap_with_progress
+from geotech_extract.result_files import (
+    DILATOMETER_FINDING_COLUMNS as FINDINGS_COLUMNS,
+)
 from geotech_extract.sounding_names import sheet_relation
 
 AGS = "AGS"
@@ -64,26 +67,6 @@ TESTS_COLUMNS = (
 
 READINGS_COLUMNS = (*TEST_KEY, "reading_number", "depth_m", *MEASURED_COLUMNS)
 """The columns of the file of readings, in order."""
-
-FINDINGS_COLUMNS = (
-    "nzgd_id",
-    "file_name",
-    "sheet_name",
-    "quantity",
-    "value",
-    "kind",
-    "label",
-    "written",
-    "row",
-    "column",
-    "note",
-    "test_sheet_name",
-    "test_name",
-    "push",
-)
-"""The columns of the file of findings, in order: those of the findings
-beside a CPT trace, and the sheet, name and push of the test a finding is
-of, which are empty where the file does not say whose it is."""
 
 AS_REPORTED_COLUMNS = (*TEST_KEY, "reading_number", "depth_m", *REPORTED_COLUMNS)
 """The columns of the file of what the tables report, in order."""
