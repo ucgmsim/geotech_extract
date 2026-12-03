@@ -643,3 +643,36 @@ def test_an_estimate_is_frozen() -> None:
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         result.vs30_m_per_s = 300.0  # ty: ignore[invalid-assignment]
+
+
+def test_each_method_averages_to_its_depth() -> None:
+    """direct to 30 m; Boore (2004) and Boore et al. (2011) to d, the whole metres."""
+    assert profile.averaged_to_m(profile.DIRECT, 12.7) == 30.0
+    assert profile.averaged_to_m(profile.DIRECT, 41.0) == 30.0
+    for method in (profile.BOORE_2004, profile.BOORE_2011):
+        assert profile.averaged_to_m(method, 12.7) == 12.0
+        assert profile.averaged_to_m(method, 26.0) == 26.0
+    with pytest.raises(ValueError, match="not a Vs30 method"):
+        profile.averaged_to_m("mcgann_2015", 12.0)
+
+
+def test_the_estimates_are_the_averages_to_those_depths() -> None:
+    depth_m = np.arange(0.5, 31.0, 0.5)
+    vs_m_per_s = 150.0 + 4.0 * depth_m
+    direct, _, _ = profile.vs30_of(
+        depth_m, vs_m_per_s, profile_ln_stddev=0.2, min_readings=2
+    )
+    assert direct.vs30_m_per_s == profile.time_averaged_velocity(
+        depth_m, vs_m_per_s, profile.averaged_to_m(profile.DIRECT, depth_m[-1])
+    )
+    shorter = depth_m <= 12.7
+    _, boore_2004, _ = profile.vs30_of(
+        depth_m[shorter], vs_m_per_s[shorter], profile_ln_stddev=0.2, min_readings=2
+    )
+    a, b, _ = profile.BOORE_2004_COEFFICIENTS[12]
+    vsz = profile.time_averaged_velocity(
+        depth_m[shorter],
+        vs_m_per_s[shorter],
+        profile.averaged_to_m(profile.BOORE_2004, depth_m[shorter][-1]),
+    )
+    assert boore_2004.vs30_m_per_s == 10 ** (a + b * math.log10(vsz))

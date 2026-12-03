@@ -211,6 +211,7 @@ def test_the_defaults_say_what_each_limit_is_for_and_that_inf_is_no_limit() -> N
     assert "profile_top_m" in start
     assert "halfway" in gap
     assert "largest_gap_m" in gap
+    assert "within the depth the estimate averages to" in gap
 
 
 def test_a_missing_or_unknown_key_is_refused(defaults: dict[str, Any]) -> None:

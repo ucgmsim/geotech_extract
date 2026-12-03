@@ -306,11 +306,12 @@ min_readings = 2
 # limit.
 max_profile_start_m = 3.0
 # The widest, in metres, that the largest gap between two successive readings
-# of a profile may be. Each reading's velocity is held halfway to its
-# neighbours, so an estimate of a profile with a wider gap rests on that
-# assumption: it is not eligible ("the profile has a gap of more than 5 m").
-# Raised, such estimates are made, and are less reliable; largest_gap_m tells
-# them apart. inf for no limit.
+# of a profile may be, within the depth the estimate averages to (30 m for a
+# direct Vs30, the whole metres of the profile's depth for Boore's). Each
+# reading's velocity is held halfway to its neighbours, so an estimate with a
+# wider gap rests on that assumption: it is not eligible ("the profile has a
+# gap of more than 5 m"). Raised, such estimates are made, and are less
+# reliable; largest_gap_m tells them apart. inf for no limit.
 max_profile_gap_m = 5.0
 
 # The unit weights of the soil types of a log, in kN/m3, as

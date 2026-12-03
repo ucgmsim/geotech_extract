@@ -1877,6 +1877,7 @@ def test_the_help_of_gex_vs30_says_what_the_limits_on_a_profile_withhold() -> No
     assert "not eligible" in words
     assert "starts below max_profile_start_m (3 m by default)" in words
     assert "a gap wider than max_profile_gap_m (5 m by default)" in words
+    assert "within the depth it averages to" in words
     assert "held from the surface down to it" in words
     assert "halfway to its neighbours" in words
     assert "under [parameters.vs30] in config.toml (inf for no limit)" in words

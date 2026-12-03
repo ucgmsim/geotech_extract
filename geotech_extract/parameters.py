@@ -191,9 +191,9 @@ class Vs30Parameters:
         surface down to it. Above 0; ``inf`` for no limit.
     max_profile_gap_m : float
         The widest, in metres, that the largest gap between two successive
-        readings of a profile may be for its estimates to be made: each
-        reading's Vs is held halfway to its neighbours. Above 0; ``inf`` for
-        no limit.
+        readings of a profile may be, within the depth an estimate averages
+        to, for the estimate to be made: each reading's Vs is held halfway to
+        its neighbours. Above 0; ``inf`` for no limit.
     """
 
     default_water_depth_cpt_m: float

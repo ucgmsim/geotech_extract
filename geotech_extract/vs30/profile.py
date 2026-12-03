@@ -280,6 +280,41 @@ def vs30_of(
     )
 
 
+def averaged_to_m(vs30_method: str, deepest_m: float) -> float:
+    """Give the depth to which a Vs30 method averages a profile.
+
+    As ``vs30_of`` takes them: ``direct`` to 30 m; Boore (2004) and Boore,
+    Thompson and Cadet (2011) to d, the whole metres of the deepest reading
+    (where d is 30 or more neither gives an estimate, and d is given all the
+    same).
+
+    Parameters
+    ----------
+    vs30_method : str
+        One of ``VS30_METHODS``.
+    deepest_m : float
+        The depth of the profile's deepest usable reading.
+
+    Returns
+    -------
+    float
+        The depth of the average, in m.
+
+    Raises
+    ------
+    ValueError
+        If the method is not one of ``VS30_METHODS``.
+    """
+    if vs30_method == DIRECT:
+        return 30.0
+    if vs30_method in (BOORE_2004, BOORE_2011):
+        return float(math.floor(deepest_m))
+    raise ValueError(
+        f"{vs30_method!r} is not a Vs30 method; expected one of "
+        f"{', '.join(VS30_METHODS)}"
+    )
+
+
 def _boore_2004(
     depth_m: np.ndarray,
     vs_m_per_s: np.ndarray,

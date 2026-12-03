@@ -397,6 +397,22 @@ def test_where_a_profile_starts_and_its_largest_gap_follow_its_depth() -> None:
         assert "assumption" in described[name], name
 
 
+def test_the_largest_gap_is_that_within_the_depth_the_method_averages_to() -> None:
+    """The decision of 4 December 2026 (the fix round): no gap the average does not use."""
+    gap = _described("vs30_estimate")["largest_gap_m"]
+    limit = {
+        column.name: column.description
+        for column in _table(vs30_shape.VS30_ESTIMATES, "vs30_run").columns
+    }["max_profile_gap_m"]
+
+    assert "within the depth the Vs30 method averages to" in gap
+    assert "30 m for direct" in gap
+    assert "whole metres of the deepest" in gap
+    assert "down to that depth where the lower one lies below it" in gap
+    assert "empty where none lies within it" in gap
+    assert "within the depth the estimate averages to" in limit
+
+
 def test_the_file_says_what_the_limits_on_a_profile_are_for_wherever_they_act() -> None:
     """The outcome, the reason, where a profile starts and its largest gap."""
     described = _described("vs30_estimate")

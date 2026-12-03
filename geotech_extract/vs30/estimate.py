@@ -24,8 +24,9 @@ The profile is averaged as a staircase: the first reading's Vs is held from
 the surface down to it, and each reading's halfway to its neighbours. Last of
 all, an estimate whose profile starts below
 ``Vs30Parameters.max_profile_start_m``, or else has a gap wider than
-``Vs30Parameters.max_profile_gap_m``, would rest on that assumption over
-several metres: it is withheld, ``not eligible`` with the limit's value in its
+``Vs30Parameters.max_profile_gap_m`` within the depth the estimate averages
+to (30 m directly, d for the Boore methods), would rest on that assumption
+over several metres: it is withheld, ``not eligible`` with the limit's value in its
 reason (``reason_of_a_deep_start``, ``reason_of_a_wide_gap``), and keeps the
 figures of its profile. A value at a limit is within it; ``inf`` is no limit.
 """
@@ -58,7 +59,7 @@ from geotech_extract.vs30.inputs import (
     water_depth_of_a_borehole,
     water_depth_of_a_sounding,
 )
-from geotech_extract.vs30.profile import VS30_METHODS, vs30_of
+from geotech_extract.vs30.profile import VS30_METHODS, averaged_to_m, vs30_of
 from geotech_extract.vs30.spt import Layer
 from geotech_extract.vs30.spt_correlations import (
     SPT_CORRELATIONS,
@@ -107,8 +108,9 @@ class Estimate:
         profile holds from the surface down to it; None if there is none.
     largest_gap_m : float | None
         The largest distance between two successive such readings or tests,
-        across which each one's Vs is held to their midpoint; None with
-        fewer than two.
+        across which each one's Vs is held to their midpoint, within the
+        depth the Vs30 method averages to (``_Extent.largest_gap_m``); None
+        where no gap lies within it.
     readings_used : int
         How many readings or tests have a Vs within the bounds by this
         correlation: the readings of its profile.
@@ -585,8 +587,8 @@ def withheld_by_the_limits(
     profile_top_m : float | None
         The depth of the profile's first reading; None if it has none.
     largest_gap_m : float | None
-        The largest distance between two successive readings of the profile;
-        None with fewer than two.
+        The largest gap of the profile within the depth the estimate averages
+        to; None where there is none.
     parameters : Vs30Parameters
         The step's parameters, with the limits.
 
@@ -897,13 +899,17 @@ def _estimates_of_a_profile(
             _row(vs_method, method, FAILED, reason, None, None, extent)
             for method in VS30_METHODS
         )
-    # The limits come last: a row that vs30_of gives a reason keeps it.
-    beyond_the_limits = withheld_by_the_limits(
-        extent.shallowest_m, extent.largest_gap_m, parameters
-    )
+    # The limits come last: a row that vs30_of gives a reason keeps it. The
+    # gap is that within the depth the row's method averages to.
     rows = []
     for vs30 in vs30s:
-        reason = vs30.reason if vs30.reason is not None else beyond_the_limits
+        reason = (
+            vs30.reason
+            if vs30.reason is not None
+            else withheld_by_the_limits(
+                extent.shallowest_m, extent.largest_gap_m(vs30.method), parameters
+            )
+        )
         rows.append(
             _row(
                 vs_method,
@@ -920,30 +926,86 @@ def _estimates_of_a_profile(
     return tuple(rows)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class _Extent:
-    """How far a correlation's profile reaches, and how many readings it has.
+    """How far a correlation's profile reaches, its gaps, and its readings.
 
     Parameters
     ----------
-    deepest_m : float | None
-        The depth of its deepest reading; None if it has none.
-    shallowest_m : float | None
-        The depth of its shallowest reading; None if it has none.
-    largest_gap_m : float | None
-        The largest distance between two successive readings; None with
-        fewer than two.
-    readings : int
-        How many readings it has.
+    depth_m : np.ndarray
+        The depth of each reading of the profile, in order of depth; not
+        changed.
     """
 
-    deepest_m: float | None
-    shallowest_m: float | None
-    largest_gap_m: float | None
-    readings: int
+    depth_m: np.ndarray
+
+    @property
+    def deepest_m(self) -> float | None:
+        """Give the depth of the deepest reading.
+
+        Returns
+        -------
+        float | None
+            The depth; None if there is no reading.
+        """
+        return float(self.depth_m[-1]) if self.depth_m.size else None
+
+    @property
+    def shallowest_m(self) -> float | None:
+        """Give the depth of the shallowest reading.
+
+        Returns
+        -------
+        float | None
+            The depth; None if there is no reading.
+        """
+        return float(self.depth_m[0]) if self.depth_m.size else None
+
+    @property
+    def readings(self) -> int:
+        """Give how many readings the profile has.
+
+        Returns
+        -------
+        int
+            The number of its readings.
+        """
+        return int(self.depth_m.size)
+
+    def largest_gap_m(self, vs30_method: str) -> float | None:
+        """Give the largest gap within the part of the profile a method averages.
+
+        The average is to ``profile.averaged_to_m`` of the method: 30 m for
+        ``direct``, d for the Boore methods. Two successive readings whose
+        upper one lies above that depth count from the upper one down to the
+        lower one, or down to the depth where the lower one lies below it:
+        over that stretch the average holds the upper one's Vs down to their
+        midpoint and the lower one's below it, both cut at the depth
+        (``profile.time_averaged_velocity``). A gap whose upper reading lies
+        at or below the depth is not in the average.
+
+        Parameters
+        ----------
+        vs30_method : str
+            One of ``VS30_METHODS``.
+
+        Returns
+        -------
+        float | None
+            The largest such gap; None where there is none (fewer than two
+            readings, or none above the depth but the deepest).
+        """
+        if self.depth_m.size < 2:
+            return None
+        to_depth_m = averaged_to_m(vs30_method, float(self.depth_m[-1]))
+        upper, lower = self.depth_m[:-1], self.depth_m[1:]
+        within = upper < to_depth_m
+        if not within.any():
+            return None
+        return float(np.max(np.minimum(lower[within], to_depth_m) - upper[within]))
 
 
-_NO_PROFILE = _Extent(None, None, None, 0)
+_NO_PROFILE = _Extent(np.empty(0))
 """The extent of a profile with no reading."""
 
 
@@ -953,23 +1015,14 @@ def _extent_of(depth_m: np.ndarray) -> _Extent:
     Parameters
     ----------
     depth_m : np.ndarray
-        The depth of each reading of the profile, in any order.
+        The depth of each reading of the profile, in any order; not changed.
 
     Returns
     -------
     _Extent
-        Its deepest and shallowest reading, its largest gap and the number
-        of its readings.
+        The profile's depths in order.
     """
-    in_order = np.sort(depth_m)
-    if in_order.size == 0:
-        return _NO_PROFILE
-    return _Extent(
-        deepest_m=float(in_order[-1]),
-        shallowest_m=float(in_order[0]),
-        largest_gap_m=float(np.max(np.diff(in_order))) if in_order.size > 1 else None,
-        readings=int(in_order.size),
-    )
+    return _Extent(np.sort(depth_m))
 
 
 def _within_bounds(
@@ -1022,7 +1075,8 @@ def _row(
     ln_stddev : float | None
         The standard deviation of ln Vs30; None where there is no estimate.
     extent : _Extent
-        The extent of the correlation's profile.
+        The extent of the correlation's profile; the largest gap is that
+        within the depth the Vs30 method averages to.
 
     Returns
     -------
@@ -1038,7 +1092,7 @@ def _row(
         ln_stddev=ln_stddev,
         profile_depth_m=extent.deepest_m,
         profile_top_m=extent.shallowest_m,
-        largest_gap_m=extent.largest_gap_m,
+        largest_gap_m=extent.largest_gap_m(vs30_method),
         readings_used=extent.readings,
     )
 

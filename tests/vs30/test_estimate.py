@@ -118,12 +118,39 @@ def state_of(
     )
 
 
+def gap_within(in_order: np.ndarray, to_depth_m: float) -> float | None:
+    """The largest gap of a profile within an average to a depth.
+
+    Each two successive readings whose upper one lies above the depth count
+    from the upper one down to the lower one, or to the depth where the lower
+    one lies below it: the stretch over which the average holds the upper
+    one's Vs down to their midpoint and the lower one's below it, both cut at
+    the depth. None if no gap lies within the average.
+    """
+    gaps = [
+        min(lower, to_depth_m) - upper
+        for upper, lower in zip(in_order[:-1].tolist(), in_order[1:].tolist())
+        if upper < to_depth_m
+    ]
+    return max(gaps) if gaps else None
+
+
+def averaged_to_m(vs30_method: str, deepest_m: float) -> float:
+    """The depth a Vs30 method averages to: 30 m directly; a Boore method to d.
+
+    d is the whole metres of the deepest reading (Boore 2004, Table 2; Boore
+    et al. 2011, Table 2).
+    """
+    return 30.0 if vs30_method == DIRECT else float(math.floor(deepest_m))
+
+
 def expected_of(
     vs_method: str, depth_m: np.ndarray, vs_m_per_s: np.ndarray
 ) -> tuple[Estimate, ...]:
     """The three rows of a correlation whose profile is given, by vs30_of.
 
-    Every Vs given is NaN or within the bounds.
+    Every Vs given is NaN or within the bounds. The largest gap of each row
+    is that within the depth its method averages to.
     """
     depth_m = np.asarray(depth_m, dtype=float)
     vs_m_per_s = np.asarray(vs_m_per_s, dtype=float)
@@ -132,7 +159,6 @@ def expected_of(
     in_the_profile = np.sort(depth_m[has_vs])
     deepest = float(in_the_profile[-1]) if used else None
     shallowest = float(in_the_profile[0]) if used else None
-    largest_gap = float(np.max(np.diff(in_the_profile))) if used >= 2 else None
     # A Vs30 with a reason has no value: its row is not eligible.
     return tuple(
         Estimate(
@@ -144,7 +170,9 @@ def expected_of(
             vs30.ln_stddev,
             deepest,
             shallowest,
-            largest_gap,
+            None
+            if deepest is None
+            else gap_within(in_the_profile, averaged_to_m(vs30.method, deepest)),
             used,
         )
         for vs30 in vs30_of(
@@ -904,6 +932,130 @@ def test_a_failed_profile_stays_failed_whatever_the_limits(
     _, estimates = estimates_of_a_borehole(borehole, light)
 
     assert {row.outcome for row in estimates} == {FAILED}
+
+
+def by_vs30_method(estimates: tuple[Estimate, ...], name: str) -> dict[str, Estimate]:
+    return by_method(rows_of(estimates, name))
+
+
+@pytest.mark.parametrize(
+    ("gap_m", "direct_gap_m"),
+    [((31.0, 37.0), 0.5), ((27.0, 34.0), 3.0), ((25.0, 31.0), 5.0)],
+    ids=["from 31 m to 37 m", "from 27 m to 34 m", "from 25 m to 31 m"],
+)
+def test_a_gap_below_30_m_does_not_withhold_the_direct_estimate(
+    params: Vs30Parameters, gap_m: tuple[float, float], direct_gap_m: float
+) -> None:
+    """The average to 30 m holds no reading below 30 m.
+
+    A gap that begins below 30 m is not within it; one that straddles 30 m
+    counts from its upper reading down to 30 m. The Boore rows of the same
+    profile (it reaches 30 m: not eligible) count every gap down to 40 m.
+    """
+    sounding = sounding_between(0.5, 40.0, gap_m=gap_m)
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    with no_warning():
+        _, limited = estimates_of_a_sounding(sounding, params)
+
+    assert limited == unlimited
+    for name in CONE_CORRELATIONS:
+        methods = by_vs30_method(limited, name)
+        assert methods[DIRECT].outcome == ESTIMATED, name
+        assert methods[DIRECT].largest_gap_m == direct_gap_m, name
+        for boore in (BOORE_2004, BOORE_2011):
+            assert methods[boore].reason == REACHES_30_M, name
+            assert methods[boore].largest_gap_m == gap_m[1] - gap_m[0], name
+
+
+@pytest.mark.parametrize(
+    ("gap_m", "direct_gap_m"),
+    [((20.0, 26.0), 6.0), ((24.0, 31.0), 6.0)],
+    ids=["from 20 m to 26 m", "from 24 m to 31 m"],
+)
+def test_a_gap_above_30_m_withholds_the_direct_estimate_as_before(
+    params: Vs30Parameters, gap_m: tuple[float, float], direct_gap_m: float
+) -> None:
+    sounding = sounding_between(0.5, 40.0, gap_m=gap_m)
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    with no_warning():
+        _, limited = estimates_of_a_sounding(sounding, params)
+
+    for name in CONE_CORRELATIONS:
+        methods = by_vs30_method(limited, name)
+        without = by_vs30_method(unlimited, name)
+        assert methods[DIRECT].largest_gap_m == direct_gap_m, name
+        assert methods[DIRECT] == withheld(without[DIRECT], GAP_OF_MORE_THAN_5_M)
+        for boore in (BOORE_2004, BOORE_2011):
+            assert methods[boore] == without[boore], name
+
+
+def test_the_boore_rows_count_the_gaps_within_the_whole_metres_they_average_to(
+    params: Vs30Parameters,
+) -> None:
+    """A profile to 26.9 m with no reading from 21 m: Boore averages it to 26 m.
+
+    The gap is 5.0 m within the average, at the limit: estimated. The direct
+    row (the profile does not reach 30 m) counts the whole 5.9 m.
+    """
+    readings = {
+        name: np.append(values, 26.9 if name == "depth_m" else values[-1])
+        for name, values in uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 21.0).items()
+    }
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    with no_warning():
+        _, limited = estimates_of_a_sounding(sounding, params)
+
+    assert limited == unlimited
+    for name in CONE_CORRELATIONS:
+        methods = by_vs30_method(limited, name)
+        for boore in (BOORE_2004, BOORE_2011):
+            assert methods[boore].outcome == ESTIMATED, name
+            assert methods[boore].largest_gap_m == 5.0, name
+        assert methods[DIRECT].reason == DOES_NOT_REACH_30_M, name
+        assert methods[DIRECT].largest_gap_m == 26.9 - 21.0, name
+
+
+def test_a_gap_within_the_whole_metres_withholds_the_boore_rows(
+    params: Vs30Parameters,
+) -> None:
+    """No reading from 12 m to 18 m of a profile to 20.5 m, averaged to 20 m."""
+    sounding = sounding_between(0.5, 20.5, gap_m=(12.0, 18.0))
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    _, limited = estimates_of_a_sounding(sounding, params)
+
+    for name in CONE_CORRELATIONS:
+        methods = by_vs30_method(limited, name)
+        without = by_vs30_method(unlimited, name)
+        for boore in (BOORE_2004, BOORE_2011):
+            assert methods[boore] == withheld(without[boore], GAP_OF_MORE_THAN_5_M)
+            assert methods[boore].largest_gap_m == 6.0
+        assert methods[DIRECT] == without[DIRECT]
+
+
+def test_a_borehole_whose_gap_begins_at_30_m_keeps_its_direct_estimate(
+    params: Vs30Parameters,
+) -> None:
+    """Tests every 1.5 m to 30 m, then at 36 and 37.5 m: no gap within 30 m."""
+    depths = [1.5 * step for step in range(1, 21)] + [36.0, 37.5]
+    borehole = borehole_of(
+        *(SptTest(depth, 20.0, None) for depth in depths), measured_water_depth_m=2.0
+    )
+
+    with no_warning():
+        _, estimates = estimates_of_a_borehole(borehole, params)
+
+    for name in SPT_CORRELATIONS:
+        methods = by_vs30_method(estimates, name)
+        assert methods[DIRECT].outcome == ESTIMATED, name
+        assert methods[DIRECT].largest_gap_m == 1.5, name
+        for boore in (BOORE_2004, BOORE_2011):
+            assert methods[boore].reason == REACHES_30_M, name
+            assert methods[boore].largest_gap_m == 6.0, name
 
 
 def test_with_no_limits_every_estimate_is_that_of_the_profile_alone(

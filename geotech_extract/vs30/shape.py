@@ -123,10 +123,11 @@ _VS30_RUN = Table(
             "REAL",
             "The limit on a profile's gaps that the run used, the setting "
             "[parameters.vs30] max_profile_gap_m: an estimate whose profile has a "
-            "wider gap between two successive readings or tests "
-            "(vs30_estimate.largest_gap_m) is not eligible, since each one's Vs "
-            "would be held halfway across it. Empty where the run set no limit "
-            "(inf): such estimates were made, and are less reliable.",
+            "wider gap between two successive readings or tests within the depth "
+            "the estimate averages to (vs30_estimate.largest_gap_m) is not "
+            "eligible, since each one's Vs would be held halfway across it. Empty "
+            "where the run set no limit (inf): such estimates were made, and are "
+            "less reliable.",
             "m",
         ),
     ),
@@ -218,8 +219,9 @@ _STAIRCASE = (
 # of 4 December 2026), said wherever they act.
 _THE_LIMITS = (
     f"{_STAIRCASE}, so an estimate whose profile starts deeper than the setting "
-    "max_profile_start_m, or has a gap wider than max_profile_gap_m, would rest "
-    "on that assumption over several metres: it is not eligible. The limits the "
+    "max_profile_start_m, or has a gap wider than max_profile_gap_m within the "
+    "depth it averages to, would rest on that assumption over several metres: "
+    "it is not eligible. The limits the "
     "run used are in vs30_run; a run that raises them makes such estimates, and "
     "they are less reliable."
 )
@@ -573,8 +575,13 @@ _VS30_ESTIMATE = Table(
             "largest_gap_m",
             "REAL",
             "The largest distance between two successive readings or tests with a "
-            "Vs within the step's bounds by the correlation; empty with fewer than "
-            f"two. {_STAIRCASE}: an estimate whose profile has a wide gap rests on "
+            "Vs within the step's bounds by the correlation, within the depth the "
+            "Vs30 method averages to: 30 m for direct, and for boore_2004 and "
+            "boore_2011 d, the whole metres of the deepest such reading. Two "
+            "successive readings whose upper one lies above that depth count from "
+            "the upper one down to the lower one, or down to that depth where the "
+            "lower one lies below it; empty where none lies within it. "
+            f"{_STAIRCASE}: an estimate whose profile has a wide gap rests on "
             "that assumption. Wider than the run's max_profile_gap_m (vs30_run), "
             "the estimate is not eligible; where the run raised that limit, it is "
             "made and is less reliable.",

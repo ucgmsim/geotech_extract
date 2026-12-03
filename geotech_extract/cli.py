@@ -453,7 +453,7 @@ _VS30_DEFAULTS = vs30_parameters(load_defaults()["parameters"])
     "An estimate whose profile starts below max_profile_start_m "
     f"({_VS30_DEFAULTS.max_profile_start_m:g} m by default) or has a gap wider "
     f"than max_profile_gap_m ({_VS30_DEFAULTS.max_profile_gap_m:g} m by default) "
-    "is not eligible: "
+    "within the depth it averages to is not eligible: "
     "the first reading's velocity is held from the surface down to it, and each "
     "reading's halfway to its neighbours, so it would rest on an assumption over "
     "several metres. To compute such estimates all the same, raise the two "
