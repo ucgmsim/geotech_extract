@@ -29,6 +29,30 @@ MOST_DIGITS = 20
 is called (which is slow on thousands of digits, and refuses more than 4300)."""
 
 
+def header_number(value: str | None) -> tuple[int | None, bool]:
+    """Read a header that gives a whole number, as a client reads one.
+
+    Parameters
+    ----------
+    value : str or None
+        The header, if any; white space about it is passed by.
+
+    Returns
+    -------
+    tuple[int or None, bool]
+        Its number, if it is ASCII digits, at most :data:`MOST_DIGITS` of
+        them, and False; None and True if it is ASCII digits, more of them
+        (``int`` is not called: an answer not expected); None and False if
+        it is anything else (absent, a date, a fraction, a sign, rubbish).
+    """
+    text = (value or "").strip()
+    if not (text.isascii() and text.isdigit()):
+        return None, False
+    if len(text) > MOST_DIGITS:
+        return None, True
+    return int(text), False
+
+
 class Response(Protocol):
     """An answer to a request: what a :class:`Transport` gives.
 

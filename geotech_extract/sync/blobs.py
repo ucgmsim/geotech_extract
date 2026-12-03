@@ -80,7 +80,12 @@ from geotech_extract.sync.backoff import FailureRow
 from geotech_extract.sync.client import BASE_URL
 from geotech_extract.sync.links import SignedLink
 from geotech_extract.sync.part import READ_BYTES, Part
-from geotech_extract.sync.transport import MOST_DIGITS, Transport, TransportError
+from geotech_extract.sync.transport import (
+    MOST_DIGITS,
+    Transport,
+    TransportError,
+    header_number,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -165,27 +170,6 @@ def md5_of(path: Path) -> str:
         while chunk := file.read(READ_BYTES):
             digest.update(chunk)
     return base64.b64encode(digest.digest()).decode("ascii")
-
-
-def _whole_number(text: str | None) -> int | None:
-    """Read a header that gives a number of bytes.
-
-    Parameters
-    ----------
-    text : str or None
-        The header, if any.
-
-    Returns
-    -------
-    int or None
-        Its number, if it is ASCII digits, at most
-        :data:`~geotech_extract.sync.transport.MOST_DIGITS` of them; None if
-        it is anything else (``int`` is not called on more).
-    """
-    text = (text or "").strip()
-    if text.isascii() and text.isdigit() and len(text) <= MOST_DIGITS:
-        return int(text)
-    return None
 
 
 class _Call:
@@ -342,15 +326,14 @@ class _Call:
             20 digits (one of more is not an answer expected), or no
             ``ETag``.
         """
-        text = (headers.get("content-length") or "").strip()
-        if text.isascii() and text.isdigit() and len(text) > MOST_DIGITS:
+        length, too_long = header_number(headers.get("content-length"))
+        if too_long:
             raise BlobError(
                 self.say(
                     f"{status} with a content-length of more than {MOST_DIGITS}"
                     " digits (not an answer expected)"
                 )
             )
-        length = _whole_number(text)
         if length is None:
             raise BlobError(self.say(f"{status} without content-length"))
         etag = headers.get("etag")

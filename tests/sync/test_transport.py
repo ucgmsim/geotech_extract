@@ -11,7 +11,12 @@ from typing import Any
 import pytest
 
 from geotech_extract.sync.client import BASE_URL, KEY_HEADER
-from geotech_extract.sync.transport import TransportError, UrllibTransport
+from geotech_extract.sync.transport import (
+    MOST_DIGITS,
+    TransportError,
+    UrllibTransport,
+    header_number,
+)
 from tests.sync.fake_api import KEY
 from tests.sync.fake_blobs import HOST
 from tests.sync.test_client import PAGE_QUERY
@@ -240,3 +245,32 @@ def test_a_url_the_standard_library_refuses_is_not_sent(netloc: str) -> None:
     assert "sig" not in str(raised.value)
     assert "?" not in str(raised.value)
     assert raised.value.__context__ is None or raised.value.__suppress_context__
+
+
+# A header that gives a whole number.
+
+
+@pytest.mark.parametrize(
+    ("value", "read"),
+    [
+        ("0", (0, False)),
+        (" 12 ", (12, False)),
+        ("\t30\n", (30, False)),
+        ("9" * MOST_DIGITS, (int("9" * MOST_DIGITS), False)),
+        ("9" * (MOST_DIGITS + 1), (None, True)),
+        ("0" * 5000, (None, True)),
+        (None, (None, False)),
+        ("", (None, False)),
+        ("-1", (None, False)),
+        ("+1", (None, False)),
+        ("1.5", (None, False)),
+        ("1e3", (None, False)),
+        ("3 0", (None, False)),
+        ("\u0661\u0662", (None, False)),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", (None, False)),
+    ],
+)
+def test_a_header_of_a_whole_number_is_read_with_at_most_20_digits(
+    value: str | None, read: tuple[int | None, bool]
+) -> None:
+    assert header_number(value) == read

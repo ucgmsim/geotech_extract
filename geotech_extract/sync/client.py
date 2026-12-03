@@ -68,6 +68,7 @@ from geotech_extract.sync.transport import (
     Response,
     Transport,
     TransportError,
+    header_number,
     where,
 )
 
@@ -374,10 +375,10 @@ def _retry_after(value: str | None) -> int | None:
         it has more (an answer not expected: ``int`` is not called); 0 if it
         is anything else (absent, a date, a fraction, a sign, rubbish).
     """
-    text = (value or "").strip()
-    if text.isascii() and text.isdigit():
-        return int(text) if len(text) <= MOST_DIGITS else None
-    return 0
+    number, too_long = header_number(value)
+    if too_long:
+        return None
+    return 0 if number is None else number
 
 
 class NzgdApi:
