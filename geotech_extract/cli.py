@@ -16,19 +16,19 @@ from typing import Annotated, NoReturn
 import typer
 
 import geotech_extract
-from geotech_extract import pipeline, source_places
+from geotech_extract import pipeline
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import atomic_path
-from geotech_extract.locks import LockHeldError, hold
+from geotech_extract.locks import LockHeldError
 from geotech_extract.logs import configure_logging
 from geotech_extract.parameters import vs30_parameters
 from geotech_extract.sync import reading
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
-from geotech_extract.sync.layout import made_private, source_layout
+from geotech_extract.sync.layout import made_private
 from geotech_extract.sync.store import StoreError
 from geotech_extract.sync.transport import TransportError
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
@@ -204,6 +204,19 @@ _SYNC_FAILURES = (
 unstorable name among them), the configuration, the lock, the key, the store,
 the network, the filesystem or SQLite."""
 
+_STEP_FAILURES = (
+    ConfigError,
+    WorkspaceLockedError,
+    LockHeldError,
+    PipelineError,
+    SyncStop,
+)
+"""What ends a command of a build (:func:`_run_step`) with what it says: the
+configuration, the lock of the workspace, of the source or of the registry of
+ids, a step that cannot run, or a run of the sync read that is half applied.
+An error of the filesystem or of SQLite in a step is not among them, as it is
+among :data:`_SYNC_FAILURES`: it keeps its traceback."""
+
 
 @contextlib.contextmanager
 def _sync_errors() -> Generator[None]:
@@ -252,7 +265,8 @@ def _run_step(
         cannot move files under it, and the step is refused while a run of
         that sync is half applied
         (:func:`~geotech_extract.sync.reading.refuse_half_applied`). Files
-        elsewhere are not locked.
+        elsewhere are not locked
+        (:func:`~geotech_extract.sync.reading.holding_the_mirrors_read`).
 
     Raises
     ------
@@ -267,35 +281,16 @@ def _run_step(
     target = Workspace(workspace)
     try:
         config = load_config(target.config_path)
-        with target.lock(), contextlib.ExitStack() as stack:
-            if reads_source:
-                by_root = (
-                    source_layout(target, config)
-                    if source_places.reads_the_mirror(target, config)
-                    else None
-                )
-                files = source_places.source_files_dir(target, config)
-                for layout in reading.syncs_read(files, by_root):
-                    try:
-                        layout.state.mkdir(parents=True, exist_ok=True)
-                        stack.enter_context(
-                            hold(
-                                layout.lock,
-                                shared=True,
-                                holder=f"gex extract {workspace}",
-                            )
-                        )
-                    except OSError as error:
-                        _fail(error)
-                    reading.refuse_half_applied(layout)
+        with (
+            target.lock(),
+            reading.holding_the_mirrors_read(
+                target, config, holder=f"gex extract {workspace}", cannot_hold=_fail
+            )
+            if reads_source
+            else contextlib.nullcontext(),
+        ):
             step(target, config)
-    except (
-        ConfigError,
-        WorkspaceLockedError,
-        LockHeldError,
-        PipelineError,
-        SyncStop,
-    ) as error:
+    except _STEP_FAILURES as error:
         typer.echo(redact(f"Error: {error}"), err=True)
         raise typer.Exit(code=1) from error
 

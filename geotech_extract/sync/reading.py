@@ -23,12 +23,18 @@ schema.
 
 import contextlib
 import sqlite3
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import NoReturn
 
+from geotech_extract.config import RunConfig
+from geotech_extract.locks import hold
+from geotech_extract.source_places import reads_the_mirror, source_files_dir
 from geotech_extract.sql import connect_read_only
 from geotech_extract.sync import model
 from geotech_extract.sync.errors import SyncStop
-from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.layout import SourceLayout, source_layout
+from geotech_extract.workspace import Workspace
 
 _FINISH = {
     model.KIND_RUN: f"Finish it with {model.RUN_COMMAND} first",
@@ -130,3 +136,64 @@ def refuse_half_applied(layout: SourceLayout) -> None:
         f" and the mirror half applied, so its files are not read. {_FINISH[kind]},"
         " then give this command again"
     )
+
+
+@contextlib.contextmanager
+def holding_the_mirrors_read(
+    workspace: Workspace,
+    config: RunConfig,
+    *,
+    holder: str,
+    cannot_hold: Callable[[OSError], NoReturn],
+) -> Generator[None]:
+    """Hold, for a block, the lock of every sync whose mirror a step reads.
+
+    The syncs are those of :func:`syncs_read`: the mirror under
+    ``source.root`` (``source_places.reads_the_mirror``) and the folder of
+    the files itself (:func:`sync_of`). Each one's state folder is made if
+    absent and its lock held shared, so that no ``gex sync`` command moves
+    files meanwhile; then the step is refused while a run of it is half
+    applied (:func:`refuse_half_applied`). Files elsewhere are not locked.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace of the step.
+    config : RunConfig
+        Its configuration, which names the source's files.
+    holder : str
+        The words a refused ``gex sync`` command is told the holder by.
+    cannot_hold : Callable[[OSError], NoReturn]
+        What ends the command where a sync's state folder or lock cannot be
+        made or opened; it is handed the error, and must raise.
+
+    Yields
+    ------
+    None
+        Control, while the locks are held.
+
+    Raises
+    ------
+    ConfigError
+        If the folder of the source's files cannot be found, or
+        ``source.root`` names no folder.
+    LockHeldError
+        If a ``gex sync`` command holds a lock alone.
+    SyncStop
+        If a run of a sync read is half applied, or its store cannot be read.
+    """
+    by_root = (
+        source_layout(workspace, config)
+        if reads_the_mirror(workspace, config)
+        else None
+    )
+    files = source_files_dir(workspace, config)
+    with contextlib.ExitStack() as stack:
+        for layout in syncs_read(files, by_root):
+            try:
+                layout.state.mkdir(parents=True, exist_ok=True)
+                stack.enter_context(hold(layout.lock, shared=True, holder=holder))
+            except OSError as error:
+                cannot_hold(error)
+            refuse_half_applied(layout)
+        yield
