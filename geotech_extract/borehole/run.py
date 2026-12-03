@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from geotech_extract.borehole import ags_miner, miner
+from geotech_extract.files import suffixes
 from geotech_extract.parameters import BoreholeParameters
 
 
@@ -31,7 +32,9 @@ def ags_file_to_mine(record_id: int, record_dir: Path) -> Path | None:
         shortest name, and of equally short names the first by name. None if
         the record has no AGS file.
     """
-    files = [path for path in record_dir.glob("*") if path.suffix.lower() == ".ags"]
+    files = [
+        path for path in record_dir.glob("*") if path.suffix.lower() == suffixes.AGS
+    ]
     named_for_the_record = [
         path for path in files if re.search(rf"(?<!\d){record_id}(?!\d)", path.name)
     ]
@@ -81,7 +84,7 @@ def pdf_files_to_mine(record_dir: Path) -> list[Path]:
     if not record_dir.is_dir():
         return []
     return sorted(
-        path for path in record_dir.iterdir() if path.suffix.lower() == ".pdf"
+        path for path in record_dir.iterdir() if path.suffix.lower() == suffixes.PDF
     )
 
 
@@ -166,7 +169,7 @@ def mine_boreholes(
             continue
         ags_files.append((nzgd_id, ags_file))
         for left_out in sorted(available_files):
-            if left_out.suffix.lower() == ".ags" and left_out != ags_file:
+            if left_out.suffix.lower() == suffixes.AGS and left_out != ags_file:
                 warnings.warn(
                     f"AGS file not mined: {left_out.name} "
                     f"(record {nzgd_id} is mined from {ags_file.name})",

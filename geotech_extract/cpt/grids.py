@@ -19,12 +19,11 @@ import numpy as np
 from python_ags4 import AGS4
 
 from geotech_extract.cpt.tables import number
-from geotech_extract.files import sheets
+from geotech_extract.files import sheets, suffixes
+from geotech_extract.files.ags import location_column
 
-WORKBOOK_SUFFIXES = frozenset({".xls", ".xlsx", ".xlsm"})
-# A logger's own file (".cpt") is text too.
-TEXT_SUFFIXES = frozenset({".csv", ".txt", ".cpt"})
-AGS_SUFFIXES = frozenset({".ags"})
+# The files read as sheets: a logger's own file (".cpt") is text too.
+SHEET_SUFFIXES = suffixes.WORKBOOK | suffixes.TEXT | {".cpt"}
 
 PAIRS = (
     "the rows hold each name beside its value: read as a table under a row of the names"
@@ -89,7 +88,6 @@ _AGS_COLUMNS = (
 )
 _AGS_REQUIRED = ("SCPT_DPTH", "SCPT_RES", "SCPT_FRES")
 _AGS_ROWS_BEFORE_THE_DATA = 2
-_AGS_LOCATION_COLUMNS = ("LOCA_ID", "HOLE_ID")
 _AGS_TEST_COLUMN = "SCPG_TESN"
 
 
@@ -157,7 +155,7 @@ def read_sheets(path: Path) -> list[Sheet]:
         If the file cannot be read as what it is, or is an AGS file without
         the table of one sounding.
     """
-    if path.suffix.lower() in AGS_SUFFIXES:
+    if path.suffix.lower() == suffixes.AGS:
         grid = _ags_grid(path)
         said = _SAYS_IT_IS_DIGITISED.search(path.read_bytes().decode("latin-1"))
         return [Sheet(ONLY_SHEET, grid, source=DIGITISED if said else FROM_AGS)]
@@ -536,11 +534,9 @@ def _ags_grid(path: Path) -> list[list[Any]]:
         details = "the SCPT table of the AGS file has no rows"
         raise NotReadError("ags_without_rows", details)
     rows = table.iloc[_AGS_ROWS_BEFORE_THE_DATA:]
-    location_column = next(
-        (name for name in _AGS_LOCATION_COLUMNS if name in table.columns), None
-    )
-    if location_column is not None:
-        locations = sorted({str(location) for location in rows[location_column]})
+    column = location_column(table)
+    if column is not None:
+        locations = sorted({str(location) for location in rows[column]})
         if len(locations) > 1:
             details = (
                 f"the SCPT table holds the rows of {len(locations)} "

@@ -21,6 +21,8 @@ from typing import Any
 
 import pandas as pd
 
+from geotech_extract.files.ags import location_column
+
 REPORT_COLUMNS = (
     "nzgd_id",
     "AGS_file_name",
@@ -224,7 +226,7 @@ def own_rows(
         holds several.
     """
     rows = table.iloc[2:]
-    column = next((name for name in ("LOCA_ID", "HOLE_ID") if name in rows), None)
+    column = location_column(rows)
     if column is None:
         return rows
     locations = rows[column].map(_cell).str.upper()

@@ -20,6 +20,7 @@ from natsort import natsorted
 
 from geotech_extract.cpt import grids, tables, trace
 from geotech_extract.cpt.names import QUANTITIES
+from geotech_extract.files import suffixes
 from geotech_extract.parameters import CptParameters
 
 TRACE = "trace"
@@ -57,7 +58,6 @@ _NO_DATA_FILES = (
     "no_data_files",
     "no data files (the record may hold reports as PDF files)",
 )
-_SHEET_SUFFIXES = grids.WORKBOOK_SUFFIXES | grids.TEXT_SUFFIXES
 _AGS_NOT_NEEDED = (
     "another file of the record gives a trace: an AGS file is read only where none does"
 )
@@ -216,7 +216,7 @@ def _read_sheet(
     # those of a table made of rows that hold the names.
     of_pairs = grids.PAIRS in sheet.notes
     of_the_file = (
-        Path(file_name).suffix.lower() not in grids.AGS_SUFFIXES
+        Path(file_name).suffix.lower() != suffixes.AGS
         and not of_pairs
         and grids.NAMED_VALUES not in sheet.notes
     )
@@ -294,8 +294,10 @@ def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult
     """
     record_name = record_dir.name
     files = record_files(record_dir)
-    sheet_files = [path for path in files if path.suffix.lower() in _SHEET_SUFFIXES]
-    ags_files = [path for path in files if path.suffix.lower() in grids.AGS_SUFFIXES]
+    sheet_files = [
+        path for path in files if path.suffix.lower() in grids.SHEET_SUFFIXES
+    ]
+    ags_files = [path for path in files if path.suffix.lower() == suffixes.AGS]
     if not sheet_files and not ags_files:
         category, details = _NO_DATA_FILES if files else _NO_FILES
         return [_failure(record_name, None, None, category, details)]

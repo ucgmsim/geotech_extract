@@ -34,7 +34,7 @@ import pandas as pd
 from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
 from geotech_extract.fileio import atomic_path
-from geotech_extract.files import sheets
+from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.records import DILATOMETER
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
@@ -44,8 +44,6 @@ AGS_FILE = "AGS file"
 
 AGS = "AGS"
 """The layout of a test that was read from an AGS file."""
-
-AGS_SUFFIX = ".ags"
 
 TEST_KEY = ("nzgd_id", "file_name", "sheet_name", "test_name", "push")
 """What tells one test from another, in every file of the stage. The name
@@ -652,7 +650,7 @@ def record_tests(record_dir: Path, investigation_id: str | None) -> Results:
     result = Results()
     files = sorted(path for path in record_dir.iterdir() if path.is_file())
     paths = [path for path in files if path.suffix.lower() in sheets.SUFFIXES]
-    ags_paths = [path for path in files if path.suffix.lower() == AGS_SUFFIX]
+    ags_paths = [path for path in files if path.suffix.lower() == suffixes.AGS]
     if not paths and not ags_paths:
         result.sheets.append(
             _sheet_row(record_id, decision=NO_FILE, reason=NOTHING_TO_READ)

@@ -12,7 +12,9 @@ from typing import Any
 
 import pandas as pd
 
-SUFFIXES = frozenset({".xls", ".xlsx", ".xlsm", ".csv", ".txt"})
+from geotech_extract.files import suffixes
+
+SUFFIXES = suffixes.WORKBOOK | suffixes.TEXT
 """The file extensions, in lower case, of the files that are read."""
 
 _ZIP_START = b"PK\x03\x04"

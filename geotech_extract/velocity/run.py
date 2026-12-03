@@ -17,7 +17,7 @@ import pandas as pd
 from geotech_extract.dilatometer import ags
 from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
 from geotech_extract.fileio import atomic_path
-from geotech_extract.files import sheets
+from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.records import DILATOMETER
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import imap_with_progress
@@ -97,7 +97,6 @@ _WHOLE_NUMBER_COLUMNS = [
 ]
 _MEASUREMENT_WHOLE_NUMBERS = ["column_number", "header_row"]
 _RECORDS_PER_TASK = 20
-_AGS_SUFFIX = ".ags"
 _UNIT_OF_A_VELOCITY = "m/s"
 
 
@@ -385,7 +384,7 @@ def record_profiles(
     )
     if record_type == DILATOMETER and not has_a_shear_wave_profile:
         for path in sorted(record_dir.iterdir()):
-            if path.is_file() and path.suffix.lower() == _AGS_SUFFIX:
+            if path.is_file() and path.suffix.lower() == suffixes.AGS:
                 of_the_file = _ags_profiles(path, investigation_id, parameters)
                 report.extend(of_the_file[0])
                 measurements.extend(of_the_file[1])

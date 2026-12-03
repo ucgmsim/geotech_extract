@@ -80,8 +80,6 @@ UNREAD_COLUMNS = ("records", "cells", "under_label", "text", "examples")
 
 # The outcome of a sheet in the report of the CPT stage that gave a trace.
 _TRACE = "trace"
-# The files that are read: an AGS file gives only its table of readings.
-_SUFFIXES = grids.WORKBOOK_SUFFIXES | grids.TEXT_SUFFIXES
 # How many records are named as examples of a cell that was not understood.
 _EXAMPLES = 3
 # The cells that were not understood are counted with their numbers as "#".
@@ -263,7 +261,8 @@ def read_record(
     unread: list[tuple[str, str, str, str]] = []
     of_files: dict[str, list[Finding]] = {}
     for path in record_files(record_dir):
-        if path.suffix.lower() not in _SUFFIXES:
+        # An AGS file gives only its table of readings.
+        if path.suffix.lower() not in grids.SHEET_SUFFIXES:
             continue
         try:
             sheets = grids.read_sheets(path)

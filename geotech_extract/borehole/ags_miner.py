@@ -68,6 +68,7 @@ from geotech_extract.borehole.utils import (
 )
 from geotech_extract.config import load_defaults
 from geotech_extract.fileio import atomic_path
+from geotech_extract.files.ags import location_column
 from geotech_extract.files.ags_parser import load_ags_tables
 from geotech_extract.parameters import BoreholeParameters, borehole_parameters
 from geotech_extract.pools import imap_with_progress
@@ -766,7 +767,7 @@ def _filter_by_investigation(
         - Matched location ID doesn't exist in this table
         Returns original DataFrame if only one location ID exists (no filtering needed).
     """
-    location_id_col = _get_location_id_column_name(df)
+    location_id_col = location_column(df)
     if not location_id_col:
         return df
 
@@ -964,27 +965,6 @@ def _first_numeric_value(
     return None
 
 
-def _get_location_id_column_name(df: pd.DataFrame) -> str | None:
-    """Get the location ID column name (LOCA_ID or HOLE_ID) from a DataFrame.
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        The DataFrame to check for location ID columns.
-
-    Returns
-    -------
-    str | None
-        "LOCA_ID" if present, "HOLE_ID" if LOCA_ID is not present but HOLE_ID is,
-        or None if neither is present.
-    """
-    if "LOCA_ID" in df.columns:
-        return "LOCA_ID"
-    elif "HOLE_ID" in df.columns:
-        return "HOLE_ID"
-    return None
-
-
 def _collect_loca_ids_and_table_counts(
     tables: dict[str, pd.DataFrame],
 ) -> list[tuple[str, int]]:
@@ -1010,7 +990,7 @@ def _collect_loca_ids_and_table_counts(
     tables_with_loca_id = {}
     for table_name, table in tables.items():
         if isinstance(table, pd.DataFrame) and table_name in ("ISPT", "GEOL"):
-            location_id_col = _get_location_id_column_name(table)
+            location_id_col = location_column(table)
             if location_id_col:
                 tables_with_loca_id[table_name] = (table, location_id_col)
 
@@ -1143,9 +1123,9 @@ def process_borehole(
     geol_location_id_col = None
 
     if "ISPT" in tables and isinstance(tables["ISPT"], pd.DataFrame):
-        ispt_location_id_col = _get_location_id_column_name(tables["ISPT"])
+        ispt_location_id_col = location_column(tables["ISPT"])
     if "GEOL" in tables and isinstance(tables["GEOL"], pd.DataFrame):
-        geol_location_id_col = _get_location_id_column_name(tables["GEOL"])
+        geol_location_id_col = location_column(tables["GEOL"])
 
     # Build column lists, only including location ID column if it exists
     # Copy the constant list (using list()) so we can safely prepend the location ID column.

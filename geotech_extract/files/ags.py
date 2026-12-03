@@ -15,6 +15,9 @@ import pandas as pd
 
 _KINDS_OF_ROW = {"UNIT", "TYPE", "DATA"}
 _MARK_OF_UNITS = "<UNITS>"
+# The heading of the location of a row: that of version 4, then that of
+# version 3.
+_LOCATION_HEADINGS = ("LOCA_ID", "HOLE_ID")
 
 
 class AgsError(Exception):
@@ -117,3 +120,20 @@ def rows_and_units(
         for row in data.to_numpy().tolist()
     ]
     return rows, units
+
+
+def location_column(group: pd.DataFrame) -> str | None:
+    """Name the column of a group that holds the location of each row.
+
+    Parameters
+    ----------
+    group : pd.DataFrame
+        A group of an AGS file, as read.
+
+    Returns
+    -------
+    str or None
+        ``LOCA_ID`` if the group has that column, else ``HOLE_ID`` if it has
+        that one, else None.
+    """
+    return next((name for name in _LOCATION_HEADINGS if name in group.columns), None)
