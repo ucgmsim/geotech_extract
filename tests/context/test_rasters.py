@@ -9,6 +9,7 @@ from geotech_extract.context.rasters import (
     MODEL_COLUMNS,
     ModelRasters,
     sample_band,
+    sample_bands,
     sample_model_columns,
 )
 
@@ -99,3 +100,56 @@ def test_sample_model_columns_without_coordinates_opens_no_raster(tmp_path):
     assert list(out.columns) == MODEL_COLUMNS
     assert out.isna().to_numpy().all()
     assert len(out) == 2
+
+
+def test_the_bands_of_a_raster_are_sampled_in_one_pass(tmp_path):
+    """Each band as alone: its values, and NaN for nodata and out of bounds."""
+    tif = tmp_path / "t.tif"
+    _write_tif(tif, values=(400.0, 0.5))
+    xy = [(1550.0, 5550.0), (1050.0, 5950.0), (999999.0, 999999.0)]
+
+    first, second = sample_bands(tif, xy, [1, 2])
+
+    for sampled, alone in (
+        (first, sample_band(tif, xy, 1)),
+        (second, sample_band(tif, xy, 2)),
+    ):
+        assert sampled[0] == alone[0]
+        assert np.isnan(sampled[1]) and np.isnan(alone[1])
+        assert np.isnan(sampled[2]) and np.isnan(alone[2])
+    assert (first[0], second[0]) == (400.0, 0.5)
+
+
+def test_each_raster_of_the_models_is_opened_once(tmp_path, monkeypatch):
+    rasters = ModelRasters(
+        westerhoff_2018_gwl=tmp_path / "a.tif",
+        nlm_2025_gwd=tmp_path / "b.tif",
+        nlm_2025_gw_std=tmp_path / "c.tif",
+        foster_2019_vs30=tmp_path / "d.tif",
+    )
+    for path in (
+        rasters.westerhoff_2018_gwl,
+        rasters.nlm_2025_gwd,
+        rasters.nlm_2025_gw_std,
+    ):
+        _write_tif(path, values=(1.0,))
+    _write_tif(rasters.foster_2019_vs30, values=(400.0, 0.5))
+    opened = []
+    open_raster = rasterio.open
+
+    def counted(path, *arguments, **options):
+        opened.append(path)
+        return open_raster(path, *arguments, **options)
+
+    monkeypatch.setattr(rasterio, "open", counted)
+
+    sample_model_columns(
+        pd.DataFrame({"nztm_x": [1550.0], "nztm_y": [5550.0]}), rasters
+    )
+
+    assert opened == [
+        rasters.westerhoff_2018_gwl,
+        rasters.nlm_2025_gwd,
+        rasters.nlm_2025_gw_std,
+        rasters.foster_2019_vs30,
+    ]
