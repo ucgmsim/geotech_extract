@@ -17,16 +17,12 @@ from geotech_extract.sync.blobs import (
     Renew,
     md5_of,
 )
-from geotech_extract.sync.client import (
-    KEY_HEADER,
-    Limiter,
-    NotFound,
-    NzgdApi,
-)
+from geotech_extract.sync.client import NotFound, NzgdApi
 from geotech_extract.sync.errors import FailuresInARow, SyncStop
+from geotech_extract.sync.limiter import Limiter
 from geotech_extract.sync.links import LinkedFile, SignedLink
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.transport import Response, Transport, Unsendable
+from geotech_extract.sync.transport import KEY_HEADER, Response, Transport, Unsendable
 from tests.sync.fake_api import (
     KEY,
     FakeNzgd,

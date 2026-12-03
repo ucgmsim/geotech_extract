@@ -1,5 +1,6 @@
 import contextlib
 import json
+import logging
 from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -9,19 +10,22 @@ import pytest
 
 from geotech_extract.sync import transport
 from geotech_extract.sync.client import (
-    BASE_URL,
-    KEY_HEADER,
     MOST_BODY_BYTES,
-    Limiter,
     NotFound,
     NzgdApi,
     Refused,
     sendable_key,
 )
 from geotech_extract.sync.errors import FailuresInARow, SyncStop, UnexpectedAnswer
+from geotech_extract.sync.limiter import Limiter
 from geotech_extract.sync.links import LinkedFile, SignedLink
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.transport import Response, TransportError
+from geotech_extract.sync.transport import (
+    BASE_URL,
+    KEY_HEADER,
+    Response,
+    TransportError,
+)
 from tests.sync.fake_api import (
     KEY,
     START,
@@ -180,6 +184,25 @@ def test_a_hold_off_delays_the_next_request_of_a_new_limiter_too(
 
         assert time.sleeps == [290.0]
         assert store.request_times(0.0) == [START + 300.0]
+
+
+def test_the_limiters_wait_is_logged_by_the_clients_logger_as_it_was(
+    store: Store, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A run's log names the logger of each line: the limiter's lines keep the
+    # client's, whose module it was in.
+    caplog.set_level(logging.DEBUG, logger="geotech_extract.sync")
+    time = FakeTime()
+    store.set_not_before(START + 5.0)
+
+    Limiter(store, clock=time.clock, sleep=time.sleep).wait()
+
+    assert [(record.name, record.getMessage()) for record in caplog.records] == [
+        (
+            "geotech_extract.sync.client",
+            "waiting 5 s before the next request to the API, as it asked",
+        )
+    ]
 
 
 def test_a_hold_off_in_the_past_delays_nothing(store: Store) -> None:

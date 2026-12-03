@@ -24,8 +24,8 @@ from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from urllib.parse import urlsplit
 
-from geotech_extract.sync.client import BASE_URL
 from geotech_extract.sync.transport import (
+    BASE_URL,
     Response,
     Transport,
     TransportError,

@@ -25,9 +25,10 @@ from geotech_extract.credentials import get_secret, redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.logs import RedactingFormatter
 from geotech_extract.sync import model, plan
-from geotech_extract.sync.client import Limiter, NzgdApi, sendable_key
+from geotech_extract.sync.client import NzgdApi, sendable_key
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
 from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.limiter import Limiter
 from geotech_extract.sync.listing import EVENT_LISTED
 from geotech_extract.sync.model import Action, Run
 from geotech_extract.sync.store import Store, StoreError

@@ -77,10 +77,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from geotech_extract.sync.backoff import FailureRow
-from geotech_extract.sync.client import BASE_URL
 from geotech_extract.sync.links import SignedLink
 from geotech_extract.sync.part import READ_BYTES, Part
 from geotech_extract.sync.transport import (
+    BASE_URL,
     MOST_DIGITS,
     Transport,
     TransportError,

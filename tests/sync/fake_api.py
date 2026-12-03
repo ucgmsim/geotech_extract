@@ -42,9 +42,15 @@ from pathlib import PurePosixPath
 from typing import Any, Protocol
 from urllib.parse import parse_qsl, urlsplit
 
-from geotech_extract.sync.client import BASE_URL, KEY_HEADER, Limiter, NzgdApi
+from geotech_extract.sync.client import NzgdApi
+from geotech_extract.sync.limiter import Limiter
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.transport import Response, TransportError
+from geotech_extract.sync.transport import (
+    BASE_URL,
+    KEY_HEADER,
+    Response,
+    TransportError,
+)
 
 KEY = "made-up-key-for-the-tests"
 """The key a FakeNzgd accepts unless it is given another."""

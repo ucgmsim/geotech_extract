@@ -10,8 +10,9 @@ from typing import Any
 
 import pytest
 
-from geotech_extract.sync.client import BASE_URL, KEY_HEADER
 from geotech_extract.sync.transport import (
+    BASE_URL,
+    KEY_HEADER,
     MOST_DIGITS,
     TransportError,
     Unsendable,

@@ -44,8 +44,13 @@ from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlsplit
 
 from geotech_extract.sync.blobs import Blobs
-from geotech_extract.sync.client import BASE_URL, KEY_HEADER
-from geotech_extract.sync.transport import Response, Transport, TransportError
+from geotech_extract.sync.transport import (
+    BASE_URL,
+    KEY_HEADER,
+    Response,
+    Transport,
+    TransportError,
+)
 from tests.sync.fake_api import FakeNzgd, FakeResponse, FakeTime, Request
 
 HOST = "madeup.blob.core.windows.net"

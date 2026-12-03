@@ -21,7 +21,7 @@ import pytest
 
 from geotech_extract.sync import check, common, fetch, model
 from geotech_extract.sync.blobs import Blobs
-from geotech_extract.sync.client import Limiter, NzgdApi, Refused
+from geotech_extract.sync.client import NzgdApi, Refused
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.fetch import (
     EVENT_EMPTY,
@@ -34,6 +34,7 @@ from geotech_extract.sync.fetch import (
     sweep,
 )
 from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.limiter import Limiter
 from geotech_extract.sync.model import Action, Fetched, KnownFile, Run
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import Response

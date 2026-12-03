@@ -23,6 +23,11 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import IO, Any, Protocol
 from urllib.parse import urlsplit
 
+BASE_URL = "https://api.nzgd.org.nz/v1"
+"""Where NZGD's API is."""
+KEY_HEADER = "NZGD-Subscription-Key"
+"""The request header that carries the API key."""
+
 MOST_DIGITS = 20
 """The most digits of a number in a header that a client reads (``Content-Length``,
 ``Retry-After``): one of more is an answer not expected, refused before ``int``
