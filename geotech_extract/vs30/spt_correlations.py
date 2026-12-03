@@ -18,6 +18,7 @@ import math
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from geotech_extract.vs30.checks import require_finite
 from geotech_extract.vs30.spt import (
     CLAY,
     GRAVEL,
@@ -106,8 +107,8 @@ def brandenberg_2010(n60: float, effective_stress_kpa: float, group: str) -> flo
         If N60 or the stress is not a finite number above 0, or the group is
         not one of the three.
     """
-    _check_positive(n60, "N60")
-    _check_positive(effective_stress_kpa, "The effective stress")
+    require_finite(n60, "N60", above_zero=True)
+    require_finite(effective_stress_kpa, "The effective stress", above_zero=True)
     if group not in BRANDENBERG_COEFFICIENTS:
         raise ValueError(
             f"The group {group!r} is not one of Brandenberg et al.'s: "
@@ -157,16 +158,12 @@ def kwak_2015(
         number above 0 (of 0 or more where N is 0); if the stress is not a
         finite number above 0; or if the group is not one of the seven.
     """
-    if not (math.isfinite(n_value) and n_value >= 0):
-        raise ValueError(
-            f"The blow count N must be a finite number of 0 or more, not {n_value}."
-        )
+    require_finite(n_value, "The blow count N", above_zero=False)
     if n_value == 0:
-        if not (math.isfinite(n60) and n60 >= 0):
-            raise ValueError(f"N60 must be a finite number of 0 or more, not {n60}.")
+        require_finite(n60, "N60", above_zero=False)
     else:
-        _check_positive(n60, "N60")
-    _check_positive(effective_stress_kpa, "The effective stress")
+        require_finite(n60, "N60", above_zero=True)
+    require_finite(effective_stress_kpa, "The effective stress", above_zero=True)
     if group not in KWAK_COEFFICIENTS:
         raise ValueError(
             f"The group {group!r} is not one of Kwak et al.'s: "
@@ -182,22 +179,3 @@ def kwak_2015(
         return math.exp(b0 + b2 * log_stress)
     b0, b1, b2 = KWAK_COEFFICIENTS[group]
     return math.exp(b0 + b1 * math.log(n60) + b2 * log_stress)
-
-
-def _check_positive(value: float, what: str) -> None:
-    """Refuse a value that is not a finite number above 0.
-
-    Parameters
-    ----------
-    value : float
-        The value.
-    what : str
-        What the value is, to begin the message.
-
-    Raises
-    ------
-    ValueError
-        If the value is not a finite number above 0.
-    """
-    if not (math.isfinite(value) and value > 0):
-        raise ValueError(f"{what} must be a finite number above 0, not {value}.")

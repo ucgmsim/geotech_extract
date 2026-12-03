@@ -30,6 +30,8 @@ from types import MappingProxyType
 
 import numpy as np
 
+from geotech_extract.vs30.checks import require_finite
+
 DIRECT = "direct"
 BOORE_2004 = "boore_2004"
 BOORE_2011 = "boore_2011"
@@ -174,11 +176,7 @@ def time_averaged_velocity(
         )
     if not np.all(np.isfinite(vs_m_per_s) & (vs_m_per_s > 0)):
         raise ValueError("Every Vs of a profile must be a finite number above 0.")
-    if not (math.isfinite(to_depth_m) and to_depth_m > 0):
-        raise ValueError(
-            "The depth of the average must be a finite number above 0, "
-            f"not {to_depth_m}."
-        )
+    require_finite(to_depth_m, "The depth of the average", above_zero=True)
     midpoints_m = (depth_m[:-1] + depth_m[1:]) / 2
     tops_m = np.minimum(np.concatenate(([0.0], midpoints_m)), to_depth_m)
     bottoms_m = np.minimum(np.concatenate((midpoints_m, [to_depth_m])), to_depth_m)
@@ -248,11 +246,7 @@ def vs30_of(
     _check_depths(depth_m)
     if min_readings < 1:
         raise ValueError(f"min_readings must be 1 or more, not {min_readings}.")
-    if not (math.isfinite(profile_ln_stddev) and profile_ln_stddev >= 0):
-        raise ValueError(
-            "profile_ln_stddev must be a finite number of 0 or more, "
-            f"not {profile_ln_stddev}."
-        )
+    require_finite(profile_ln_stddev, "profile_ln_stddev", above_zero=False)
     usable = np.isfinite(vs_m_per_s) & (vs_m_per_s > 0)
     in_order = np.argsort(depth_m[usable], kind="stable")
     depth_m = depth_m[usable][in_order]

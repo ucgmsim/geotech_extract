@@ -26,6 +26,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from geotech_extract.vs30.checks import require_finite
 from geotech_extract.vs30.cone import WATER_UNIT_WEIGHT_KN_PER_M3
 
 SAND, SILT, CLAY, GRAVEL = "sand", "silt", "clay", "gravel"
@@ -139,7 +140,7 @@ class Layer:
             are not a tuple of one or more names, or the bottom is given and
             is not a finite number at or below the top.
         """
-        _check_depth(self.top_m, "The top of a layer")
+        require_finite(self.top_m, "The top of a layer", above_zero=False)
         if not (
             isinstance(self.soil_types, tuple)
             and self.soil_types
@@ -222,7 +223,7 @@ def soil_type_at(depth_m: float, layers: Iterable[Layer]) -> tuple[str | None, b
     ValueError
         If the depth is not a finite number of 0 or more.
     """
-    _check_depth(depth_m, "The depth")
+    require_finite(depth_m, "The depth", above_zero=False)
     ordered = _in_order(layers)
     index = _index_of_the_layer_at(depth_m, ordered)
     if index < 0:
@@ -265,7 +266,7 @@ def place_in_the_log(depth_m: float, layers: Iterable[Layer]) -> PlaceInTheLog:
         If the depth is not a finite number of 0 or more, or there are no
         layers.
     """
-    _check_depth(depth_m, "The depth")
+    require_finite(depth_m, "The depth", above_zero=False)
     ordered = _in_order(layers)
     if not ordered:
         raise ValueError("A log of no layers has no place for a depth.")
@@ -330,7 +331,7 @@ def effective_stress_at_kpa(
         layers) has no unit weights.
     """
     layers = tuple(layers)
-    _check_depth(depth_m, "The depth")
+    require_finite(depth_m, "The depth", above_zero=False)
     if not math.isfinite(water_depth_m):
         raise ValueError(
             f"The depth of the water must be a finite number, not {water_depth_m}."
@@ -411,44 +412,16 @@ def n60(
         If N or the depth is not a finite number of 0 or more, or the energy
         ratio or the diameter is not a finite number above 0.
     """
-    if not (math.isfinite(n_value) and n_value >= 0):
-        raise ValueError(f"N must be a finite number of 0 or more, not {n_value}.")
-    _check_depth(depth_m, "The depth of a test")
-    if not (math.isfinite(energy_ratio_percent) and energy_ratio_percent > 0):
-        raise ValueError(
-            "The energy ratio must be a finite number above 0, "
-            f"not {energy_ratio_percent}."
-        )
-    if not (math.isfinite(borehole_diameter_mm) and borehole_diameter_mm > 0):
-        raise ValueError(
-            "The borehole diameter must be a finite number above 0, "
-            f"not {borehole_diameter_mm}."
-        )
+    require_finite(n_value, "N", above_zero=False)
+    require_finite(depth_m, "The depth of a test", above_zero=False)
+    require_finite(energy_ratio_percent, "The energy ratio", above_zero=True)
+    require_finite(borehole_diameter_mm, "The borehole diameter", above_zero=True)
     energy_factor = energy_ratio_percent / _REFERENCE_ENERGY_RATIO_PERCENT
     borehole_factor = _BOREHOLE_DIAMETER_FACTORS[
         bisect.bisect_right(_BOREHOLE_DIAMETER_FROM_MM, borehole_diameter_mm)
     ]
     rod_factor = _ROD_LENGTH_FACTORS[bisect.bisect_right(_ROD_LENGTH_FROM_M, depth_m)]
     return n_value * energy_factor * borehole_factor * rod_factor
-
-
-def _check_depth(depth_m: float, what: str) -> None:
-    """Refuse a depth that is not a finite number of 0 or more.
-
-    Parameters
-    ----------
-    depth_m : float
-        The depth.
-    what : str
-        What the depth is, to begin the message.
-
-    Raises
-    ------
-    ValueError
-        If the depth is not a finite number of 0 or more.
-    """
-    if not (math.isfinite(depth_m) and depth_m >= 0):
-        raise ValueError(f"{what} must be a finite number of 0 or more, not {depth_m}.")
 
 
 def _in_order(layers: Iterable[Layer]) -> list[Layer]:
