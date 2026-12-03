@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from geotech_extract.sync.part import READ_BYTES, Part
+from geotech_extract.sync.part import Part
+from geotech_extract.sync.transport import READ_BYTES
 from tests.sync.fake_api import FakeResponse
 from tests.sync.fake_blobs import md5_text
 

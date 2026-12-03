@@ -78,10 +78,11 @@ from urllib.parse import urlsplit
 
 from geotech_extract.sync.backoff import FailureRow
 from geotech_extract.sync.links import SignedLink
-from geotech_extract.sync.part import READ_BYTES, Part
+from geotech_extract.sync.part import Part
 from geotech_extract.sync.transport import (
     BASE_URL,
     MOST_DIGITS,
+    READ_BYTES,
     Transport,
     TransportError,
     Unsendable,

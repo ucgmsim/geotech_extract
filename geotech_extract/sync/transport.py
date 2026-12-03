@@ -28,6 +28,8 @@ BASE_URL = "https://api.nzgd.org.nz/v1"
 KEY_HEADER = "NZGD-Subscription-Key"
 """The request header that carries the API key."""
 
+READ_BYTES = 2**20
+"""How much of a body is read at a time, at most."""
 MOST_DIGITS = 20
 """The most digits of a number in a header that a client reads (``Content-Length``,
 ``Retry-After``): one of more is an answer not expected, refused before ``int``

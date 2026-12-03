@@ -70,6 +70,7 @@ from geotech_extract.sync.transport import (
     BASE_URL,
     KEY_HEADER,
     MOST_DIGITS,
+    READ_BYTES,
     Response,
     Transport,
     TransportError,
@@ -84,8 +85,6 @@ PAGE_SIZE = 50
 """How many records a page asks for: the most the API gives."""
 MOST_BODY_BYTES = 64 * 2**20
 """The longest body of an answer that the client reads: 64 MB."""
-_READ_BYTES = 2**20
-"""How much of a body is read at a time, at most."""
 
 _RATE_LIMIT_WAIT = 300.0
 """How long to wait after a 429, in seconds, unless ``Retry-After`` says longer."""
@@ -693,7 +692,7 @@ def _body(answer: Response, request: str) -> bytes:
     """
     chunks: list[bytes] = []
     length = 0
-    while chunk := answer.read(min(_READ_BYTES, MOST_BODY_BYTES + 1 - length)):
+    while chunk := answer.read(min(READ_BYTES, MOST_BODY_BYTES + 1 - length)):
         length += len(chunk)
         if length > MOST_BODY_BYTES:
             chunks.clear()

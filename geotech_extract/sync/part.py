@@ -13,10 +13,7 @@ import os
 from pathlib import Path
 from typing import BinaryIO
 
-from geotech_extract.sync.transport import Response
-
-READ_BYTES = 2**20
-"""How much of a body is read at a time, at most."""
+from geotech_extract.sync.transport import READ_BYTES, Response
 
 
 class Part:
@@ -46,6 +43,10 @@ class Part:
         self.etag: str | None = None
         self.md5: str | None = None
         self.have = 0
+        self._reset_hashes()
+
+    def _reset_hashes(self) -> None:
+        """Begin the hashes of what is written anew, from nothing."""
         self._sha256 = hashlib.sha256()
         self._md5 = hashlib.md5(usedforsecurity=False)
 
@@ -106,8 +107,7 @@ class Part:
             self._file.truncate()
         self.length, self.etag, self.md5 = length, etag, md5
         self.have = 0
-        self._sha256 = hashlib.sha256()
-        self._md5 = hashlib.md5(usedforsecurity=False)
+        self._reset_hashes()
 
     def take(self, answer: Response) -> bool:
         """Write the body of an answer until the blob's length is had.

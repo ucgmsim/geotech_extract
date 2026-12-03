@@ -46,6 +46,23 @@ _EXTENSION = re.compile(r"[A-Za-z0-9]{1,10}")
 """The extension of a listed name that a file named by its id keeps."""
 
 
+def _kept(character: str) -> bool:
+    """Tell whether the rule keeps a character of a listed name.
+
+    Parameters
+    ----------
+    character : str
+        The character.
+
+    Returns
+    -------
+    bool
+        True for a letter or a digit (``str.isalnum``), a space, ``-``,
+        ``_`` or ``.``.
+    """
+    return character.isalnum() or character in _KEPT
+
+
 def _utf_8_bytes(name: str) -> int:
     """Count the bytes of a name in UTF-8.
 
@@ -104,9 +121,7 @@ def cleaned(name: str) -> str:
         If what is left is empty, ``.`` or ``..``, ends in ``.part``, or is
         longer than :data:`MOST_NAME_BYTES` (239) in UTF-8.
     """
-    kept = "".join(
-        character for character in name if character.isalnum() or character in _KEPT
-    ).rstrip()
+    kept = "".join(character for character in name if _kept(character)).rstrip()
     size = _utf_8_bytes(kept)
     if size > MOST_NAME_BYTES:
         raise UnstorableName(
@@ -143,9 +158,7 @@ def _with_id(name: str, file_id: str) -> str:
     """
     stem, suffix = os.path.splitext(name)
     named = f"{stem}.{file_id[:_ID_CHARACTERS]}{suffix}"
-    if not _storable(named) or any(
-        not (character.isalnum() or character in _KEPT) for character in named
-    ):
+    if not _storable(named) or not all(_kept(character) for character in named):
         raise UnstorableName(
             f"file {file_id} cannot be stored: its name {name!r} is taken, and its"
             f" id makes it {named!r}, which the rule would not keep"
