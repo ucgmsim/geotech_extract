@@ -1,0 +1,357 @@
+"""What the SPT correlations of Vs need of one borehole.
+
+Three quantities of a test: its blow count corrected to an energy ratio of
+60 %, N60, by the corrections of Youd and Idriss (2001, Table 2, p. 300); the
+soil type that stands for the layer of the borehole's log the test lies in,
+and the soil group of that type in each correlation (Kwak et al. 2015, p.
+1921; Brandenberg et al. 2010, Table 4.1); and the vertical effective stress
+at a depth, summed layer by layer from the unit weights of the log's soil
+types. Every stress here is in kPa.
+"""
+
+import bisect
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from types import MappingProxyType
+
+from geotech_extract.vs30.cone import WATER_UNIT_WEIGHT_KN_PER_M3
+
+SAND, SILT, CLAY, GRAVEL = "sand", "silt", "clay", "gravel"
+
+# The four soils the old code knew, finest first: of a layer that names
+# several soils, the finest of these that it names stands for it.
+_FINEST_FIRST = (CLAY, SILT, SAND, GRAVEL)
+
+# Kwak et al. (2015), p. 1921: seven soil groups, (1) rock, (2) gravel and
+# gravelly soil, (3) sand and sandy soil, (4) silt, (5) clay and volcanic ash
+# clay, (6) organic soil and peat, (7) surface soil and fill soil; each of the
+# soil types of the database in its group.
+KWAK_GROUP_OF: Mapping[str, str] = MappingProxyType(
+    {
+        "sandstone": "rock",
+        "siltstone": "rock",
+        "basalt": "rock",
+        GRAVEL: GRAVEL,
+        "cobbles": GRAVEL,
+        "boulders": GRAVEL,
+        SAND: SAND,
+        SILT: SILT,
+        CLAY: CLAY,
+        "ash": CLAY,
+        "peat": "organic",
+        "topsoil": "fill",
+        "asphalt": "fill",
+        "concrete": "fill",
+    }
+)
+
+# Brandenberg et al. (2010), Table 4.1: sand, silt and clay were fitted, and
+# gravel was too seldom met to be; every soil type but sand and silt takes
+# clay.
+BRANDENBERG_GROUP_OF: Mapping[str, str] = MappingProxyType(
+    {soil: soil if soil in (SAND, SILT) else CLAY for soil in KWAK_GROUP_OF}
+)
+
+# Youd and Idriss (2001), Table 2, p. 300.
+_REFERENCE_ENERGY_RATIO_PERCENT = 60.0
+# CR by rod length: < 3 m 0.75, 3-4 m 0.8, 4-6 m 0.85, 6-10 m 0.95, 10-30 m
+# 1.0. The rod length is taken as the test's depth, as the old code took it,
+# and 1.0 holds below 30 m too.
+_ROD_LENGTH_FROM_M = (3.0, 4.0, 6.0, 10.0)
+_ROD_LENGTH_FACTORS = (0.75, 0.8, 0.85, 0.95, 1.0)
+# CB: 1.0 for 65-115 mm, 1.05 for 150 mm, 1.15 for 200 mm. A diameter takes
+# the factor of the nearest of the three sizes (the plan's ruling D5): under
+# 133 mm 1.0, from 133 to under 175 mm 1.05, from 175 mm 1.15.
+_BOREHOLE_DIAMETER_FROM_MM = (133.0, 175.0)
+_BOREHOLE_DIAMETER_FACTORS = (1.0, 1.05, 1.15)
+
+
+@dataclass(frozen=True)
+class Layer:
+    """A layer of a borehole's log.
+
+    A layer runs from its top to the top of the next layer of the log; the
+    last runs on downward.
+
+    Parameters
+    ----------
+    top_m : float
+        The depth of the layer's top: a finite number, 0 or more.
+    soil_types : tuple[str, ...]
+        The soil types the log names for the layer, one or several.
+
+    Raises
+    ------
+    ValueError
+        If the top is not a finite number of 0 or more, or the soil types
+        are not a tuple of one or more names.
+    """
+
+    top_m: float
+    soil_types: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        """Refuse a layer that cannot be used.
+
+        Raises
+        ------
+        ValueError
+            If the top is not a finite number of 0 or more, or the soil
+            types are not a tuple of one or more names.
+        """
+        _check_depth(self.top_m, "The top of a layer")
+        if not (
+            isinstance(self.soil_types, tuple)
+            and self.soil_types
+            and all(isinstance(soil, str) for soil in self.soil_types)
+        ):
+            raise ValueError(
+                "The soil types of a layer must be a tuple of one or more names, "
+                f"not {self.soil_types!r}."
+            )
+
+
+def soil_type_at(depth_m: float, layers: Sequence[Layer]) -> tuple[str | None, bool]:
+    """Give the soil type that stands for the layer a depth lies in.
+
+    A layer runs from its top to the next layer's top, so a depth on a top
+    lies in the layer below it; the last layer runs on downward, and a depth
+    above the first layer's top lies in no layer. The layers may be given in
+    any order of top; of two with one top, the later given stands.
+
+    Of a layer that names one soil type, that type stands for it. Of a layer
+    that names several, the finest of clay, silt, sand and gravel that it
+    names, in that order; another material only when it names none of the
+    four, and then the first it names.
+
+    Parameters
+    ----------
+    depth_m : float
+        The depth: a finite number, 0 or more.
+    layers : Sequence[Layer]
+        The layers of the borehole's log; none if it has no log.
+
+    Returns
+    -------
+    tuple[str | None, bool]
+        The soil type that stands for the layer the depth lies in, None if it
+        lies in no layer; and whether that layer names more than one soil
+        type (a type named twice counts once).
+
+    Raises
+    ------
+    ValueError
+        If the depth is not a finite number of 0 or more.
+    """
+    _check_depth(depth_m, "The depth")
+    ordered = _in_order(layers)
+    tops = [layer.top_m for layer in ordered]
+    index = bisect.bisect_right(tops, depth_m) - 1
+    if index < 0:
+        return None, False
+    soil_types = ordered[index].soil_types
+    return _standing_soil_type(soil_types), len(set(soil_types)) > 1
+
+
+def effective_stress_at_kpa(
+    depth_m: float,
+    layers: Sequence[Layer],
+    *,
+    water_depth_m: float,
+    unit_weights: Mapping[str, tuple[float, float]],
+) -> float:
+    """Give the vertical effective stress at a depth of a borehole.
+
+    The total stress is summed layer by layer from the surface: the
+    unsaturated unit weight above the water, the saturated below it, a
+    layer the water cuts split there. A layer weighs as the soil type that
+    stands for it (``soil_type_at``). The pore pressure, ``9.81 (z - water
+    depth)`` below the water and 0 above it, is taken off. The layers may be
+    given in any order of top; of two with one top, the later given stands.
+    The first layer's weight is taken from the surface down to its top (a
+    log given by its layers' tops leaves no other stretch outside a layer);
+    with no layers, the soil is clay throughout. Water standing above the
+    ground is not modelled.
+
+    Parameters
+    ----------
+    depth_m : float
+        The depth: a finite number, 0 or more.
+    layers : Sequence[Layer]
+        The layers of the borehole's log; none if it has no log.
+    water_depth_m : float
+        The depth of the water table below the surface: a finite number, 0
+        or more.
+    unit_weights : Mapping[str, tuple[float, float]]
+        For each soil type, the unsaturated and the saturated unit weight,
+        in kN/m3.
+
+    Returns
+    -------
+    float
+        The vertical effective stress, in kPa.
+
+    Raises
+    ------
+    ValueError
+        If the depth or the depth of the water is not a finite number of 0
+        or more, or a soil type the layers name (clay, where there are no
+        layers) has no unit weights.
+    """
+    _check_depth(depth_m, "The depth")
+    if not math.isfinite(water_depth_m):
+        raise ValueError(
+            f"The depth of the water must be a finite number, not {water_depth_m}."
+        )
+    if water_depth_m < 0:
+        raise ValueError(
+            "A depth of the water below 0 is not modelled (water standing above "
+            f"the ground); the depth given is {water_depth_m} m."
+        )
+    named = (
+        {soil for layer in layers for soil in layer.soil_types} if layers else {CLAY}
+    )
+    without_weights = sorted(named - set(unit_weights))
+    if without_weights:
+        raise ValueError(
+            "These soil types have no unit weights: " + ", ".join(without_weights) + "."
+        )
+
+    ordered = _in_order(layers)
+    if ordered:
+        soil_types = [_standing_soil_type(layer.soil_types) for layer in ordered]
+        # The first layer is taken up to the surface.
+        tops = [0.0] + [layer.top_m for layer in ordered[1:]]
+    else:
+        soil_types = [CLAY]
+        tops = [0.0]
+    bottoms = [*tops[1:], math.inf]
+
+    total_stress_kpa = 0.0
+    for top_m, bottom_m, soil_type in zip(tops, bottoms, soil_types, strict=True):
+        if top_m >= depth_m:
+            break
+        bottom_m = min(bottom_m, depth_m)
+        unsaturated, saturated = unit_weights[soil_type]
+        above_water_m = max(0.0, min(bottom_m, water_depth_m) - top_m)
+        below_water_m = max(0.0, bottom_m - max(top_m, water_depth_m))
+        total_stress_kpa += unsaturated * above_water_m + saturated * below_water_m
+    pore_pressure_kpa = WATER_UNIT_WEIGHT_KN_PER_M3 * max(0.0, depth_m - water_depth_m)
+    return total_stress_kpa - pore_pressure_kpa
+
+
+def n60(
+    n_value: float,
+    depth_m: float,
+    *,
+    energy_ratio_percent: float,
+    borehole_diameter_mm: float,
+) -> float:
+    """Correct a test's blow count to an energy ratio of 60 %.
+
+    ``N60 = N (ER/60) CB CR`` by Youd and Idriss (2001), Table 2, p. 300
+    (the audit, section 14). CR is the table's rod-length factor, the rod
+    length taken as the test's depth: 0.75 under 3 m, 0.8 from 3 m, 0.85
+    from 4 m, 0.95 from 6 m, 1.0 from 10 m. CB is the factor of the nearest
+    of the table's three borehole diameters (the plan's ruling D5): 1.0
+    under 133 mm, 1.05 from 133 mm, 1.15 from 175 mm. There is no sampler
+    correction and no overburden correction, and the result is not rounded.
+
+    Parameters
+    ----------
+    n_value : float
+        The blow count N: a finite number, 0 or more.
+    depth_m : float
+        The depth of the test: a finite number, 0 or more.
+    energy_ratio_percent : float
+        The energy ratio of the hammer: a finite number above 0.
+    borehole_diameter_mm : float
+        The diameter of the borehole: a finite number above 0.
+
+    Returns
+    -------
+    float
+        N60.
+
+    Raises
+    ------
+    ValueError
+        If N or the depth is not a finite number of 0 or more, or the energy
+        ratio or the diameter is not a finite number above 0.
+    """
+    if not (math.isfinite(n_value) and n_value >= 0):
+        raise ValueError(f"N must be a finite number of 0 or more, not {n_value}.")
+    _check_depth(depth_m, "The depth of a test")
+    if not (math.isfinite(energy_ratio_percent) and energy_ratio_percent > 0):
+        raise ValueError(
+            "The energy ratio must be a finite number above 0, "
+            f"not {energy_ratio_percent}."
+        )
+    if not (math.isfinite(borehole_diameter_mm) and borehole_diameter_mm > 0):
+        raise ValueError(
+            "The borehole diameter must be a finite number above 0, "
+            f"not {borehole_diameter_mm}."
+        )
+    energy_factor = energy_ratio_percent / _REFERENCE_ENERGY_RATIO_PERCENT
+    borehole_factor = _BOREHOLE_DIAMETER_FACTORS[
+        bisect.bisect_right(_BOREHOLE_DIAMETER_FROM_MM, borehole_diameter_mm)
+    ]
+    rod_factor = _ROD_LENGTH_FACTORS[bisect.bisect_right(_ROD_LENGTH_FROM_M, depth_m)]
+    return n_value * energy_factor * borehole_factor * rod_factor
+
+
+def _check_depth(depth_m: float, what: str) -> None:
+    """Refuse a depth that is not a finite number of 0 or more.
+
+    Parameters
+    ----------
+    depth_m : float
+        The depth.
+    what : str
+        What the depth is, to begin the message.
+
+    Raises
+    ------
+    ValueError
+        If the depth is not a finite number of 0 or more.
+    """
+    if not (math.isfinite(depth_m) and depth_m >= 0):
+        raise ValueError(f"{what} must be a finite number of 0 or more, not {depth_m}.")
+
+
+def _in_order(layers: Sequence[Layer]) -> list[Layer]:
+    """Put a log's layers in order of top, the later of two with one top kept.
+
+    Parameters
+    ----------
+    layers : Sequence[Layer]
+        The layers, in any order.
+
+    Returns
+    -------
+    list[Layer]
+        One layer a top, in order of top.
+    """
+    by_top = {layer.top_m: layer for layer in layers}
+    return [by_top[top_m] for top_m in sorted(by_top)]
+
+
+def _standing_soil_type(soil_types: tuple[str, ...]) -> str:
+    """Give the soil type that stands for a layer.
+
+    Parameters
+    ----------
+    soil_types : tuple[str, ...]
+        The soil types the log names for the layer, one or more.
+
+    Returns
+    -------
+    str
+        The finest of clay, silt, sand and gravel named; the first named if
+        none of the four is.
+    """
+    for soil_type in _FINEST_FIRST:
+        if soil_type in soil_types:
+            return soil_type
+    return soil_types[0]

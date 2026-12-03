@@ -1,6 +1,12 @@
 """Make up soundings and boreholes for the tests of the Vs30 step."""
 
+from collections.abc import Mapping
+
 import numpy as np
+
+from geotech_extract.config import load_defaults
+from geotech_extract.parameters import vs30_parameters
+from geotech_extract.vs30.spt import Layer
 
 
 def uniform_sounding(
@@ -46,3 +52,36 @@ def uniform_sounding(
         "fs_mpa": np.full(depth.size, fs_mpa),
         "u2_mpa": np.full(depth.size, u2_mpa),
     }
+
+
+def default_unit_weights() -> Mapping[str, tuple[float, float]]:
+    """Give the unit weights of the soil types as the package's defaults hold them.
+
+    Returns
+    -------
+    Mapping[str, tuple[float, float]]
+        For each of the 14 soil types the database allows, the unsaturated
+        and the saturated unit weight, in kN/m3.
+    """
+    defaults = load_defaults()["parameters"]
+    return vs30_parameters(defaults).soil_unit_weights_kn_per_m3
+
+
+def soil_log(*layers: tuple[float, str | tuple[str, ...]]) -> list[Layer]:
+    """Make a borehole's log of soil layers.
+
+    Parameters
+    ----------
+    *layers : tuple[float, str | tuple[str, ...]]
+        Each layer's top in m and the soil type, or the soil types, its log
+        names, in the order the layers are to be given.
+
+    Returns
+    -------
+    list[Layer]
+        The layers, in the order given.
+    """
+    return [
+        Layer(top_m, (soils,) if isinstance(soils, str) else soils)
+        for top_m, soils in layers
+    ]
