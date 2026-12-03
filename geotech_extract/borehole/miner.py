@@ -46,40 +46,15 @@ from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
 
 
-def extract_pdf_text_objects(lt_objs: list[Any]) -> Generator[TextObject, None, None]:
-    """Recursively extract text objects from PDF layout elements.
-
-    Parameters
-    ----------
-    lt_objs : list[Any]
-        A list of PDF layout objects.
-
-    Yields
-    ------
-    TextObject
-        Extracted text objects with positional and text data.
-
-    """
-    for obj in lt_objs:
-        if isinstance(obj, (LTTextBoxHorizontal, LTTextBoxVertical)):
-            yield TextObject(
-                y0=obj.y0,
-                y1=obj.y1,
-                x0=obj.x0,
-                x1=obj.x1,
-                text=obj.get_text(),
-            )
-        elif isinstance(obj, LTFigure):
-            yield from extract_pdf_text_objects(obj._objs)
-
-
-def text_lines(lt_objs: list[Any]) -> list[pdf_log.TextLine]:
+def text_lines(
+    blocks: Iterable[LTTextBoxHorizontal | LTTextBoxVertical],
+) -> list[pdf_log.TextLine]:
     """List the lines of text of a PDF page.
 
     Parameters
     ----------
-    lt_objs : list[Any]
-        The layout objects of one page.
+    blocks : Iterable[LTTextBoxHorizontal | LTTextBoxVertical]
+        The blocks of text of one page (see :func:`_blocks`).
 
     Returns
     -------
@@ -91,7 +66,7 @@ def text_lines(lt_objs: list[Any]) -> list[pdf_log.TextLine]:
 
     """
     lines = []
-    for number, block in enumerate(_blocks(lt_objs)):
+    for number, block in enumerate(blocks):
         if isinstance(block, LTTextBoxVertical):
             lines.append(
                 pdf_log.TextLine(
@@ -228,12 +203,24 @@ def process_borehole(
         for page in PDFPage.create_pages(document):
             interpreter.process_page(page)
             layout = device.get_result()
+            # The blocks of text of the page, each as a text object for the
+            # search of the hammer efficiency and as lines for the log.
+            blocks = list(_blocks(layout._objs))
             page_text_objects = sorted(
-                extract_pdf_text_objects(layout._objs),
+                (
+                    TextObject(
+                        y0=block.y0,
+                        y1=block.y1,
+                        x0=block.x0,
+                        x1=block.x1,
+                        text=block.get_text(),
+                    )
+                    for block in blocks
+                ),
                 key=lambda obj: (obj.y0, obj.x0),
             )
             text_objects.append(page_text_objects)
-            lines.append(text_lines(layout._objs))
+            lines.append(text_lines(blocks))
 
     return _analyze_text_objects(
         text_objects, lines, report, borehole_id, efficiency_bounds, name, final_depth

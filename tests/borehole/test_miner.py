@@ -1106,7 +1106,8 @@ def _objects_and_text(
         for page in PDFPage.create_pages(document):
             interpreter.process_page(page)
             text.extend(
-                line.text for line in miner.text_lines(device.get_result()._objs)
+                line.text
+                for line in miner.text_lines(miner._blocks(device.get_result()._objs))
             )
     return objects, text
 
