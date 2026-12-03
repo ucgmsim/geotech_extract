@@ -53,6 +53,139 @@ def test_the_sql_in_the_package_is_the_sql_of_the_shape() -> None:
     assert packaged == "\n\n".join(schema.statements()) + "\n"
 
 
+def _as_kept(statement: str) -> str:
+    """Give a statement as SQLite keeps it: without the comment above it or its ``;``."""
+    lines = [line for line in statement.splitlines() if not line.startswith("-- ")]
+    return "\n".join(lines).removesuffix(";")
+
+
+@pytest.mark.parametrize("role", schema.ROLES)
+def test_create_makes_what_it_made_before(tmp_path: Path, role: str) -> None:
+    """A database of a released role is made of the statements of its role, and no other.
+
+    ``create`` became one call of ``create_shaped``; the SQL of every table,
+    index and view it makes, read back from the database, is still
+    ``statements(role)``, in its order.
+    """
+    path = tmp_path / "a.db"
+    schema.create(path, role, BUILD)
+    connection = sqlite3.connect(path)
+
+    kept = [
+        sql
+        for (sql,) in connection.execute(
+            "select sql from sqlite_master where sql is not null order by rowid"
+        )
+    ]
+
+    assert kept == [_as_kept(statement) for statement in schema.statements(role)]
+
+
+# A shape of its own, as the file of an optional step has: one table of its
+# own and the three by which a database describes itself, with a role column
+# that holds the shape's own roles.
+_NOTE = shape.Table(
+    "note",
+    "A note.",
+    (
+        shape.Column("note_id", "INTEGER", "The number of the note.", nullable=False),
+        shape.Column(
+            "colour", "TEXT", "The colour of the note.", words=("red", "blue")
+        ),
+        shape.Column("length_m", "REAL", "How long the note is.", "m"),
+    ),
+    key=("note_id",),
+)
+_NOTES_BUILD_INFO = replace(
+    shape.table("build_info"),
+    columns=tuple(
+        replace(column, words=("notes",)) if column.name == "role" else column
+        for column in shape.table("build_info").columns
+    ),
+)
+_NOTES_TABLES = (
+    _NOTE,
+    _NOTES_BUILD_INFO,
+    shape.table("data_dictionary"),
+    shape.table("vocabulary"),
+)
+_NOTES_WORDS = {
+    ("note", "colour", "red"): "A red note.",
+    ("note", "colour", "blue"): "A blue note.",
+    ("build_info", "role", "notes"): "A file of notes.",
+    ("cpt", "trace_origin", "AGS file"): "A word of a table the file does not have.",
+}
+
+
+def _notes(path: Path, role: str = "notes", build: schema.BuildInfo = BUILD) -> None:
+    schema.create_shaped(
+        path,
+        role,
+        build,
+        tables=_NOTES_TABLES,
+        words=_NOTES_WORDS,
+        version=7,
+        roles=("notes",),
+    )
+
+
+def test_a_database_of_a_shape_of_its_own_describes_itself(tmp_path: Path) -> None:
+    _notes(tmp_path / "notes.db")
+    connection = sqlite3.connect(tmp_path / "notes.db")
+
+    assert _names(connection, "table") == [
+        "build_info",
+        "data_dictionary",
+        "note",
+        "vocabulary",
+    ]
+    assert connection.execute(
+        "select role, schema_version, build_id from build_info"
+    ).fetchall() == [("notes", 7, BUILD.build_id)]
+    assert set(
+        connection.execute("select table_name, column_name from data_dictionary")
+    ) == {
+        (table.name, column.name) for table in _NOTES_TABLES for column in table.columns
+    }
+    # The words of the tables it has, and only those.
+    assert set(
+        connection.execute("select table_name, column_name, word from vocabulary")
+    ) == {
+        ("note", "colour", "red"),
+        ("note", "colour", "blue"),
+        ("build_info", "role", "notes"),
+    }
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute("insert into note (note_id, colour) values (1, 'green')")
+    connection.execute("insert into note (note_id, colour) values (1, 'red')")
+
+
+def test_a_shape_of_its_own_holds_its_own_roles_and_no_other(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="role"):
+        _notes(tmp_path / "a.db", role=shape.CURATED)
+    with pytest.raises(ValueError, match="UTC"):
+        _notes(tmp_path / "a.db", build=replace(BUILD, built_at="yesterday"))
+    with pytest.raises(ValueError, match="absolute path"):
+        _notes(tmp_path / "a.db", build=replace(BUILD, settings='{"a": "/srv/a"}'))
+    assert not (tmp_path / "a.db").exists()
+    _notes(tmp_path / "a.db")
+    with pytest.raises(FileExistsError):
+        _notes(tmp_path / "a.db")
+
+
+def test_the_type_check_takes_the_tables_it_is_given(tmp_path: Path) -> None:
+    connection = sqlite3.connect(tmp_path / "by_hand.db")
+    connection.execute("create table note (note_id, colour, length_m)")
+    connection.execute("insert into note values (1, 'red', 'long')")
+    connection.execute("insert into note values (2, null, 2.5)")
+
+    # A table that the released shape does not have is not checked by default.
+    assert schema.type_faults(connection) == []
+    assert schema.type_faults(connection, _NOTES_TABLES) == [
+        ("note", "length_m", "text", 1)
+    ]
+
+
 def test_the_shape_with_the_dilatometer_tests_has_a_version_of_its_own() -> None:
     """A database of the shape before has no table of them, and says so by its version.
 

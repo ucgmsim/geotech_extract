@@ -1,0 +1,616 @@
+"""The shape of the file of Vs30 estimates, declared apart from the released shape.
+
+The estimates are not part of the published databases: they go to a file of
+their own (``vs30_estimates.db``), of a version and roles of its own, made
+from the tables declared here by ``schema.create_shaped`` as a released
+database is made from those of :mod:`geotech_extract.db.shape`. Nothing of
+the released shape is changed: its tables and words are read here, never
+written.
+
+The file has four tables of its own (``OWN_TABLES``): the run that made it
+(``vs30_run``), the methods (``vs30_method``), what each sounding's or
+borehole's estimates took (``vs30_input``) and the estimates
+(``vs30_estimate``); and the three tables by which every database of the
+package describes itself, its ``build_info`` holding the roles of this shape.
+The words of its closed sets are the constants of the code that writes them.
+"""
+
+from collections.abc import Mapping
+from dataclasses import replace
+from types import MappingProxyType
+
+from geotech_extract.db import shape
+from geotech_extract.db.shape import Column, Table
+from geotech_extract.vs30 import estimate, inputs, methods
+
+VERSION = 1
+"""The version of the shape of the file of estimates."""
+
+VS30_ESTIMATES = "vs30 estimates"
+COMBINED_WITH_VS30 = "combined with vs30 estimates"
+ROLES = (VS30_ESTIMATES, COMBINED_WITH_VS30)
+"""The file of estimates, and the combined database with the estimates in it."""
+
+_TEST_KINDS = (estimate.CPT, estimate.BOREHOLE)
+_WATER_DEPTH_ORIGINS = (
+    inputs.MEASURED,
+    inputs.ASSUMED,
+    inputs.NOT_ENCOUNTERED,
+    inputs.MODEL,
+    inputs.DEFAULT,
+)
+_FILE_OR_DEFAULT = (inputs.FROM_THE_FILE, inputs.DEFAULT)
+_ENERGY_RATIO_ORIGINS = (inputs.FROM_THE_FILE, inputs.FROM_THE_TESTS, inputs.DEFAULT)
+_OUTCOMES = (estimate.ESTIMATED, estimate.NOT_ELIGIBLE, estimate.FAILED)
+
+_VS30_RUN = Table(
+    "vs30_run",
+    "The run of the Vs30 step that made the estimates: one row.",
+    (
+        Column("run_id", "INTEGER", "The number of the run: 1.", nullable=False),
+        Column(
+            "made_at",
+            "TEXT",
+            "When the estimates were made (UTC).",
+            nullable=False,
+            form="time",
+        ),
+        Column(
+            "package_version",
+            "TEXT",
+            "The version of the package that made them.",
+            nullable=False,
+        ),
+        Column(
+            "git_commit",
+            "TEXT",
+            "The commit of the package that made them.",
+            nullable=False,
+        ),
+        Column(
+            "shape_version",
+            "INTEGER",
+            "The version of the shape of the file of estimates.",
+            nullable=False,
+        ),
+        Column(
+            "curated_build_id",
+            "TEXT",
+            "The build of the curated database whose soundings and boreholes "
+            "were estimated.",
+            nullable=False,
+        ),
+        Column(
+            "settings",
+            "TEXT",
+            "The settings of the step ([parameters.vs30]), as JSON.",
+            nullable=False,
+        ),
+    ),
+    key=("run_id",),
+    conditions=("run_id = 1",),
+)
+
+_VS30_METHOD = Table(
+    "vs30_method",
+    "A correlation that gives Vs, or a method that gives Vs30 of a profile of Vs.",
+    (
+        Column(
+            "method",
+            "TEXT",
+            "The name of the method, as the estimates name it.",
+            nullable=False,
+        ),
+        Column(
+            "kind",
+            "TEXT",
+            "What the method makes of what.",
+            nullable=False,
+            words=methods.KINDS,
+        ),
+        Column("citation", "TEXT", "Where the method is published.", nullable=False),
+        Column(
+            "checked_against",
+            "TEXT",
+            "What the form of the method in the package was checked against.",
+            nullable=False,
+            words=methods.CHECKED_AGAINST,
+        ),
+        Column(
+            "valid_range",
+            "TEXT",
+            "The data the method was fitted to, and the range its source states; "
+            "the step applies it outside that range too.",
+            nullable=False,
+        ),
+        Column(
+            "note",
+            "TEXT",
+            "What the package does with the method that a reader of an estimate "
+            "should know.",
+            nullable=False,
+        ),
+    ),
+    key=("method",),
+)
+
+# The columns of vs30_input that one kind of test has and the other leaves
+# empty.
+_OF_A_SOUNDING = (
+    "net_area_ratio",
+    "net_area_ratio_origin",
+    "readings_with_default_unit_weight",
+    "readings_without_pore_pressure",
+)
+_OF_A_BOREHOLE = (
+    "hammer_energy_ratio_percent",
+    "hammer_energy_ratio_origin",
+    "borehole_diameter_mm",
+    "borehole_diameter_origin",
+    "tests_refused",
+    "tests_with_n_50_or_more",
+    "tests_with_n_zero",
+    "tests_unusable",
+    "tests_in_other_soil",
+    "tests_in_layer_of_several_soils",
+    "tests_outside_the_log",
+    "has_soil_log",
+)
+
+
+def _of_its_kind(kind: str, given: tuple[str, ...], empty: tuple[str, ...]) -> str:
+    """Write the condition that a row of inputs has the columns of its kind of test.
+
+    Parameters
+    ----------
+    kind : str
+        The kind of test.
+    given : tuple[str, ...]
+        The columns a row of that kind gives.
+    empty : tuple[str, ...]
+        The columns of the other kind, which it leaves empty.
+
+    Returns
+    -------
+    str
+        The condition in SQL, which holds for a row of another kind too.
+    """
+    holds = [f"{name} IS NOT NULL" for name in given]
+    holds.extend(f"{name} IS NULL" for name in empty)
+    return f"test_kind != '{kind}' OR ({' AND '.join(holds)})"
+
+
+_VS30_INPUT = Table(
+    "vs30_input",
+    "What the estimates of one sounding or one borehole took: the value that "
+    "stood for each input and where it came from, and the counts of the "
+    "readings or tests used and left out. A column of the other kind of test "
+    "is empty.",
+    (
+        Column(
+            "test_kind",
+            "TEXT",
+            "The kind of test.",
+            nullable=False,
+            words=_TEST_KINDS,
+        ),
+        Column(
+            "test_id",
+            "INTEGER",
+            "The sounding (cpt_id) or the borehole (borehole_id) of the curated "
+            "database.",
+            nullable=False,
+        ),
+        Column("record_id", "INTEGER", "The record it is of.", nullable=False),
+        Column(
+            "water_depth_m",
+            "REAL",
+            "The depth of the groundwater taken.",
+            "m",
+            nullable=False,
+        ),
+        Column(
+            "water_depth_origin",
+            "TEXT",
+            "Where the depth of the groundwater came from.",
+            nullable=False,
+            words=_WATER_DEPTH_ORIGINS,
+        ),
+        Column(
+            "net_area_ratio",
+            "REAL",
+            "Of a sounding: the net area ratio of the cone taken.",
+        ),
+        Column(
+            "net_area_ratio_origin",
+            "TEXT",
+            "Of a sounding: where the net area ratio came from.",
+            words=_FILE_OR_DEFAULT,
+        ),
+        Column(
+            "hammer_energy_ratio_percent",
+            "REAL",
+            "Of a borehole: the energy ratio of the hammer taken.",
+            "%",
+        ),
+        Column(
+            "hammer_energy_ratio_origin",
+            "TEXT",
+            "Of a borehole: where the energy ratio came from.",
+            words=_ENERGY_RATIO_ORIGINS,
+        ),
+        Column(
+            "borehole_diameter_mm",
+            "REAL",
+            "Of a borehole: the diameter of the borehole taken.",
+            "mm",
+        ),
+        Column(
+            "borehole_diameter_origin",
+            "TEXT",
+            "Of a borehole: where the diameter came from.",
+            words=_FILE_OR_DEFAULT,
+        ),
+        Column(
+            "readings_used",
+            "INTEGER",
+            "Of a sounding: the readings kept (a depth above 0 and a qc and an fs "
+            "that are numbers; the first of a depth that repeats). Of a "
+            "borehole: the tests used.",
+            nullable=False,
+        ),
+        Column(
+            "readings_left_out",
+            "INTEGER",
+            "Of a sounding: the readings not kept. Of a borehole: the tests left "
+            "out (tests_with_n_zero and tests_unusable).",
+            nullable=False,
+        ),
+        Column(
+            "readings_with_default_unit_weight",
+            "INTEGER",
+            "Of a sounding: the readings kept that were given the default unit weight.",
+        ),
+        Column(
+            "readings_without_pore_pressure",
+            "INTEGER",
+            "Of a sounding: the readings kept that have no u2, where qc stands "
+            "for qt in every correlation but Robertson (2009).",
+        ),
+        Column(
+            "deepest_reading_m",
+            "REAL",
+            "The depth of the deepest reading kept or test used; empty if none.",
+            "m",
+        ),
+        Column(
+            "tests_refused",
+            "INTEGER",
+            "Of a borehole: the tests used that were refused, counted at the N "
+            "of a refused test of the settings.",
+        ),
+        Column(
+            "tests_with_n_50_or_more",
+            "INTEGER",
+            "Of a borehole: the tests used whose own N was 50 or more.",
+        ),
+        Column(
+            "tests_with_n_zero",
+            "INTEGER",
+            "Of a borehole: the tests left out for an N of 0.",
+        ),
+        Column(
+            "tests_unusable",
+            "INTEGER",
+            "Of a borehole: the tests left out for no N and no refusal, an N "
+            "below 0, or no depth above 0.",
+        ),
+        Column(
+            "tests_in_other_soil",
+            "INTEGER",
+            "Of a borehole: the tests used whose soil type is none of sand, silt, "
+            "clay and gravel.",
+        ),
+        Column(
+            "tests_in_layer_of_several_soils",
+            "INTEGER",
+            "Of a borehole: the tests used in a layer whose log names more than "
+            "one soil type.",
+        ),
+        Column(
+            "tests_outside_the_log",
+            "INTEGER",
+            "Of a borehole with a log: the tests used above the first layer's top "
+            "or below the log's last bottom; of one without: 0.",
+        ),
+        Column(
+            "has_soil_log",
+            "INTEGER",
+            "Of a borehole: 1 if it has a log of soil layers, 0 if not (its tests "
+            "are then taken as clay).",
+        ),
+    ),
+    key=("test_kind", "test_id"),
+    without_rowid=True,
+    indexes=(("record_id",),),
+    conditions=(
+        _of_its_kind(estimate.CPT, _OF_A_SOUNDING, _OF_A_BOREHOLE),
+        _of_its_kind(estimate.BOREHOLE, _OF_A_BOREHOLE, _OF_A_SOUNDING),
+        "has_soil_log IS NULL OR has_soil_log IN (0, 1)",
+    ),
+)
+
+_VS30_ESTIMATE = Table(
+    "vs30_estimate",
+    "The Vs30 of a sounding or a borehole by one correlation and one Vs30 "
+    "method, or why there is none: a row for every combination.",
+    (
+        Column(
+            "test_kind",
+            "TEXT",
+            "The kind of test.",
+            nullable=False,
+            words=_TEST_KINDS,
+        ),
+        Column(
+            "test_id",
+            "INTEGER",
+            "The sounding or the borehole of vs30_input.",
+            nullable=False,
+        ),
+        Column(
+            "vs_method",
+            "TEXT",
+            "The correlation that gave the profile of Vs (a method of vs30_method).",
+            nullable=False,
+        ),
+        Column(
+            "vs30_method",
+            "TEXT",
+            "The method that made Vs30 of the profile (a method of vs30_method).",
+            nullable=False,
+        ),
+        Column(
+            "outcome",
+            "TEXT",
+            "Whether there is an estimate.",
+            nullable=False,
+            words=_OUTCOMES,
+        ),
+        Column(
+            "reason",
+            "TEXT",
+            "Why there is no estimate; empty where there is one.",
+        ),
+        Column(
+            "vs30_m_per_s",
+            "REAL",
+            "The estimate of Vs30; empty where there is none.",
+            "m/s",
+        ),
+        Column(
+            "ln_stddev",
+            "REAL",
+            "The standard deviation of the natural logarithm of the estimate; "
+            "empty where there is none.",
+        ),
+        Column(
+            "profile_depth_m",
+            "REAL",
+            "The depth of the deepest reading or test with a Vs within the "
+            "step's bounds by the correlation; empty if none.",
+            "m",
+        ),
+        Column(
+            "readings_used",
+            "INTEGER",
+            "The readings or tests with a Vs within the step's bounds by the "
+            "correlation: the readings of its profile.",
+            nullable=False,
+        ),
+    ),
+    key=("test_kind", "test_id", "vs_method", "vs30_method"),
+    without_rowid=True,
+    references=(
+        ("test_kind, test_id", "vs30_input", "test_kind, test_id"),
+        ("vs_method", "vs30_method", "method"),
+        ("vs30_method", "vs30_method", "method"),
+    ),
+    # An estimate has a value and no reason; the other outcomes a reason and
+    # no value.
+    conditions=(
+        (
+            f"(outcome = '{estimate.ESTIMATED}' AND reason IS NULL"
+            " AND vs30_m_per_s IS NOT NULL AND ln_stddev IS NOT NULL)"
+            f" OR (outcome != '{estimate.ESTIMATED}' AND reason IS NOT NULL"
+            " AND vs30_m_per_s IS NULL AND ln_stddev IS NULL)"
+        ),
+    ),
+)
+
+OWN_TABLES: tuple[Table, ...] = (_VS30_RUN, _VS30_METHOD, _VS30_INPUT, _VS30_ESTIMATE)
+"""The tables of the estimates, in an order in which each comes after those it
+names."""
+
+_BUILD_INFO = replace(
+    shape.table("build_info"),
+    columns=tuple(
+        replace(column, words=ROLES) if column.name == "role" else column
+        for column in shape.table("build_info").columns
+    ),
+)
+"""The released ``build_info``, whose role is one of this shape's."""
+
+
+def tables_of(role: str) -> tuple[Table, ...]:
+    """Give the tables a file of a role of this shape has.
+
+    Parameters
+    ----------
+    role : str
+        ``vs30 estimates`` or ``combined with vs30 estimates``.
+
+    Returns
+    -------
+    tuple[Table, ...]
+        For the file of estimates: the four tables of the estimates, then
+        ``build_info``, ``data_dictionary`` and ``vocabulary``. For a
+        combined database with the estimates: every table of a combined
+        database, in its order, then the four. The ``build_info`` of both
+        holds the roles of this shape.
+
+    Raises
+    ------
+    ValueError
+        If the role is not one of ``ROLES``.
+    """
+    if role == VS30_ESTIMATES:
+        return (
+            *OWN_TABLES,
+            _BUILD_INFO,
+            shape.table("data_dictionary"),
+            shape.table("vocabulary"),
+        )
+    if role == COMBINED_WITH_VS30:
+        combined = shape.tables_of(shape.COMBINED)
+        return (
+            *(
+                _BUILD_INFO if table.name == "build_info" else table
+                for table in combined
+            ),
+            *OWN_TABLES,
+        )
+    raise ValueError(
+        f"unknown role {role!r} of a file of Vs30 estimates; expected one of "
+        f"{', '.join(ROLES)}"
+    )
+
+
+def _meanings() -> dict[tuple[str, str, str], str]:
+    """Give the meaning of every word of the closed sets of this shape.
+
+    Returns
+    -------
+    dict[tuple[str, str, str], str]
+        For each table, column and word: what the word means.
+    """
+    test_kinds = {
+        estimate.CPT: "A sounding (cpt of the curated database).",
+        estimate.BOREHOLE: "A borehole (borehole of the curated database).",
+    }
+    by_column: dict[tuple[str, str], dict[str, str]] = {
+        ("build_info", "role"): {
+            VS30_ESTIMATES: "The Vs30 estimates of the soundings and boreholes of "
+            "a curated database, made by the optional step gex vs30.",
+            COMBINED_WITH_VS30: "The curated database, the site context and the "
+            "Vs30 estimates in one file.",
+        },
+        ("vs30_method", "kind"): {
+            methods.CPT_TO_VS: "A correlation that gives Vs at each reading of a "
+            "CPT sounding.",
+            methods.SPT_TO_VS: "A correlation that gives Vs at each SPT test of a "
+            "borehole.",
+            methods.VS_TO_VS30: "A method that gives Vs30 of a profile of Vs "
+            "against depth.",
+        },
+        ("vs30_method", "checked_against"): {
+            methods.THE_PAPER: "The form in the package was checked against the "
+            "paper that publishes the method.",
+            methods.THE_AUTHORS_REPORT: "The form in the package was checked "
+            "against the authors' own report of the work, not the journal paper.",
+            methods.SECONDARY_SOURCES: "The form in the package was checked "
+            "against other publications that give it; its paper was not seen.",
+            methods.NOT_CHECKED: "The form in the package was not checked against "
+            "a source.",
+        },
+        ("vs30_input", "test_kind"): test_kinds,
+        ("vs30_input", "water_depth_origin"): {
+            inputs.MEASURED: "The file gives the depth of the groundwater, "
+            "measured or stated.",
+            inputs.ASSUMED: "The file gives a depth of the groundwater that its "
+            "author assumed.",
+            inputs.NOT_ENCOUNTERED: "The file says no groundwater was met: it is "
+            "taken just below the deepest reading kept.",
+            inputs.MODEL: "The file gives no depth, and does not say that no "
+            "groundwater was met: the depth of a groundwater model at the "
+            "record, from the site context.",
+            inputs.DEFAULT: "Neither the file nor a model gives one: the default "
+            "depth of the settings.",
+        },
+        ("vs30_input", "net_area_ratio_origin"): {
+            inputs.FROM_THE_FILE: "The file gives the net area ratio of the cone.",
+            inputs.DEFAULT: "The file gives none, or one outside (0, 1]: the "
+            "default of the settings.",
+        },
+        ("vs30_input", "hammer_energy_ratio_origin"): {
+            inputs.FROM_THE_FILE: "The file gives the energy ratio for the borehole.",
+            inputs.FROM_THE_TESTS: "The file gives none for the borehole, and "
+            "every test that gives one gives the same.",
+            inputs.DEFAULT: "The file gives none, or one outside (0, 150], or its "
+            "tests give several: the default of the settings.",
+        },
+        ("vs30_input", "borehole_diameter_origin"): {
+            inputs.FROM_THE_FILE: "The file gives the diameter of the borehole.",
+            inputs.DEFAULT: "The file gives none, or one not above 0: the "
+            "default of the settings.",
+        },
+        ("vs30_estimate", "test_kind"): test_kinds,
+        ("vs30_estimate", "outcome"): {
+            estimate.ESTIMATED: "The combination gives an estimate: vs30_m_per_s "
+            "and ln_stddev hold it.",
+            estimate.NOT_ELIGIBLE: "The profile is not one the method takes (too "
+            "few readings, too shallow, deep enough to need no extrapolation, or "
+            "no pore pressure for a correlation that needs it); reason says why.",
+            estimate.FAILED: "An error arose while the correlation's profile or "
+            "its Vs30 was made; reason gives it.",
+        },
+    }
+    return {
+        (table_name, column_name, word): meaning
+        for (table_name, column_name), words in by_column.items()
+        for word, meaning in words.items()
+    }
+
+
+WORDS: Mapping[tuple[str, str, str], str] = MappingProxyType(_meanings())
+"""The meaning of each word of the closed sets of the four tables and of the
+roles of this shape, by table, column and word."""
+
+
+def words_of(role: str) -> Mapping[tuple[str, str, str], str]:
+    """Give the meaning of every word of the closed sets of a file of a role.
+
+    Parameters
+    ----------
+    role : str
+        ``vs30 estimates`` or ``combined with vs30 estimates``.
+
+    Returns
+    -------
+    Mapping[tuple[str, str, str], str]
+        ``WORDS`` for the file of estimates. For a combined database with the
+        estimates: the released words of the combined database, but those of
+        the released roles, and ``WORDS``.
+
+    Raises
+    ------
+    ValueError
+        If the role is not one of ``ROLES``.
+    """
+    if role == VS30_ESTIMATES:
+        return WORDS
+    if role == COMBINED_WITH_VS30:
+        return MappingProxyType(
+            {
+                **{
+                    key: meaning
+                    for key, meaning in shape.WORDS.items()
+                    if key[:2] != ("build_info", "role")
+                },
+                **WORDS,
+            }
+        )
+    raise ValueError(
+        f"unknown role {role!r} of a file of Vs30 estimates; expected one of "
+        f"{', '.join(ROLES)}"
+    )

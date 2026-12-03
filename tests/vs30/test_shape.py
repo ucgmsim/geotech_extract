@@ -1,0 +1,335 @@
+"""The shape of the file of Vs30 estimates, apart from the shape of the released databases."""
+
+import dataclasses
+import hashlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from geotech_extract.db import schema
+from geotech_extract.db import shape as released
+from geotech_extract.vs30 import estimate, inputs, methods
+from geotech_extract.vs30 import shape as vs30_shape
+from geotech_extract.vs30.estimate import Estimate, InputRow
+
+_NAME = re.compile(r"[a-z][a-z0-9_]*")
+_SUFFIX_OF_A_UNIT = {
+    "m": "_m",
+    "mm": "_mm",
+    "m/s": "_m_per_s",
+    "%": "_percent",
+}
+_REPOSITORY = Path(__file__).resolve().parents[2]
+
+# What the released shape is, by a digest of its tables and its words: taken
+# in a new interpreter before and after the shape of the estimates is
+# imported, and here, where it has been.
+_DIGEST_OF_THE_RELEASED_SHAPE = """
+import hashlib
+
+from geotech_extract.db import schema, shape
+
+
+def digest():
+    held = (shape.TABLES, sorted(shape.WORDS.items()), schema.ROLES, schema.SCHEMA_VERSION)
+    return hashlib.sha256(repr(held).encode()).hexdigest()
+
+
+before = digest()
+import geotech_extract.vs30.shape
+import geotech_extract.vs30.store
+
+print(before, digest())
+"""
+
+
+def _digest() -> str:
+    held = (
+        released.TABLES,
+        sorted(released.WORDS.items()),
+        schema.ROLES,
+        schema.SCHEMA_VERSION,
+    )
+    return hashlib.sha256(repr(held).encode()).hexdigest()
+
+
+def _table(role: str, name: str) -> released.Table:
+    (found,) = [table for table in vs30_shape.tables_of(role) if table.name == name]
+    return found
+
+
+def _columns(name: str) -> list[str]:
+    return [column.name for column in _table(vs30_shape.VS30_ESTIMATES, name).columns]
+
+
+def _words(table: str, column: str) -> set[str]:
+    (found,) = [
+        declared
+        for declared in _table(vs30_shape.VS30_ESTIMATES, table).columns
+        if declared.name == column
+    ]
+    return set(found.words)
+
+
+def test_the_released_shape_is_not_changed_by_the_shape_of_the_estimates() -> None:
+    probe = subprocess.run(
+        [sys.executable, "-c", _DIGEST_OF_THE_RELEASED_SHAPE],
+        cwd=_REPOSITORY,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    before, after = probe.stdout.split()
+
+    assert after == before
+    assert _digest() == before
+    assert schema.SCHEMA_VERSION == 3
+    assert schema.ROLES == ("as extracted", "curated", "site context", "combined")
+
+
+def test_the_file_has_a_version_and_two_roles_of_its_own() -> None:
+    assert vs30_shape.VERSION == 1
+    assert vs30_shape.ROLES == ("vs30 estimates", "combined with vs30 estimates")
+    assert not set(vs30_shape.ROLES) & set(schema.ROLES)
+
+
+def test_the_four_tables_of_the_estimates() -> None:
+    assert [table.name for table in vs30_shape.OWN_TABLES] == [
+        "vs30_run",
+        "vs30_method",
+        "vs30_input",
+        "vs30_estimate",
+    ]
+    assert not {table.name for table in vs30_shape.OWN_TABLES} & {
+        table.name for table in released.TABLES
+    }
+
+
+def test_the_file_of_estimates_has_the_four_and_describes_itself() -> None:
+    tables = vs30_shape.tables_of(vs30_shape.VS30_ESTIMATES)
+
+    assert [table.name for table in tables] == [
+        "vs30_run",
+        "vs30_method",
+        "vs30_input",
+        "vs30_estimate",
+        "build_info",
+        "data_dictionary",
+        "vocabulary",
+    ]
+    for name in ("data_dictionary", "vocabulary"):
+        assert _table(vs30_shape.VS30_ESTIMATES, name) == released.table(name)
+
+
+def test_its_build_info_is_the_released_one_with_its_own_roles() -> None:
+    own = _table(vs30_shape.VS30_ESTIMATES, "build_info")
+    other = released.table("build_info")
+
+    assert [column.name for column in own.columns] == [
+        column.name for column in other.columns
+    ]
+    for mine, theirs in zip(own.columns, other.columns, strict=True):
+        if mine.name == "role":
+            assert mine.words == vs30_shape.ROLES
+            assert dataclasses.replace(mine, words=theirs.words) == theirs
+        else:
+            assert mine == theirs
+    assert dataclasses.replace(own, columns=other.columns) == other
+
+
+def test_a_combined_file_with_estimates_has_every_released_table_and_the_four() -> None:
+    tables = vs30_shape.tables_of(vs30_shape.COMBINED_WITH_VS30)
+    combined = released.tables_of(released.COMBINED)
+
+    assert [table.name for table in tables] == [
+        *(table.name for table in combined),
+        *(table.name for table in vs30_shape.OWN_TABLES),
+    ]
+    for table, theirs in zip(tables, combined, strict=False):
+        if table.name == "build_info":
+            assert table == _table(vs30_shape.VS30_ESTIMATES, "build_info")
+        else:
+            assert table == theirs
+
+
+def test_a_role_that_is_not_of_the_estimates_has_no_tables() -> None:
+    for role in (*schema.ROLES, "notes"):
+        with pytest.raises(ValueError, match="role"):
+            vs30_shape.tables_of(role)
+        with pytest.raises(ValueError, match="role"):
+            vs30_shape.words_of(role)
+
+
+def test_the_inputs_are_the_fields_of_an_input_row_in_order() -> None:
+    assert _columns("vs30_input") == [
+        field.name for field in dataclasses.fields(InputRow)
+    ]
+    assert _table(vs30_shape.VS30_ESTIMATES, "vs30_input").key == (
+        "test_kind",
+        "test_id",
+    )
+
+
+def test_an_estimate_is_its_test_and_the_fields_of_an_estimate() -> None:
+    assert _columns("vs30_estimate") == [
+        "test_kind",
+        "test_id",
+        *(field.name for field in dataclasses.fields(Estimate)),
+    ]
+    table = _table(vs30_shape.VS30_ESTIMATES, "vs30_estimate")
+    assert table.key == ("test_kind", "test_id", "vs_method", "vs30_method")
+    assert table.without_rowid
+    assert set(table.references) == {
+        ("test_kind, test_id", "vs30_input", "test_kind, test_id"),
+        ("vs_method", "vs30_method", "method"),
+        ("vs30_method", "vs30_method", "method"),
+    }
+
+
+def test_the_run_and_the_methods_have_the_columns_of_the_plan() -> None:
+    assert _columns("vs30_run") == [
+        "run_id",
+        "made_at",
+        "package_version",
+        "git_commit",
+        "shape_version",
+        "curated_build_id",
+        "settings",
+    ]
+    assert _columns("vs30_method") == [
+        field.name for field in dataclasses.fields(methods.Method)
+    ]
+    assert _columns("vs30_method") == [
+        "method",
+        "kind",
+        "citation",
+        "checked_against",
+        "valid_range",
+        "note",
+    ]
+    made_at = _table(vs30_shape.VS30_ESTIMATES, "vs30_run").columns[1]
+    assert made_at.form == "time"
+
+
+def test_the_words_are_the_constants_of_the_code() -> None:
+    assert _words("vs30_input", "test_kind") == {estimate.CPT, estimate.BOREHOLE}
+    assert _words("vs30_estimate", "test_kind") == {estimate.CPT, estimate.BOREHOLE}
+    assert _words("vs30_input", "water_depth_origin") == {
+        inputs.MEASURED,
+        inputs.ASSUMED,
+        inputs.NOT_ENCOUNTERED,
+        inputs.MODEL,
+        inputs.DEFAULT,
+    }
+    assert _words("vs30_input", "net_area_ratio_origin") == {
+        inputs.FROM_THE_FILE,
+        inputs.DEFAULT,
+    }
+    assert _words("vs30_input", "hammer_energy_ratio_origin") == {
+        inputs.FROM_THE_FILE,
+        inputs.FROM_THE_TESTS,
+        inputs.DEFAULT,
+    }
+    assert _words("vs30_input", "borehole_diameter_origin") == {
+        inputs.FROM_THE_FILE,
+        inputs.DEFAULT,
+    }
+    assert _words("vs30_estimate", "outcome") == {
+        estimate.ESTIMATED,
+        estimate.NOT_ELIGIBLE,
+        estimate.FAILED,
+    }
+    assert _words("vs30_method", "kind") == {
+        "cpt to vs",
+        "spt to vs",
+        "vs to vs30",
+    }
+    assert _words("vs30_method", "checked_against") == {
+        "the paper",
+        "the authors' report",
+        "secondary sources",
+        "not checked",
+    }
+
+
+@pytest.mark.parametrize("role", vs30_shape.ROLES)
+def test_every_word_of_a_closed_set_has_a_meaning(role: str) -> None:
+    words = vs30_shape.words_of(role)
+    held = {
+        (table.name, column.name, word)
+        for table in vs30_shape.tables_of(role)
+        for column in table.columns
+        for word in column.words
+    }
+
+    assert set(words) == held
+    for key in held:
+        assert words[key].strip(), key
+
+
+def test_the_words_of_the_estimates_are_the_words_of_the_file_of_estimates() -> None:
+    assert vs30_shape.words_of(vs30_shape.VS30_ESTIMATES) == vs30_shape.WORDS
+    assert {key[0] for key in vs30_shape.WORDS} == {
+        "vs30_method",
+        "vs30_input",
+        "vs30_estimate",
+        "build_info",
+    }
+    assert {
+        word for (table, _, word) in vs30_shape.WORDS if table == "build_info"
+    } == set(vs30_shape.ROLES)
+
+
+def test_the_four_tables_follow_the_conventions_of_the_released_ones() -> None:
+    for table in vs30_shape.OWN_TABLES:
+        assert _NAME.fullmatch(table.name), table.name
+        assert table.description.strip(), table.name
+        names = [column.name for column in table.columns]
+        assert len(names) == len(set(names)), table.name
+        columns = {column.name: column for column in table.columns}
+        for name in table.key:
+            assert not columns[name].nullable, (table.name, name)
+        for column in table.columns:
+            assert _NAME.fullmatch(column.name), (table.name, column.name)
+            assert column.description.strip(), (table.name, column.name)
+            assert column.type in ("INTEGER", "REAL", "TEXT"), (table.name, column.name)
+            if column.words:
+                assert column.type == "TEXT", (table.name, column.name)
+            if column.unit in _SUFFIX_OF_A_UNIT:
+                assert column.name.endswith(_SUFFIX_OF_A_UNIT[column.unit]), (
+                    table.name,
+                    column.name,
+                )
+            if column.name.startswith(("is_", "has_")):
+                assert column.type == "INTEGER", (table.name, column.name)
+        for named, other, named_there in table.references:
+            there = _table(vs30_shape.VS30_ESTIMATES, other)
+            assert set(named.split(", ")) <= set(columns), (table.name, named)
+            assert tuple(named_there.split(", ")) == there.key, (table.name, other)
+        for index in table.indexes:
+            assert set(index) <= set(columns), (table.name, index)
+
+
+def test_a_file_of_the_shape_is_made_as_a_released_database_is(tmp_path: Path) -> None:
+    """The file is made from the declared tables, and says what it is."""
+    build = schema.BuildInfo(
+        "b1", "0.9.0", "abc1234", "2026-12-03T01:02:03Z", "curated.db build b1", "{}"
+    )
+    path = tmp_path / "vs30_estimates.db"
+
+    schema.create_shaped(
+        path,
+        vs30_shape.VS30_ESTIMATES,
+        build,
+        tables=vs30_shape.tables_of(vs30_shape.VS30_ESTIMATES),
+        words=vs30_shape.WORDS,
+        version=vs30_shape.VERSION,
+        roles=vs30_shape.ROLES,
+    )
+
+    assert schema.identity(path) == schema.Identity(
+        "vs30 estimates", vs30_shape.VERSION, "b1"
+    )

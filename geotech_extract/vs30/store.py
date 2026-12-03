@@ -1,0 +1,356 @@
+"""Write the file of Vs30 estimates.
+
+The file (``vs30_estimates.db``) is made whole or not at all: it is written
+under a temporary name, checked, and only then takes its place, as the site
+context is (``db/site_context.build``). Its shape is that of
+:mod:`geotech_extract.vs30.shape`, apart from the shape of the released
+databases; its ``build_info`` carries the build id of the curated database
+whose soundings and boreholes were estimated, so that the two are known to
+belong together.
+"""
+
+import sqlite3
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, fields
+from operator import attrgetter
+from pathlib import Path
+
+from geotech_extract.db import schema
+from geotech_extract.db import shape as released
+from geotech_extract.fileio import atomic_path
+from geotech_extract.vs30 import methods
+from geotech_extract.vs30.estimate import Estimate, InputRow
+from geotech_extract.vs30.shape import (
+    OWN_TABLES,
+    ROLES,
+    VERSION,
+    VS30_ESTIMATES,
+    WORDS,
+    tables_of,
+)
+
+_BATCH_ROWS = 10_000
+"""How many rows of inputs or of estimates are inserted at a time."""
+
+_TABLE = {table.name: table for table in OWN_TABLES}
+_VALUES_OF_AN_INPUT = attrgetter(*(field.name for field in fields(InputRow)))
+_VALUES_OF_AN_ESTIMATE = attrgetter(*(field.name for field in fields(Estimate)))
+_VALUES_OF_A_METHOD = attrgetter(*(field.name for field in fields(methods.Method)))
+
+
+class Vs30Error(RuntimeError):
+    """Raised when the file of estimates cannot be written; no file is left by it."""
+
+
+@dataclass(frozen=True)
+class RunInfo:
+    """What the file says about the run that made the estimates.
+
+    Attributes
+    ----------
+    made_at : str
+        When the estimates were made, in UTC (``YYYY-MM-DDTHH:MM:SSZ``).
+    package_version : str
+        The version of the package that made them.
+    git_commit : str
+        The commit of the package that made them.
+    settings : str
+        The settings of the step (``[parameters.vs30]``) as canonical JSON.
+        No value of it may be an absolute path.
+    """
+
+    made_at: str
+    package_version: str
+    git_commit: str
+    settings: str
+
+
+def write(
+    database: Path,
+    *,
+    curated: Path,
+    run: RunInfo,
+    inputs: Iterable[InputRow],
+    estimates: Iterable[tuple[str, int, Estimate]],
+) -> dict[str, int]:
+    """Write the file of the Vs30 estimates of a curated database.
+
+    The file is made by ``schema.create_shaped`` with the tables of
+    ``vs30 estimates``, and filled: the run (``vs30_run``), the methods
+    (``methods.METHODS``), the inputs and the estimates. Its ``build_info``
+    gives the build id of the curated database, the role ``vs30 estimates``
+    and the version of the shape of the estimates, and the rest from the
+    run. When the rows are written, no column may hold another type than it
+    declares and no row may name a row that is not there.
+
+    The inputs and the estimates are taken in step, and inserted in batches:
+    an estimate is taken after the input of its test, which is written
+    before it, and an input is taken only when an estimate needs it or the
+    estimates are done. A caller that makes both of one stream of tests, a
+    test's input and its estimates together, so holds no more than a test or
+    two at a time; neither is ever held whole here.
+
+    Parameters
+    ----------
+    database : Path
+        Where the file goes. A file that is there is replaced, whole, when
+        the new one is complete; its folder is made if it is not there.
+    curated : Path
+        The curated database whose soundings and boreholes were estimated.
+        Only what it says it is is read.
+    run : RunInfo
+        What the file says about the run.
+    inputs : Iterable[InputRow]
+        The row of inputs of each sounding and each borehole.
+    estimates : Iterable[tuple[str, int, Estimate]]
+        Each estimate with the kind and the id of its test.
+
+    Returns
+    -------
+    dict[str, int]
+        The number of rows written to each of the four tables.
+
+    Raises
+    ------
+    Vs30Error
+        If ``curated`` is not the curated database of a build of this
+        version of the shape; if the run's time is not written in UTC, or its
+        settings are not JSON or hold an absolute path; or if a row does not
+        hold to the shape of the file: a word of no closed set, a value on a
+        row without an estimate or none on a row with one, a column of the
+        other kind of test given, two rows of one test or of one
+        combination, an estimate of a test without inputs or by a method
+        that ``methods.METHODS`` does not have. The file that was there
+        stays, and no other is left.
+    """
+    build_id = _curated_build_id(curated)
+    build = schema.BuildInfo(
+        build_id=build_id,
+        package_version=run.package_version,
+        git_commit=run.git_commit,
+        built_at=run.made_at,
+        catalog=f"curated.db build {build_id}",
+        settings=run.settings,
+    )
+    tables = tables_of(VS30_ESTIMATES)
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_path(database) as temporary:
+        try:
+            schema.create_shaped(
+                temporary,
+                VS30_ESTIMATES,
+                build,
+                tables=tables,
+                words=WORDS,
+                version=VERSION,
+                roles=ROLES,
+            )
+        except ValueError as error:
+            raise Vs30Error(
+                f"the run cannot be recorded in the file of estimates: {error}"
+            ) from error
+        connection = sqlite3.connect(temporary)
+        try:
+            # The file is new and takes its place only when complete, so
+            # nothing is lost by writing it without a journal.
+            connection.execute("PRAGMA journal_mode = OFF")
+            connection.execute("PRAGMA synchronous = OFF")
+            connection.execute("PRAGMA foreign_keys = ON")
+            with connection:
+                _insert(
+                    connection,
+                    _TABLE["vs30_run"],
+                    [
+                        (
+                            1,
+                            run.made_at,
+                            run.package_version,
+                            run.git_commit,
+                            VERSION,
+                            build_id,
+                            run.settings,
+                        )
+                    ],
+                )
+                _insert(
+                    connection,
+                    _TABLE["vs30_method"],
+                    [_VALUES_OF_A_METHOD(method) for method in methods.METHODS],
+                )
+                written_inputs, written_estimates = _write_in_step(
+                    connection, inputs, estimates
+                )
+            faults = schema.type_faults(connection, tables)
+            orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
+        finally:
+            connection.close()
+        if faults or orphans:
+            raise Vs30Error(
+                "the file of estimates does not hold to its shape: columns of "
+                f"another type {faults[:10]}; rows that name a row that does not "
+                f"exist {orphans[:10]}"
+            )
+    return {
+        "vs30_run": 1,
+        "vs30_method": len(methods.METHODS),
+        "vs30_input": written_inputs,
+        "vs30_estimate": written_estimates,
+    }
+
+
+def _curated_build_id(curated: Path) -> str:
+    """Give the build id of a curated database, or refuse it.
+
+    Parameters
+    ----------
+    curated : Path
+        The database said to be curated.
+
+    Returns
+    -------
+    str
+        Its build id.
+
+    Raises
+    ------
+    Vs30Error
+        If it is no database of the package, not the curated database of a
+        build, or of another version of the shape.
+    """
+    try:
+        found = schema.identity(curated)
+    except schema.IdentityError as error:
+        raise Vs30Error(str(error)) from error
+    if found.role != released.CURATED:
+        raise Vs30Error(
+            f"{curated} is the {found.role} database of a build; the Vs30 "
+            f"estimates are made of the {released.CURATED} database"
+        )
+    if found.schema_version != schema.SCHEMA_VERSION:
+        raise Vs30Error(schema.of_another_version(curated, found.schema_version))
+    return found.build_id
+
+
+def _write_in_step(
+    connection: sqlite3.Connection,
+    inputs: Iterable[InputRow],
+    estimates: Iterable[tuple[str, int, Estimate]],
+) -> tuple[int, int]:
+    """Insert the inputs and the estimates, each input before the estimates of its test.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The file, in a transaction.
+    inputs : Iterable[InputRow]
+        The rows of inputs.
+    estimates : Iterable[tuple[str, int, Estimate]]
+        Each estimate with the kind and the id of its test.
+
+    Returns
+    -------
+    tuple[int, int]
+        The number of inputs and of estimates inserted.
+
+    Raises
+    ------
+    Vs30Error
+        If a row does not hold to the shape of its table.
+    """
+    remaining: Iterator[InputRow] = iter(inputs)
+    taken: set[tuple[str, int]] = set()
+    waiting_inputs: list[tuple] = []
+    waiting_estimates: list[tuple] = []
+    written_inputs = written_estimates = 0
+
+    def write_waiting() -> None:
+        """Insert the rows that wait, the inputs first: the estimates name them.
+
+        Raises
+        ------
+        Vs30Error
+            If a row does not hold to the shape of its table.
+        """
+        nonlocal written_inputs, written_estimates
+        _insert(connection, _TABLE["vs30_input"], waiting_inputs)
+        _insert(connection, _TABLE["vs30_estimate"], waiting_estimates)
+        written_inputs += len(waiting_inputs)
+        written_estimates += len(waiting_estimates)
+        waiting_inputs.clear()
+        waiting_estimates.clear()
+
+    def take_input() -> bool:
+        """Take the next row of inputs, and write what waits once a batch waits.
+
+        Returns
+        -------
+        bool
+            Whether there was a row to take.
+
+        Raises
+        ------
+        Vs30Error
+            If a row that is written does not hold to the shape of its table.
+        """
+        row = next(remaining, None)
+        if row is None:
+            return False
+        taken.add((row.test_kind, row.test_id))
+        waiting_inputs.append(_VALUES_OF_AN_INPUT(row))
+        if len(waiting_inputs) >= _BATCH_ROWS:
+            write_waiting()
+        return True
+
+    for test_kind, test_id, estimate in estimates:
+        # The inputs are taken up to the estimate's own; an estimate of a test
+        # that has none takes them all, and is refused when it is written.
+        while (test_kind, test_id) not in taken:
+            if not take_input():
+                break
+        waiting_estimates.append(
+            (test_kind, test_id, *_VALUES_OF_AN_ESTIMATE(estimate))
+        )
+        if len(waiting_estimates) >= _BATCH_ROWS:
+            write_waiting()
+    while take_input():
+        pass
+    write_waiting()
+    return written_inputs, written_estimates
+
+
+def _insert(
+    connection: sqlite3.Connection, table: released.Table, rows: Sequence[tuple]
+) -> None:
+    """Insert rows into a table of the file.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The file.
+    table : shape.Table
+        The table, as it is declared.
+    rows : Sequence[tuple]
+        The rows, each with a value for every column in the declared order.
+
+    Raises
+    ------
+    Vs30Error
+        If a row does not hold to the shape of the table, with the keys of
+        the first and the last row of the batch.
+    """
+    if not rows:
+        return
+    columns = [column.name for column in table.columns]
+    at = [columns.index(name) for name in table.key]
+    try:
+        connection.executemany(
+            f"INSERT INTO {table.name} ({', '.join(columns)})"
+            f" VALUES ({', '.join('?' * len(columns))})",
+            rows,
+        )
+    except sqlite3.IntegrityError as error:
+        first, last = ([row[index] for index in at] for row in (rows[0], rows[-1]))
+        raise Vs30Error(
+            f"a row of {table.name} does not hold to the shape of the file "
+            f"({error}), in the rows from {first} to {last}"
+        ) from error

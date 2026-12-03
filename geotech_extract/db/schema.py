@@ -5,11 +5,17 @@ The SQL is written from the tables declared in
 (``resources/schema.sql``) is there to be read, and a test keeps it equal to
 what is written here. Nothing in the SQL is newer than ``WITHOUT ROWID``
 tables, so that any SQLite of the last ten years opens a database.
+
+A file of another shape, such as the Vs30 estimates of the optional step
+(:mod:`geotech_extract.vs30.shape`), is made in the same way from tables,
+words, a version and roles of its own (:func:`create_shaped`); the shape of
+the released databases is not changed by it.
 """
 
 import json
 import re
 import sqlite3
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -187,6 +193,51 @@ def _view_sql() -> str:
     )
 
 
+def _views_of(role: str) -> tuple[str, ...]:
+    """Give the views of a database of a released role.
+
+    Parameters
+    ----------
+    role : str
+        One of ``ROLES``.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The statement of the view of the models' values for a database that
+        has the site context; none for another.
+    """
+    return (_view_sql(),) if role in (shape.SITE_CONTEXT, shape.COMBINED) else ()
+
+
+def _statements_of(tables: Sequence[shape.Table], views: Sequence[str]) -> list[str]:
+    """Write the SQL that makes tables, their indexes and views.
+
+    Parameters
+    ----------
+    tables : Sequence[shape.Table]
+        The tables, in an order in which each comes after those it names.
+    views : Sequence[str]
+        The statements of the views, made after the tables.
+
+    Returns
+    -------
+    list[str]
+        One statement for each table, in the order given, each followed by
+        the statements of its indexes; then the views.
+    """
+    made = []
+    for table in tables:
+        made.append(_table_sql(table))
+        made.extend(
+            f"CREATE INDEX {table.name}_by_{'_and_'.join(index)}"
+            f" ON {table.name} ({', '.join(index)});"
+            for index in table.indexes
+        )
+    made.extend(views)
+    return made
+
+
 def statements(role: str = shape.COMBINED) -> list[str]:
     """Write the SQL that makes the tables and indexes of a database.
 
@@ -204,17 +255,7 @@ def statements(role: str = shape.COMBINED) -> list[str]:
         statements of its indexes; then, for a database that has the site
         context, the view of the models' values.
     """
-    made = []
-    for table in shape.tables_of(role):
-        made.append(_table_sql(table))
-        made.extend(
-            f"CREATE INDEX {table.name}_by_{'_and_'.join(index)}"
-            f" ON {table.name} ({', '.join(index)});"
-            for index in table.indexes
-        )
-    if role in (shape.SITE_CONTEXT, shape.COMBINED):
-        made.append(_view_sql())
-    return made
+    return _statements_of(shape.tables_of(role), _views_of(role))
 
 
 def _absolute_path_in(value: object) -> str | None:
@@ -242,7 +283,28 @@ def _absolute_path_in(value: object) -> str | None:
     return None
 
 
-def _refuse_a_bad_build(role: str, build: BuildInfo) -> None:
+def _refuse_an_unknown_role(role: str, roles: Collection[str]) -> None:
+    """Refuse a role that a database of a shape cannot have.
+
+    Parameters
+    ----------
+    role : str
+        The role of the database.
+    roles : Collection[str]
+        The roles of the shape.
+
+    Raises
+    ------
+    ValueError
+        If the role is not one of ``roles``.
+    """
+    if role not in roles:
+        raise ValueError(
+            f"unknown role {role!r} of a database; expected one of {', '.join(roles)}"
+        )
+
+
+def _refuse_a_bad_build(role: str, build: BuildInfo, roles: Collection[str]) -> None:
     """Check what a database is to say about its build.
 
     Parameters
@@ -251,18 +313,17 @@ def _refuse_a_bad_build(role: str, build: BuildInfo) -> None:
         The role of the database.
     build : BuildInfo
         What it is to say about how it was built.
+    roles : Collection[str]
+        The roles of its shape.
 
     Raises
     ------
     ValueError
-        If the role is not one of ``ROLES``, the time of building is not
+        If the role is not one of ``roles``, the time of building is not
         written in UTC, or the settings are not JSON or hold an absolute
         path.
     """
-    if role not in ROLES:
-        raise ValueError(
-            f"unknown role {role!r} of a database; expected one of {', '.join(ROLES)}"
-        )
+    _refuse_an_unknown_role(role, roles)
     if not _UTC.fullmatch(build.built_at):
         raise ValueError(
             f"the time of building {build.built_at!r} is not a time in UTC "
@@ -286,7 +347,10 @@ def create(path: Path, role: str, build: BuildInfo) -> None:
     Every table and index of the role is made, and three tables are filled: what the
     database is and how it was built (``build_info``), what every column
     holds (``data_dictionary``) and what every word of a closed set means
-    (``vocabulary``).
+    (``vocabulary``). It is :func:`create_shaped` with the released shape:
+    the tables of the role, ``shape.WORDS``, ``SCHEMA_VERSION``, ``ROLES``
+    and, for a database that has the site context, the view of the models'
+    values.
 
     Parameters
     ----------
@@ -306,13 +370,74 @@ def create(path: Path, role: str, build: BuildInfo) -> None:
     FileExistsError
         If a file is at ``path``.
     """
-    _refuse_a_bad_build(role, build)
+    _refuse_an_unknown_role(role, ROLES)
+    create_shaped(
+        path,
+        role,
+        build,
+        tables=shape.tables_of(role),
+        words=shape.WORDS,
+        version=SCHEMA_VERSION,
+        roles=ROLES,
+        views=_views_of(role),
+    )
+
+
+def create_shaped(
+    path: Path,
+    role: str,
+    build: BuildInfo,
+    *,
+    tables: Sequence[shape.Table],
+    words: Mapping[tuple[str, str, str], str],
+    version: int,
+    roles: Collection[str],
+    views: Sequence[str] = (),
+) -> None:
+    """Make an empty database of a given shape that describes itself.
+
+    Every table, index and view given is made, and three tables are filled:
+    what the database is and how it was built (``build_info``), what every
+    column of the tables holds (``data_dictionary``) and what every word of
+    a closed set of the tables means (``vocabulary``).
+
+    Parameters
+    ----------
+    path : Path
+        Where to make the database. No file may be there.
+    role : str
+        Which database of the shape it is, from ``roles``.
+    build : BuildInfo
+        What it says about how it was built.
+    tables : Sequence[shape.Table]
+        The tables, in an order in which each comes after those it names;
+        among them ``build_info``, ``data_dictionary`` and ``vocabulary``.
+    words : Mapping[tuple[str, str, str], str]
+        The meaning of each word of a closed set, by table, column and word;
+        those of a table that is not given are passed over.
+    version : int
+        The version of the shape, which ``build_info`` gives.
+    roles : Collection[str]
+        The roles a database of the shape may have.
+    views : Sequence[str], optional
+        The statements of the views, made after the tables.
+
+    Raises
+    ------
+    ValueError
+        If the role is not one of ``roles``, the time of building is not
+        written in UTC, or the settings are not JSON or hold an absolute
+        path. Nothing is made.
+    FileExistsError
+        If a file is at ``path``.
+    """
+    _refuse_a_bad_build(role, build, roles)
     if path.exists():
         raise FileExistsError(f"a file is already at {path}")
     connection = sqlite3.connect(path)
     try:
         with connection:
-            for statement in statements(role):
+            for statement in _statements_of(tables, views):
                 connection.execute(statement)
             connection.execute(
                 "INSERT INTO build_info (build_id, role, schema_version,"
@@ -321,7 +446,7 @@ def create(path: Path, role: str, build: BuildInfo) -> None:
                 (
                     build.build_id,
                     role,
-                    SCHEMA_VERSION,
+                    version,
                     build.package_version,
                     build.git_commit,
                     build.built_at,
@@ -340,19 +465,15 @@ def create(path: Path, role: str, build: BuildInfo) -> None:
                         column.unit or None,
                         column.description,
                     )
-                    for table in shape.tables_of(role)
+                    for table in tables
                     for column in table.columns
                 ],
             )
-            made = {table.name for table in shape.tables_of(role)}
+            made = {table.name for table in tables}
             connection.executemany(
                 "INSERT INTO vocabulary (table_name, column_name, word, meaning)"
                 " VALUES (?, ?, ?, ?)",
-                [
-                    (*key, meaning)
-                    for key, meaning in shape.WORDS.items()
-                    if key[0] in made
-                ],
+                [(*key, meaning) for key, meaning in words.items() if key[0] in made],
             )
     except BaseException:
         connection.close()
@@ -422,7 +543,9 @@ def identity(path: Path) -> Identity:
     return Identity(*rows[0])
 
 
-def type_faults(connection: sqlite3.Connection) -> list[tuple[str, str, str, int]]:
+def type_faults(
+    connection: sqlite3.Connection, tables: Sequence[shape.Table] | None = None
+) -> list[tuple[str, str, str, int]]:
     """Find the columns of a database that hold another type than declared.
 
     A database made by :func:`create` cannot have any: its tables refuse
@@ -433,6 +556,9 @@ def type_faults(connection: sqlite3.Connection) -> list[tuple[str, str, str, int
     ----------
     connection : sqlite3.Connection
         A connection to the database.
+    tables : Sequence[shape.Table] or None, optional
+        The declared tables to check it by; every table of the released
+        shape (``shape.TABLES``) if None.
 
     Returns
     -------
@@ -450,7 +576,7 @@ def type_faults(connection: sqlite3.Connection) -> list[tuple[str, str, str, int
         )
     }
     faults = []
-    for table in shape.TABLES:
+    for table in shape.TABLES if tables is None else tables:
         if table.name not in present:
             continue
         columns = {
