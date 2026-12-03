@@ -383,3 +383,15 @@ def test_a_record_that_holds_a_dilatometer_test_is_not_rejected() -> None:
 def test_the_tests_of_a_kind_that_is_not_known_are_refused() -> None:
     with pytest.raises(ValueError, match="unknown kind 'pressuremeter'"):
         _state().tests_of(A, "pressuremeter")
+
+
+def test_a_record_is_left_out_only_if_it_holds_nothing() -> None:
+    state = _state()
+    state.reject(("cpt", 20_000_001), "constant column", {})
+
+    assert not state.reject_record_if_empty(A, 1)
+    assert state.rejected_records == {}
+    state.drop_sheet((A, "CPT_1_Raw01.xlsx", "Header"))
+    assert state.reject_record_if_empty(A, 1)
+    assert state.rejected_records == {A: 1}
+    assert not state.reject_record_if_empty(C, 0)

@@ -644,11 +644,31 @@ class State:
         ValueError
             If the record still holds a test or a sheet of values.
         """
+        if not self.reject_record_if_empty(record_id, tests_rejected):
+            raise ValueError(f"record {record_id} still holds a test or a value")
+
+    def reject_record_if_empty(self, record_id: int, tests_rejected: int) -> bool:
+        """Leave a record out if it holds nothing now.
+
+        Parameters
+        ----------
+        record_id : int
+            The record.
+        tests_rejected : int
+            How many of its tests were rejected.
+
+        Returns
+        -------
+        bool
+            Whether it was left out: False, and nothing done, if it still
+            holds a test or a sheet of values.
+        """
         if self._sheets.get(record_id) or any(
             held.get(record_id) for held in self._held.values()
         ):
-            raise ValueError(f"record {record_id} still holds a test or a value")
+            return False
         self.rejected_records[record_id] = tests_rejected
+        return True
 
     def merge(
         self,

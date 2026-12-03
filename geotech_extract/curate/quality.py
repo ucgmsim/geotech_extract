@@ -175,14 +175,7 @@ def apply(
         )
         held_a_rejected[record_id] = held_a_rejected.get(record_id, 0) + 1
     for record_id, rejected in held_a_rejected.items():
-        left = (
-            state.sheets_of(record_id)
-            or state.holes_of(record_id)
-            or state.profiles_of(record_id)
-            or state.dilatometers_of(record_id)
-        )
-        if not left:
-            state.reject_record(record_id, rejected)
+        state.reject_record_if_empty(record_id, rejected)
     # After the rejections: a sounding that is gone has no channel to empty.
     for cpt_id, (_, of_any) in found:
         flat = _of(of_any, to_empty)
