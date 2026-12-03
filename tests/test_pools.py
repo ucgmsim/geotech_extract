@@ -3,6 +3,7 @@
 import multiprocessing
 import re
 import signal
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -162,3 +163,33 @@ def test_an_error_of_the_consumer_terminates_the_workers() -> None:
         raise RuntimeError("stop")
     assert len(workers) == 2
     assert not any(worker.is_alive() for worker in workers)
+
+
+def _mark(task: tuple[str, int]) -> int:
+    folder, number = task
+    (Path(folder) / f"{number}.done").write_text("")
+    return number
+
+
+def marks_within(folder: Path, seconds: float) -> list[str]:
+    """Wait as long as a worker would need to leave a mark; give the marks."""
+    deadline = time.monotonic() + seconds
+    while True:
+        found = (
+            sorted(path.name for path in folder.iterdir()) if folder.is_dir() else []
+        )
+        if found or time.monotonic() > deadline:
+            return found
+        time.sleep(0.02)
+
+
+def test_no_task_is_handed_out_before_the_results_are_taken(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks = [(str(tmp_path), number) for number in range(4)]
+    with imap_with_progress(_mark, tasks, processes=2) as results:
+        # Where a stage opens its reports: no worker has run, no bar is shown.
+        assert marks_within(tmp_path, 1.0) == []
+        assert capsys.readouterr().err == ""
+        assert list(results) == [0, 1, 2, 3]
+    assert marks_within(tmp_path, 0) == ["0.done", "1.done", "2.done", "3.done"]

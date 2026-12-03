@@ -1,6 +1,8 @@
 """Reading the values beside the trace of every CPT record, in worker processes."""
 
+import contextlib
 import csv
+from collections.abc import Generator
 from pathlib import Path
 
 import openpyxl
@@ -10,6 +12,7 @@ import pytest
 from geotech_extract.cpt import supplemental, supplemental_run
 from geotech_extract.cpt import supplemental_labels as labels
 from tests.cpt import synthetic
+from tests.test_pools import marks_within
 
 HEADER_RECORD, ASSUMED_RECORD, BOREHOLE_RECORD, TWO_FILE_RECORD = 1, 2, 3, 4
 
@@ -341,3 +344,32 @@ def test_the_workbook_of_a_dilatometer_test_is_not_read(tmp_path: Path) -> None:
         ("SCP_7_1.xlsx", "Test Information", supplemental.COLLAPSE_DEPTH)
     ]
     assert read["unread"] == []
+
+
+def _mark_the_job(job: tuple[Path, object]) -> dict:
+    """Stand in for the reader of a record: leave a mark beside the source."""
+    marks = job[0].parent.parent / "marks"
+    marks.mkdir(exist_ok=True)
+    (marks / job[0].name).write_text("")
+    return {"values": [], "findings": [], "record": [], "unread": []}
+
+
+def test_a_file_of_values_that_cannot_be_opened_stops_before_any_record_is_read(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marks = tmp_path / "marks"
+
+    @contextlib.contextmanager
+    def unopenable(path: Path) -> Generator[None]:
+        # As long as a worker would need to read a record, had one begun.
+        marks_within(marks, 1.0)
+        raise PermissionError(13, "made up: no values here", str(path))
+        yield
+
+    monkeypatch.setattr(supplemental_run, "_read_job", _mark_the_job)
+    monkeypatch.setattr(supplemental_run, "writing_text", unopenable)
+
+    with pytest.raises(PermissionError, match="made up: no values here"):
+        _run(source, tmp_path / "out", [])
+
+    assert marks_within(marks, 0) == []

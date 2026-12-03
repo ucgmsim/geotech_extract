@@ -17,7 +17,7 @@ import contextlib
 import multiprocessing
 import multiprocessing.pool
 import signal
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 
 from tqdm import tqdm
 
@@ -66,6 +66,34 @@ def worker_pool(
         pool.join()
 
 
+def _taken[T, R](
+    pool: multiprocessing.pool.Pool,
+    function: Callable[[T], R],
+    items: Sequence[T],
+    chunksize: int,
+) -> Iterator[R]:
+    """Hand the items to the workers, and give their results under a bar.
+
+    Parameters
+    ----------
+    pool : multiprocessing.pool.Pool
+        The pool.
+    function : Callable[[T], R]
+        What a worker runs on each item.
+    items : Sequence[T]
+        The items, in order.
+    chunksize : int
+        How many items a worker is handed at a time.
+
+    Yields
+    ------
+    R
+        The result of each item, in order. Nothing is handed out, and no bar
+        is shown, before the first result is asked for.
+    """
+    yield from tqdm(pool.imap(function, items, chunksize), total=len(items))
+
+
 @contextlib.contextmanager
 def imap_with_progress[T, R](
     function: Callable[[T], R],
@@ -73,7 +101,7 @@ def imap_with_progress[T, R](
     *,
     processes: int | None = None,
     chunksize: int = 1,
-) -> Generator[Iterable[R]]:
+) -> Generator[Iterator[R]]:
     """Run a function over items in a pool of workers, in order, under a progress bar.
 
     Parameters
@@ -90,12 +118,16 @@ def imap_with_progress[T, R](
 
     Yields
     ------
-    Iterable[R]
+    Iterator[R]
         The results, in the order of the items, under an unlabelled
-        ``tqdm`` bar. The pool is that of :func:`worker_pool`: when the
-        block ends without an error its workers are waited for, also if
-        not every result was taken; when it fails, by the error of a worker
-        or of the block, they are terminated and the error goes on.
+        ``tqdm`` bar. The workers are started when the block begins, but no
+        item is handed to them, and no bar is shown, before the first result
+        is asked for: what the block opens before then (the files a stage
+        writes) is open before any worker runs. The pool is that of
+        :func:`worker_pool`: when the block ends without an error its
+        workers are waited for, also if not every result was taken; when it
+        fails, by the error of a worker or of the block, they are terminated
+        and the error goes on.
     """
     with worker_pool(processes) as pool:
-        yield tqdm(pool.imap(function, items, chunksize), total=len(items))
+        yield _taken(pool, function, items, chunksize)
