@@ -1,0 +1,446 @@
+"""What the CPT correlations of Vs need of one sounding.
+
+The readings are taken in once, in MPa as the database holds them, by
+``cone_state``, which works out the corrected cone resistance, the unit
+weight of the soil, the vertical stresses and the pore pressure of each
+reading kept. Two normalisations of the cone resistance follow, each with its
+soil behaviour type index: Robertson's (2009), and the stepped one of
+Robertson and Wride (1998) that Hegazy and Mayne (2006) take. Every stress
+and resistance here is in kPa.
+"""
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+ATMOSPHERIC_PRESSURE_KPA = 100.0
+WATER_UNIT_WEIGHT_KN_PER_M3 = 9.81
+
+_KPA_PER_MPA = 1000.0
+
+# The unit weight of a reading for which the equation of Robertson and Cabal
+# (2010) cannot be taken, and the least unit weight of any reading: both are
+# the old code's own (vs_calc, CPT.py; the audit, section 10).
+_DEFAULT_UNIT_WEIGHT_KN_PER_M3 = 1.9 * WATER_UNIT_WEIGHT_KN_PER_M3
+_LEAST_UNIT_WEIGHT_KN_PER_M3 = 14.0
+
+# Robertson (2009) gives n and Ic each in terms of the other. A reading has
+# settled when its n moves by less than _N_TOLERANCE in a round; one that has
+# not settled after _MAX_ROUNDS rounds has no value.
+_N_TOLERANCE = 1e-4
+_MAX_ROUNDS = 100
+
+# The Ic above which the stepped normalisation takes a soil as clay-like
+# (Youd and Idriss 2001, p. 302; Hegazy and Mayne 2006, p. 244).
+_CLAY_LIKE_IC = 2.6
+
+
+@dataclass(frozen=True)
+class ConeState:
+    """The quantities of a sounding's readings that the correlations need.
+
+    One row a reading kept, in order of depth. The arrays are all of one
+    length and read-only.
+
+    Parameters
+    ----------
+    depth_m : np.ndarray
+        The depth of each reading, above 0 and increasing.
+    qc_kpa : np.ndarray
+        The cone resistance.
+    fs_kpa : np.ndarray
+        The sleeve friction.
+    u2_kpa : np.ndarray
+        The pore pressure behind the cone; not-a-number where the reading has
+        none.
+    qt_kpa : np.ndarray
+        The cone resistance corrected for the pore pressure; not-a-number
+        where ``u2_kpa`` is.
+    unit_weight_kn_per_m3 : np.ndarray
+        The unit weight of the soil at the reading.
+    total_stress_kpa : np.ndarray
+        The total vertical stress.
+    pore_pressure_kpa : np.ndarray
+        The hydrostatic pore pressure; 0 above the water.
+    effective_stress_kpa : np.ndarray
+        The effective vertical stress.
+    readings_left_out : int
+        How many readings of the trace were not kept.
+    """
+
+    depth_m: np.ndarray
+    qc_kpa: np.ndarray
+    fs_kpa: np.ndarray
+    u2_kpa: np.ndarray
+    qt_kpa: np.ndarray
+    unit_weight_kn_per_m3: np.ndarray
+    total_stress_kpa: np.ndarray
+    pore_pressure_kpa: np.ndarray
+    effective_stress_kpa: np.ndarray
+    readings_left_out: int
+
+
+def cone_state(
+    depth_m: np.ndarray,
+    qc_mpa: np.ndarray,
+    fs_mpa: np.ndarray,
+    u2_mpa: np.ndarray,
+    *,
+    net_area_ratio: float,
+    water_depth_m: float,
+) -> ConeState:
+    """Work out what the correlations need of a sounding's readings.
+
+    A reading is kept if its depth is a number above 0 and its qc and fs are
+    numbers; a depth that repeats keeps the first of its readings. The
+    readings kept are put in order of depth.
+
+    The corrected cone resistance is ``qc + u2 (1 - a)``. The unit weight is
+    Robertson and Cabal's (2010) as the old code takes it, from qt, or from
+    qc where the reading has no u2; 1.9 times the unit weight of water where
+    the equation cannot be taken (a resistance or an fs of 0 or less), and
+    never less than 14 kN/m3. The total stress is summed as the old code
+    sums it: the first reading's unit weight from the surface to its depth,
+    and each later reading's over the step from the reading above. The pore
+    pressure is hydrostatic below the water, the first reading included,
+    and 0 above it.
+
+    Parameters
+    ----------
+    depth_m : np.ndarray
+        The depth of each reading of the trace.
+    qc_mpa : np.ndarray
+        The cone resistance of each reading.
+    fs_mpa : np.ndarray
+        The sleeve friction of each reading.
+    u2_mpa : np.ndarray
+        The pore pressure behind the cone of each reading; not-a-number
+        where there is none.
+    net_area_ratio : float
+        The net area ratio of the cone.
+    water_depth_m : float
+        The depth of the water table below the surface; below 0 if the water
+        stands above it.
+
+    Returns
+    -------
+    ConeState
+        The readings kept and their quantities.
+
+    Raises
+    ------
+    ValueError
+        If the four arrays are not of one dimension and one length, or the
+        net area ratio or the depth of the water is not a finite number.
+    """
+    arrays = [
+        np.asarray(values, dtype=float) for values in (depth_m, qc_mpa, fs_mpa, u2_mpa)
+    ]
+    if any(values.ndim != 1 for values in arrays):
+        raise ValueError("The readings of a sounding must be arrays of one dimension.")
+    if len({values.size for values in arrays}) != 1:
+        raise ValueError(
+            "depth, qc, fs and u2 must have one length; they have "
+            f"{', '.join(str(values.size) for values in arrays)}."
+        )
+    if not math.isfinite(net_area_ratio):
+        raise ValueError(
+            f"The net area ratio must be a finite number, not {net_area_ratio}."
+        )
+    if not math.isfinite(water_depth_m):
+        raise ValueError(
+            f"The depth of the water must be a finite number, not {water_depth_m}."
+        )
+    given_depth_m, given_qc_mpa, given_fs_mpa, given_u2_mpa = arrays
+
+    usable = (
+        np.isfinite(given_depth_m)
+        & np.isfinite(given_qc_mpa)
+        & np.isfinite(given_fs_mpa)
+    )
+    usable[usable] = given_depth_m[usable] > 0
+    candidates = np.flatnonzero(usable)
+    # A stable sort keeps the readings of one depth in the order given, so
+    # the first of them comes first.
+    in_order = candidates[np.argsort(given_depth_m[candidates], kind="stable")]
+    first_of_its_depth = np.ones(in_order.size, dtype=bool)
+    first_of_its_depth[1:] = given_depth_m[in_order[1:]] != given_depth_m[in_order[:-1]]
+    kept = in_order[first_of_its_depth]
+
+    kept_depth_m = given_depth_m[kept]
+    qc_kpa = given_qc_mpa[kept] * _KPA_PER_MPA
+    fs_kpa = given_fs_mpa[kept] * _KPA_PER_MPA
+    kept_u2_mpa = given_u2_mpa[kept]
+    u2_kpa = np.full(kept.size, np.nan)
+    has_u2 = np.isfinite(kept_u2_mpa)
+    u2_kpa[has_u2] = kept_u2_mpa[has_u2] * _KPA_PER_MPA
+    # Wair et al. (2012) eq. 5.1 (the audit, section 9).
+    qt_kpa = qc_kpa + u2_kpa * (1 - net_area_ratio)
+    unit_weight_kn_per_m3 = _unit_weight_kn_per_m3(qc_kpa, fs_kpa, qt_kpa)
+    total_stress_kpa = np.cumsum(
+        unit_weight_kn_per_m3 * np.diff(kept_depth_m, prepend=0.0)
+    )
+    below_water = kept_depth_m > water_depth_m
+    pore_pressure_kpa = np.zeros(kept.size)
+    pore_pressure_kpa[below_water] = WATER_UNIT_WEIGHT_KN_PER_M3 * (
+        kept_depth_m[below_water] - water_depth_m
+    )
+    effective_stress_kpa = total_stress_kpa - pore_pressure_kpa
+
+    columns = (
+        kept_depth_m,
+        qc_kpa,
+        fs_kpa,
+        u2_kpa,
+        qt_kpa,
+        unit_weight_kn_per_m3,
+        total_stress_kpa,
+        pore_pressure_kpa,
+        effective_stress_kpa,
+    )
+    for values in columns:
+        values.setflags(write=False)
+    return ConeState(*columns, readings_left_out=given_depth_m.size - kept.size)
+
+
+def robertson_2009_normalisation(state: ConeState) -> tuple[np.ndarray, np.ndarray]:
+    """Normalise the cone resistance as Robertson (2009) does.
+
+    ``Qtn = ((qt - sv)/pa) (pa/s'v)^n`` (eq. [6]), with ``n = 0.381 Ic +
+    0.05 (s'v/pa) - 0.15`` and at most 1 (eq. [7]), ``Ic = ((3.47 - log
+    Qtn)^2 + (log Fr + 1.22)^2)^0.5`` (eq. [5], with Qtn), and ``Fr = fs /
+    (qt - sv) 100`` (eq. [2]). n and Ic are found together, all readings at
+    once, from n = 1, until no reading's n moves by 1e-4 in a round or for
+    100 rounds. There is no limit on ``(pa/s'v)^n``: Robertson (2009) puts
+    none (the audit, section 11).
+
+    Parameters
+    ----------
+    state : ConeState
+        The sounding's readings and their quantities.
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray]
+        Qtn and Ic of each reading. Not-a-number where the reading has no qt,
+        where ``qt - sv``, Fr or the effective stress is not above 0, and
+        where n has not settled.
+    """
+    pa = ATMOSPHERIC_PRESSURE_KPA
+    net_kpa = state.qt_kpa - state.total_stress_kpa
+    friction_ratio_percent = _percent_of(state.fs_kpa, net_kpa)
+    effective_kpa = state.effective_stress_kpa
+    usable = (net_kpa > 0) & (friction_ratio_percent > 0) & (effective_kpa > 0)
+
+    net_over_pa = net_kpa[usable] / pa
+    pa_over_effective = pa / effective_kpa[usable]
+    friction_term = (np.log10(friction_ratio_percent[usable]) + 1.22) ** 2
+    stress_term = 0.05 * effective_kpa[usable] / pa - 0.15
+
+    def qtn_and_ic(n: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Give Qtn (eq. [6]) and Ic (eq. [5]) for an n of each reading.
+
+        Parameters
+        ----------
+        n : np.ndarray
+            The exponent of each reading.
+
+        Returns
+        -------
+        tuple[np.ndarray, np.ndarray]
+            Qtn and Ic.
+        """
+        qtn = net_over_pa * pa_over_effective**n
+        return qtn, np.sqrt((3.47 - np.log10(qtn)) ** 2 + friction_term)
+
+    n = np.ones(net_over_pa.size)
+    settled = np.zeros(n.size, dtype=bool)
+    for _ in range(_MAX_ROUNDS):
+        _, ic = qtn_and_ic(n)
+        next_n = np.minimum(0.381 * ic + stress_term, 1.0)
+        settled = np.abs(next_n - n) < _N_TOLERANCE
+        n = next_n
+        if settled.all():
+            break
+    qtn, ic = qtn_and_ic(n)
+    return _spread(qtn, usable, settled), _spread(ic, usable, settled)
+
+
+def stepped_normalisation(
+    state: ConeState,
+    *,
+    resistance_kpa: np.ndarray,
+    middle_exponent: float = 0.75,
+    limit: float = 1.7,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Normalise a cone resistance in steps, as Hegazy and Mayne (2006) do.
+
+    Hegazy and Mayne (2006) eq. 2a to 4 follow the procedure of Robertson
+    and Wride (1998) as Youd and Idriss (2001, p. 301-302) give it. With q
+    the resistance given, first ``Q = (q - sv)/s'v`` (n = 1) and ``F = fs /
+    (q - sv) 100``, and ``Ic = ((3.47 - log Q)^2 + (log F + 1.22)^2)^0.5``;
+    where Ic is above 2.6 the soil is clay-like and Q stands. Elsewhere
+    ``q1N = (q/pa) min((pa/s'v)^0.5, limit)`` and Ic again with it; where
+    that Ic is above 2.6, ``q1N = (q/pa) min((pa/s'v)^m, limit)`` with m the
+    middle exponent, and Ic again.
+
+    Parameters
+    ----------
+    state : ConeState
+        The sounding's readings and their quantities.
+    resistance_kpa : np.ndarray
+        The resistance to normalise, one value a reading of the state: qc
+        for Hegazy and Mayne.
+    middle_exponent : float, optional
+        The exponent of the third step: 0.75 in Hegazy and Mayne (2006), 0.7
+        in Youd and Idriss (2001).
+    limit : float, optional
+        The largest value of ``(pa/s'v)^n`` in the second and the third
+        step: 1.7 in Youd and Idriss (2001, p. 301).
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray]
+        The q1N and the Ic of each reading. Not-a-number where an argument
+        of a logarithm would not be above 0.
+
+    Raises
+    ------
+    ValueError
+        If the resistance is not of the state's shape.
+    """
+    q_kpa = np.asarray(resistance_kpa, dtype=float)
+    if q_kpa.shape != state.depth_m.shape:
+        raise ValueError(
+            f"The resistance has the shape {q_kpa.shape}; the sounding's "
+            f"readings have the shape {state.depth_m.shape}: they must have one length."
+        )
+    pa = ATMOSPHERIC_PRESSURE_KPA
+    net_kpa = q_kpa - state.total_stress_kpa
+    friction_ratio_percent = _percent_of(state.fs_kpa, net_kpa)
+    effective_kpa = state.effective_stress_kpa
+    usable = (
+        (q_kpa > 0) & (net_kpa > 0) & (friction_ratio_percent > 0) & (effective_kpa > 0)
+    )
+
+    q_over_pa = q_kpa[usable] / pa
+    pa_over_effective = pa / effective_kpa[usable]
+    friction_term = (np.log10(friction_ratio_percent[usable]) + 1.22) ** 2
+
+    def index(normalised: np.ndarray) -> np.ndarray:
+        """Give Ic (Hegazy and Mayne eq. 2a) for a normalised resistance.
+
+        Parameters
+        ----------
+        normalised : np.ndarray
+            The normalised resistance of each reading, above 0.
+
+        Returns
+        -------
+        np.ndarray
+            Ic.
+        """
+        return np.sqrt((3.47 - np.log10(normalised)) ** 2 + friction_term)
+
+    # Eq. 2c: n = 1, the net resistance.
+    q1n = net_kpa[usable] / effective_kpa[usable]
+    ic = index(q1n)
+    # Eq. 3: n = 0.5, where the soil is not clay-like.
+    not_clay_like = ~(ic > _CLAY_LIKE_IC)
+    q1n = np.where(
+        not_clay_like, q_over_pa * np.minimum(pa_over_effective**0.5, limit), q1n
+    )
+    ic = np.where(not_clay_like, index(q1n), ic)
+    # Eq. 4: the middle exponent, where n = 0.5 makes the soil clay-like.
+    middle = not_clay_like & (ic > _CLAY_LIKE_IC)
+    q1n = np.where(
+        middle, q_over_pa * np.minimum(pa_over_effective**middle_exponent, limit), q1n
+    )
+    ic = np.where(middle, index(q1n), ic)
+    every = np.ones(q1n.size, dtype=bool)
+    return _spread(q1n, usable, every), _spread(ic, usable, every)
+
+
+def _unit_weight_kn_per_m3(
+    qc_kpa: np.ndarray, fs_kpa: np.ndarray, qt_kpa: np.ndarray
+) -> np.ndarray:
+    """Give the unit weight of the soil at each reading.
+
+    Robertson and Cabal (2010), as the CPT Guide 2022 prints it (p. 39) and
+    the old code takes it (the audit, section 10): ``g/gw = 0.27 log Rf +
+    0.36 log(qt/pa) + 1.236``, ``Rf = fs/qt 100``, with a specific gravity of
+    2.65.
+
+    Parameters
+    ----------
+    qc_kpa : np.ndarray
+        The cone resistance.
+    fs_kpa : np.ndarray
+        The sleeve friction.
+    qt_kpa : np.ndarray
+        The corrected cone resistance; not-a-number where there is no u2, and
+        qc is taken there.
+
+    Returns
+    -------
+    np.ndarray
+        The unit weight; the old code's default where qc, fs or the
+        resistance taken is not above 0, and never less than its floor.
+    """
+    q_kpa = np.where(np.isnan(qt_kpa), qc_kpa, qt_kpa)
+    computable = (qc_kpa > 0) & (fs_kpa > 0) & (q_kpa > 0)
+    unit_weight_kn_per_m3 = np.full(qc_kpa.size, _DEFAULT_UNIT_WEIGHT_KN_PER_M3)
+    q_taken_kpa = q_kpa[computable]
+    friction_ratio_percent = fs_kpa[computable] / q_taken_kpa * 100
+    unit_weight_kn_per_m3[computable] = (
+        0.27 * np.log10(friction_ratio_percent)
+        + 0.36 * np.log10(q_taken_kpa / ATMOSPHERIC_PRESSURE_KPA)
+        + 1.236
+    ) * WATER_UNIT_WEIGHT_KN_PER_M3
+    return np.maximum(unit_weight_kn_per_m3, _LEAST_UNIT_WEIGHT_KN_PER_M3)
+
+
+def _percent_of(numerator: np.ndarray, denominator: np.ndarray) -> np.ndarray:
+    """Give one array as a percentage of another, where the other is above 0.
+
+    Parameters
+    ----------
+    numerator : np.ndarray
+        The part.
+    denominator : np.ndarray
+        The whole.
+
+    Returns
+    -------
+    np.ndarray
+        ``numerator / denominator 100``; not-a-number where the denominator
+        is not above 0.
+    """
+    percent = np.full(denominator.size, np.nan)
+    above_zero = denominator > 0
+    percent[above_zero] = numerator[above_zero] / denominator[above_zero] * 100
+    return percent
+
+
+def _spread(values: np.ndarray, usable: np.ndarray, settled: np.ndarray) -> np.ndarray:
+    """Put the values of the usable readings back among all the readings.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        One value a usable reading.
+    usable : np.ndarray
+        Which readings are usable, one flag a reading.
+    settled : np.ndarray
+        Which of the usable readings have a value, one flag a usable reading.
+
+    Returns
+    -------
+    np.ndarray
+        One value a reading; not-a-number for a reading that is not usable
+        or has not settled.
+    """
+    spread = np.full(usable.size, np.nan)
+    spread[np.flatnonzero(usable)[settled]] = values[settled]
+    return spread
