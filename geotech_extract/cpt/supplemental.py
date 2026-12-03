@@ -26,7 +26,7 @@ from collections.abc import (
 )
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from geotech_extract.cells import cell_at, compared, holds_something
 from geotech_extract.cpt import supplemental_labels as labels
@@ -257,6 +257,25 @@ def finding_row(
         zip(FINDING_COLUMNS[:3], (record_id, file_name, sheet_name), strict=True)
     )
     return where | {name: getattr(finding, name) for name in FINDING_COLUMNS[3:]}
+
+
+class _At(NamedTuple):
+    """Where a finding was read, and what was written there.
+
+    Attributes
+    ----------
+    place : tuple[int, int]
+        The row and the column of its label (of the cell, for a sentence
+        under no label).
+    label : str
+        Its label as written; empty under no label.
+    written : str
+        Its value as written.
+    """
+
+    place: tuple[int, int]
+    label: str
+    written: str
 
 
 @dataclass(frozen=True)
@@ -1024,13 +1043,9 @@ class _Reader:
             self._read_cells(place, label, written, [(*under, refused)])
             if len(self.findings) > before:
                 del self.findings[before:]
-                self._add(
+                self._refuse(
                     label.quantity,
-                    None,
-                    labels.REFUSED,
-                    place,
-                    written,
-                    _as_written(refused),
+                    _At(place, written, _as_written(refused)),
                     SEVERAL_ROWS,
                 )
 
@@ -1068,9 +1083,7 @@ class _Reader:
         quantity: str,
         value: float | None,
         kind: str,
-        place: tuple[int, int],
-        label: str,
-        written: str,
+        at: _At,
         note: str = "",
     ) -> None:
         """Keep a finding.
@@ -1083,20 +1096,45 @@ class _Reader:
             Its value.
         kind : str
             Its kind.
-        place : tuple[int, int]
-            The row and the column of its label.
-        label : str
-            Its label as written.
-        written : str
-            Its value as written.
+        at : _At
+            Where it was read, and its label and value as written.
         note : str, optional
             What was done to the value, or why there is none.
         """
         if value is not None:
             value = round(value, 6)
+        row, column = at.place
         self.findings.append(
-            Finding(quantity, value, kind, label, written, place[0], place[1], note)
+            Finding(quantity, value, kind, at.label, at.written, row, column, note)
         )
+
+    def _refuse(self, quantity: str, at: _At, why: str) -> None:
+        """Keep a finding of a value that was refused: it has none.
+
+        Parameters
+        ----------
+        quantity : str
+            Its quantity.
+        at : _At
+            Where it was read, and its label and value as written.
+        why : str
+            Why it was refused.
+        """
+        self._add(quantity, None, labels.REFUSED, at, why)
+
+    def _not_given(self, quantity: str, at: _At, why: str = "") -> None:
+        """Keep a finding of a value that the sheet does not give.
+
+        Parameters
+        ----------
+        quantity : str
+            Its quantity.
+        at : _At
+            Where it was read, and its label and value as written.
+        why : str, optional
+            Why there is none, where that is known.
+        """
+        self._add(quantity, None, labels.NOT_GIVEN, at, why)
 
     def _report(self, text: str, label: str, row: int, column: int) -> None:
         """Report a cell in the place of a value that was not understood.
@@ -1186,13 +1224,9 @@ class _Reader:
                 continue
             beside = self._another_beside(place, row, column, cell)
             if beside is not None:
-                self._add(
+                self._refuse(
                     label.quantity,
-                    None,
-                    labels.REFUSED,
-                    place,
-                    written,
-                    f"{_as_written(cell)} | {_as_written(beside)}",
+                    _At(place, written, f"{_as_written(cell)} | {_as_written(beside)}"),
                     SEVERAL_COLUMNS,
                 )
                 self.used.update({(row, column), (row, column + 1)})
@@ -1267,34 +1301,18 @@ class _Reader:
             Whether the cell was understood. A finding is kept if it was.
         """
         value_written = _as_written(cell)
+        at = _At(place, written, value_written)
         number = _number(cell)
         among_words = ""
         if number is None:
             words = value_written.lower()
             if label.quantity == GROUNDWATER_LEVEL:
-                return self._read_water_words(
-                    place, written, value_written, label.kind, alone=True
-                )
+                return self._read_water_words(at, label.kind, alone=True)
             if label.quantity == PREDRILL_DEPTH and words in labels.NONE_WORDS:
-                self._add(
-                    PREDRILL_DEPTH,
-                    0.0,
-                    labels.STATED,
-                    place,
-                    written,
-                    value_written,
-                    NO_PREDRILL,
-                )
+                self._add(PREDRILL_DEPTH, 0.0, labels.STATED, at, NO_PREDRILL)
                 return True
             if words in labels.NO_VALUE_WORDS:
-                self._add(
-                    label.quantity,
-                    None,
-                    labels.NOT_GIVEN,
-                    place,
-                    written,
-                    value_written,
-                )
+                self._not_given(label.quantity, at)
                 return True
             # The label says what the depth is; the words, how it was made.
             if label.quantity == PREDRILL_DEPTH:
@@ -1305,44 +1323,18 @@ class _Reader:
         if label.quantity == CONE_AREA_RATIO:
             ratio = number[0]
             if number[1] or not _AREA_RATIO_FROM <= ratio <= _AREA_RATIO_TO:
-                self._add(
-                    CONE_AREA_RATIO,
-                    None,
-                    labels.REFUSED,
-                    place,
-                    written,
-                    value_written,
-                    NOT_AN_AREA_RATIO,
-                )
+                self._refuse(CONE_AREA_RATIO, at, NOT_AN_AREA_RATIO)
             else:
-                self._add(
-                    CONE_AREA_RATIO, ratio, labels.STATED, place, written, value_written
-                )
+                self._add(CONE_AREA_RATIO, ratio, labels.STATED, at)
             return True
         metres, note = self._in_metres(number, label)
         refused = note if metres is None else self._why_refused(label, metres)
         if metres is None or refused:
-            self._add(
-                label.quantity,
-                None,
-                labels.REFUSED,
-                place,
-                written,
-                value_written,
-                refused,
-            )
+            self._refuse(label.quantity, at, refused)
         elif label.quantity == GROUNDWATER_LEVEL:
-            self._add_level(place, label, written, value_written, metres, note, offset)
+            self._add_level(at, label, metres, note, offset)
         elif label.program and abs(metres) in _DEFAULTS_M:
-            self._add(
-                label.quantity,
-                None,
-                labels.NOT_GIVEN,
-                place,
-                written,
-                value_written,
-                DEFAULT_OF_A_PROGRAM,
-            )
+            self._not_given(label.quantity, at, DEFAULT_OF_A_PROGRAM)
         else:
             notes = [text for text in (note, among_words) if text]
             if metres < 0 and label.level:
@@ -1355,15 +1347,7 @@ class _Reader:
                 # A shallow predrill is read whatever the trace: the
                 # sounding may have refused at the base of the hole.
                 notes.append(NEAR_THE_END)
-            self._add(
-                label.quantity,
-                abs(metres),
-                labels.STATED,
-                place,
-                written,
-                value_written,
-                "; ".join(notes),
-            )
+            self._add(label.quantity, abs(metres), labels.STATED, at, "; ".join(notes))
         return True
 
     def _why_refused(self, label: Label, metres: float) -> str:
@@ -1502,10 +1486,8 @@ class _Reader:
 
     def _add_level(
         self,
-        place: tuple[int, int],
+        at: _At,
         label: Label,
-        written: str,
-        value_written: str,
         metres: float,
         note: str,
         offset: tuple[int, int] = (0, 0),
@@ -1514,14 +1496,10 @@ class _Reader:
 
         Parameters
         ----------
-        place : tuple[int, int]
-            The row and the column of the label.
+        at : _At
+            Where the label stands, and the label and the number as written.
         label : Label
             What the label says.
-        written : str
-            The label as written.
-        value_written : str
-            The number as written.
         metres : float
             The number in metres.
         note : str
@@ -1560,53 +1538,32 @@ class _Reader:
                 why_none = ZERO_OF_A_PROGRAM if label.program else ZERO_NOT_MEASURED
         elif label.program and metres in _DEFAULTS_M and not says_measured:
             why_none = DEFAULT_OF_A_PROGRAM
-        elif labels.as_listed(written) in labels.MAY_HOLD_THE_DEPTH_OF_THE_TEST and any(
+        elif labels.as_listed(
+            at.label
+        ) in labels.MAY_HOLD_THE_DEPTH_OF_THE_TEST and any(
             end > 0 and metres >= _NEAR_THE_END * end for end in self.trace_ends
         ):
             why_refused = why_refused or EQUALS_THE_END
-        if why_refused or why_none:
-            self._add(
-                GROUNDWATER_LEVEL,
-                None,
-                labels.REFUSED if why_refused else labels.NOT_GIVEN,
-                place,
-                written,
-                value_written,
-                why_refused or why_none,
-            )
+        if why_refused:
+            self._refuse(GROUNDWATER_LEVEL, at, why_refused)
             return
-        if kind == labels.STATED and (method := self._method_of(place)):
+        if why_none:
+            self._not_given(GROUNDWATER_LEVEL, at, why_none)
+            return
+        if kind == labels.STATED and (method := self._method_of(at.place)):
             kind = method
-        self._add(
-            GROUNDWATER_LEVEL,
-            metres,
-            kind,
-            place,
-            written,
-            value_written,
-            "; ".join(notes),
-        )
+        self._add(GROUNDWATER_LEVEL, metres, kind, at, "; ".join(notes))
 
     # Words: in the place of a level, and in remarks.
 
-    def _read_water_words(
-        self,
-        place: tuple[int, int],
-        label: str,
-        text: str,
-        kind: str,
-        alone: bool,
-    ) -> bool:
+    def _read_water_words(self, at: _At, kind: str, alone: bool) -> bool:
         """Read what words say of the groundwater and of a collapse.
 
         Parameters
         ----------
-        place : tuple[int, int]
-            The row and the column of the label.
-        label : str
-            The label as written.
-        text : str
-            The words as written.
+        at : _At
+            Where the label stands, the label as written and the words as
+            written.
         kind : str
             The kind of level the label states.
         alone : bool
@@ -1626,7 +1583,7 @@ class _Reader:
             m``) gives its depth as what its method says it is, unless the
             depth is 0; what else the remark says is read as any remark.
         """
-        words = " ".join(labels.DISCLAIMER.sub(" ", text.lower()).split())
+        words = " ".join(labels.DISCLAIMER.sub(" ", at.written.lower()).split())
         field = None if alone else labels.FIELD_MEASUREMENT.search(words)
         what = (
             ""
@@ -1635,38 +1592,29 @@ class _Reader:
         )
         depth = 0.0 if field is None else abs(float(field[2].replace(" ", "")))
         if field is None or not what or depth >= _DEEPEST_M:
-            return self._read_the_water_words(place, label, text, words, kind, alone)
+            return self._read_the_water_words(at, words, kind, alone)
         if depth and what in (labels.MEASURED, labels.ASSUMED):
-            self._add(GROUNDWATER_LEVEL, depth, what, place, label, text)
+            self._add(GROUNDWATER_LEVEL, depth, what, at)
         before = len(self.findings)
         rest = f"{words[: field.start()]} {words[field.end() :]}".strip()
-        self._read_the_water_words(place, label, text, rest, kind, alone)
+        self._read_the_water_words(at, rest, kind, alone)
         told_again = any(
             finding.quantity == COLLAPSE_DEPTH for finding in self.findings[before:]
         )
         if depth and what == COLLAPSE_DEPTH and not told_again:
-            self._add(COLLAPSE_DEPTH, depth, labels.STATED, place, label, text)
+            self._add(COLLAPSE_DEPTH, depth, labels.STATED, at)
         return True
 
     def _read_the_water_words(
-        self,
-        place: tuple[int, int],
-        label: str,
-        text: str,
-        words: str,
-        kind: str,
-        alone: bool,
+        self, at: _At, words: str, kind: str, alone: bool
     ) -> bool:
         """Read what words say of the groundwater and of a collapse.
 
         Parameters
         ----------
-        place : tuple[int, int]
-            The row and the column of the label.
-        label : str
-            The label as written.
-        text : str
-            The cell as written.
+        at : _At
+            Where the label stands, the label as written and the cell as
+            written.
         words : str
             The words of the cell that are read, in lower case.
         kind : str
@@ -1680,20 +1628,12 @@ class _Reader:
             Whether the words were understood. Findings are kept if so.
         """
         if alone and words in labels.NO_VALUE_WORDS:
-            self._add(GROUNDWATER_LEVEL, None, labels.NOT_GIVEN, place, label, text)
+            self._not_given(GROUNDWATER_LEVEL, at)
             return True
         collapsed = labels.COLLAPSE.search(words) is not None
         collapse = _collapse_depth(words, alone) if collapsed else None
         if collapse is not None:
-            self._add(
-                COLLAPSE_DEPTH,
-                collapse[0],
-                labels.STATED,
-                place,
-                label,
-                text,
-                collapse[1],
-            )
+            self._add(COLLAPSE_DEPTH, collapse[0], labels.STATED, at, collapse[1])
         dry = (
             labels.NOT_ENCOUNTERED_WORDS
             if alone
@@ -1701,15 +1641,7 @@ class _Reader:
         ).search(words) is not None
         level = None if dry else _level_in_words(words, alone)
         if level is not None and level[0][0] == 0:
-            self._add(
-                GROUNDWATER_LEVEL,
-                None,
-                labels.NOT_GIVEN,
-                place,
-                label,
-                text,
-                ZERO_NOT_MEASURED,
-            )
+            self._not_given(GROUNDWATER_LEVEL, at, ZERO_NOT_MEASURED)
         elif level is not None:
             said = level[1]
             stated = (
@@ -1721,37 +1653,23 @@ class _Reader:
                 if labels.SAYS_MEASURED.search(said)
                 else kind
             )
-            self._add(
-                GROUNDWATER_LEVEL, level[0][0], stated, place, label, text, level[0][1]
-            )
+            self._add(GROUNDWATER_LEVEL, level[0][0], stated, at, level[0][1])
         elif dry:
             self._add(
                 GROUNDWATER_LEVEL,
                 None,
                 labels.NOT_ENCOUNTERED,
-                place,
-                label,
-                text,
+                at,
                 COLLAPSED if collapsed else "",
             )
         elif not collapsed and labels.AT_THE_SURFACE.search(words):
-            self._add(
-                GROUNDWATER_LEVEL,
-                0.0,
-                labels.MEASURED,
-                place,
-                label,
-                text,
-                AT_THE_SURFACE,
-            )
+            self._add(GROUNDWATER_LEVEL, 0.0, labels.MEASURED, at, AT_THE_SURFACE)
         elif alone and collapsed:
-            self._add(
-                GROUNDWATER_LEVEL, None, labels.NOT_GIVEN, place, label, text, COLLAPSED
-            )
+            self._not_given(GROUNDWATER_LEVEL, at, COLLAPSED)
         elif alone and (
             labels.NOT_GIVEN_WORDS.search(words) or labels.NEGATED.search(words)
         ):
-            self._add(GROUNDWATER_LEVEL, None, labels.NOT_GIVEN, place, label, text)
+            self._not_given(GROUNDWATER_LEVEL, at)
         else:
             return collapse is not None
         return True
@@ -1800,7 +1718,7 @@ class _Reader:
                     continue
             text = " ".join(cell.split())
             # The findings of an entry of a log stand at the entry.
-            at = (row, column) if entries else place
+            at = _At((row, column) if entries else place, written, text)
             before = len(self.findings)
             reason = reason_of(text, under_its_label=False)
             if narrative and not labels.TESTED_TO_ITS_END.search(text.lower()):
@@ -1811,19 +1729,13 @@ class _Reader:
                     # ended the sounding.
                     self.findings.remove(reason_of_the_log)
                     before -= 1
-                self._add(
-                    TERMINATION_REASON, None, reason[0], at, written, text, reason[1]
-                )
+                self._add(TERMINATION_REASON, None, reason[0], at, reason[1])
                 reason_of_the_log = self.findings[-1] if entries else None
-            understood = self._read_water_words(
-                at, written, text, labels.STATED, alone=False
-            )
+            understood = self._read_water_words(at, labels.STATED, alone=False)
             predrill = labels.PREDRILL_IN_WORDS.search(text.lower())
             depth = None if predrill is None else _depth_in_words(predrill, alone=False)
             if depth is not None:
-                self._add(
-                    PREDRILL_DEPTH, depth[0], labels.STATED, at, written, text, depth[1]
-                )
+                self._add(PREDRILL_DEPTH, depth[0], labels.STATED, at, depth[1])
             if len(self.findings) > before or understood:
                 self.used.add((row, column))
                 if not entries:
@@ -1896,7 +1808,11 @@ class _Reader:
         ]
         for row, column, text, reason in (no_labels or stated)[:1]:
             self._add(
-                TERMINATION_REASON, None, reason[0], place, written, text, reason[1]
+                TERMINATION_REASON,
+                None,
+                reason[0],
+                _At(place, written, text),
+                reason[1],
             )
             self.used.add((row, column))
             return
@@ -1931,7 +1847,10 @@ class _Reader:
         if len(filled) == 1:
             reason, place, written, depth = filled[0]
             self._add(
-                TERMINATION_REASON, None, reason, place, written, f"{written}: {depth}"
+                TERMINATION_REASON,
+                None,
+                reason,
+                _At(place, written, f"{written}: {depth}"),
             )
 
     def _read_a_sentence(self, row: int, column: int, text: str) -> bool:
@@ -1958,7 +1877,9 @@ class _Reader:
         if found is None or depth is None or depth[0] == 0:
             return False
         kind = labels.ESTIMATED if found[1] == "estimated" else labels.ASSUMED
-        self._add(GROUNDWATER_LEVEL, depth[0], kind, (row, column), "", text, depth[1])
+        self._add(
+            GROUNDWATER_LEVEL, depth[0], kind, _At((row, column), "", text), depth[1]
+        )
         self.used.add((row, column))
         return True
 
@@ -1989,7 +1910,7 @@ class _Reader:
             answer = text.lower()
             if answer in labels.YES:
                 self._add(
-                    TERMINATION_REASON, None, label.answer, place, written, written
+                    TERMINATION_REASON, None, label.answer, _At(place, written, written)
                 )
                 self.used.add((row, column))
                 return
@@ -2000,9 +1921,7 @@ class _Reader:
                         TERMINATION_REASON,
                         None,
                         labels.TARGET_NOT_REACHED,
-                        place,
-                        written,
-                        f"{written.rstrip(': ')}: {text}",
+                        _At(place, written, f"{written.rstrip(': ')}: {text}"),
                     )
                 self.used.add((row, column))
                 return
@@ -2017,9 +1936,7 @@ class _Reader:
                     TERMINATION_REASON,
                     None,
                     label.answer if reason is None else reason[0],
-                    place,
-                    written,
-                    f"{written}: {text}",
+                    _At(place, written, f"{written}: {text}"),
                     "" if reason is None else reason[1],
                 )
                 self.used.add((row, column))
