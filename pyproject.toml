@@ -9,7 +9,7 @@ description = "Extract, standardise and curate geotechnical investigation data (
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "geotech_extract/vs30/VS_CALC_LICENSE"]
 classifiers = ["Operating System :: POSIX"]
 dynamic = ["version"]
 dependencies = [
@@ -63,7 +63,7 @@ fallback_version = "0.0.0"
 include = ["geotech_extract*"]
 
 [tool.setuptools.package-data]
-geotech_extract = ["py.typed", "resources/*"]
+geotech_extract = ["py.typed", "resources/*", "vs30/VS_CALC_LICENSE"]
 
 [tool.deptry]
 pep621_dev_dependency_groups = ["test"]

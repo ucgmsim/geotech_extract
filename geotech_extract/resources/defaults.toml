@@ -265,6 +265,69 @@ s_wave_bounds_m_per_s = [10.0, 5000.0]
 p_wave_bounds_m_per_s = [100.0, 10000.0]
 
 # ---------------------------------------------------------------------------
+# Vs30 estimates: the optional step `gex vs30` that estimates Vs30 from the CPT
+# soundings and the borehole SPT tests of a curated database
+# ---------------------------------------------------------------------------
+
+[parameters.vs30]
+# Depth of the water table, in metres, taken for a sounding or a borehole
+# whose record gives none.
+default_water_depth_cpt_m = 1.0
+default_water_depth_borehole_m = 2.0
+# The net area ratio of the cone, used where the record gives none.
+default_net_area_ratio = 0.8
+# The hammer's energy ratio, in per cent, and the borehole's diameter, in
+# millimetres, used where the record gives none.
+default_hammer_energy_ratio_percent = 75.0
+default_borehole_diameter_mm = 150.0
+# The N value taken for a test that was refused, and the largest N value
+# used; a larger one is capped to it.
+refused_test_n_value = 50.0
+max_n_value = 100.0
+# The depth, in metres (one foot), added to the depth of an SPT test when
+# its vertical stress is worked out.
+spt_stress_depth_offset_m = 0.3048
+# The standard deviation of the natural logarithm of Vs30 given to a profile
+# of estimates.
+profile_ln_stddev = 0.2
+# A sounding or a borehole needs at least this many readings to be estimated.
+min_readings = 2
+
+# The unit weights of the soil types of a log, in kN/m3, as
+# [unsaturated, saturated]. Sources, one for each soil type:
+#   ash        Webb et al. (2014), bulk density 900-1200 kg/m3
+#   asphalt    density 2.24 g/cm3, a non-porous material
+#   basalt     average density 2.9 g/cm3, solid rock 28-30 kN/m3
+#   boulders   estimated from the properties of gravel and rock
+#   clay       Brandenberg et al. (2010), typical ranges for clays
+#   cobbles    estimated from the properties of gravel
+#   concrete   a table of densities of substances (aqua-calc.com)
+#   gravel     Brandenberg et al. (2010), ranges for gravels
+#   peat       Lucas (1982), Galvin (1976); highly variable with decomposition
+#   sand       Brandenberg et al. (2010), 13-16 (dry) to 18-20 (saturated)
+#   sandstone  Pells (1999), typical sedimentary rock values
+#   silt       Brandenberg et al. (2010), fine-grained soils
+#   siltstone  Rabata et al., a soft sedimentary rock that varies with saturation
+#   topsoil    a table of unit weights and densities of soil (mathalino.com)
+# Silt and gravel are as Brandenberg et al. (2010) Table 3.3 prints them (the
+# saturated weight is the smaller), and peat's figures are low.
+[parameters.vs30.soil_unit_weights_kn_per_m3]
+ash = [11.0, 14.0]
+asphalt = [23.0, 23.0]
+basalt = [28.0, 29.0]
+boulders = [18.0, 20.0]
+clay = [16.0, 18.0]
+cobbles = [18.0, 21.0]
+concrete = [24.0, 25.0]
+gravel = [19.0, 17.0]
+peat = [3.0, 10.0]
+sand = [18.0, 20.0]
+sandstone = [23.0, 24.0]
+silt = [19.0, 17.0]
+siltstone = [21.0, 23.0]
+topsoil = [15.0, 18.0]
+
+# ---------------------------------------------------------------------------
 # Curation: from every reading of every file (as_extracted.db) to one row for
 # each physical test (curated.db). A run of curation records this whole table.
 # ---------------------------------------------------------------------------

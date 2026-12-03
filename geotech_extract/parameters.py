@@ -6,11 +6,13 @@ group of them and returns an object that is passed explicitly to the code
 that needs it, including to worker processes.
 """
 
+import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from geotech_extract.config import ConfigError
+from geotech_extract.db import shape
 
 _CPT_KEYS = (
     "min_num_data_points_per_column",
@@ -32,6 +34,19 @@ _VELOCITY_KEYS = (
     "min_reading_spacing_m",
     "s_wave_bounds_m_per_s",
     "p_wave_bounds_m_per_s",
+)
+_VS30_KEYS = (
+    "default_water_depth_cpt_m",
+    "default_water_depth_borehole_m",
+    "default_net_area_ratio",
+    "default_hammer_energy_ratio_percent",
+    "default_borehole_diameter_mm",
+    "refused_test_n_value",
+    "max_n_value",
+    "spt_stress_depth_offset_m",
+    "profile_ln_stddev",
+    "min_readings",
+    "soil_unit_weights_kn_per_m3",
 )
 
 
@@ -123,6 +138,56 @@ class VelocityParameters:
     min_reading_spacing_m: float
     s_wave_bounds_m_per_s: tuple[float, float]
     p_wave_bounds_m_per_s: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Vs30Parameters:
+    """Parameters of the Vs30 estimates.
+
+    Parameters
+    ----------
+    default_water_depth_cpt_m : float
+        The depth of the water table, in metres, taken for a sounding whose
+        record gives none.
+    default_water_depth_borehole_m : float
+        The same for a borehole.
+    default_net_area_ratio : float
+        The net area ratio of the cone, between 0 (not included) and 1, taken
+        where the record gives none.
+    default_hammer_energy_ratio_percent : float
+        The hammer's energy ratio, in per cent, taken where the record gives
+        none.
+    default_borehole_diameter_mm : float
+        The borehole's diameter, in millimetres, taken where the record gives
+        none.
+    refused_test_n_value : float
+        The N value taken for a refused test.
+    max_n_value : float
+        The largest N value used; at least ``refused_test_n_value``.
+    spt_stress_depth_offset_m : float
+        The depth, in metres, added to the depth of an SPT test when its
+        vertical stress is worked out.
+    profile_ln_stddev : float
+        The standard deviation of the natural logarithm of Vs30 given to a
+        profile of estimates.
+    min_readings : int
+        The fewest readings with which a sounding or a borehole is estimated.
+    soil_unit_weights_kn_per_m3 : Mapping[str, tuple[float, float]]
+        For each soil type the database allows, the unsaturated and the
+        saturated unit weight, in kN/m3.
+    """
+
+    default_water_depth_cpt_m: float
+    default_water_depth_borehole_m: float
+    default_net_area_ratio: float
+    default_hammer_energy_ratio_percent: float
+    default_borehole_diameter_mm: float
+    refused_test_n_value: float
+    max_n_value: float
+    spt_stress_depth_offset_m: float
+    profile_ln_stddev: float
+    min_readings: int
+    soil_unit_weights_kn_per_m3: Mapping[str, tuple[float, float]]
 
 
 def _checked_table(
@@ -303,6 +368,163 @@ def velocity_parameters(parameters: Mapping[str, Any]) -> VelocityParameters:
     }
     return VelocityParameters(
         min_reading_spacing_m=table["min_reading_spacing_m"], **bounds
+    )
+
+
+def _number(table: Mapping[str, Any], key: str) -> float:
+    """Read one number of the ``vs30`` table.
+
+    Parameters
+    ----------
+    table : Mapping[str, Any]
+        The ``vs30`` table.
+    key : str
+        The key to read.
+
+    Returns
+    -------
+    float
+        The value.
+
+    Raises
+    ------
+    ConfigError
+        If the value is not a number (a true or false is not one) or is not
+        finite.
+    """
+    value = table[key]
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ConfigError(f"parameters.vs30.{key} must be a number")
+    if not math.isfinite(value):
+        raise ConfigError(f"parameters.vs30.{key} must be a finite number")
+    return float(value)
+
+
+def _unit_weights(table: Mapping[str, Any]) -> dict[str, tuple[float, float]]:
+    """Check the unit weights of the soil types.
+
+    Parameters
+    ----------
+    table : Mapping[str, Any]
+        The ``soil_unit_weights_kn_per_m3`` table of ``vs30``.
+
+    Returns
+    -------
+    dict[str, tuple[float, float]]
+        For each soil type the unsaturated and the saturated unit weight.
+
+    Raises
+    ------
+    ConfigError
+        If a soil type the database allows has no row, a row is for a soil
+        type it does not allow, or a row is not two positive numbers.
+    """
+    path = "parameters.vs30.soil_unit_weights_kn_per_m3"
+    soil_types = _soil_types()
+    for soil in soil_types:
+        if soil not in table:
+            raise ConfigError(f"{path}.{soil} is missing")
+    weights = {}
+    for soil, pair in table.items():
+        if soil not in soil_types:
+            raise ConfigError(f"{path}.{soil} is not a soil type of the database")
+        if (
+            not isinstance(pair, list | tuple)
+            or len(pair) != 2
+            or not all(
+                isinstance(weight, int | float)
+                and not isinstance(weight, bool)
+                and math.isfinite(weight)
+                and weight > 0
+                for weight in pair
+            )
+        ):
+            message = (
+                f"{path}.{soil} must be two positive numbers (the unsaturated "
+                "and the saturated unit weight)"
+            )
+            raise ConfigError(message)
+        weights[soil] = (float(pair[0]), float(pair[1]))
+    return weights
+
+
+def _soil_types() -> tuple[str, ...]:
+    """Name the soil types the database allows.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The words of the ``soil_type`` column of ``soil_layer_type``.
+    """
+    for table in shape.TABLES:
+        if table.name == "soil_layer_type":
+            for column in table.columns:
+                if column.name == "soil_type":
+                    return tuple(column.words)
+    raise AssertionError("soil_layer_type.soil_type is not in the shape")
+
+
+def vs30_parameters(parameters: Mapping[str, Any]) -> Vs30Parameters:
+    """Build the parameters of the Vs30 estimates.
+
+    Parameters
+    ----------
+    parameters : Mapping[str, Any]
+        A run configuration's ``parameters``.
+
+    Returns
+    -------
+    Vs30Parameters
+        The values of its ``vs30`` table.
+
+    Raises
+    ------
+    ConfigError
+        If the ``vs30`` table is absent, has a missing or an unknown key, a
+        value that is not a number or is out of its range, or unit weights
+        that are not two positive numbers for each soil type the database
+        allows.
+    """
+    path = "parameters.vs30"
+    table = _checked_table(parameters, "vs30", path, _VS30_KEYS)
+    unit_weights = _checked_table(
+        table,
+        "soil_unit_weights_kn_per_m3",
+        f"{path}.soil_unit_weights_kn_per_m3",
+        None,
+    )
+    numbers = {key: _number(table, key) for key in _VS30_KEYS[:-2]}
+    for key in ("default_water_depth_cpt_m", "default_water_depth_borehole_m"):
+        if numbers[key] < 0:
+            raise ConfigError(f"{path}.{key} must be 0 or more")
+    if not 0 < numbers["default_net_area_ratio"] <= 1:
+        raise ConfigError(f"{path}.default_net_area_ratio must be above 0, up to 1")
+    if not 0 < numbers["default_hammer_energy_ratio_percent"] <= 150:
+        raise ConfigError(
+            f"{path}.default_hammer_energy_ratio_percent must be above 0, up to 150"
+        )
+    for key in (
+        "default_borehole_diameter_mm",
+        "refused_test_n_value",
+        "profile_ln_stddev",
+    ):
+        if numbers[key] <= 0:
+            raise ConfigError(f"{path}.{key} must be positive")
+    if numbers["spt_stress_depth_offset_m"] < 0:
+        raise ConfigError(f"{path}.spt_stress_depth_offset_m must be 0 or more")
+    if numbers["max_n_value"] < numbers["refused_test_n_value"]:
+        raise ConfigError(f"{path}.max_n_value must be at least refused_test_n_value")
+    min_readings = table["min_readings"]
+    if (
+        isinstance(min_readings, bool)
+        or not isinstance(min_readings, int)
+        or min_readings < 1
+    ):
+        raise ConfigError(f"{path}.min_readings must be a whole number, 1 or more")
+    return Vs30Parameters(
+        min_readings=min_readings,
+        soil_unit_weights_kn_per_m3=_unit_weights(unit_weights),
+        **numbers,
     )
 
 

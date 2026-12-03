@@ -34,9 +34,7 @@ FORBIDDEN_SUFFIXES = frozenset(
         ".csv",
     }
 )
-ALLOWED_DATA_FILES: frozenset[str] = frozenset(
-    {"geotech_extract/resources/soil_type_unit_weights.csv"}
-)
+ALLOWED_DATA_FILES: frozenset[str] = frozenset()
 ALLOWED_EMAILS: frozenset[str] = frozenset()
 CONTENT_SCAN_EXCLUDED = frozenset({"tests/test_repo_hygiene.py", "uv.lock"})
 
