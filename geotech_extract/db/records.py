@@ -9,16 +9,65 @@ is never read.
 import math
 import re
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 import pandas as pd
 
 from geotech_extract.cells import given, strict_number
 from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
-from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.inputs import InputError
+
+
+class RecordRef(NamedTuple):
+    """A record that has a row.
+
+    Attributes
+    ----------
+    record_id : int
+        Its ``record_id``.
+    known_by : tuple[str, str, str]
+        What the registry knows it by: its source, its id in the source and
+        the time the source says it was created.
+    """
+
+    record_id: int
+    known_by: tuple[str, str, str]
+
+
+RecordRefs = Mapping[int, RecordRef]
+"""For each record's number in its source: its ``record_id`` and what the
+registry knows the record by (source, id in the source, time created)."""
+
+
+def record_of(records: RecordRefs, number: int, what: str) -> RecordRef:
+    """Give a record that has a row, or refuse what is of one that has none.
+
+    Parameters
+    ----------
+    records : RecordRefs
+        The records that have a row, by their number in the source.
+    number : int
+        The number of a record in its source.
+    what : str
+        What is of the record, for the refusal (``a trace``).
+
+    Returns
+    -------
+    RecordRef
+        The record.
+
+    Raises
+    ------
+    InputError
+        If the record has no row.
+    """
+    if number not in records:
+        raise InputError(f"{what} is of record {number}, which has no row")
+    return records[number]
+
 
 _STATUS_OF = {
     "Published": shape.LISTED,
@@ -249,5 +298,5 @@ def load(
             f" VALUES (?, ?, ?{', ?' * len(of_the_index)})",
             (record_id, source, record[1], *of_the_index.values()),
         )
-        refs[int(row["nzgd_id"])] = (record_id, record)
+        refs[int(row["nzgd_id"])] = RecordRef(record_id, record)
     return refs

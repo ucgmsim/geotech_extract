@@ -15,7 +15,7 @@ import pandas as pd
 
 from geotech_extract.db import schema, shape
 from geotech_extract.db.assemble import BuildError
-from geotech_extract.db.soundings import RecordRefs
+from geotech_extract.db.records import RecordRefs
 from geotech_extract.fileio import atomic_path, sha256_file
 
 NOT_NAMED = "unclassified"
@@ -129,7 +129,7 @@ def build(
     rows = index[index["nzgd_id"].isin(list(records))]
     places, values = [], []
     for _, row in rows.iterrows():
-        record_id = records[int(row["nzgd_id"])][0]
+        record_id = records[int(row["nzgd_id"])].record_id
         names = [_name(row.get(column)) for column in PLACE_COLUMNS]
         if any(name is not None for name in names):
             places.append((record_id, *names))

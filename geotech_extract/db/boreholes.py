@@ -16,9 +16,8 @@ import pandas as pd
 
 from geotech_extract.borehole import counts, results
 from geotech_extract.db import shape
+from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
-from geotech_extract.db.soundings import RecordRefs
-from geotech_extract.inputs import InputError
 
 
 @dataclass(frozen=True)
@@ -172,13 +171,10 @@ def load(
         result for kind in results.KINDS for result in results.read(results_dir, kind)
     ]
     for result in found:
-        if result.record not in records:
-            raise InputError(
-                f"a borehole result is of record {result.record}, which has no row"
-            )
+        record_of(records, result.record, "a borehole result")
     ids = registry.number(
         [
-            Reading(shape.BOREHOLE, records[result.record][1], (result.kind,))
+            Reading(shape.BOREHOLE, records[result.record].known_by, (result.kind,))
             for result in found
         ],
         build_id,
@@ -200,7 +196,7 @@ def load(
             " casing_diameter_mm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 borehole_id,
-                records[result.record][0],
+                records[result.record].record_id,
                 result.source_file,
                 result.kind,
                 result.source_file if tests else None,

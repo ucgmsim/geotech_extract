@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.db import dilatometers, schema, shape
+from geotech_extract.db.records import RecordRef
 from geotech_extract.db.registry import Registry
 from geotech_extract.dilatometer import run as stage
 from geotech_extract.dilatometer.run import READINGS_COLUMNS, TESTS_COLUMNS
@@ -17,8 +18,8 @@ BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
 )
 RECORDS = {
-    7: (10_000_001, ("nzgd", "7", "")),
-    8: (10_000_002, ("nzgd", "8", "")),
+    7: RecordRef(10_000_001, ("nzgd", "7", "")),
+    8: RecordRef(10_000_002, ("nzgd", "8", "")),
 }
 WORKBOOK = "SDMT_7_Raw01.xlsx"
 

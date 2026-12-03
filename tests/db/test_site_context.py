@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.db import schema, shape, site_context
+from geotech_extract.db.records import RecordRef
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "index.csv sha256:0", "{}"
@@ -17,9 +18,9 @@ NAN = float("nan")
 
 # Records 7, 8 and 10 have data; 9 is in the index and in no database.
 REFS = {
-    NAMED: (10_000_001, ("local", "7", "")),
-    HALF_NAMED: (10_000_002, ("local", "8", "")),
-    UNNAMED: (10_000_003, ("local", "10", "")),
+    NAMED: RecordRef(10_000_001, ("local", "7", "")),
+    HALF_NAMED: RecordRef(10_000_002, ("local", "8", "")),
+    UNNAMED: RecordRef(10_000_003, ("local", "10", "")),
 }
 
 

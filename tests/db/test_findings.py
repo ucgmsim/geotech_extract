@@ -8,14 +8,15 @@ import pytest
 
 from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.db import findings, schema, shape
+from geotech_extract.db.records import RecordRef
 from geotech_extract.inputs import InputError
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
 )
 RECORDS = {
-    54605: (10_000_001, ("nzgd", "54605", "")),
-    2307: (10_000_002, ("nzgd", "2307", "")),
+    54605: RecordRef(10_000_001, ("nzgd", "54605", "")),
+    2307: RecordRef(10_000_002, ("nzgd", "2307", "")),
 }
 FINDING_COLUMNS = [
     "nzgd_id", "file_name", "sheet_name", "quantity", "value", "kind",

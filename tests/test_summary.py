@@ -11,6 +11,7 @@ from geotech_extract import summary
 from geotech_extract.config import load_defaults
 from geotech_extract.curate import run
 from geotech_extract.db import shape, site_context
+from geotech_extract.db.records import RecordRef
 from geotech_extract.parameters import curation_parameters
 from tests.curate.making import BUILD, DEPTHS, Extracted, trace
 from tests.synthetic_workspace import (
@@ -348,7 +349,10 @@ class Made:
         site_context.build(
             context,
             index,
-            {number: (record_id, ()) for number, record_id in self.records.items()},  # ty: ignore[invalid-argument-type]
+            {
+                number: RecordRef(record_id, ("nzgd", str(number), ""))
+                for number, record_id in self.records.items()
+            },
             {},
             BUILD,
         )

@@ -6,8 +6,8 @@ from pathlib import Path
 
 from geotech_extract.cells import number_of_text
 from geotech_extract.db import shape
+from geotech_extract.db.records import RecordRefs
 from geotech_extract.db.registry import Reading, Registry
-from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.inputs import InputError, read_as_text
 from geotech_extract.velocity.run import ACCEPTED
 
@@ -137,7 +137,7 @@ def load(
         keyed.append(
             Reading(
                 shape.VELOCITY_PROFILE,
-                records[int(profile["nzgd_id"])][1],
+                records[int(profile["nzgd_id"])].known_by,
                 tuple(
                     str(profile[name])
                     for name in (_OF_AN_AGS_FILE if of_an_ags_file else _OF_A_SHEET)
@@ -154,7 +154,7 @@ def load(
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 profile_id,
-                records[int(profile["nzgd_id"])][0],
+                records[int(profile["nzgd_id"])].record_id,
                 profile["wave_type"],
                 profile["depth_kind"],
                 profile["sounding_match"],

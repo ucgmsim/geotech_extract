@@ -9,8 +9,8 @@ import pandas as pd
 import pytest
 
 from geotech_extract.db import records, schema, shape, velocities
+from geotech_extract.db.records import RecordRefs
 from geotech_extract.db.registry import Registry
-from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.inputs import InputError
 
 BUILD = schema.BuildInfo(
@@ -632,3 +632,14 @@ def test_velocity_results_of_before_the_ags_files_are_refused_with_what_to_run(
     assert connection.execute("select count(*) from velocity_profile").fetchall() == [
         (0,)
     ]
+
+
+def test_what_is_of_a_record_without_a_row_is_refused_in_its_own_words() -> None:
+    refs = {7: records.RecordRef(10_000_001, ("nzgd", "7", ""))}
+
+    assert records.record_of(refs, 7, "a trace") == (10_000_001, ("nzgd", "7", ""))
+    assert records.record_of(refs, 7, "a trace").record_id == 10_000_001
+    with pytest.raises(
+        InputError, match="^a finding is of record 8, which has no row$"
+    ):
+        records.record_of(refs, 8, "a finding")

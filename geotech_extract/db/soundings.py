@@ -9,7 +9,7 @@ no sounding; its values are findings (:mod:`geotech_extract.db.findings`).
 import hashlib
 import math
 import sqlite3
-from collections.abc import Collection, Hashable, Iterator, Mapping
+from collections.abc import Collection, Hashable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -19,13 +19,10 @@ import pandas as pd
 from geotech_extract.cpt.grids import stored_sheet_name
 from geotech_extract.cpt.record import TRACE
 from geotech_extract.db import shape
+from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError, columns_of
 from geotech_extract.sql import placeholders
-
-RecordRefs = Mapping[int, tuple[int, tuple[str, str, str]]]
-"""For each record's number in its source: its ``record_id`` and what the
-registry knows the record by (source, id in the source, time created)."""
 
 _TRACE_COLUMNS = ["Depth", "qc", "fs", "u"]
 _VALUE_COLUMNS = {
@@ -285,13 +282,10 @@ def load(
     # trace under a new file name from one that stands beside its copy.
     keys, readings = [], []
     for number, file, sheet, trace in _traces(trace_dir):
-        if number not in records:
-            raise InputError(f"a trace is of record {number}, which has no row")
+        known_by = record_of(records, number, "a trace").known_by
         keys.append((number, file, sheet))
         readings.append(
-            Reading(
-                shape.CPT, records[number][1], (file, sheet, ""), fingerprint(trace)
-            )
+            Reading(shape.CPT, known_by, (file, sheet, ""), fingerprint(trace))
         )
     ids = dict(zip(keys, registry.number(readings, build_id), strict=True))
 
@@ -319,7 +313,7 @@ def load(
             f" {placeholders(beside)})",
             (
                 cpt_id,
-                records[number][0],
+                records[number].record_id,
                 file,
                 sheet or None,
                 _origin(trace["source_note"].iloc[0] if len(trace) else None),

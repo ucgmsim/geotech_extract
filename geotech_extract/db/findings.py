@@ -22,7 +22,8 @@ from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.cells import given, strict_number
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.db import shape
-from geotech_extract.db.soundings import RecordRefs, as_stored
+from geotech_extract.db.records import RecordRefs, record_of
+from geotech_extract.db.soundings import as_stored
 from geotech_extract.inputs import InputError, read_as_text
 
 QUANTITY_OF = {
@@ -172,31 +173,6 @@ def _next_id(connection: sqlite3.Connection) -> int:
     return (highest or 0) + 1
 
 
-def _record_id(records: RecordRefs, number: int) -> int:
-    """Give the id of the record a finding is of.
-
-    Parameters
-    ----------
-    records : RecordRefs
-        The records that have a row.
-    number : int
-        The number of the record in its source.
-
-    Returns
-    -------
-    int
-        Its ``record_id``.
-
-    Raises
-    ------
-    KeyError
-        If the record has no row.
-    """
-    if number not in records:
-        raise InputError(f"a finding is of record {number}, which has no row")
-    return records[number][0]
-
-
 def column_of(quantity: str, kind: str) -> str | None:
     """Name the column of ``cpt`` that a finding of a kind could have given.
 
@@ -313,7 +289,7 @@ def load_cpt(
             _INSERT,
             (
                 finding_id,
-                _record_id(records, number),
+                record_of(records, number, "a finding").record_id,
                 shape.CPT,
                 str(row["file_name"]),
                 # As the stage writes it, a space at its end and all: it is
@@ -407,7 +383,7 @@ def load_dilatometer(
             _INSERT,
             (
                 finding_id,
-                _record_id(records, number),
+                record_of(records, number, "a finding").record_id,
                 shape.DILATOMETER,
                 str(row["file_name"]),
                 # As the file has it: no test is joined on this name.
@@ -519,7 +495,7 @@ def load_borehole(
             _INSERT,
             (
                 finding_id,
-                _record_id(records, number),
+                record_of(records, number, "a finding").record_id,
                 shape.BOREHOLE,
                 str(row["AGS_file_name"]),
                 None,
@@ -548,7 +524,7 @@ def load_borehole(
             _INSERT,
             (
                 finding_id,
-                _record_id(records, result.record),
+                record_of(records, result.record, "a finding").record_id,
                 shape.BOREHOLE,
                 result.source_file,
                 None,

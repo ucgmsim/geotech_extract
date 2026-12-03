@@ -10,6 +10,7 @@ import pytest
 from geotech_extract.config import load_defaults
 from geotech_extract.curate import combine, run
 from geotech_extract.db import schema, shape, site_context
+from geotech_extract.db.records import RecordRef
 from geotech_extract.parameters import curation_parameters, vs30_parameters
 from geotech_extract.vs30 import run as vs30_run
 from geotech_extract.vs30 import shape as vs30_shape
@@ -105,7 +106,10 @@ class Files:
         site_context.build(
             path,
             index,
-            {number: (record_id, ()) for number, record_id in numbers.items()},  # ty: ignore[invalid-argument-type]
+            {
+                number: RecordRef(record_id, ("nzgd", str(number), ""))
+                for number, record_id in numbers.items()
+            },
             {"foster_2019_vs30": raster},
             build,
         )

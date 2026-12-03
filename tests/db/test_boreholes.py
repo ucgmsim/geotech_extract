@@ -9,6 +9,7 @@ import pytest
 from geotech_extract.borehole import increments, results
 from geotech_extract.borehole.utils import SPTReport
 from geotech_extract.db import boreholes, schema, shape
+from geotech_extract.db.records import RecordRef
 from geotech_extract.db.registry import Registry
 from geotech_extract.inputs import InputError
 
@@ -16,7 +17,7 @@ BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
 )
 RECORD = 7
-RECORDS = {RECORD: (10_000_001, ("nzgd", "7", "2019-03-01T00:00:00Z"))}
+RECORDS = {RECORD: RecordRef(10_000_001, ("nzgd", "7", "2019-03-01T00:00:00Z"))}
 NO_DENSITY = pd.DataFrame(
     columns=pd.Index(["top_depth_m", "bottom_depth_m", "density_description"])
 )

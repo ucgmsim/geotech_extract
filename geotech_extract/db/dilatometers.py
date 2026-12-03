@@ -15,8 +15,8 @@ import pandas as pd
 
 from geotech_extract.cells import number_of_text
 from geotech_extract.db import shape
+from geotech_extract.db.records import RecordRefs
 from geotech_extract.db.registry import Reading, Registry
-from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.inputs import InputError, read_as_text
 
 KIND = shape.DILATOMETER
@@ -163,7 +163,7 @@ def load(
         keyed.append(
             Reading(
                 KIND,
-                records[int(test["nzgd_id"])][1],
+                records[int(test["nzgd_id"])].known_by,
                 key[1:],
                 hashlib.sha256(repr([row[1:] for row in rows]).encode()).hexdigest(),
             )
@@ -178,7 +178,7 @@ def load(
             " reader_marks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 dilatometer_id,
-                records[int(test["nzgd_id"])][0],
+                records[int(test["nzgd_id"])].record_id,
                 test["sounding_match"],
                 test["file_name"],
                 test["sheet_name"] or None,

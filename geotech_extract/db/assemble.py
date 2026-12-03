@@ -27,8 +27,8 @@ from geotech_extract.db import (
     soundings,
     velocities,
 )
+from geotech_extract.db.records import RecordRefs
 from geotech_extract.db.registry import Registry, RegistryError
-from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.records import read_index
 from geotech_extract.inputs import columns_of
