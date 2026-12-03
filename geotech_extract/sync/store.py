@@ -1705,12 +1705,47 @@ class Store:
             If the store does not know the file under the record, or a value
             is one its column refuses.
         """
-        refusal = f"cannot set the hash of file {file_id} of record {record_id}"
+        self._update_file(
+            f"cannot set the hash of file {file_id} of record {record_id}",
+            record_id,
+            file_id,
+            "bytes = ?, sha256 = ?",
+            (bytes, sha256),
+        )
+
+    def _update_file(
+        self,
+        refusal: str,
+        record_id: int,
+        file_id: str,
+        assignments: str,
+        values: tuple[Any, ...],
+    ) -> None:
+        """Change columns of one file of a record, in one transaction.
+
+        Parameters
+        ----------
+        refusal : str
+            What the store says, before why, if it cannot.
+        record_id : int
+            The record whose file it is.
+        file_id : str
+            The file.
+        assignments : str
+            The ``SET`` clause's assignments, each value a ``?``.
+        values : tuple[Any, ...]
+            Their values, in order.
+
+        Raises
+        ------
+        StoreError
+            If the store does not know the file under the record, or a value
+            is one its column refuses.
+        """
         with self._transaction(refusal) as connection:
             changed = connection.execute(
-                "UPDATE file SET bytes = ?, sha256 = ?"
-                " WHERE record_id = ? AND file_id = ?",
-                (bytes, sha256, record_id, file_id),
+                f"UPDATE file SET {assignments} WHERE record_id = ? AND file_id = ?",
+                (*values, record_id, file_id),
             ).rowcount
             if changed != 1:
                 raise StoreError(
@@ -2170,17 +2205,13 @@ class Store:
             If the store does not know the file under the record, or a value
             is one its column refuses.
         """
-        refusal = f"cannot note the check of file {file_id} of record {record_id}"
-        with self._transaction(refusal) as connection:
-            changed = connection.execute(
-                "UPDATE file SET checked_at = ?, etag = coalesce(?, etag)"
-                " WHERE record_id = ? AND file_id = ?",
-                (at, etag, record_id, file_id),
-            ).rowcount
-            if changed != 1:
-                raise StoreError(
-                    f"{refusal}: there is no file {file_id} of record {record_id}"
-                )
+        self._update_file(
+            f"cannot note the check of file {file_id} of record {record_id}",
+            record_id,
+            file_id,
+            "checked_at = ?, etag = coalesce(?, etag)",
+            (at, etag),
+        )
 
     def mark_to_fetch(self, record_id: int, file_id: str) -> None:
         """Mark a file of a record to be fetched, its copy standing where it is.
@@ -2200,16 +2231,13 @@ class Store:
         StoreError
             If the store does not know the file under the record.
         """
-        refusal = f"cannot mark file {file_id} of record {record_id} to fetch"
-        with self._transaction(refusal) as connection:
-            changed = connection.execute(
-                "UPDATE file SET status = ? WHERE record_id = ? AND file_id = ?",
-                (model.TO_FETCH, record_id, file_id),
-            ).rowcount
-            if changed != 1:
-                raise StoreError(
-                    f"{refusal}: there is no file {file_id} of record {record_id}"
-                )
+        self._update_file(
+            f"cannot mark file {file_id} of record {record_id} to fetch",
+            record_id,
+            file_id,
+            "status = ?",
+            (model.TO_FETCH,),
+        )
 
     def records_to_check(
         self, types: Collection[str], *, after: int, uploads: bool, limit: int
