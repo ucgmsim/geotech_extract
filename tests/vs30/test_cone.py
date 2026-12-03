@@ -1,3 +1,4 @@
+import dataclasses
 import math
 import warnings
 from collections.abc import Generator
@@ -11,12 +12,22 @@ from tests.vs30.making import uniform_sounding
 
 PA_KPA = 100.0
 WATER_KN_PER_M3 = 9.81
+ARRAY_FIELDS = (
+    "depth_m",
+    "qc_kpa",
+    "fs_kpa",
+    "u2_kpa",
+    "qt_kpa",
+    "unit_weight_kn_per_m3",
+    "total_stress_kpa",
+    "pore_pressure_kpa",
+    "effective_stress_kpa",
+)
 
 
-def printed(text: str) -> object:
-    """A number as the audit prints it: equal to its last printed digit."""
-    decimals = len(text.partition(".")[2])
-    return pytest.approx(float(text), rel=0, abs=0.5 * 10.0**-decimals)
+def audit(value: float) -> object:
+    """A number of the audit or of its output, to the plan's 5e-5 relative."""
+    return pytest.approx(value, rel=5e-5)
 
 
 def example(
@@ -25,6 +36,33 @@ def example(
     """The audit's uniform sounding (section 8): net area ratio 0.8."""
     sounding = uniform_sounding(qc_mpa, fs_mpa, u2_mpa, to_depth_m)
     return cone.cone_state(**sounding, net_area_ratio=0.8, water_depth_m=water_depth_m)
+
+
+def one_reading(state: cone.ConeState, index: int) -> cone.ConeState:
+    """One reading of a state by itself, with the stresses it has there."""
+    arrays = {name: getattr(state, name)[index : index + 1] for name in ARRAY_FIELDS}
+    return dataclasses.replace(state, **arrays)
+
+
+def robertson_by_hand(
+    qt_kpa: float, fs_kpa: float, total_kpa: float, effective_kpa: float
+) -> tuple[float, float, float]:
+    """Robertson (2009) eq. [2], [5], [6], [7] for one reading, to its fixed point.
+
+    Returns n, Qtn and Ic.
+    """
+    friction = fs_kpa / (qt_kpa - total_kpa) * 100
+    n = 1.0
+    for _ in range(10_000):
+        qtn = (qt_kpa - total_kpa) / PA_KPA * (PA_KPA / effective_kpa) ** n
+        ic = math.sqrt(
+            (3.47 - math.log10(qtn)) ** 2 + (math.log10(friction) + 1.22) ** 2
+        )
+        next_n = min(0.381 * ic + 0.05 * effective_kpa / PA_KPA - 0.15, 1.0)
+        if abs(next_n - n) < 1e-14:
+            break
+        n = next_n
+    return n, qtn, ic
 
 
 # The audit's examples (section 8; C in section 11, D in section 7).
@@ -55,6 +93,7 @@ def test_example_a_state() -> None:
     assert state.effective_stress_kpa[-1] == pytest.approx(60.79, rel=5e-4)
     assert state.depth_m[-1] == 6.0
     assert state.readings_left_out == 0
+    assert state.readings_with_default_unit_weight == 0
 
 
 def test_example_b_state() -> None:
@@ -70,44 +109,78 @@ def test_example_b_state() -> None:
 
 def test_robertson_2009_normalisation_of_examples_a_and_b() -> None:
     for inputs, n, qtn, ic in (
-        # Audit section 8, "independent" column; Robertson (2009) eq. [2],
-        # [5], [6], [7]. n is eq. [7] of the Ic returned.
-        (EXAMPLE_A, "0.5568", "104.23", "1.7752"),
-        (EXAMPLE_B, "0.9457", "14.190", "2.7930"),
+        # audit_numbers_output.txt, "independent state" of A and B (the
+        # audit's section 8); Robertson (2009) eq. [2], [5], [6], [7]. A's n
+        # is printed as 0.5568 only, too short for 5e-5: it is checked
+        # against the equations computed here instead.
+        (EXAMPLE_A, None, 104.233, 1.7752),
+        (EXAMPLE_B, 0.9457, 14.1898, 2.793),
     ):
         state = example(*inputs)
         qtn_found, ic_found = cone.robertson_2009_normalisation(state)
         stress_ratio = state.effective_stress_kpa[-1] / PA_KPA
         n_found = min(0.381 * ic_found[-1] + 0.05 * stress_ratio - 0.15, 1.0)
+        by_hand = robertson_by_hand(
+            state.qt_kpa[-1],
+            state.fs_kpa[-1],
+            state.total_stress_kpa[-1],
+            state.effective_stress_kpa[-1],
+        )
 
-        assert n_found == printed(n)
-        assert qtn_found[-1] == printed(qtn)
-        assert ic_found[-1] == printed(ic)
+        if n is not None:
+            assert n_found == audit(n)
+        assert qtn_found[-1] == audit(qtn)
+        assert ic_found[-1] == audit(ic)
+        assert (n_found, qtn_found[-1], ic_found[-1]) == pytest.approx(
+            by_hand, rel=1e-6
+        )
 
-    # Audit section 11, example C uncapped: Robertson (2009) puts no limit
-    # on (pa/s'v)^n, so the 1.7 of the old code does not apply.
+    # Audit section 11 and audit_numbers_output.txt, example C uncapped:
+    # Robertson (2009) puts no limit on (pa/s'v)^n, so the 1.7 of the old
+    # code does not apply.
     qtn_found, ic_found = cone.robertson_2009_normalisation(example(*EXAMPLE_C))
-    assert qtn_found[-1] == printed("151.65")
-    assert ic_found[-1] == printed("1.6425")
+    assert qtn_found[-1] == audit(151.6538)
+    assert ic_found[-1] == audit(1.6425)
+
+
+def test_a_readings_normalisation_does_not_depend_on_its_companions() -> None:
+    # A made-up sounding whose readings settle at different rounds: sands
+    # and clays in turn, from 0.05 m to 30 m. Each reading's Qtn and Ic are
+    # the same alone as among the others.
+    depth = np.round(np.arange(0.05, 30.0 + 0.025, 0.05), 6)
+    qc = 5.0 + 4.5 * np.sin(depth)
+    fs = 0.03 + 0.02 * np.cos(depth / 3)
+    u2 = np.full(depth.size, 0.1)
+    state = cone.cone_state(depth, qc, fs, u2, net_area_ratio=0.8, water_depth_m=1.5)
+
+    qtn, ic = cone.robertson_2009_normalisation(state)
+
+    assert np.isfinite(qtn).all()
+    for index in range(state.depth_m.size):
+        qtn_alone, ic_alone = cone.robertson_2009_normalisation(
+            one_reading(state, index)
+        )
+        assert qtn_alone[0] == pytest.approx(qtn[index], rel=1e-9, abs=0)
+        assert ic_alone[0] == pytest.approx(ic[index], rel=1e-9, abs=0)
 
 
 def test_stepped_normalisation_of_hegazy_examples() -> None:
-    # Audit section 7, column "published qc1N, Ic": Hegazy and Mayne (2006)
-    # eq. 2a to 4 with qc, and the limit of 1.7 of Youd and Idriss (2001,
-    # p. 301), which binds in C.
+    # Audit section 7, column "published qc1N, Ic", to the fuller digits of
+    # audit_numbers_output.txt: Hegazy and Mayne (2006) eq. 2a to 4 with qc,
+    # and the limit of 1.7 of Youd and Idriss (2001, p. 301), which binds in C.
     for inputs, q1n, ic in (
-        (EXAMPLE_A, "102.61", "1.7811"),
-        (EXAMPLE_B, "13.757", "2.8178"),
-        (EXAMPLE_C, "136.00", "1.6799"),
-        (EXAMPLE_D, "23.677", "2.4522"),
+        (EXAMPLE_A, 102.610, 1.7811),
+        (EXAMPLE_B, 13.757, 2.8178),
+        (EXAMPLE_C, 136.000, 1.6799),
+        (EXAMPLE_D, 23.677, 2.4522),
     ):
         state = example(*inputs)
         q1n_found, ic_found = cone.stepped_normalisation(
             state, resistance_kpa=state.qc_kpa
         )
 
-        assert q1n_found[-1] == printed(q1n)
-        assert ic_found[-1] == printed(ic)
+        assert q1n_found[-1] == audit(q1n)
+        assert ic_found[-1] == audit(ic)
 
 
 def test_stepped_normalisation_without_the_limit_binding() -> None:
@@ -117,40 +190,108 @@ def test_stepped_normalisation_without_the_limit_binding() -> None:
 
     # audit_numbers_output.txt, Hegazy and Mayne example C without the cap:
     # eq. 3, (pa/s'v)^0.5 = 1.93, under a limit of 2.
-    assert q1n[-1] == printed("154.531")
-    assert ic[-1] == printed("1.6361")
+    assert q1n[-1] == audit(154.531)
+    assert ic[-1] == audit(1.6361)
+
+
+def stepped_by_hand(
+    q_kpa: float, fs_kpa: float, total_kpa: float, effective_kpa: float
+) -> tuple[float, float, float, float]:
+    """Hegazy and Mayne (2006) eq. 2a and 2b, and the factor of eq. 3 and 4.
+
+    Returns F, the Ic of eq. 2c's Q, and (pa/s'v)^0.5 and (pa/s'v)^0.75.
+    """
+    friction = fs_kpa / (q_kpa - total_kpa) * 100
+    q = (q_kpa - total_kpa) / effective_kpa
+    ic = math.sqrt((3.47 - math.log10(q)) ** 2 + (math.log10(friction) + 1.22) ** 2)
+    ratio = PA_KPA / effective_kpa
+    return friction, ic, ratio**0.5, ratio**0.75
+
+
+def ic_of(normalised: float, friction: float) -> float:
+    """Hegazy and Mayne (2006) eq. 2a."""
+    return math.sqrt(
+        (3.47 - math.log10(normalised)) ** 2 + (math.log10(friction) + 1.22) ** 2
+    )
 
 
 def test_stepped_normalisation_takes_the_middle_exponent() -> None:
     # A made-up silty sand at 7 m whose Ic with n = 1 is under 2.6 and with
-    # n = 0.5 over it: the third step of Hegazy and Mayne (2006) eq. 4
-    # (Youd and Idriss 2001, p. 302). The test computes the equations
-    # itself from the state's stresses.
+    # n = 0.5 over it: the third step of Hegazy and Mayne (2006), eq. 4.
+    # The test computes the equations itself from the state's stresses.
     state = example(1.5, 0.025, 0.0, 7.0, 1.0)
-    qc, fs = 1500.0, 25.0
+    qc = 1500.0
     total, effective = state.total_stress_kpa[-1], state.effective_stress_kpa[-1]
-    friction = fs / (qc - total) * 100
+    friction, ic_first, factor_half, factor_middle = stepped_by_hand(
+        qc, 25.0, total, effective
+    )
 
-    def ic_of(q: float) -> float:
-        return math.sqrt(
-            (3.47 - math.log10(q)) ** 2 + (math.log10(friction) + 1.22) ** 2
-        )
-
-    assert ic_of((qc - total) / effective) <= 2.6
-    assert ic_of(qc / PA_KPA * (PA_KPA / effective) ** 0.5) > 2.6
-    assert (PA_KPA / effective) ** 0.75 < 1.7
+    assert ic_first <= 2.6
+    assert ic_of(qc / PA_KPA * factor_half, friction) > 2.6
+    assert factor_middle < 1.7
 
     q1n, ic = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
-    expected = qc / PA_KPA * (PA_KPA / effective) ** 0.75
+    expected = qc / PA_KPA * factor_middle
     assert q1n[-1] == pytest.approx(expected, rel=1e-6)
-    assert ic[-1] == pytest.approx(ic_of(expected), rel=1e-6)
+    assert ic[-1] == pytest.approx(ic_of(expected, friction), rel=1e-6)
 
+    # Youd and Idriss (2001, p. 302) take 0.7 for this step.
     q1n, ic = cone.stepped_normalisation(
         state, resistance_kpa=state.qc_kpa, middle_exponent=0.7
     )
     expected = qc / PA_KPA * (PA_KPA / effective) ** 0.7
     assert q1n[-1] == pytest.approx(expected, rel=1e-6)
-    assert ic[-1] == pytest.approx(ic_of(expected), rel=1e-6)
+    assert ic[-1] == pytest.approx(ic_of(expected, friction), rel=1e-6)
+
+
+def test_the_limit_can_bind_at_the_third_step_only() -> None:
+    # A made-up silty sand at 5 m with s'v of about 41 kPa, between 34.6 and
+    # 49.3 kPa: (pa/s'v)^0.5 is under 1.7 and (pa/s'v)^0.75 over it, so the
+    # limit of Youd and Idriss (2001, p. 301) binds at the third step alone.
+    state = example(1.0, 0.015, 0.0, 5.0, 1.0)
+    qc = 1000.0
+    total, effective = state.total_stress_kpa[-1], state.effective_stress_kpa[-1]
+    friction, ic_first, factor_half, factor_middle = stepped_by_hand(
+        qc, 15.0, total, effective
+    )
+
+    assert ic_first <= 2.6
+    assert factor_half < 1.7 < factor_middle
+    assert ic_of(qc / PA_KPA * factor_half, friction) > 2.6
+
+    q1n, ic = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
+
+    expected = qc / PA_KPA * 1.7
+    assert q1n[-1] == pytest.approx(expected, rel=1e-6)
+    assert ic[-1] == pytest.approx(ic_of(expected, friction), rel=1e-6)
+
+
+def test_an_ic_of_exactly_the_bound_goes_on_to_the_next_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Ic of exactly 2.6 cannot be made from readings, so the bound is moved
+    # to a reading's own Ic, as the code computes it, and to the number just
+    # under it. Only an Ic above the bound stands (Hegazy and Mayne 2006,
+    # p. 246).
+    def stepped(state: cone.ConeState, bound: float) -> tuple[float, float]:
+        monkeypatch.setattr(cone, "_CLAY_LIKE_IC", bound)
+        q1n, ic = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
+        return q1n[-1], ic[-1]
+
+    # Example D (s'v above pa): its Ic falls from the first step to the second.
+    deep = example(*EXAMPLE_D)
+    first = stepped(deep, -math.inf)  # every Ic is above: the first step stands
+    second = stepped(deep, math.inf)  # no Ic is above: the second step stands
+    assert second[1] < first[1]
+    assert stepped(deep, first[1]) == second
+    assert stepped(deep, math.nextafter(first[1], -math.inf)) == first
+
+    # The silty sand of the middle exponent: its Ic rises at the second step.
+    shallow = example(1.5, 0.025, 0.0, 7.0, 1.0)
+    second = stepped(shallow, math.inf)
+    third = stepped(shallow, math.nextafter(second[1], -math.inf))
+    assert third != second
+    assert stepped(shallow, second[1]) == second
 
 
 def test_the_first_reading_below_the_water_has_its_pore_pressure() -> None:
@@ -162,8 +303,10 @@ def test_the_first_reading_below_the_water_has_its_pore_pressure() -> None:
 
     assert state.depth_m[0] == 1.5
     assert state.pore_pressure_kpa[0] == pytest.approx(WATER_KN_PER_M3 * 1.5)
-    # Audit section 11: "correct 12.74 kPa" (12.744 in its output).
-    assert state.effective_stress_kpa[0] == printed("12.74")
+    # audit_numbers_output.txt, "correct at 1.50 m": sigma_v 27.459,
+    # sigma'_v 12.744 (the audit's section 11).
+    assert state.total_stress_kpa[0] == audit(27.459)
+    assert state.effective_stress_kpa[0] == audit(12.744)
 
 
 def test_pore_pressure_is_zero_above_the_water() -> None:
@@ -177,6 +320,13 @@ def test_pore_pressure_is_zero_above_the_water() -> None:
     assert state.effective_stress_kpa == pytest.approx(
         state.total_stress_kpa - state.pore_pressure_kpa
     )
+
+
+def test_water_below_the_last_reading_gives_no_pore_pressure() -> None:
+    state = example(8.0, 0.05, 0.05, 6.0, 10.0)
+
+    assert (state.pore_pressure_kpa == 0.0).all()
+    np.testing.assert_array_equal(state.effective_stress_kpa, state.total_stress_kpa)
 
 
 def test_readings_that_cannot_be_used_are_left_out_and_counted() -> None:
@@ -195,6 +345,7 @@ def test_readings_that_cannot_be_used_are_left_out_and_counted() -> None:
     # reading at 1.0 m, no qc, no fs. The reading at 1.5 m that came too
     # early is put in its place; the one without u2 is kept.
     assert state.readings_left_out == 6
+    assert state.readings_with_default_unit_weight == 0
     assert state.depth_m.tolist() == [0.5, 1.0, 1.5, 3.0]
     assert state.qc_kpa.tolist() == [8000.0, 7000.0, 8000.0, 8000.0]
     assert np.isnan(state.u2_kpa[-1])
@@ -206,17 +357,7 @@ def test_readings_that_cannot_be_used_are_left_out_and_counted() -> None:
     assert state.total_stress_kpa == pytest.approx(
         np.cumsum(state.unit_weight_kn_per_m3 * steps)
     )
-    for field in (
-        "depth_m",
-        "qc_kpa",
-        "fs_kpa",
-        "u2_kpa",
-        "qt_kpa",
-        "unit_weight_kn_per_m3",
-        "total_stress_kpa",
-        "pore_pressure_kpa",
-        "effective_stress_kpa",
-    ):
+    for field in ARRAY_FIELDS:
         assert getattr(state, field).shape == (4,)
 
 
@@ -236,8 +377,9 @@ def test_qc_or_fs_of_zero_or_less_is_kept_with_the_default_weight() -> None:
 
     assert state.readings_left_out == 0
     # Audit section 10: the old code's 1.9 times water where the equation of
-    # Robertson and Cabal (2010) cannot be taken.
+    # Robertson and Cabal (2010) cannot be taken; each such reading counted.
     assert state.unit_weight_kn_per_m3[1:] == pytest.approx(1.9 * WATER_KN_PER_M3)
+    assert state.readings_with_default_unit_weight == 4
     assert np.isfinite(state.total_stress_kpa).all()
     assert state.qt_kpa[-1] < 0 < state.qc_kpa[-1] - state.total_stress_kpa[-1]
     # Robertson (2009) needs qt - sv and Fr above 0; the stepped
@@ -248,6 +390,25 @@ def test_qc_or_fs_of_zero_or_less_is_kept_with_the_default_weight() -> None:
     for values in (q1n, ic_stepped):
         assert np.isfinite(values[[0, 4]]).all()
         assert np.isnan(values[1:4]).all()
+
+
+def test_the_floor_of_the_unit_weight_is_not_counted_as_the_default() -> None:
+    # Robertson and Cabal (2010), audit section 10: qt 100 kPa and fs 0.5 kPa
+    # give 11.3 kN/m3, which the old code's floor makes 14.
+    from_equation = (0.27 * math.log10(0.5) + 0.36 * math.log10(1.0) + 1.236) * 9.81
+    assert from_equation < 14.0
+
+    state = cone.cone_state(
+        np.array([0.5]),
+        np.array([0.1]),
+        np.array([0.0005]),
+        np.array([0.0]),
+        net_area_ratio=0.8,
+        water_depth_m=1.0,
+    )
+
+    assert state.unit_weight_kn_per_m3[0] == 14.0
+    assert state.readings_with_default_unit_weight == 0
 
 
 def test_no_pore_pressure_gives_no_qt_and_no_warning() -> None:
@@ -267,6 +428,7 @@ def test_no_pore_pressure_gives_no_qt_and_no_warning() -> None:
         + 1.236
     ) * WATER_KN_PER_M3
     assert state.unit_weight_kn_per_m3 == pytest.approx(np.full(12, from_qc), rel=1e-12)
+    assert state.readings_with_default_unit_weight == 0
     assert np.isnan(qtn).all()
     assert np.isnan(ic).all()
     assert np.isfinite(q1n).all()
@@ -276,31 +438,30 @@ def test_no_pore_pressure_gives_no_qt_and_no_warning() -> None:
 def test_a_normalisation_is_nan_where_it_cannot_be_computed() -> None:
     # qc under the total stress at depth (qt - sv and qc - sv below 0).
     deep = uniform_sounding(0.1, 0.01, 0.0, 10.0)
-    # Water 5 m above the ground: the effective stress is below 0.
-    flooded = uniform_sounding(8.0, 0.05, 0.05, 1.0)
+    # A state built by hand whose effective stress is 0 or below 0 at its
+    # first two readings (cone_state refuses water above the ground).
+    sand = example(8.0, 0.05, 0.05, 2.0, 1.0)
+    effective = np.array([0.0, -1.0, *sand.effective_stress_kpa[2:]])
+    by_hand = dataclasses.replace(sand, effective_stress_kpa=effective)
 
     with no_warning():
         deep_state = cone.cone_state(**deep, net_area_ratio=0.8, water_depth_m=1.0)
-        flooded_state = cone.cone_state(
-            **flooded, net_area_ratio=0.8, water_depth_m=-5.0
-        )
         results = [
             cone.robertson_2009_normalisation(deep_state),
             cone.stepped_normalisation(deep_state, resistance_kpa=deep_state.qc_kpa),
-            cone.robertson_2009_normalisation(flooded_state),
-            cone.stepped_normalisation(
-                flooded_state, resistance_kpa=flooded_state.qc_kpa
-            ),
+            cone.robertson_2009_normalisation(by_hand),
+            cone.stepped_normalisation(by_hand, resistance_kpa=by_hand.qc_kpa),
         ]
 
     assert (deep_state.qt_kpa[-1] - deep_state.total_stress_kpa[-1]) < 0
-    assert (flooded_state.effective_stress_kpa < 0).all()
     for normalised, ic in results[:2]:
         assert np.isnan(normalised[-1])
         assert np.isnan(ic[-1])
     for normalised, ic in results[2:]:
-        assert np.isnan(normalised).all()
-        assert np.isnan(ic).all()
+        assert np.isnan(normalised[:2]).all()
+        assert np.isnan(ic[:2]).all()
+        assert np.isfinite(normalised[2:]).all()
+        assert np.isfinite(ic[2:]).all()
 
 
 def test_a_reading_that_does_not_settle_is_nan(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,27 +503,23 @@ def test_nothing_given_is_changed() -> None:
     for array, copy in zip(given, copies, strict=True):
         np.testing.assert_array_equal(array, copy)
         assert array.flags.writeable
-        assert not np.shares_memory(state.depth_m, array)
+        for field in ARRAY_FIELDS:
+            assert not np.shares_memory(getattr(state, field), array)
 
 
 def test_the_state_is_read_only() -> None:
     state = example(*EXAMPLE_A)
 
-    for name in (
-        "depth_m",
-        "qc_kpa",
-        "fs_kpa",
-        "u2_kpa",
-        "qt_kpa",
-        "unit_weight_kn_per_m3",
-        "total_stress_kpa",
-        "pore_pressure_kpa",
-        "effective_stress_kpa",
-    ):
+    for name in ARRAY_FIELDS:
         values = getattr(state, name)
         assert not values.flags.writeable
         with pytest.raises(ValueError, match="read-only"):
             values[0] = 0.0
+    # Compared and hashed by identity, never array by array.
+    same = state
+    assert same == state
+    assert state != example(*EXAMPLE_A)
+    assert {state: 1}[same] == 1
 
 
 def test_no_reading_gives_an_empty_state() -> None:
@@ -376,8 +533,12 @@ def test_no_reading_gives_an_empty_state() -> None:
         q1n, ic_stepped = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
 
     assert state.readings_left_out == 1
+    assert state.readings_with_default_unit_weight == 0
     assert state.depth_m.size == 0
     assert qtn.size == ic.size == q1n.size == ic_stepped.size == 0
+
+
+ONE = ([0.5], [8.0], [0.05], [0.0])
 
 
 @pytest.mark.parametrize(
@@ -389,8 +550,13 @@ def test_no_reading_gives_an_empty_state() -> None:
             {},
             "one dimension",
         ),
-        (([0.5], [8.0], [0.05], [0.0]), {"net_area_ratio": math.nan}, "net area ratio"),
-        (([0.5], [8.0], [0.05], [0.0]), {"water_depth_m": math.inf}, "water"),
+        (ONE, {"net_area_ratio": math.nan}, "net area ratio"),
+        (ONE, {"net_area_ratio": 0.0}, "net area ratio"),
+        (ONE, {"net_area_ratio": -0.1}, "net area ratio"),
+        (ONE, {"net_area_ratio": 5.0}, "net area ratio"),
+        (ONE, {"water_depth_m": math.inf}, "water"),
+        (ONE, {"water_depth_m": math.nan}, "water"),
+        (ONE, {"water_depth_m": -0.5}, r"below 0 is not modelled.*-0\.5"),
     ],
 )
 def test_a_sounding_that_cannot_be_read_is_refused(
@@ -400,6 +566,43 @@ def test_a_sounding_that_cannot_be_read_is_refused(
 
     with pytest.raises(ValueError, match=message):
         cone.cone_state(*(np.array(array) for array in arrays), **given)
+
+
+def test_the_bounds_of_the_scalars_are_accepted() -> None:
+    sounding = uniform_sounding(8.0, 0.05, 0.05, 2.0)
+    state = cone.cone_state(**sounding, net_area_ratio=1.0, water_depth_m=0.0)
+
+    assert state.qt_kpa == pytest.approx(state.qc_kpa)
+    for keywords in (
+        {"limit": 1.0},
+        {"middle_exponent": 0.5},
+        {"middle_exponent": 1.0},
+    ):
+        q1n, _ = cone.stepped_normalisation(
+            state, resistance_kpa=state.qc_kpa, **keywords
+        )
+        assert np.isfinite(q1n).all()
+
+
+@pytest.mark.parametrize(
+    ("keywords", "message"),
+    [
+        ({"limit": math.nan}, "limit"),
+        ({"limit": math.inf}, "limit"),
+        ({"limit": 0.99}, "limit"),
+        ({"limit": 0.0}, "limit"),
+        ({"middle_exponent": math.nan}, "exponent"),
+        ({"middle_exponent": 0.4}, "exponent"),
+        ({"middle_exponent": 1.1}, "exponent"),
+    ],
+)
+def test_a_limit_or_exponent_out_of_range_is_refused(
+    keywords: dict[str, float], message: str
+) -> None:
+    state = example(*EXAMPLE_A)
+
+    with pytest.raises(ValueError, match=message):
+        cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa, **keywords)
 
 
 def test_a_resistance_of_another_length_is_refused() -> None:
