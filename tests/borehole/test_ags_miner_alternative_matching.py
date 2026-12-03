@@ -217,7 +217,7 @@ class TestRealWorldCases:
         if not ags_files:
             pytest.skip(f"No AGS file found for NZGD ID {nzgd_id}")
 
-        tables, _headings = load_ags_tables(ags_files[0])
+        tables = load_ags_tables(ags_files[0])
         loca_ids_with_counts = _collect_loca_ids_and_table_counts(tables)
 
         result = _find_matching_loca_from_investigation(

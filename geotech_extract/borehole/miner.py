@@ -19,7 +19,6 @@ from collections.abc import Generator, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from pdfminer.converter import PDFPageAggregator
 from pdfminer.layout import (
@@ -45,9 +44,6 @@ from geotech_extract.borehole.utils import (
 from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
-
-# Configure warnings
-warnings.simplefilter("error", np.exceptions.RankWarning)
 
 
 def extract_pdf_text_objects(lt_objs: list[Any]) -> Generator[TextObject, None, None]:
@@ -525,7 +521,7 @@ def process_borehole_no_exceptions(
             report,
             borehole_id,
             None,
-            pdf_log.LogReading([], [], [], [], f"the file could not be read: {why}"),
+            pdf_log.LogReading([], [], [], f"the file could not be read: {why}"),
         )
 
 

@@ -54,7 +54,6 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import chardet
-import numpy as np
 import pandas as pd
 import typer
 
@@ -77,9 +76,6 @@ from geotech_extract.pools import imap_with_progress
 
 # Initialize Typer app
 app = typer.Typer()
-
-# Configure warnings
-warnings.simplefilter("error", np.exceptions.RankWarning)
 
 
 class ExtractionStatusLogger:
@@ -1105,7 +1101,7 @@ def process_borehole(
         borehole with the decision made about it.
 
     """
-    tables, headings = load_ags_tables(report)
+    tables = load_ags_tables(report)
 
     diagnostics = _build_loca_diagnostics(
         tables,

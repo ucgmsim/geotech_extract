@@ -1240,9 +1240,6 @@ class LogReading:
     layers: list[SoilLayer]
     """The soil descriptions of the log, in order of depth."""
 
-    readings: list[SptReading]
-    """The SPT results of the log as they stand on its pages, before their depths are settled."""
-
     pages: list[PageNote]
     """What became of each page of the file."""
 
@@ -1360,7 +1357,6 @@ def read_log(
     }
     return LogReading(
         tests=sorted(zip(depths, (test.blows for test in tests))),
-        readings=tests,
         layers=[
             layer
             if layer.bottom is not None

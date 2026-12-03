@@ -3,7 +3,6 @@ from __future__ import annotations
 import csv
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path
 
 import chardet
@@ -15,18 +14,12 @@ from python_ags4.AGS4 import AGS4Error
 logger = logging.getLogger("geotech_extract.borehole.ags_parser")
 
 
-@dataclass
-class ParsedAGSTables:
-    tables: dict[str, pd.DataFrame]
-    headings: dict[str, list[str]]
-
-
 def load_ags_tables(
     filepath: Path,
     *,
     encoding: str | None = None,
     rename_duplicate_headers: bool = True,
-) -> tuple[dict[str, pd.DataFrame], dict[str, list[str]]]:
+) -> dict[str, pd.DataFrame]:
     """Load AGS tables into pandas DataFrames.
 
     Attempts to use the official `AGS4.AGS4_to_dataframe` implementation first.
@@ -37,13 +30,13 @@ def load_ags_tables(
     """
 
     try:
-        tables, headings = AGS4.AGS4_to_dataframe(
+        tables, _headings = AGS4.AGS4_to_dataframe(
             filepath,
             encoding=encoding or "utf-8",
             rename_duplicate_headers=rename_duplicate_headers,
         )
         if tables:
-            return tables, headings
+            return tables
     except AGS4Error as exc:
         logger.debug("Standard AGS4 parsing failed for %s: %s", filepath, exc)
     except Exception as exc:  # pragma: no cover - defensive
@@ -53,8 +46,8 @@ def load_ags_tables(
     # Try fallback parser
     try:
         parsed = _parse_nonstandard_ags(filepath, encoding=encoding)
-        if parsed.tables:
-            return parsed.tables, parsed.headings
+        if parsed:
+            return parsed
     except Exception as exc:
         # Only warn if fallback parser also fails
         logger.warning(
@@ -67,17 +60,16 @@ def load_ags_tables(
         "Standard parser failed and fallback parser returned empty tables for %s",
         filepath,
     )
-    return parsed.tables, parsed.headings
+    return parsed
 
 
 def _parse_nonstandard_ags(
     filepath: Path,
     *,
     encoding: str | None = None,
-) -> ParsedAGSTables:
+) -> dict[str, pd.DataFrame]:
     detected_encoding = encoding or _detect_encoding(filepath)
     tables: dict[str, pd.DataFrame] = {}
-    headings: dict[str, list[str]] = {}
 
     current_group: str | None = None
     current_headings: list[str] = []
@@ -108,7 +100,6 @@ def _parse_nonstandard_ags(
         columns = ["HEADING"] + current_headings
         normalized_rows = [_pad_or_truncate(row, len(columns)) for row in current_rows]
         tables[current_group] = pd.DataFrame(normalized_rows, columns=columns)
-        headings[current_group] = columns
 
         current_group = None
         current_headings = []
@@ -176,7 +167,7 @@ def _parse_nonstandard_ags(
 
     flush_group()
 
-    return ParsedAGSTables(tables=tables, headings=headings)
+    return tables
 
 
 def _extract_row_heading_and_values(row: list[str]) -> tuple[str, list[str]]:

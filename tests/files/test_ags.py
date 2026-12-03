@@ -28,7 +28,7 @@ AGS_3 = (
 def test_the_rows_and_units_of_a_group_of_version_4(tmp_path: Path) -> None:
     path = tmp_path / "file.ags"
     path.write_text(AGS_4)
-    tables, _ = load_ags_tables(path)
+    tables = load_ags_tables(path)
 
     assert ags.units_of_ags_3(path) is None
     rows, units = ags.rows_and_units(tables["LOCA"], "LOCA", None)
@@ -45,7 +45,7 @@ def test_the_units_of_a_file_of_version_3_are_read_from_the_file(
 ) -> None:
     path = tmp_path / "file.ags"
     path.write_text(AGS_3)
-    tables, _ = load_ags_tables(path)
+    tables = load_ags_tables(path)
 
     of_ags_3 = ags.units_of_ags_3(path)
     rows, units = ags.rows_and_units(tables["HOLE"], "HOLE", of_ags_3)

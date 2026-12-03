@@ -194,7 +194,7 @@ def read_tests(path: Path) -> list[AgsTest]:
         be told to their headings.
     """
     try:
-        tables, _ = load_ags_tables(path)
+        tables = load_ags_tables(path)
     except Exception as error:
         raise AgsError(f"{type(error).__name__}: {error}") from error
     if READINGS_GROUP not in tables:

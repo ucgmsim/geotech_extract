@@ -122,16 +122,6 @@ class TextObject:
     x1: float
     text: str
 
-    @property
-    def yc(self) -> float:
-        """float: The vertical centre coordinate."""
-        return (self.y1 + self.y0) / 2
-
-    @property
-    def xc(self) -> float:
-        """float: The horizontal centre coordinate."""
-        return (self.x1 + self.x0) / 2
-
 
 @dataclass
 class SPTReport:
