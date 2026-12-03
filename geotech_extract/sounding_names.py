@@ -39,7 +39,7 @@ def _sounding_labels(name: str) -> dict[str, set[str]]:
         case, the numbers that follow it, without leading zeros: ``SCPT-01``
         gives ``{"scpt": {"1"}}``.
     """
-    tokens = re.findall(r"[a-z]+|\d+", name.lower())
+    tokens = _TOKEN.findall(name.lower())
     labels: dict[str, set[str]] = {}
     for letters, number in itertools.pairwise(tokens):
         if letters.isalpha() and number.isdigit():
@@ -73,8 +73,27 @@ def sounding_relation(name: str | None, other_name: str | None) -> str:
         ``sCPT1`` do. ``neutral`` if the names have no label letters in
         common, or one of them is missing.
     """
-    labels = _sounding_labels(name or "")
-    other_labels = _sounding_labels(other_name or "")
+    return _compared(_sounding_labels(name or ""), _sounding_labels(other_name or ""))
+
+
+def _compared[T](labels: dict[str, set[T]], other_labels: dict[str, set[T]]) -> str:
+    """Say what the labels of two names say of their soundings.
+
+    Parameters
+    ----------
+    labels : dict[str, set[T]]
+        The labels of one name: for each run of letters, what tells one of
+        its soundings from another.
+    other_labels : dict[str, set[T]]
+        The labels of the other name, of the same kind.
+
+    Returns
+    -------
+    str
+        ``NEUTRAL`` if the names share no letters of a label; ``CONFLICTS``
+        if, for some letters they share, they have nothing in common;
+        ``AGREES`` otherwise.
+    """
     shared_letters = labels.keys() & other_labels.keys()
     if not shared_letters:
         return NEUTRAL
@@ -175,16 +194,7 @@ def sheet_relation(sheet_name: str | None, investigation_name: str | None) -> st
         if any(identity in found for found in investigation_labels.values()):
             return AGREES
         return CONFLICTS
-    labels = _whole_labels(sheet_name or "")
-    shared_letters = labels.keys() & investigation_labels.keys()
-    if not shared_letters:
-        return NEUTRAL
-    if any(
-        not labels[letters] & investigation_labels[letters]
-        for letters in shared_letters
-    ):
-        return CONFLICTS
-    return AGREES
+    return _compared(_whole_labels(sheet_name or ""), investigation_labels)
 
 
 def sounding_match(
