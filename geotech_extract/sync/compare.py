@@ -112,7 +112,7 @@ A listed name the rule of names cannot store is stored under the file's id
 import hashlib
 import json
 import logging
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -451,6 +451,21 @@ class _Comparison:
         """
         return self._folders.get(str(record_id), [])
 
+    def _present(self, record_id: int) -> set[str]:
+        """Give the names of the regular files of a record's folder.
+
+        Parameters
+        ----------
+        record_id : int
+            The record.
+
+        Returns
+        -------
+        set[str]
+            The names of the regular files of ``mirror/<record>``.
+        """
+        return {entry.name for entry in self._entries(record_id) if entry.regular}
+
     def _copy_there(self, record_id: int, entry: Entry) -> KnownFile | None:
         """Find the file whose copy an entry of a record's folder is.
 
@@ -475,10 +490,9 @@ class _Comparison:
     def _archive_entries(
         self,
         record_id: int,
-        folder_name: str,
-        entries: Sequence[Entry],
         reason: str,
         *,
+        folder_name: str | None = None,
         unknown_only: bool = False,
     ) -> None:
         """Archive the entries of a folder of the mirror.
@@ -487,17 +501,17 @@ class _Comparison:
         ----------
         record_id : int
             The record the actions are of.
-        folder_name : str
-            The folder's name.
-        entries : Sequence[Entry]
-            Its entries.
         reason : str
             Why they go.
+        folder_name : str or None
+            The folder's name; the record's id in decimal if None.
         unknown_only : bool
             Whether to leave the entries that are the copies of files the
             store knows there (held, or to fetch and standing).
         """
-        for entry in entries:
+        if folder_name is None:
+            folder_name = str(record_id)
+        for entry in self._folders.get(folder_name, []):
             copy = self._copy_there(record_id, entry)
             if unknown_only and copy is not None:
                 continue
@@ -536,11 +550,19 @@ class _Comparison:
                 source=known.place,
             )
         elif known.status == model.HELD:
-            self._add(
-                model.MARK, known.record_id, HELD_FILE_LOST, file_id=known.file_id
-            )
+            self._mark_lost(known)
 
-    def _take_out_lost(self, record_id: int, present: Collection[str]) -> None:
+    def _mark_lost(self, known: KnownFile) -> None:
+        """Mark a held file lost: it is to leave the mirror, and is not in its folder.
+
+        Parameters
+        ----------
+        known : KnownFile
+            The file.
+        """
+        self._add(model.MARK, known.record_id, HELD_FILE_LOST, file_id=known.file_id)
+
+    def _take_out_lost(self, record_id: int) -> None:
         """Mark the held files of a record that are not in its folder as lost.
 
         A file to fetch whose copy is not in its folder is never lost.
@@ -549,12 +571,11 @@ class _Comparison:
         ----------
         record_id : int
             The record, whose folder goes.
-        present : Collection[str]
-            The names of the regular files of its folder.
         """
+        present = self._present(record_id)
         for known in self._copies_of.get(record_id, []):
             if known.status == model.HELD and known.stored_name not in present:
-                self._add(model.MARK, record_id, HELD_FILE_LOST, file_id=known.file_id)
+                self._mark_lost(known)
 
     def _compare_listed(self, listed: ListedRecord) -> None:
         """Compare a listed record, and its folder, with what is known.
@@ -578,24 +599,21 @@ class _Comparison:
                 self._add(model.MARK, record_id, RECORD_FIELDS_CHANGED)
             if known.status == model.NOT_LISTED or known.first_missed_run is not None:
                 self._add(model.MARK, record_id, RECORD_LISTED_AGAIN)
-        entries = self._entries(record_id)
         if listed.type in self._types:
-            self._compare_files(listed, entries)
+            self._compare_files(listed)
         elif known is not None:
-            self._archive_entries(record_id, str(record_id), entries, RECORD_LEFT_TYPES)
-            self._take_out_lost(record_id, {e.name for e in entries if e.regular})
+            self._archive_entries(record_id, RECORD_LEFT_TYPES)
+            self._take_out_lost(record_id)
         else:
-            self._archive_entries(record_id, str(record_id), entries, UNKNOWN_TO_STORE)
+            self._archive_entries(record_id, UNKNOWN_TO_STORE)
 
-    def _compare_files(self, listed: ListedRecord, entries: Sequence[Entry]) -> None:
-        """Compare the files of a listed record of a configured type.
+    def _compare_files(self, listed: ListedRecord) -> None:
+        """Compare the files of a listed record of a configured type, and its folder.
 
         Parameters
         ----------
         listed : ListedRecord
             The record, as listed.
-        entries : Sequence[Entry]
-            The entries of its folder.
 
         Raises
         ------
@@ -603,7 +621,7 @@ class _Comparison:
             If the name of one of its files cannot be stored.
         """
         record_id = listed.record_id
-        present = {entry.name for entry in entries if entry.regular}
+        present = self._present(record_id)
         first: dict[str, ListedFile] = {}
         for listed_file in listed.files:
             first.setdefault(listed_file.file_id, listed_file)
@@ -674,9 +692,7 @@ class _Comparison:
         for known in copies:
             if known.file_id not in first:
                 self._take_out(known, present, NO_LONGER_LISTED)
-        self._archive_entries(
-            record_id, str(record_id), entries, UNKNOWN_TO_STORE, unknown_only=True
-        )
+        self._archive_entries(record_id, UNKNOWN_TO_STORE, unknown_only=True)
 
     def _compare_missing(self, record_id: int, known: _Known) -> None:
         """Compare a record known as listed that the listing lacks.
@@ -699,19 +715,14 @@ class _Comparison:
                 f"record {record_id} is known as listed and the listing lacks it,"
                 " but the run did not ask for it directly"
             )
-        entries = self._entries(record_id)
         if answered or known.first_missed_run is None:
             if not answered:
                 self._add(model.MARK, record_id, RECORD_FIRST_MISSED)
-            self._archive_entries(
-                record_id, str(record_id), entries, UNKNOWN_TO_STORE, unknown_only=True
-            )
+            self._archive_entries(record_id, UNKNOWN_TO_STORE, unknown_only=True)
             return
         self._add(model.MARK, record_id, RECORD_NO_LONGER_LISTED)
-        self._archive_entries(
-            record_id, str(record_id), entries, RECORD_NO_LONGER_LISTED
-        )
-        self._take_out_lost(record_id, {e.name for e in entries if e.regular})
+        self._archive_entries(record_id, RECORD_NO_LONGER_LISTED)
+        self._take_out_lost(record_id)
 
     def _compare_not_listed(self, record_id: int) -> None:
         """Take the copies of a record known as not listed out of the mirror.
@@ -729,7 +740,7 @@ class _Comparison:
         copies = self._copies_of.get(record_id, [])
         if not copies:
             return
-        present = {entry.name for entry in self._entries(record_id) if entry.regular}
+        present = self._present(record_id)
         for known in copies:
             self._take_out(known, present, RECORD_NO_LONGER_LISTED)
 
@@ -739,7 +750,7 @@ class _Comparison:
         The held files and the copies that stand of a record known as not
         listed are left to :meth:`_compare_not_listed`.
         """
-        for folder_name, entries in self._folders.items():
+        for folder_name in self._folders:
             record_id = folder.record_of(folder_name)
             known = self._known.get(record_id)
             if record_id in self._listed or (
@@ -747,7 +758,7 @@ class _Comparison:
             ):
                 continue
             self._archive_entries(
-                record_id, folder_name, entries, UNKNOWN_TO_STORE, unknown_only=True
+                record_id, UNKNOWN_TO_STORE, folder_name=folder_name, unknown_only=True
             )
         for name in self._loose:
             self._add(
