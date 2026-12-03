@@ -1,3 +1,4 @@
+import dataclasses
 import math
 import warnings
 from collections.abc import Generator
@@ -51,6 +52,28 @@ def no_warning() -> Generator[None]:
 def stepped_ic_of_qt(state: cone.ConeState) -> np.ndarray:
     """The Ic Andrus et al. (2007) take: Robertson and Wride's (1998), of qt."""
     return cone.stepped_normalisation(state, resistance_kpa=state.qt_kpa)[1]
+
+
+def every_correlation(state: cone.ConeState) -> dict[str, np.ndarray]:
+    """The Vs of every correlation of the table at each reading, by name."""
+    return {
+        name: correlation(state)
+        for name, correlation in cone_correlations.CONE_CORRELATIONS.items()
+    }
+
+
+def without_u2_at(state: cone.ConeState, where: np.ndarray) -> cone.ConeState:
+    """The same state with no u2, and so no qt, at the readings flagged."""
+    u2_kpa = np.where(where, math.nan, state.u2_kpa)
+    qt_kpa = np.where(where, math.nan, state.qt_kpa)
+    for values in (u2_kpa, qt_kpa):
+        values.setflags(write=False)
+    return dataclasses.replace(
+        state,
+        u2_kpa=u2_kpa,
+        qt_kpa=qt_kpa,
+        readings_without_pore_pressure=int(np.count_nonzero(where)),
+    )
 
 
 def test_mcgann_2015() -> None:
@@ -163,49 +186,99 @@ def test_every_correlation_is_nan_not_an_error_where_it_cannot_be_computed() -> 
         net_area_ratio=0.8,
         water_depth_m=1.0,
     )
+    # The same sounding with qt equal to qc: u2 of 0 and a net area ratio of 1.
+    qt_is_qc = cone.cone_state(
+        **uniform_sounding(8.0, 0.05, 0.0, 6.0), net_area_ratio=1.0, water_depth_m=1.0
+    )
     nothing = np.array([math.nan])
     with no_warning():
         empty = cone.cone_state(
             nothing, nothing, nothing, nothing, net_area_ratio=0.8, water_depth_m=1.0
         )
-        found = {
-            name: correlation(state)
-            for name, correlation in cone_correlations.CONE_CORRELATIONS.items()
-        }
-        found_with_no_u2 = {
-            name: correlation(with_no_u2)
-            for name, correlation in cone_correlations.CONE_CORRELATIONS.items()
-        }
-        found_of_nothing = {
-            name: correlation(empty)
-            for name, correlation in cone_correlations.CONE_CORRELATIONS.items()
-        }
+        found = every_correlation(state)
+        found_with_no_u2 = every_correlation(with_no_u2)
+        found_where_qt_is_qc = every_correlation(qt_is_qc)
+        found_of_nothing = every_correlation(empty)
 
-    # Which readings have a value: the tertiary equation takes no fs, McGann
-    # 2015 and Hegazy and Mayne take qc and no qt.
-    has_value = {
-        "mcgann_2015": [True, False, False, True, True],
-        "mcgann_2018": [True, False, False, False, True],
-        "andrus_2007_holocene": [True, False, False, False, True],
-        "andrus_2007_pleistocene": [True, False, False, False, True],
-        "andrus_2007_tertiary_cooper_marl": [True, True, False, False, True],
-        "robertson_2009": [True, False, False, False, True],
-        "hegazy_mayne_2006": [True, False, False, True, True],
-    }
     assert list(found) == list(found_with_no_u2) == list(found_of_nothing) == NAMES
+    # Which readings have a value: at fs 0 the tertiary equation alone, which
+    # takes no fs; at qc 0 none; at the reading with no u2 every correlation
+    # that does not need it.
     for name, vs in found.items():
+        needs_u2 = name in cone_correlations.NEEDS_PORE_PRESSURE
+        takes_no_fs = name == "andrus_2007_tertiary_cooper_marl"
         assert vs.shape == (5,)
-        assert np.isfinite(vs).tolist() == has_value[name], name
+        has_value = [True, takes_no_fs, False, not needs_u2, True]
+        assert np.isfinite(vs).tolist() == has_value, name
         assert (vs[np.isfinite(vs)] > 0).all(), name
-    # With no u2 anywhere, the correlations of qt have no value at all.
+    # With no u2 anywhere, a correlation that needs it has no value at all;
+    # every other gives at each reading what it gives where qt is qc
+    # (Andrus et al. 2007, p. 3; McGann et al. 2018, p. 04018054-6).
+    assert cone_correlations.NEEDS_PORE_PRESSURE
     for name, vs in found_with_no_u2.items():
         assert vs.shape == (12,)
-        if name in ("mcgann_2015", "hegazy_mayne_2006"):
-            assert np.isfinite(vs).all(), name
-        else:
+        if name in cone_correlations.NEEDS_PORE_PRESSURE:
             assert np.isnan(vs).all(), name
+        else:
+            assert np.isfinite(vs).all(), name
+            np.testing.assert_allclose(
+                vs, found_where_qt_is_qc[name], rtol=1e-12, err_msg=name
+            )
     for vs in found_of_nothing.values():
         assert vs.shape == (0,)
+
+
+def test_a_reading_with_no_cone_resistance_has_no_vs() -> None:
+    # A qc of 0 or less is no measurement, whatever qt the pore pressure
+    # makes of it: qc 0, fs 50 kPa and u2 500 kPa at 2 m (qt 100 kPa), qc of
+    # -50 kPa with the same u2 (qt 50 kPa), then example A's sand.
+    depth = np.array([2.0, 2.5, 3.0])
+    qc = np.array([0.0, -0.05, 8.0])
+    fs = np.array([0.05, 0.05, 0.05])
+    u2 = np.array([0.5, 0.5, 0.05])
+    state = cone.cone_state(depth, qc, fs, u2, net_area_ratio=0.8, water_depth_m=1.0)
+    assert (state.qt_kpa > 0).all()
+
+    with no_warning():
+        found = every_correlation(state)
+
+    assert list(found) == NAMES
+    for name, vs in found.items():
+        assert np.isnan(vs[:2]).all(), name
+        assert np.isfinite(vs[2]), name
+
+
+def test_each_reading_takes_qt_or_qc_by_its_own_u2() -> None:
+    # Example B's clay (qt 1050 against qc 1000 kPa) with u2 at every
+    # reading, at none, and at every other one. The stresses are the first
+    # sounding's in all three, so that a reading differs between them in its
+    # own u2 alone.
+    with_u2 = example(*EXAMPLE_B)
+    some = np.arange(with_u2.depth_m.size) % 2 == 1
+    without_u2 = without_u2_at(with_u2, np.ones(some.size, dtype=bool))
+    mixed = without_u2_at(with_u2, some)
+
+    found_with_u2 = every_correlation(with_u2)
+    found_without_u2 = every_correlation(without_u2)
+    found_mixed = every_correlation(mixed)
+
+    for name, vs in found_mixed.items():
+        np.testing.assert_allclose(
+            vs[~some], found_with_u2[name][~some], rtol=1e-12, err_msg=name
+        )
+        np.testing.assert_allclose(
+            vs[some], found_without_u2[name][some], rtol=1e-12, err_msg=name
+        )
+    # The four that take qt where there is one: a reading's u2 changes its Vs.
+    for name in (
+        "mcgann_2018",
+        "andrus_2007_holocene",
+        "andrus_2007_pleistocene",
+        "andrus_2007_tertiary_cooper_marl",
+    ):
+        ratio = found_with_u2[name] / found_without_u2[name]
+        assert (np.abs(ratio - 1) > 1e-4).all(), name
+    assert np.isnan(found_mixed["robertson_2009"][some]).all()
 
 
 def test_the_table_of_correlations() -> None:
@@ -214,6 +287,6 @@ def test_the_table_of_correlations() -> None:
     assert list(table) == NAMES
     for name, correlation in table.items():
         assert correlation is getattr(cone_correlations, name)
-    assert cone_correlations.NEEDS_PORE_PRESSURE == frozenset(NAMES) - {"mcgann_2015"}
+    assert cone_correlations.NEEDS_PORE_PRESSURE == frozenset({"robertson_2009"})
     with pytest.raises(TypeError):
         table["mcgann_2015"] = cone_correlations.mcgann_2018  # ty: ignore[invalid-assignment]
