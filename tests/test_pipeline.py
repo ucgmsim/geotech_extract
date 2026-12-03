@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 
 import geotech_extract
-from geotech_extract import locks, pipeline
+from geotech_extract import locks, pipeline, source_places
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.db.registry import Registry
 from geotech_extract.errors import PipelineError
@@ -105,7 +105,7 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
 def test_source_files_default_to_the_workspace_files_folder(
     workspace: Workspace,
 ) -> None:
-    assert pipeline.source_files_dir(workspace, config()) == workspace.files_dir
+    assert source_places.source_files_dir(workspace, config()) == workspace.files_dir
 
 
 def test_source_files_may_live_elsewhere(workspace: Workspace, tmp_path: Path) -> None:
@@ -114,11 +114,11 @@ def test_source_files_may_live_elsewhere(workspace: Workspace, tmp_path: Path) -
     (workspace.root / "mirror").mkdir()
 
     assert (
-        pipeline.source_files_dir(workspace, config({"files_dir": str(elsewhere)}))
+        source_places.source_files_dir(workspace, config({"files_dir": str(elsewhere)}))
         == elsewhere
     )
     assert (
-        pipeline.source_files_dir(workspace, config({"files_dir": "mirror"}))
+        source_places.source_files_dir(workspace, config({"files_dir": "mirror"}))
         == workspace.root / "mirror"
     )
 
@@ -127,14 +127,14 @@ def test_a_source_files_setting_that_is_not_a_path_is_refused(
     workspace: Workspace,
 ) -> None:
     with pytest.raises(ConfigError, match=r"source\.files_dir must be set to a path"):
-        pipeline.source_files_dir(workspace, config({"files_dir": 3}))
+        source_places.source_files_dir(workspace, config({"files_dir": 3}))
 
 
 def test_a_source_files_folder_that_does_not_exist_is_refused(
     workspace: Workspace,
 ) -> None:
     with pytest.raises(ConfigError) as raised:
-        pipeline.source_files_dir(workspace, config({"files_dir": "fiels"}))
+        source_places.source_files_dir(workspace, config({"files_dir": "fiels"}))
 
     assert str(raised.value) == (
         f"source.files_dir names {workspace.root / 'fiels'}, which is not a folder"
@@ -163,14 +163,14 @@ def root(
 def test_without_a_root_the_places_are_those_of_the_workspace(
     workspace: Workspace,
 ) -> None:
-    assert pipeline.source_files_dir(workspace, config()) == workspace.files_dir
+    assert source_places.source_files_dir(workspace, config()) == workspace.files_dir
     assert (
-        pipeline.id_registry(workspace, config())
+        source_places.id_registry(workspace, config())
         == workspace.root / "state" / "id_registry.db"
     )
-    assert not pipeline.reads_the_mirror(workspace, config())
+    assert not source_places.reads_the_mirror(workspace, config())
     with pytest.raises(ConfigError) as raised:
-        pipeline.source_catalog(workspace, config())
+        source_places.source_catalog(workspace, config())
     assert str(raised.value) == (
         f"source.investigation_catalog must be set to a path in {workspace.config_path}"
     )
@@ -183,9 +183,9 @@ def test_without_a_root_a_place_that_is_named_is_taken(
         {"investigation_catalog": str(tmp_path / "c.csv.gz"), "id_registry": "r.db"}
     )
 
-    assert pipeline.source_catalog(workspace, named) == tmp_path / "c.csv.gz"
-    assert pipeline.id_registry(workspace, named) == workspace.root / "r.db"
-    assert not pipeline.reads_the_mirror(workspace, named)
+    assert source_places.source_catalog(workspace, named) == tmp_path / "c.csv.gz"
+    assert source_places.id_registry(workspace, named) == workspace.root / "r.db"
+    assert not source_places.reads_the_mirror(workspace, named)
 
 
 def test_with_a_root_the_places_are_those_of_the_source_under_it(
@@ -194,14 +194,15 @@ def test_with_a_root_the_places_are_those_of_the_source_under_it(
     setting, source = root
     rooted = config({"root": setting})
 
-    assert pipeline.source_files_dir(workspace, rooted) == source / "mirror"
-    assert pipeline.source_catalog(workspace, rooted) == (
+    assert source_places.source_files_dir(workspace, rooted) == source / "mirror"
+    assert source_places.source_catalog(workspace, rooted) == (
         source / "state" / "investigation_catalog.csv.gz"
     )
     assert (
-        pipeline.id_registry(workspace, rooted) == source / "state" / "id_registry.db"
+        source_places.id_registry(workspace, rooted)
+        == source / "state" / "id_registry.db"
     )
-    assert pipeline.reads_the_mirror(workspace, rooted)
+    assert source_places.reads_the_mirror(workspace, rooted)
     # Naming them makes nothing.
     assert not (source / "state").exists()
     assert not (workspace.root / "state").exists()
@@ -221,10 +222,14 @@ def test_with_a_root_a_place_that_is_named_is_taken(
         }
     )
 
-    assert pipeline.source_files_dir(workspace, named) == workspace.root / "elsewhere"
-    assert pipeline.source_catalog(workspace, named) == workspace.root / "c.csv.gz"
-    assert pipeline.id_registry(workspace, named) == workspace.root / "ids" / "r.db"
-    assert not pipeline.reads_the_mirror(workspace, named)
+    assert (
+        source_places.source_files_dir(workspace, named) == workspace.root / "elsewhere"
+    )
+    assert source_places.source_catalog(workspace, named) == workspace.root / "c.csv.gz"
+    assert (
+        source_places.id_registry(workspace, named) == workspace.root / "ids" / "r.db"
+    )
+    assert not source_places.reads_the_mirror(workspace, named)
 
 
 def test_files_named_by_another_path_to_the_mirror_are_the_mirror(
@@ -240,7 +245,7 @@ def test_files_named_by_another_path_to_the_mirror_are_the_mirror(
         str(link),
     ):
         named = config({"root": setting, "files_dir": files_dir})
-        assert pipeline.reads_the_mirror(workspace, named), files_dir
+        assert source_places.reads_the_mirror(workspace, named), files_dir
 
 
 def test_a_root_without_a_mirror_is_refused_where_the_files_are_read(
@@ -250,7 +255,7 @@ def test_a_root_without_a_mirror_is_refused_where_the_files_are_read(
     rooted = config({"root": str(tmp_path / "root")})
     mirror = tmp_path / "root" / "local" / "mirror"
 
-    for step in (pipeline.source_files_dir, pipeline.reads_the_mirror):
+    for step in (source_places.source_files_dir, source_places.reads_the_mirror):
         with pytest.raises(ConfigError) as raised:
             step(workspace, rooted)
         assert str(raised.value) == (
@@ -259,8 +264,13 @@ def test_a_root_without_a_mirror_is_refused_where_the_files_are_read(
             "source.files_dir"
         )
     # The catalog and the registry are named all the same.
-    assert pipeline.source_catalog(workspace, rooted).parent == mirror.parent / "state"
-    assert pipeline.id_registry(workspace, rooted).parent == mirror.parent / "state"
+    assert (
+        source_places.source_catalog(workspace, rooted).parent
+        == mirror.parent / "state"
+    )
+    assert (
+        source_places.id_registry(workspace, rooted).parent == mirror.parent / "state"
+    )
 
 
 def test_a_root_that_is_not_a_folder_is_refused(
@@ -269,10 +279,10 @@ def test_a_root_that_is_not_a_folder_is_refused(
     rooted = config({"root": str(tmp_path / "nowhere")})
 
     for step in (
-        pipeline.source_files_dir,
-        pipeline.source_catalog,
-        pipeline.id_registry,
-        pipeline.reads_the_mirror,
+        source_places.source_files_dir,
+        source_places.source_catalog,
+        source_places.id_registry,
+        source_places.reads_the_mirror,
     ):
         with pytest.raises(ConfigError) as raised:
             step(workspace, rooted)
@@ -345,10 +355,10 @@ def test_a_root_spelled_another_way_reads_its_mirror(
 ) -> None:
     setting, source = spelled_root
 
-    assert pipeline.reads_the_mirror(workspace, config({"root": setting}))
+    assert source_places.reads_the_mirror(workspace, config({"root": setting}))
     # The mirror named as it is, and the root spelled another way.
     named = config({"root": setting, "files_dir": str(source / "mirror")})
-    assert pipeline.reads_the_mirror(workspace, named)
+    assert source_places.reads_the_mirror(workspace, named)
 
 
 def test_a_root_spelled_another_way_locks_its_registry(
@@ -1125,11 +1135,11 @@ def test_the_lock_of_the_root_s_registry_is_the_one_beside_it(
     rooted = config({"root": setting})
     layout = source_layout(workspace, rooted)
 
-    assert pipeline.registry_lock(pipeline.id_registry(workspace, rooted)) == (
+    assert pipeline.registry_lock(source_places.id_registry(workspace, rooted)) == (
         layout.id_registry_lock.resolve()
     )
     named = config({"id_registry": str(source / "state" / "id_registry.db")})
-    assert pipeline.registry_lock(pipeline.id_registry(workspace, named)) == (
+    assert pipeline.registry_lock(source_places.id_registry(workspace, named)) == (
         layout.id_registry_lock.resolve()
     )
     assert pipeline.registry_lock(tmp_path / "shared" / "ids.db") == (
@@ -1148,7 +1158,7 @@ def test_the_lock_of_a_registry_however_it_is_reached_is_one(
     link.symlink_to(source / "state" / "id_registry.db")
 
     rooted = config({"root": setting})
-    assert pipeline.registry_lock(pipeline.id_registry(workspace, rooted)) == lock
+    assert pipeline.registry_lock(source_places.id_registry(workspace, rooted)) == lock
     assert pipeline.registry_lock(link) == lock
 
 
@@ -1344,7 +1354,7 @@ def test_no_build_passes_by_the_registry_of_the_workspace(
     with pytest.raises(PipelineError) as raised:
         pipeline.build_databases(workspace, config(options), first_build=first_build)
 
-    in_words = pipeline.id_registry(workspace, config(options))
+    in_words = source_places.id_registry(workspace, config(options))
     assert in_words.resolve() == registry.resolve()
     assert str(raised.value) == (
         f"a registry of ids is at {own}, in this workspace, but its builds now "

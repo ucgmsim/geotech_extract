@@ -4,7 +4,7 @@ A step of a build that reads the source's files (``gex extract``) must not
 read a mirror a sync is changing. Whose mirror a folder is, is told two ways,
 side by side:
 
-- by ``source.root`` (``pipeline.reads_the_mirror``): the files are the
+- by ``source.root`` (``source_places.reads_the_mirror``): the files are the
   mirror under the root;
 - by the folder itself (:func:`sync_of`): the folder read, resolved, is named
   ``mirror`` and has a ``state/lock`` beside it, whatever ``root``, the
@@ -69,7 +69,7 @@ def syncs_read(files: Path, by_root: SourceLayout | None) -> list[SourceLayout]:
         The folder the step reads.
     by_root : SourceLayout or None
         The source's folders under ``source.root``, if the folder is its
-        mirror by that rule (``pipeline.reads_the_mirror``); else None.
+        mirror by that rule (``source_places.reads_the_mirror``); else None.
 
     Returns
     -------

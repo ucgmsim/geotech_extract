@@ -16,7 +16,7 @@ from typing import Annotated, NoReturn
 import typer
 
 import geotech_extract
-from geotech_extract import pipeline
+from geotech_extract import pipeline, source_places
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
@@ -246,7 +246,7 @@ def _run_step(
     reads_source : bool
         True if the step reads the source's files: when they are a sync's
         mirror, the mirror under ``source.root``
-        (:func:`pipeline.reads_the_mirror`) or a folder named ``mirror``
+        (:func:`source_places.reads_the_mirror`) or a folder named ``mirror``
         beside a ``state/lock`` (:func:`~geotech_extract.sync.reading.sync_of`),
         that sync's lock is held shared around the step, so that a sync
         cannot move files under it, and the step is refused while a run of
@@ -271,10 +271,10 @@ def _run_step(
             if reads_source:
                 by_root = (
                     source_layout(target, config)
-                    if pipeline.reads_the_mirror(target, config)
+                    if source_places.reads_the_mirror(target, config)
                     else None
                 )
-                files = pipeline.source_files_dir(target, config)
+                files = source_places.source_files_dir(target, config)
                 for layout in reading.syncs_read(files, by_root):
                     try:
                         layout.state.mkdir(parents=True, exist_ok=True)
