@@ -1,6 +1,7 @@
 import copy
 import math
 import pickle
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -141,6 +142,75 @@ def test_velocity_bounds_that_are_not_two_rising_numbers_above_0_are_refused(
         match=r"parameters\.vs30\.vs_bounds_m_per_s must be two finite numbers above 0",
     ):
         parameters.vs30_parameters(defaults)
+
+
+LIMITS = ("max_profile_start_m", "max_profile_gap_m")
+
+
+def test_the_limits_on_a_profile_are_3_m_on_its_start_and_5_m_on_its_gaps(
+    defaults: dict[str, Any],
+) -> None:
+    """The user's decision of 4 December 2026: on by default."""
+    vs30 = parameters.vs30_parameters(defaults)
+
+    assert vs30.max_profile_start_m == 3.0
+    assert vs30.max_profile_gap_m == 5.0
+
+
+@pytest.mark.parametrize("key", LIMITS)
+@pytest.mark.parametrize("value", [math.inf, 0.5, 12, 1e-3])
+def test_a_limit_on_a_profile_is_a_number_above_0_or_inf(
+    defaults: dict[str, Any], key: str, value: float
+) -> None:
+    defaults["vs30"][key] = value
+
+    taken = getattr(parameters.vs30_parameters(defaults), key)
+
+    assert taken == value
+    assert type(taken) is float
+
+
+@pytest.mark.parametrize("key", LIMITS)
+@pytest.mark.parametrize(
+    "value", [math.nan, 0, 0.0, -1.0, -math.inf, True, False, "3", "inf", None, [3.0]]
+)
+def test_a_limit_on_a_profile_that_is_not_a_number_above_0_or_inf_is_refused(
+    defaults: dict[str, Any], key: str, value: object
+) -> None:
+    defaults["vs30"][key] = value
+
+    with pytest.raises(
+        ConfigError,
+        match=rf"parameters\.vs30\.{key} must be a number above 0, or inf for no limit",
+    ):
+        parameters.vs30_parameters(defaults)
+
+
+def test_the_defaults_say_what_each_limit_is_for_and_that_inf_is_no_limit() -> None:
+    text = (Path(parameters.__file__).parent / "resources" / "defaults.toml").read_text(
+        encoding="utf-8"
+    )
+    vs30 = text[text.index("[parameters.vs30]") :]
+    vs30 = vs30[: vs30.index("[parameters.vs30.soil_unit_weights_kn_per_m3]")]
+    comment_lines = {}
+    for key in LIMITS:
+        lines = vs30[: vs30.index(f"{key} =")].splitlines()
+        above = []
+        for line in reversed(lines):
+            if not line.startswith("#"):
+                break
+            above.append(line.lstrip("# "))
+        comment_lines[key] = " ".join(reversed(above))
+
+    for key in LIMITS:
+        assert "inf for no limit" in comment_lines[key], key
+        assert "not eligible" in comment_lines[key], key
+        assert "less reliable" in comment_lines[key], key
+    start, gap = (comment_lines[key] for key in LIMITS)
+    assert "from the surface" in start
+    assert "profile_top_m" in start
+    assert "halfway" in gap
+    assert "largest_gap_m" in gap
 
 
 def test_a_missing_or_unknown_key_is_refused(defaults: dict[str, Any]) -> None:

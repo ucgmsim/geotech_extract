@@ -37,6 +37,12 @@ _SOURCE_KEYS = (
     "id_registry",
     "sync",
 )
+# The settings that may be ``inf``, which means no limit; every other number
+# must be finite. A run that takes one records ``inf`` as no limit (null), so
+# that what it records stays JSON (``gex vs30``: ``vs30_run``).
+_MAY_BE_INFINITE = frozenset(
+    {"parameters.vs30.max_profile_start_m", "parameters.vs30.max_profile_gap_m"}
+)
 # The settings of ``[source]`` that name a file or a folder.
 _SOURCE_PATHS = ("files_dir", "investigation_catalog", "id_registry")
 _SYNC_LIMITS = ("max_archived_files", "max_records_gone", "max_fetched_files")
@@ -214,8 +220,9 @@ def _find_problem(value: object, path: str) -> str | None:
     str or None
         A description of the first problem found, or None if there is none.
         The problems are a key named like a secret, a string value that
-        contains a secret, a date or time value, and a non-finite number.
-        The last two cannot be recorded faithfully as JSON.
+        contains a secret, a date or time value, and a non-finite number
+        (but ``inf`` for a setting of ``_MAY_BE_INFINITE``). The last two
+        cannot be recorded faithfully as JSON.
     """
     if isinstance(value, Mapping):
         for key, child in value.items():
@@ -234,7 +241,11 @@ def _find_problem(value: object, path: str) -> str | None:
         return None
     if isinstance(value, (datetime.date, datetime.time)):
         return f"{path!r} is a date or time; write it as a quoted string"
-    if isinstance(value, float) and not math.isfinite(value):
+    if (
+        isinstance(value, float)
+        and not math.isfinite(value)
+        and not (value == math.inf and path in _MAY_BE_INFINITE)
+    ):
         return f"{path!r} is not a finite number"
     if isinstance(value, str) and redact(value) != value:
         return f"{path!r} holds what looks like a secret; {_FROM_THE_ENVIRONMENT}"
@@ -418,7 +429,8 @@ def load_config(path: Path) -> RunConfig:
         than the three tables, has a missing or empty ``source.name``, has a
         ``[source]`` setting that is unknown or of the wrong kind,
         contains a key or a value that looks like a secret, contains a
-        date, a time or a non-finite number, overrides a parameter that
+        date, a time or a non-finite number (``inf`` is a number a limit on
+        a Vs30 profile may be: no limit), overrides a parameter that
         does not exist or with a value of another kind than its default, or
         still has ``parameters.dedup``, the settings of the deduplication
         that curation replaced (the message says where they go). Secrets

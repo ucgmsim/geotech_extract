@@ -103,14 +103,39 @@ _VS30_RUN = Table(
         Column(
             "settings",
             "TEXT",
-            "The settings of the step ([parameters.vs30]), as JSON.",
+            "The settings of the step ([parameters.vs30]), as JSON; a limit on a "
+            "profile set to inf (no limit) as null.",
             nullable=False,
+        ),
+        Column(
+            "max_profile_start_m",
+            "REAL",
+            "The limit on where a profile starts that the run used, the setting "
+            "[parameters.vs30] max_profile_start_m: an estimate whose profile's "
+            "first reading or test lies deeper (vs30_estimate.profile_top_m) is "
+            "not eligible, since the first reading's Vs would be held from the "
+            "surface down to it. Empty where the run set no limit (inf): such "
+            "estimates were made, and are less reliable.",
+            "m",
+        ),
+        Column(
+            "max_profile_gap_m",
+            "REAL",
+            "The limit on a profile's gaps that the run used, the setting "
+            "[parameters.vs30] max_profile_gap_m: an estimate whose profile has a "
+            "wider gap between two successive readings or tests "
+            "(vs30_estimate.largest_gap_m) is not eligible, since each one's Vs "
+            "would be held halfway across it. Empty where the run set no limit "
+            "(inf): such estimates were made, and are less reliable.",
+            "m",
         ),
     ),
     key=("run_id",),
     conditions=(
         "run_id = 1",
         "site_context_build_id IS NULL OR site_context_build_id = curated_build_id",
+        "max_profile_start_m IS NULL OR max_profile_start_m > 0",
+        "max_profile_gap_m IS NULL OR max_profile_gap_m > 0",
     ),
 )
 
@@ -187,6 +212,15 @@ _OF_A_BOREHOLE = (
 _STAIRCASE = (
     "The profile holds the first reading's Vs from the surface down to it, and "
     "each reading's between the midpoints with its neighbours"
+)
+# What the limits on a profile's start and gaps are for (the user's decision
+# of 4 December 2026), said wherever they act.
+_THE_LIMITS = (
+    f"{_STAIRCASE}, so an estimate whose profile starts deeper than the setting "
+    "max_profile_start_m, or has a gap wider than max_profile_gap_m, would rest "
+    "on that assumption over several metres: it is not eligible. The limits the "
+    "run used are in vs30_run; a run that raises them makes such estimates, and "
+    "they are less reliable."
 )
 # Where a layer states no bottom, a gap below it or the log's end is not known.
 _WITHOUT_A_BOTTOM = (
@@ -482,7 +516,11 @@ _VS30_ESTIMATE = Table(
         Column(
             "reason",
             "TEXT",
-            "Why there is no estimate; empty where there is one.",
+            "Why there is no estimate; empty where there is one. Two reasons come "
+            'from the limits on a profile: "the profile starts below <limit> m" '
+            'and "the profile has a gap of more than <limit> m", with the '
+            "limit's value as the run set it. They are checked last, the start "
+            f"first, and only where there would be an estimate. {_THE_LIMITS}",
         ),
         Column(
             "vs30_m_per_s",
@@ -508,7 +546,10 @@ _VS30_ESTIMATE = Table(
             "REAL",
             "The depth of the shallowest reading or test with a Vs within the "
             f"step's bounds by the correlation; empty if none. {_STAIRCASE}: an "
-            "estimate whose profile starts deep rests on that assumption.",
+            "estimate whose profile starts deep rests on that assumption. Deeper "
+            "than the run's max_profile_start_m (vs30_run), the estimate is not "
+            "eligible; where the run raised that limit, it is made and is less "
+            "reliable.",
             "m",
         ),
         Column(
@@ -517,7 +558,9 @@ _VS30_ESTIMATE = Table(
             "The largest distance between two successive readings or tests with a "
             "Vs within the step's bounds by the correlation; empty with fewer than "
             f"two. {_STAIRCASE}: an estimate whose profile has a wide gap rests on "
-            "that assumption.",
+            "that assumption. Wider than the run's max_profile_gap_m (vs30_run), "
+            "the estimate is not eligible; where the run raised that limit, it is "
+            "made and is less reliable.",
             "m",
         ),
         Column(
@@ -690,7 +733,9 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "and ln_stddev hold it.",
             estimate.NOT_ELIGIBLE: "The profile is not one the method takes (too "
             "few readings, too shallow, deep enough to need no extrapolation, or "
-            "no pore pressure for a correlation that needs it); reason says why.",
+            "no pore pressure for a correlation that needs it), or the run's limits "
+            "on where a profile starts and on its gaps withhold the estimate; "
+            f"reason says why. {_THE_LIMITS}",
             estimate.FAILED: "An error arose while the correlation's profile or "
             "its Vs30 was made; reason gives it.",
         },

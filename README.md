@@ -1344,8 +1344,27 @@ The file tells three things of every estimate:
   starts and its largest gap, since the first reading's velocity is held
   from the surface and each reading's to the midpoints with its neighbours.
 
+An estimate whose profile starts below 3 m (`max_profile_start_m`), or has a
+gap of more than 5 m between two readings or tests (`max_profile_gap_m`), is
+`not eligible`: the first reading's velocity is held from the surface down
+to it, and each reading's halfway to its neighbours, so it would rest on an
+assumption over several metres. A value at a limit is within it. Every run
+over many boreholes withholds some; the run says how many after its list of
+reasons. To compute them all the same, raise the two settings under
+`[parameters.vs30]` in `config.toml` (`inf` for no limit). They will be less
+reliable; each carries `profile_top_m` and `largest_gap_m` so that it can be
+told apart, and a run whose limits are above the defaults says how many of
+its estimates lie outside them.
+
+```toml
+[parameters.vs30]
+max_profile_start_m = inf   # every profile, wherever it starts
+max_profile_gap_m = 10.0
+```
+
 The settings are under `[parameters.vs30]`; `vs30_run` records those of the
-run.
+run, and the two limits it used in columns of their own (empty for no
+limit).
 
 ### The summary and the reports
 

@@ -203,6 +203,8 @@ def test_the_run_and_the_methods_have_the_columns_of_the_plan() -> None:
         "curation_started_at",
         "site_context_build_id",
         "settings",
+        "max_profile_start_m",
+        "max_profile_gap_m",
     ]
     assert _columns("vs30_method") == [
         field.name for field in dataclasses.fields(methods.Method)
@@ -395,6 +397,29 @@ def test_where_a_profile_starts_and_its_largest_gap_follow_its_depth() -> None:
         assert "assumption" in described[name], name
 
 
+def test_the_file_says_what_the_limits_on_a_profile_are_for_wherever_they_act() -> None:
+    """The outcome, the reason, where a profile starts and its largest gap."""
+    described = _described("vs30_estimate")
+    not_eligible = vs30_shape.WORDS[("vs30_estimate", "outcome", estimate.NOT_ELIGIBLE)]
+
+    for text in (not_eligible, described["reason"]):
+        assert "max_profile_start_m" in text, text
+        assert "max_profile_gap_m" in text, text
+        assert "vs30_run" in text, text
+        assert "from the surface" in text, text
+        assert "less reliable" in text, text
+    assert '"the profile starts below <limit> m"' in described["reason"]
+    assert '"the profile has a gap of more than <limit> m"' in described["reason"]
+    assert "the limit's value as the run set it" in described["reason"]
+    for name, limit in (
+        ("profile_top_m", "max_profile_start_m"),
+        ("largest_gap_m", "max_profile_gap_m"),
+    ):
+        assert limit in described[name], name
+        assert "not eligible" in described[name], name
+        assert "less reliable" in described[name], name
+
+
 def test_the_counts_of_the_log_stand_together() -> None:
     columns = _columns("vs30_input")
     at = columns.index("tests_in_gravel")
@@ -485,6 +510,24 @@ def test_the_rules_that_choose_a_soil_and_a_refusal_are_said() -> None:
     assert "refused_test_n_value" in refused
     assert "less than 300 mm" in refused
     assert "no word of refusal" in refused
+
+
+def test_the_run_records_its_limits_on_a_profile_and_none_as_none() -> None:
+    """The limits the run used, each empty where the run set none (inf)."""
+    run = _table(vs30_shape.VS30_ESTIMATES, "vs30_run")
+    columns = {column.name: column for column in run.columns}
+
+    for name, what in (
+        ("max_profile_start_m", "start"),
+        ("max_profile_gap_m", "gap"),
+    ):
+        column = columns[name]
+        assert (column.type, column.unit, column.nullable) == ("REAL", "m", True)
+        assert f"[parameters.vs30] {name}" in column.description, name
+        assert what in column.description, name
+        assert "not eligible" in column.description, name
+        assert "Empty where the run set no limit (inf)" in column.description, name
+        assert f"{name} IS NULL OR {name} > 0" in run.conditions, name
 
 
 def test_the_run_says_whether_it_had_a_site_context() -> None:

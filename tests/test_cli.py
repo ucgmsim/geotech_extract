@@ -1867,3 +1867,22 @@ def test_the_store_is_only_read_and_never_made_by_an_extraction(
             "SELECT schema_version FROM store_info"
         ).fetchone()
     assert version == 1
+
+
+def test_the_help_of_gex_vs30_says_what_the_limits_on_a_profile_withhold() -> None:
+    """The design's paragraph in substance: why, how to raise them, what then."""
+    words = _help("vs30")
+
+    assert "Estimate Vs30 for each CPT sounding" in words
+    assert "not eligible" in words
+    assert "starts below max_profile_start_m (3 m by default)" in words
+    assert "a gap wider than max_profile_gap_m (5 m by default)" in words
+    assert "held from the surface down to it" in words
+    assert "halfway to its neighbours" in words
+    assert "under [parameters.vs30] in config.toml (inf for no limit)" in words
+    assert "less reliable" in words
+    assert "profile_top_m and largest_gap_m" in words
+    # The list of commands keeps the one sentence.
+    listed = _help()
+    assert "Estimate Vs30 for each CPT sounding" in listed
+    assert "max_profile_start_m" not in listed

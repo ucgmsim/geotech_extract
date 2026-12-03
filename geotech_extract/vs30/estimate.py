@@ -19,6 +19,15 @@ outcome ``not eligible``. An arithmetic error or an error of a value raised
 while one correlation's profile or its Vs30 is made is that correlation's
 outcome ``failed``, on its three rows alone. Nothing here reads or writes a
 database.
+
+The profile is averaged as a staircase: the first reading's Vs is held from
+the surface down to it, and each reading's halfway to its neighbours. Last of
+all, an estimate whose profile starts below
+``Vs30Parameters.max_profile_start_m``, or else has a gap wider than
+``Vs30Parameters.max_profile_gap_m``, would rest on that assumption over
+several metres: it is withheld, ``not eligible`` with the limit's value in its
+reason (``reason_of_a_deep_start``, ``reason_of_a_wide_gap``), and keeps the
+figures of its profile. A value at a limit is within it; ``inf`` is no limit.
 """
 
 import functools
@@ -538,6 +547,93 @@ def estimates_of_a_borehole(
     return row, estimates
 
 
+def withheld_by_the_limits(
+    profile_top_m: float | None,
+    largest_gap_m: float | None,
+    parameters: Vs30Parameters,
+) -> str | None:
+    """Give why the limits withhold a profile's estimates, if they do.
+
+    The start is checked first, then the gaps; a value at a limit is within
+    it, and ``inf`` is no limit. Only an estimate that would otherwise be
+    made is withheld: ``_estimates_of_a_profile`` asks this last of all.
+
+    Parameters
+    ----------
+    profile_top_m : float | None
+        The depth of the profile's first reading; None if it has none.
+    largest_gap_m : float | None
+        The largest distance between two successive readings of the profile;
+        None with fewer than two.
+    parameters : Vs30Parameters
+        The step's parameters, with the limits.
+
+    Returns
+    -------
+    str | None
+        The reason of the first limit the profile goes beyond
+        (``reason_of_a_deep_start``, ``reason_of_a_wide_gap``); None if it
+        goes beyond neither.
+    """
+    if profile_top_m is not None and profile_top_m > parameters.max_profile_start_m:
+        return reason_of_a_deep_start(parameters.max_profile_start_m)
+    if largest_gap_m is not None and largest_gap_m > parameters.max_profile_gap_m:
+        return reason_of_a_wide_gap(parameters.max_profile_gap_m)
+    return None
+
+
+def reason_of_a_deep_start(max_profile_start_m: float) -> str:
+    """Give the reason of an estimate withheld because its profile starts too deep.
+
+    Parameters
+    ----------
+    max_profile_start_m : float
+        The limit on the start, as the run set it: a finite number above 0.
+
+    Returns
+    -------
+    str
+        ``the profile starts below <limit> m``, the limit as set: ``3`` for
+        3.0, ``2.5`` for 2.5; the same text for every row of a run.
+    """
+    return f"the profile starts below {limit_as_set(max_profile_start_m)} m"
+
+
+def reason_of_a_wide_gap(max_profile_gap_m: float) -> str:
+    """Give the reason of an estimate withheld because its profile has a wide gap.
+
+    Parameters
+    ----------
+    max_profile_gap_m : float
+        The limit on the gaps, as the run set it: a finite number above 0.
+
+    Returns
+    -------
+    str
+        ``the profile has a gap of more than <limit> m``, the limit as set:
+        ``5`` for 5.0, ``2.5`` for 2.5; the same text for every row of a
+        run.
+    """
+    return f"the profile has a gap of more than {limit_as_set(max_profile_gap_m)} m"
+
+
+def limit_as_set(limit_m: float) -> str:
+    """Write a limit on a profile as a user sets it.
+
+    Parameters
+    ----------
+    limit_m : float
+        The limit: a number above 0, or ``inf``.
+
+    Returns
+    -------
+    str
+        ``3`` for 3.0 (a whole number without its point), ``inf`` for no
+        limit, and otherwise the shortest text that is the number (``2.5``).
+    """
+    return str(int(limit_m)) if limit_m.is_integer() else repr(limit_m)
+
+
 def _readings_of(
     sounding: Sounding,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -737,18 +833,27 @@ def _estimates_of_a_profile(
             _row(vs_method, method, FAILED, reason, None, None, extent)
             for method in VS30_METHODS
         )
-    return tuple(
-        _row(
-            vs_method,
-            vs30.method,
-            ESTIMATED if vs30.reason is None else NOT_ELIGIBLE,
-            vs30.reason,
-            vs30.vs30_m_per_s,
-            vs30.ln_stddev,
-            extent,
-        )
-        for vs30 in vs30s
+    # The limits come last: a row that vs30_of gives a reason keeps it.
+    beyond_the_limits = withheld_by_the_limits(
+        extent.shallowest_m, extent.largest_gap_m, parameters
     )
+    rows = []
+    for vs30 in vs30s:
+        reason = vs30.reason if vs30.reason is not None else beyond_the_limits
+        rows.append(
+            _row(
+                vs_method,
+                vs30.method,
+                ESTIMATED,
+                None,
+                vs30.vs30_m_per_s,
+                vs30.ln_stddev,
+                extent,
+            )
+            if reason is None
+            else _row(vs_method, vs30.method, NOT_ELIGIBLE, reason, None, None, extent)
+        )
+    return tuple(rows)
 
 
 @dataclass(frozen=True)

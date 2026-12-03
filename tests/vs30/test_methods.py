@@ -173,6 +173,11 @@ def test_the_three_vs30_methods_say_the_staircase() -> None:
         assert "between the midpoints with its neighbours" in notes[name], name
         assert "the first from the surface" in notes[name], name
         assert "profile_top_m" in notes[name], name
+        # The limits on a profile's start and gaps, and what they are for.
+        assert "max_profile_start_m" in notes[name], name
+        assert "max_profile_gap_m" in notes[name], name
+        assert "not eligible" in notes[name], name
+        assert "less reliable" in notes[name], name
 
 
 def test_the_extrapolations_take_a_profile_short_of_30_m() -> None:

@@ -214,6 +214,38 @@ def test_values_that_cannot_be_recorded_are_rejected(tmp_path: Path, line: str) 
         load_config(write(tmp_path, f'[source]\nname = "local"\n{line}\n'))
 
 
+def test_the_limits_on_a_vs30_profile_may_be_inf_for_no_limit(tmp_path: Path) -> None:
+    """What `gex vs30` tells its user to write; the step records it as no limit."""
+    text = (
+        '[source]\nname = "local"\n'
+        "[parameters.vs30]\nmax_profile_start_m = inf\nmax_profile_gap_m = +inf\n"
+    )
+
+    vs30 = load_config(write(tmp_path, text)).parameters["vs30"]
+
+    assert vs30["max_profile_start_m"] == vs30["max_profile_gap_m"] == float("inf")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "max_profile_start_m = -inf",
+        "max_profile_start_m = nan",
+        "max_profile_gap_m = -inf",
+        "max_profile_gap_m = nan",
+        "max_n_value = inf",
+        "vs_bounds_m_per_s = [10.0, inf]",
+    ],
+)
+def test_no_other_value_of_the_vs30_settings_may_be_infinite(
+    tmp_path: Path, line: str
+) -> None:
+    text = f'[source]\nname = "local"\n[parameters.vs30]\n{line}\n'
+
+    with pytest.raises(ConfigError, match=r"parameters\.vs30\..*not a finite number"):
+        load_config(write(tmp_path, text))
+
+
 def test_secret_like_keys_inside_arrays_of_tables_are_rejected(tmp_path: Path) -> None:
     text = '[source]\nname = "nzgd"\n[[source.mirrors]]\ntoken = "abc"\n'
     with pytest.raises(ConfigError, match="environment"):

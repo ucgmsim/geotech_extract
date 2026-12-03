@@ -1,6 +1,7 @@
 """The run of the Vs30 step: every sounding and every borehole of a curated database."""
 
 import dataclasses
+import math
 import shutil
 import sqlite3
 import time
@@ -706,6 +707,224 @@ def test_the_run_says_the_outcomes_of_each_kind_of_test_and_each_reason(
     for outcome, reason, count in reasons:
         assert f"{outcome}, {reason}: {count}" in said
     assert len(said) == 2 + len(reasons)
+
+
+# What a run says of the limits on a profile's start and gaps
+
+
+# The paragraph of the design (docs: "How a user is told"), word for word.
+WITHHELD = (
+    "{count} estimates of the kind above were withheld. The first reading's "
+    "velocity is held from the surface down to it, and each reading's halfway "
+    "to its neighbours, so they would rest on an assumption over several metres. "
+    "To compute them all the same, raise max_profile_start_m and "
+    "max_profile_gap_m under [parameters.vs30] in config.toml (inf for no "
+    "limit). They will be less reliable; each carries profile_top_m and "
+    "largest_gap_m so that it can be told apart."
+)
+STARTS_BELOW_3_M = "not eligible, the profile starts below 3 m"
+GAP_OF_MORE_THAN_5_M = "not eligible, the profile has a gap of more than 5 m"
+
+
+@pytest.fixture(scope="module")
+def beyond_the_limits(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A curated database of a sounding and two boreholes of 12 m, without a log.
+
+    The first borehole's tests start at 4.5 m, the second's leave a gap of 6
+    m; each has two estimates by each SPT correlation (Boore 2004 and 2011)
+    that the default limits withhold: four by the start, four by a gap.
+    """
+    folder = tmp_path_factory.mktemp("beyond_the_limits")
+    extracted = Extracted(folder)
+    record = _record(extracted, 1)
+    extracted.sounding(record, "CPT_1.xlsx", "Data", trace(DEEP, factor=4.0))
+    for number, depths in (
+        (2, (4.5, 6.0, 7.5, 9.0, 10.5, 12.0)),
+        (3, (1.5, 3.0, 9.0, 10.5, 12.0)),
+    ):
+        record = _record(extracted, number, "BH")
+        extracted.borehole(
+            record,
+            "AGS",
+            tests=[(depth, 10 + step) for step, depth in enumerate(depths)],
+        )
+    extracted.connection.commit()
+    extracted.connection.close()
+    curated = folder / "curated.db"
+    curation.curate(
+        extracted.path,
+        curated,
+        folder / "reports",
+        curation_parameters(load_defaults()["parameters"]),
+        "0.9.0",
+        "abc1234",
+    )
+    return curated
+
+
+def _said_of_a_run(
+    curated: Path,
+    database: Path,
+    parameters: Vs30Parameters,
+    capsys: pytest.CaptureFixture[str],
+) -> list[str]:
+    capsys.readouterr()
+    run.run(curated, None, database, parameters, run_info=RUN, workers=1)
+    return capsys.readouterr().out.splitlines()
+
+
+def _paragraphs(said: list[str]) -> list[str]:
+    """What follows the list of counts: each paragraph, after a blank line, as one text."""
+    assert "" in said, said
+    after = said[said.index("") :]
+    paragraphs: list[list[str]] = []
+    for line in after:
+        if not line:
+            paragraphs.append([])
+        else:
+            assert len(line) <= 79, line
+            paragraphs[-1].append(line)
+    return [" ".join(lines) for lines in paragraphs]
+
+
+def test_a_run_says_what_the_default_limits_withheld_and_how_to_compute_them(
+    beyond_the_limits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    database = tmp_path / "vs30_estimates.db"
+
+    said = _said_of_a_run(beyond_the_limits, database, PARAMETERS, capsys)
+
+    reasons = dict(
+        _query(
+            database,
+            "select reason, count(*) from vs30_estimate where reason like"
+            " 'the profile starts below%' or reason like 'the profile has a gap%'"
+            " group by reason",
+        )
+    )
+    assert reasons == {
+        "the profile starts below 3 m": 4,
+        "the profile has a gap of more than 5 m": 4,
+    }
+    # The two reasons close the list of reasons, the start first, so that
+    # "the kind above" is the two lines above the paragraph.
+    blank = said.index("")
+    assert said[blank - 2 : blank] == [
+        f"{STARTS_BELOW_3_M}: 4",
+        f"{GAP_OF_MORE_THAN_5_M}: 4",
+    ]
+    assert _paragraphs(said) == [WITHHELD.format(count=8)]
+
+
+def test_a_run_whose_limits_withhold_nothing_says_nothing_of_them(
+    build: SimpleNamespace, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    said = _said_of_a_run(
+        build.curated, tmp_path / "vs30_estimates.db", PARAMETERS, capsys
+    )
+
+    assert "" not in said
+    assert not [line for line in said if "limit" in line or "withheld" in line]
+
+
+def test_a_run_with_no_limits_says_how_many_estimates_are_less_reliable(
+    beyond_the_limits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    database = tmp_path / "vs30_estimates.db"
+    no_limits = dataclasses.replace(
+        PARAMETERS, max_profile_start_m=math.inf, max_profile_gap_m=math.inf
+    )
+
+    said = _said_of_a_run(beyond_the_limits, database, no_limits, capsys)
+
+    assert not [line for line in said if "the profile starts below" in line]
+    assert not [line for line in said if "the profile has a gap" in line]
+    # The estimates the default limits would have withheld: made, and told.
+    ((outside,),) = _query(
+        database,
+        "select count(*) from vs30_estimate where outcome = 'estimated'"
+        " and (profile_top_m > 3 or largest_gap_m > 5)",
+    )
+    assert outside == 8
+    assert _paragraphs(said) == [
+        (
+            "The limits on a profile's start and gaps are raised above the "
+            "package's defaults in this run: max_profile_start_m is inf (default 3) "
+            "and max_profile_gap_m is inf (default 5). 8 of its estimates lie "
+            "outside the default limits and are less reliable; to tell them apart, "
+            "filter on profile_top_m above 3 or largest_gap_m above 5."
+        )
+    ]
+
+
+def test_a_run_with_one_limit_raised_says_both_what_was_withheld_and_what_is_less_reliable(
+    beyond_the_limits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The start raised to 6 m: the gap still withholds; the deep start is made."""
+    raised = dataclasses.replace(PARAMETERS, max_profile_start_m=6.0)
+
+    said = _said_of_a_run(
+        beyond_the_limits, tmp_path / "vs30_estimates.db", raised, capsys
+    )
+
+    assert f"{GAP_OF_MORE_THAN_5_M}: 4" in said
+    assert not [line for line in said if "the profile starts below" in line]
+    assert _paragraphs(said) == [
+        WITHHELD.format(count=4),
+        (
+            "The limit on a profile's start is raised above the package's default "
+            "in this run: max_profile_start_m is 6 (default 3). 4 of its estimates "
+            "lie outside the default limits and are less reliable; to tell them "
+            "apart, filter on profile_top_m above 3 or largest_gap_m above 5."
+        ),
+    ]
+
+
+def test_a_run_with_the_gap_raised_names_that_limit(
+    beyond_the_limits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raised = dataclasses.replace(PARAMETERS, max_profile_gap_m=6.5)
+
+    said = _said_of_a_run(
+        beyond_the_limits, tmp_path / "vs30_estimates.db", raised, capsys
+    )
+
+    assert _paragraphs(said)[-1] == (
+        "The limit on a profile's gaps is raised above the package's default in "
+        "this run: max_profile_gap_m is 6.5 (default 5). 4 of its estimates lie "
+        "outside the default limits and are less reliable; to tell them apart, "
+        "filter on profile_top_m above 3 or largest_gap_m above 5."
+    )
+
+
+def test_the_count_of_the_estimates_withheld_is_written_with_its_verb() -> None:
+    """The design's own figure, and one estimate as one."""
+    assert run._withheld(14422) == WITHHELD.format(count="14,422")
+    assert run._withheld(1).startswith("1 estimate of the kind above was withheld. ")
+
+
+def test_the_defaults_a_run_compares_its_limits_with_are_the_packages(
+    beyond_the_limits: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read from resources/defaults.toml, not written a second time."""
+    defaults = load_defaults()
+    defaults["parameters"]["vs30"]["max_profile_start_m"] = 4.0
+    monkeypatch.setattr(run, "load_defaults", lambda: defaults)
+    raised = dataclasses.replace(PARAMETERS, max_profile_start_m=6.0)
+
+    said = _said_of_a_run(
+        beyond_the_limits, tmp_path / "vs30_estimates.db", raised, capsys
+    )
+
+    assert _paragraphs(said)[-1].startswith(
+        "The limit on a profile's start is raised above the package's default "
+        "in this run: max_profile_start_m is 6 (default 4). 4 of its estimates "
+        "lie outside the default limits and are less reliable; to tell them "
+        "apart, filter on profile_top_m above 4 or largest_gap_m above 5."
+    )
 
 
 def test_a_site_context_of_another_build_is_refused(

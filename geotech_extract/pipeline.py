@@ -7,6 +7,7 @@ optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
 import contextlib
+import math
 import shutil
 import sqlite3
 from collections.abc import Collection, Generator, Mapping
@@ -1458,7 +1459,7 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
         made_at=made.made_at,
         package_version=made.package_version,
         git_commit=made.git_commit,
-        settings=canonical_json(config.parameters["vs30"]),
+        settings=canonical_json(_no_limit_as_none(config.parameters["vs30"])),
     )
     try:
         rows = run.run(
@@ -1474,6 +1475,28 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
         f"{layout.vs30_estimates_db.name}: {rows['vs30_input']} tests, "
         f"{rows['vs30_estimate']} estimates"
     )
+
+
+def _no_limit_as_none(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Give the settings of the Vs30 step as they are recorded.
+
+    JSON has no infinity: a limit on a profile set to ``inf`` (no limit) is
+    recorded as null, as the columns of ``vs30_run`` record it.
+
+    Parameters
+    ----------
+    settings : Mapping[str, Any]
+        The ``[parameters.vs30]`` table.
+
+    Returns
+    -------
+    dict[str, Any]
+        The table, each value of ``inf`` made None.
+    """
+    return {
+        key: None if isinstance(value, float) and math.isinf(value) else value
+        for key, value in settings.items()
+    }
 
 
 def combine(

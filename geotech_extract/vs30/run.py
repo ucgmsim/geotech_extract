@@ -25,6 +25,7 @@ import math
 import multiprocessing.pool
 import os
 import sqlite3
+import textwrap
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,11 +34,12 @@ import numpy as np
 from tqdm import tqdm
 
 from geotech_extract import read
+from geotech_extract.config import load_defaults
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.db import schema, shape
 from geotech_extract.db.soundings import as_stored
 from geotech_extract.logs import say
-from geotech_extract.parameters import Vs30Parameters
+from geotech_extract.parameters import Vs30Parameters, vs30_parameters
 from geotech_extract.pools import worker_pool
 from geotech_extract.sql import connect_read_only, placeholders
 from geotech_extract.vs30 import store
@@ -53,6 +55,10 @@ from geotech_extract.vs30.estimate import (
     Sounding,
     estimates_of_a_borehole,
     estimates_of_a_sounding,
+    limit_as_set,
+    reason_of_a_deep_start,
+    reason_of_a_wide_gap,
+    withheld_by_the_limits,
 )
 from geotech_extract.vs30.inputs import SptTest
 from geotech_extract.vs30.spt import Layer
@@ -166,12 +172,35 @@ class _InStep:
 
 
 class _Counts:
-    """The outcomes of the estimates of a run, and the reasons of those without a value."""
+    """The outcomes of the estimates of a run, and the reasons of those without a value.
 
-    def __init__(self) -> None:
+    Parameters
+    ----------
+    parameters : Vs30Parameters
+        The step's parameters the run estimates with.
+    defaults : Vs30Parameters
+        The package's defaults of them, whose limits on a profile the run's
+        are compared with.
+    """
+
+    def __init__(self, parameters: Vs30Parameters, defaults: Vs30Parameters) -> None:
+        self._parameters = parameters
+        self._defaults = defaults
         self._tests: collections.Counter[str] = collections.Counter()
         self._outcomes: collections.Counter[tuple[str, str]] = collections.Counter()
         self._reasons: collections.Counter[tuple[str, str]] = collections.Counter()
+        # The reasons of the run's limits, the start's first, as each row of
+        # the run gives them; a limit of inf gives none.
+        self._of_the_limits = [
+            (NOT_ELIGIBLE, reason(limit_m))
+            for reason, limit_m in (
+                (reason_of_a_deep_start, parameters.max_profile_start_m),
+                (reason_of_a_wide_gap, parameters.max_profile_gap_m),
+            )
+            if math.isfinite(limit_m)
+        ]
+        # The estimates made that the package's default limits would withhold.
+        self._outside_the_defaults = 0
 
     def add(self, test: _Estimated) -> None:
         """Count one test and its estimates.
@@ -187,15 +216,31 @@ class _Counts:
             self._outcomes[(row.test_kind, estimate.outcome)] += 1
             if estimate.reason is not None:
                 self._reasons[(estimate.outcome, estimate.reason)] += 1
+            # An estimate made, beyond the default limits: the run's are raised.
+            elif (
+                withheld_by_the_limits(
+                    estimate.profile_top_m, estimate.largest_gap_m, self._defaults
+                )
+                is not None
+            ):
+                self._outside_the_defaults += 1
 
     def lines(self) -> list[str]:
-        """Say the counts.
+        """Say the counts, and what the limits on a profile did.
 
         Returns
         -------
         list[str]
             One line a kind of test, with the outcomes of its estimates;
-            then one line a reason, the most frequent first.
+            then one line a reason, the most frequent first, but for the
+            reasons of the limits, which close the list, the start's first.
+            Where the limits withheld an estimate, a blank line and a
+            paragraph that says why and how to compute them all the same.
+            Where a limit of the run is above the package's default, a blank
+            line and a paragraph that says how many of the estimates lie
+            outside the default limits, that they are less reliable, and how
+            to tell them apart. A paragraph is cut into lines of at most 79
+            characters.
         """
         lines = [
             f"{_NOUNS[kind]}: {self._tests[kind]}; outcomes: "
@@ -210,8 +255,144 @@ class _Counts:
             for (outcome, reason), count in sorted(
                 self._reasons.items(), key=lambda item: (-item[1], item[0])
             )
+            if (outcome, reason) not in self._of_the_limits
         )
+        lines.extend(
+            f"{outcome}, {reason}: {self._reasons[(outcome, reason)]}"
+            for outcome, reason in self._of_the_limits
+            if self._reasons[(outcome, reason)]
+        )
+        withheld = sum(self._reasons[key] for key in self._of_the_limits)
+        if withheld:
+            lines.extend(["", *_cut(_withheld(withheld))])
+        raised = _raised(self._parameters, self._defaults)
+        if raised:
+            lines.extend(
+                [
+                    "",
+                    *_cut(
+                        _less_reliable(
+                            raised, self._outside_the_defaults, self._defaults
+                        )
+                    ),
+                ]
+            )
         return lines
+
+
+_LIMITS = {"max_profile_start_m": "start", "max_profile_gap_m": "gaps"}
+"""The settings of the limits on a profile, and what each limits: its start,
+then its gaps."""
+
+
+def _withheld(count: int) -> str:
+    """Say that the limits withheld some estimates, why, and how to compute them.
+
+    Parameters
+    ----------
+    count : int
+        How many estimates the limits withheld: 1 or more.
+
+    Returns
+    -------
+    str
+        The paragraph of the design (4 December 2026), word for word but
+        for the count and its verb.
+    """
+    estimates = "1 estimate" if count == 1 else f"{count:,} estimates"
+    return (
+        f"{estimates} of the kind above {'was' if count == 1 else 'were'} "
+        "withheld. The first reading's velocity is held from the surface down to "
+        "it, and each reading's halfway to its neighbours, so they would rest on "
+        "an assumption over several metres. To compute them all the same, raise "
+        "max_profile_start_m and max_profile_gap_m under [parameters.vs30] in "
+        "config.toml (inf for no limit). They will be less reliable; each carries "
+        "profile_top_m and largest_gap_m so that it can be told apart."
+    )
+
+
+def _raised(
+    parameters: Vs30Parameters, defaults: Vs30Parameters
+) -> list[tuple[str, float, float]]:
+    """Give the limits of a run that are above the package's defaults.
+
+    Parameters
+    ----------
+    parameters : Vs30Parameters
+        The run's parameters.
+    defaults : Vs30Parameters
+        The package's defaults.
+
+    Returns
+    -------
+    list[tuple[str, float, float]]
+        The name, the run's value and the default of each limit above its
+        default (``inf`` among them), in the order of ``_LIMITS``.
+    """
+    return [
+        (name, getattr(parameters, name), getattr(defaults, name))
+        for name in _LIMITS
+        if getattr(parameters, name) > getattr(defaults, name)
+    ]
+
+
+def _less_reliable(
+    raised: list[tuple[str, float, float]], count: int, defaults: Vs30Parameters
+) -> str:
+    """Say that a run's limits are raised, and how many estimates are less reliable.
+
+    Parameters
+    ----------
+    raised : list[tuple[str, float, float]]
+        The limits above their defaults, as ``_raised`` gives them: one or
+        more.
+    count : int
+        How many of the run's estimates lie outside the default limits.
+    defaults : Vs30Parameters
+        The package's defaults.
+
+    Returns
+    -------
+    str
+        The paragraph.
+    """
+    values = " and ".join(
+        f"{name} is {limit_as_set(value)} (default {limit_as_set(default)})"
+        for name, value, default in raised
+    )
+    limits = (
+        f"The limit on a profile's {_LIMITS[raised[0][0]]} is raised above the "
+        "package's default"
+        if len(raised) == 1
+        else "The limits on a profile's start and gaps are raised above the "
+        "package's defaults"
+    )
+    lie = "lies" if count == 1 else "lie"
+    are = "is" if count == 1 else "are"
+    return (
+        f"{limits} in this run: {values}. {count:,} of its estimates {lie} outside "
+        f"the default limits and {are} less reliable; to tell them apart, filter on "
+        f"profile_top_m above {limit_as_set(defaults.max_profile_start_m)} or "
+        f"largest_gap_m above {limit_as_set(defaults.max_profile_gap_m)}."
+    )
+
+
+def _cut(paragraph: str) -> list[str]:
+    """Cut a paragraph into lines of at most 79 characters, between words.
+
+    Parameters
+    ----------
+    paragraph : str
+        The paragraph.
+
+    Returns
+    -------
+    list[str]
+        Its lines.
+    """
+    return textwrap.wrap(
+        paragraph, width=79, break_long_words=False, break_on_hyphens=False
+    )
 
 
 def soundings_of(
@@ -381,7 +562,12 @@ def run(
     soundings first, whatever order the workers finish in. One line a kind
     of test says how many were estimated and the outcomes of their
     estimates, and one line a reason the count of estimates without a value
-    for it.
+    for it, those of the limits on a profile's start and gaps last. Where
+    the limits withheld an estimate, a paragraph says why and how to
+    compute them all the same; where a limit of the run is above the
+    package's default (``resources/defaults.toml``), a paragraph says how
+    many estimates lie outside the default limits, that they are less
+    reliable, and the two columns that tell them apart.
 
     Parameters
     ----------
@@ -446,7 +632,7 @@ def run(
         site_context=site_context,
         parameters=parameters,
     )
-    counts = _Counts()
+    counts = _Counts(parameters, vs30_parameters(load_defaults()["parameters"]))
     # The workers are made before the file of estimates is opened, so that no
     # connection to a database is carried across the fork.
     with worker_pool(max(1, min(workers or os.cpu_count() or 1, len(pieces)))) as pool:
@@ -458,6 +644,7 @@ def run(
                 curated=curated,
                 site_context_build_id=site_context_build_id,
                 run=run_info,
+                parameters=parameters,
                 inputs=in_step.inputs(),
                 estimates=in_step.estimates(),
             )

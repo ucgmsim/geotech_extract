@@ -2,6 +2,7 @@
 
 import collections
 import dataclasses
+import math
 import shutil
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -103,6 +104,7 @@ def _write(database: Path, build: Path, tests: Tests) -> dict[str, int]:
         curated=build / "curated.db",
         site_context_build_id=None,
         run=RUN,
+        parameters=PARAMETERS,
         inputs=_inputs(tests),
         estimates=_estimates(tests),
     )
@@ -166,8 +168,41 @@ def test_a_file_is_written_and_read_back_row_for_row(
             started,
             None,
             RUN.settings,
+            3.0,
+            5.0,
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("start_m", "gap_m", "recorded"),
+    [
+        (2.5, 12.0, (2.5, 12.0)),
+        (math.inf, 5.0, (None, 5.0)),
+        (math.inf, math.inf, (None, None)),
+    ],
+)
+def test_the_run_records_the_limits_it_used_and_no_limit_as_empty(
+    tmp_path: Path, build: Path, start_m: float, gap_m: float, recorded: tuple
+) -> None:
+    database = tmp_path / "vs30_estimates.db"
+    limits = dataclasses.replace(
+        PARAMETERS, max_profile_start_m=start_m, max_profile_gap_m=gap_m
+    )
+
+    store.write(
+        database,
+        curated=build / "curated.db",
+        site_context_build_id=None,
+        run=RUN,
+        parameters=limits,
+        inputs=_inputs(_tests()),
+        estimates=_estimates(_tests()),
+    )
+
+    assert _query(
+        database, "select max_profile_start_m, max_profile_gap_m from vs30_run"
+    ) == [recorded]
 
 
 def test_the_run_names_the_build_of_its_site_context(
@@ -183,6 +218,7 @@ def test_the_run_names_the_build_of_its_site_context(
         curated=build / "curated.db",
         site_context_build_id=curated,
         run=RUN,
+        parameters=PARAMETERS,
         inputs=_inputs(tests),
         estimates=_estimates(tests),
     )
@@ -204,6 +240,7 @@ def test_a_site_context_of_another_build_is_refused(
             curated=build / "curated.db",
             site_context_build_id="b-other",
             run=RUN,
+            parameters=PARAMETERS,
             inputs=_inputs(tests),
             estimates=_estimates(tests),
         )
@@ -245,6 +282,7 @@ def test_the_run_names_the_latest_curation_of_the_curated_database(
         curated=curated,
         site_context_build_id=None,
         run=RUN,
+        parameters=PARAMETERS,
         inputs=_inputs(tests),
         estimates=_estimates(tests),
     )
@@ -267,6 +305,7 @@ def test_a_curated_database_without_a_run_of_curation_is_refused(
             curated=curated,
             site_context_build_id=None,
             run=RUN,
+            parameters=PARAMETERS,
             inputs=_inputs(tests),
             estimates=_estimates(tests),
         )
@@ -465,6 +504,7 @@ def test_an_estimate_of_a_test_without_inputs_leaves_no_file(
             curated=build / "curated.db",
             site_context_build_id=None,
             run=RUN,
+            parameters=PARAMETERS,
             inputs=iter([sounding]),
             estimates=((borehole.test_kind, borehole.test_id, e) for e in estimates),
         )
@@ -532,6 +572,7 @@ def test_a_curated_that_is_an_as_extracted_database_is_refused(
             curated=build / "as_extracted.db",
             site_context_build_id=None,
             run=RUN,
+            parameters=PARAMETERS,
             inputs=_inputs(tests),
             estimates=_estimates(tests),
         )
@@ -564,6 +605,7 @@ def test_a_curated_of_another_version_or_none_at_all_is_refused(
                 curated=curated,
                 site_context_build_id=None,
                 run=RUN,
+                parameters=PARAMETERS,
                 inputs=_inputs(tests),
                 estimates=_estimates(tests),
             )
@@ -590,6 +632,7 @@ def test_a_run_that_a_database_may_not_say_is_refused(
             curated=build / "curated.db",
             site_context_build_id=None,
             run=run,
+            parameters=PARAMETERS,
             inputs=_inputs(tests),
             estimates=_estimates(tests),
         )
@@ -649,6 +692,7 @@ def test_the_inputs_and_the_estimates_are_taken_in_step(
         curated=build / "curated.db",
         site_context_build_id=None,
         run=RUN,
+        parameters=PARAMETERS,
         inputs=inputs(),
         estimates=estimates(),
     )
@@ -679,6 +723,7 @@ def test_an_input_without_its_estimates_leaves_no_file(
             curated=build / "curated.db",
             site_context_build_id=None,
             run=RUN,
+            parameters=PARAMETERS,
             inputs=iter([borehole[0], sounding]),
             estimates=_estimates([borehole]),
         )
@@ -727,6 +772,7 @@ def test_the_curated_database_is_never_written_over(
                 curated=curated,
                 site_context_build_id=None,
                 run=RUN,
+                parameters=PARAMETERS,
                 inputs=_inputs(tests),
                 estimates=_estimates(tests),
             )

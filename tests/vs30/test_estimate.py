@@ -271,8 +271,10 @@ def test_robertson_2009_takes_the_readings_with_a_pore_pressure_where_some_have_
     sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
     state = state_of(readings)
 
+    # Robertson's profile starts at 6.5 m: beyond the default limit on the
+    # start, which is not the subject here.
     with no_warning():
-        row, estimates = estimates_of_a_sounding(sounding, params)
+        row, estimates = estimates_of_a_sounding(sounding, no_limits(params))
 
     assert row.readings_without_pore_pressure == 12
     rows = rows_of(estimates, "robertson_2009")
@@ -722,6 +724,202 @@ def test_a_profile_of_one_reading_has_no_gap_and_one_of_none_no_top(
 
     assert {(row.profile_top_m, row.largest_gap_m) for row in of_one} == {(0.5, None)}
     assert {(row.profile_top_m, row.largest_gap_m) for row in of_none} == {(None, None)}
+
+
+# --- the limits on a profile's start and its gaps -------------------------------
+
+# The reasons of the package's defaults, 3 m and 5 m: the limit's value as set.
+STARTS_BELOW_3_M = "the profile starts below 3 m"
+GAP_OF_MORE_THAN_5_M = "the profile has a gap of more than 5 m"
+
+
+def no_limits(params: Vs30Parameters) -> Vs30Parameters:
+    return dataclasses.replace(
+        params, max_profile_start_m=math.inf, max_profile_gap_m=math.inf
+    )
+
+
+def withheld(row: Estimate, reason: str) -> Estimate:
+    """The row of an estimate withheld by a limit: its profile's figures kept."""
+    return dataclasses.replace(
+        row, outcome=NOT_ELIGIBLE, reason=reason, vs30_m_per_s=None, ln_stddev=None
+    )
+
+
+def sounding_between(
+    from_depth_m: float, to_depth_m: float, *, gap_m: tuple[float, float] | None = None
+) -> estimate.Sounding:
+    """A stiff silty sand read every 0.5 m, none strictly inside the gap given."""
+    readings = uniform_sounding(
+        QC_MPA, FS_MPA, U2_MPA, to_depth_m, from_depth_m=from_depth_m
+    )
+    if gap_m is not None:
+        top_m, bottom_m = gap_m
+        kept = (readings["depth_m"] <= top_m) | (readings["depth_m"] >= bottom_m)
+        readings = {name: values[kept] for name, values in readings.items()}
+    return sounding_of(readings, measured_water_depth_m=WATER_M)
+
+
+@pytest.mark.parametrize(
+    ("sounding", "top_m", "gap_m"),
+    [
+        (sounding_between(3.5, 12.0), 3.5, 0.5),
+        (sounding_between(10.0, 31.0), 10.0, 0.5),
+    ],
+    ids=["from 3.5 m to 12 m", "from 10 m to 31 m"],
+)
+def test_an_estimate_of_a_profile_that_starts_below_the_limit_is_withheld(
+    params: Vs30Parameters, sounding: estimate.Sounding, top_m: float, gap_m: float
+) -> None:
+    """The first reading's Vs would be held from the surface down to it.
+
+    Every row that would have an estimate is not eligible; a row that has
+    another reason keeps it, and every row keeps its profile's figures.
+    """
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    with no_warning():
+        _, limited = estimates_of_a_sounding(sounding, params)
+
+    assert {row.outcome for row in unlimited} == {ESTIMATED, NOT_ELIGIBLE}
+    assert {row.profile_top_m for row in limited} == {top_m}
+    assert {row.largest_gap_m for row in limited} == {gap_m}
+    for got, without in zip(limited, unlimited, strict=True):
+        if without.outcome == ESTIMATED:
+            assert got == withheld(without, STARTS_BELOW_3_M)
+        else:
+            assert got == without
+
+
+def test_an_estimate_of_a_profile_with_a_gap_above_the_limit_is_withheld(
+    params: Vs30Parameters,
+) -> None:
+    """Each reading's Vs would be held halfway across the gap: 5.5 m here."""
+    sounding = sounding_between(0.5, 12.0, gap_m=(4.0, 9.5))
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    with no_warning():
+        _, limited = estimates_of_a_sounding(sounding, params)
+
+    assert {(row.profile_top_m, row.largest_gap_m) for row in limited} == {(0.5, 5.5)}
+    assert ESTIMATED in {row.outcome for row in unlimited}
+    for got, without in zip(limited, unlimited, strict=True):
+        if without.outcome == ESTIMATED:
+            assert got == withheld(without, GAP_OF_MORE_THAN_5_M)
+        else:
+            assert got == without
+
+
+def test_the_start_is_checked_before_the_gaps(params: Vs30Parameters) -> None:
+    sounding = sounding_between(4.0, 12.0, gap_m=(5.0, 11.0))
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    _, limited = estimates_of_a_sounding(sounding, params)
+
+    assert {(row.profile_top_m, row.largest_gap_m) for row in limited} == {(4.0, 6.0)}
+    reasons = {
+        row.reason
+        for row, without in zip(limited, unlimited, strict=True)
+        if without.outcome == ESTIMATED
+    }
+    assert reasons == {STARTS_BELOW_3_M}
+
+
+def test_a_profile_exactly_at_the_limits_is_estimated(params: Vs30Parameters) -> None:
+    """A first test at 3.0 m is common; a gap of 5.0 m is at its limit too."""
+    sounding = sounding_between(3.0, 12.0, gap_m=(4.0, 9.0))
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    with no_warning():
+        _, limited = estimates_of_a_sounding(sounding, params)
+
+    assert {(row.profile_top_m, row.largest_gap_m) for row in limited} == {(3.0, 5.0)}
+    assert limited == unlimited
+    assert ESTIMATED in {row.outcome for row in limited}
+
+
+def test_the_reasons_carry_each_limit_as_set(params: Vs30Parameters) -> None:
+    other = dataclasses.replace(params, max_profile_start_m=2.5, max_profile_gap_m=12.0)
+    starting_deep = sounding_between(2.75, 12.0)
+    other_gap = dataclasses.replace(
+        params, max_profile_start_m=10.0, max_profile_gap_m=1.25
+    )
+
+    _, by_start = estimates_of_a_sounding(starting_deep, other)
+    _, by_gap = estimates_of_a_sounding(starting_deep, other_gap)
+
+    assert "the profile starts below 2.5 m" in {row.reason for row in by_start}
+    assert "the profile has a gap of more than 1.25 m" not in {
+        row.reason for row in by_gap
+    }
+    gapped = sounding_between(0.5, 12.0, gap_m=(4.0, 6.0))
+    _, by_gap = estimates_of_a_sounding(gapped, other_gap)
+    assert "the profile has a gap of more than 1.25 m" in {row.reason for row in by_gap}
+    assert (
+        estimate.reason_of_a_deep_start(3.0),
+        estimate.reason_of_a_wide_gap(5.0),
+        estimate.reason_of_a_deep_start(2.5),
+        estimate.reason_of_a_wide_gap(12.0),
+    ) == (
+        STARTS_BELOW_3_M,
+        GAP_OF_MORE_THAN_5_M,
+        "the profile starts below 2.5 m",
+        "the profile has a gap of more than 12 m",
+    )
+
+
+def test_a_borehole_whose_tests_start_deep_or_leave_a_gap_is_withheld_too(
+    params: Vs30Parameters,
+) -> None:
+    deep = borehole_of(
+        *(SptTest(depth, 10.0, None) for depth in (4.5, 6.0, 10.5, 12.0))
+    )
+    gapped = borehole_of(
+        *(SptTest(depth, 10.0, None) for depth in (1.5, 3.0, 9.0, 12.0))
+    )
+
+    for borehole, reason in ((deep, STARTS_BELOW_3_M), (gapped, GAP_OF_MORE_THAN_5_M)):
+        _, unlimited = estimates_of_a_borehole(borehole, no_limits(params))
+        with no_warning():
+            _, limited = estimates_of_a_borehole(borehole, params)
+        assert {row.outcome for row in unlimited} == {ESTIMATED, NOT_ELIGIBLE}
+        for got, without in zip(limited, unlimited, strict=True):
+            if without.outcome == ESTIMATED:
+                assert got == withheld(without, reason)
+            else:
+                assert got == without
+
+
+def test_a_failed_profile_stays_failed_whatever_the_limits(
+    params: Vs30Parameters,
+) -> None:
+    """The deepest test's stress is below 0 (as in the test of a light clay)."""
+    weights = dict(params.soil_unit_weights_kn_per_m3)
+    weights[spt.CLAY] = (16.0, 5.0)
+    light = dataclasses.replace(params, soil_unit_weights_kn_per_m3=weights)
+    borehole = borehole_of(*(SptTest(depth, 10.0, None) for depth in (4.5, 6.0, 10.5)))
+
+    _, estimates = estimates_of_a_borehole(borehole, light)
+
+    assert {row.outcome for row in estimates} == {FAILED}
+
+
+def test_with_no_limits_every_estimate_is_that_of_the_profile_alone(
+    params: Vs30Parameters,
+) -> None:
+    """inf is no limit: the rows are those vs30_of gives, whatever the start or gaps."""
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 31.0, from_depth_m=12.0)
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    state = state_of(readings)
+
+    with no_warning():
+        _, estimates = estimates_of_a_sounding(sounding, no_limits(params))
+
+    for name, correlation in CONE_CORRELATIONS.items():
+        assert rows_of(estimates, name) == expected_of(
+            name, state.depth_m, correlation(state)
+        )
+    assert by_method(rows_of(estimates, "mcgann_2015"))[DIRECT].outcome == ESTIMATED
 
 
 def test_other_bounds_are_taken_from_the_parameters(params: Vs30Parameters) -> None:
@@ -1203,8 +1401,10 @@ def test_a_log_without_bottoms_counts_no_test_below_its_end(
     )
     borehole = borehole_of(*tests, layers=layers, measured_water_depth_m=2.0)
 
+    # A gap of 16 m: beyond the default limit on the gaps, which is not the
+    # subject here.
     with no_warning():
-        row, estimates = estimates_of_a_borehole(borehole, params)
+        row, estimates = estimates_of_a_borehole(borehole, no_limits(params))
 
     assert row.tests_outside_the_log == 0
     assert row.tests_in_a_gap_of_the_log == 0

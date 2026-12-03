@@ -9,6 +9,7 @@ whose soundings and boreholes were estimated, so that the two are known to
 belong together.
 """
 
+import math
 import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, fields
@@ -18,6 +19,7 @@ from pathlib import Path
 from geotech_extract.db import schema
 from geotech_extract.db import shape as released
 from geotech_extract.fileio import atomic_path
+from geotech_extract.parameters import Vs30Parameters
 from geotech_extract.sql import connect_read_only, placeholders
 from geotech_extract.vs30 import methods
 from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
@@ -94,6 +96,7 @@ def write(
     curated: Path,
     site_context_build_id: str | None,
     run: RunInfo,
+    parameters: Vs30Parameters,
     inputs: Iterable[InputRow],
     estimates: Iterable[tuple[str, int, Estimate]],
 ) -> dict[str, int]:
@@ -108,8 +111,10 @@ def write(
     made the curated database began (the ``started_at`` of its
     ``curation_run``): a curated database made again of one build keeps
     the build id, so that alone does not say which one the estimates are
-    of; and the build of the site context the run read the model's depths
-    of the water from, if it had one. When the rows are written, no column
+    of; the build of the site context the run read the model's depths of
+    the water from, if it had one; and the limits on a profile's start and
+    gaps that the estimates were made with, each empty where it is ``inf``
+    (no limit). When the rows are written, no column
     may hold another type than it declares and no row may name a row that
     is not there; and every test of ``vs30_input`` must have a row of
     ``vs30_estimate`` for every combination of its kind: a sounding one for
@@ -138,6 +143,10 @@ def write(
         database's; None if the run had none.
     run : RunInfo
         What the file says about the run.
+    parameters : Vs30Parameters
+        The step's parameters the estimates were made with, whose limits on
+        a profile (``max_profile_start_m``, ``max_profile_gap_m``) the file
+        records.
     inputs : Iterable[InputRow]
         The row of inputs of each sounding and each borehole.
     estimates : Iterable[tuple[str, int, Estimate]]
@@ -222,6 +231,8 @@ def write(
                             curation_started_at,
                             site_context_build_id,
                             run.settings,
+                            _recorded(parameters.max_profile_start_m),
+                            _recorded(parameters.max_profile_gap_m),
                         )
                     ],
                 )
@@ -249,6 +260,22 @@ def write(
         "vs30_input": written_inputs,
         "vs30_estimate": written_estimates,
     }
+
+
+def _recorded(limit_m: float) -> float | None:
+    """Give a limit on a profile as ``vs30_run`` records it.
+
+    Parameters
+    ----------
+    limit_m : float
+        The limit: a number above 0, or ``inf`` for no limit.
+
+    Returns
+    -------
+    float | None
+        The limit; None, an empty value, for no limit.
+    """
+    return None if math.isinf(limit_m) else limit_m
 
 
 def _of_the_curated(curated: Path) -> tuple[str, str]:

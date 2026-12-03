@@ -17,11 +17,12 @@ import typer
 
 import geotech_extract
 from geotech_extract import pipeline
-from geotech_extract.config import ConfigError, RunConfig, load_config
+from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
+from geotech_extract.parameters import vs30_parameters
 from geotech_extract.sync import adopt, reading
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
@@ -439,9 +440,26 @@ def curate(workspace: WorkspaceArgument) -> None:
     _run_step(workspace, pipeline.curate)
 
 
+# The package's own defaults of the step, which its help states.
+_VS30_DEFAULTS = vs30_parameters(load_defaults()["parameters"])
+
+
 @app.command(
+    short_help="Estimate Vs30 for each CPT sounding and each borehole with SPT tests "
+    "of the curated database, by published correlations, into a file of their own.",
     help="Estimate Vs30 for each CPT sounding and each borehole with SPT tests of "
     "the curated database, by published correlations, into a file of their own."
+    "\n\n"
+    "An estimate whose profile starts below max_profile_start_m "
+    f"({_VS30_DEFAULTS.max_profile_start_m:g} m by default) or has a gap wider "
+    f"than max_profile_gap_m ({_VS30_DEFAULTS.max_profile_gap_m:g} m by default) "
+    "is not eligible: "
+    "the first reading's velocity is held from the surface down to it, and each "
+    "reading's halfway to its neighbours, so it would rest on an assumption over "
+    "several metres. To compute such estimates all the same, raise the two "
+    "settings under \\[parameters.vs30] in config.toml (inf for no limit). They "
+    "will be less reliable; each carries profile_top_m and largest_gap_m so that "
+    "it can be told apart.",
 )
 def vs30(workspace: WorkspaceArgument) -> None:
     """Estimate the Vs30 of the curated database's soundings and boreholes.

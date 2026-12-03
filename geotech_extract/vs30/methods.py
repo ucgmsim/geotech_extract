@@ -103,7 +103,11 @@ _STAIRCASE = (
     "The profile is averaged as a staircase: each reading's velocity holds "
     "between the midpoints with its neighbours, the first from the surface "
     "(profile_top_m and largest_gap_m of each estimate say where its profile "
-    "starts and its largest gap)."
+    "starts and its largest gap). Where a profile starts deeper than the setting "
+    "max_profile_start_m or has a gap wider than max_profile_gap_m (the limits "
+    "of vs30_run), the estimate would rest on that staircase over several metres "
+    "and is not eligible; a run that raises the limits makes it, and it is less "
+    "reliable."
 )
 _DEVIATION_OF_THE_PROFILE = (
     "The standard deviation of ln Vs30 is the profile's: the step's setting "

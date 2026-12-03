@@ -1782,6 +1782,40 @@ def test_vs30_makes_the_file_beside_the_curated_database(
     assert not any("site context" in line for line in said)
 
 
+def test_vs30_with_no_limit_from_the_workspace_records_it_as_none_in_strict_json(
+    built: SimpleNamespace, workspace: Workspace
+) -> None:
+    """`inf` in config.toml, as the step tells its user: JSON has no inf."""
+    layout = _with_the_built_databases(built, workspace)
+    workspace.config_path.write_text(
+        '[source]\nname = "local"\n'
+        "[parameters.vs30]\nmax_profile_start_m = inf\nmax_profile_gap_m = 8.0\n"
+    )
+
+    pipeline.vs30(workspace, load_config(workspace.config_path))
+
+    connection = sqlite3.connect(layout.vs30_estimates_db)
+    try:
+        run_settings, start_m, gap_m = connection.execute(
+            "select settings, max_profile_start_m, max_profile_gap_m from vs30_run"
+        ).fetchone()
+        (build_settings,) = connection.execute(
+            "select settings from build_info"
+        ).fetchone()
+    finally:
+        connection.close()
+
+    def refused(constant: str) -> None:
+        raise ValueError(f"{constant} is not JSON")
+
+    for settings in (run_settings, build_settings):
+        recorded = json.loads(settings, parse_constant=refused)
+        assert recorded["max_profile_start_m"] is None
+        assert recorded["max_profile_gap_m"] == 8.0
+        assert recorded["max_n_value"] == 100.0
+    assert (start_m, gap_m) == (None, 8.0)
+
+
 def test_vs30_without_the_site_context_says_so_and_takes_no_model(
     built: SimpleNamespace,
     workspace: Workspace,

@@ -46,8 +46,10 @@ _VS30_NUMBER_KEYS = (
     "spt_stress_depth_offset_m",
     "profile_ln_stddev",
 )
+_VS30_LIMIT_KEYS = ("max_profile_start_m", "max_profile_gap_m")
 _VS30_KEYS = (
     *_VS30_NUMBER_KEYS,
+    *_VS30_LIMIT_KEYS,
     "vs_bounds_m_per_s",
     "min_readings",
     "soil_unit_weights_kn_per_m3",
@@ -183,6 +185,15 @@ class Vs30Parameters:
     soil_unit_weights_kn_per_m3 : Mapping[str, tuple[float, float]]
         For each soil type the database allows, the unsaturated and the
         saturated unit weight, in kN/m3.
+    max_profile_start_m : float
+        The deepest, in metres, that a profile's first reading may lie for
+        its estimates to be made: the first reading's Vs is held from the
+        surface down to it. Above 0; ``inf`` for no limit.
+    max_profile_gap_m : float
+        The widest, in metres, that the largest gap between two successive
+        readings of a profile may be for its estimates to be made: each
+        reading's Vs is held halfway to its neighbours. Above 0; ``inf`` for
+        no limit.
     """
 
     default_water_depth_cpt_m: float
@@ -197,6 +208,8 @@ class Vs30Parameters:
     vs_bounds_m_per_s: tuple[float, float]
     min_readings: int
     soil_unit_weights_kn_per_m3: Mapping[str, tuple[float, float]]
+    max_profile_start_m: float
+    max_profile_gap_m: float
 
 
 def _checked_table(
@@ -409,6 +422,40 @@ def _number(table: Mapping[str, Any], key: str) -> float:
     return float(value)
 
 
+def _limit(table: Mapping[str, Any], key: str) -> float:
+    """Read one limit on a profile of the ``vs30`` table.
+
+    Parameters
+    ----------
+    table : Mapping[str, Any]
+        The ``vs30`` table.
+    key : str
+        The key to read.
+
+    Returns
+    -------
+    float
+        The limit; ``inf`` for no limit.
+
+    Raises
+    ------
+    ConfigError
+        If the value is not a number above 0 or ``inf`` (a true or false is
+        not a number; nor is not-a-number).
+    """
+    value = table[key]
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or math.isnan(value)
+        or value <= 0
+    ):
+        raise ConfigError(
+            f"parameters.vs30.{key} must be a number above 0, or inf for no limit"
+        )
+    return float(value)
+
+
 def _vs_bounds(value: Any, path: str) -> tuple[float, float]:
     """Read the bounds of the velocities taken from a correlation.
 
@@ -528,7 +575,8 @@ def vs30_parameters(parameters: Mapping[str, Any]) -> Vs30Parameters:
     ------
     ConfigError
         If the ``vs30`` table is absent, has a missing or an unknown key, a
-        value that is not a number or is out of its range, velocity bounds
+        value that is not a number or is out of its range, a limit on a
+        profile that is not a number above 0 or ``inf``, velocity bounds
         that are not two finite numbers above 0 with the lower first, or
         unit weights that are not two positive numbers for each soil type the
         database allows.
@@ -576,6 +624,7 @@ def vs30_parameters(parameters: Mapping[str, Any]) -> Vs30Parameters:
         min_readings=min_readings,
         soil_unit_weights_kn_per_m3=_unit_weights(unit_weights),
         **numbers,
+        **{key: _limit(table, key) for key in _VS30_LIMIT_KEYS},
     )
 
 
