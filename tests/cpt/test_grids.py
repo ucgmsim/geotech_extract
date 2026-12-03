@@ -483,3 +483,57 @@ def test_the_source_of_a_sheet_is_given_for_an_ags_file_only(tmp_path: Path) -> 
         "an AGS file that NZGD made by digitising what it hosts: it may not be "
         "complete, or prepared by the original provider"
     )
+
+
+def test_each_file_is_read_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["Depth (m)", "qc (MPa)"])
+    sheet.append([0.01, 1.5])
+    workbook.save(tmp_path / "CPT_1_Raw01.xlsx")
+    _write(
+        tmp_path / "CPT_1_Raw02.csv",
+        synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0)),
+    )
+    _write(tmp_path / "CPT_1_AGS01.ags", synthetic.cpt_ags(remark=synthetic.DISCLAIMER))
+    read_bytes = Path.read_bytes
+
+    def read_and_remove(path: Path) -> bytes:
+        # A second reading of the file would find it gone.
+        data = read_bytes(path)
+        path.unlink()
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_and_remove)
+
+    (from_the_workbook,) = grids.read_sheets(tmp_path / "CPT_1_Raw01.xlsx")
+    (from_the_text,) = grids.read_sheets(tmp_path / "CPT_1_Raw02.csv")
+    (from_the_ags_file,) = grids.read_sheets(tmp_path / "CPT_1_AGS01.ags")
+
+    assert from_the_workbook.grid == [["Depth (m)", "qc (MPa)"], [0.01, 1.5]]
+    assert from_the_text.grid[0][0] == "Depth (m)"
+    assert from_the_ags_file.grid[0] == ["Depth", "qc", "fs", "u2"]
+    assert from_the_ags_file.source == grids.DIGITISED
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "details"),
+    [
+        ("CPT_1_AGS01.ags", "FileNotFoundError: [Errno 2] No such file or directory"),
+        ("CPT_1_Raw01.csv", "[Errno 2] No such file or directory"),
+    ],
+)
+def test_a_file_that_cannot_be_opened_is_unreadable(
+    tmp_path: Path, name: str, details: str
+) -> None:
+    path = tmp_path / name
+
+    with pytest.raises(grids.NotReadError) as raised:
+        grids.read_sheets(path)
+
+    assert raised.value.category == "unreadable_file"
+    assert raised.value.details == f"{details}: '{path}'"

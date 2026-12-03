@@ -123,3 +123,20 @@ def test_a_workbook_stream_without_its_container_is_a_workbook(
 
 def test_text_that_starts_with_a_tab_is_not_a_workbook() -> None:
     assert not sheets.is_workbook(b"\x09Depth\x09qc\x09fs")
+
+
+def test_the_text_of_a_file_is_utf_8_else_windows_1252() -> None:
+    assert sheets.decoded("﻿Depth µ".encode()) == "Depth µ"
+    assert sheets.decoded("Depth µ".encode("cp1252")) == "Depth µ"
+    assert sheets.decoded(b"a\x81b") == "a�b"
+
+
+def test_the_content_given_is_read_and_the_file_is_not(tmp_path: Path) -> None:
+    workbook = synthetic.write_workbook(
+        tmp_path / "book.xlsx", {"S": synthetic.SEISMIC}
+    )
+    data = workbook.read_bytes()
+    workbook.unlink()
+
+    assert sheets.read_grids(workbook, data)["S"][1] == [1, 150]
+    assert sheets.read_grids(tmp_path / "text.csv", b"1;150\n") == {"": [["1", "150"]]}

@@ -7,6 +7,7 @@ of tables (:mod:`geotech_extract.cpt.tables`) then serves them all.
 """
 
 import csv
+import io
 import math
 import re
 from collections import Counter
@@ -68,9 +69,6 @@ _COMMAS_TO_POINTS = 10
 # supplemental values of a sounding are joined to its trace on this name.
 ONLY_SHEET = "0"
 
-_DELIMITERS = (",", ";", "\t", "|")
-# How much of a text file is looked at to choose its delimiter.
-_DELIMITER_SAMPLE_CHARACTERS = 20_000
 _DECIMAL_COMMA = re.compile(r"^\s*[-+]?\d+,\d+\s*$")
 _DECIMAL_POINT = re.compile(r"^\s*[-+]?\d*\.\d+\s*$")
 _WORD = re.compile(r"\S+")
@@ -156,8 +154,15 @@ def read_sheets(path: Path) -> list[Sheet]:
         the table of one sounding.
     """
     if path.suffix.lower() == suffixes.AGS:
-        grid = _ags_grid(path)
-        said = _SAYS_IT_IS_DIGITISED.search(path.read_bytes().decode("latin-1"))
+        try:
+            data = path.read_bytes()
+        except OSError as error:
+            # In the words of the reader of AGS files, which opened the file
+            # itself.
+            details = f"{type(error).__name__}: {error}"
+            raise NotReadError("unreadable_file", details) from error
+        grid = _ags_grid(data)
+        said = _SAYS_IT_IS_DIGITISED.search(data.decode("latin-1"))
         return [Sheet(ONLY_SHEET, grid, source=DIGITISED if said else FROM_AGS)]
     try:
         data = path.read_bytes()
@@ -169,7 +174,7 @@ def read_sheets(path: Path) -> list[Sheet]:
         except csv.Error as error:
             raise NotReadError("unreadable_file", f"{path.name}: {error}") from error
     try:
-        grids = sheets.read_grids(path)
+        grids = sheets.read_grids(path, data)
     except sheets.UnreadableFileError as error:
         raise NotReadError("unreadable_file", str(error)) from error
     return [
@@ -481,21 +486,18 @@ def text_grid(data: bytes) -> list[list[Any]]:
         delimiter before white space, and the commonest delimiter before
         another. Decimal commas are made decimal points.
     """
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = data.decode("cp1252", errors="replace")
+    text = sheets.decoded(data)
     # A line ending written twice over ("\r\r\n") is one line ending, not a
     # blank line after every line.
     lines = text.replace("\r\r\n", "\n").splitlines()
-    sample = text[:_DELIMITER_SAMPLE_CHARACTERS]
+    sample = text[: sheets.DELIMITER_SAMPLE_CHARACTERS]
     # (rows of a table, numbers in them, how common the delimiter is) for
     # each way to split the file; white space is the least preferred of
     # those that give as much.
     ways: list[tuple[tuple[int, int, int], list[list[Any]]]] = []
     spaced = _split_on_white_space(lines)
     ways.append(((*_rows_and_numbers_of_a_table(spaced), -1), spaced))
-    for delimiter in _DELIMITERS:
+    for delimiter in sheets.DELIMITERS:
         if delimiter not in sample:
             continue
         delimited = [list(row) for row in csv.reader(lines, delimiter=delimiter)]
@@ -506,13 +508,13 @@ def text_grid(data: bytes) -> list[list[Any]]:
     return max(ways, key=lambda way: way[0])[1]
 
 
-def _ags_grid(path: Path) -> list[list[Any]]:
+def _ags_grid(data: bytes) -> list[list[Any]]:
     """Read the table of the sounding of an AGS file.
 
     Parameters
     ----------
-    path : Path
-        An AGS file.
+    data : bytes
+        The content of an AGS file.
 
     Returns
     -------
@@ -528,7 +530,13 @@ def _ags_grid(path: Path) -> list[list[Any]]:
         resistance and a sleeve friction, or holds several soundings.
     """
     try:
-        tables, _ = AGS4.AGS4_to_dataframe(path)
+        # The reader is given the lines of text it reads when it opens the
+        # file itself: UTF-8, a replacement character for each byte that is
+        # not, and any line ending.
+        with io.TextIOWrapper(
+            io.BytesIO(data), encoding="utf-8", errors="replace"
+        ) as text:
+            tables, _ = AGS4.AGS4_to_dataframe(text)
     except UnboundLocalError as error:
         details = "AGS file contains duplicate headers"
         raise NotReadError("ags_duplicate_headers", details) from error

@@ -6,6 +6,7 @@ saved with a spreadsheet extension.
 """
 
 import csv
+import io
 import os
 from pathlib import Path
 from typing import Any
@@ -28,13 +29,35 @@ _BARE_STREAM_STARTS = (
     b"\x09\x08\x08\x00",
     b"\x09\x08\x10\x00",
 )
-_DELIMITERS = (",", ";", "\t", "|")
-# How much of a text file is looked at to choose its delimiter.
-_DELIMITER_SAMPLE_CHARACTERS = 20_000
+DELIMITERS = (",", ";", "\t", "|")
+"""What the cells of a line of delimited text may be set apart by."""
+DELIMITER_SAMPLE_CHARACTERS = 20_000
+"""How much of a text file is looked at to choose its delimiter."""
 
 
 class UnreadableFileError(Exception):
     """Raised when a file cannot be read as the kind of file it is."""
+
+
+def decoded(data: bytes) -> str:
+    """Give the text of a file.
+
+    Parameters
+    ----------
+    data : bytes
+        The content of a text file.
+
+    Returns
+    -------
+    str
+        The content read as UTF-8, without a mark of the byte order at
+        its start; if it is not UTF-8, read as Windows-1252, with a
+        replacement character for each byte that has no character there.
+    """
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
 
 
 def _text_grid(data: bytes) -> list[list[Any]]:
@@ -52,12 +75,9 @@ def _text_grid(data: bytes) -> list[list[Any]]:
         comma, the semicolon, the tab and the bar is commonest near the
         start of the file.
     """
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = data.decode("cp1252", errors="replace")
-    sample = text[:_DELIMITER_SAMPLE_CHARACTERS]
-    delimiter = max(_DELIMITERS, key=sample.count)
+    text = decoded(data)
+    sample = text[:DELIMITER_SAMPLE_CHARACTERS]
+    delimiter = max(DELIMITERS, key=sample.count)
     return [list(row) for row in csv.reader(text.splitlines(), delimiter=delimiter)]
 
 
@@ -107,13 +127,16 @@ def is_workbook(data: bytes) -> bool:
     return data.startswith((_ZIP_START, _OLE_START, *_BARE_STREAM_STARTS))
 
 
-def read_grids(path: Path) -> dict[str, list[list[Any]]]:
+def read_grids(path: Path, data: bytes | None = None) -> dict[str, list[list[Any]]]:
     """Read the cells of every sheet of a file.
 
     Parameters
     ----------
     path : Path
         A workbook or a delimited text file.
+    data : bytes, optional
+        The content of the file, where the caller has read it; the file
+        is read if it is not given. The file is read once either way.
 
     Returns
     -------
@@ -129,10 +152,11 @@ def read_grids(path: Path) -> dict[str, list[list[Any]]]:
         If the file cannot be opened, starts like a workbook but cannot be
         read as one, or holds text that cannot be split into cells.
     """
-    try:
-        data = path.read_bytes()
-    except OSError as error:
-        raise UnreadableFileError(f"{path.name}: {error}") from error
+    if data is None:
+        try:
+            data = path.read_bytes()
+        except OSError as error:
+            raise UnreadableFileError(f"{path.name}: {error}") from error
     if not is_workbook(data):
         return _read_text(path, data)
     engine = "openpyxl" if data.startswith(_ZIP_START) else "xlrd"
@@ -142,7 +166,7 @@ def read_grids(path: Path) -> dict[str, list[list[Any]]]:
             options: dict[str, Any] = {"logfile": nowhere} if engine == "xlrd" else {}
             # pandas takes engine_kwargs but leaves it out of its overloads.
             frames = pd.read_excel(  # ty: ignore[no-matching-overload]
-                path,
+                io.BytesIO(data),
                 sheet_name=None,
                 header=None,
                 engine=engine,
