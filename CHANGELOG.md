@@ -759,9 +759,12 @@ Changes that alter what the package produces or how it is used.
 - `gex vs30 <workspace>`, an optional step, estimates Vs30 for every
   sounding of `curated.db` and every borehole with SPT tests: by seven
   published correlations of CPT to Vs and two of SPT to Vs (those of
-  `vs_calc`, of the Vs30 project, rewritten and each checked against its
-  paper, McGann et al. 2015 against its authors' report), each with three
-  published ways of making Vs30 of a profile of Vs. The estimates are not
+  `vs_calc`, of the Vs30 project, rewritten), each with three published
+  ways of making Vs30 of a profile of Vs. Each correlation and way was
+  checked against its paper, McGann et al. (2015) against its authors'
+  report; the unit weight of a CPT reading (Robertson and Cabal 2010) and
+  the soil behaviour type index of Robertson and Wride (1998) against
+  secondary sources only. The estimates are not
   part of the published database: they go to a file of their own,
   `databases/vs30_estimates.db`, of the build of `curated.db`, which says of
   every estimate which correlation and way of making Vs30 gave it

@@ -4,7 +4,7 @@ Three quantities of a test: its blow count corrected to an energy ratio of
 60 %, N60, by the corrections of Youd and Idriss (2001, Table 2, p. 300); the
 soil type that stands for the layer of the borehole's log the test lies in,
 and the soil group of that type in each correlation (Kwak et al. 2015, p.
-1921; Brandenberg et al. 2010, Table 4.1); and the vertical effective stress
+1921; Brandenberg et al. 2010, Table 4); and the vertical effective stress
 at a depth, summed layer by layer from the unit weights of the log's soil
 types. Every stress here is in kPa.
 
@@ -58,9 +58,9 @@ KWAK_GROUP_OF: Mapping[str, str] = MappingProxyType(
     }
 )
 
-# Brandenberg et al. (2010), Table 4.1: sand, silt and clay were fitted, and
-# gravel was too seldom met to be; every soil type but sand and silt takes
-# clay.
+# Brandenberg et al. (2010), Table 4 (Table 4.1 of their PEER report): sand,
+# silt and clay were fitted, and gravel was too seldom met to be; every soil
+# type but sand and silt takes clay.
 BRANDENBERG_GROUP_OF: Mapping[str, str] = MappingProxyType(
     {soil: soil if soil in (SAND, SILT) else CLAY for soil in KWAK_GROUP_OF}
 )

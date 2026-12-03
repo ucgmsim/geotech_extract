@@ -445,3 +445,42 @@ def test_an_estimate_names_a_correlation_of_its_kind_of_test_and_a_vs30_method()
 
     for name in (*CONE_CORRELATIONS, *SPT_CORRELATIONS, *VS30_METHODS):
         assert f"'{name}'" in conditions, name
+
+
+def test_the_unit_weight_of_a_reading_is_said_with_its_source_default_and_floor() -> (
+    None
+):
+    """Robertson and Cabal (2010), seen in secondary sources only (the audit, section 10)."""
+    described = _described("vs30_input")["readings_with_default_unit_weight"]
+
+    assert "Robertson and Cabal (2010)" in described
+    assert "secondary sources" in described
+    assert "not seen" in described
+    assert "1.9 x 9.81 kN/m3" in described
+    assert "14 kN/m3" in described
+    assert "not counted" in described
+    assert "from the surface" in described
+
+
+def test_the_origin_model_names_the_groundwater_model_taken() -> None:
+    """The site context holds two groundwater models; the step takes the NLM 2025's."""
+    meaning = vs30_shape.WORDS[("vs30_input", "water_depth_origin", inputs.MODEL)]
+    models = {model.name for model in released.MODELS if model.name.endswith("_gwl")}
+
+    assert models == {"nlm_2025_gwl", "westerhoff_2018_gwl"}
+    assert "NLM 2025" in meaning
+    assert "nlm_2025_gwl" in meaning
+    assert "not by the other" in meaning
+
+
+def test_the_rules_that_choose_a_soil_and_a_refusal_are_said() -> None:
+    described = _described("vs30_input")
+
+    several = described["tests_in_layer_of_several_soils"]
+    assert "the finest of clay, silt, sand and gravel" in several.lower()
+    assert "alphabetical order" in several
+    assert "share a top are one layer" in several
+    refused = described["tests_refused"]
+    assert "refused_test_n_value" in refused
+    assert "less than 300 mm" in refused
+    assert "no word of refusal" in refused

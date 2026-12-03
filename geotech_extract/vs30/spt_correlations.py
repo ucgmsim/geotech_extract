@@ -4,11 +4,14 @@ Each takes one test: its blow count corrected to 60 % energy (N60), the
 vertical effective stress at its depth in kPa, and its soil group (the values
 of ``spt.BRANDENBERG_GROUP_OF`` and ``spt.KWAK_GROUP_OF``), and gives the
 shear-wave velocity in m/s. Both are ``ln Vs = b0 + b1 ln N60 + b2 ln s'v``,
-the form of Brandenberg et al. (2010), eq. 4.1, which Kwak et al. (2015),
-eq. 1 (p. 1922), took over. A test they cannot use is refused with a
-``ValueError``: the caller leaves such tests out before. The published form of
-each was checked in the audit of the correlations of ``vs_calc`` (3 December
-2026, sections 12 and 13).
+the form of Brandenberg et al. (2010), which Kwak et al. (2015), eq. 1 (p.
+1922), took over: Brandenberg, Bellana and Shantz (2010), Soil Dynamics and
+Earthquake Engineering 30: 1026-1035, eq. 5 and Table 4 (p. 1030), the same
+as eq. 4.1 and Table 4.1 of the authors' PEER report 2010/03. A test they
+cannot use is refused with a ``ValueError``: the caller leaves such tests out
+before. The published form of each was checked in the audit of the
+correlations of ``vs_calc`` (3 December 2026, sections 12 and 13), and
+Brandenberg's against the journal paper since.
 """
 
 import math
@@ -24,8 +27,9 @@ from geotech_extract.vs30.spt import (
 
 SPT_CORRELATIONS: tuple[str, ...] = ("brandenberg_2010", "kwak_2015")
 
-# Brandenberg, Bellana and Shantz (2010), PEER report 2010/03, Table 4.1:
-# (b0, b1, b2) of sand, silt and clay.
+# Brandenberg, Bellana and Shantz (2010), Soil Dynamics and Earthquake
+# Engineering 30: 1026-1035, Table 4 (p. 1030), the same as Table 4.1 of their
+# PEER report 2010/03: (b0, b1, b2) of sand, silt and clay.
 BRANDENBERG_COEFFICIENTS: Mapping[str, tuple[float, float, float]] = MappingProxyType(
     {
         SAND: (4.045, 0.096, 0.236),
@@ -75,10 +79,12 @@ _REFUSAL_FROM_N = 50.0
 def brandenberg_2010(n60: float, effective_stress_kpa: float, group: str) -> float:
     """Give Vs of one SPT test by Brandenberg et al. (2010).
 
-    ``ln Vs = b0 + b1 ln N60 + b2 ln s'v`` with the coefficients of Table 4.1
-    of PEER report 2010/03 (eq. 4.1), Vs in m/s, N60 in blows per foot and
-    s'v in kPa. The report did not fit gravel; ``BRANDENBERG_GROUP_OF`` gives
-    each soil type its group.
+    ``ln Vs = b0 + b1 ln N60 + b2 ln s'v`` with the coefficients of Table 4
+    (p. 1030) of Brandenberg, Bellana and Shantz (2010), Soil Dynamics and
+    Earthquake Engineering 30: 1026-1035, eq. 5, the same as eq. 4.1 and
+    Table 4.1 of their PEER report 2010/03; Vs in m/s, N60 in blows per foot
+    and s'v in kPa. The authors did not fit gravel; ``BRANDENBERG_GROUP_OF``
+    gives each soil type its group.
 
     Parameters
     ----------

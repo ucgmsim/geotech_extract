@@ -16,12 +16,11 @@ not, Vs30 is extrapolated from the average to the whole metres of its deepest
 reading, d, by the two published relations: Boore (2004), Table 2, from d = 10
 to 29 m; and Boore, Thompson and Cadet (2011), BSSA 101(6): 3046-3059, eq. 2
 and Table 2 (KiK-net data, without regard to site class), from d = 5 to 29 m.
-Neither paper was at hand when this module was written. The two tables were
-taken from ``vs_calc`` (``vs30_correlations.py``), which the audit compared
-with the papers row by row and found equal in every printed digit (sections
-18 and 19); every cell of both equals the audit's own transcription of the two
-tables, made with the papers at hand (its ``audit_numbers.py``). The standard
-deviation of ln Vs30 is formed as the audit's section 20 says.
+The two tables were taken from ``vs_calc`` (``vs30_correlations.py``) and have
+been read against the papers cell by cell (Boore 2004, Table 2, p. 594; Boore,
+Thompson and Cadet 2011, Table 2, p. 3051): the audit found them equal in
+every printed digit (sections 18 and 19). The standard deviation of ln Vs30 is
+formed as the audit's section 20 says.
 """
 
 import math

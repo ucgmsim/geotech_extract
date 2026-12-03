@@ -1297,8 +1297,13 @@ ORDER BY c.cpt_id, m.reading_number;
 `gex vs30` estimates Vs30, the time-averaged shear-wave velocity of the top
 30 m, for every sounding of `curated.db` and every borehole with SPT tests:
 by seven published correlations of CPT to Vs and two of SPT to Vs, each with
-three published ways of making Vs30 of a profile of Vs. Each was checked
-against its paper (one, McGann et al. 2015, against its authors' report).
+three published ways of making Vs30 of a profile of Vs. Each of the nine
+correlations and the three ways was checked against its paper, or, for
+McGann et al. (2015), against its authors' own report. The unit weight of a
+CPT reading, from which the stresses that four of the CPT correlations take
+are made, follows Robertson and Cabal (2010) and was checked against
+secondary sources only, as was the soil behaviour type index of Robertson
+and Wride (1998) that Andrus et al. (2007) take: neither paper was seen.
 The estimates are not part of the published database. They go to a file of
 their own, `databases/vs30_estimates.db`, of the build of `curated.db`;
 `gex combine --with-vs30` puts them in one file with the tests,
@@ -1313,6 +1318,16 @@ gex vs30 my-workspace                  # databases/vs30_estimates.db
 gex combine my-workspace --with-vs30   # databases/combined_with_vs30.db
 ```
 
+The estimates of one sounding or borehole are not interchangeable, and they
+are not blended into one. Two of the seven CPT correlations were fitted to
+ground unlike most of New Zealand's, McGann et al. (2018) to the loess of
+Banks Peninsula and the Tertiary equation of Andrus et al. (2007) to the
+Cooper Marl of South Carolina, and are computed for every sounding all the
+same. In a trial run on the curated database of a build of the NZGD
+(December 2026), the largest of a sounding's seven estimates by Boore (2004)
+was, at the median, 2.9 times its smallest, and 1.5 times without those two.
+No one estimate is recommended: choosing among them is the user's.
+
 The file tells three things of every estimate:
 
 - which correlation and which way of making Vs30 gave it: `vs30_method`
@@ -1325,7 +1340,9 @@ The file tells three things of every estimate:
 - why there is none where there is none: `vs30_estimate` has a row for
   every correlation and way of making Vs30 of each sounding and borehole,
   with its `outcome`, and the estimate and the standard deviation of its
-  logarithm, or the `reason` there is none.
+  logarithm, or the `reason` there is none; and where its profile of Vs
+  starts and its largest gap, since the first reading's velocity is held
+  from the surface and each reading's to the midpoints with its neighbours.
 
 The settings are under `[parameters.vs30]`; `vs30_run` records those of the
 run.

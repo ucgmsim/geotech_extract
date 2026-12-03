@@ -181,3 +181,63 @@ def test_the_extrapolations_take_a_profile_short_of_30_m() -> None:
 
     assert "from 10 m to short of 30 m" in ranges["boore_2004"]
     assert "from 5 m to short of 30 m" in ranges["boore_2011"]
+
+
+# The CPT correlations that take a stress: Robertson (2009) and Hegazy and
+# Mayne (2006) directly, and the two of Andrus et al. (2007) that take the
+# soil behaviour type index, which is normalised by the stresses.
+_TAKE_A_STRESS = {
+    "robertson_2009",
+    "hegazy_mayne_2006",
+    "andrus_2007_holocene",
+    "andrus_2007_pleistocene",
+}
+
+
+def test_the_notes_of_the_correlations_that_take_a_stress_say_how_it_is_made() -> None:
+    """The unit weight of a reading: Robertson and Cabal (2010), secondary sources only."""
+    notes = {method.method: method.note for method in methods.METHODS}
+
+    for name in CONE_CORRELATIONS:
+        said = "Robertson and Cabal (2010)" in notes[name]
+        assert said == (name in _TAKE_A_STRESS), name
+    for name in _TAKE_A_STRESS:
+        assert "secondary sources only" in notes[name], name
+        assert "14 kN/m3" in notes[name], name
+
+
+def test_the_boore_2004_row_says_what_the_paper_was_fitted_to_and_for() -> None:
+    """Boore (2004), p. 594 and p. 596, read with the paper at hand."""
+    (boore,) = [m for m in methods.METHODS if m.method == "boore_2004"]
+
+    assert "not at hand" not in boore.note
+    assert "cell by cell" in boore.note
+    for words in ("mostly Holocene", "Pleistocene", "Mesozoic", "class C and D"):
+        assert words in boore.valid_range, words
+    assert "on average over many sites" in boore.valid_range
+
+
+def test_the_boore_2011_row_says_what_its_authors_advise_for_soil_sites() -> None:
+    """Boore, Thompson and Cadet (2011), p. 3051 and p. 3054."""
+    (boore,) = [m for m in methods.METHODS if m.method == "boore_2011"]
+
+    assert "soft sites" not in boore.note
+    assert "NEHRP class E sites (Vs30 under 180 m/s)" in boore.note
+    assert "NEHRP class E sites (Vs30 under 180 m/s)" in boore.valid_range
+    # The 29 % is the package's computation, in a sentence of its own.
+    assert "331.0 m/s" in boore.note
+    assert "257.2 m/s" in boore.note
+    assert "the package's own computation" in boore.note
+    # The authors' preferred weighting by depth, which the package does not do.
+    assert "p. 3054" in boore.note
+    assert "does not weight them" in boore.note
+
+
+def test_the_spt_correlations_cite_brandenbergs_journal_paper() -> None:
+    from geotech_extract.vs30 import spt_correlations
+
+    for text in (spt_correlations.__doc__, spt_correlations.brandenberg_2010.__doc__):
+        assert text is not None
+        words = " ".join(text.split())
+        assert "Soil Dynamics and Earthquake Engineering 30: 1026-1035" in words
+        assert "Table 4" in words

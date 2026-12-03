@@ -317,7 +317,16 @@ _VS30_INPUT = Table(
         Column(
             "readings_with_default_unit_weight",
             "INTEGER",
-            "Of a sounding: the readings kept that were given the default unit weight.",
+            "Of a sounding: the readings kept that were given the default unit "
+            "weight. The unit weight of a reading follows Robertson and Cabal "
+            "(2010), from the friction ratio and qt (qc where the reading has no "
+            "u2), as the old code (vs_calc) computed it and as secondary sources "
+            "give it (the paper itself was not seen). Where it cannot be computed "
+            "(no fs, or qc, fs or the resistance not above 0) the default of 1.9 x "
+            "9.81 kN/m3 stands, counted here; it is never taken below 14 kN/m3, "
+            "which is not counted. The total stress sums the unit weights, the "
+            "first reading's from the surface down to it, and the pore pressure "
+            "is hydrostatic below the water.",
         ),
         Column(
             "readings_without_pore_pressure",
@@ -337,7 +346,9 @@ _VS30_INPUT = Table(
             "tests_refused",
             "INTEGER",
             "Of a borehole: the tests used that were refused, counted at the N "
-            "of a refused test of the settings.",
+            "of a refused test of the settings (refused_test_n_value). A test with "
+            "no N and no word of refusal whose main drive's blows were counted "
+            "over less than 300 mm (the drive stopped short) counts as refused.",
         ),
         Column(
             "tests_with_n_50_or_more",
@@ -378,7 +389,10 @@ _VS30_INPUT = Table(
             "tests_in_layer_of_several_soils",
             "INTEGER",
             "Of a borehole: the tests used in a layer whose log names more than "
-            "one soil type.",
+            "one soil type. The finest of clay, silt, sand and gravel that the "
+            "layer names stands for it; where it names none of the four, the "
+            "first of its names in alphabetical order. Layers of a log that "
+            "share a top are one layer, naming the soils of all of them.",
         ),
         Column(
             "tests_in_a_gap_of_the_log",
@@ -635,8 +649,10 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             inputs.NOT_ENCOUNTERED: "The file says no groundwater was met: it is "
             "taken just below the deepest reading kept.",
             inputs.MODEL: "The file gives no depth of the groundwater (for a "
-            "sounding, nor says that none was met): the depth of a groundwater "
-            "model at the record, from the site context.",
+            "sounding, nor says that none was met): the depth of the groundwater "
+            "at the record by the NLM 2025 model (nlm_2025_gwl of the site "
+            "context), not by the other groundwater model the site context holds "
+            "(westerhoff_2018_gwl).",
             inputs.DEFAULT: "Neither the file nor a model gives one: the default "
             "depth of the settings.",
         },

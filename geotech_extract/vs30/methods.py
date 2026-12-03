@@ -81,6 +81,15 @@ _ANDRUS_QT = (
     "Takes qt, and qc where a reading has no pore pressure, as the paper did for "
     "its data from cones without a pore pressure."
 )
+_CONE_STRESS = (
+    "The stresses are made from the readings: the unit weight of each by "
+    "Robertson and Cabal (2010), checked against secondary sources only (that "
+    "paper was not seen), 1.9 x 9.81 kN/m3 where it cannot be computed "
+    "(vs30_input.readings_with_default_unit_weight) and never less than 14 "
+    "kN/m3; the total stress summed reading by reading, the first reading's "
+    "weight from the surface down to it; the pore pressure hydrostatic below the "
+    "water."
+)
 _N60 = (
     "N60 is N times the energy ratio over 60 and the factors of Youd and Idriss "
     "(2001), Table 2, for the borehole's diameter (the nearest of its three "
@@ -156,7 +165,7 @@ METHODS: tuple[Method, ...] = (
         "an Ic of 1.19 to 4.00, from seismic CPT readings deeper than 3 m; all at "
         "10 m or less (McGann et al. 2014, a secondary source).",
         "Eq. 5 of the paper, with the age scaling factor of 1 for Holocene soils. "
-        f"{_ANDRUS_AGE} {_ANDRUS_IC} {_ANDRUS_QT}",
+        f"{_ANDRUS_AGE} {_ANDRUS_IC} {_ANDRUS_QT} {_CONE_STRESS}",
     ),
     Method(
         "andrus_2007_pleistocene",
@@ -170,7 +179,7 @@ METHODS: tuple[Method, ...] = (
         "Eq. 7 of the paper, with the scaling factor of 1.12 for Pleistocene "
         "soils: the fit to the Holocene and the Pleistocene data together, which "
         f"the paper prefers for Pleistocene deposits. {_ANDRUS_AGE} {_ANDRUS_IC} "
-        f"{_ANDRUS_QT}",
+        f"{_ANDRUS_QT} {_CONE_STRESS}",
     ),
     Method(
         "andrus_2007_tertiary_cooper_marl",
@@ -198,7 +207,7 @@ METHODS: tuple[Method, ...] = (
         "resistance and the soil behaviour type index are by the paper's eq. [5] "
         "to [7], iterated, with no limit on the stress normalisation (the paper "
         "has none). Needs pore pressure: a sounding with none gets no estimate by "
-        "it.",
+        f"it. {_CONE_STRESS}",
     ),
     Method(
         "hegazy_mayne_2006",
@@ -218,7 +227,7 @@ METHODS: tuple[Method, ...] = (
         "factor limited at 1.7 at the second and third steps (Youd and Idriss "
         "2001). The first step has no limit, so the equation gives very large "
         "velocities within a centimetre or so of the surface; velocities outside "
-        "the step's bounds are not used. Needs no pore pressure.",
+        f"the step's bounds are not used. Needs no pore pressure. {_CONE_STRESS}",
     ),
     Method(
         "brandenberg_2010",
@@ -290,13 +299,17 @@ METHODS: tuple[Method, ...] = (
         _BOORE_2004,
         THE_PAPER,
         "A profile whose deepest reading lies from 10 m to short of 30 m (a row of "
-        "Table 2 for each whole metre). Fitted to 135 boreholes in California that reach at "
-        "least 30 m, mostly of Holocene and then of Pleistocene soils.",
-        "Table 2 of the paper, for a profile that reaches 10 m and not 30 m; the "
-        "row of the whole metres of the profile's depth. Fitted to 135 "
-        "Californian boreholes. The tables were checked against the papers when "
-        "the audit was written; the papers were not at hand when the code was "
-        f"reviewed. {_STAIRCASE} {_DEVIATION_THROUGH_THE_RELATION}",
+        "Table 2 for each whole metre). Fitted to 135 boreholes in California that "
+        "reach at least 30 m; the formations near the surface are mostly "
+        "Holocene, then Pleistocene, with a few sites of highly weathered "
+        "Mesozoic rock (p. 594). The paper says that its analysis is dominated by "
+        "NEHRP class C and D sites, that its methods might not work as well for "
+        "class E or class B sites, and that they give the right Vs30 on average "
+        "over many sites, not for any one site (p. 596).",
+        "Table 2 (p. 594) of the paper, for a profile that reaches 10 m and not 30 "
+        "m; the row of the whole metres of the profile's depth. The table, as that "
+        "of Boore, Thompson and Cadet (2011), has been read against the paper "
+        f"cell by cell. {_STAIRCASE} {_DEVIATION_THROUGH_THE_RELATION}",
     ),
     Method(
         "boore_2011",
@@ -307,16 +320,23 @@ METHODS: tuple[Method, ...] = (
         "3046-3059.",
         THE_PAPER,
         "A profile whose deepest reading lies from 5 m to short of 30 m (a row of "
-        "Table 2 for each whole metre). Fitted to KiK-net profiles in Japan, without regard to "
-        "site class, mostly on rock or rock-like sites. At NEHRP class E sites "
-        "the Vs30 is lower than it predicts, by a factor of about 0.6 at 5 m and "
-        "0.7 at 10 m.",
-        "Eq. 2 and Table 2 of Boore, Thompson and Cadet (2011), for a profile that "
-        "reaches 5 m and not 30 m. Fitted to Japanese KiK-net sites, mostly rock "
-        "or rock-like; the paper says it over-predicts soft sites (by a factor of "
-        "about 1/0.6 at 5 m), and from a 10 m profile at 200 m/s it gives about "
-        "29 % more than Boore 2004. Both are computed and labelled; neither is "
-        f"fitted to New Zealand. {_STAIRCASE} {_DEVIATION_THROUGH_THE_RELATION}",
+        "Table 2 for each whole metre). Fitted to KiK-net profiles in Japan, "
+        "without regard to site class, mostly on rock or rock-like sites. At NEHRP "
+        "class E sites (Vs30 under 180 m/s) the Vs30 is lower than it predicts, by "
+        "a factor of about 0.6 at 5 m and 0.7 at 10 m.",
+        "Eq. 2 and Table 2 (p. 3051) of Boore, Thompson and Cadet (2011), for a "
+        "profile that reaches 5 m and not 30 m. Fitted to Japanese KiK-net sites, "
+        "mostly rock or rock-like; the paper says that the Vs30 of NEHRP class E "
+        "sites (Vs30 under 180 m/s) is lower than it predicts, by a factor of "
+        "about 0.6 at 5 m. From a profile of 200 m/s to 10 m it gives 331.0 m/s "
+        "where Boore 2004 gives 257.2 m/s, about 29 % more: that is the package's "
+        "own computation, not the paper's. For the stations of Japan's K-NET, "
+        "mostly on soil, the authors prefer a weighting of the estimates by their "
+        "equations and by those of Boore 2004 by the depth of the profile (p. "
+        "3054): theirs alone at 10 m or less, Boore 2004's alone at 20 m, "
+        "linearly between. The package does not weight them: it gives both, "
+        "labelled. Neither is fitted to New Zealand. "
+        f"{_STAIRCASE} {_DEVIATION_THROUGH_THE_RELATION}",
     ),
 )
 """The methods: the CPT correlations, the SPT correlations and the Vs30
