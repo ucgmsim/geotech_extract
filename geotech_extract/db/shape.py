@@ -1313,6 +1313,13 @@ _RECORD_PLACE_NAME = Table(
     key=("record_id",),
 )
 
+PLACE_COLUMNS = tuple(
+    column.name for column in _RECORD_PLACE_NAME.columns if column.name != "record_id"
+)
+"""The names of the place of a record, from the widest to the narrowest: the
+columns of ``record_place_name`` beside the record. The record index has a
+column of each."""
+
 _MODEL = Table(
     "model",
     "A model of which this database holds the value at each record.",

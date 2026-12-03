@@ -1120,15 +1120,10 @@ def place_names(con: sqlite3.Connection) -> pd.DataFrame:
     ReadError
         If the connection has no site context.
     """
-    names = [
-        column.name
-        for column in shape.table("record_place_name").columns
-        if column.name != "record_id"
-    ]
     return _frame(
         con,
         "SELECT r.record_id, r.source, r.source_record_id,"
-        f" {', '.join(f'p.{name}' for name in names)} FROM main.record r"
+        f" {', '.join(f'p.{name}' for name in shape.PLACE_COLUMNS)} FROM main.record r"
         f" JOIN {_context(con)}.record_place_name p USING (record_id)"
         " ORDER BY r.record_id",
     )

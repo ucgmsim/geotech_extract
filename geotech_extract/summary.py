@@ -49,11 +49,6 @@ _OF_THE_BOREHOLE = {
 """The columns of the summary that are of a record's borehole, each with
 the column of ``borehole`` it is."""
 
-_PLACE_NAMES = tuple(
-    column.name
-    for column in shape.table("record_place_name").columns
-    if column.name != "record_id"
-)
 CARRIED = (
     "TypeDisplay",
     "Northings",
@@ -91,7 +86,7 @@ COLUMNS = (
     *VALUE_COLUMNS,
     *_OF_THE_BOREHOLE,
     "source_files",
-    *_PLACE_NAMES,
+    *shape.PLACE_COLUMNS,
     *(model.name for model in shape.MODELS),
     *CARRIED,
 )
@@ -334,7 +329,7 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
             row["source_files"] = "; ".join(dict.fromkeys(files)) or None
             if record_id in names:
                 row.update(
-                    {column: names[record_id][column] for column in _PLACE_NAMES}
+                    {column: names[record_id][column] for column in shape.PLACE_COLUMNS}
                 )
             if record_id in models:
                 row.update(

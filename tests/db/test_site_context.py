@@ -250,4 +250,4 @@ def test_the_word_for_no_name_is_the_one_the_index_writes() -> None:
     from geotech_extract.context import location
 
     assert site_context.NOT_NAMED == location.UNCLASSIFIED
-    assert list(site_context.PLACE_COLUMNS) == location.LOCATION_COLUMNS
+    assert list(shape.PLACE_COLUMNS) == location.LOCATION_COLUMNS

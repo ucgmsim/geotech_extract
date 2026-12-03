@@ -21,14 +21,6 @@ from geotech_extract.fileio import atomic_path, sha256_file
 NOT_NAMED = "unclassified"
 """The word the record index writes where the boundaries give no name."""
 
-PLACE_COLUMNS = tuple(
-    column.name
-    for column in shape.table("record_place_name").columns
-    if column.name != "record_id"
-)
-"""The names of a place, from the widest to the narrowest; the record index
-has a column of each."""
-
 
 def _name(cell: object) -> str | None:
     """Give a place name of the index, or None where it gives none.
@@ -130,7 +122,7 @@ def build(
     places, values = [], []
     for row in rows.to_dict("records"):
         record_id = records[int(row["nzgd_id"])].record_id
-        names = [_name(row.get(column)) for column in PLACE_COLUMNS]
+        names = [_name(row.get(column)) for column in shape.PLACE_COLUMNS]
         if any(name is not None for name in names):
             places.append((record_id, *names))
         for model in models:
