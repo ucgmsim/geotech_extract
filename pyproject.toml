@@ -102,7 +102,6 @@ known-first-party = ["geotech_extract"]
 "geotech_extract/borehole/**.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
 "geotech_extract/cpt/**.py" = ["E722", "RUF015", "SIM102"]
 "tests/context/test_build.py" = ["ANN001"]
-"tests/context/test_io_utils.py" = ["ANN001"]
 "tests/context/test_rasters.py" = ["ANN001"]
 
 [tool.ty.src]

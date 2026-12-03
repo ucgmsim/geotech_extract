@@ -10,6 +10,7 @@ from natsort import natsorted
 from tqdm import tqdm
 
 from geotech_extract.cpt import record
+from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import CptParameters
 from geotech_extract.pools import worker_pool
 
@@ -62,7 +63,7 @@ def extract_traces(
     sheets_path.parent.mkdir(parents=True, exist_ok=True)
     with (
         worker_pool(os.cpu_count() if workers is None else workers) as pool,
-        sheets_path.open("w", newline="", encoding="utf-8") as report,
+        writing_text(sheets_path) as report,
     ):
         writer = csv.DictWriter(report, fieldnames=record.REPORT_COLUMNS)
         writer.writeheader()

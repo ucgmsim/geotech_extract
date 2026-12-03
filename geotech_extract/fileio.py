@@ -1,4 +1,4 @@
-"""Safe file writes and moves, and file hashing.
+"""Safe file writes and moves, a name's own state, empty folders, and file hashing.
 
 A name that must not be replaced is given its file by a hard link
 (``os.link``), which fails if the name exists, also when it appeared a
@@ -15,6 +15,7 @@ import secrets
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TextIO
 
 _CHUNK_BYTES = 1 << 20
 
@@ -77,6 +78,92 @@ def atomic_path(
     finally:
         temporary_path.unlink(missing_ok=True)
     flush_folder(final_path.parent)
+
+
+@contextmanager
+def writing_text(
+    final_path: Path, *, encoding: str | None = "utf-8"
+) -> Generator[TextIO, None, None]:
+    """Write a text file so that readers only ever see it complete.
+
+    The file is written through :func:`atomic_path`: it takes its name only
+    when the block ends without an error, and a block that fails leaves the
+    file that was there, or none.
+
+    Parameters
+    ----------
+    final_path : Path
+        Where the finished file must end up; its folder exists.
+    encoding : str or None, default "utf-8"
+        The encoding of the text; None for the locale's.
+
+    Yields
+    ------
+    TextIO
+        The temporary file, opened to write text with line ends as written
+        (``newline=""``, as the ``csv`` module wants), closed when the block
+        ends.
+    """
+    with (
+        atomic_path(final_path) as temporary,
+        temporary.open("w", newline="", encoding=encoding) as stream,
+    ):
+        yield stream
+
+
+def lstat_or_none(path: Path) -> os.stat_result | None:
+    """Read a name's own state, a symbolic link not followed.
+
+    Parameters
+    ----------
+    path : Path
+        The name.
+
+    Returns
+    -------
+    os.stat_result or None
+        Its state; None if nothing has that name (``FileNotFoundError``, or
+        ``NotADirectoryError`` for a name under a file).
+
+    Raises
+    ------
+    OSError
+        If the state cannot be read for another reason.
+    """
+    try:
+        return os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def remove_if_empty(folder: Path) -> bool:
+    """Remove a folder if it holds nothing.
+
+    The folder is looked into, and removed only if it showed no entry. Its
+    parent is not flushed: a caller that needs the removal kept flushes it.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder.
+
+    Returns
+    -------
+    bool
+        True if it was removed; False if it holds an entry.
+
+    Raises
+    ------
+    OSError
+        As ``os.scandir`` and ``os.rmdir`` raise it: if the folder is not
+        there, is no folder, cannot be read, or gained an entry between the
+        look and the removal.
+    """
+    with os.scandir(folder) as entries:
+        if next(entries, None) is not None:
+            return False
+    os.rmdir(folder)
+    return True
 
 
 def move_new(source: Path, target: Path) -> None:

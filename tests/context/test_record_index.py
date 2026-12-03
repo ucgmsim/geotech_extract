@@ -7,7 +7,7 @@ import pytest
 
 from geotech_extract.context import build
 from geotech_extract.context.rasters import ModelRasters
-from geotech_extract.context.record_index import build_record_index
+from geotech_extract.context.record_index import build_record_index, write_csv_gz
 from tests.context.synthetic import INSIDE, OUTSIDE, write_boundaries, write_raster
 
 
@@ -267,3 +267,39 @@ def test_a_record_may_not_disappear_from_an_existing_index(inputs: Inputs) -> No
         inputs.build()
 
     assert inputs.index.read_bytes() == index_before
+
+
+def test_a_gzipped_csv_reads_back_equal_to_the_frame(tmp_path: Path) -> None:
+    frame = pd.DataFrame({"nzgd_id": [1, 2], "region": ["Canterbury", "unclassified"]})
+    out = tmp_path / "x.csv.gz"
+    write_csv_gz(frame, out)
+    assert pd.read_csv(out).equals(frame)
+    # Compressed, though the temporary file's name did not say so.
+    assert out.read_bytes()[:2] == b"\x1f\x8b"
+
+
+def test_a_gzipped_csv_written_over_replaces_it_and_leaves_nothing_else(
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "x.csv.gz"
+    write_csv_gz(pd.DataFrame({"a": [1]}), out)
+    write_csv_gz(pd.DataFrame({"a": [2]}), out)
+    assert pd.read_csv(out)["a"].tolist() == [2]
+    assert list(tmp_path.iterdir()) == [out]
+
+
+def test_a_gzipped_csv_that_fails_leaves_the_old_file_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "x.csv.gz"
+    write_csv_gz(pd.DataFrame({"a": [1]}), out)
+
+    def fail(self: pd.DataFrame, *args: object, **kwargs: object) -> None:
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(pd.DataFrame, "to_csv", fail)
+    with pytest.raises(OSError, match="the disk is full"):
+        write_csv_gz(pd.DataFrame({"a": [2]}), out)
+    monkeypatch.undo()
+    assert pd.read_csv(out)["a"].tolist() == [1]
+    assert list(tmp_path.iterdir()) == [out]

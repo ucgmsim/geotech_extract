@@ -31,6 +31,7 @@ from geotech_extract.cpt.supplemental import (
     Choice,
     Finding,
 )
+from geotech_extract.fileio import writing_text
 from geotech_extract.pools import worker_pool
 
 _LOG = logging.getLogger(__name__)
@@ -147,9 +148,9 @@ def extract_supplemental_values(
     examples: dict[tuple[str, str], list[str]] = {}
     with (
         worker_pool(os.cpu_count() if workers is None else workers) as pool,
-        values_path.open("w", newline="", encoding="utf-8") as values_file,
-        findings_path.open("w", newline="", encoding="utf-8") as findings_file,
-        record_values_path.open("w", newline="", encoding="utf-8") as records_file,
+        writing_text(values_path) as values_file,
+        writing_text(findings_path) as findings_file,
+        writing_text(record_values_path) as records_file,
     ):
         values = csv.writer(values_file)
         findings = csv.writer(findings_file)
@@ -168,7 +169,7 @@ def extract_supplemental_values(
                     records[key].append(record_id)
                     if len(examples.setdefault(key, [])) < _EXAMPLES:
                         examples[key].append(f"{record_id}:{where}")
-    with unread_path.open("w", newline="", encoding="utf-8") as unread_file:
+    with writing_text(unread_path) as unread_file:
         unread = csv.writer(unread_file)
         unread.writerow(UNREAD_COLUMNS)
         for key in sorted(cells, key=lambda key: (-len(records[key]), key)):

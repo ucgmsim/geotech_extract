@@ -102,7 +102,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from geotech_extract.credentials import redact
-from geotech_extract.fileio import flush_folder, move_new
+from geotech_extract.fileio import (
+    flush_folder,
+    lstat_or_none,
+    move_new,
+    remove_if_empty,
+)
 from geotech_extract.sync import folder, model
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
@@ -478,25 +483,6 @@ def _checked(seq: int, action: Action, run: Run, root: Path) -> _Move:
     return _Move(seq, action, action.source, target)
 
 
-def _lstat(path: Path) -> os.stat_result | None:
-    """Read a name's own state, not following a link.
-
-    Parameters
-    ----------
-    path : Path
-        The name.
-
-    Returns
-    -------
-    os.stat_result or None
-        Its state; None if nothing has that name.
-    """
-    try:
-        return os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-
-
 def _look(
     path: Path, where: str, named: str, record_id: int | None
 ) -> os.stat_result | None:
@@ -525,7 +511,7 @@ def _look(
         permission).
     """
     try:
-        return _lstat(path)
+        return lstat_or_none(path)
     except OSError as error:
         raise ApplyStop(
             f"{named}: {where} cannot be read: {error}; nothing was moved",
@@ -704,15 +690,15 @@ def _made_quietly(steps: list[_Step]) -> int:
             Whether its target is there.
         """
         try:
-            return _lstat(step.target_path) is not None
+            return lstat_or_none(step.target_path) is not None
         except OSError:
             return False
 
     for index in range(len(steps) - 1, -1, -1):
         step = steps[index]
         try:
-            source = _lstat(step.source_path)
-            target = _lstat(step.target_path)
+            source = lstat_or_none(step.source_path)
+            target = lstat_or_none(step.target_path)
         except OSError:
             continue
         if (
@@ -1704,7 +1690,7 @@ def _append(manifest: Path, lines: list[str]) -> None:
     lines : list[str]
         The lines, each with its line break.
     """
-    new = _lstat(manifest) is None or manifest.stat().st_size == 0
+    new = lstat_or_none(manifest) is None or manifest.stat().st_size == 0
     header = "\t".join(MANIFEST_HEADER) + "\n" if new else ""
     data = memoryview((header + "".join(lines)).encode("utf-8"))
     descriptor = os.open(
@@ -1730,11 +1716,8 @@ def _remove_if_empty(path: Path) -> None:
     """
     if path.is_symlink() or not path.is_dir():
         return
-    with os.scandir(path) as entries:
-        if next(entries, None) is not None:
-            return
-    os.rmdir(path)
-    flush_folder(path.parent)
+    if remove_if_empty(path):
+        flush_folder(path.parent)
 
 
 def _no_time() -> str:

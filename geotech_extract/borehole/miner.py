@@ -42,6 +42,7 @@ from geotech_extract.borehole.utils import (
     TextObject,
     hammer_label,
 )
+from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import worker_pool
 
@@ -1069,7 +1070,7 @@ def write_pages_report(
         for name in report.source_file.name.split("; ")
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as stream:
+    with writing_text(path) as stream:
         writer = csv.writer(stream)
         writer.writerow(PAGES_REPORT_COLUMNS)
         for report in sorted(

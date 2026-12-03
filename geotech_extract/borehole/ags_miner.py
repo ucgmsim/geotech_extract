@@ -69,6 +69,7 @@ from geotech_extract.borehole.utils import (
     hammer_label,
 )
 from geotech_extract.config import load_defaults
+from geotech_extract.fileio import atomic_path
 from geotech_extract.parameters import BoreholeParameters, borehole_parameters
 from geotech_extract.pools import worker_pool
 
@@ -1790,7 +1791,8 @@ def _consolidate_warning_files(warnings_dir: Path) -> None:
     )
 
     consolidated_file = warnings_dir / "all_spt_ags_extraction_status.csv"
-    consolidated_df.to_csv(consolidated_file, index=False)
+    with atomic_path(consolidated_file) as temporary:
+        consolidated_df.to_csv(temporary, index=False)
 
     # Clean up individual status files
     for status_file in status_files:
@@ -1970,7 +1972,8 @@ def mine_borehole_log(
     log_df = pd.DataFrame(log_rows, columns=LOG_COLUMNS)
     log_df.sort_values(by=["nzgd_id", "AGS_file_name"], inplace=True, ignore_index=True)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_df.to_csv(log_path, index=False)
+    with atomic_path(log_path) as temporary:
+        log_df.to_csv(temporary, index=False)
 
     # Python's sort is stable, so the readings of a file stay in the order
     # they were read.
@@ -1982,7 +1985,8 @@ def mine_borehole_log(
         groundwater_rows, columns=pd.Index(groundwater.REPORT_COLUMNS)
     )
     groundwater_path.parent.mkdir(parents=True, exist_ok=True)
-    groundwater_df.to_csv(groundwater_path, index=False)
+    with atomic_path(groundwater_path) as temporary:
+        groundwater_df.to_csv(temporary, index=False)
 
     if increments_path is not None:
         increment_rows = sorted(
@@ -1994,7 +1998,8 @@ def mine_borehole_log(
             increment_rows, columns=pd.Index(increments.REPORT_COLUMNS), dtype=object
         )
         increments_path.parent.mkdir(parents=True, exist_ok=True)
-        increments_df.to_csv(increments_path, index=False)
+        with atomic_path(increments_path) as temporary:
+            increments_df.to_csv(temporary, index=False)
 
     # Consolidate all warning files into a single file
     _consolidate_warning_files(warnings_dir)

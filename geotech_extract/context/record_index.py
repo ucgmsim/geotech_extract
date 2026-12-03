@@ -10,14 +10,29 @@ import geopandas as gpd
 import pandas as pd
 
 from geotech_extract.context import build
-from geotech_extract.context.io_utils import atomic_write_csv_gz
 from geotech_extract.context.location import LOCATION_COLUMNS, UNCLASSIFIED
 from geotech_extract.context.rasters import (
     MODEL_COLUMNS,
     ModelRasters,
     sample_model_columns,
 )
+from geotech_extract.fileio import atomic_path
 from geotech_extract.logs import say
+
+
+def write_csv_gz(frame: pd.DataFrame, path: Path) -> None:
+    """Write a frame to a gzipped CSV file, which takes its name only when whole.
+
+    Parameters
+    ----------
+    frame : pd.DataFrame
+        The frame; its index is not written.
+    path : Path
+        The file, its name ending in ``.csv.gz``. Its folder exists.
+    """
+    # The compression is named: the temporary file's name does not say it.
+    with atomic_path(path) as temporary:
+        frame.to_csv(temporary, index=False, compression="gzip")
 
 
 def build_record_index(
@@ -100,8 +115,8 @@ def build_record_index(
         changed = build.diff_raw_columns(prev, index_df)
 
     if len(new_rows):
-        atomic_write_csv_gz(sidecar, assignments_path)
-    atomic_write_csv_gz(index_df, index_path)
+        write_csv_gz(sidecar, assignments_path)
+    write_csv_gz(index_df, index_path)
 
     say(f"Wrote {index_path} ({len(index_df):,} rows).")
     say(f"Newly classified IDs appended to sidecar: {len(new_rows)}")

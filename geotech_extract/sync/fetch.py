@@ -75,7 +75,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from geotech_extract.fileio import move_new
+from geotech_extract.fileio import lstat_or_none, move_new, remove_if_empty
 from geotech_extract.sync import check, folder, model, record_links, stops
 from geotech_extract.sync.blobs import BlobError, Blobs
 from geotech_extract.sync.client import NotFound, NzgdApi
@@ -158,25 +158,6 @@ def _fetches(store: Store, run: Run) -> list[_Fetch]:
     return found
 
 
-def _state(path: Path) -> os.stat_result | None:
-    """Read a name's own state, a symbolic link not followed.
-
-    Parameters
-    ----------
-    path : Path
-        The name.
-
-    Returns
-    -------
-    os.stat_result or None
-        Its state; None if nothing has that name.
-    """
-    try:
-        return os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-
-
 def _is_folder(path: Path) -> bool:
     """Tell whether a name is a folder itself, not a symbolic link to one.
 
@@ -190,7 +171,7 @@ def _is_folder(path: Path) -> bool:
     bool
         True if it is a folder.
     """
-    state = _state(path)
+    state = lstat_or_none(path)
     return state is not None and stat.S_ISDIR(state.st_mode)
 
 
@@ -212,7 +193,7 @@ def _folder_or_none(layout: SourceLayout, path: Path) -> None:
         ``staging`` itself; the sweep at the start of the next call, for a
         folder in it.
     """
-    state = _state(path)
+    state = lstat_or_none(path)
     if state is not None and not stat.S_ISDIR(state.st_mode):
         named = f"{path.relative_to(layout.root).as_posix()} is not a folder but a"
         if path == layout.staging:
@@ -287,7 +268,7 @@ def staged(store: Store, run: Run, layout: SourceLayout) -> dict[int, Path]:
                 folders[each] = _is_folder(each)
         if not (folders[layout.staging] and folders[path.parent]):
             continue
-        state = _state(path)
+        state = lstat_or_none(path)
         if (
             state is not None
             and stat.S_ISREG(state.st_mode)
@@ -331,7 +312,7 @@ def sweep(store: Store, run: Run, layout: SourceLayout) -> int:
     """
     keep = set(staged(store, run, layout).values())
     _folder_or_none(layout, layout.staging)
-    if _state(layout.staging) is None:
+    if lstat_or_none(layout.staging) is None:
         return 0
     files: list[Path] = []
     folders: list[Path] = []
@@ -356,10 +337,7 @@ def sweep(store: Store, run: Run, layout: SourceLayout) -> int:
     for path in files:
         path.unlink()
     for path in sorted(folders, key=lambda path: len(path.parts), reverse=True):
-        with os.scandir(path) as entries:
-            empty = next(entries, None) is None
-        if empty:
-            path.rmdir()
+        remove_if_empty(path)
     if files:
         _log.info("swept %d files from staging", len(files))
     return len(files)
@@ -592,9 +570,9 @@ class _Phase:
         path = folder.resolve(self.layout.root, fetch.staged)
         for each in (self.layout.staging, path.parent):
             _folder_or_none(self.layout, each)
-            if _state(each) is None:
+            if lstat_or_none(each) is None:
                 each.mkdir()
-        if _state(path) is not None:
+        if lstat_or_none(path) is not None:
             self.note(
                 EVENT_NOT_FETCHED,
                 "its place in staging is taken; the next call's sweep clears it",

@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.credentials import redact
-from geotech_extract.fileio import flush_folder
+from geotech_extract.fileio import flush_folder, remove_if_empty
 from geotech_extract.sync import apply, backing, fetch, folder, model, rows
 from geotech_extract.sync.apply import ApplyStop, archive_place
 from geotech_extract.sync.compare import fields_digest
@@ -218,10 +218,8 @@ def _remove_empty_folders(mirror: Path) -> None:
     removed = 0
     for name in inside:
         try:
-            with os.scandir(mirror / name) as entries:
-                if next(entries, None) is not None:
-                    continue
-            os.rmdir(mirror / name)
+            if not remove_if_empty(mirror / name):
+                continue
         except OSError as error:
             _log.warning("the empty folder mirror/%s is left: %s", name, error)
             continue

@@ -7,7 +7,15 @@ from pathlib import Path
 import pytest
 
 from geotech_extract import fileio
-from geotech_extract.fileio import atomic_path, flush_folder, move_new, sha256_file
+from geotech_extract.fileio import (
+    atomic_path,
+    flush_folder,
+    lstat_or_none,
+    move_new,
+    remove_if_empty,
+    sha256_file,
+    writing_text,
+)
 
 
 def record_flushes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, set[str]]]:
@@ -293,3 +301,105 @@ def test_sha256_file_larger_than_one_chunk(tmp_path: Path) -> None:
     path = tmp_path / "big.bin"
     path.write_bytes(data)
     assert sha256_file(path) == hashlib.sha256(data).hexdigest()
+
+
+def test_a_text_file_is_written_whole_with_its_line_ends_as_written(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "report.csv"
+    path.write_text("old")
+    with writing_text(path) as stream:
+        stream.write("a,b\r\nü,2\n")
+        # The name keeps what was there until the block ends.
+        assert path.read_text() == "old"
+    assert path.read_bytes() == "a,b\r\nü,2\n".encode()
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_text_file_whose_block_fails_leaves_what_was_there(tmp_path: Path) -> None:
+    path = tmp_path / "report.csv"
+    path.write_text("old")
+    with pytest.raises(RuntimeError, match="stop"), writing_text(path) as stream:
+        stream.write("new")
+        raise RuntimeError("stop")
+    assert path.read_text() == "old"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_text_file_is_written_in_the_encoding_asked(tmp_path: Path) -> None:
+    path = tmp_path / "report.csv"
+    with writing_text(path, encoding="latin-1") as stream:
+        stream.write("ü")
+    assert path.read_bytes() == b"\xfc"
+
+
+def test_the_own_state_of_a_name_does_not_follow_a_link(tmp_path: Path) -> None:
+    target = tmp_path / "file"
+    target.write_text("x")
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "nowhere")
+
+    state = lstat_or_none(link)
+    assert state is not None
+    assert stat.S_ISLNK(state.st_mode)
+    file_state = lstat_or_none(target)
+    assert file_state is not None
+    assert stat.S_ISREG(file_state.st_mode)
+
+
+def test_a_name_that_is_not_there_has_no_state(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("x")
+    assert lstat_or_none(tmp_path / "nowhere") is None
+    # A name under a file.
+    assert lstat_or_none(tmp_path / "file" / "inside") is None
+
+
+def test_a_name_whose_state_cannot_be_read_is_not_taken_for_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_path: object) -> os.stat_result:
+        raise PermissionError(errno.EACCES, "refused")
+
+    monkeypatch.setattr(fileio.os, "lstat", refuse)
+    with pytest.raises(PermissionError):
+        lstat_or_none(tmp_path)
+
+
+def test_an_empty_folder_is_removed(tmp_path: Path) -> None:
+    folder = tmp_path / "empty"
+    folder.mkdir()
+    assert remove_if_empty(folder) is True
+    assert not folder.exists()
+
+
+def test_a_folder_that_holds_anything_is_left(tmp_path: Path) -> None:
+    folder = tmp_path / "full"
+    folder.mkdir()
+    (folder / "inner").mkdir()
+    assert remove_if_empty(folder) is False
+    assert (folder / "inner").is_dir()
+
+
+def test_a_folder_that_is_not_there_or_no_folder_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(FileNotFoundError):
+        remove_if_empty(tmp_path / "nowhere")
+    with pytest.raises(NotADirectoryError):
+        remove_if_empty(tmp_path / "file")
+
+
+def test_a_folder_that_gains_an_entry_after_the_look_is_not_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "racing"
+    folder.mkdir()
+    real_rmdir = os.rmdir
+
+    def an_entry_comes_first(path: Path) -> None:
+        (Path(path) / "late").write_text("x")
+        real_rmdir(path)
+
+    monkeypatch.setattr(fileio.os, "rmdir", an_entry_comes_first)
+    with pytest.raises(OSError, match="not empty"):
+        remove_if_empty(folder)
+    assert (folder / "late").exists()

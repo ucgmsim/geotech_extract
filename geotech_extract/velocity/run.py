@@ -18,6 +18,7 @@ from tqdm import tqdm
 from geotech_extract.dilatometer import ags
 from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
 from geotech_extract.dilatometer.run import RECORD_TYPE as DILATOMETER_RECORD
+from geotech_extract.fileio import atomic_path
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import worker_pool
 from geotech_extract.sounding_names import sheet_relation
@@ -497,4 +498,5 @@ def extract_velocity_profiles(
         (measurements_path, measurement_frame),
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
-        frame.to_csv(path, index=False)
+        with atomic_path(path) as temporary:
+            frame.to_csv(temporary, index=False)

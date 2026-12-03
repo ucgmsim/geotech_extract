@@ -31,6 +31,7 @@ import stat
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
+from geotech_extract.fileio import lstat_or_none
 from geotech_extract.sync import folder, model
 from geotech_extract.sync.apply import archive_place
 from geotech_extract.sync.errors import SyncStop
@@ -51,11 +52,8 @@ def regular(path: Path) -> os.stat_result | None:
     os.stat_result or None
         Its state; None if nothing is there, or it is not a regular file.
     """
-    try:
-        state = os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    return state if stat.S_ISREG(state.st_mode) else None
+    state = lstat_or_none(path)
+    return state if state is not None and stat.S_ISREG(state.st_mode) else None
 
 
 def digest(path: Path) -> tuple[int, str] | None:
