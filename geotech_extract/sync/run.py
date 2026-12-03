@@ -111,7 +111,6 @@ from geotech_extract.sync import (
 )
 from geotech_extract.sync.blobs import Blobs
 from geotech_extract.sync.client import NzgdApi
-from geotech_extract.sync.common import ABANDONED_BY_HAND
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
 from geotech_extract.sync.layout import (
     SourceLayout,
@@ -122,27 +121,9 @@ from geotech_extract.sync.layout import (
 from geotech_extract.sync.listing import list_all
 from geotech_extract.sync.model import Action, Run
 from geotech_extract.sync.store import Store, StoreError
-from geotech_extract.sync.take_up import (
-    ABANDON_COMMAND,
-    ABANDONED_AFTER,
-    EVENT_ABANDONED,
-    EVENT_TYPES_CHANGED,
-    EVENT_TYPES_DIFFER,
-)
+from geotech_extract.sync.take_up import ABANDON_COMMAND
 from geotech_extract.sync.transport import Transport
 from geotech_extract.workspace import Workspace
-
-__all__ = [
-    "ABANDONED_AFTER",
-    "ABANDONED_BY_HAND",
-    "ABANDON_COMMAND",
-    "EVENT_ABANDONED",
-    "EVENT_TYPES_CHANGED",
-    "EVENT_TYPES_DIFFER",
-    "run",
-]
-"""The command, and the names of the rule of taking up (kept here, where they
-were before :mod:`~geotech_extract.sync.take_up` held the rule)."""
 
 _log = logging.getLogger(__name__)
 

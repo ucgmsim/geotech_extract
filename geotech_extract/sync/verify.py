@@ -113,10 +113,6 @@ from geotech_extract.sync.transport import Transport
 from geotech_extract.sync.verify_report import EVENT_RECORD_CHECKED
 from geotech_extract.workspace import Workspace
 
-__all__ = ["EVENT_RECORD_CHECKED", "RECORDS_AT_A_TIME", "abandon", "verify"]
-"""The commands, how many records a pass reads at a time, and the kind of its event
-of a record (kept in :mod:`~geotech_extract.sync.verify_report`, which counts it)."""
-
 _log = logging.getLogger(__name__)
 
 RECORDS_AT_A_TIME = 1000

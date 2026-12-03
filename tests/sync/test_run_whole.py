@@ -41,6 +41,7 @@ from geotech_extract.sync import (
     folder,
     model,
     stops,
+    take_up,
 )
 from geotech_extract.sync import plan as sync_plan
 from geotech_extract.sync import run as sync_run
@@ -1340,7 +1341,7 @@ def test_a_run_at_apply_is_taken_up_with_no_key_and_its_own_types(
     assert site.runs() == [(1, model.DONE, "")]
     assert len(_tree(site.layout.mirror)) == 8
     kinds = site.kinds(1)
-    assert sync_run.EVENT_TYPES_DIFFER in kinds
+    assert take_up.EVENT_TYPES_DIFFER in kinds
     log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
     assert "the configured types are now BH, which the next run keeps" in log
 
@@ -1467,8 +1468,8 @@ def test_abandon_ends_a_run_at_fetch_and_the_next_run_empties_staging(
     site.run(abandon=True)
 
     assert (len(site.nzgd.requests), len(site.files.requests)) == asked
-    assert site.runs() == [(1, model.STOPPED, sync_run.ABANDONED_BY_HAND)]
-    assert sync_run.ABANDONED_BY_HAND in site.kinds(1)
+    assert site.runs() == [(1, model.STOPPED, common.ABANDONED_BY_HAND)]
+    assert common.ABANDONED_BY_HAND in site.kinds(1)
     line = capsys.readouterr().out
     assert line.startswith(f"run {site.run_name(1)} abandoned at phase fetch")
     assert "The run is ended" in _flat(site.report(1))
@@ -1845,7 +1846,7 @@ def test_a_run_at_its_plan_24_hours_old_is_ended_and_a_new_one_lists_again(
 
     assert site.runs() == [(1, model.STOPPED, "abandoned"), (2, model.PLAN, "")]
     assert "/Investigation" in site.api_paths(asked)
-    assert site.kinds(2)[0] == sync_run.EVENT_ABANDONED
+    assert site.kinds(2)[0] == take_up.EVENT_ABANDONED
 
 
 # A record broken for good stops a run once (the ruling on task 9's review).
