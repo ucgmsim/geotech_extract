@@ -460,3 +460,23 @@ def test_whether_a_unit_holds_cannot_be_told_without_both_b_and_p1() -> None:
 
     assert _held(without_p1, 40.0) == ([], False)
     assert _held(readings, None) == ([], False)
+
+
+@pytest.mark.parametrize(("unit", "named"), [("ft", "ft"), ("", "none")])
+def test_a_depth_of_an_unknown_unit_is_refused_with_the_unit_named(
+    unit: str, named: str
+) -> None:
+    depth = Finding("predrill_depth", 1.5, labels.STATED, "Pre-Drill:", "1.5", 3, 0)
+
+    refused = setup.refused_for_its_unit(depth, unit)
+
+    assert refused == Finding(
+        "predrill_depth",
+        None,
+        labels.REFUSED,
+        "Pre-Drill:",
+        "1.5",
+        3,
+        0,
+        f"its unit is not known: {named}",
+    )

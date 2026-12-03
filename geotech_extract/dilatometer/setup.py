@@ -217,12 +217,7 @@ def read_information(grid: Grid) -> Details | None:
                 continue
             unit = text_of(cell_at(row, 2))
             if finding.value is not None and unit.lower() != _UNIT_OF_A_DEPTH:
-                finding = dataclasses.replace(
-                    finding,
-                    value=None,
-                    kind=labels.REFUSED,
-                    note=f"its unit is not known: {unit or 'none'}",
-                )
+                finding = refused_for_its_unit(finding, unit)
             elif level and finding.value == 0:
                 finding = dataclasses.replace(
                     finding,
@@ -449,6 +444,29 @@ def units_that_hold(
         )
     ]
     return holding, gives_p1(readings, 0.0) is not None and not holding
+
+
+def refused_for_its_unit(finding: Finding, unit: str) -> Finding:
+    """Refuse a depth whose unit is not known.
+
+    Parameters
+    ----------
+    finding : Finding
+        A depth that has a value.
+    unit : str
+        The unit the file states for it.
+
+    Returns
+    -------
+    Finding
+        The finding without its value, refused, its note naming the unit.
+    """
+    return dataclasses.replace(
+        finding,
+        value=None,
+        kind=labels.REFUSED,
+        note=f"its unit is not known: {unit or 'none'}",
+    )
 
 
 def calibrations_borne_out(

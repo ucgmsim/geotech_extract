@@ -356,12 +356,7 @@ def _in_metres(finding: Finding | None, unit: str) -> Finding | None:
     """
     if finding is None or finding.value is None or unit.lower() == "m":
         return finding
-    return dataclasses.replace(
-        finding,
-        value=None,
-        kind=labels.REFUSED,
-        note=f"its unit is not known: {unit or 'none'}",
-    )
+    return setup.refused_for_its_unit(finding, unit)
 
 
 def _findings(test: AgsTest) -> tuple[Finding, ...]:
