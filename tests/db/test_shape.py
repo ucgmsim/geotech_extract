@@ -121,6 +121,14 @@ def test_each_kind_of_test_names_its_table_and_the_column_of_its_id() -> None:
         assert (("finding", "test_kind", test.kind) in shape.WORDS) == test.has_findings
 
 
+def test_a_kind_of_test_is_found_by_its_word() -> None:
+    for test in shape.TESTS:
+        assert shape.kind_of_test(test.kind) is test
+    assert shape.kind_of_test("velocity_profile").id_column == "velocity_profile_id"
+    with pytest.raises(KeyError):
+        shape.kind_of_test("record")
+
+
 def test_the_tables_of_the_design_are_all_declared() -> None:
     assert {table.name for table in shape.TABLES} == {
         "record",

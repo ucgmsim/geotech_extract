@@ -7,12 +7,26 @@ record's files is one test too. No record is merged because its dilatometer
 tests are those of another, and no test is left out for its data.
 """
 
-from collections import defaultdict
-
 from geotech_extract.curate import identical
 from geotech_extract.curate.picture import Dilatometer
 from geotech_extract.curate.state import DILATOMETER, State
 from geotech_extract.db import shape
+
+
+def _content(test: Dilatometer) -> tuple:
+    """Give what two dilatometer tests are the same by.
+
+    Parameters
+    ----------
+    test : Dilatometer
+        A test.
+
+    Returns
+    -------
+    tuple
+        Its readings.
+    """
+    return test.readings
 
 
 def consolidate(state: State) -> None:
@@ -32,32 +46,9 @@ def consolidate(state: State) -> None:
     record's own before one that came by a merge, then the first in the
     order of the source.
     """
-    for record in state.records_with(DILATOMETER):
-        same: dict[tuple, list[Dilatometer]] = defaultdict(list)
-        for test in state.dilatometers_of(record.record_id):
-            same[test.readings].append(test)
-        for copies in same.values():
-            own = {
-                test.dilatometer_id: state.is_own((DILATOMETER, test.dilatometer_id))
-                for test in copies
-            }
-            stands, *others = sorted(
-                copies,
-                key=lambda test: (
-                    test.source_kind != shape.FILE_OF_THE_INVESTIGATION,
-                    not own[test.dilatometer_id],
-                ),
-            )
-            for test in others:
-                both_its_own = own[test.dilatometer_id] and own[stands.dilatometer_id]
-                state.fold(
-                    (DILATOMETER, test.dilatometer_id),
-                    stands.dilatometer_id,
-                    shape.SAME_DILATOMETER_TEST_IN_ONE_RECORD
-                    if both_its_own
-                    else shape.SAME_TEST_IN_A_MERGED_RECORD,
-                    {},
-                )
+    identical.fold_copies(
+        state, DILATOMETER, _content, shape.SAME_DILATOMETER_TEST_IN_ONE_RECORD
+    )
 
 
 def same_in_two_records(state: State) -> list[dict]:
@@ -77,12 +68,4 @@ def same_in_two_records(state: State) -> list[dict]:
         B and C and the corrected pressures, reading for reading. Both
         tests stand.
     """
-    return identical.same_in_two_records(
-        state,
-        DILATOMETER,
-        (
-            (record.record_id, test.dilatometer_id, test.readings, len(test.readings))
-            for record in state.records_with(DILATOMETER)
-            for test in state.dilatometers_of(record.record_id)
-        ),
-    )
+    return identical.same_in_two_records(state, DILATOMETER, _content)

@@ -248,7 +248,7 @@ class State:
             key=lambda sheet: self._sheet_order[sheet.key],
         )
 
-    def _of(self, kind: str, record_id: int) -> list[Any]:
+    def of(self, kind: str, record_id: int) -> list[Any]:
         """Give the tests of a kind with an id of their own that a record holds now.
 
         Parameters
@@ -281,7 +281,7 @@ class State:
         list[Hole]
             Those that stand, in the order of the source.
         """
-        return self._of(BOREHOLE, record_id)
+        return self.of(BOREHOLE, record_id)
 
     def profiles_of(self, record_id: int) -> list[Profile]:
         """Give the velocity profiles a record holds now.
@@ -297,7 +297,7 @@ class State:
             Those that stand, in the order of the source: by file and
             sheet, then by column.
         """
-        return self._of(PROFILE, record_id)
+        return self.of(PROFILE, record_id)
 
     def dilatometers_of(self, record_id: int) -> list[Dilatometer]:
         """Give the dilatometer tests a record holds now.
@@ -313,7 +313,7 @@ class State:
             Those that stand, in the order of the source: by file and
             sheet, then by the name and the push of the test.
         """
-        return self._of(DILATOMETER, record_id)
+        return self.of(DILATOMETER, record_id)
 
     def sounding(self, cpt_id: int) -> Sheet:
         """Give the sheet of a sounding.
@@ -358,8 +358,7 @@ class State:
             ]
         if kind in self._held:
             return [
-                (kind, getattr(test, _ID_OF[kind]))
-                for test in self._of(kind, record_id)
+                (kind, getattr(test, _ID_OF[kind])) for test in self.of(kind, record_id)
             ]
         raise ValueError(f"unknown kind {kind!r} of a test")
 

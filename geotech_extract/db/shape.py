@@ -100,6 +100,30 @@ KINDS_OF_ID = tuple(ID_RANGES)
 KINDS_OF_TEST = tuple(test.kind for test in TESTS)
 KINDS_OF_TEST_WITH_FINDINGS = tuple(test.kind for test in TESTS if test.has_findings)
 
+_TEST_OF = {test.kind: test for test in TESTS}
+
+
+def kind_of_test(kind: str) -> KindOfTest:
+    """Give a kind of test by its word.
+
+    Parameters
+    ----------
+    kind : str
+        One of ``KINDS_OF_TEST``.
+
+    Returns
+    -------
+    KindOfTest
+        The kind.
+
+    Raises
+    ------
+    KeyError
+        If no kind of test has the word.
+    """
+    return _TEST_OF[kind]
+
+
 FILE_OF_THE_INVESTIGATION = "file of the investigation"
 AGS_FILE = "AGS file"
 AGS_FILE_DIGITISED = "AGS file digitised by the source"

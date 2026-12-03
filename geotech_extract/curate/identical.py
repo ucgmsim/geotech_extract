@@ -8,8 +8,9 @@ same tests, and a log can be filed a second time far away.
 """
 
 import math
+import operator
 from collections import defaultdict
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from itertools import combinations
 from typing import Any
 
@@ -44,8 +45,60 @@ NOT_MERGED_FOR_THIS_KIND = "records are not merged for this kind of test"
 Pair = tuple[Test, Test]
 
 
+def fold_copies(
+    state: State, kind: str, content_of: Callable[[Any], Hashable], in_one_record: str
+) -> None:
+    """Fold the copies of each test of a kind that a record holds into one.
+
+    Parameters
+    ----------
+    state : State
+        What stands; the decisions are recorded in it.
+    kind : str
+        The kind of the tests: ``velocity_profile`` or ``dilatometer``, a
+        test of which has an id, ``source_kind`` and ``readings``.
+    content_of : Callable[[Any], Hashable]
+        What two tests of the kind are the same by.
+    in_one_record : str
+        The rule of ``merged_test`` by which two tests that a record read
+        itself are one.
+
+    Notes
+    -----
+    Of copies, one read from a file of the investigation stands before one
+    read from an AGS file, then the record's own before one that came by a
+    merge, then the first in the order of the source. A copy is folded by
+    ``in_one_record`` if both it and the test that stands are the record's
+    own, else as the same test in a merged record.
+    """
+    number = operator.attrgetter(shape.kind_of_test(kind).id_column)
+    for record in state.records_with(kind):
+        same: dict[Hashable, list[Any]] = defaultdict(list)
+        for test in state.of(kind, record.record_id):
+            same[content_of(test)].append(test)
+        for copies in same.values():
+            own = {number(test): state.is_own((kind, number(test))) for test in copies}
+            stands, *others = sorted(
+                copies,
+                key=lambda test: (
+                    test.source_kind != shape.FILE_OF_THE_INVESTIGATION,
+                    not own[number(test)],
+                ),
+            )
+            for test in others:
+                both_its_own = own[number(test)] and own[number(stands)]
+                state.fold(
+                    (kind, number(test)),
+                    number(stands),
+                    in_one_record
+                    if both_its_own
+                    else shape.SAME_TEST_IN_A_MERGED_RECORD,
+                    {},
+                )
+
+
 def same_in_two_records(
-    state: State, kind: str, held: Iterable[tuple[int, int, Hashable, int]]
+    state: State, kind: str, content_of: Callable[[Any], Hashable]
 ) -> list[dict]:
     """Tell of the tests of a kind that two records hold with the same readings.
 
@@ -58,24 +111,27 @@ def same_in_two_records(
     Parameters
     ----------
     state : State
-        What stands.
+        What stands, once the copies within each record are folded.
     kind : str
-        The kind of the tests: ``velocity_profile`` or ``dilatometer``.
-    held : Iterable[tuple[int, int, Hashable, int]]
-        The standing tests of the kind, in the order of the source: the
-        record that holds each, its id, what it is the same by, and the
-        number of its readings.
+        The kind of the tests: ``velocity_profile`` or ``dilatometer``, a
+        test of which has an id and ``readings``.
+    content_of : Callable[[Any], Hashable]
+        What two tests of the kind are the same by.
 
     Returns
     -------
     list[dict]
-        A row (``NOT_MERGED_COLUMNS``) for each pair of tests of two
-        records that are the same.
+        A row (``NOT_MERGED_COLUMNS``) for each pair of standing tests of
+        two records that are the same.
     """
     records = state.picture.records
+    number = operator.attrgetter(shape.kind_of_test(kind).id_column)
     same: dict[Hashable, list[tuple[int, int, int]]] = defaultdict(list)
-    for record_id, test_id, content, count in held:
-        same[content].append((record_id, test_id, count))
+    for record in state.records_with(kind):
+        for test in state.of(kind, record.record_id):
+            same[content_of(test)].append(
+                (record.record_id, number(test), len(test.readings))
+            )
     rows = []
     for alike in same.values():
         for (one, test_id, count), (other, other_id, _) in combinations(alike, 2):
