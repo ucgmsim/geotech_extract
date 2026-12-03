@@ -382,6 +382,57 @@ def _channel(prefix: str, of_what: str) -> tuple[Column, ...]:
     )
 
 
+def _stated_values(test: str) -> tuple[Column, ...]:
+    """Declare the columns of the values a file states beside a test.
+
+    Parameters
+    ----------
+    test : str
+        What the test is called in the description of the predrill depth:
+        ``sounding`` or ``test``.
+
+    Returns
+    -------
+    tuple[Column, ...]
+        The groundwater level that was measured and the one that was
+        assumed, each with how the file gives it, the depth at which the
+        hole collapsed and the predrill depth.
+    """
+    return (
+        _real(
+            "measured_gwl_m",
+            "The depth of the groundwater that was measured, derived or "
+            "stated; never one that was assumed or estimated.",
+            "m",
+        ),
+        _text(
+            "measured_gwl_kind",
+            "How the file gives measured_gwl_m.",
+            words=labels.LEVEL_KINDS,
+        ),
+        _real(
+            "assumed_gwl_m",
+            "The depth of the groundwater that the investigators assumed or estimated.",
+            "m",
+        ),
+        _text(
+            "assumed_gwl_kind",
+            "How the file gives assumed_gwl_m.",
+            words=labels.ASSUMED_KINDS,
+        ),
+        _real(
+            "collapse_depth_m",
+            "The depth at which the hole was found collapsed.",
+            "m",
+        ),
+        _real(
+            "predrill_depth_m",
+            f"The depth to which the ground was drilled out before the {test}.",
+            "m",
+        ),
+    )
+
+
 _RECORD = Table(
     "record",
     "An investigation record of a source: one upload to it, which may hold "
@@ -494,37 +545,7 @@ _CPT = Table(
         _integer(
             "reading_count", "The number of readings of the trace.", nullable=False
         ),
-        _real(
-            "measured_gwl_m",
-            "The depth of the groundwater that was measured, derived or "
-            "stated; never one that was assumed or estimated.",
-            "m",
-        ),
-        _text(
-            "measured_gwl_kind",
-            "How the file gives measured_gwl_m.",
-            words=labels.LEVEL_KINDS,
-        ),
-        _real(
-            "assumed_gwl_m",
-            "The depth of the groundwater that the investigators assumed or estimated.",
-            "m",
-        ),
-        _text(
-            "assumed_gwl_kind",
-            "How the file gives assumed_gwl_m.",
-            words=labels.ASSUMED_KINDS,
-        ),
-        _real(
-            "collapse_depth_m",
-            "The depth at which the hole was found collapsed.",
-            "m",
-        ),
-        _real(
-            "predrill_depth_m",
-            "The depth to which the ground was drilled out before the sounding.",
-            "m",
-        ),
+        *_stated_values("sounding"),
         _real("cone_area_ratio", "The net area ratio of the cone, between 0 and 1."),
         _text(
             "termination_class",
@@ -921,37 +942,7 @@ _DILATOMETER = Table(
             "as readings stored in another unit than headed, or under other "
             "headings than the file's.",
         ),
-        _real(
-            "measured_gwl_m",
-            "The depth of the groundwater that was measured, derived or "
-            "stated; never one that was assumed or estimated.",
-            "m",
-        ),
-        _text(
-            "measured_gwl_kind",
-            "How the file gives measured_gwl_m.",
-            words=labels.LEVEL_KINDS,
-        ),
-        _real(
-            "assumed_gwl_m",
-            "The depth of the groundwater that the investigators assumed or estimated.",
-            "m",
-        ),
-        _text(
-            "assumed_gwl_kind",
-            "How the file gives assumed_gwl_m.",
-            words=labels.ASSUMED_KINDS,
-        ),
-        _real(
-            "collapse_depth_m",
-            "The depth at which the hole was found collapsed.",
-            "m",
-        ),
-        _real(
-            "predrill_depth_m",
-            "The depth to which the ground was drilled out before the test.",
-            "m",
-        ),
+        *_stated_values("test"),
     ),
     key=("dilatometer_id",),
     references=(("record_id", "record", "record_id"),),
