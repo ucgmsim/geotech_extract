@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 import rasterio
 from rasterio.transform import from_origin
 
@@ -102,8 +103,8 @@ def test_sample_model_columns_without_coordinates_opens_no_raster(tmp_path):
     assert len(out) == 2
 
 
-def test_the_bands_of_a_raster_are_sampled_in_one_pass(tmp_path):
-    """Each band as alone: its values, and NaN for nodata and out of bounds."""
+def test_the_bands_of_a_raster_are_sampled_each_as_alone(tmp_path):
+    """Its values, and NaN for nodata and out of bounds, as each band alone."""
     tif = tmp_path / "t.tif"
     _write_tif(tif, values=(400.0, 0.5))
     xy = [(1550.0, 5550.0), (1050.0, 5950.0), (999999.0, 999999.0)]
@@ -152,4 +153,94 @@ def test_each_raster_of_the_models_is_opened_once(tmp_path, monkeypatch):
         rasters.nlm_2025_gwd,
         rasters.nlm_2025_gw_std,
         rasters.foster_2019_vs30,
+    ]
+
+
+def _write_vrt(folder, nodata_band):
+    """A two-band raster whose bands differ in their nodata flag.
+
+    A GeoTIFF without nodata, of band 1 holding 7.0 and band 2 holding 0.5
+    except cell (0, 0) (3.0 and 0.25), under a VRT that gives one band
+    alone the nodata -9999, written in that band's cell (0, 0).
+    """
+    data = np.stack([np.full((10, 10), 7.0), np.full((10, 10), 0.5)]).astype("float32")
+    data[0, 0, 0], data[1, 0, 0] = 3.0, 0.25
+    data[nodata_band - 1, 0, 0] = -9999.0
+    with rasterio.open(
+        folder / "bands.tif",
+        "w",
+        driver="GTiff",
+        height=10,
+        width=10,
+        count=2,
+        dtype="float32",
+        crs="EPSG:2193",
+        transform=from_origin(1000.0, 6000.0, 100.0, 100.0),
+    ) as ds:
+        ds.write(data)
+    bands = "".join(
+        f'<VRTRasterBand dataType="Float32" band="{band}">'
+        + ("<NoDataValue>-9999</NoDataValue>" if band == nodata_band else "")
+        + '<SimpleSource><SourceFilename relativeToVRT="1">bands.tif</SourceFilename>'
+        f"<SourceBand>{band}</SourceBand></SimpleSource></VRTRasterBand>"
+        for band in (1, 2)
+    )
+    path = folder / "bands.vrt"
+    path.write_text(
+        '<VRTDataset rasterXSize="10" rasterYSize="10">'
+        f"<SRS>{rasterio.crs.CRS.from_epsg(2193).to_wkt()}</SRS>"
+        "<GeoTransform>1000.0, 100.0, 0.0, 6000.0, 0.0, -100.0</GeoTransform>"
+        f"{bands}</VRTDataset>"
+    )
+    return path
+
+
+# Inside; on cell (0, 0); on the top-left corner, which is in cell (0, 0);
+# on the right edge, which is outside; and far outside.
+_POINTS = [
+    (1550.0, 5550.0),
+    (1050.0, 5950.0),
+    (1000.0, 6000.0),
+    (2000.0, 5500.0),
+    (999999.0, 999999.0),
+]
+
+
+@pytest.mark.parametrize(
+    ("nodata_band", "first", "second"),
+    [
+        (1, [7.0, None, None, None, None], [0.5, 0.25, 0.25, None, None]),
+        (2, [7.0, 3.0, 3.0, None, None], [0.5, None, None, None, None]),
+    ],
+)
+def test_a_band_is_empty_outside_the_raster_whatever_the_flag_of_the_other(
+    tmp_path, nodata_band, first, second
+):
+    """Each band as it is sampled alone, beside a band of another nodata flag."""
+    vrt = _write_vrt(tmp_path, nodata_band)
+    tif = tmp_path / "plain.tif"
+    _write_tif(tif, values=(1.0,))
+    rasters = ModelRasters(
+        westerhoff_2018_gwl=tif,
+        nlm_2025_gwd=tif,
+        nlm_2025_gw_std=tif,
+        foster_2019_vs30=vrt,
+    )
+    frame = pd.DataFrame(
+        {"nztm_x": [x for x, _ in _POINTS], "nztm_y": [y for _, y in _POINTS]}
+    )
+
+    def written(values):
+        return [None if np.isnan(value) else value for value in values]
+
+    assert [written(band) for band in sample_bands(vrt, _POINTS, [1, 2])] == [
+        first,
+        second,
+    ]
+    out = sample_model_columns(frame, rasters)
+    assert written(out["model_vs30_foster_2019_m_per_s"]) == first
+    assert written(out["model_vs30_stddev_foster_2019_ln"]) == second
+    assert [written(sample_band(vrt, _POINTS, band)) for band in (1, 2)] == [
+        first,
+        second,
     ]

@@ -71,7 +71,12 @@ def sample_band(raster_path: Path, xy_pairs: list, band: int = 1) -> list:
 
 
 def sample_bands(raster_path: Path, xy_pairs: list, bands: list[int]) -> list[list]:
-    """Sample bands of a raster at (easting, northing) points, in one pass.
+    """Sample bands of a raster at (easting, northing) points, opening it once.
+
+    Each band is sampled in a pass of its own: rasterio masks a point
+    outside the raster by the flags of all the bands asked together, so that
+    a band without nodata asked beside one with it would be given a value
+    there. Alone, such a point is masked whatever the band's flags.
 
     Parameters
     ----------
@@ -88,19 +93,39 @@ def sample_bands(raster_path: Path, xy_pairs: list, bands: list[int]) -> list[li
         For each band, one float per point; NaN for nodata, masked, or
         out-of-bounds samples.
     """
-    values: list[list] = [[] for _ in bands]
     with rasterio.open(raster_path) as ds:
-        nodatas = [ds.nodatavals[band - 1] for band in bands]
-        for sample in ds.sample(xy_pairs, indexes=bands, masked=True):
-            for of_the_band, value, nodata in zip(values, sample, nodatas, strict=True):
-                if np.ma.is_masked(value):
-                    of_the_band.append(np.nan)
-                    continue
-                value = float(value)
-                if not np.isfinite(value) or (nodata is not None and value == nodata):
-                    of_the_band.append(np.nan)
-                else:
-                    of_the_band.append(value)
+        return [_sampled(ds, xy_pairs, band) for band in bands]
+
+
+def _sampled(ds: rasterio.DatasetReader, xy_pairs: list, band: int) -> list:
+    """Sample one band of an open raster at (easting, northing) points.
+
+    Parameters
+    ----------
+    ds : rasterio.DatasetReader
+        The raster, open.
+    xy_pairs : list
+        Sequence of (x, y) = (easting, northing) tuples with finite values.
+    band : int
+        1-based band index.
+
+    Returns
+    -------
+    list
+        One float per point; NaN for nodata, masked, or out-of-bounds samples.
+    """
+    values = []
+    nodata = ds.nodatavals[band - 1]
+    for sample in ds.sample(xy_pairs, indexes=[band], masked=True):
+        value = sample[0]
+        if np.ma.is_masked(value):
+            values.append(np.nan)
+            continue
+        value = float(value)
+        if not np.isfinite(value) or (nodata is not None and value == nodata):
+            values.append(np.nan)
+        else:
+            values.append(value)
     return values
 
 
@@ -126,8 +151,8 @@ def sample_model_columns(nztm_df: pd.DataFrame, rasters: ModelRasters) -> pd.Dat
     if not valid.any():
         return out
     xy = list(zip(nztm_df.loc[valid, "nztm_x"], nztm_df.loc[valid, "nztm_y"]))
-    # Each raster is opened once, in the order of its first column, and
-    # every band it gives is sampled in the same pass.
+    # Each raster is opened once, in the order of its first column, and each
+    # of its bands is sampled in a pass of its own.
     of_a_raster: dict[str, list[tuple[str, int]]] = {}
     for column, raster, band in _SOURCES:
         of_a_raster.setdefault(raster, []).append((column, band))
