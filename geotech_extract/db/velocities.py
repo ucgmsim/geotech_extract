@@ -122,7 +122,7 @@ def load(
         ).groupby(_PROFILE_KEY, sort=False)
     }
     found, keyed = [], []
-    for _, profile in profiles.iterrows():
+    for profile in profiles.to_dict("records"):
         key = tuple(profile[name] for name in _PROFILE_KEY)
         measured = readings.get(key)
         count = 0 if measured is None else len(measured)

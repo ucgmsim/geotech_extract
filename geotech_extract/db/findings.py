@@ -19,8 +19,6 @@ from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
-
 from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.cells import given, strict_number
 from geotech_extract.cpt import supplemental_labels as labels
@@ -190,12 +188,12 @@ def _add(connection: sqlite3.Connection, ids: Iterator[int], finding: tuple) -> 
     return finding_id
 
 
-def _where(row: pd.Series) -> tuple[str, str | None, int | None, int | None]:
+def _where(row: Mapping[str, Any]) -> tuple[str, str | None, int | None, int | None]:
     """Give where a finding of a stage's report was read.
 
     Parameters
     ----------
-    row : pd.Series
+    row : Mapping[str, Any]
         A row of a report of findings, every cell text.
 
     Returns
@@ -314,9 +312,9 @@ def load_cpt(
     first = _next_id(connection)
     ids = itertools.count(first)
     linked: set[tuple[int, str]] = set()
-    for _, row in read_as_text(
+    for row in read_as_text(
         findings_path, _OF_A_FINDING, "cpt-supplemental", whole=("nzgd_id",)
-    ).iterrows():
+    ).to_dict("records"):
         number = int(row["nzgd_id"])
         finding = {
             "quantity": QUANTITY_OF[str(row["quantity"])],
@@ -409,7 +407,7 @@ def load_dilatometer(
     rows = read_as_text(
         findings_path, OF_A_DILATOMETER_FINDING, "dilatometer", whole=("nzgd_id",)
     )
-    for _, row in rows.iterrows():
+    for row in rows.to_dict("records"):
         number = int(float(row["nzgd_id"]))
         quantity = QUANTITY_OF[str(row["quantity"])]
         value, kind = strict_number(row["value"]), str(row["kind"])
@@ -518,9 +516,9 @@ def load_borehole(
     """
     first = _next_id(connection)
     ids = itertools.count(first)
-    for _, row in read_as_text(
+    for row in read_as_text(
         groundwater_path, _OF_A_WATER_READING, "spt", whole=("nzgd_id",)
-    ).iterrows():
+    ).to_dict("records"):
         number = int(row["nzgd_id"])
         usable, adopted = _yes(row["usable"]), _yes(row["adopted"])
         finding_id = _add(

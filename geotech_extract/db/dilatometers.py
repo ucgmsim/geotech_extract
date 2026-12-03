@@ -146,7 +146,8 @@ def load(
             readings_path, OF_A_READING, KIND, whole=("nzgd_id",)
         ).groupby(TEST_KEY, sort=False)
     }
-    known = {tuple(test[name] for name in TEST_KEY) for _, test in tests.iterrows()}
+    listed = tests.to_dict("records")
+    known = {tuple(test[name] for name in TEST_KEY) for test in listed}
     stray = sorted(set(readings) - known)
     if stray:
         raise InputError(
@@ -155,7 +156,7 @@ def load(
             f"extract --only {KIND}` again."
         )
     found, keyed = [], []
-    for _, test in tests.iterrows():
+    for test in listed:
         key = tuple(test[name] for name in TEST_KEY)
         measured = readings.get(key)
         count = 0 if measured is None else len(measured)

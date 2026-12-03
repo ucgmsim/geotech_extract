@@ -11,7 +11,7 @@ import re
 import sqlite3
 from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pandas as pd
 
@@ -140,13 +140,13 @@ def day(listed: object) -> str | None:
 
 
 def _place(
-    row: pd.Series,
+    row: Mapping[str, Any] | pd.Series,
 ) -> tuple[float | None, float | None, str | None, float | None]:
     """Give the place of a record and where it came from.
 
     Parameters
     ----------
-    row : pd.Series
+    row : Mapping[str, Any] or pd.Series
         A row of the index.
 
     Returns
@@ -175,12 +175,12 @@ def _place(
     return latitude, longitude, origin, discrepancy
 
 
-def described(row: pd.Series) -> dict[str, object]:
+def described(row: Mapping[str, Any] | pd.Series) -> dict[str, object]:
     """Give what the index says of a record, as a database holds it.
 
     Parameters
     ----------
-    row : pd.Series
+    row : Mapping[str, Any] or pd.Series
         A row of the index.
 
     Returns
@@ -280,15 +280,18 @@ def load(
         raise InputError(
             f"results exist for records that the index does not hold: {missing[:20]}"
         )
+    # One dict for each row, made once: a row of pandas (``iterrows``) is
+    # slow to make, and every value is the same.
+    listed = rows.to_dict("records")
     known_by = [
         (source, str(int(row["nzgd_id"])), utc(row.get("CreatedOn")) or "")
-        for _, row in rows.iterrows()
+        for row in listed
     ]
     ids = registry.number(
         [Reading("record", record, ()) for record in known_by], build_id
     )
     refs = {}
-    for record_id, record, (_, row) in zip(ids, known_by, rows.iterrows(), strict=True):
+    for record_id, record, row in zip(ids, known_by, listed, strict=True):
         of_the_index = described(row)
         if of_the_index["source_type"] is None:
             raise InputError(f"record {record[1]} has no type in the index")

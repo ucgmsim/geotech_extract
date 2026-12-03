@@ -128,7 +128,7 @@ def build(
     models = [model for model in shape.MODELS if model.name in rasters]
     rows = index[index["nzgd_id"].isin(list(records))]
     places, values = [], []
-    for _, row in rows.iterrows():
+    for row in rows.to_dict("records"):
         record_id = records[int(row["nzgd_id"])].record_id
         names = [_name(row.get(column)) for column in PLACE_COLUMNS]
         if any(name is not None for name in names):
