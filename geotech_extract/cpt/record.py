@@ -176,7 +176,6 @@ def _read_sheet(
     sheet: grids.Sheet,
     rules: tables.Rules,
     parameters: CptParameters,
-    only_file_of_readings: bool,
 ) -> SheetResult:
     """Look for the trace of a sounding in a sheet.
 
@@ -192,8 +191,6 @@ def _read_sheet(
         The names of the columns and what to do with them.
     parameters : CptParameters
         The parameters of the extraction.
-    only_file_of_readings : bool
-        Whether the record holds no workbook and no text file.
 
     Returns
     -------
@@ -209,17 +206,12 @@ def _read_sheet(
     made = trace.read_trace(sheet.grid, table, parameters)
     if isinstance(made, str):
         return _failure(record_name, file_name, sheet.name, "no_trace", made, header)
-    # The rows of an AGS file's table are not rows of the file, nor are
-    # those of a table made of rows that hold the names.
+    # The rows of an AGS file's table (a sheet with a source) are not rows of
+    # the file, nor are those of a table made of rows that hold the names (a
+    # sheet with notes).
     of_pairs = grids.PAIRS in sheet.notes
-    of_the_file = (
-        Path(file_name).suffix.lower() != suffixes.AGS
-        and not of_pairs
-        and grids.NAMED_VALUES not in sheet.notes
-    )
+    of_the_file = not sheet.source and not sheet.notes
     source_note = f"from {sheet.source}" if sheet.source else ""
-    if sheet.source == grids.DIGITISED and only_file_of_readings:
-        source_note = f"{source_note}; {_NO_OTHER_FILE}"
     row = _report_row(record_name, file_name, sheet.name)
     row.update(
         outcome=TRACE,
@@ -302,7 +294,7 @@ def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult
     rules = tables.Rules.of(parameters)
     results: list[SheetResult] = []
     for path in sheet_files:
-        results.extend(_read_file(record_name, path, rules, parameters, False))
+        results.extend(_read_file(record_name, path, rules, parameters))
     if any(result.made is not None for result in results):
         for path in ags_files:
             row = _report_row(record_name, path.name, grids.ONLY_SHEET)
@@ -310,9 +302,14 @@ def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult
             results.append(SheetResult(path.name, grids.ONLY_SHEET, None, "", row))
         return results
     for path in ags_files:
-        results.extend(
-            _read_file(record_name, path, rules, parameters, not sheet_files)
-        )
+        for result in _read_file(record_name, path, rules, parameters):
+            # A trace that NZGD digitised, of a record that holds no workbook
+            # and no text file, may have been read off a plot.
+            if not sheet_files and result.report["source_note"] == (
+                f"from {grids.DIGITISED}"
+            ):
+                result.report["source_note"] += f"; {_NO_OTHER_FILE}"
+            results.append(result)
     return results
 
 
@@ -321,7 +318,6 @@ def _read_file(
     path: Path,
     rules: tables.Rules,
     parameters: CptParameters,
-    only_file_of_readings: bool,
 ) -> list[SheetResult]:
     """Read every sheet of a data file of a record.
 
@@ -335,8 +331,6 @@ def _read_file(
         The names of the columns and what to do with them.
     parameters : CptParameters
         The parameters of the extraction.
-    only_file_of_readings : bool
-        Whether the record holds no workbook and no text file.
 
     Returns
     -------
@@ -366,9 +360,7 @@ def _read_file(
             )
         ]
     return [
-        _read_sheet(
-            record_name, path.name, sheet, rules, parameters, only_file_of_readings
-        )
+        _read_sheet(record_name, path.name, sheet, rules, parameters)
         for sheet in sheets
     ]
 

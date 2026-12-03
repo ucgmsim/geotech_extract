@@ -120,7 +120,10 @@ class Sheet:
     grid : list[list[Any]]
         Its cells, row by row.
     notes : tuple[str, ...]
-        What the report of the sheets should say of how the grid was made.
+        What the report of the sheets should say of how the grid was made:
+        ``PAIRS`` or ``NAMED_VALUES`` for a table made of rows that hold the
+        names, and nothing else (the reader of a trace tells such a table by
+        its notes).
     source : str
         ``FROM_AGS`` or ``DIGITISED`` for the sheet of an AGS file; empty
         for a sheet of a workbook or of a text file.
