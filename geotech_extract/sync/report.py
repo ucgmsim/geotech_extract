@@ -40,7 +40,7 @@ was not fetched, what a check found, and what the safeguards let through.
 
 import dataclasses
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from geotech_extract.sync import (
@@ -55,7 +55,7 @@ from geotech_extract.sync import (
 )
 from geotech_extract.sync import plan as sync_plan
 from geotech_extract.sync.layout import SourceLayout
-from geotech_extract.sync.model import Action, Run
+from geotech_extract.sync.model import Action, Fetched, Run
 from geotech_extract.sync.store import Store
 
 _log = logging.getLogger(__name__)
@@ -242,15 +242,42 @@ def tally(store: Store, run: Run) -> Tally:
         The counts.
     """
     run_id = run.run_id
-    actions = store.actions(run_id)
-    pending = {seq for seq, _ in store.pending_actions(run_id)}
-    notes = store.fetched(run_id)
+    return _tally_of(
+        store.actions(run_id),
+        {seq for seq, _ in store.pending_actions(run_id)},
+        store.fetched(run_id),
+        store.events(run_id, (apply_run.EVENT_RECORD_LEFT,)),
+    )
+
+
+def _tally_of(
+    actions: Sequence[Action],
+    pending: Collection[int],
+    notes: Mapping[tuple[int, str], Fetched],
+    events: Sequence[tuple[str, str, int | None, str | None, str]],
+) -> Tally:
+    """Count what a run's plan has had done, and what not, from what was read.
+
+    Parameters
+    ----------
+    actions : Sequence[Action]
+        The run's plan.
+    pending : Collection[int]
+        The seqs of its actions not done.
+    notes : Mapping[tuple[int, str], Fetched]
+        Its notes of files fetched (``Store.fetched``).
+    events : Sequence[tuple[str, str, int or None, str or None, str]]
+        Its events, of every kind or of those that hold a record back.
+
+    Returns
+    -------
+    Tally
+        The counts.
+    """
     held_back = {
         record_id
-        for _, _, record_id, _, _ in store.events(
-            run_id, (apply_run.EVENT_RECORD_LEFT,)
-        )
-        if record_id is not None
+        for _, kind, record_id, _, _ in events
+        if kind == apply_run.EVENT_RECORD_LEFT and record_id is not None
     }
     done = [action for seq, action in enumerate(actions, 1) if seq not in pending]
     waiting = [action for seq, action in enumerate(actions, 1) if seq in pending]
@@ -348,7 +375,8 @@ class _Report:
         self.actions = store.actions(run_id)
         self.pending = {seq for seq, _ in store.pending_actions(run_id)}
         self.events = store.events(run_id)
-        self.tally = tally(store, run)
+        self.notes = store.fetched(run_id)
+        self.tally = _tally_of(self.actions, self.pending, self.notes, self.events)
         self.plan_made = _reached(run, model.FETCH) or (
             run.phase == model.PLAN
             and (layout.run_dir(run.name) / common.PLAN_FILE).is_file()
@@ -544,7 +572,7 @@ class _Report:
         list[str]
             The lines of ``Fetched``.
         """
-        notes = self.store.fetched(self.run.run_id)
+        notes = self.notes
         size = sum(note.bytes for note in notes.values())
         return [
             "",
@@ -579,7 +607,7 @@ class _Report:
             for record_id, file_id, words in self.of_kind(*_WHY_RECORD)
             if file_id is None
         }
-        notes = self.store.fetched(self.run.run_id)
+        notes = self.notes
         lines = [f"Not fetched ({len(waiting)}):"]
         for action in waiting:
             key = (action.record_id, action.file_id)
@@ -739,8 +767,9 @@ def write_done(store: Store, run: Run, layout: SourceLayout) -> str:
     """
     done = dataclasses.replace(run, phase=model.DONE)
     folder = layout.run_dir(run.name)
-    common.write_report(folder, run_report(store, done, layout, stopped=None))
-    counts = tally(store, run)
+    written = _Report(store, done, layout, None)
+    common.write_report(folder, written.text())
+    counts = written.tally
     line = (
         f"run {run.name}: {common.counted(counts.fetched, 'file')} fetched,"
         f" {counts.archived} archived, {counts.renamed} renamed"
