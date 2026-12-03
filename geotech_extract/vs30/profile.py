@@ -8,18 +8,20 @@ staircase: each reading's Vs holds from the midpoint with the reading above to
 the midpoint with the reading below, the first from the surface, the last to
 the depth of the average (the audit of the correlations of ``vs_calc``, 3
 December 2026, section 17, where the first reading's Vs carried up to the
-surface is noted as the old code's assumption).
+surface is noted as the old code's assumption). Two readings at one depth
+share it, the first given above the second, as the midpoint rule gives.
 
 Where the profile reaches 30 m, Vs30 is its average to 30 m. Where it does
 not, Vs30 is extrapolated from the average to the whole metres of its deepest
 reading, d, by the two published relations: Boore (2004), Table 2, from d = 10
 to 29 m; and Boore, Thompson and Cadet (2011), BSSA 101(6): 3046-3059, eq. 2
 and Table 2 (KiK-net data, without regard to site class), from d = 5 to 29 m.
-Neither paper was at hand when this module was written: the two tables are
-those of ``vs_calc`` (``vs30_correlations.py``), which the audit compared with
-the papers row by row and found equal in every printed digit (sections 18 and
-19). The standard deviation of ln Vs30 is formed as the audit's section 20
-says.
+Neither paper was at hand when this module was written. The two tables were
+taken from ``vs_calc`` (``vs30_correlations.py``), which the audit compared
+with the papers row by row and found equal in every printed digit (sections
+18 and 19); every cell of both equals the audit's own transcription of the two
+tables, made with the papers at hand (its ``audit_numbers.py``). The standard
+deviation of ln Vs30 is formed as the audit's section 20 says.
 """
 
 import math
@@ -133,10 +135,18 @@ def time_averaged_velocity(
     is cut at that depth: a reading below it counts for the part of its step
     above it, if any.
 
+    The readings must be given in order of depth; they are not sorted here.
+    Two readings at one depth share it, as the midpoint rule gives of itself
+    (the midpoint of z and z is z): the first given holds from the midpoint
+    with the reading above down to that depth, the second from that depth to
+    the midpoint with the reading below. A reading between two at its own
+    depth holds no thickness.
+
     Parameters
     ----------
     depth_m : np.ndarray
-        The depth of each reading: finite, above 0 and increasing.
+        The depth of each reading: finite, above 0 and in order, none
+        shallower than the one before.
     vs_m_per_s : np.ndarray
         The Vs of each reading: finite and above 0.
     to_depth_m : float
@@ -158,9 +168,10 @@ def time_averaged_velocity(
     if depth_m.size == 0:
         raise ValueError("A profile needs at least one reading.")
     _check_depths(depth_m)
-    if np.any(np.diff(depth_m) <= 0):
+    if np.any(np.diff(depth_m) < 0):
         raise ValueError(
-            "The depths of a profile must increase from reading to reading."
+            "The readings of a profile must be in order of depth, none shallower "
+            "than the one before."
         )
     if not np.all(np.isfinite(vs_m_per_s) & (vs_m_per_s > 0)):
         raise ValueError("Every Vs of a profile must be a finite number above 0.")
@@ -185,12 +196,13 @@ def vs30_of(
 ) -> tuple[Vs30, Vs30, Vs30]:
     """Give the Vs30 of a profile by each method, or why there is none.
 
-    The profile is made of the readings with a finite Vs above 0, the others
-    left out; then put in order of depth; then of readings at one depth the
-    first given stands, the others left out. With fewer than ``min_readings``
-    readings so kept there is no estimate by any method: ``fewer than <n>
-    usable readings``. Otherwise, with d the whole metres of the deepest of
-    them (``math.floor``):
+    The profile is made of every reading with a finite Vs above 0, the others
+    left out, put in order of depth by a stable sort: readings at one depth
+    stay in the order given, and each counts as a reading. They share their
+    depth, the first given above the second (``time_averaged_velocity``). With
+    fewer than ``min_readings`` such readings there is no estimate by any
+    method: ``fewer than <n> usable readings``. Otherwise, with d the whole
+    metres of the deepest of them (``math.floor``):
 
     - d of 30 or more: ``direct`` is the average to 30 m, with
       ``profile_ln_stddev`` as its standard deviation; neither Boore method
@@ -216,8 +228,8 @@ def vs30_of(
         The Vs of each reading; not-a-number, or a value not above 0, where
         there is none.
     profile_ln_stddev : float
-        The standard deviation of ln Vs30 that the profile itself carries: a
-        finite number, 0 or more.
+        The standard deviation of ln VsZ, the profile's own average (of ln
+        Vs30 where the profile reaches 30 m): a finite number, 0 or more.
     min_readings : int
         The fewest usable readings that make a profile: 1 or more.
 
@@ -246,10 +258,6 @@ def vs30_of(
     in_order = np.argsort(depth_m[usable], kind="stable")
     depth_m = depth_m[usable][in_order]
     vs_m_per_s = vs_m_per_s[usable][in_order]
-    first_at_its_depth = np.ones(depth_m.size, dtype=bool)
-    first_at_its_depth[1:] = np.diff(depth_m) > 0
-    depth_m = depth_m[first_at_its_depth]
-    vs_m_per_s = vs_m_per_s[first_at_its_depth]
 
     if depth_m.size < min_readings:
         reason = f"fewer than {min_readings} usable readings"
@@ -284,13 +292,13 @@ def _boore_2004(
     Parameters
     ----------
     depth_m : np.ndarray
-        The depth of each usable reading, increasing.
+        The depth of each usable reading, in order.
     vs_m_per_s : np.ndarray
         The Vs of each usable reading.
     whole_metres : int
         d, the whole metres of the deepest reading: under 30.
     profile_ln_stddev : float
-        The standard deviation of ln Vs30 that the profile itself carries.
+        The standard deviation of ln VsZ, the profile's own average to d.
 
     Returns
     -------
@@ -320,13 +328,13 @@ def _boore_2011(
     Parameters
     ----------
     depth_m : np.ndarray
-        The depth of each usable reading, increasing.
+        The depth of each usable reading, in order.
     vs_m_per_s : np.ndarray
         The Vs of each usable reading.
     whole_metres : int
         d, the whole metres of the deepest reading: under 30.
     profile_ln_stddev : float
-        The standard deviation of ln Vs30 that the profile itself carries.
+        The standard deviation of ln VsZ, the profile's own average to d.
 
     Returns
     -------
@@ -357,7 +365,7 @@ def _ln_stddev(slope: float, profile_ln_stddev: float, sigma_log10: float) -> fl
     slope : float
         ``d log Vs30 / d log VsZ`` of the relation at the profile's VsZ.
     profile_ln_stddev : float
-        The standard deviation of ln Vs30 that the profile itself carries.
+        The standard deviation of ln VsZ, the profile's own average to d.
     sigma_log10 : float
         The standard deviation of the relation's residuals of log10 Vs30.
 

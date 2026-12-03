@@ -160,6 +160,57 @@ def test_the_average_of_three_readings_takes_both_midpoints() -> None:
     assert value == pytest.approx(expected, rel=1e-12)
 
 
+def test_the_average_shares_a_depth_between_its_readings() -> None:
+    # Audit section 17, the midpoint rule: of readings at 1 m (110), 4 m (150),
+    # 4 m (400) and 12 m (260), the first at 4 m holds from 2.5 m down to 4 m,
+    # the second from 4 m to the midpoint of 8 m. The review's figure: 198.34.
+    depth_m = np.array([1.0, 4.0, 4.0, 12.0])
+    vs_m_per_s = np.array([110.0, 150.0, 400.0, 260.0])
+
+    with no_warning():
+        value = time_averaged_velocity(depth_m, vs_m_per_s, 10.0)
+
+    by_hand = 10.0 / (2.5 / 110.0 + 1.5 / 150.0 + 4.0 / 400.0 + 2.0 / 260.0)
+    assert value == pytest.approx(by_hand, rel=1e-12)
+    assert value == pytest.approx(198.34, rel=AUDIT_REL)
+    # Of three readings at 2 m, the middle one holds no thickness.
+    three = time_averaged_velocity(
+        np.array([2.0, 2.0, 2.0]), np.array([100.0, 900.0, 300.0]), 5.0
+    )
+    assert three == pytest.approx(5.0 / (2.0 / 100.0 + 3.0 / 300.0), rel=1e-12)
+
+
+def test_lists_and_integer_arrays_are_taken_as_floats() -> None:
+    depth = [1, 4, 4, 12]
+    vs = [110, 150, 400, 260]
+    integer_depth_m, integer_vs_m_per_s = np.array(depth), np.array(vs)
+    assert integer_depth_m.dtype.kind == integer_vs_m_per_s.dtype.kind == "i"
+    float_depth_m = np.array(depth, dtype=float)
+    float_vs_m_per_s = np.array(vs, dtype=float)
+
+    average = time_averaged_velocity(float_depth_m, float_vs_m_per_s, 10.0)
+    assert time_averaged_velocity(depth, vs, 10) == average  # ty: ignore[invalid-argument-type]
+    assert time_averaged_velocity(integer_depth_m, integer_vs_m_per_s, 10) == average
+
+    profiles = {
+        "floats": (float_depth_m, float_vs_m_per_s),
+        "lists": (depth, vs),
+        "integer arrays": (integer_depth_m, integer_vs_m_per_s),
+    }
+    results = {
+        given: vs30_of(
+            depth_m,  # ty: ignore[invalid-argument-type]
+            vs_m_per_s,  # ty: ignore[invalid-argument-type]
+            profile_ln_stddev=PROFILE_LN_STDDEV,
+            min_readings=MIN_READINGS,
+        )
+        for given, (depth_m, vs_m_per_s) in profiles.items()
+    }
+    assert results["floats"][1].reason is None
+    assert results["lists"] == results["floats"]
+    assert results["integer arrays"] == results["floats"]
+
+
 def test_the_average_of_a_constant_profile_is_its_velocity() -> None:
     depth_m, vs_m_per_s = constant_profile(210.0, 15.0)
 
@@ -177,8 +228,8 @@ def test_the_average_of_a_constant_profile_is_its_velocity() -> None:
         ([], [], 5.0, "at least one reading"),
         ([[1.0, 2.0]], [[100.0, 100.0]], 5.0, "one dimension"),
         ([1.0, 2.0], [100.0], 5.0, "length"),
-        ([2.0, 1.0], [100.0, 100.0], 5.0, "increase"),
-        ([1.0, 1.0], [100.0, 100.0], 5.0, "increase"),
+        ([2.0, 1.0], [100.0, 100.0], 5.0, "in order of depth"),
+        ([1.0, 4.0, 3.0], [100.0, 100.0, 100.0], 5.0, "in order of depth"),
         ([0.0, 1.0], [100.0, 100.0], 5.0, "Every depth"),
         ([math.nan, 1.0], [100.0, 100.0], 5.0, "Every depth"),
         ([1.0, 2.0], [math.nan, 100.0], 5.0, "Every Vs"),
@@ -311,10 +362,11 @@ def test_the_tables_have_a_row_for_every_whole_metre() -> None:
 
 def test_the_first_and_last_rows_of_both_tables() -> None:
     # Boore (2004) Table 2, d = 10 and 29 m (a, b, sigma); Boore, Thompson and
-    # Cadet (2011) Table 2, z = 5 and 29 m (c0, c1, c2, sigma). The audit
-    # (sections 18 and 19) found vs_calc's tables equal to the papers' in every
-    # printed digit, but prints no row; these are vs_calc's digits. The first
-    # rows meet the audit's own numbers through its worked examples above
+    # Cadet (2011) Table 2, z = 5 and 29 m (c0, c1, c2, sigma): the digits of
+    # the audit's own transcription of both tables, made with the papers at
+    # hand (audit_numbers.py lines 262 to 286), which every cell of both module
+    # tables equals; the audit found vs_calc's tables equal to it (sections 18
+    # and 19). The first rows also meet the audit's worked examples above
     # (257.2 from d = 10; 328.67 and 0.3392 from z = 5), and 0.045925, the
     # sigma of d = 15 m, is printed in section 18.
     boore_2004 = profile.BOORE_2004_COEFFICIENTS
@@ -479,24 +531,52 @@ def test_readings_out_of_order_are_put_in_order_of_depth() -> None:
     )
 
 
-def test_of_readings_at_one_depth_the_first_given_stands() -> None:
-    depth_m = [1.0, 4.0, 4.0, 12.0]
+def test_readings_at_one_depth_both_make_the_profile() -> None:
+    # Audit section 17, the midpoint rule: the midpoint of two readings at 4 m
+    # is 4 m, so the first given holds from 2.5 m down to 4 m and the second
+    # from 4 m to the midpoint of 8 m with the reading at 12 m (as vs_calc's
+    # convert_to_midpoint does). d = 12.
+    results = estimates([1.0, 4.0, 4.0, 12.0], [110.0, 150.0, 400.0, 260.0])
 
-    results = estimates(depth_m, [110.0, 150.0, 400.0, 260.0])
+    vsz = 12.0 / (2.5 / 110.0 + 1.5 / 150.0 + 4.0 / 400.0 + 4.0 / 260.0)
+    assert results[BOORE_2004].vs30_m_per_s == pytest.approx(
+        boore_2004_vs30(12, vsz), rel=1e-6
+    )
+    assert results[BOORE_2011].vs30_m_per_s == pytest.approx(
+        boore_2011_vs30(12, vsz), rel=1e-6
+    )
 
-    assert results == estimates([1.0, 4.0, 12.0], [110.0, 150.0, 260.0])
-    # Out of order, the first given at the depth still stands.
+
+def test_readings_at_one_depth_each_count_as_a_usable_reading() -> None:
+    three = estimates([4.0, 4.0, 12.0], [150.0, 400.0, 260.0], min_readings=3)
+    assert three[BOORE_2004].reason is None
+    assert three[BOORE_2011].reason is None
+
+    # The first given holds down to 12 m, the second only from 12 m on: the
+    # average to d = 12 m is the first's Vs.
+    two = estimates([12.0, 12.0], [200.0, 300.0])
+    assert_no_estimate(two[DIRECT], DOES_NOT_REACH_30_M)
+    assert two[BOORE_2004].vs30_m_per_s == pytest.approx(
+        boore_2004_vs30(12, 200.0), rel=1e-6
+    )
+    assert two[BOORE_2011].vs30_m_per_s == pytest.approx(
+        boore_2011_vs30(12, 200.0), rel=1e-6
+    )
+
+
+def test_of_readings_at_one_depth_the_order_given_stands() -> None:
+    # The order of two readings at one depth matters, and is the order given.
+    assert estimates([12.0, 12.0], [300.0, 200.0])[BOORE_2004].vs30_m_per_s == (
+        pytest.approx(boore_2004_vs30(12, 300.0), rel=1e-6)
+    )
+    # Out of order, the sort keeps the order given at one depth: 400 above 150.
     assert estimates([4.0, 12.0, 1.0, 4.0], [400.0, 260.0, 110.0, 150.0]) == estimates(
-        [1.0, 4.0, 12.0], [110.0, 400.0, 260.0]
+        [1.0, 4.0, 4.0, 12.0], [110.0, 400.0, 150.0, 260.0]
     )
-    # A reading with no usable Vs is left out first: the next at its depth
-    # stands.
-    assert estimates(depth_m, [110.0, math.nan, 400.0, 260.0]) == estimates(
-        [1.0, 4.0, 12.0], [110.0, 400.0, 260.0]
-    )
-    # Two readings at one depth are one usable reading.
-    for result in estimates([12.0, 12.0], [200.0, 300.0]).values():
-        assert_no_estimate(result, "fewer than 2 usable readings")
+    # A reading with no usable Vs is left out; the other at its depth stays.
+    assert estimates(
+        [1.0, 4.0, 4.0, 12.0], [110.0, math.nan, 400.0, 260.0]
+    ) == estimates([1.0, 4.0, 12.0], [110.0, 400.0, 260.0])
 
 
 def test_nothing_given_is_changed() -> None:
