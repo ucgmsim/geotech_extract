@@ -1,6 +1,7 @@
 """Data structures used in borehole SPT extraction."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,41 @@ def hammer_label(text: str) -> re.Match[str] | None:
         if _HAMMER_RE.search(near):
             return label
     return None
+
+
+def nearest_percentage(
+    matches: Sequence[re.Match[str]], label: re.Match[str]
+) -> tuple[float, int] | None:
+    """Find the percentage that stands nearest the label of a hammer efficiency.
+
+    Parameters
+    ----------
+    matches : Sequence[re.Match[str]]
+        The percentages found in a text, each with its figure as its first
+        group.
+    label : re.Match[str]
+        The label of the efficiency in the same text (see
+        :func:`hammer_label`).
+
+    Returns
+    -------
+    tuple[float, int] or None
+        The figure of the percentage nearest the label, without the spaces
+        in it, and how far it stands from the label: the larger of the
+        distances between their starts and between their ends (a Hausdorff
+        distance between the two spans), in characters. Of equally near
+        percentages, the first. None if there is none.
+    """
+    if not matches:
+        return None
+
+    def distance(match: re.Match[str]) -> int:
+        return max(
+            abs(match.start(0) - label.start(0)), abs(match.end(0) - label.end(0))
+        )
+
+    nearest = min(matches, key=distance)
+    return float(nearest.group(1).replace(" ", "")), distance(nearest)
 
 
 def extract_soil_report(description: str) -> set[str]:

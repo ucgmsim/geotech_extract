@@ -40,6 +40,7 @@ from geotech_extract.borehole.utils import (
     SPTReport,
     TextObject,
     hammer_label,
+    nearest_percentage,
 )
 from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import BoreholeParameters
@@ -270,24 +271,9 @@ def get_ratio_near(node: TextObject, page: list[TextObject]) -> float | None:
     label = hammer_label(node.text)
     if label is None:
         return None
-    if efficiencies := list(re.finditer(RATIO_RE, node.text)):
-        label_start = label.start(0)
-        label_end = label.end(0)
-        return float(
-            min(
-                efficiencies,
-                # Hausdorff distance between label spans to find the
-                # one that is most likely to be the hammer energy
-                # efficiency ratio.
-                key=lambda m: max(
-                    abs(m.start(0) - label_start),
-                    abs(m.end(0) - label_end),
-                ),
-            )
-            .group(1)
-            # strip any spaces in the number to handle cases like "89. 9%" from NZGD ID 215925
-            .replace(" ", ""),
-        )
+    # The figure may hold a space, as "89. 9%" of NZGD ID 215925 does.
+    if nearest := nearest_percentage(list(re.finditer(RATIO_RE, node.text)), label):
+        return nearest[0]
 
     efficiency_nodes = [
         other for other in page if not (node.y1 < other.y0 or other.y1 < node.y0)

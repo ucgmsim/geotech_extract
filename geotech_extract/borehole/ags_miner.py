@@ -65,6 +65,7 @@ from geotech_extract.borehole.utils import (
     SPTReport,
     extract_soil_report,
     hammer_label,
+    nearest_percentage,
 )
 from geotech_extract.config import load_defaults
 from geotech_extract.fileio import atomic_path
@@ -1335,25 +1336,13 @@ def process_borehole(
             if efficiencies := list(re.finditer(RATIO_RE, report_text)):
                 efficiencies = [m for m in efficiencies if float(m.group(1)) != 0]
                 label = hammer_label(report_text)
-                if label and efficiencies:
-                    label_start = label.start(0)
-                    label_end = label.end(0)
-
-                    def distance_from_the_label(m: re.Match[str]) -> int:
-                        # Hausdorff distance between label spans to find the
-                        # one that is most likely to be the hammer energy
-                        # efficiency ratio.
-                        return max(
-                            abs(m.start(0) - label_start),
-                            abs(m.end(0) - label_end),
-                        )
-
-                    nearest = min(efficiencies, key=distance_from_the_label)
+                if label and (nearest := nearest_percentage(efficiencies, label)):
+                    figure, distance_from_the_label = nearest
                     # The figure stands beside its label or, when the text is
                     # continued on the next line of the file, a line away. A
                     # percentage farther off is not the hammer's.
-                    if distance_from_the_label(nearest) <= _FIGURE_WITHIN_OF_LABEL:
-                        efficiency = float(nearest.group(1))
+                    if distance_from_the_label <= _FIGURE_WITHIN_OF_LABEL:
+                        efficiency = figure
         except Exception as e:
             warnings.warn(f"Could not extract efficiency from {report}: {e}")
 
