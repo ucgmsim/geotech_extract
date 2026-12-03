@@ -2,7 +2,6 @@
 
 import builtins
 import dataclasses
-import json
 import math
 import warnings
 from collections.abc import Sequence
@@ -11,9 +10,9 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from typer.testing import CliRunner
 
 from geotech_extract.borehole import ags_miner, groundwater, increments
+from geotech_extract.files.records import read_index
 from geotech_extract.parameters import BoreholeParameters
 from tests.borehole import synthetic
 
@@ -37,27 +36,14 @@ def _name_in(index: pd.DataFrame) -> str | None:
     return ags_miner.investigation_names(index).get(RECORD)
 
 
-def test_the_index_loader_reads_the_path_it_is_given(tmp_path: Path) -> None:
+def test_the_names_are_those_of_the_index_file_as_the_stage_reads_it(
+    tmp_path: Path,
+) -> None:
     first = _index_naming(tmp_path / "first.csv", "BH01")
     second = _index_naming(tmp_path / "second.csv", "BH02")
 
-    assert _name_in(ags_miner._load_index_data(first)) == "Site A [BH01]"
-    assert _name_in(ags_miner._load_index_data(second)) == "Site A [BH02]"
-    assert _name_in(ags_miner._load_index_data(first)) == "Site A [BH01]"
-    assert list(ags_miner._load_index_data(second)["InvestigationId"]) == [
-        "Site A [BH02]"
-    ]
-
-
-def test_a_missing_index_is_reported_by_the_path_given(tmp_path: Path) -> None:
-    missing = tmp_path / "no_such_index.csv"
-
-    with pytest.warns(UserWarning, match="Index file not found at .*no_such_index"):
-        index = ags_miner._load_index_data(missing)
-
-    assert index.empty
-    assert list(index.columns) == ["nzgd_id", "InvestigationId"]
-    assert _name_in(index) is None
+    assert _name_in(read_index(first, empty_only=False)) == "Site A [BH01]"
+    assert _name_in(read_index(second, empty_only=False)) == "Site A [BH02]"
 
 
 def test_the_name_of_a_record_is_that_of_its_first_row_without_its_spaces() -> None:
@@ -97,16 +83,6 @@ def test_an_index_without_names_gives_none() -> None:
     assert _name_in(empty) is None
 
 
-def test_an_unreadable_index_is_reported_by_the_path_given(tmp_path: Path) -> None:
-    empty = tmp_path / "empty_index.csv"
-    empty.write_text("")
-
-    with pytest.warns(UserWarning, match="Failed to load index file .*empty_index"):
-        index = ags_miner._load_index_data(empty)
-
-    assert index.empty
-
-
 def test_the_borehole_mined_is_the_one_the_given_name_names(
     tmp_path: Path, default_parameters: BoreholeParameters
 ) -> None:
@@ -123,20 +99,6 @@ def test_the_borehole_mined_is_the_one_the_given_name_names(
     assert list(from_first.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
     assert from_second.log_row["matched_LOCA_ID"] == "BH02"
     assert list(from_second.report.spt_measurements["Depth"]) == ["4.50"]
-
-
-def test_the_single_file_command_reads_the_index_it_is_given(tmp_path: Path) -> None:
-    ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
-    index = _index_naming(tmp_path / "index.csv", "BH02")
-    output = tmp_path / "borehole.json"
-
-    result = CliRunner().invoke(ags_miner.app, [str(ags_file), str(output), str(index)])
-
-    assert result.exit_code == 0, result.output
-    mined = json.loads(output.read_text())
-    assert mined["Borehole Id"] == RECORD
-    assert mined["Efficiency"] == 68.0
-    assert [row["LOCA_ID"] for row in mined["Measurements"]] == ["BH02"]
 
 
 def test_mining_an_ags_file_writes_its_result_and_the_logs(

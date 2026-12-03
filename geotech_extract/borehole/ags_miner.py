@@ -1,60 +1,28 @@
-"""Borehole Report Processor
---------------------------
+"""Mine the AGS files of the borehole records.
 
-This script is a command-line interface tool for processing borehole AGS reports
-to extract Standard Penetration Test (SPT) values and associated soil classifications.
-It consolidates the extracted data into a structured format, which is saved as a
-Parquet file for further analysis.
-
-Features
---------
-- Extracts depth, SPT values, and soil classifications from borehole AGS reports.
-- Supports bulk processing of multiple reports in a directory.
-- Outputs consolidated data in a Parquet format for efficient storage and retrieval.
-
-Usage
------
-Run the script from the command line with the required arguments. Example usage:
-
-    python miner.py /path/to/reports /path/to/output.parquet
-
-Positional Arguments
----------------------
-report_directory : Path
-    Path to the directory containing borehole AGS reports.
-output_path : Path
-    Path to save the consolidated output as a Parquet file.
-
-Dependencies
-------------
-- Python >= 3.8
-- pandas
-- numpy
-- typer
-- tqdm
-
-Notes
------
-- Ensure that the input AGS reports are formatted in a way that the script can parse.
-- The script attempts to extract data robustly but may fail for non-standard or
-  corrupted reports.
-- Warnings are emitted for reports that cannot be processed, but execution will
-  continue for other reports.
-
+:func:`mine_borehole_log`, which the borehole stage
+(:mod:`geotech_extract.borehole.run`) calls, mines each record's AGS file in
+a worker process (:func:`process_borehole`): the SPTs of the record's own
+borehole with their totals read and reconciled
+(:mod:`geotech_extract.borehole.increments`), the soil types and density
+terms of its layers, the hammer efficiency, the borehole and casing
+diameters, and its water readings (:mod:`geotech_extract.borehole.groundwater`).
+It writes one result per record (:mod:`geotech_extract.borehole.results`),
+the log of how the record's borehole was found among the file's, the
+reports of the water readings and of the SPTs read from their increments,
+and the extraction status of every file.
 """
 
-import json
 import re
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
 import chardet
 import pandas as pd
-import typer
 
 from geotech_extract import constants
 from geotech_extract.borehole import groundwater, increments
@@ -65,16 +33,11 @@ from geotech_extract.borehole.text import (
     hammer_label,
     nearest_percentage,
 )
-from geotech_extract.config import load_defaults
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.ags import location_column
 from geotech_extract.files.ags_parser import load_ags_tables
-from geotech_extract.files.records import read_index
-from geotech_extract.parameters import BoreholeParameters, borehole_parameters
+from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
-
-# Initialize Typer app
-app = typer.Typer()
 
 
 @dataclass
@@ -574,33 +537,6 @@ def _find_matching_loca_from_investigation(
             return loca_id
 
     return None
-
-
-@lru_cache(maxsize=1)
-def _load_index_data(index_path: Path) -> pd.DataFrame:
-    """Load NZGD index metadata.
-
-    The most recently loaded index is kept in memory, keyed on its path, so
-    a process reads the index file of a run once.
-
-    Parameters
-    ----------
-    index_path : Path
-        The record index file.
-
-    Returns
-    -------
-    pd.DataFrame
-        The index, or an empty frame with the columns ``nzgd_id`` and
-        ``InvestigationId`` if the file is missing or cannot be read.
-    """
-    try:
-        return read_index(index_path, empty_only=False)
-    except FileNotFoundError:
-        warnings.warn(f"Index file not found at {index_path}")
-    except Exception as exc:
-        warnings.warn(f"Failed to load index file {index_path}: {exc}")
-    return pd.DataFrame(columns=["nzgd_id", "InvestigationId"])
 
 
 def investigation_names(index: pd.DataFrame) -> dict[Any, str | None]:
@@ -1813,82 +1749,6 @@ def _row_value_or_none(row: pd.Series, col: str) -> Any:
     return row[col]
 
 
-@app.command(
-    help="Mine an individual borehole AGS and output a JSON file.",
-    name="single",
-)
-def mine_individual_borehole(
-    borehole_ags: Annotated[
-        Path,
-        typer.Argument(
-            help="Path to borehole AGS file to read.",
-            exists=True,
-            readable=True,
-            dir_okay=False,
-        ),
-    ],
-    output_path: Annotated[
-        Path,
-        typer.Argument(
-            help="Path to save the output (as a JSON file).",
-            writable=True,
-            dir_okay=False,
-        ),
-    ],
-    index_path: Annotated[
-        Path,
-        typer.Argument(
-            help="Path to the record index file.",
-            dir_okay=False,
-        ),
-    ],
-):
-    """Extract SPT readings from a single borehole log file.
-
-    The packaged default parameters are used.
-
-    Parameters
-    ----------
-    borehole_ags : Path
-        Path to the borehole log AGS file.
-    output_path : Path
-        Path to the output file (a JSON file).
-    index_path : Path
-        Path to the record index file, from which the borehole's
-        InvestigationId is read.
-
-    """
-    match = re.search(r"(\d+)", borehole_ags.stem)
-    if not match:
-        raise ValueError(
-            f"Could not determine NZGD ID from file name: {borehole_ags.name}"
-        )
-    borehole_id = int(match.group(1))
-
-    result = process_borehole(
-        borehole_id,
-        borehole_ags,
-        investigation_names(_load_index_data(index_path)).get(borehole_id),
-        borehole_parameters(load_defaults()["parameters"]),
-    )
-    spt_report = result.report
-    with open(output_path, "w") as output:
-        json.dump(
-            {
-                "Borehole Id": spt_report.borehole_id,
-                "Borehole File": str(spt_report.source_file),
-                "Efficiency": spt_report.efficiency,
-                "Borehole Diameter": spt_report.extracted_diameter,
-                "Casing Diameter": spt_report.extracted_casing_diameter,
-                "Measurements": spt_report.spt_measurements.sort_values(
-                    by="Depth",
-                ).to_dict("records"),
-            },
-            output,
-            indent=4,
-        )
-
-
 def mine_borehole_log(
     input_file_tuples: list[tuple[int, Path, str | None]],
     results_dir: Path,
@@ -1977,7 +1837,3 @@ def mine_borehole_log(
 
     # The extraction status of every file, those that failed among them.
     _write_status(warnings_dir, [status for _result, status in outcomes])
-
-
-if __name__ == "__main__":
-    app()
