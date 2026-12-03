@@ -72,7 +72,7 @@ import dataclasses
 import logging
 import os
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -257,9 +257,33 @@ def staged(store: Store, run: Run, layout: SourceLayout) -> dict[int, Path]:
         If the store cannot be read.
     """
     notes = store.fetched(run.run_id)
+    return _staged_of(_fetches(store, run), notes, layout)
+
+
+def _staged_of(
+    fetches: list[_Fetch],
+    notes: Mapping[tuple[int, str], Fetched],
+    layout: SourceLayout,
+) -> dict[int, Path]:
+    """Find the staged copy of each pending ``FETCH`` noted, as :func:`staged` does.
+
+    Parameters
+    ----------
+    fetches : list[_Fetch]
+        The run's pending ``FETCH`` actions, as :func:`_fetches` reads them.
+    notes : Mapping[tuple[int, str], Fetched]
+        The run's notes of files fetched, as ``Store.fetched`` reads them.
+    layout : SourceLayout
+        The source's folders.
+
+    Returns
+    -------
+    dict[int, Path]
+        As :func:`staged` gives it.
+    """
     folders: dict[Path, bool] = {}
     found: dict[int, Path] = {}
-    for fetch in _fetches(store, run):
+    for fetch in fetches:
         note = notes.get((fetch.record_id, fetch.file_id))
         if note is None:
             continue
@@ -435,10 +459,11 @@ class _Phase:
             The files fetched in this call.
         """
         _folder_or_none(self.layout, self.layout.staging)
-        have = staged(self.store, self.run, self.layout)
         notes = self.store.fetched(self.run.run_id)
+        fetches = _fetches(self.store, self.run)
+        have = _staged_of(fetches, notes, self.layout)
         wanted: dict[int, list[_Fetch]] = {}
-        for fetch in _fetches(self.store, self.run):
+        for fetch in fetches:
             if fetch.seq not in have:
                 wanted.setdefault(fetch.record_id, []).append(fetch)
         self._records = set(wanted)
