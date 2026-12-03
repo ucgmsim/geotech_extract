@@ -1,4 +1,9 @@
-"""Times as the package writes them: in UTC, ``YYYY-MM-DDTHH:MM:SSZ``."""
+"""Times as the package writes them: in UTC, ``YYYY-MM-DDTHH:MM:SSZ``.
+
+Nothing here reads the clock (the sync's rows are worked out from what they
+are given, and import this module): the time now is
+:func:`geotech_extract.provenance.utc_now`.
+"""
 
 from datetime import UTC, datetime
 
@@ -23,17 +28,6 @@ def utc_of(when: datetime) -> str:
     # Not strftime: its %Y gives a year below 1000 without its zeros.
     written = when.astimezone(UTC).replace(tzinfo=None, microsecond=0)
     return f"{written.isoformat()}Z"
-
-
-def utc_now() -> str:
-    """Write the time now in UTC.
-
-    Returns
-    -------
-    str
-        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped.
-    """
-    return utc_of(datetime.now(UTC))
 
 
 def utc_text(seconds: float) -> str:

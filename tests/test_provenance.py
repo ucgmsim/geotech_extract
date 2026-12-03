@@ -1,12 +1,15 @@
 """A database says which commit of the package built it."""
 
+import re
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 import geotech_extract
 from geotech_extract import provenance
+from geotech_extract.times import utc_seconds
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -127,3 +130,11 @@ def test_a_step_is_stamped_with_the_time_then_the_version_then_the_commit(
     )
     assert (made.made_at, made.package_version, made.git_commit) == made
     assert asked == ["time", "commit"]
+
+
+def test_the_time_now_is_written_in_utc_to_the_second() -> None:
+    before = datetime.now(UTC).replace(microsecond=0)
+    now = provenance.utc_now()
+    after = datetime.now(UTC)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", now)
+    assert before.timestamp() <= utc_seconds(now) <= after.timestamp()

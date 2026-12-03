@@ -1,11 +1,13 @@
+import ast
 import re
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
+from geotech_extract import times
 from geotech_extract.times import (
     UTC_FORMAT,
-    utc_now,
     utc_of,
     utc_of_listed,
     utc_seconds,
@@ -135,9 +137,19 @@ def test_from_the_year_1000_a_moment_is_written_as_strftime_writes_it(
     assert utc_of(when) == when.astimezone(UTC).strftime(UTC_FORMAT)
 
 
-def test_the_time_now_is_written_in_utc_to_the_second() -> None:
-    before = datetime.now(UTC).replace(microsecond=0)
-    now = utc_now()
-    after = datetime.now(UTC)
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", now)
-    assert before.timestamp() <= utc_seconds(now) <= after.timestamp()
+def test_the_module_reads_no_clock() -> None:
+    """The sync's rows (tests/sync/test_rows.py) import it as a module without one."""
+    tree = ast.parse(Path(times.__file__).read_text(encoding="utf-8"))
+    imported = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    } | {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    called = {
+        node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+    assert imported == {"datetime"}
+    assert not called & {"now", "utcnow", "today", "time", "monotonic"}

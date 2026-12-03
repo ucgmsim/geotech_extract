@@ -1,4 +1,4 @@
-"""Find which commit of the package is running, for a database to record.
+"""Find which commit of the package is running, and the time, for a database to record.
 
 A build is run from a checkout of the repository or from a copy of one
 commit made by ``git archive``. The copy has no history to ask, so the
@@ -7,11 +7,12 @@ writes the commit it copies.
 """
 
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
 import geotech_extract
-from geotech_extract.times import utc_now
+from geotech_extract.times import utc_of
 
 UNKNOWN = "unknown"
 """What is recorded where the commit cannot be found."""
@@ -83,6 +84,17 @@ def code_commit(root: Path | None = None) -> str:
         return UNKNOWN
     top, commit = answer
     return commit.strip() if Path(top).resolve() == root else UNKNOWN
+
+
+def utc_now() -> str:
+    """Read the clock: the time now, in UTC.
+
+    Returns
+    -------
+    str
+        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped.
+    """
+    return utc_of(datetime.now(UTC))
 
 
 class Stamp(NamedTuple):

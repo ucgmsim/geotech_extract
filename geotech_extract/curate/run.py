@@ -44,8 +44,8 @@ from geotech_extract.curate.write import CurationError
 from geotech_extract.db import schema, shape
 from geotech_extract.fileio import atomic_path
 from geotech_extract.logs import say
+from geotech_extract.provenance import utc_now
 from geotech_extract.sql import connect_read_only
-from geotech_extract.times import utc_now
 
 CONFLICT_COLUMNS = ("record_id", "source_record_id", "column", "values")
 """The columns of the report of values that the sheets of a record state
