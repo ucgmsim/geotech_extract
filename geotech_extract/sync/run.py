@@ -591,7 +591,7 @@ class _Running:
         """
         run_id = self.run.run_id
         name = self.run.name
-        missing = compare.missing_records(self.store, run_id)
+        missing = self.store.missing_from_listing(run_id)
         limit = self.limits.max_records_gone
         if len(missing) > limit:
             raise ListingInDoubt(

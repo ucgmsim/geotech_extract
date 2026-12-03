@@ -228,29 +228,6 @@ def fields_digest(fields: Mapping[str, object]) -> bytes:
     return hashlib.sha256(text.encode("ascii")).digest()
 
 
-def missing_records(store: Store, run_id: int) -> list[int]:
-    """Find the records known as listed that a run's listing lacks.
-
-    Parameters
-    ----------
-    store : Store
-        The sync's store.
-    run_id : int
-        The run.
-
-    Returns
-    -------
-    list[int]
-        Their ids, ascending.
-    """
-    listed = {record.record_id for record in store.listed_records(run_id)}
-    return [
-        known.record_id
-        for known in store.known_records()
-        if known.status == model.LISTED and known.record_id not in listed
-    ]
-
-
 def _has_copy(known: KnownFile) -> bool:
     """Tell whether the store has a copy of a known file at a place.
 

@@ -8,7 +8,7 @@ import pytest
 
 from geotech_extract.sync import compare as c
 from geotech_extract.sync import model
-from geotech_extract.sync.compare import compare, missing_records
+from geotech_extract.sync.compare import compare
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.folder import NO_RECORD
 from geotech_extract.sync.model import Action, ListedRecord
@@ -250,7 +250,17 @@ def test_missing_records_are_those_known_as_listed_that_the_listing_lacks(
         add_known_record(store, record_id)
     add_known_record(store, 3, status=model.NOT_LISTED)
     add_listing(store, run_id, listed_record(1), listed_record(4), listed_record(7))
-    assert missing_records(store, run_id) == [2, 9]
+    assert store.missing_from_listing(run_id) == [2, 9]
+
+
+def test_missing_records_are_read_from_the_runs_own_listing(store: Store) -> None:
+    first = begin_run(store)
+    for record_id in (5, 1, 3):
+        add_known_record(store, record_id)
+    add_listing(store, first, listed_record(3))
+    assert store.missing_from_listing(first) == [1, 5]
+    # Another run's listing counts for nothing; a run with none lacks them all.
+    assert store.missing_from_listing(first + 1) == [1, 3, 5]
 
 
 def test_a_record_that_left_the_configured_types_has_its_folder_archived(

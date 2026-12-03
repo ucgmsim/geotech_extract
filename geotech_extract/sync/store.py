@@ -1460,6 +1460,37 @@ class Store:
             )
         )
 
+    def missing_from_listing(self, run_id: int) -> list[int]:
+        """Find the records known as listed that a run's listing lacks.
+
+        One statement: the listing is not read record by record.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        list[int]
+            Their ids, ascending.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        return [
+            record_id
+            for (record_id,) in self._rows(
+                f"the listing of run {run_id}",
+                "SELECT record_id FROM record WHERE status = ? AND record_id NOT IN"
+                " (SELECT record_id FROM listed_record WHERE run_id = ?)"
+                " ORDER BY record_id",
+                (model.LISTED, run_id),
+            )
+        ]
+
     def listed_records(self, run_id: int) -> Iterator[ListedRecord]:
         """Read a run's listing, record by record.
 
