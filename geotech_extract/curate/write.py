@@ -11,8 +11,9 @@ reason it was left out.
 
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from geotech_extract.curate.picture import TRACE_COLUMNS, SheetKey
 from geotech_extract.curate.state import (
@@ -318,8 +319,14 @@ def _link_the_boreholes(connection: sqlite3.Connection) -> None:
     )
 
 
-def _copy_the_profiles(connection: sqlite3.Connection, state: State) -> None:
-    """Write the velocity profiles that stand, with their readings.
+def _copy_standing(
+    connection: sqlite3.Connection,
+    state: State,
+    kind: str,
+    tests: Sequence[Any],
+    readings: str,
+) -> None:
+    """Write the tests of a kind that stand, with their readings.
 
     Parameters
     ----------
@@ -327,70 +334,43 @@ def _copy_the_profiles(connection: sqlite3.Connection, state: State) -> None:
         The new database, with the as-extracted one attached as ``source``.
     state : State
         The decisions.
+    kind : str
+        ``velocity_profile`` or ``dilatometer``.
+    tests : Sequence[Any]
+        Every test of the kind that was read, standing or not.
+    readings : str
+        The table of their readings.
+
+    Notes
+    -----
+    Each test is written under the record that holds it now. The ids of
+    those that stand are left in the temporary table ``standing_<kind>``.
     """
+    key = shape.kind_of_test(kind).id_column
+    standing = f"standing_{kind}"
     connection.execute(
-        "CREATE TEMP TABLE standing_profile (velocity_profile_id INTEGER PRIMARY KEY,"
-        " record_id INTEGER)"
+        f"CREATE TEMP TABLE {standing} ({key} INTEGER PRIMARY KEY, record_id INTEGER)"
     )
     connection.executemany(
-        "INSERT INTO standing_profile VALUES (?, ?)",
+        f"INSERT INTO {standing} VALUES (?, ?)",
         [
-            (number, state.holder((PROFILE, number)))
-            for profile in state.picture.profiles
-            if state.standing((PROFILE, number := profile.velocity_profile_id))
+            (number, state.holder((kind, number)))
+            for number in (getattr(test, key) for test in tests)
+            if state.standing((kind, number))
         ],
     )
-    columns = _columns("velocity_profile", ("velocity_profile_id", "record_id"))
+    table = shape.kind_of_test(kind).table
+    columns = _columns(table, (key, "record_id"))
     connection.execute(
-        f"INSERT INTO velocity_profile (velocity_profile_id, record_id,"
-        f" {', '.join(columns)}) SELECT v.velocity_profile_id, s.record_id,"
-        f" {', '.join(f'v.{name}' for name in columns)} FROM source.velocity_profile v"
-        " JOIN standing_profile s USING (velocity_profile_id)"
+        f"INSERT INTO {table} ({key}, record_id, {', '.join(columns)})"
+        f" SELECT t.{key}, s.record_id, {', '.join(f't.{name}' for name in columns)}"
+        f" FROM source.{table} t JOIN {standing} s USING ({key})"
     )
-    columns = _columns("velocity_reading")
+    columns = _columns(readings)
     connection.execute(
-        f"INSERT INTO velocity_reading ({', '.join(columns)})"
+        f"INSERT INTO {readings} ({', '.join(columns)})"
         f" SELECT {', '.join(f'r.{name}' for name in columns)}"
-        " FROM source.velocity_reading r JOIN standing_profile s"
-        " USING (velocity_profile_id)"
-    )
-
-
-def _copy_the_dilatometers(connection: sqlite3.Connection, state: State) -> None:
-    """Write the dilatometer tests that stand, with their readings.
-
-    Parameters
-    ----------
-    connection : sqlite3.Connection
-        The new database, with the as-extracted one attached as ``source``.
-    state : State
-        The decisions.
-    """
-    connection.execute(
-        "CREATE TEMP TABLE standing_dilatometer (dilatometer_id INTEGER PRIMARY KEY,"
-        " record_id INTEGER)"
-    )
-    connection.executemany(
-        "INSERT INTO standing_dilatometer VALUES (?, ?)",
-        [
-            (number, state.holder((DILATOMETER, number)))
-            for test in state.picture.dilatometers
-            if state.standing((DILATOMETER, number := test.dilatometer_id))
-        ],
-    )
-    columns = _columns("dilatometer", ("dilatometer_id", "record_id"))
-    connection.execute(
-        f"INSERT INTO dilatometer (dilatometer_id, record_id, {', '.join(columns)})"
-        f" SELECT d.dilatometer_id, s.record_id,"
-        f" {', '.join(f'd.{name}' for name in columns)} FROM source.dilatometer d"
-        " JOIN standing_dilatometer s USING (dilatometer_id)"
-    )
-    columns = _columns("dilatometer_reading")
-    connection.execute(
-        f"INSERT INTO dilatometer_reading ({', '.join(columns)})"
-        f" SELECT {', '.join(f'r.{name}' for name in columns)}"
-        " FROM source.dilatometer_reading r JOIN standing_dilatometer s"
-        " USING (dilatometer_id)"
+        f" FROM source.{readings} r JOIN {standing} s USING ({key})"
     )
 
 
@@ -714,8 +694,20 @@ def write(
                 _copy_the_records(connection, state)
                 _copy_the_soundings(connection, state)
                 _copy_the_boreholes(connection, state)
-                _copy_the_profiles(connection, state)
-                _copy_the_dilatometers(connection, state)
+                _copy_standing(
+                    connection,
+                    state,
+                    PROFILE,
+                    state.picture.profiles,
+                    "velocity_reading",
+                )
+                _copy_standing(
+                    connection,
+                    state,
+                    DILATOMETER,
+                    state.picture.dilatometers,
+                    "dilatometer_reading",
+                )
                 _copy_the_findings(connection, state)
                 _link_the_boreholes(connection)
                 _link_the_dilatometers(connection)
