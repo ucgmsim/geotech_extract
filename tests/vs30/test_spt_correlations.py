@@ -5,10 +5,14 @@ import pytest
 from geotech_extract.vs30 import spt, spt_correlations
 
 # The audit's example (sections 12 and 13): N = 20 at 5.0 m, energy ratio
-# 75 %, borehole 150 mm, so N60 = 22.3125; N = 60 gives N60 = 66.9375.
-# The stresses are the audit's, rounded to 3 decimals, so values agree to 0.01.
-N60_EXAMPLE = 22.3125
+# 75 %, borehole 150 mm, so N60 = 22.3125 exactly. The audit rounds N60 to two
+# decimals (audit_numbers.py line 198) and prints its values from 22.31; the
+# package's own n60 does not round. The tests of printed values therefore take
+# 22.31 and the tolerance of a number printed in the audit. N = 60 gives
+# N60 = 66.9375, which does not enter a refusal row.
+N60_EXAMPLE = 22.31
 N60_REFUSAL = 66.9375
+AUDIT_REL = 5e-5
 
 
 @pytest.mark.parametrize(
@@ -24,7 +28,7 @@ def test_brandenberg_matches_the_audits_worked_example(
     group: str, stress_kpa: float, expected: float
 ) -> None:
     value = spt_correlations.brandenberg_2010(N60_EXAMPLE, stress_kpa, group)
-    assert value == pytest.approx(expected, abs=0.01)
+    assert value == pytest.approx(expected, rel=AUDIT_REL)
 
 
 @pytest.mark.parametrize(
@@ -47,16 +51,27 @@ def test_kwak_matches_the_audits_worked_examples(
     group: str, n_value: float, n60: float, stress_kpa: float, expected: float
 ) -> None:
     value = spt_correlations.kwak_2015(n60, n_value, stress_kpa, group)
-    assert value == pytest.approx(expected, abs=0.01)
+    assert value == pytest.approx(expected, rel=AUDIT_REL)
 
 
 def test_kwak_at_50_takes_the_refusal_row_and_does_not_depend_on_n() -> None:
     at_50 = spt_correlations.kwak_2015(40.0, 50.0, 100.0, "sand")
     at_100 = spt_correlations.kwak_2015(90.0, 100.0, 100.0, "sand")
-    below = spt_correlations.kwak_2015(40.0, 49.99, 100.0, "sand")
     assert at_50 == at_100
-    assert at_50 == pytest.approx(math.exp(4.510 + 0.274 * math.log(100.0)))
-    assert below != at_50
+    assert at_50 == pytest.approx(math.exp(4.510 + 0.274 * math.log(100.0)), rel=1e-6)
+
+
+def test_kwak_49_9_takes_the_first_row_and_50_the_refusal_row() -> None:
+    # Table 3 (p. 1922), sand: first row 3.913, 0.167, 0.216; refusal row
+    # 4.510, 0, 0.274.
+    first = math.exp(3.913 + 0.167 * math.log(40.0) + 0.216 * math.log(100.0))
+    refusal = math.exp(4.510 + 0.274 * math.log(100.0))
+    assert spt_correlations.kwak_2015(40.0, 49.9, 100.0, "sand") == pytest.approx(
+        first, rel=1e-6
+    )
+    assert spt_correlations.kwak_2015(40.0, 50.0, 100.0, "sand") == pytest.approx(
+        refusal, rel=1e-6
+    )
 
 
 def test_kwak_below_1_takes_the_first_row() -> None:
@@ -107,3 +122,69 @@ def test_a_group_that_is_not_the_papers_is_refused() -> None:
         spt_correlations.brandenberg_2010(10.0, 50.0, "Sand")
     with pytest.raises(ValueError, match="group"):
         spt_correlations.kwak_2015(10.0, 10.0, 50.0, "peat")
+
+
+# Brandenberg et al. (2010), PEER 2010/03, Table 4.1, eq. 4.1: (b0, b1, b2).
+BRANDENBERG_ROWS = {
+    "sand": (4.045, 0.096, 0.236),
+    "silt": (3.783, 0.178, 0.231),
+    "clay": (3.996, 0.230, 0.164),
+}
+# Kwak et al. (2015), Table 3 (p. 1922), 1 <= N < 50: (b0, b1, b2).
+KWAK_ROWS = {
+    "rock": (3.727, 0.185, 0.293),
+    "gravel": (3.840, 0.154, 0.285),
+    "sand": (3.913, 0.167, 0.216),
+    "silt": (3.879, 0.255, 0.168),
+    "clay": (4.119, 0.209, 0.165),
+    "organic": (3.980, 0.275, 0.108),
+    "fill": (4.089, 0.153, 0.208),
+}
+# Kwak et al. (2015), Table 3 (p. 1922), N >= 50: (b0, b2); b1 is 0.
+KWAK_REFUSAL_ROWS = {
+    "rock": (4.892, 0.294),
+    "gravel": (4.557, 0.302),
+    "sand": (4.510, 0.274),
+    "silt": (2.742, 0.643),
+    "clay": (4.549, 0.257),
+    "organic": (3.208, 0.490),
+    "fill": (4.274, 0.304),
+}
+POINTS = [(8.0, 35.0), (30.0, 180.0)]
+
+
+@pytest.mark.parametrize("group", list(BRANDENBERG_ROWS))
+@pytest.mark.parametrize(("n60", "stress_kpa"), POINTS)
+def test_every_row_of_brandenberg_table_4_1(
+    group: str, n60: float, stress_kpa: float
+) -> None:
+    b0, b1, b2 = BRANDENBERG_ROWS[group]
+    expected = math.exp(b0 + b1 * math.log(n60) + b2 * math.log(stress_kpa))
+    value = spt_correlations.brandenberg_2010(n60, stress_kpa, group)
+    assert value == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize("group", list(KWAK_ROWS))
+@pytest.mark.parametrize(("n60", "stress_kpa"), POINTS)
+def test_every_row_of_kwak_table_3_below_50(
+    group: str, n60: float, stress_kpa: float
+) -> None:
+    b0, b1, b2 = KWAK_ROWS[group]
+    expected = math.exp(b0 + b1 * math.log(n60) + b2 * math.log(stress_kpa))
+    value = spt_correlations.kwak_2015(n60, 20.0, stress_kpa, group)
+    assert value == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize("group", list(KWAK_REFUSAL_ROWS))
+@pytest.mark.parametrize("stress_kpa", [35.0, 180.0])
+def test_every_row_of_kwak_table_3_from_50(group: str, stress_kpa: float) -> None:
+    b0, b2 = KWAK_REFUSAL_ROWS[group]
+    expected = math.exp(b0 + b2 * math.log(stress_kpa))
+    value = spt_correlations.kwak_2015(70.0, 60.0, stress_kpa, group)
+    assert value == pytest.approx(expected, rel=1e-6)
+
+
+def test_kwak_silt_refusal_row_matches_the_audit() -> None:
+    # audit_numbers_output.txt line 123: SG4 silt N = 60, 237.65 at 69.676 kPa.
+    value = spt_correlations.kwak_2015(N60_REFUSAL, 60.0, 69.676, "silt")
+    assert value == pytest.approx(237.65, rel=AUDIT_REL)
