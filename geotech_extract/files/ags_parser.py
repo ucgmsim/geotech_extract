@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import logging
 from collections.abc import Iterable
 from pathlib import Path
@@ -14,7 +15,9 @@ from python_ags4.AGS4 import AGS4Error
 logger = logging.getLogger("geotech_extract.borehole.ags_parser")
 
 
-def load_ags_tables(filepath: Path) -> dict[str, pd.DataFrame]:
+def load_ags_tables(
+    filepath: Path, data: bytes | None = None
+) -> dict[str, pd.DataFrame]:
     """Load AGS tables into pandas DataFrames.
 
     Attempts to use the official `AGS4.AGS4_to_dataframe` implementation first.
@@ -22,12 +25,25 @@ def load_ags_tables(filepath: Path) -> dict[str, pd.DataFrame]:
     raises an error, a more tolerant parser is used that can handle AGS-like
     files that omit the ``GROUP``/``HEADING`` rows, such as
     ``Borehole_127920_AGS01.ags``.
+
+    ``data``, the content of the file where the caller has read it, is
+    decoded as each parser decodes the file it opens; the file is then not
+    read again. ``filepath`` names the file in the log either way.
     """
 
     try:
-        tables, _headings = AGS4.AGS4_to_dataframe(
-            filepath, encoding="utf-8", rename_duplicate_headers=True
-        )
+        if data is None:
+            tables, _headings = AGS4.AGS4_to_dataframe(
+                filepath, encoding="utf-8", rename_duplicate_headers=True
+            )
+        else:
+            # The decoding python_ags4 gives a file it opens itself.
+            with io.TextIOWrapper(
+                io.BytesIO(data), encoding="utf-8", errors="replace"
+            ) as handle:
+                tables, _headings = AGS4.AGS4_to_dataframe(
+                    handle, encoding="utf-8", rename_duplicate_headers=True
+                )
         if tables:
             return tables
     except AGS4Error as exc:
@@ -38,7 +54,7 @@ def load_ags_tables(filepath: Path) -> dict[str, pd.DataFrame]:
 
     # Try fallback parser
     try:
-        parsed = _parse_nonstandard_ags(filepath)
+        parsed = _parse_nonstandard_ags(filepath, data)
         if parsed:
             return parsed
     except Exception as exc:
@@ -56,8 +72,10 @@ def load_ags_tables(filepath: Path) -> dict[str, pd.DataFrame]:
     return parsed
 
 
-def _parse_nonstandard_ags(filepath: Path) -> dict[str, pd.DataFrame]:
-    detected_encoding = _detect_encoding(filepath)
+def _parse_nonstandard_ags(
+    filepath: Path, data: bytes | None = None
+) -> dict[str, pd.DataFrame]:
+    detected_encoding = _detect_encoding(filepath, data)
     tables: dict[str, pd.DataFrame] = {}
 
     current_group: str | None = None
@@ -89,10 +107,12 @@ def _parse_nonstandard_ags(filepath: Path) -> dict[str, pd.DataFrame]:
         current_group = group
         collecting_headings = True
 
-    with filepath.open(
-        encoding=detected_encoding,
-        errors="replace",
-        newline="",
+    with (
+        filepath.open(encoding=detected_encoding, errors="replace", newline="")
+        if data is None
+        else io.TextIOWrapper(
+            io.BytesIO(data), encoding=detected_encoding, errors="replace", newline=""
+        )
     ) as handle:
         reader = csv.reader(handle)
         for raw_row in reader:
@@ -172,12 +192,15 @@ def _strip_trailing_blanks(row: Iterable[str]) -> list[str]:
     return trimmed
 
 
-def _detect_encoding(filepath: Path) -> str:
-    try:
-        raw = filepath.read_bytes()
-    except OSError:
-        logger.debug("Failed to read bytes for encoding detection: %s", filepath)
-        return "utf-8"
+def _detect_encoding(filepath: Path, data: bytes | None = None) -> str:
+    if data is not None:
+        raw = data
+    else:
+        try:
+            raw = filepath.read_bytes()
+        except OSError:
+            logger.debug("Failed to read bytes for encoding detection: %s", filepath)
+            return "utf-8"
 
     detection = chardet.detect(raw)
     encoding = detection.get("encoding") or "utf-8"

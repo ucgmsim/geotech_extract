@@ -1,10 +1,12 @@
 """The AGS borehole miner with its paths and parameters passed explicitly."""
 
+import builtins
 import dataclasses
 import json
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -480,6 +482,46 @@ def _stored_efficiency_of_ags(
 
     ((_, stored_efficiency, *_),) = synthetic.spt_reports(results_dir, "AGS")
     return stored_efficiency
+
+
+def test_an_ags_file_is_read_once_for_its_tables_and_its_efficiency(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
+    # No ISPT_ERAT: the efficiency is looked for in the text of the file.
+    ags_file.write_bytes(
+        ags_file.read_bytes()
+        .replace(b'"72"', b'""')
+        .replace(b"Very dense sandy GRAVEL", b"GRAVEL. SPT hammer energy ratio 85%.")
+    )
+    read_bytes, open_ = Path.read_bytes, builtins.open
+    reads: list[str] = []
+
+    def read_and_remove(path: Path) -> bytes:
+        reads.append("read_bytes")
+        content = read_bytes(path)
+        # Any second read of the file would now fail.
+        path.unlink()
+        return content
+
+    def counted_open(file: object, *arguments: Any, **options: Any) -> Any:
+        if str(file) == str(ags_file):
+            reads.append("open")
+        return open_(file, *arguments, **options)  # ty: ignore[no-matching-overload]
+
+    monkeypatch.setattr(Path, "read_bytes", read_and_remove)
+    monkeypatch.setattr(builtins, "open", counted_open)
+
+    result = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("BH01"), default_parameters
+    )
+
+    assert reads == ["read_bytes"]
+    assert not ags_file.exists()
+    assert result.report.efficiency == 85.0
+    assert list(result.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
 
 
 def test_a_ratio_in_a_soil_description_of_an_ags_file_is_not_the_hammer_efficiency(

@@ -1101,7 +1101,15 @@ def process_borehole(
         borehole with the decision made about it.
 
     """
-    tables = load_ags_tables(report)
+    # The file is read once: its tables and the search of its text for the
+    # hammer efficiency below decode the same content, each in its own way.
+    # A file that cannot be read is left for the reader of the tables to
+    # fail on, as it always did.
+    try:
+        data: bytes | None = report.read_bytes()
+    except OSError:
+        data = None
+    tables = load_ags_tables(report, data)
 
     diagnostics = _build_loca_diagnostics(
         tables,
@@ -1325,7 +1333,7 @@ def process_borehole(
     # Try to extract efficiency from report text only if not already found
     if efficiency is None:
         try:
-            report_data = report.read_bytes()
+            report_data = report.read_bytes() if data is None else data
             encoding = chardet.detect(report_data)
             report_text = report_data.decode(encoding["encoding"])
 

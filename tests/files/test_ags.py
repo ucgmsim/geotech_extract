@@ -128,3 +128,20 @@ def test_a_group_of_version_3_without_a_row_of_types_is_given_an_empty_one(
         ["DATA", "BH1", "CP", ""],
         ["DATA", "BH2", "CP", "9.0"],
     ]
+
+
+@pytest.mark.parametrize("content", [AGS_4, AGS_3, AGS_3.replace("12.50", "1\xe9")])
+def test_the_tables_of_content_already_read_are_those_of_the_file(
+    tmp_path: Path, content: str
+) -> None:
+    path = tmp_path / "file.ags"
+    path.write_bytes(content.encode("latin-1"))
+
+    from_the_file = load_ags_tables(path)
+    data = path.read_bytes()
+    path.unlink()
+    given = load_ags_tables(path, data)
+
+    assert list(given) == list(from_the_file)
+    for group, table in from_the_file.items():
+        pd.testing.assert_frame_equal(given[group], table)
