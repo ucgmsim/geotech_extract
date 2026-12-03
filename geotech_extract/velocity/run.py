@@ -25,6 +25,7 @@ from geotech_extract.pools import imap_with_progress
 from geotech_extract.result_files import ACCEPTED, REJECTED
 from geotech_extract.sounding_names import sounding_match
 from geotech_extract.velocity.profiles import (
+    Reading,
     VelocityColumn,
     comment,
     profile_of_rows,
@@ -267,20 +268,68 @@ def _ags_profiles(
         if reason is not None:
             continue
         measurements.extend(
-            dict.fromkeys(MEASUREMENT_COLUMNS)
-            | {
-                "nzgd_id": record_id,
-                "file_name": path.name,
-                "sheet_name": ags.READINGS_GROUP,
-                "location": test.location,
-                "test": test.test,
-                "wave_type": column.wave_type,
-                "depth_m": reading.depth_m,
-                "velocity_m_per_s": reading.velocity_m_per_s,
-            }
+            _measurement(
+                record_id,
+                path.name,
+                ags.READINGS_GROUP,
+                column,
+                reading,
+                location=test.location,
+                test=test.test,
+            )
             for reading in column.readings
         )
     return report, measurements
+
+
+def _measurement(
+    record_id: int,
+    file_name: str,
+    sheet_name: str,
+    column: VelocityColumn,
+    reading: Reading,
+    **where: Any,
+) -> dict[str, Any]:
+    """Make the row of one reading of an accepted profile.
+
+    Parameters
+    ----------
+    record_id : int
+        The number of the record.
+    file_name : str
+        The file of the profile.
+    sheet_name : str
+        Its sheet, or the group of an AGS file.
+    column : VelocityColumn
+        The profile.
+    reading : Reading
+        The reading.
+    **where : Any
+        What else tells the profile: the column number and header row of
+        a sheet's, or the location and test of an AGS file's.
+
+    Returns
+    -------
+    dict[str, Any]
+        The row, with every column of ``MEASUREMENT_COLUMNS``; empty where
+        the profile or the reading has nothing.
+    """
+    return (
+        dict.fromkeys(MEASUREMENT_COLUMNS)
+        | {
+            "nzgd_id": record_id,
+            "file_name": file_name,
+            "sheet_name": sheet_name,
+            "wave_type": column.wave_type,
+            "top_depth_m": reading.top_depth_m,
+            "bottom_depth_m": reading.bottom_depth_m,
+            "depth_m": reading.depth_m,
+            "velocity_m_per_s": reading.velocity_m_per_s,
+            "lower_bound_m_per_s": reading.lower_bound_m_per_s,
+            "upper_bound_m_per_s": reading.upper_bound_m_per_s,
+        }
+        | where
+    )
 
 
 def record_profiles(
@@ -321,7 +370,8 @@ def record_profiles(
     record_id = int(record_dir.name)
     report: list[dict[str, Any]] = []
     measurements: list[dict[str, Any]] = []
-    for path in sorted(record_dir.iterdir()):
+    entries = sorted(record_dir.iterdir())
+    for path in entries:
         if not path.is_file() or path.suffix.lower() not in sheets.SUFFIXES:
             continue
         row: dict[str, Any] = dict.fromkeys(COLUMN_REPORT_COLUMNS)
@@ -356,29 +406,22 @@ def record_profiles(
             if reason is not None:
                 continue
             measurements.extend(
-                {
-                    "nzgd_id": record_id,
-                    "file_name": path.name,
-                    "sheet_name": sheet_name,
-                    "column_number": column.column_index + 1,
-                    "header_row": column.header_row + 1,
-                    "location": None,
-                    "test": None,
-                    "wave_type": column.wave_type,
-                    "top_depth_m": reading.top_depth_m,
-                    "bottom_depth_m": reading.bottom_depth_m,
-                    "depth_m": reading.depth_m,
-                    "velocity_m_per_s": reading.velocity_m_per_s,
-                    "lower_bound_m_per_s": reading.lower_bound_m_per_s,
-                    "upper_bound_m_per_s": reading.upper_bound_m_per_s,
-                }
+                _measurement(
+                    record_id,
+                    path.name,
+                    sheet_name,
+                    column,
+                    reading,
+                    column_number=column.column_index + 1,
+                    header_row=column.header_row + 1,
+                )
                 for reading in column.readings
             )
     has_a_shear_wave_profile = any(
         line["decision"] == ACCEPTED and line["wave_type"] == "S" for line in report
     )
     if record_type == DILATOMETER and not has_a_shear_wave_profile:
-        for path in sorted(record_dir.iterdir()):
+        for path in entries:
             if path.is_file() and path.suffix.lower() == suffixes.AGS:
                 of_the_file = _ags_profiles(path, investigation_id, parameters)
                 report.extend(of_the_file[0])
