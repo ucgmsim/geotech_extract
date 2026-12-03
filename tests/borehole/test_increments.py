@@ -192,9 +192,16 @@ def test_many_blows_over_a_short_penetration_are_blows() -> None:
     assert drive == Drive(60, 20.0, None, increments.SHORT)
 
 
+def _totals(
+    seat: str, main: str, blows: list[object], penetrations: list[object]
+) -> increments.Totals:
+    """A test of a borehole: its two totals, its blows and what its increments say."""
+    return seat, main, blows, increments.read_drive(blows, penetrations)
+
+
 def _test(seat: str, main: str, *blows: str) -> increments.Totals:
     """A test of a borehole: its two totals, its blows and penetrations of 75 mm."""
-    return seat, main, _six(*blows), _six(*["75"] * len(blows))
+    return _totals(seat, main, _six(*blows), _six(*["75"] * len(blows)))
 
 
 def test_totals_that_are_numbers_of_increments_are_not_blows() -> None:
@@ -261,9 +268,9 @@ def test_a_total_of_every_increment_of_a_test_is_not_blows() -> None:
         # Soft ground by 150 mm, where the total is the first half of the
         # main drive: another fault, and the borehole's other totals stand.
         [
-            ("1", "2", ["1", "", "2", "", "3", ""], _six(*["75"] * 6)),
-            ("2", "2", ["2", "", "2", "", "1", ""], _six(*["75"] * 6)),
-            ("2", "4", ["2", "", "4", "", "2", ""], _six(*["75"] * 6)),
+            _totals("1", "2", ["1", "", "2", "", "3", ""], _six(*["75"] * 6)),
+            _totals("2", "2", ["2", "", "2", "", "1", ""], _six(*["75"] * 6)),
+            _totals("2", "4", ["2", "", "4", "", "2", ""], _six(*["75"] * 6)),
         ],
         # A seating total too large to be a number of increments.
         [
@@ -375,7 +382,9 @@ _ALL_75 = ["75"] * 6
 def test_a_zero_for_a_test_that_was_refused_is_told(
     n_value: str, reported: str, blows: list[object], penetrations: list[object]
 ) -> None:
-    assert increments.is_zero_for_a_refusal("0", n_value, reported, blows, penetrations)
+    drive = increments.read_drive(blows, penetrations)
+
+    assert increments.is_zero_for_a_refusal("0", n_value, reported, blows, drive)
 
 
 @pytest.mark.parametrize(
@@ -419,16 +428,16 @@ def test_a_zero_for_a_test_that_was_refused_is_told(
 def test_a_zero_that_may_be_the_blows_of_a_main_drive_is_left(
     n_value: str, reported: str, blows: list[object], penetrations: list[object]
 ) -> None:
-    assert not increments.is_zero_for_a_refusal(
-        "0", n_value, reported, blows, penetrations
-    )
+    drive = increments.read_drive(blows, penetrations)
+
+    assert not increments.is_zero_for_a_refusal("0", n_value, reported, blows, drive)
 
 
 @pytest.mark.parametrize("main", ["12", "", None])
 def test_a_total_that_is_not_zero_is_not_the_zero_of_a_refusal(main: object) -> None:
-    assert not increments.is_zero_for_a_refusal(
-        main, "50", "N=50+", _six("26"), _six("60")
-    )
+    drive = increments.read_drive(_six("26"), _six("60"))
+
+    assert not increments.is_zero_for_a_refusal(main, "50", "N=50+", _six("26"), drive)
 
 
 def test_blows_and_penetrations_in_each_others_columns_are_put_back() -> None:

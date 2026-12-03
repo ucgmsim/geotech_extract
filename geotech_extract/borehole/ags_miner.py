@@ -1466,6 +1466,7 @@ def _cell_as_written(cell: object) -> str | None:
 def _as_the_file_writes_them(
     tests: Sequence[pd.Series],
     cells: Sequence[tuple[Sequence[object], Sequence[object]]],
+    drives: Sequence[increments.Drive | None],
 ) -> dict[str, list[Any]]:
     """Gather what each SPT of a borehole is in its file, before any correction.
 
@@ -1475,6 +1476,9 @@ def _as_the_file_writes_them(
         The SPT rows of one borehole, with the columns of the file.
     cells : Sequence[tuple[Sequence[object], Sequence[object]]]
         The blows and the penetrations by increment of each test.
+    drives : Sequence[increments.Drive | None]
+        What the increments of each test say (see
+        :func:`geotech_extract.borehole.increments.read_drive`).
 
     Returns
     -------
@@ -1483,8 +1487,7 @@ def _as_the_file_writes_them(
         each test in order.
     """
     kept: dict[str, list[Any]] = {name: [] for name in TEST_AS_WRITTEN_COLUMNS}
-    for test, (blows, penetrations) in zip(tests, cells, strict=True):
-        drive = increments.read_drive(blows, penetrations)
+    for test, (blows, penetrations), drive in zip(tests, cells, drives, strict=True):
         ratio = pd.to_numeric(test.get("ISPT_ERAT"), errors="coerce")
         kept["main_as_written"].append(_cell_as_written(test.get("ISPT_MAIN")))
         kept["nval_as_written"].append(_cell_as_written(test.get("ISPT_NVAL")))
@@ -1550,12 +1553,18 @@ def _with_counts_from_increments(
         )[:2]
         for test in tests
     ]
-    as_the_file_writes_them = _as_the_file_writes_them(tests, cells)
+    # What the increments of each test say, read once for every rule below.
+    drives = [
+        increments.read_drive(blows, penetrations) for blows, penetrations in cells
+    ]
+    as_the_file_writes_them = _as_the_file_writes_them(tests, cells, drives)
     of_the_borehole = None
     if increments.counts_increments(
         [
-            (test.get("ISPT_SEAT", ""), test.get("ISPT_MAIN", ""), blows, penetrations)
-            for test, (blows, penetrations) in zip(tests, cells, strict=True)
+            (test.get("ISPT_SEAT", ""), test.get("ISPT_MAIN", ""), blows, drive)
+            for test, (blows, _penetrations), drive in zip(
+                tests, cells, drives, strict=True
+            )
         ]
     ):
         of_the_borehole = increments.MAIN_COUNTS_INCREMENTS
@@ -1570,14 +1579,14 @@ def _with_counts_from_increments(
         elif increments.is_half_of_the_main_drive(main_in_file, blows):
             reason = increments.MAIN_IS_HALF
         elif increments.is_zero_for_a_refusal(
-            main_in_file, nval_in_file, test.get("ISPT_REP", ""), blows, penetrations
+            main_in_file, nval_in_file, test.get("ISPT_REP", ""), blows, drives[at]
         ):
             reason = increments.MAIN_IS_ZERO_FOR_A_REFUSAL
         elif main_in_file is None and nval_in_file is None:
             reason = increments.NO_TOTALS
         else:
             continue
-        drive = increments.read_drive(blows, penetrations)
+        drive = drives[at]
         if drive is None and reason == increments.NO_TOTALS:
             continue
         if drive is None:

@@ -36,9 +36,10 @@ MAIN_IS_A_LENGTH = "ISPT_MAIN of the file is a length, not blows"
 MAIN_IS_HALF = "ISPT_MAIN of the file is the blows of half the main drive"
 MAIN_IS_ZERO_FOR_A_REFUSAL = "ISPT_MAIN of the file is 0 for a test that was refused"
 
-# A test of a borehole as its file gives it: ``ISPT_SEAT``, ``ISPT_MAIN``,
-# the blows of its increments and their penetrations.
-type Totals = tuple[object, object, Sequence[object], Sequence[object]]
+# A test of a borehole as its file gives it: ``ISPT_SEAT``, ``ISPT_MAIN`` and
+# the blows of its increments, with what its increments say (see
+# :func:`read_drive`).
+type Totals = tuple[object, object, Sequence[object], Drive | None]
 
 # The columns of the report of the tests read from their increments.
 REPORT_COLUMNS = (
@@ -341,7 +342,7 @@ def counts_increments(tests: Sequence[Totals]) -> bool:
     ----------
     tests : Sequence[Totals]
         For each test of the borehole its ``ISPT_SEAT``, its ``ISPT_MAIN``,
-        the blows of its increments and their penetrations.
+        the blows of its increments and what its increments say.
 
     Returns
     -------
@@ -358,7 +359,7 @@ def counts_increments(tests: Sequence[Totals]) -> bool:
         drive is another fault (see :func:`is_half_of_the_main_drive`).
     """
     count_increments = with_blows = 0
-    for seat, main, blows, penetrations in tests:
+    for seat, main, blows, drive in tests:
         if _numbers([seat, main]) is None:
             return False
         seat_total, main_total = _number(seat), _number(main)
@@ -368,7 +369,6 @@ def counts_increments(tests: Sequence[Totals]) -> bool:
             continue
         if main_total > _INCREMENTS_OF_A_TEST:
             return False
-        drive = read_drive(blows, penetrations)
         if drive is None or drive.main_blows is None:
             continue
         with_blows += 1
@@ -450,7 +450,7 @@ def is_zero_for_a_refusal(
     n_value: object,
     reported: object,
     blows: Sequence[object],
-    penetrations: Sequence[object],
+    drive: Drive | None,
 ) -> bool:
     """Tell a total of 0 that stands for the main drive of a refusal.
 
@@ -469,8 +469,9 @@ def is_zero_for_a_refusal(
         The test's reported result (``ISPT_REP``), as the file gives it.
     blows : Sequence[object]
         The blows of the test's increments (``ISPT_INC1`` and on).
-    penetrations : Sequence[object]
-        Their penetrations in millimetres (``ISPT_PEN1`` and on).
+    drive : Drive or None
+        What the increments say, with their penetrations (see
+        :func:`read_drive`).
 
     Returns
     -------
@@ -487,7 +488,6 @@ def is_zero_for_a_refusal(
     """
     if _number(main) != 0:
         return False
-    drive = read_drive(blows, penetrations)
     if drive is not None and drive.main_blows == 0:
         return False
     given = _number(n_value)
