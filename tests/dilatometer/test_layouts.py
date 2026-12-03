@@ -463,3 +463,14 @@ def test_a_sheet_without_a_dilatometer_table_has_no_layout(
     sheet = layouts.read_sheet(grid_of(rows) if rows else [])
 
     assert (sheet.layout, sheet.tests, sheet.refusal) == ("", (), "")
+
+
+def test_a_cell_is_read_under_the_first_column_of_its_name() -> None:
+    combination = layouts._Combination(
+        "made up", ("depth_m", "", "a_kpa", "a_kpa"), {}, None
+    )
+
+    assert combination.cell([0.2, "x", 100, 200], "a_kpa") == 100
+    # A row that ends before the column, and a column the layout has not.
+    assert combination.cell([0.2, "x"], "a_kpa") is None
+    assert combination.cell([0.2, "x", 100], "b_kpa") is None

@@ -36,6 +36,7 @@ import math
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from geotech_extract.cells import cell_at, text_of
@@ -351,9 +352,23 @@ class _Combination:
             The cell; None if the layout has no such column, or the row
             ends before it.
         """
-        if what not in self.columns:
-            return None
-        return cell_at(row, self.columns.index(what))
+        place = self._places.get(what)
+        return None if place is None else cell_at(row, place)
+
+    @cached_property
+    def _places(self) -> dict[str, int]:
+        """Give the place of each column, made once for the combination.
+
+        Returns
+        -------
+        dict[str, int]
+            For each column, its place; the first, where a column stands
+            twice, as ``tuple.index`` gives it.
+        """
+        places: dict[str, int] = {}
+        for place, what in enumerate(self.columns):
+            places.setdefault(what, place)
+        return places
 
 
 _OF_THE_TWO_BLOCK = {
