@@ -2057,6 +2057,61 @@ class Store:
             )
         ]
 
+    def plan(self, run_id: int) -> list[tuple[int, Action, bool]]:
+        """Read a run's plan, each action with whether it is done.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        list[tuple[int, Action, bool]]
+            Each action with its place in the plan (from 1) and whether it
+            is done, in order: what :meth:`actions` and
+            :meth:`pending_actions` give, in one read.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        return [
+            (seq, Action(*rest), bool(done))
+            for seq, *rest, done in self._rows(
+                f"the plan of run {run_id}",
+                "SELECT seq, kind, record_id, file_id, source, target, reason,"
+                " done_at IS NOT NULL FROM action WHERE run_id = ? ORDER BY seq",
+                (run_id,),
+            )
+        ]
+
+    def pending_count(self, run_id: int) -> int:
+        """Count the actions of a run's plan that are not done.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        int
+            How many.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        (count,) = self._one(
+            f"the plan of run {run_id}",
+            "SELECT count(*) FROM action WHERE run_id = ? AND done_at IS NULL",
+            (run_id,),
+        )
+        return count
+
     def mark_actions_done(self, run_id: int, seqs: Sequence[int], now: str) -> None:
         """Record that actions of a run's plan were carried out, all or none.
 

@@ -983,6 +983,11 @@ class _Carrier:
         self.in_manifest: set[str] = set()
         self.torn: tuple[int, int] | None = None
         self.staged_records: set[int] = set()
+        # The plan is read once, when the carrier is made: nothing writes it
+        # before the carrier has looked.
+        plan = store.plan(run.run_id)
+        self.actions = [action for _, action, _ in plan]
+        self.pending_actions = [(seq, action) for seq, action, done in plan if not done]
 
     def path(self, relative: str) -> Path:
         """Find a plan's path, its words checked.
@@ -1192,7 +1197,7 @@ class _Carrier:
                 " done; a record begun is finished, not left; nothing was moved",
                 record_id=record_id,
             )
-        pending_actions = self.store.pending_actions(self.run.run_id)
+        pending_actions = self.pending_actions
         pending = {seq for seq, _ in pending_actions}
         fetched = self.fetched
         kinds = (model.ARCHIVE, model.RENAME)
@@ -1200,7 +1205,7 @@ class _Carrier:
             kinds += (model.FETCH,)
         plan = [
             _checked(seq, action, self.run, self.root)
-            for seq, action in enumerate(self.store.actions(self.run.run_id), start=1)
+            for seq, action in enumerate(self.actions, start=1)
             if action.kind in kinds and action.record_id not in self.leave
         ]
         for end in ("source", "target"):
@@ -1384,7 +1389,7 @@ class _Carrier:
         """
         fetched = self.fetched or frozenset()
         moves: list[_Move] = []
-        for seq, action in self.store.pending_actions(self.run.run_id):
+        for seq, action in self.pending_actions:
             if records is not None and action.record_id not in records:
                 continue
             if action.kind == model.FETCH and seq not in fetched:
@@ -1909,7 +1914,7 @@ def held_back_now(
     }
     return {
         seq
-        for seq, action in store.pending_actions(run.run_id)
+        for seq, action in carrier.pending_actions
         if seq not in carried
         and (action.kind != model.MARK or action.record_id in carrier.leave)
     }

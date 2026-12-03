@@ -1552,6 +1552,29 @@ def test_actions_are_marked_done_and_no_longer_pending(tmp_path: Path) -> None:
         assert len(store.pending_actions(run.run_id)) == 2
 
 
+def test_the_plan_is_read_with_whether_each_action_is_done(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run(model.KIND_RUN, "1.2.3", NOW, types=TYPES)
+        other = store.begin_run(model.KIND_VERIFY, "1.2.3", NOW, types=TYPES)
+        assert store.plan(run.run_id) == []
+        assert store.pending_count(run.run_id) == 0
+        actions = _plan(store, run.run_id)
+        _plan(store, other.run_id)
+
+        store.mark_actions_done(run.run_id, [3, 1], LATER)
+
+        plan = store.plan(run.run_id)
+        assert plan == [
+            (seq, action, seq in (1, 3)) for seq, action in enumerate(actions, 1)
+        ]
+        assert [action for _, action, _ in plan] == store.actions(run.run_id)
+        assert [(seq, a) for seq, a, done in plan if not done] == (
+            store.pending_actions(run.run_id)
+        )
+        assert store.pending_count(run.run_id) == 2
+        assert store.pending_count(other.run_id) == 4
+
+
 @pytest.mark.parametrize(
     ("seqs", "now", "words"),
     [

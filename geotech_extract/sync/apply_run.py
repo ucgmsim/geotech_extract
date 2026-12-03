@@ -297,8 +297,9 @@ class _Call:
             What is fetched, what is held back, and the moves.
         """
         run_id = self.run.run_id
-        self.actions = self.store.actions(run_id)
-        self.pending = {seq for seq, _ in self.store.pending_actions(run_id)}
+        plan = self.store.plan(run_id)
+        self.actions = [action for _, action, _ in plan]
+        self.pending = {seq for seq, _, done in plan if not done}
         for seq, action in enumerate(self.actions, start=1):
             self.of_record.setdefault(action.record_id, []).append(seq)
             if action.kind == model.MARK and seq in self.pending:
@@ -684,7 +685,7 @@ def apply_run(
     _remove_empty_folders(layout.mirror)
     call.rest()
     store.seen_by(run.run_id)
-    held_back = len(store.pending_actions(run.run_id))
+    held_back = store.pending_count(run.run_id)
     _log.info(
         "applied run %s: %d actions marked done, %d held back, %d records written",
         run.name,
