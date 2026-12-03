@@ -374,8 +374,9 @@ def write_stopped(
     stopped : str
         Why it stopped.
     """
-    try:
-        text = verify_report(store, run, stopped=stopped)
-        common.write_report(layout.run_dir(run.name), text)
-    except Exception as failure:  # noqa: BLE001 - what stopped the verify goes up
-        _log.warning("the report of verify %s cannot be written: %s", run.name, failure)
+    common.try_write_report(
+        _log,
+        layout.run_dir(run.name),
+        lambda: verify_report(store, run, stopped=stopped),
+        f"verify {run.name}",
+    )

@@ -108,7 +108,7 @@ from geotech_extract.sync.layout import (
     source_layout,
 )
 from geotech_extract.sync.model import KnownFile, Run
-from geotech_extract.sync.store import Store, StoreError
+from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import Transport
 from geotech_extract.sync.verify_report import EVENT_RECORD_CHECKED
 from geotech_extract.workspace import Workspace
@@ -439,7 +439,7 @@ class _Verifying:
             line = verify_report.write_end(self.store, ended, self.layout, asked=asked)
             self.store.end_run(run.run_id, model.DONE, self.now())
         except BaseException as error:
-            if self._ended():
+            if common.run_ended(self.store, self.run):
                 raise  # Ended as done, its report written: no stop to note.
             run = self.run
             common.note_stop(
@@ -450,12 +450,8 @@ class _Verifying:
                 self.now,
                 command=model.VERIFY_COMMAND,
             )
-            detail = str(error)
             verify_report.write_stopped(
-                self.store,
-                run,
-                self.layout,
-                stopped=type(error).__name__ + (f": {detail}" if detail else ""),
+                self.store, run, self.layout, stopped=common.stop_words(error)
             )
             raise
         return line
@@ -480,20 +476,6 @@ class _Verifying:
         if run.phase != model.FETCH:
             self.store.set_phase(run.run_id, model.FETCH)
             self.run = dataclasses.replace(run, phase=model.FETCH)
-
-    def _ended(self) -> bool:
-        """Tell whether the verify has ended, as far as the store can say.
-
-        Returns
-        -------
-        bool
-            True if it is no longer the unfinished verify; False if it is,
-            or the store cannot be read.
-        """
-        try:
-            return self.store.current_phase(self.run) is None
-        except StoreError:
-            return False
 
     def _pass(self, records: int | None) -> tuple[int, bool]:
         """Check the records left, in ascending id, read a batch at a time.

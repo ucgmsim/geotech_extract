@@ -683,11 +683,12 @@ def write_stopped(
     stopped : str
         Why it stopped.
     """
-    try:
-        text = run_report(store, run, layout, stopped=stopped)
-        common.write_report(layout.run_dir(run.name), text)
-    except Exception as failure:  # noqa: BLE001 - what stopped the run goes up
-        _log.warning("the report of run %s cannot be written: %s", run.name, failure)
+    common.try_write_report(
+        _log,
+        layout.run_dir(run.name),
+        lambda: run_report(store, run, layout, stopped=stopped),
+        f"run {run.name}",
+    )
 
 
 def write_under_way(store: Store, run: Run, layout: SourceLayout) -> None:
@@ -702,11 +703,12 @@ def write_under_way(store: Store, run: Run, layout: SourceLayout) -> None:
     layout : SourceLayout
         The source's folders.
     """
-    try:
-        text = run_report(store, run, layout, stopped=None)
-        common.write_report(layout.run_dir(run.name), text)
-    except Exception as failure:  # noqa: BLE001 - only what a run cut off leaves
-        _log.warning("the report of run %s cannot be written: %s", run.name, failure)
+    common.try_write_report(
+        _log,
+        layout.run_dir(run.name),
+        lambda: run_report(store, run, layout, stopped=None),
+        f"run {run.name}",
+    )
 
 
 def write_done(store: Store, run: Run, layout: SourceLayout) -> str:

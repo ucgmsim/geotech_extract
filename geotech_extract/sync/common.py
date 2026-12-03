@@ -432,6 +432,46 @@ def note_event(
     )
 
 
+def stop_words(error: BaseException) -> str:
+    """Say what stopped a run, as its report and its event say it.
+
+    Parameters
+    ----------
+    error : BaseException
+        What stopped it.
+
+    Returns
+    -------
+    str
+        ``<its class's name>: <its words>``, or its class's name alone if it
+        has no words.
+    """
+    detail = str(error)
+    return type(error).__name__ + (f": {detail}" if detail else "")
+
+
+def run_ended(store: Store, run: Run) -> bool:
+    """Tell whether a run has ended, as far as the store can say.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run : Run
+        The run.
+
+    Returns
+    -------
+    bool
+        True if it is no longer the unfinished run of its kind; False if
+        it is, or the store cannot be read.
+    """
+    try:
+        return store.current_phase(run) is None
+    except StoreError:
+        return False
+
+
 def note_stop(
     store: Store,
     current: Run,
@@ -464,10 +504,7 @@ def note_stop(
     command : str
         The command that takes it up, or lists again (``gex sync run``).
     """
-    detail = str(error)
-    words = f"in phase {phase}, {type(error).__name__}" + (
-        f": {detail}" if detail else ""
-    )
+    words = f"in phase {phase}, {stop_words(error)}"
     in_doubt = isinstance(error, ListingInDoubt)
     _log.warning(
         "%s %s stopped %s; %s",
@@ -663,6 +700,31 @@ def write_plan_and_report(folder: Path, actions: Sequence[Action], report: str) 
     """
     plan.write_plan(folder / PLAN_FILE, actions)
     write_report(folder, report)
+
+
+def try_write_report(
+    log: logging.Logger, folder: Path, build: Callable[[], str], what: str
+) -> None:
+    """Write a report into a run's folder, or say in the log why it cannot be.
+
+    For the report of a run that stopped, or is under way: a failure to
+    make or write it never hides what stopped the run.
+
+    Parameters
+    ----------
+    log : logging.Logger
+        The caller's logger: a run's log names it.
+    folder : Path
+        The run's folder.
+    build : Callable[[], str]
+        Makes the report.
+    what : str
+        The run, for the words of the log (``run <name>``).
+    """
+    try:
+        write_report(folder, build())
+    except Exception as failure:  # noqa: BLE001 - what stopped the run goes up
+        log.warning("the report of %s cannot be written: %s", what, failure)
 
 
 def write_report(folder: Path, report: str) -> None:

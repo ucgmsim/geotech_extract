@@ -509,17 +509,16 @@ class _Running:
             line = report.write_done(self.store, self.run, self.layout)
             self.store.end_run(run_id, model.DONE, self.now())
         except BaseException as error:
-            if phase == model.CATALOG and self._ended():
+            if phase == model.CATALOG and common.run_ended(self.store, self.run):
                 raise  # Ended as done, its report written: no stop to note.
             common.note_stop(
                 self.store, self.run, phase, error, self.now, command=model.RUN_COMMAND
             )
-            detail = str(error)
             report.write_stopped(
                 self.store,
                 dataclasses.replace(self.run, phase=phase),
                 self.layout,
-                stopped=type(error).__name__ + (f": {detail}" if detail else ""),
+                stopped=common.stop_words(error),
             )
             raise
         try:
@@ -531,20 +530,6 @@ class _Running:
                 failure,
             )
         return line
-
-    def _ended(self) -> bool:
-        """Tell whether the run has ended, as far as the store can say.
-
-        Returns
-        -------
-        bool
-            True if it is no longer the unfinished run of its kind; False if
-            it is, or the store cannot be read.
-        """
-        try:
-            return self.store.current_phase(self.run) is None
-        except StoreError:
-            return False
 
     def _under_way(self, phase: str) -> None:
         """Write the report of the run as under way at a phase.
