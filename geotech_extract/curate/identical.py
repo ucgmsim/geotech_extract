@@ -19,7 +19,6 @@ from geotech_extract.curate.fingerprint import compute_trace_hash
 from geotech_extract.curate.groups import connected_components_from_edges
 from geotech_extract.curate.picture import Readings, Record
 from geotech_extract.curate.state import BOREHOLE, CPT, State, Test
-from geotech_extract.curate.traces import trace_depth_extent
 from geotech_extract.db import shape
 from geotech_extract.sounding_names import sounding_relation
 
@@ -262,27 +261,6 @@ def _n_readings(rows: Sequence[tuple]) -> int:
     )
 
 
-def _extent(test: Test, readings: Readings) -> tuple[float, float]:
-    """Give the least and the greatest depth of a test.
-
-    Parameters
-    ----------
-    test : Test
-        A sounding or a reading of a borehole.
-    readings : Readings
-        Where the readings are read.
-
-    Returns
-    -------
-    tuple[float, float]
-        The two depths; not-a-number twice for a test without readings.
-    """
-    kind, number = test
-    return trace_depth_extent(
-        readings.trace(number) if kind == CPT else readings.test_array(number)
-    )
-
-
 def apply(
     state: State,
     readings: Readings,
@@ -376,8 +354,8 @@ def apply(
                 continue
             into = under_the_survivor[0]
             if contained_only:
-                low, high = _extent(test, readings)
-                its_low, its_high = _extent(into, readings)
+                low, high = readings.extent(*test)
+                its_low, its_high = readings.extent(*into)
                 if (math.isfinite(low) and math.isfinite(high)) and not (
                     its_low <= low and high <= its_high
                 ):

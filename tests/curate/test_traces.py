@@ -103,3 +103,12 @@ def test_a_cell_that_is_words_is_no_number() -> None:
     assert math.isnan(traces.coerce_to_float("N=50+"))
     assert math.isnan(traces.coerce_to_float(None))
     assert traces.coerce_to_float("12") == 12.0
+
+
+def test_the_span_of_a_trace_is_its_finite_depths_apart_or_nothing() -> None:
+    with_a_gap = _trace([0.5, NAN, 2.0, 1.0])
+
+    assert traces.trace_span(with_a_gap) == 1.5
+    assert traces.trace_span(_trace([1.2])) == 0.0
+    assert traces.trace_span(_trace([NAN, NAN])) == 0.0
+    assert traces.trace_span(np.empty((0, 4))) == 0.0

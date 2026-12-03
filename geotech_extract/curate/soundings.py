@@ -15,11 +15,7 @@ from typing import Any
 from geotech_extract.curate import values
 from geotech_extract.curate.picture import Readings, Sheet
 from geotech_extract.curate.state import CPT, State
-from geotech_extract.curate.traces import (
-    channels_with_data,
-    trace_depth_extent,
-    trace_score,
-)
+from geotech_extract.curate.traces import channels_with_data, trace_score, trace_span
 from geotech_extract.db import shape
 
 IDENTICAL = "identical"
@@ -228,9 +224,7 @@ def standing(cluster: Sequence[Sheet], readings: Readings) -> Sheet:
             Its channels that hold a value, and its span of depth.
         """
         trace = readings.trace(sheet.cpt_id)  # ty: ignore[invalid-argument-type]
-        low, high = trace_depth_extent(trace)
-        span = high - low if math.isfinite(low) and math.isfinite(high) else 0.0
-        return (channels_with_data(trace), span)
+        return (channels_with_data(trace), trace_span(trace))
 
     # max keeps the first of those that are equal.
     return max(traced, key=merit)
@@ -253,7 +247,7 @@ def _extent(sheet: Sheet, readings: Readings) -> tuple[float, float]:
     """
     if sheet.cpt_id is None:
         return math.nan, math.nan
-    return trace_depth_extent(readings.trace(sheet.cpt_id))
+    return readings.extent(CPT, sheet.cpt_id)
 
 
 def consolidate(

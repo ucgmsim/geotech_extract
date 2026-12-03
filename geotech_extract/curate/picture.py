@@ -22,7 +22,7 @@ import numpy as np
 from natsort import natsort_keygen
 
 from geotech_extract.cpt import supplemental
-from geotech_extract.curate.traces import coerce_to_float
+from geotech_extract.curate.traces import coerce_to_float, trace_depth_extent
 from geotech_extract.db import shape
 from geotech_extract.db.findings import QUANTITY_OF
 from geotech_extract.db.soundings import as_stored
@@ -927,6 +927,45 @@ class Readings:
 
         # A list of its own for each caller: what is kept is not changed.
         return list(_kept(self._tests, borehole_id, _TESTS_KEPT, read))
+
+    def extent(self, kind: str, number: int) -> tuple[float, float]:
+        """Give the least and the greatest depth of a test.
+
+        Parameters
+        ----------
+        kind : str
+            ``cpt`` or ``borehole``.
+        number : int
+            The sounding, or the reading of a borehole.
+
+        Returns
+        -------
+        tuple[float, float]
+            The two depths of its trace or of its SPT tests; not-a-number
+            twice for a test without readings.
+        """
+        return trace_depth_extent(
+            self.trace(number) if kind == shape.CPT else self.test_array(number)
+        )
+
+    def count(self, kind: str, number: int) -> int:
+        """Count the readings of a test.
+
+        Parameters
+        ----------
+        kind : str
+            ``cpt`` or ``borehole``.
+        number : int
+            The sounding, or the reading of a borehole.
+
+        Returns
+        -------
+        int
+            The readings of the trace, or the SPT tests of the reading.
+        """
+        if kind == shape.CPT:
+            return int(self.trace(number).shape[0])
+        return len(self.tests(number))
 
     def test_array(self, borehole_id: int) -> np.ndarray:
         """Give the SPT tests of a reading as numbers, to compare two readings.

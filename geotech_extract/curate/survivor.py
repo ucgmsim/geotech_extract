@@ -7,27 +7,6 @@ from geotech_extract.curate.state import CPT, State, Test
 from geotech_extract.db import shape
 
 
-def readings_of(test: Test, readings: Readings) -> int:
-    """Count the readings of a test.
-
-    Parameters
-    ----------
-    test : Test
-        A sounding or a reading of a borehole.
-    readings : Readings
-        Where the readings are read.
-
-    Returns
-    -------
-    int
-        The readings of the trace, or the SPT tests of the reading.
-    """
-    kind, number = test
-    if kind == CPT:
-        return int(readings.trace(number).shape[0])
-    return len(readings.tests(number))
-
-
 def choose(
     records: Sequence[Record],
     matched: Mapping[int, Collection[Test]],
@@ -88,7 +67,7 @@ def choose(
         channels, span = (completeness or {}).get(record.record_id, (0, 0.0))
         kinds = {kind for kind, _ in its} or {CPT}
         beyond = sum(
-            readings_of(test, readings)
+            readings.count(*test)
             for kind in kinds
             for test in state.tests_of(record.record_id, kind)
             if test not in its

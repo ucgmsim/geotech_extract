@@ -51,6 +51,24 @@ def trace_depth_extent(arr: np.ndarray) -> tuple[float, float]:
     return float(finite.min()), float(finite.max())
 
 
+def trace_span(arr: np.ndarray) -> float:
+    """Give how far in depth a trace reaches.
+
+    Parameters
+    ----------
+    arr : np.ndarray
+        A trace: depth in column 0, then one column for each channel.
+
+    Returns
+    -------
+    float
+        Its greatest finite depth less its least (:func:`trace_depth_extent`);
+        0 for a trace without a finite depth.
+    """
+    low, high = trace_depth_extent(arr)
+    return high - low if math.isfinite(low) and math.isfinite(high) else 0.0
+
+
 def channels_with_data(arr: np.ndarray) -> int:
     """Count the channels of a trace that hold a value.
 

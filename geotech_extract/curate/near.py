@@ -29,6 +29,7 @@ from geotech_extract.curate.traces import (
     best_trace_score,
     channels_with_data,
     trace_depth_extent,
+    trace_span,
 )
 from geotech_extract.db import shape
 from geotech_extract.sounding_names import sounding_relation
@@ -324,15 +325,11 @@ def merge(
         completeness = {}
         for record in group:
             traces = traces_of(record)
-            spans = [trace_depth_extent(trace) for trace in traces.values()]
             completeness[record.record_id] = (
                 max(
                     (channels_with_data(trace) for trace in traces.values()), default=0
                 ),
-                max(
-                    (high - low for low, high in spans if math.isfinite(low)),
-                    default=0.0,
-                ),
+                max((trace_span(trace) for trace in traces.values()), default=0.0),
             )
         identical.apply(
             state,

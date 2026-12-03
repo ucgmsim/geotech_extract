@@ -1,5 +1,6 @@
 """What curation reads of the as-extracted database."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -274,6 +275,23 @@ def test_a_trace_is_kept_once_read(extracted: Extracted) -> None:
     extracted.connection.execute("delete from cpt_reading where cpt_id = ?", (cpt,))
 
     assert readings.trace(cpt) is first
+
+
+def test_the_extent_and_the_count_of_a_test_are_of_its_trace_or_its_tests(
+    extracted: Extracted,
+) -> None:
+    record = extracted.record(7)
+    cpt = extracted.sounding(record, "a.csv", None, trace([0.4, 0.2, 1.6]))
+    hole = extracted.borehole(record, "AGS", tests=[(3.0, "12"), (1.5, "N=R")])
+    empty = extracted.borehole(record, "PDF")
+    readings = extracted.readings()
+
+    assert readings.extent("cpt", cpt) == (0.2, 1.6)
+    assert readings.count("cpt", cpt) == 3
+    assert readings.extent("borehole", hole) == (1.5, 3.0)
+    assert readings.count("borehole", hole) == 2
+    assert all(math.isnan(depth) for depth in readings.extent("borehole", empty))
+    assert readings.count("borehole", empty) == 0
 
 
 def test_the_sheets_alone_are_those_of_the_whole_picture(extracted: Extracted) -> None:
