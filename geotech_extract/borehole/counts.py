@@ -22,9 +22,6 @@ from dataclasses import dataclass
 from geotech_extract.borehole import increments
 from geotech_extract.db import shape
 
-_BLOWS_OF_A_REFUSAL = 50
-"""A test is stopped when this many blows have not driven the sampler home."""
-
 _SAYS_REFUSED = re.compile(
     r"refus|\bref\b|=\s*r\b|^\s*r\s*$|bounc|\d\s*\+(?!\s*\d)|>|≥"
     r"|(?:for|/)\s*(?!(?:300|450)\s*mm)\d+\s*mm",
@@ -172,12 +169,18 @@ def reconcile(
     if outcome == increments.SHORT:
         stopped_by_the_ground = (
             words
-            or (drive_blows is not None and drive_blows >= _BLOWS_OF_A_REFUSAL)
-            or (highest is not None and highest >= _BLOWS_OF_A_REFUSAL)
+            or (
+                drive_blows is not None and drive_blows >= increments.BLOWS_OF_A_REFUSAL
+            )
+            or (highest is not None and highest >= increments.BLOWS_OF_A_REFUSAL)
         )
         return Count(None, shape.IN_THE_MAIN_DRIVE if stopped_by_the_ground else None)
     if outcome == increments.NO_MAIN_DRIVE:
-        if highest is not None and highest < _BLOWS_OF_A_REFUSAL and not words:
+        if (
+            highest is not None
+            and highest < increments.BLOWS_OF_A_REFUSAL
+            and not words
+        ):
             return Count(None, None)
         return Count(None, shape.IN_THE_SEATING_DRIVE)
     if outcome == increments.COMPLETE and drive_blows is not None:

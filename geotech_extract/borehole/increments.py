@@ -67,10 +67,12 @@ _TOLERANCE_MM = 1.0
 # Blow counts that are the penetration of an increment, in millimetres: a
 # test is stopped at 50 blows or so, and never has 75 in every increment.
 _PENETRATIONS_NOT_BLOWS = (75.0, 150.0)
-# A test is stopped at about 50 blows. Where a test gives no penetrations to
-# say how far an increment went, more blows than that in one increment are
-# not blows (75, 75, 75, 25: penetrations in the columns of the blows).
-_MOST_BLOWS_IN_AN_INCREMENT = 50.0
+BLOWS_OF_A_REFUSAL = 50
+"""A test is stopped when this many blows have not driven the sampler home."""
+# Where a test gives no penetrations to say how far an increment went, more
+# blows than a refusal in one increment are not blows (75, 75, 75, 25:
+# penetrations in the columns of the blows).
+_MOST_BLOWS_IN_AN_INCREMENT = float(BLOWS_OF_A_REFUSAL)
 # A test has six increments at most, two of them of the seating drive: totals
 # that count increments are no larger.
 _INCREMENTS_OF_A_TEST = 6.0
@@ -80,9 +82,9 @@ _INCREMENTS_OF_THE_SEATING_DRIVE = 2.0
 # in this many.
 _SHARE_OF_TESTS_THAT_DIFFER = 0.5
 _FEWEST_TESTS_THAT_DIFFER = 2
-# A test is stopped at about 50 blows, and its N value is then written as 50
-# or a little more: an N value from here on is that of a refusal.
-_N_VALUE_OF_A_REFUSAL = 50.0
+# The N value of a refusal is written as its blows or a little more: an N
+# value from here on is that of a refusal.
+_N_VALUE_OF_A_REFUSAL = float(BLOWS_OF_A_REFUSAL)
 # A test is not given up for fewer blows than this: a seating drive that
 # ends after fewer, with no main drive, is cells that are wrong (penetrations
 # that are a copy of the blows), not a refusal.
