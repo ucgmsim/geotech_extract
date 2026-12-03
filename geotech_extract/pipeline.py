@@ -979,7 +979,8 @@ def build_index(
         pd.DataFrame(columns=pd.Index(["nzgd_id", *LOCATION_COLUMNS])).to_csv(
             assignments, index=False
         )
-    exit_code = build_record_index(
+    # The assignments exist: they were refused above if not, or just begun.
+    build_record_index(
         catalog,
         layout.location_assignments,
         layout.record_index,
@@ -987,8 +988,6 @@ def build_index(
         boundaries[1],
         ModelRasters(**rasters),
     )
-    if exit_code != 0:
-        raise PipelineError("the record index was not built")
 
 
 def extract(

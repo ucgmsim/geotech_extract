@@ -43,8 +43,8 @@ def build_record_index(
     district_boundaries: Path,
     suburb_boundaries: Path,
     rasters: ModelRasters,
-) -> int:
-    """Build the index; return a process exit code.
+) -> None:
+    """Build the index.
 
     Records of the catalog that have no location assignment yet are
     classified and appended to the assignments file. If an index already
@@ -67,13 +67,10 @@ def build_record_index(
     rasters : ModelRasters
         The model rasters to sample at each record's location.
 
-    Returns
-    -------
-    int
-        0 if the index was written, 1 if the assignments file is missing.
-
     Raises
     ------
+    FileNotFoundError
+        If the assignments file is missing.
     ValueError
         If the catalog lists a record more than once.
     RuntimeError
@@ -82,8 +79,7 @@ def build_record_index(
     """
     catalog = build.load_catalog(catalog_path)
     if not assignments_path.exists():
-        say(f"ERROR: {assignments_path} not found.")
-        return 1
+        raise FileNotFoundError(f"{assignments_path} not found.")
     catalog, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
     catalog["position_origin"] = build.position_origins(catalog, from_grid, nowhere)
     if from_grid:
@@ -139,4 +135,3 @@ def build_record_index(
             say(f"  {col}: {shown}")
     say("NaN model-value counts:")
     say(index_df[MODEL_COLUMNS].isna().sum().to_string())
-    return 0

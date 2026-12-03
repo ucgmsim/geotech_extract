@@ -59,8 +59,8 @@ class Inputs:
             }
         ).to_csv(self.assignments, index=False)
 
-    def build(self) -> int:
-        return build_record_index(
+    def build(self) -> None:
+        build_record_index(
             self.catalog,
             self.assignments,
             self.index,
@@ -80,7 +80,7 @@ def test_builds_the_index_and_extends_the_assignments(
 ) -> None:
     _write_catalog(inputs.catalog, {1: INSIDE, 2: INSIDE, 3: (None, None), 4: OUTSIDE})
 
-    assert inputs.build() == 0
+    inputs.build()
 
     index = pd.read_csv(inputs.index).set_index("nzgd_id")
     assert ["nzgd_id", *index.columns] == build.INDEX_COLUMNS
@@ -149,7 +149,7 @@ def test_a_record_listed_at_zero_is_indexed_at_its_northing_and_easting(
     catalog["Eastings"] = [None, 1_560_000.0, 0.0]
     catalog.to_csv(inputs.catalog, index=False)
 
-    assert inputs.build() == 0
+    inputs.build()
 
     index = pd.read_csv(inputs.index).set_index("nzgd_id")
     assert index.loc[3, ["region", "district", "city", "suburb"]].tolist() == [
@@ -189,13 +189,13 @@ def test_a_record_that_gains_a_place_gains_its_location(
 ) -> None:
     """A number NZGD gave to a real investigation after a test entry had held it."""
     _write_catalog(inputs.catalog, {2: INSIDE, 3: (0.0, 0.0), 4: OUTSIDE})
-    assert inputs.build() == 0
+    inputs.build()
     assignments = pd.read_csv(inputs.assignments).set_index("nzgd_id")
     assert assignments.loc[3].tolist() == ["unclassified"] * 4
     capsys.readouterr()
 
     _write_catalog(inputs.catalog, {2: INSIDE, 3: INSIDE, 4: OUTSIDE})
-    assert inputs.build() == 0
+    inputs.build()
 
     toy = ["Toy Land District", "Toy City", "Toytown", "Toy Suburb"]
     index = pd.read_csv(inputs.index).set_index("nzgd_id")
@@ -216,7 +216,7 @@ def test_a_rebuild_reports_what_changed_since_the_previous_index(
     inputs: Inputs, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _write_catalog(inputs.catalog, {1: INSIDE, 2: INSIDE})
-    assert inputs.build() == 0
+    inputs.build()
     capsys.readouterr()
 
     # Record 5 is new but already has a location; record 2's remarks changed.
@@ -229,7 +229,7 @@ def test_a_rebuild_reports_what_changed_since_the_previous_index(
     assignments.to_csv(inputs.assignments, index=False)
     assignments_before = inputs.assignments.read_bytes()
 
-    assert inputs.build() == 0
+    inputs.build()
 
     assert pd.read_csv(inputs.index)["nzgd_id"].tolist() == [1, 2, 5]
     # Nothing was newly classified, so the assignments file was left alone.
@@ -245,22 +245,23 @@ def test_a_rebuild_reports_what_changed_since_the_previous_index(
     ]
 
 
-def test_a_missing_assignments_file_returns_1_and_writes_nothing(
+def test_a_missing_assignments_file_is_refused_and_nothing_is_written(
     inputs: Inputs, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _write_catalog(inputs.catalog, {1: INSIDE})
     inputs.assignments.unlink()
 
-    assert inputs.build() == 1
+    with pytest.raises(FileNotFoundError, match=f"{inputs.assignments} not found"):
+        inputs.build()
 
-    assert capsys.readouterr().out == f"ERROR: {inputs.assignments} not found.\n"
+    assert capsys.readouterr().out == ""
     assert not inputs.index.exists()
     assert not inputs.assignments.exists()
 
 
 def test_a_record_may_not_disappear_from_an_existing_index(inputs: Inputs) -> None:
     _write_catalog(inputs.catalog, {1: INSIDE, 2: INSIDE})
-    assert inputs.build() == 0
+    inputs.build()
     index_before = inputs.index.read_bytes()
 
     _write_catalog(inputs.catalog, {1: INSIDE})
