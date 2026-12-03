@@ -51,9 +51,7 @@ def _not_given(first: pd.Series, second: pd.Series) -> pd.Series:
     return first.isna() | second.isna() | ((first == 0) & (second == 0))
 
 
-def place_by_northing_and_easting(
-    catalog_df: pd.DataFrame,
-) -> tuple[pd.DataFrame, list[int], list[int]]:
+def place_by_northing_and_easting(catalog_df: pd.DataFrame) -> pd.DataFrame:
     """Give a latitude and longitude to the records listed without one.
 
     NZGD lists the records made since its relaunch of November 2024 with
@@ -73,11 +71,13 @@ def place_by_northing_and_easting(
 
     Returns
     -------
-    tuple[pd.DataFrame, list[int], list[int]]
+    pd.DataFrame
         A copy of the catalog with `Latitude` and `Longitude` filled where
-        they were missing or both 0; the records filled; and the records that
-        have no place either way, whose `Latitude` and `Longitude` are left
-        as listed.
+        they were missing or both 0, and a column `position_origin` that says
+        where each record's place came from: `LISTED_NORTHING_AND_EASTING`
+        for a record so filled, `LISTED_LATITUDE_AND_LONGITUDE` for one that
+        keeps its own, and empty text for a record that has no place either
+        way, whose `Latitude` and `Longitude` are left as listed.
     """
     latitude = pd.to_numeric(catalog_df["Latitude"], errors="coerce").astype(float)
     longitude = pd.to_numeric(catalog_df["Longitude"], errors="coerce").astype(float)
@@ -101,40 +101,10 @@ def place_by_northing_and_easting(
     out = catalog_df.copy()
     out["Latitude"] = catalog_df["Latitude"].where(~fill, latitude)
     out["Longitude"] = catalog_df["Longitude"].where(~fill, longitude)
-    return (
-        out,
-        catalog_df.loc[fill, "nzgd_id"].tolist(),
-        catalog_df.loc[unplaced & ~fill, "nzgd_id"].tolist(),
-    )
-
-
-def position_origins(
-    catalog_df: pd.DataFrame, from_grid: list[int], nowhere: list[int]
-) -> pd.Series:
-    """Say where the latitude and longitude of each record came from.
-
-    Parameters
-    ----------
-    catalog_df : pd.DataFrame
-        The catalog, with the column `nzgd_id`.
-    from_grid : list[int]
-        The records that :func:`place_by_northing_and_easting` placed by
-        their northing and easting.
-    nowhere : list[int]
-        The records that have no place either way.
-
-    Returns
-    -------
-    pd.Series
-        For each row of the catalog `LISTED_NORTHING_AND_EASTING`,
-        `LISTED_LATITUDE_AND_LONGITUDE`, or empty text for a record with
-        no place.
-    """
     origins = pd.Series(LISTED_LATITUDE_AND_LONGITUDE, index=catalog_df.index)
-    origins = origins.mask(
-        catalog_df["nzgd_id"].isin(from_grid), LISTED_NORTHING_AND_EASTING
-    )
-    return origins.mask(catalog_df["nzgd_id"].isin(nowhere), "")
+    origins = origins.mask(fill, LISTED_NORTHING_AND_EASTING)
+    out["position_origin"] = origins.mask(unplaced & ~fill, "")
+    return out
 
 
 def compute_nztm(catalog_df: pd.DataFrame) -> pd.DataFrame:

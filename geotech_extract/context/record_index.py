@@ -80,8 +80,12 @@ def build_record_index(
     catalog = build.load_catalog(catalog_path)
     if not assignments_path.exists():
         raise FileNotFoundError(f"{assignments_path} not found.")
-    catalog, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
-    catalog["position_origin"] = build.position_origins(catalog, from_grid, nowhere)
+    catalog = build.place_by_northing_and_easting(catalog)
+    origin = catalog["position_origin"]
+    from_grid = catalog.loc[
+        origin == build.LISTED_NORTHING_AND_EASTING, "nzgd_id"
+    ].tolist()
+    nowhere = catalog.loc[origin == "", "nzgd_id"].tolist()
     if from_grid:
         say(
             "Records placed by their Northings/Eastings, for want of a Latitude and"

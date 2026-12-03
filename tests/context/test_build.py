@@ -64,6 +64,15 @@ def _places(rows: list[tuple]) -> pd.DataFrame:
     return catalog
 
 
+def _placed_how(placed: pd.DataFrame) -> tuple[list, list]:
+    """Give the records placed by their northing and easting, and those with no place."""
+    origin = placed["position_origin"]
+    return (
+        placed.loc[origin == build.LISTED_NORTHING_AND_EASTING, "nzgd_id"].tolist(),
+        placed.loc[origin == "", "nzgd_id"].tolist(),
+    )
+
+
 # Record 229490 as NZGD lists it: the same place both ways.
 PHILLIPSTOWN = (-43.533669, 172.659212, 5179862.52, 1572465.09)
 
@@ -74,7 +83,8 @@ def test_a_record_listed_at_zero_is_placed_by_its_northing_and_easting():
     # The system the listing names is the uploader's, not that of the two numbers.
     catalog["EpsgCode"] = [2193.0, 2124.0]
 
-    placed, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
+    placed = build.place_by_northing_and_easting(catalog)
+    from_grid, nowhere = _placed_how(placed)
 
     assert from_grid == [2]
     assert nowhere == []
@@ -82,7 +92,7 @@ def test_a_record_listed_at_zero_is_placed_by_its_northing_and_easting():
     assert placed.loc[1, "Longitude"] == pytest.approx(172.659212, abs=1e-5)
     assert placed.loc[0, ["Latitude", "Longitude"]].tolist() == [-43.533669, 172.659212]
     # Nothing else of the catalog is touched, and the catalog given is left as it was.
-    assert placed.drop(columns=["Latitude", "Longitude"]).equals(
+    assert placed.drop(columns=["Latitude", "Longitude", "position_origin"]).equals(
         catalog.drop(columns=["Latitude", "Longitude"])
     )
     assert catalog.loc[1, ["Latitude", "Longitude"]].tolist() == [0.0, 0.0]
@@ -92,7 +102,8 @@ def test_a_latitude_and_longitude_that_are_given_are_kept():
     """Record 139781: its northing and easting stand 1.3 km from its latitude and longitude."""
     catalog = _places([(-43.548561, 172.730495, 5178241.8, 1579526.1)])
 
-    placed, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
+    placed = build.place_by_northing_and_easting(catalog)
+    from_grid, nowhere = _placed_how(placed)
 
     assert (from_grid, nowhere) == ([], [])
     assert placed.loc[0, ["Latitude", "Longitude"]].tolist() == [-43.548561, 172.730495]
@@ -101,7 +112,8 @@ def test_a_latitude_and_longitude_that_are_given_are_kept():
 def test_a_missing_latitude_and_longitude_are_filled_as_zeros_are():
     catalog = _places([(None, None, 5179862.52, 1572465.09)])
 
-    placed, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
+    placed = build.place_by_northing_and_easting(catalog)
+    from_grid, nowhere = _placed_how(placed)
 
     assert (from_grid, nowhere) == ([1], [])
     assert placed.loc[0, "Latitude"] == pytest.approx(-43.533669, abs=1e-5)
@@ -122,7 +134,8 @@ def test_a_missing_latitude_and_longitude_are_filled_as_zeros_are():
 def test_a_record_with_no_place_either_way_is_named_and_left(northing_easting):
     catalog = _places([PHILLIPSTOWN, (0.0, 0.0, *northing_easting)])
 
-    placed, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
+    placed = build.place_by_northing_and_easting(catalog)
+    from_grid, nowhere = _placed_how(placed)
 
     assert (from_grid, nowhere) == ([], [2])
     assert placed.loc[1, ["Latitude", "Longitude"]].tolist() == [0.0, 0.0]
@@ -263,9 +276,9 @@ def test_the_index_says_where_each_place_came_from():
     catalog = _places(
         [PHILLIPSTOWN, (0.0, 0.0, 5179862.52, 1572465.09), (0.0, 0.0, 0.0, 0.0)]
     )
-    placed, from_grid, nowhere = build.place_by_northing_and_easting(catalog)
+    placed = build.place_by_northing_and_easting(catalog)
 
-    origins = build.position_origins(placed, from_grid, nowhere)
+    origins = placed["position_origin"]
 
     assert origins.tolist() == [
         "listed latitude and longitude",
