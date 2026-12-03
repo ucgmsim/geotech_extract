@@ -5,6 +5,7 @@ from collections.abc import Sequence
 import pytest
 
 from geotech_extract.parameters import VelocityParameters
+from geotech_extract.velocity import profiles
 from geotech_extract.velocity.profiles import (
     Reading,
     VelocityColumn,
@@ -770,3 +771,32 @@ def test_the_comments_label_may_be_written_several_ways(label: str) -> None:
 )
 def test_a_sheet_without_a_comment_has_none(grid: list[list[object]]) -> None:
     assert comment(grid) is None
+
+
+def test_a_profile_is_read_down_to_where_its_depths_turn_back() -> None:
+    rows = [
+        (1.0, 150.0, "a"),
+        (None, 160.0, "b"),
+        (1.5, 5000.0, "c"),
+        (2.0, 170.0, "d"),
+        (1.0, 180.0, "e"),
+        (3.0, 190.0, "f"),
+    ]
+
+    kept, values, out_of_bounds, ignored_below = profiles._down_to_the_turn(
+        rows, 50.0, 1000.0
+    )
+
+    # A row without a depth counts but is not kept; 5000 m/s is out of
+    # bounds; at 1.0 m the depths turn back, and the rest is not this profile.
+    assert kept == [(1.0, 150.0, "a"), (2.0, 170.0, "d")]
+    assert (values, out_of_bounds, ignored_below) == (4, 1, 2)
+
+
+def test_depths_that_fall_read_down_to_where_they_rise() -> None:
+    rows = [(-1.0, 150.0, 1), (-2.0, 160.0, 2), (-2.0, 170.0, 3), (-1.5, 180.0, 4)]
+
+    kept, values, _, ignored_below = profiles._down_to_the_turn(rows, 50.0, 1000.0)
+
+    assert [payload for _, _, payload in kept] == [1, 2, 3]
+    assert (values, ignored_below) == (3, 1)

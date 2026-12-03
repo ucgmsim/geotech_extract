@@ -15,7 +15,7 @@ import math
 import numbers
 import re
 import statistics
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -580,6 +580,84 @@ def comment(grid: Grid) -> str | None:
     return None
 
 
+def _rows_of_a_column(
+    grid: Grid, first_row: int, column: int, depth_at: Sequence[int]
+) -> Iterator[tuple[float | None, float, tuple[int, list[float | None]]]]:
+    """Give the rows of a velocity column that hold a velocity.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    first_row : int
+        The first row under the column's header.
+    column : int
+        The column of the velocities.
+    depth_at : Sequence[int]
+        The columns of its depths, the first the depth (or the top of an
+        interval).
+
+    Yields
+    ------
+    tuple[float | None, float, tuple[int, list[float | None]]]
+        For each row that holds a velocity, in order: its depth (None if a
+        column of depths is empty in it), its velocity, and the row with its
+        depths.
+    """
+    for data_row in range(first_row, len(grid)):
+        velocity = _number(cell_at(grid[data_row], column))
+        if velocity is None:
+            continue
+        depths = [_number(cell_at(grid[data_row], at)) for at in depth_at]
+        first_depth = None if not depths or None in depths else depths[0]
+        yield first_depth, velocity, (data_row, depths)
+
+
+def _down_to_the_turn[T](
+    rows: Iterable[tuple[float | None, float, T]], low: float, high: float
+) -> tuple[list[tuple[float, float, T]], int, int, int]:
+    """Read the velocities of a profile down to where its depths turn back.
+
+    Parameters
+    ----------
+    rows : Iterable[tuple[float | None, float, T]]
+        The depth (None where a row gives none), the velocity and whatever
+        else of each row that holds a velocity, in order.
+    low, high : float
+        The bounds of a usable velocity.
+
+    Returns
+    -------
+    tuple[list[tuple[float, float, T]], int, int, int]
+        The rows kept: those with a depth and a velocity within the bounds,
+        before the depths turned back. Then how many velocities came before
+        the turn, how many of those were out of bounds, and how many came
+        after it: once a depth steps against the direction of the first
+        step, the table has ended, and what follows is not of this profile.
+    """
+    kept: list[tuple[float, float, T]] = []
+    values = out_of_bounds = ignored_below = 0
+    previous: float | None = None
+    direction = 0.0
+    for depth, velocity, payload in rows:
+        step = 0.0 if depth is None or previous is None else depth - previous
+        if ignored_below or step * direction < 0:
+            # The depths have turned back: the table has ended.
+            ignored_below += 1
+            continue
+        if depth is not None:
+            previous = depth
+            direction = direction or step
+        values += 1
+        if not low <= velocity <= high:
+            out_of_bounds += 1
+            continue
+        if depth is None:
+            continue
+        kept.append((depth, velocity, payload))
+    return kept, values, out_of_bounds, ignored_below
+
+
 def velocity_columns(
     grid: Grid, parameters: VelocityParameters
 ) -> list[VelocityColumn]:
@@ -655,50 +733,25 @@ def velocity_columns(
             lower_at = _bound_column(headers, wave_type, _LOWER_BOUND, column)
             upper_at = _bound_column(headers, wave_type, _UPPER_BOUND, column)
             low, high = bounds[wave_type]
-            readings = []
-            reading_depths = []
-            values = out_of_bounds = ignored_below = 0
-            previous: float | None = None
-            direction = 0.0
-            for data_row in range(band.stop, len(grid)):
-                velocity = _number(cell_at(grid[data_row], column))
-                if velocity is None:
-                    continue
-                depths = [_number(cell_at(grid[data_row], at)) for at in depth_at]
-                first_depth = None if not depths or None in depths else depths[0]
-                step = (
-                    0.0
-                    if first_depth is None or previous is None
-                    else first_depth - previous
+            kept, values, out_of_bounds, ignored_below = _down_to_the_turn(
+                _rows_of_a_column(grid, band.stop, column, depth_at), low, high
+            )
+            reading_depths = [first_depth for first_depth, _, _ in kept]
+            readings = [
+                Reading(
+                    top_depth_m=first_depth if depth_kind == "interval" else None,
+                    bottom_depth_m=depths[1] if depth_kind == "interval" else None,
+                    depth_m=first_depth if depth_kind == "point" else None,
+                    velocity_m_per_s=velocity,
+                    lower_bound_m_per_s=None
+                    if lower_at is None
+                    else _number(cell_at(grid[data_row], lower_at)),
+                    upper_bound_m_per_s=None
+                    if upper_at is None
+                    else _number(cell_at(grid[data_row], upper_at)),
                 )
-                if ignored_below or step * direction < 0:
-                    # The depths have turned back: the table has ended.
-                    ignored_below += 1
-                    continue
-                if first_depth is not None:
-                    previous = first_depth
-                    direction = direction or step
-                values += 1
-                if not low <= velocity <= high:
-                    out_of_bounds += 1
-                    continue
-                if first_depth is None:
-                    continue
-                reading_depths.append(first_depth)
-                readings.append(
-                    Reading(
-                        top_depth_m=first_depth if depth_kind == "interval" else None,
-                        bottom_depth_m=depths[1] if depth_kind == "interval" else None,
-                        depth_m=first_depth if depth_kind == "point" else None,
-                        velocity_m_per_s=velocity,
-                        lower_bound_m_per_s=None
-                        if lower_at is None
-                        else _number(cell_at(grid[data_row], lower_at)),
-                        upper_bound_m_per_s=None
-                        if upper_at is None
-                        else _number(cell_at(grid[data_row], upper_at)),
-                    )
-                )
+                for first_depth, velocity, (data_row, depths) in kept
+            ]
             if not values:
                 continue
             # Depths written as negative numbers are metres below ground.
@@ -784,26 +837,12 @@ def profile_of_rows(
         its column are ``NO_SHEET``.
     """
     low, high = parameters.s_wave_bounds_m_per_s
-    readings = []
-    values = out_of_bounds = ignored_below = 0
-    previous: float | None = None
-    direction = 0.0
-    for depth, velocity in rows:
-        step = 0.0 if depth is None or previous is None else depth - previous
-        if ignored_below or step * direction < 0:
-            # The depths have turned back: what follows is not this profile.
-            ignored_below += 1
-            continue
-        if depth is not None:
-            previous = depth
-            direction = direction or step
-        values += 1
-        if not low <= velocity <= high:
-            out_of_bounds += 1
-            continue
-        if depth is None:
-            continue
-        readings.append(Reading(None, None, depth, velocity, None, None))
+    kept, values, out_of_bounds, ignored_below = _down_to_the_turn(
+        ((depth, velocity, None) for depth, velocity in rows), low, high
+    )
+    readings = [
+        Reading(None, None, depth, velocity, None, None) for depth, velocity, _ in kept
+    ]
     spacing = _median_spacing(
         [reading.depth_m for reading in readings if reading.depth_m is not None]
     )
