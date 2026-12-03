@@ -2,6 +2,7 @@
 
 import re
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -33,9 +34,25 @@ def ags_file_to_mine(record_id: int, record_dir: Path) -> Path | None:
         shortest name, and of equally short names the first by name. None if
         the record has no AGS file.
     """
-    files = [
-        path for path in record_dir.glob("*") if path.suffix.lower() == suffixes.AGS
-    ]
+    return _ags_file_of(record_id, list(record_dir.glob("*")))
+
+
+def _ags_file_of(record_id: int, entries: Sequence[Path]) -> Path | None:
+    """Choose the AGS file of a record among the entries of its folder.
+
+    Parameters
+    ----------
+    record_id : int
+        The record's ID.
+    entries : Sequence[Path]
+        The entries of the record's folder.
+
+    Returns
+    -------
+    Path or None
+        The file :func:`ags_file_to_mine` gives.
+    """
+    files = [path for path in entries if path.suffix.lower() == suffixes.AGS]
     named_for_the_record = [
         path for path in files if re.search(rf"(?<!\d){record_id}(?!\d)", path.name)
     ]
@@ -82,11 +99,17 @@ def pdf_files_to_mine(record_dir: Path) -> list[Path]:
         The record's PDF files, in the order of their names. Empty if the
         folder does not exist or holds no PDF file.
     """
-    if not record_dir.is_dir():
-        return []
-    return sorted(
-        path for path in record_dir.iterdir() if path.suffix.lower() == suffixes.PDF
-    )
+    return _pdf_files_of(_entries(record_dir))
+
+
+def _entries(record_dir: Path) -> list[Path]:
+    """List the entries of a record's folder, in order; none if it is no folder."""
+    return sorted(record_dir.iterdir()) if record_dir.is_dir() else []
+
+
+def _pdf_files_of(entries: Sequence[Path]) -> list[Path]:
+    """Give the PDF files among the entries of a record's folder, in order."""
+    return sorted(path for path in entries if path.suffix.lower() == suffixes.PDF)
 
 
 def mine_boreholes(
@@ -160,17 +183,16 @@ def mine_boreholes(
     ags_files = []
 
     for nzgd_id in nzgd_index_df["nzgd_id"]:
-        available_files = list((source_dir / str(nzgd_id)).glob("*"))
+        # The folder is listed once for both kinds of file.
+        available_files = _entries(source_dir / str(nzgd_id))
 
-        pdf_files.extend(
-            (nzgd_id, f) for f in pdf_files_to_mine(source_dir / str(nzgd_id))
-        )
+        pdf_files.extend((nzgd_id, f) for f in _pdf_files_of(available_files))
 
-        ags_file = ags_file_to_mine(nzgd_id, source_dir / str(nzgd_id))
+        ags_file = _ags_file_of(nzgd_id, available_files)
         if ags_file is None:
             continue
         ags_files.append((nzgd_id, ags_file, investigations.get(nzgd_id)))
-        for left_out in sorted(available_files):
+        for left_out in available_files:
             if left_out.suffix.lower() == suffixes.AGS and left_out != ags_file:
                 warnings.warn(
                     f"AGS file not mined: {left_out.name} "
@@ -188,14 +210,20 @@ def mine_boreholes(
         increments,
     )
     # The depth at which each borehole ends, where the index gives one: it
-    # bounds the parts of a log that is split over several PDF files.
+    # bounds the parts of a log that is split over several PDF files. A depth
+    # that is not a number or not above zero is none.
     final_depths = (
-        dict(
-            zip(
-                nzgd_index_df["nzgd_id"],
-                pd.to_numeric(nzgd_index_df["FinalDepth"], errors="coerce"),
-            )
-        )
+        {
+            nzgd_id: depth
+            for nzgd_id, depth in dict(
+                zip(
+                    nzgd_index_df["nzgd_id"],
+                    pd.to_numeric(nzgd_index_df["FinalDepth"], errors="coerce"),
+                    strict=True,
+                )
+            ).items()
+            if depth > 0
+        }
         if "FinalDepth" in nzgd_index_df
         else {}
     )

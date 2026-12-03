@@ -962,14 +962,7 @@ def _mine_files(
     if not file_tuples:
         return []
     tasks = [
-        (
-            borehole_id,
-            path,
-            names.get(borehole_id),
-            final_depth
-            if pd.notna(final_depth := final_depths.get(borehole_id))
-            else None,
-        )
+        (borehole_id, path, names.get(borehole_id), final_depths.get(borehole_id))
         for borehole_id, path in file_tuples
     ]
     with imap_with_progress(
