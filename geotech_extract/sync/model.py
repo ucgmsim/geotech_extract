@@ -75,6 +75,12 @@ KIND_BASELINE = "baseline"
 KIND_VERIFY = "verify"
 """A run that checks held files against the file store (``gex sync verify``)."""
 RUN_KINDS = (KIND_RUN, KIND_BASELINE, KIND_VERIFY)
+RUN_COMMAND = "gex sync run"
+"""The command of a run of kind ``run``."""
+BASELINE_COMMAND = "gex sync baseline"
+"""The command of a run of kind ``baseline``."""
+VERIFY_COMMAND = "gex sync verify"
+"""The command of a run of kind ``verify``."""
 
 
 @dataclass(frozen=True)

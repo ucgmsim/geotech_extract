@@ -124,7 +124,7 @@ def plan_report(
         if plan_only
         else f"gex sync run: {begun}, is under way at phase {model.PLAN}: its plan"
         " is written, and it carries it out next unless a safeguard stops it. If"
-        f" no {common.RUN_COMMAND} is running now, the run was cut off (a crash, a"
+        f" no {model.RUN_COMMAND} is running now, the run was cut off (a crash, a"
         f" kill, a closed terminal): {take_up.what_next(model.PLAN)}"
     )
     lines += [""]
@@ -414,7 +414,7 @@ class _Report:
         list[str]
             The lines of the head.
         """
-        run, next_run = self.run, f"The next {common.RUN_COMMAND}"
+        run, next_run = self.run, f"The next {model.RUN_COMMAND}"
         begun = (
             f"gex sync run: run {run.name} of {common.SOURCE}, begun {run.started_at},"
         )
@@ -430,7 +430,7 @@ class _Report:
         if self.stopped is None:
             return common.wrapped(
                 f"{begun} is under way at phase {run.phase}. If no"
-                f" {common.RUN_COMMAND} is running now, the run was cut off (a crash,"
+                f" {model.RUN_COMMAND} is running now, the run was cut off (a crash,"
                 f" a kill, a closed terminal): {take_up.what_next(run.phase)}"
             )
         lines = common.wrapped(f"{begun} stopped in phase {run.phase}: {self.stopped}")

@@ -41,7 +41,7 @@ EVENT_TYPES_CHANGED = "types changed"
 EVENT_TYPES_DIFFER = "types differ"
 """The kind of the event of a run taken up at or after ``FETCH`` under other
 configured types than its own."""
-ABANDON_COMMAND = f"{common.RUN_COMMAND} --abandon"
+ABANDON_COMMAND = f"{model.RUN_COMMAND} --abandon"
 """The command that ends a run whose plan is not yet being moved into the mirror."""
 HOURS = round(ABANDONED_AFTER / 3600)
 """``ABANDONED_AFTER`` in hours, for the words said to a person."""
@@ -76,7 +76,7 @@ def what_next(phase: str) -> str:
     str
         The words, for a report.
     """
-    words = f"The next {common.RUN_COMMAND} takes it up there"
+    words = f"The next {model.RUN_COMMAND} takes it up there"
     if phase in model.CARRYING_OUT_PHASES:
         words += ", whatever its age"
     else:
@@ -144,7 +144,7 @@ def refuse(
     """
     final = unfinished is not None and unfinished.phase in model.CARRYING_OUT_PHASES
     if plan_only and unfinished is not None and final:
-        way = f"{common.RUN_COMMAND} without --plan-only takes it up"
+        way = f"{model.RUN_COMMAND} without --plan-only takes it up"
         if unfinished.phase not in model.APPLYING_PHASES:
             way += f", or {ABANDON_COMMAND} ends it"
         raise SyncStop(
@@ -157,7 +157,7 @@ def refuse(
         return
     found = None
     if unfinished is None:
-        found = f"no run of {common.RUN_COMMAND} waits at its plan"
+        found = f"no run of {model.RUN_COMMAND} waits at its plan"
     elif unfinished.phase != model.PLAN:
         found = (
             f"run {unfinished.name} is at phase {unfinished.phase}: it has written no"
@@ -167,13 +167,13 @@ def refuse(
         found = (
             f"run {unfinished.name} waits at its plan, but began at"
             f" {unfinished.started_at}, {HOURS} hours ago or more: the next"
-            f" {common.RUN_COMMAND} ends it and lists again"
+            f" {model.RUN_COMMAND} ends it and lists again"
         )
     elif unfinished.types != types:
         found = (
             f"run {unfinished.name} waits at its plan, but kept the files of the"
             f" types {common.named_types(unfinished.types)}; the configured types are"
-            f" now {common.named_types(types)}: the next {common.RUN_COMMAND} ends it"
+            f" now {common.named_types(types)}: the next {model.RUN_COMMAND} ends it"
             " and lists again"
         )
     if found is not None:

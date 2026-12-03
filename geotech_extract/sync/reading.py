@@ -30,8 +30,8 @@ from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 
 _FINISHED_BY = {
-    model.KIND_RUN: "gex sync run",
-    model.KIND_BASELINE: "gex sync baseline --apply",
+    model.KIND_RUN: model.RUN_COMMAND,
+    model.KIND_BASELINE: f"{model.BASELINE_COMMAND} --apply",
 }
 """For each kind of run that changes the mirror, the command that finishes it."""
 

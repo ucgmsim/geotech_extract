@@ -149,7 +149,7 @@ were before :mod:`~geotech_extract.sync.take_up` held the rule)."""
 _log = logging.getLogger(__name__)
 
 _NOTHING_TO_ABANDON = (
-    f"no run is unfinished: --abandon ends the run of {common.RUN_COMMAND} that"
+    f"no run is unfinished: --abandon ends the run of {model.RUN_COMMAND} that"
     " has not ended, and none waits; no run was changed"
 )
 _SHOWN_IDS = 10
@@ -238,13 +238,11 @@ def run(
     if abandon:
         _abandon(workspace, layout, clock, others=plan_only or allow_large_plan)
         return
-    command = f"{common.RUN_COMMAND} {workspace.root}"
+    command = f"{model.RUN_COMMAND} {workspace.root}"
     flag = allow_large_plan and not plan_only
     if flag and not layout.store.is_file():
         raise SyncStop(
-            take_up.refusal(
-                f"no run of {common.RUN_COMMAND} waits at its plan", command
-            )
+            take_up.refusal(f"no run of {model.RUN_COMMAND} waits at its plan", command)
         )
     layout.create()
     with hold(layout.lock, shared=False, holder=command):
@@ -349,9 +347,9 @@ def _abandon(
             waiting = store.unfinished_run(model.KIND_BASELINE)
             if waiting is not None:
                 raise SyncStop(
-                    f"no run of {common.RUN_COMMAND} is unfinished; the baseline"
+                    f"no run of {model.RUN_COMMAND} is unfinished; the baseline"
                     f" {waiting.name} has not ended (it is at phase {waiting.phase}):"
-                    f" {common.BASELINE_COMMAND} --abandon ends it, while its folder"
+                    f" {model.BASELINE_COMMAND} --abandon ends it, while its folder"
                     " has not moved. No run was changed"
                 )
             raise SyncStop(_NOTHING_TO_ABANDON)
@@ -359,7 +357,7 @@ def _abandon(
         if phase in model.APPLYING_PHASES:
             raise SyncStop(
                 f"run {name} is at phase {phase}: its plan is half carried out,"
-                f" and is finished, not abandoned; {common.RUN_COMMAND} takes it"
+                f" and is finished, not abandoned; {model.RUN_COMMAND} takes it"
                 " up. The run is left as it is"
             )
         run_dir = common.existing_run_folder(layout, name)
@@ -368,7 +366,7 @@ def _abandon(
         words = (
             f"the run was abandoned by {ABANDON_COMMAND} at phase {phase}: it is"
             f" ended as stopped, and nothing was moved; the next"
-            f" {common.RUN_COMMAND} begins a new run, which lists the source again"
+            f" {model.RUN_COMMAND} begins a new run, which lists the source again"
             " and empties staging"
         )
         store.add_event(unfinished.run_id, ABANDONED_BY_HAND, words, now=now)
@@ -378,7 +376,7 @@ def _abandon(
                 report.write_stopped(store, unfinished, layout, stopped=words)
     say(
         f"run {name} abandoned at phase {phase}: it is ended as stopped, and"
-        f" nothing was moved; the next {common.RUN_COMMAND} begins a new run,"
+        f" nothing was moved; the next {model.RUN_COMMAND} begins a new run,"
         " which lists the source again"
     )
 
@@ -514,7 +512,7 @@ class _Running:
             if phase == model.CATALOG and self._ended():
                 raise  # Ended as done, its report written: no stop to note.
             common.note_stop(
-                self.store, self.run, phase, error, self.now, command=common.RUN_COMMAND
+                self.store, self.run, phase, error, self.now, command=model.RUN_COMMAND
             )
             detail = str(error)
             report.write_stopped(
@@ -693,12 +691,12 @@ class _Running:
             f" {run_dir / common.REPORT_FILE}"
         )
         flag = (
-            f"{common.RUN_COMMAND} --allow-large-plan until"
+            f"{model.RUN_COMMAND} --allow-large-plan until"
             f" {take_up.deadline(self.run)} ({take_up.HOURS} hours after the run"
             " began)"
         )
         ways = (
-            f"{take_up.ABANDON_COMMAND} drops the run; {common.RUN_COMMAND}"
+            f"{take_up.ABANDON_COMMAND} drops the run; {model.RUN_COMMAND}"
             " --plan-only would end it as planned, and the flag would no longer be"
             " taken"
         )

@@ -126,7 +126,7 @@ class Counts:
         return (
             f"{common.counted(self.files, 'held file')}: {self.same} the same,"
             f" {common.counted(self.uploads, 'upload')} passed by,"
-            f" {self.differs} marked to fetch by the next {common.RUN_COMMAND};"
+            f" {self.differs} marked to fetch by the next {model.RUN_COMMAND};"
             f" left unchecked: {common.counted(self.not_had, 'held file')} not"
             f" had, and those of {common.counted(self.no_links, 'record')} whose"
             " links were not had"
@@ -197,22 +197,20 @@ def _head(store: Store, run: Run, stopped: str | None) -> list[str]:
             f"{begun} ended as done: each listed record of those types that held"
             " a file never checked was asked for its links, in order of id, and"
             " each such file checked against its blob where it could be had. A"
-            f" file not had stays unchecked: the next {common.VERIFY_COMMAND}"
+            f" file not had stays unchecked: the next {model.VERIFY_COMMAND}"
             " begins a new pass, which asks for it again."
         )
     last = store.last_record_of(run.run_id, EVENT_RECORD_CHECKED)
-    goes_on = f"The next {common.VERIFY_COMMAND} takes it up, whatever its age," + (
+    goes_on = f"The next {model.VERIFY_COMMAND} takes it up, whatever its age," + (
         " from the first record."
         if last is None
         else f" and goes on after the last record checked, record {last}."
     )
-    goes_on += f" A {common.RUN_COMMAND} does not wait for it."
+    goes_on += f" A {model.RUN_COMMAND} does not wait for it."
     if stopped is not None:
         unfinished = store.unfinished_run(model.KIND_VERIFY)
         if unfinished is None or unfinished.run_id != run.run_id:
-            goes_on = (
-                f"It is ended: the next {common.VERIFY_COMMAND} begins a new pass."
-            )
+            goes_on = f"It is ended: the next {model.VERIFY_COMMAND} begins a new pass."
         else:
             goes_on = f"It is left unfinished. {goes_on}"
         return common.wrapped(f"{begun} stopped: {stopped}") + common.wrapped(goes_on)
@@ -243,7 +241,7 @@ def _count_lines(found: Counts) -> list[str]:
         f"Held files gone through: {found.files}, each checked against its blob"
         " but a copy missing or not of the length the store has."
     )
-    differing = f"differing, marked to fetch by the next {common.RUN_COMMAND}"
+    differing = f"differing, marked to fetch by the next {model.RUN_COMMAND}"
     not_had = (
         f"no link {found.no_link}, no blob {found.no_blob}, our copy missing"
         f" {found.missing}"
@@ -353,7 +351,7 @@ def write_end(store: Store, run: Run, layout: SourceLayout, *, asked: int) -> st
         line = (
             f"verify {run.name} is unfinished: {common.counted(asked, 'record')}"
             f" checked in this call, the last record {last}; the next"
-            f" {common.VERIFY_COMMAND} goes on after it. So far"
+            f" {model.VERIFY_COMMAND} goes on after it. So far"
             f" {common.counted(found.records, 'record')} checked, {found.line()}"
         )
     line += f"; the types of its records: {common.named_types(run.types)}"

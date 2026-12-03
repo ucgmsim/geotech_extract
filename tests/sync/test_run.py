@@ -1001,7 +1001,7 @@ def test_a_stop_noted_outside_a_runs_log_sends_no_traceback_to_standard_error(
             model.LIST,
             stopped,
             lambda: _utc(START),
-            command=common.RUN_COMMAND,
+            command=model.RUN_COMMAND,
         )
 
         assert store.events(current.run_id)[-1][1] == common.EVENT_STOPPED

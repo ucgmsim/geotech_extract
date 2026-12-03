@@ -120,7 +120,7 @@ _log = logging.getLogger(__name__)
 
 RECORDS_AT_A_TIME = 1000
 """How many records a pass reads from the store at a time."""
-ABANDON_COMMAND = f"{common.VERIFY_COMMAND} --abandon"
+ABANDON_COMMAND = f"{model.VERIFY_COMMAND} --abandon"
 """The command that ends the verify that has not ended."""
 _NOTHING_TO_ABANDON = (
     f"no verify is unfinished: {ABANDON_COMMAND} ends the verify that has not"
@@ -197,10 +197,10 @@ def verify(
     if not layout.store.is_file():
         raise SyncStop(
             f"there is no sync store at {layout.store}: no file is held, and there"
-            f" is nothing to verify; {common.RUN_COMMAND} or"
-            f" {common.BASELINE_COMMAND} makes it. Nothing was asked or made"
+            f" is nothing to verify; {model.RUN_COMMAND} or"
+            f" {model.BASELINE_COMMAND} makes it. Nothing was asked or made"
         )
-    command = f"{common.VERIFY_COMMAND} {workspace.root}"
+    command = f"{model.VERIFY_COMMAND} {workspace.root}"
     with (
         hold(layout.lock, shared=False, holder=command),
         Store(layout.store) as store,
@@ -279,8 +279,8 @@ def _of_other_types(store: Store, unfinished: Run, types: tuple[str, ...]) -> st
         f" last record {'none yet' if last is None else last}. The configured"
         f" types are {common.named_types(types)}: it is not taken up under"
         f" them, and nothing was asked. {ABANDON_COMMAND} ends it (what it"
-        f" marked to fetch stays marked), and the next {common.VERIFY_COMMAND}"
-        f" begins a pass of the configured types; or {common.VERIFY_COMMAND},"
+        f" marked to fetch stays marked), and the next {model.VERIFY_COMMAND}"
+        f" begins a pass of the configured types; or {model.VERIFY_COMMAND},"
         " given from a workspace of the types"
         f" {common.named_types(unfinished.types)}, goes on with it"
     )
@@ -356,7 +356,7 @@ def abandon(
         words = (
             f"the verify was abandoned by {ABANDON_COMMAND}: it is ended as"
             " stopped; what it marked to fetch stays marked, and the next"
-            f" {common.VERIFY_COMMAND} begins a new pass"
+            f" {model.VERIFY_COMMAND} begins a new pass"
         )
         store.add_event(unfinished.run_id, common.ABANDONED_BY_HAND, words, now=now)
         if run_dir is not None:
@@ -366,7 +366,7 @@ def abandon(
     say(
         f"verify {name} abandoned: it is ended as stopped, after"
         f" {common.counted(checked, 'record')} checked; what it marked to fetch"
-        f" stays marked, and the next {common.VERIFY_COMMAND} begins a new pass"
+        f" stays marked, and the next {model.VERIFY_COMMAND} begins a new pass"
     )
 
 
@@ -448,7 +448,7 @@ class _Verifying:
                 run.phase,
                 error,
                 self.now,
-                command=common.VERIFY_COMMAND,
+                command=model.VERIFY_COMMAND,
             )
             detail = str(error)
             verify_report.write_stopped(

@@ -191,11 +191,11 @@ EVENT_ROWS_WRITTEN = "rows written"
 """The kind of the event that says the rows of ``record`` and ``file`` are written."""
 EVENT_ABANDONED = "abandoned"
 """The kind of the event of a baseline ended, unapplied, by ``--abandon``."""
-ABANDON_COMMAND = f"{common.BASELINE_COMMAND} --abandon"
+ABANDON_COMMAND = f"{model.BASELINE_COMMAND} --abandon"
 """The command that ends a baseline whose folder has not moved, unapplied."""
 _HASH_PROGRESS_EVERY = 5_000
 """How many files are hashed between two lines of the log that say how far it is."""
-_APPLY_COMMAND = f"{common.BASELINE_COMMAND} --apply"
+_APPLY_COMMAND = f"{model.BASELINE_COMMAND} --apply"
 """The command that carries out a baseline's plan, and takes it up."""
 _APPLYING_PHASES = (model.APPLY, model.CATALOG)
 """The phases of a baseline whose plan is being carried out."""
@@ -341,7 +341,7 @@ def baseline(
         hold(
             layout.lock,
             shared=False,
-            holder=f"{common.BASELINE_COMMAND} {workspace.root}",
+            holder=f"{model.BASELINE_COMMAND} {workspace.root}",
         ),
         Store(layout.store) as store,
     ):
@@ -475,7 +475,7 @@ def abandon(
                 _log.info("baseline %s: %s", name, words)
     say(
         f"baseline {name} abandoned at phase {phase}: it is ended as stopped, and"
-        f" nothing was moved; a new dry run of {common.BASELINE_COMMAND} begins a"
+        f" nothing was moved; a new dry run of {model.BASELINE_COMMAND} begins a"
         " new baseline, which lists again"
     )
 
@@ -993,7 +993,7 @@ def _refuse_a_dry_run_once_applying(workspace: Workspace, layout: SourceLayout) 
         hold(
             layout.lock,
             shared=False,
-            holder=f"{common.BASELINE_COMMAND} {workspace.root}",
+            holder=f"{model.BASELINE_COMMAND} {workspace.root}",
         ),
         Store(layout.store) as store,
     ):
@@ -1328,7 +1328,7 @@ class _Baselining:
                 phase,
                 error,
                 self.now,
-                command=common.BASELINE_COMMAND,
+                command=model.BASELINE_COMMAND,
             )
             raise
         _log.info(

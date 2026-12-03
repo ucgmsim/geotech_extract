@@ -68,12 +68,6 @@ EVENT_LET_THROUGH = "safeguards let through"
 ABANDONED_BY_HAND = "abandoned by hand"
 """The note, and the kind of the event, of a run or a verify ended by ``--abandon``."""
 
-RUN_COMMAND = "gex sync run"
-"""The command of a run of kind ``run``."""
-BASELINE_COMMAND = "gex sync baseline"
-"""The command of a run of kind ``baseline``."""
-VERIFY_COMMAND = "gex sync verify"
-"""The command of a run of kind ``verify``."""
 TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
 """The phases at which a baseline's dry run is taken up (a run of kind ``run`` has a
 rule of its own: ``run.py``)."""
@@ -509,9 +503,9 @@ def refuse_while_another_waits(store: Store, kind: str) -> None:
         if unfinished.kind == model.KIND_BASELINE:
             raise SyncStop(
                 f"the baseline {unfinished.name} has not ended (it is at phase"
-                f" {unfinished.phase}); {waits}. {BASELINE_COMMAND} --apply"
+                f" {unfinished.phase}); {waits}. {model.BASELINE_COMMAND} --apply"
                 " carries out its plan, once a dry run has made it, or goes on"
-                f" with it; or {BASELINE_COMMAND} --abandon ends it, while its"
+                f" with it; or {model.BASELINE_COMMAND} --abandon ends it, while its"
                 " folder has not moved"
             )
         raise SyncStop(f"{unfinished.kind} {unfinished.name} has not ended; {waits}")
