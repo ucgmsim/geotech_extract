@@ -26,6 +26,7 @@ from geotech_extract.sync.model import (
     Run,
 )
 from geotech_extract.sync.store import SCHEMA_VERSION, RowRefused, Store, StoreError
+from tests.sync.prepared import put_files, put_records
 
 NOW = "2026-12-01T10:20:30Z"
 LATER = "2026-12-01T11:00:00Z"
@@ -1186,7 +1187,7 @@ def test_records_are_put_and_read_back(tmp_path: Path) -> None:
             created_at=None,
         )
 
-        store.put_records(run.run_id, iter([listed, gone]))
+        put_records(store, run.run_id, iter([listed, gone]))
 
     with Store(path) as store:
         assert list(store.known_records()) == [
@@ -1202,11 +1203,12 @@ def test_a_record_put_again_is_replaced_and_keeps_its_first_run(
 ) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         first = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(first.run_id, [_known_record(5), _known_record(7)])
+        put_records(store, first.run_id, [_known_record(5), _known_record(7)])
         store.end_run(first.run_id, model.DONE, NOW)
         second = store.begin_run("run", "1.2.3", LATER, types=TYPES)
 
-        store.put_records(
+        put_records(
+            store,
             second.run_id,
             [
                 _known_record(
@@ -1248,8 +1250,8 @@ def test_a_record_known_only_from_an_older_catalog_was_seen_by_no_run(
         run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
         older = _known_record(3, status=model.NOT_LISTED)
 
-        store.put_records(run.run_id, [older])
-        store.put_records(run.run_id, [older])
+        put_records(store, run.run_id, [older])
+        put_records(store, run.run_id, [older])
 
         assert list(store.known_records()) == [older]
         assert (older.first_seen_run, older.last_seen_run) == (None, None)
@@ -1260,51 +1262,14 @@ def test_a_record_seen_before_by_no_run_is_first_seen_when_listed(
 ) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3, status=model.NOT_LISTED)])
+        put_records(store, run.run_id, [_known_record(3, status=model.NOT_LISTED)])
 
-        store.put_records(run.run_id, [_known_record(3)])
+        put_records(store, run.run_id, [_known_record(3)])
 
         ((_, first, last),) = store.connection_for_tests.execute(
             "SELECT record_id, first_seen_run, last_seen_run FROM record"
         ).fetchall()
         assert (first, last) == (run.run_id, run.run_id)
-
-
-@pytest.mark.parametrize(
-    "records",
-    [
-        [_known_record(5), _known_record(6, fields={"Remarks": float("nan")})],
-        [_known_record(5), _known_record(6, status="gone")],
-        [_known_record(5), _known_record(6, created_at="1 Dec")],
-        [_known_record(5), _known_record(6, first_missed_run=99)],
-    ],
-    ids=["fields not JSON", "status", "time", "run that is not there"],
-)
-def test_records_that_cannot_all_be_kept_are_not_kept_at_all(
-    tmp_path: Path, records: list[KnownRecord]
-) -> None:
-    with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-
-        with pytest.raises(StoreError, match="cannot put records"):
-            store.put_records(run.run_id, records)
-
-        assert list(store.known_records()) == []
-
-
-def test_records_are_not_put_for_a_run_that_has_ended_or_is_not_there(
-    tmp_path: Path,
-) -> None:
-    with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        _end(store, run.run_id)
-
-        with pytest.raises(StoreError, match="run 1 has ended"):
-            store.put_records(run.run_id, [_known_record(5)])
-        with pytest.raises(StoreError, match="there is no run 7"):
-            store.put_records(7, [_known_record(5)])
-
-        assert list(store.known_records()) == []
 
 
 def test_files_are_put_read_back_and_replaced(tmp_path: Path) -> None:
@@ -1317,9 +1282,9 @@ def test_files_are_put_read_back_and_replaced(tmp_path: Path) -> None:
     )
     with Store(path) as store:
         run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
+        put_records(store, run.run_id, [_known_record(3), _known_record(5)])
 
-        store.put_files(iter([held, to_fetch, not_held]))
+        put_files(store, iter([held, to_fetch, not_held]))
 
     with Store(path) as store:
         assert list(store.known_files()) == [to_fetch, held, not_held]
@@ -1330,103 +1295,8 @@ def test_files_are_put_read_back_and_replaced(tmp_path: Path) -> None:
             place="archive/20261201T102030Z-1/3/a.pdf",
             listed=False,
         )
-        store.put_files([archived])
+        put_files(store, [archived])
         assert list(store.known_files(3)) == [to_fetch, archived]
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        _known_file(FILE_C, 9),
-        _known_file(FILE_C, 3, status="lost"),
-        _known_file(FILE_C, 3, sha256="ABC"),
-        _known_file(FILE_C, 3, fetched_at="1 Dec"),
-    ],
-    ids=["record not known", "status", "hash", "time"],
-)
-def test_files_that_cannot_all_be_kept_are_not_kept_at_all(
-    tmp_path: Path, bad: KnownFile
-) -> None:
-    with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3)])
-
-        with pytest.raises(StoreError, match="cannot put files"):
-            store.put_files([_known_file(FILE_A, 3), bad])
-
-        assert list(store.known_files()) == []
-
-
-def test_a_file_hash_is_set(tmp_path: Path) -> None:
-    with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3)])
-        store.put_files([_known_file(FILE_A, 3, bytes=None, sha256=None)])
-
-        store.set_file_hash(3, FILE_A, bytes=7, sha256="cd" * 32)
-
-        (known,) = store.known_files()
-        assert (known.bytes, known.sha256) == (7, "cd" * 32)
-        with pytest.raises(StoreError, match=f"there is no file {FILE_B} of record 3"):
-            store.set_file_hash(3, FILE_B, bytes=7, sha256="cd" * 32)
-        with pytest.raises(StoreError, match=f"there is no file {FILE_A} of record 5"):
-            store.set_file_hash(5, FILE_A, bytes=7, sha256="cd" * 32)
-        with pytest.raises(StoreError, match="cannot set the hash"):
-            store.set_file_hash(3, FILE_A, bytes=7, sha256="not a hash")
-        with pytest.raises(StoreError, match="cannot set the hash"):
-            store.set_file_hash(3, FILE_A, bytes=-1, sha256="cd" * 32)
-        (known,) = store.known_files()
-        assert (known.bytes, known.sha256) == (7, "cd" * 32)
-
-
-def test_the_held_files_without_a_hash_are_read_by_record(tmp_path: Path) -> None:
-    ids = [f"{n}0000000-0000-0000-0000-000000000000" for n in range(1, 7)]
-    with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
-        store.put_files(
-            [
-                _known_file(ids[0], 5, sha256=None),
-                _known_file(ids[1], 3, sha256=None),
-                _known_file(ids[2], 3),
-                _known_file(ids[3], 3, sha256=None, status=model.TO_FETCH),
-                _known_file(ids[4], 3, sha256=None, status=model.ARCHIVED),
-                _known_file(ids[5], 3, sha256=None),
-            ]
-        )
-
-        assert [known.file_id for known in store.files_without_hash()] == [
-            ids[1],
-            ids[5],
-            ids[0],
-        ]
-
-
-def test_the_files_without_a_hash_may_be_hashed_while_they_are_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("geotech_extract.sync.store._PAGE", 2)
-    ids = [f"{n}0000000-0000-0000-0000-000000000000" for n in range(1, 8)]
-    with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
-        store.put_files(
-            [
-                _known_file(file_id, 3 + 2 * (n % 2), sha256=None)
-                for n, file_id in enumerate(ids)
-            ]
-        )
-        read = []
-
-        for known in store.files_without_hash():
-            read.append(known.file_id)
-            store.set_file_hash(
-                known.record_id, known.file_id, bytes=1, sha256="ef" * 32
-            )
-
-        assert sorted(read) == sorted(ids)
-        assert len(read) == len(ids)
-        assert list(store.files_without_hash()) == []
 
 
 def _of_record_5(file_id: str, **changes: object) -> KnownFile:
@@ -1441,7 +1311,7 @@ def _of_record_5(file_id: str, **changes: object) -> KnownFile:
     )
 
 
-def test_one_file_id_under_two_records_is_two_files_kept_and_hashed_apart(
+def test_one_file_id_under_two_records_is_two_files_kept_apart(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "sync.sqlite"
@@ -1449,29 +1319,13 @@ def test_one_file_id_under_two_records_is_two_files_kept_and_hashed_apart(
     of_5 = _of_record_5(FILE_A, bytes=None, sha256=None)
     with Store(path) as store:
         run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
+        put_records(store, run.run_id, [_known_record(3), _known_record(5)])
 
-        store.put_files([of_5, of_3])
+        put_files(store, [of_5, of_3])
 
     with Store(path) as store:
         assert list(store.known_files()) == [of_3, of_5]
         assert list(store.known_files(5)) == [of_5]
-        assert list(store.files_without_hash()) == [of_3, of_5]
-
-        store.set_file_hash(5, FILE_A, bytes=9, sha256="cd" * 32)
-
-        assert list(store.known_files()) == [
-            of_3,
-            dataclasses.replace(of_5, bytes=9, sha256="cd" * 32),
-        ]
-        assert list(store.files_without_hash()) == [of_3]
-
-        store.set_file_hash(3, FILE_A, bytes=7, sha256="ef" * 32)
-
-        assert list(store.known_files()) == [
-            dataclasses.replace(of_3, bytes=7, sha256="ef" * 32),
-            dataclasses.replace(of_5, bytes=9, sha256="cd" * 32),
-        ]
 
 
 def test_a_file_put_again_for_its_record_replaces_that_row_alone(
@@ -1484,38 +1338,12 @@ def test_a_file_put_again_for_its_record_replaces_that_row_alone(
     )
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
-        store.put_files([of_3, of_5])
+        put_records(store, run.run_id, [_known_record(3), _known_record(5)])
+        put_files(store, [of_3, of_5])
 
-        store.put_files([again])
+        put_files(store, [again])
 
         assert list(store.known_files()) == [again, of_5]
-
-
-def test_the_files_without_a_hash_of_ids_under_two_records_are_read_by_page(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("geotech_extract.sync.store._PAGE", 2)
-    ids = [f"{n}0000000-0000-0000-0000-000000000000" for n in range(1, 6)]
-    with Store(tmp_path / "sync.sqlite") as store:
-        run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
-        store.put_files(
-            [_known_file(file_id, 3, sha256=None) for file_id in ids]
-            + [_of_record_5(file_id, sha256=None) for file_id in ids]
-        )
-        read = []
-
-        for known in store.files_without_hash():
-            read.append((known.record_id, known.file_id))
-            store.set_file_hash(
-                known.record_id, known.file_id, bytes=1, sha256="ef" * 32
-            )
-
-        assert read == [(3, file_id) for file_id in ids] + [
-            (5, file_id) for file_id in ids
-        ]
-        assert list(store.files_without_hash()) == []
 
 
 def _plan(store: Store, run_id: int) -> list[Action]:
@@ -1643,8 +1471,8 @@ def _a_store(path: Path, *, holding: bool) -> tuple[Store, int]:
         )
         store.note_miss(before.run_id, 8, False)
         store.set_counts(before.run_id, before=1, after=1)
-        store.put_records(before.run_id, [_known_record(3), _known_record(4)])
-        store.put_files([_known_file(FILE_A, 3), _known_file(FILE_B, 4)])
+        put_records(store, before.run_id, [_known_record(3), _known_record(4)])
+        put_files(store, [_known_file(FILE_A, 3), _known_file(FILE_B, 4)])
         _plan(store, before.run_id)
         store.mark_actions_done(before.run_id, [1], LATER)
         store.add_event(before.run_id, "made up", "an event", now=NOW)
@@ -1685,8 +1513,8 @@ def test_rows_the_store_takes_pass_its_checks_and_nothing_is_kept(
         assert not store.connection_for_tests.in_transaction
         assert _every_table(store) == before
         # The rows that passed are the rows put_records and put_files keep.
-        store.put_records(run_id, records)
-        store.put_files(files)
+        put_records(store, run_id, records)
+        put_files(store, files)
         assert len(list(store.known_files())) == (4 if holding else 3)
 
 
@@ -1782,8 +1610,8 @@ def test_rows_the_store_refuses_are_named_and_nothing_is_kept(
         assert _every_table(store) == before
         # put_records and put_files, as the apply calls them, refuse them too.
         with pytest.raises(StoreError):
-            store.put_records(run_id, records)
-            store.put_files(files)
+            put_records(store, run_id, records)
+            put_files(store, files)
 
 
 def test_rows_are_not_checked_for_a_run_that_has_ended_or_is_not_there(
@@ -1880,7 +1708,7 @@ def test_seen_runs_settle_refuses_are_refused_by_the_checks_though_put_records_t
             store.settle(run_id, [], LATER, record=record)
         assert _every_table(store) == before
         # put_records writes the seen runs of the run, or keeps the row's own.
-        store.put_records(run_id, [record])
+        put_records(store, run_id, [record])
 
 
 # What SQLite refuses leaves the store in words of its own.
@@ -1972,7 +1800,6 @@ READS = {
     "misses": lambda store: store.misses(1),
     "actions": lambda store: store.actions(1),
     "pending_actions": lambda store: store.pending_actions(1),
-    "files_without_hash": lambda store: list(store.files_without_hash()),
     "fetched": lambda store: store.fetched(1),
     "records_to_check": lambda store: store.records_to_check(
         TYPES, after=0, uploads=False, limit=10
@@ -2022,9 +1849,6 @@ UNHOLDABLE = {
     "a run's kind": lambda store: store.unfinished_run(_NOT_UTF_8),
     "a run's counts": lambda store: store.counts(_TOO_LARGE),
     "a record's files": lambda store: list(store.known_files(_TOO_LARGE)),
-    "a record put": lambda store: store.put_records(1, [_known_record(_TOO_LARGE)]),
-    "a file put": lambda store: store.put_files([_known_file(_NOT_UTF_8, 3)]),
-    "a hash": lambda store: store.set_file_hash(3, _NOT_UTF_8, bytes=1, sha256="ab"),
     "a mark": lambda store: store.mark_actions_done(1, [_TOO_LARGE], NOW),
     "a note's record": lambda store: store.note_fetched(1, _TOO_LARGE, FILE_A, FETCHED),
     "a note's etag": lambda store: store.note_fetched(
@@ -2175,7 +1999,7 @@ def test_a_run_that_has_ended_takes_no_note_settlement_or_sighting(
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
         store.add_listed_page(run.run_id, [_record(3, _listed_file(FILE_A, "a.pdf"))])
-        store.put_records(run.run_id, [_known_record(3, status=model.NOT_LISTED)])
+        put_records(store, run.run_id, [_known_record(3, status=model.NOT_LISTED)])
         _plan(store, run.run_id)
         store.note_fetched(run.run_id, 3, FILE_A, FETCHED)
         _end(store, run.run_id)
@@ -2195,8 +2019,8 @@ def _settling(path: Path) -> tuple[Store, int, int]:
     and an unfinished run with a plan of four actions on record 3."""
     store = Store(path)
     earlier = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-    store.put_records(earlier.run_id, [_known_record(3)])
-    store.put_files([_known_file(FILE_C, 3)])
+    put_records(store, earlier.run_id, [_known_record(3)])
+    put_files(store, [_known_file(FILE_C, 3)])
     store.end_run(earlier.run_id, model.DONE, NOW)
     run = store.begin_run("run", "1.2.3", LATER, types=TYPES)
     _plan(store, run.run_id)
@@ -2421,8 +2245,8 @@ def test_seen_by_sets_the_runs_that_saw_the_known_records_of_its_listing(
 ) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         earlier = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(earlier.run_id, [_known_record(3), _known_record(4)])
-        store.put_records(earlier.run_id, [_known_record(5, status=model.NOT_LISTED)])
+        put_records(store, earlier.run_id, [_known_record(3), _known_record(4)])
+        put_records(store, earlier.run_id, [_known_record(5, status=model.NOT_LISTED)])
         store.end_run(earlier.run_id, model.DONE, NOW)
         run = store.begin_run("run", "1.2.3", LATER, types=TYPES)
         other = store.begin_run("verify", "1.2.3", LATER, types=TYPES)
@@ -2450,8 +2274,8 @@ def test_a_check_is_noted_with_the_etag_given_or_the_one_the_file_had(
     never = _known_file(FILE_B, 3, etag=None, checked_at=None)
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
-        store.put_files([checked, never, _of_record_5(FILE_A)])
+        put_records(store, run.run_id, [_known_record(3), _known_record(5)])
+        put_files(store, [checked, never, _of_record_5(FILE_A)])
 
         store.note_check(3, FILE_A, at=CHECKED, etag=None)
         store.note_check(3, FILE_B, at=CHECKED, etag='"0x9"')
@@ -2474,8 +2298,8 @@ def test_a_file_marked_to_fetch_keeps_its_copy(tmp_path: Path) -> None:
     held = _known_file(FILE_A, 3)
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, [_known_record(3), _known_record(5)])
-        store.put_files([held, _of_record_5(FILE_A)])
+        put_records(store, run.run_id, [_known_record(3), _known_record(5)])
+        put_files(store, [held, _of_record_5(FILE_A)])
 
         store.mark_to_fetch(3, FILE_A)
 
@@ -2524,8 +2348,8 @@ def test_the_records_to_check_are_listed_of_the_types_with_a_held_file_never_che
     ]
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("baseline", "1.2.3", NOW, types=TYPES)
-        store.put_records(run.run_id, records)
-        store.put_files(files)
+        put_records(store, run.run_id, records)
+        put_files(store, files)
 
         def check(*types: str, after: int = 0, uploads: bool = False, limit: int = 100):
             return store.records_to_check(
@@ -2682,7 +2506,7 @@ def test_the_listings_of_ended_runs_are_cleared_but_the_one_kept_and_an_unfinish
             first.run_id,
             [_record(3, _listed_file(FILE_A, "a.pdf")), _record(4)],
         )
-        store.put_records(first.run_id, [_known_record(3)])
+        put_records(store, first.run_id, [_known_record(3)])
         store.note_miss(first.run_id, 8, answered=False)
         _plan(store, first.run_id)
         store.note_fetched(first.run_id, 3, FILE_A, FETCHED)

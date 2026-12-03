@@ -43,7 +43,12 @@ from geotech_extract.sync.model import (
 from geotech_extract.sync.rows import PRODUCTION
 from geotech_extract.sync.store import RowRefused, Store
 from tests.sync.fake_api import file_id
-from tests.sync.prepared import add_known_record, listed_file, listed_record
+from tests.sync.prepared import (
+    add_known_record,
+    listed_file,
+    listed_record,
+    put_files,
+)
 
 EARLIER_AT = "2026-11-01T09:00:00Z"
 """When the run before began and ended."""
@@ -182,7 +187,7 @@ class Source:
     ) -> KnownFile:
         """Know a file as held, its copy in its record's folder."""
         row = held(record_id, entry, content)
-        self.store.put_files([row])
+        put_files(self.store, [row])
         if in_mirror:
             self.put(row.place or "", content)
         return row
@@ -446,7 +451,7 @@ class EveryKind:
         source.hold(14, self.k, data(K), in_mirror=False)
         source.know(listed_record(16))
         source.hold(16, self.n, data(N))
-        source.store.put_files([to_fetch(16, self.p)])
+        put_files(source.store, [to_fetch(16, self.p)])
         source.know(listed_record(17))
         source.hold(17, self.x, data(X))
         source.hold(17, self.y, data(Y))

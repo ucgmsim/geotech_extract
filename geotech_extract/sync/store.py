@@ -29,8 +29,7 @@ this version when it is opened, in one transaction that makes the table
 The methods of this module write the runs, events, requests, listings,
 misses, plans and the progress of a plan, the files a run has fetched into
 staging (:meth:`Store.note_fetched`), and the rows of ``record`` and ``file``
-(:meth:`Store.put_records`, :meth:`Store.put_files`, a file's hash, a check
-of a file, a file marked to fetch); :meth:`Store.settle` marks a record's
+(a check of a file, a file marked to fetch); :meth:`Store.settle` marks a record's
 actions done and writes its rows in one transaction, and
 :meth:`Store.check_rows` puts rows to the store's checks and keeps none. A
 run that has ended takes no more listing, misses, plan, counts, records,
@@ -97,8 +96,6 @@ _KNOWN_FILE_FLAGS = ("listed", "is_deleted")
 """The columns of ``file`` that ``KnownFile`` carries as booleans."""
 _KNOWN_FILE_KEY = ("record_id", "file_id")
 """The key of ``file``: a file id is unique within a record."""
-_PAGE = 1000
-"""How many files :meth:`Store.files_without_hash` reads at a time."""
 
 
 _UNHOLDABLE = (OverflowError, UnicodeEncodeError)
@@ -251,8 +248,10 @@ _PUT_RECORD = _upsert_record(
     f"CASE WHEN excluded.status = '{model.LISTED}' THEN excluded.last_seen_run"
     " ELSE coalesce(record.last_seen_run, excluded.last_seen_run) END",
 )
-"""The statement that writes a record as a run knows it, in place of its row
-(:meth:`Store.put_records`); its values are :func:`_record_values` with the run."""
+"""The statement that writes a record as a run knows it, in place of its row: the
+seen runs of a record listed the run's, or the row's own first; its values are
+:func:`_record_values` with the run. :meth:`Store.check_rows` puts each record to
+it."""
 
 _SETTLE_RECORD = _upsert_record("excluded.first_seen_run", "excluded.last_seen_run")
 """The statement that writes a record whole, as given, in place of its row
@@ -273,7 +272,8 @@ _PUT_FILE = (
     )
 )
 """The statement that writes a file as known, in place of the row of its record
-and file id (:meth:`Store.put_files`); its values are :func:`_file_values`."""
+and file id (:meth:`Store.settle`, :meth:`Store.check_rows`); its values are
+:func:`_file_values`."""
 
 
 def _record_values(
@@ -1681,60 +1681,6 @@ class Store:
         for row in rows:
             yield _known_file(row)
 
-    def put_records(self, run_id: int, records: Iterable[KnownRecord]) -> None:
-        """Write records as a run knows them, in place of the rows they had.
-
-        Every column ``KnownRecord`` carries is written, but the runs that
-        saw a record. A record ``LISTED`` was seen by this run: its
-        ``last_seen_run`` becomes ``run_id``, and its ``first_seen_run`` stays
-        the row's own if it has one, else becomes ``run_id``. A record ``NOT
-        LISTED`` keeps the row's own runs where it has them, else takes those
-        it carries (none, for a record known only from an older catalog).
-
-        Parameters
-        ----------
-        run_id : int
-            The run that writes them.
-        records : Iterable[KnownRecord]
-            The records, read once; each once.
-
-        Raises
-        ------
-        StoreError
-            If there is no such run, or it has ended, or a record's fields
-            are not JSON, or a value is one its column refuses. None of the
-            records is kept.
-        """
-        refusal = f"cannot put records for run {run_id}"
-        with self._transaction(refusal) as connection:
-            self._require_unfinished(run_id)
-            connection.executemany(
-                _PUT_RECORD,
-                (_record_values(record, refusal, run_id=run_id) for record in records),
-            )
-
-    def put_files(self, files: Iterable[KnownFile]) -> None:
-        """Write files as known, in place of the rows they had.
-
-        A file is known by its record and its file id: a file takes the
-        place of the row of its record and file id, and leaves the row of
-        the same file id under another record as it is.
-
-        Parameters
-        ----------
-        files : Iterable[KnownFile]
-            The files, read once; each once. Every column ``KnownFile``
-            carries is written.
-
-        Raises
-        ------
-        StoreError
-            If a file's record is not known, or a value is one its column
-            refuses. None of the files is kept.
-        """
-        with self._transaction("cannot put files") as connection:
-            connection.executemany(_PUT_FILE, (_file_values(known) for known in files))
-
     def check_rows(
         self,
         run_id: int,
@@ -1743,14 +1689,14 @@ class Store:
     ) -> None:
         """Put rows of ``record`` and ``file`` to the store's checks, keeping none.
 
-        The rows are written as :meth:`put_records` and :meth:`put_files`
-        write them, by the same statements, the records first, and each
-        record again as :meth:`settle` writes it (its seen runs as given,
-        where :meth:`put_records` writes the run's or keeps the row's own), in
-        one transaction that is always rolled back: the store is left as it
-        was, whether they pass or not. Rows that pass are rows those two
-        methods take, called in that order on the store as it is, and rows
-        :meth:`settle` takes, a record with its files.
+        Each record is written by :data:`_PUT_RECORD` for the run (its seen
+        runs the run's, or the row's own), then again as :meth:`settle`
+        writes it (its seen runs as given), and the files by
+        :data:`_PUT_FILE`, the records first, in one transaction that is
+        always rolled back: the store is left as it was, whether they pass
+        or not. Rows that pass are rows those statements take, in that order
+        on the store as it is, and rows :meth:`settle` takes, a record with
+        its files.
 
         Parameters
         ----------
@@ -1787,7 +1733,7 @@ class Store:
                     row = _record_values(record, refused)
                 except StoreError as error:
                     raise RowRefused(str(error)) from error
-                # As put_records writes it on the store as it is, then as
+                # As the run would write it on the store as it is, then as
                 # settle writes it: the second takes the first's place.
                 _check_row(connection, _PUT_RECORD, values, what)
                 _check_row(connection, _SETTLE_RECORD, row, what)
@@ -1799,36 +1745,6 @@ class Store:
             with suppress(sqlite3.Error):
                 if connection.in_transaction:
                     connection.execute("ROLLBACK")
-
-    def set_file_hash(
-        self, record_id: int, file_id: str, *, bytes: int, sha256: str
-    ) -> None:
-        """Record the length and the SHA-256 of our copy of a file of a record.
-
-        Parameters
-        ----------
-        record_id : int
-            The record whose copy it is.
-        file_id : str
-            The file.
-        bytes : int
-            The length of our copy.
-        sha256 : str
-            Its SHA-256, 64 small hexadecimal digits.
-
-        Raises
-        ------
-        StoreError
-            If the store does not know the file under the record, or a value
-            is one its column refuses.
-        """
-        self._update_file(
-            f"cannot set the hash of file {file_id} of record {record_id}",
-            record_id,
-            file_id,
-            "bytes = ?, sha256 = ?",
-            (bytes, sha256),
-        )
 
     def _update_file(
         self,
@@ -1868,40 +1784,6 @@ class Store:
                 raise StoreError(
                     f"{refusal}: there is no file {file_id} of record {record_id}"
                 )
-
-    def files_without_hash(self) -> Iterator[KnownFile]:
-        """Read the held files whose copy has no SHA-256 recorded.
-
-        They are read a page at a time, each page whole before it is
-        yielded, so that :meth:`set_file_hash` may be called while
-        iterating: no read is open between two files.
-
-        Yields
-        ------
-        KnownFile
-            Each file ``HELD`` whose ``sha256`` is NULL, by record and then by
-            file id.
-
-        Raises
-        ------
-        StoreError
-            If the store cannot be read.
-        """
-        after: tuple[int, str] = (0, "")
-        while True:
-            rows = self._rows(
-                "the files without a hash",
-                f"SELECT {_KNOWN_FILE_COLUMNS} FROM file WHERE status = ?"
-                " AND sha256 IS NULL AND (record_id, file_id) > (?, ?)"
-                " ORDER BY record_id, file_id LIMIT ?",
-                (model.HELD, *after, _PAGE),
-            )
-            if not rows:
-                return
-            for row in rows:
-                yield _known_file(row)
-            last = rows[-1]
-            after = (last[1], last[0])
 
     def note_miss(self, run_id: int, record_id: int, answered: bool) -> None:
         """Note that a run's listing lacked a record, and how it was asked.
@@ -2166,10 +2048,10 @@ class Store:
 
         The actions are marked as :meth:`mark_actions_done` marks them; then
         the record is written whole, as given, in place of its row: every
-        column as :meth:`put_records` writes one, but ``first_seen_run`` and
+        column as :data:`_PUT_RECORD` writes one, but ``first_seen_run`` and
         ``last_seen_run`` as the record carries them (:meth:`seen_by` sets
-        those of the records a run listed); then the files, as
-        :meth:`put_files` writes them. A stop anywhere before it returns, a
+        those of the records a run listed); then the files, by
+        :data:`_PUT_FILE`. A stop anywhere before it returns, a
         kill among them, leaves none of it: the marks and the rows come
         together or not at all.
 

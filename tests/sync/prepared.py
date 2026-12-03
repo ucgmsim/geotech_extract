@@ -1,9 +1,9 @@
 """Stores prepared for the sync's tests: a listing, and known records and files.
 
 These helpers write rows of the tables ``record`` and ``file`` with plain SQL
-through ``connection_for_tests``, setting only the columns a test needs (the
-store's own writers, ``put_records`` and ``put_files``, take every column),
-and a run's listing through ``add_listed_page``.
+through ``connection_for_tests``, setting only the columns a test needs (or,
+every column, by the store's own statements: :func:`put_records` and
+:func:`put_files`), and a run's listing through ``add_listed_page``.
 
 - :func:`listed_file` and :func:`listed_record` make a file and a record as
   a listing gives them; a record's fields are the 26 of the catalog, as
@@ -19,18 +19,28 @@ and a run's listing through ``add_listed_page``.
   that fetched them would leave them, and, given the mirror, writes each
   file there under its stored name.
 - :func:`put` writes a file into the mirror at a path relative to it.
+- :func:`put_records` and :func:`put_files` write known records and files,
+  every column, by the statements the store puts rows to (``_PUT_RECORD``,
+  ``_PUT_FILE``): they were ``Store.put_records`` and ``Store.put_files``,
+  which only the adoption of ``gex sync baseline`` called.
 """
 
 import dataclasses
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from geotech_extract.sync import model
 from geotech_extract.sync.listing import parse_record
-from geotech_extract.sync.model import ListedFile, ListedRecord
+from geotech_extract.sync.model import KnownFile, KnownRecord, ListedFile, ListedRecord
 from geotech_extract.sync.names import stored_names
-from geotech_extract.sync.store import Store
+from geotech_extract.sync.store import (
+    _PUT_FILE,
+    _PUT_RECORD,
+    Store,
+    _file_values,
+    _record_values,
+)
 from tests.sync.fake_api import record
 
 NOW = "2026-12-01T10:20:30Z"
@@ -213,3 +223,28 @@ def put(mirror: Path, relative: str, content: bytes = CONTENT) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
+
+
+def put_records(store: Store, run_id: int, records: Iterable[KnownRecord]) -> None:
+    """Write records as a run knows them, in place of their rows, in one transaction.
+
+    By the store's statement for it, ``_PUT_RECORD``: every column, the seen
+    runs of a record listed the run's (or the row's own first). What SQLite
+    refuses is a ``StoreError``, and nothing is kept.
+    """
+    refusal = f"cannot put records for run {run_id}"
+    with store._transaction(refusal) as connection:
+        connection.executemany(
+            _PUT_RECORD,
+            [_record_values(record, refusal, run_id=run_id) for record in records],
+        )
+
+
+def put_files(store: Store, files: Iterable[KnownFile]) -> None:
+    """Write files as known, in place of their rows, in one transaction.
+
+    By the store's statement for it, ``_PUT_FILE``: every column. What
+    SQLite refuses is a ``StoreError``, and nothing is kept.
+    """
+    with store._transaction("cannot put files") as connection:
+        connection.executemany(_PUT_FILE, [_file_values(known) for known in files])
