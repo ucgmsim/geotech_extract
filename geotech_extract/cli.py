@@ -158,14 +158,12 @@ def init(
     typer.echo(f"Wrote a starter configuration to {target.config_path}")
 
 
-class ExtractKind(enum.StrEnum):
-    """The kinds of extraction that ``gex extract --only`` accepts."""
-
-    cpt_traces = "cpt-traces"
-    cpt_supplemental = "cpt-supplemental"
-    spt = "spt"
-    velocity = "velocity"
-    dilatometer = "dilatometer"
+ExtractKind = enum.StrEnum(
+    "ExtractKind",
+    {kind.replace("-", "_"): kind for kind in pipeline.EXTRACT_KINDS},
+)
+"""The kinds of extraction that ``gex extract --only`` accepts: those of
+:data:`pipeline.EXTRACT_KINDS`, in their order."""
 
 
 WorkspaceArgument = Annotated[
