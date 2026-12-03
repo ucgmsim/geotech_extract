@@ -3,6 +3,7 @@
 import builtins
 import dataclasses
 import json
+import math
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
@@ -1456,3 +1457,21 @@ def test_blows_given_in_the_columns_of_the_penetrations_are_read(
     # What is kept of the increments is the blows as blows.
     assert tests["increment_blows"].tolist() == ["2,2,3,4,4,5", "11,13,15,15,16,4"]
     assert tests["increment_penetrations_mm"].tolist()[1] == "75,75,75,75,75,50"
+
+
+@pytest.mark.parametrize(
+    ("cell", "depth"),
+    [("1.50", 1.5), (" 2 ", 2.0), ("", None), ("  ", None), (None, None), ("x", None)],
+)
+def test_the_depth_of_a_layer_is_the_number_its_cell_gives(
+    cell: object, depth: float | None
+) -> None:
+    assert ags_miner._depth(cell) == depth
+
+
+def test_a_missing_cell_of_a_depth_is_read_as_not_a_number() -> None:
+    # The cell is read as its text, and the text of a missing cell is "nan".
+    depth = ags_miner._depth(float("nan"))
+
+    assert depth is not None
+    assert math.isnan(depth)

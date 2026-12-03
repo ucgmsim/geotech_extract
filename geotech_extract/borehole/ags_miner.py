@@ -1013,193 +1013,33 @@ def process_borehole(
         report.name,
     )
 
-    # Determine which location ID column name to use (LOCA_ID or HOLE_ID) for each table
-    ispt_location_id_col = None
-    geol_location_id_col = None
+    ispt_columns, desired_ispt_columns, geology_columns = _columns(tables)
 
-    if "ISPT" in tables and isinstance(tables["ISPT"], pd.DataFrame):
-        ispt_location_id_col = location_column(tables["ISPT"])
-    if "GEOL" in tables and isinstance(tables["GEOL"], pd.DataFrame):
-        geol_location_id_col = location_column(tables["GEOL"])
-
-    # Build column lists, only including location ID column if it exists
-    # Copy the constant list (using list()) so we can safely prepend the location ID column.
-    ispt_columns = [*constants.ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
-    if ispt_location_id_col:
-        ispt_columns.insert(0, ispt_location_id_col)
-
-    geology_columns = ["GEOL_TOP", "GEOL_BASE", "GEOL_DESC"]
-    # Also include GEOL_NAME if it exists, as it may contain soil type information
-    if "GEOL" in tables and isinstance(tables["GEOL"], pd.DataFrame):
-        if "GEOL_NAME" in tables["GEOL"].columns:
-            geology_columns.append("GEOL_NAME")
-    if geol_location_id_col:
-        geology_columns.insert(0, geol_location_id_col)
-
-    # Copy the constant list (using list()) so we can safely prepend the location ID column.
-    desired_ispt_columns = [*constants.DESIRED_ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
-    if ispt_location_id_col:
-        desired_ispt_columns.insert(0, ispt_location_id_col)
-
-    # Initialize SPT table with empty DataFrame
-    spt_table = pd.DataFrame(columns=desired_ispt_columns)
-    increment_rows: list[dict[str, Any]] = []
-    # Try to extract SPT data if ISPT table exists
-    if "ISPT" in tables:
-        ispt_df = tables["ISPT"].iloc[2:].copy()
-        ispt_df = _filter_by_investigation(ispt_df, investigation_id, diagnostics)
-        ispt_df, increment_rows = _with_counts_from_increments(ispt_df)
-        ispt_df = ispt_df.reindex(columns=ispt_columns, fill_value=pd.NA)
-
-        spt_table = ispt_df.rename(columns={"ISPT_TOP": "Depth"}).reindex(
-            columns=desired_ispt_columns, fill_value=pd.NA
-        )
-        # A table whose tests give no totals holds no SPT results. Tests
-        # whose totals were not taken (the 0 of a test that was refused) are
-        # still tests of the borehole, and are stored without a number.
-        totals_not_taken = any(
-            row["ISPT_MAIN_in_file"] is not None for row in increment_rows
-        )
-        if (
-            spt_table["ISPT_MAIN"].eq("").all()
-            and spt_table["ISPT_NVAL"].eq("").all()
-            and not totals_not_taken
-        ):
-            spt_table = pd.DataFrame(columns=desired_ispt_columns)
-            warnings.warn(
-                f"No SPT ISPT_MAIN or ISPT_NVAL values found in {report}, creating empty SPT measurements"
-            )
-
-    # Initialize geology table
-    geology_table = pd.DataFrame(columns=geology_columns)
-
-    # Initialize density measurements table (depth-specific from GEOL)
-    density_measurements = pd.DataFrame(
-        columns=[
-            "top_depth_m",
-            "bottom_depth_m",
-            "density_description",
-        ]
+    spt_table, increment_rows = _spt_table(
+        tables,
+        ispt_columns,
+        desired_ispt_columns,
+        investigation_id,
+        diagnostics,
+        report,
+    )
+    geology_table, density_measurements = _geology(
+        tables,
+        geology_columns,
+        investigation_id,
+        diagnostics,
+        parameters.density_related_keywords,
     )
 
-    # Try to extract geology data if GEOL table exists
-    if tables.get("GEOL") is not None:
-        geol_df = tables["GEOL"][geology_columns].iloc[2:].copy()
-        geol_df = _filter_by_investigation(geol_df, investigation_id, diagnostics)
-
-        # Rename columns, including GEOL_BASE if it exists
-        rename_dict = {"GEOL_TOP": "top_depth", "GEOL_DESC": "soil_types"}
-        if "GEOL_BASE" in geol_df.columns:
-            rename_dict["GEOL_BASE"] = "bottom_depth"
-        geology_table = geol_df.rename(columns=rename_dict)
-
-        # Extract soil types from GEOL_DESC
-        geology_table["soil_types"] = geology_table["soil_types"].apply(
-            extract_soil_report,
-        )
-
-        # If GEOL_NAME exists, also extract soil types from it and combine with GEOL_DESC results
-        if "GEOL_NAME" in geology_table.columns:
-
-            def extract_from_both(
-                desc_soil_types: set[str], geol_name: Any
-            ) -> set[str]:
-                """Extract soil types from both GEOL_DESC and GEOL_NAME."""
-                # Start with soil types from GEOL_DESC
-                combined_soil_types = (
-                    desc_soil_types.copy() if desc_soil_types else set()
-                )
-
-                # Also extract from GEOL_NAME if it exists and is not empty
-                if pd.notna(geol_name) and str(geol_name).strip():
-                    name_soil_types = extract_soil_report(str(geol_name))
-                    combined_soil_types.update(name_soil_types)
-
-                return combined_soil_types
-
-            # Combine soil types from both columns
-            geology_table["soil_types"] = geology_table.apply(
-                lambda row: extract_from_both(
-                    row["soil_types"], row.get("GEOL_NAME", "")
-                ),
-                axis=1,
-            )
-
-        # Extract density measurements from GEOL descriptions
-        # Use GEOL_DESC if available, otherwise try GEOL_NAME
-        density_rows = []
-        for idx, row in geol_df.iterrows():
-            description = row.get("GEOL_DESC", "")
-            # If GEOL_DESC is empty, try GEOL_NAME as fallback
-            if (
-                not description
-                or pd.isna(description)
-                or str(description).strip() == ""
-            ) and "GEOL_NAME" in row:
-                description = row.get("GEOL_NAME", "")
-            top_depth = row.get("GEOL_TOP", None)
-
-            # Try to get bottom depth if GEOL_BASE exists
-            bottom_depth = None
-            if "GEOL_BASE" in geol_df.columns:
-                bottom_depth = row.get("GEOL_BASE", None)
-
-            # Extract density keywords (with modifiers like "very", "high", etc.)
-            density_keywords = _extract_density_from_description(
-                description, parameters.density_related_keywords
-            )
-
-            # Try to convert depths to float
-            top_depth_float = None
-            bottom_depth_float = None
-
-            try:
-                if top_depth is not None and str(top_depth).strip():
-                    top_depth_float = float(str(top_depth).strip())
-            except (ValueError, TypeError):
-                pass
-
-            try:
-                if bottom_depth is not None and str(bottom_depth).strip():
-                    bottom_depth_float = float(str(bottom_depth).strip())
-            except (ValueError, TypeError):
-                pass
-
-            # Only add density rows if we have a valid top_depth (required field)
-            if top_depth_float is not None:
-                # Create rows for density keywords
-                for density_keyword in density_keywords:
-                    density_rows.append(
-                        {
-                            "top_depth_m": top_depth_float,
-                            "bottom_depth_m": bottom_depth_float,
-                            "density_description": density_keyword,  # Column name kept for compatibility
-                        }
-                    )
-
-        if density_rows:
-            density_measurements = pd.DataFrame(density_rows)
-
-    diameter = None
-    if tables.get("HDIA") is not None:
-        hdia_df = tables["HDIA"].iloc[2:].copy()
-        hdia_df = _filter_by_investigation(hdia_df, investigation_id, diagnostics)
-
-        # Note: HDIA can have multiple rows (different diameters at different depths
-        # for a telescoped borehole). For SPT correction, the diameter at the test
-        # depth matters. Grabbing the first parseable value (typically the top-of-hole
-        # diameter) is a known simplification.
-        diameter = _first_numeric_value(hdia_df, "HDIA_DIAM", allow_zero=False)
-
+    # Note: HDIA can have multiple rows (different diameters at different depths
+    # for a telescoped borehole). For SPT correction, the diameter at the test
+    # depth matters. Grabbing the first parseable value (typically the top-of-hole
+    # diameter) is a known simplification.
+    diameter = _first_diameter(tables, "HDIA", investigation_id, diagnostics)
     if diameter is None:
         warnings.warn(f"No diameter data found in {report}")
 
-    casing_diameter = None
-    if tables.get("CDIA") is not None:
-        cdia_df = tables["CDIA"].iloc[2:].copy()
-        cdia_df = _filter_by_investigation(cdia_df, investigation_id, diagnostics)
-        casing_diameter = _first_numeric_value(cdia_df, "CDIA_DIAM", allow_zero=False)
-
+    casing_diameter = _first_diameter(tables, "CDIA", investigation_id, diagnostics)
     if casing_diameter is None:
         warnings.warn(f"No casing diameter data found in {report}")
 
@@ -1225,23 +1065,7 @@ def process_borehole(
 
     # Try to extract efficiency from report text only if not already found
     if efficiency is None:
-        try:
-            report_data = report.read_bytes() if data is None else data
-            encoding = chardet.detect(report_data)
-            report_text = report_data.decode(encoding["encoding"])
-
-            if efficiencies := list(re.finditer(RATIO_RE, report_text)):
-                efficiencies = [m for m in efficiencies if float(m.group(1)) != 0]
-                label = hammer_label(report_text)
-                if label and (nearest := nearest_percentage(efficiencies, label)):
-                    figure, distance_from_the_label = nearest
-                    # The figure stands beside its label or, when the text is
-                    # continued on the next line of the file, a line away. A
-                    # percentage farther off is not the hammer's.
-                    if distance_from_the_label <= _FIGURE_WITHIN_OF_LABEL:
-                        efficiency = figure
-        except Exception as e:
-            warnings.warn(f"Could not extract efficiency from {report}: {e}")
+        efficiency = _efficiency_in_text(report, data)
 
     # A figure outside the bounds is not a hammer efficiency: a few per cent
     # is another number read by mistake.
@@ -1310,6 +1134,374 @@ def process_borehole(
             casing_diameter is not None,
         ),
     )
+
+
+def _data_rows(
+    table: pd.DataFrame,
+    investigation_id: str | None,
+    diagnostics: LocaDiagnostics,
+) -> pd.DataFrame:
+    """Give the data rows of a group that belong to the record's borehole.
+
+    Parameters
+    ----------
+    table : pd.DataFrame
+        A group of the file as read, its first two rows its units and types.
+    investigation_id : str or None
+        The borehole's InvestigationId.
+    diagnostics : LocaDiagnostics
+        The matching of the file's boreholes, whose warnings it keeps.
+
+    Returns
+    -------
+    pd.DataFrame
+        A copy of the group without its first two rows, filtered by
+        :func:`_filter_by_investigation`.
+    """
+    return _filter_by_investigation(
+        table.iloc[2:].copy(), investigation_id, diagnostics
+    )
+
+
+def _columns(
+    tables: dict[str, pd.DataFrame],
+) -> tuple[list[str], list[str], list[str]]:
+    """Give the columns of the SPTs and of the geology that are kept of a file.
+
+    Parameters
+    ----------
+    tables : dict[str, pd.DataFrame]
+        The groups of the file.
+
+    Returns
+    -------
+    tuple[list[str], list[str], list[str]]
+        The columns of the SPTs as read, the columns of the SPTs as kept
+        (``Depth`` in place of ``ISPT_TOP``), and the columns of the
+        geology, each with the location column of its group first where it
+        has one.
+    """
+    # Determine which location ID column name to use (LOCA_ID or HOLE_ID) for each table
+    ispt_location_id_col = None
+    geol_location_id_col = None
+
+    if "ISPT" in tables and isinstance(tables["ISPT"], pd.DataFrame):
+        ispt_location_id_col = location_column(tables["ISPT"])
+    if "GEOL" in tables and isinstance(tables["GEOL"], pd.DataFrame):
+        geol_location_id_col = location_column(tables["GEOL"])
+
+    # Build column lists, only including location ID column if it exists
+    # Copy the constant list (using list()) so we can safely prepend the location ID column.
+    ispt_columns = [*constants.ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
+    if ispt_location_id_col:
+        ispt_columns.insert(0, ispt_location_id_col)
+
+    geology_columns = ["GEOL_TOP", "GEOL_BASE", "GEOL_DESC"]
+    # Also include GEOL_NAME if it exists, as it may contain soil type information
+    if "GEOL" in tables and isinstance(tables["GEOL"], pd.DataFrame):
+        if "GEOL_NAME" in tables["GEOL"].columns:
+            geology_columns.append("GEOL_NAME")
+    if geol_location_id_col:
+        geology_columns.insert(0, geol_location_id_col)
+
+    # Copy the constant list (using list()) so we can safely prepend the location ID column.
+    desired_ispt_columns = [*constants.DESIRED_ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
+    if ispt_location_id_col:
+        desired_ispt_columns.insert(0, ispt_location_id_col)
+    return ispt_columns, desired_ispt_columns, geology_columns
+
+
+def _spt_table(
+    tables: dict[str, pd.DataFrame],
+    ispt_columns: list[str],
+    desired_ispt_columns: list[str],
+    investigation_id: str | None,
+    diagnostics: LocaDiagnostics,
+    report: Path,
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    """Read the SPTs of the record's borehole.
+
+    Parameters
+    ----------
+    tables : dict[str, pd.DataFrame]
+        The groups of the file.
+    ispt_columns, desired_ispt_columns : list[str]
+        The columns of the SPTs as read and as kept (see :func:`_columns`).
+    investigation_id : str or None
+        The borehole's InvestigationId.
+    diagnostics : LocaDiagnostics
+        The matching of the file's boreholes.
+    report : Path
+        The file, named in a warning.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, list[dict[str, Any]]]
+        The SPTs with the kept columns, given their totals by their
+        increments (see :func:`_with_counts_from_increments`); empty, with a
+        warning, where no test gives a total. Then the rows of the report
+        of the tests read from their increments.
+    """
+    # Initialize SPT table with empty DataFrame
+    spt_table = pd.DataFrame(columns=desired_ispt_columns)
+    increment_rows: list[dict[str, Any]] = []
+    # Try to extract SPT data if ISPT table exists
+    if "ISPT" in tables:
+        ispt_df = _data_rows(tables["ISPT"], investigation_id, diagnostics)
+        ispt_df, increment_rows = _with_counts_from_increments(ispt_df)
+        ispt_df = ispt_df.reindex(columns=ispt_columns, fill_value=pd.NA)
+
+        spt_table = ispt_df.rename(columns={"ISPT_TOP": "Depth"}).reindex(
+            columns=desired_ispt_columns, fill_value=pd.NA
+        )
+        # A table whose tests give no totals holds no SPT results. Tests
+        # whose totals were not taken (the 0 of a test that was refused) are
+        # still tests of the borehole, and are stored without a number.
+        totals_not_taken = any(
+            row["ISPT_MAIN_in_file"] is not None for row in increment_rows
+        )
+        if (
+            spt_table["ISPT_MAIN"].eq("").all()
+            and spt_table["ISPT_NVAL"].eq("").all()
+            and not totals_not_taken
+        ):
+            spt_table = pd.DataFrame(columns=desired_ispt_columns)
+            warnings.warn(
+                f"No SPT ISPT_MAIN or ISPT_NVAL values found in {report}, creating empty SPT measurements"
+            )
+    return spt_table, increment_rows
+
+
+def _geology(
+    tables: dict[str, pd.DataFrame],
+    geology_columns: list[str],
+    investigation_id: str | None,
+    diagnostics: LocaDiagnostics,
+    density_related_keywords: Sequence[str],
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Read the soil types and the density terms of the record's borehole.
+
+    Parameters
+    ----------
+    tables : dict[str, pd.DataFrame]
+        The groups of the file.
+    geology_columns : list[str]
+        The columns of the geology that are kept (see :func:`_columns`).
+    investigation_id : str or None
+        The borehole's InvestigationId.
+    diagnostics : LocaDiagnostics
+        The matching of the file's boreholes.
+    density_related_keywords : Sequence[str]
+        Lowercase words that mark a density description.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, pd.DataFrame]
+        The layers, with ``top_depth``, ``bottom_depth`` and the soil types
+        that ``GEOL_DESC`` and ``GEOL_NAME`` name as ``soil_types``; and the
+        density terms of each layer (see :func:`_density_layers`). Both
+        without rows where the file has no ``GEOL`` group.
+    """
+    # Initialize geology table
+    geology_table = pd.DataFrame(columns=geology_columns)
+
+    # Initialize density measurements table (depth-specific from GEOL)
+    density_measurements = pd.DataFrame(
+        columns=[
+            "top_depth_m",
+            "bottom_depth_m",
+            "density_description",
+        ]
+    )
+
+    # Try to extract geology data if GEOL table exists
+    if tables.get("GEOL") is not None:
+        geol_df = _data_rows(
+            tables["GEOL"][geology_columns], investigation_id, diagnostics
+        )
+
+        # Rename columns, including GEOL_BASE if it exists
+        rename_dict = {"GEOL_TOP": "top_depth", "GEOL_DESC": "soil_types"}
+        if "GEOL_BASE" in geol_df.columns:
+            rename_dict["GEOL_BASE"] = "bottom_depth"
+        geology_table = geol_df.rename(columns=rename_dict)
+
+        # Extract soil types from GEOL_DESC
+        geology_table["soil_types"] = geology_table["soil_types"].apply(
+            extract_soil_report,
+        )
+
+        # If GEOL_NAME exists, also extract soil types from it and combine with GEOL_DESC results
+        if "GEOL_NAME" in geology_table.columns:
+
+            def extract_from_both(
+                desc_soil_types: set[str], geol_name: Any
+            ) -> set[str]:
+                """Extract soil types from both GEOL_DESC and GEOL_NAME."""
+                # Start with soil types from GEOL_DESC
+                combined_soil_types = (
+                    desc_soil_types.copy() if desc_soil_types else set()
+                )
+
+                # Also extract from GEOL_NAME if it exists and is not empty
+                if pd.notna(geol_name) and str(geol_name).strip():
+                    name_soil_types = extract_soil_report(str(geol_name))
+                    combined_soil_types.update(name_soil_types)
+
+                return combined_soil_types
+
+            # Combine soil types from both columns
+            geology_table["soil_types"] = geology_table.apply(
+                lambda row: extract_from_both(
+                    row["soil_types"], row.get("GEOL_NAME", "")
+                ),
+                axis=1,
+            )
+
+        density_rows = _density_layers(geol_df, density_related_keywords)
+        if density_rows:
+            density_measurements = pd.DataFrame(density_rows)
+    return geology_table, density_measurements
+
+
+def _depth(value: object) -> float | None:
+    """Read the depth of a layer: the number its text gives, or None."""
+    try:
+        if value is not None and str(value).strip():
+            return float(str(value).strip())
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
+def _density_layers(
+    geol_df: pd.DataFrame, density_related_keywords: Sequence[str]
+) -> list[dict[str, Any]]:
+    """Find the density terms of each layer.
+
+    Parameters
+    ----------
+    geol_df : pd.DataFrame
+        The layers of the record's borehole, with the columns of the file.
+    density_related_keywords : Sequence[str]
+        Lowercase words that mark a density description.
+
+    Returns
+    -------
+    list[dict[str, Any]]
+        A row for each term of each layer whose top is a number, with its
+        top and bottom (None where that is not a number) and the term, read
+        from ``GEOL_DESC`` or, where that is empty, from ``GEOL_NAME``.
+    """
+    # Extract density measurements from GEOL descriptions
+    # Use GEOL_DESC if available, otherwise try GEOL_NAME
+    density_rows = []
+    for _idx, row in geol_df.iterrows():
+        description = row.get("GEOL_DESC", "")
+        # If GEOL_DESC is empty, try GEOL_NAME as fallback
+        if (
+            not description or pd.isna(description) or str(description).strip() == ""
+        ) and "GEOL_NAME" in row:
+            description = row.get("GEOL_NAME", "")
+        top_depth = row.get("GEOL_TOP", None)
+
+        # Try to get bottom depth if GEOL_BASE exists
+        bottom_depth = None
+        if "GEOL_BASE" in geol_df.columns:
+            bottom_depth = row.get("GEOL_BASE", None)
+
+        # Extract density keywords (with modifiers like "very", "high", etc.)
+        density_keywords = _extract_density_from_description(
+            description, density_related_keywords
+        )
+
+        # Try to convert depths to float
+        top_depth_float = _depth(top_depth)
+        bottom_depth_float = _depth(bottom_depth)
+
+        # Only add density rows if we have a valid top_depth (required field)
+        if top_depth_float is not None:
+            # Create rows for density keywords
+            for density_keyword in density_keywords:
+                density_rows.append(
+                    {
+                        "top_depth_m": top_depth_float,
+                        "bottom_depth_m": bottom_depth_float,
+                        "density_description": density_keyword,  # Column name kept for compatibility
+                    }
+                )
+    return density_rows
+
+
+def _first_diameter(
+    tables: dict[str, pd.DataFrame],
+    group: str,
+    investigation_id: str | None,
+    diagnostics: LocaDiagnostics,
+) -> float | None:
+    """Give the first diameter of the record's borehole in a group.
+
+    Parameters
+    ----------
+    tables : dict[str, pd.DataFrame]
+        The groups of the file.
+    group : str
+        ``HDIA`` for the borehole's diameters, ``CDIA`` for its casing's;
+        the diameter is the group's ``<group>_DIAM``.
+    investigation_id : str or None
+        The borehole's InvestigationId.
+    diagnostics : LocaDiagnostics
+        The matching of the file's boreholes.
+
+    Returns
+    -------
+    float or None
+        The first diameter that is a number and not 0; None if there is
+        none or the file has no such group.
+    """
+    if tables.get(group) is None:
+        return None
+    rows = _data_rows(tables[group], investigation_id, diagnostics)
+    return _first_numeric_value(rows, f"{group}_DIAM", allow_zero=False)
+
+
+def _efficiency_in_text(report: Path, data: bytes | None) -> float | None:
+    """Find the hammer efficiency in the text of an AGS file.
+
+    Parameters
+    ----------
+    report : Path
+        The file, read again only if ``data`` is None, and named in a
+        warning.
+    data : bytes or None
+        The content of the file, as read.
+
+    Returns
+    -------
+    float or None
+        The percentage, not 0, nearest the label of the hammer's efficiency
+        if it stands within ``_FIGURE_WITHIN_OF_LABEL`` characters of it;
+        else None, and None with a warning if the text cannot be read.
+    """
+    efficiency = None
+    try:
+        report_data = report.read_bytes() if data is None else data
+        encoding = chardet.detect(report_data)
+        report_text = report_data.decode(encoding["encoding"])
+
+        if efficiencies := list(re.finditer(RATIO_RE, report_text)):
+            efficiencies = [m for m in efficiencies if float(m.group(1)) != 0]
+            label = hammer_label(report_text)
+            if label and (nearest := nearest_percentage(efficiencies, label)):
+                figure, distance_from_the_label = nearest
+                # The figure stands beside its label or, when the text is
+                # continued on the next line of the file, a line away. A
+                # percentage farther off is not the hammer's.
+                if distance_from_the_label <= _FIGURE_WITHIN_OF_LABEL:
+                    efficiency = figure
+    except Exception as e:
+        warnings.warn(f"Could not extract efficiency from {report}: {e}")
+    return efficiency
 
 
 def _as_written(cells: Sequence[object]) -> str:
