@@ -47,6 +47,9 @@ _VS30_NUMBER_KEYS = (
     "profile_ln_stddev",
 )
 _VS30_LIMIT_KEYS = ("max_profile_start_m", "max_profile_gap_m")
+MAX_ENERGY_RATIO_PERCENT = 150.0
+"""The largest energy ratio of a hammer, in per cent, that the Vs30 step
+takes: the default's and a file's."""
 _VS30_KEYS = (
     *_VS30_NUMBER_KEYS,
     *_VS30_LIMIT_KEYS,
@@ -456,6 +459,26 @@ def _limit(table: Mapping[str, Any], key: str) -> float:
     return float(value)
 
 
+def _finite(value: object) -> bool:
+    """Tell whether a value is a finite number, which a truth value is not.
+
+    Parameters
+    ----------
+    value : object
+        The value.
+
+    Returns
+    -------
+    bool
+        True for an integer or a finite decimal, False for anything else.
+    """
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
 def _vs_bounds(value: Any, path: str) -> tuple[float, float]:
     """Read the bounds of the velocities taken from a correlation.
 
@@ -480,12 +503,7 @@ def _vs_bounds(value: Any, path: str) -> tuple[float, float]:
     if not (
         isinstance(value, list | tuple)
         and len(value) == 2
-        and all(
-            isinstance(bound, int | float)
-            and not isinstance(bound, bool)
-            and math.isfinite(bound)
-            for bound in value
-        )
+        and all(_finite(bound) for bound in value)
         and 0 < value[0] < value[1]
     ):
         raise ConfigError(
@@ -524,13 +542,7 @@ def _unit_weights(table: Mapping[str, Any]) -> dict[str, tuple[float, float]]:
         if (
             not isinstance(pair, list | tuple)
             or len(pair) != 2
-            or not all(
-                isinstance(weight, int | float)
-                and not isinstance(weight, bool)
-                and math.isfinite(weight)
-                and weight > 0
-                for weight in pair
-            )
+            or not all(_finite(weight) and weight > 0 for weight in pair)
         ):
             message = (
                 f"{path}.{soil} must be two positive numbers (the unsaturated "
@@ -578,9 +590,11 @@ def vs30_parameters(parameters: Mapping[str, Any]) -> Vs30Parameters:
             raise ConfigError(f"{path}.{key} must be 0 or more")
     if not 0 < numbers["default_net_area_ratio"] <= 1:
         raise ConfigError(f"{path}.default_net_area_ratio must be above 0, up to 1")
-    if not 0 < numbers["default_hammer_energy_ratio_percent"] <= 150:
+    energy_ratio = numbers["default_hammer_energy_ratio_percent"]
+    if not 0 < energy_ratio <= MAX_ENERGY_RATIO_PERCENT:
         raise ConfigError(
-            f"{path}.default_hammer_energy_ratio_percent must be above 0, up to 150"
+            f"{path}.default_hammer_energy_ratio_percent must be above 0, up to "
+            f"{MAX_ENERGY_RATIO_PERCENT:g}"
         )
     for key in (
         "default_borehole_diameter_mm",

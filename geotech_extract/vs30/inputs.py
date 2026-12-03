@@ -14,7 +14,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from geotech_extract.parameters import Vs30Parameters
+from geotech_extract.parameters import MAX_ENERGY_RATIO_PERCENT, Vs30Parameters
 
 MEASURED = "measured or stated"
 ASSUMED = "assumed by the author"
@@ -26,7 +26,6 @@ FROM_THE_TESTS = "the tests"
 
 # Water that was not met lies just below the deepest reading.
 _NOT_ENCOUNTERED_MARGIN_M = 0.01
-_MAX_ENERGY_RATIO_PERCENT = 150.0
 _N_VALUE_OF_A_FIRM_TEST = 50.0
 
 
@@ -236,7 +235,7 @@ def _energy_or_none(percent: float | None) -> float | None:
     float or None
         The ratio, or None where it is no value.
     """
-    if percent is not None and 0 < percent <= _MAX_ENERGY_RATIO_PERCENT:
+    if percent is not None and 0 < percent <= MAX_ENERGY_RATIO_PERCENT:
         return percent
     return None
 
