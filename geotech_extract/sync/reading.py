@@ -15,7 +15,8 @@ that no ``gex sync`` command runs meanwhile; and it is refused, in one line,
 while a run of kind ``run`` or ``baseline`` of that sync is unfinished at
 ``APPLY`` or ``CATALOG`` (:func:`refuse_half_applied`): the mirror is then
 half applied (a record's old copy archived and its new one not yet moved
-in) and its catalog old, until the run is finished by its command. The
+in) and its catalog old, until the run is finished (a baseline, by the
+earlier version that began it: this one has no ``gex sync baseline``). The
 store is only read for that: never made, nor brought to this version's
 schema.
 """
@@ -29,11 +30,13 @@ from geotech_extract.sync import model
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 
-_FINISHED_BY = {
-    model.KIND_RUN: model.RUN_COMMAND,
-    model.KIND_BASELINE: f"{model.BASELINE_COMMAND} --apply",
+_FINISH = {
+    model.KIND_RUN: f"Finish it with {model.RUN_COMMAND} first",
+    model.KIND_BASELINE: (
+        f"It is {model.BASELINE_GONE}: finish it with that version (its --apply) first"
+    ),
 }
-"""For each kind of run that changes the mirror, the command that finishes it."""
+"""For each kind of run that changes the mirror, how it is finished."""
 
 
 def sync_of(files: Path) -> SourceLayout | None:
@@ -99,8 +102,9 @@ def refuse_half_applied(layout: SourceLayout) -> None:
     ------
     SyncStop
         In one line, if a run of kind ``run`` or ``baseline`` is unfinished
-        at ``APPLY`` or ``CATALOG``, naming it, its phase and the command
-        that finishes it; or if the store cannot be read.
+        at ``APPLY`` or ``CATALOG``, naming it, its phase and what finishes
+        it (``gex sync run``, or, for a baseline, the earlier version that
+        began it); or if the store cannot be read.
     """
     if not layout.store.is_file():
         return
@@ -123,6 +127,6 @@ def refuse_half_applied(layout: SourceLayout) -> None:
     raise SyncStop(
         f"{kind} {model.run_name(started_at, run_id)} of the sync of {layout.root}"
         f" has not ended and is at phase {phase}: its plan is half carried out,"
-        " and the mirror half applied, so its files are not read. Finish it with"
-        f" {_FINISHED_BY[kind]} first, then give this command again"
+        f" and the mirror half applied, so its files are not read. {_FINISH[kind]},"
+        " then give this command again"
     )

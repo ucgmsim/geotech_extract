@@ -71,14 +71,22 @@ is taken up; after that it is ended, and a new run lists again."""
 KIND_RUN = "run"
 """A run that brings the mirror to what the source lists (``gex sync run``)."""
 KIND_BASELINE = "baseline"
-"""The run that brings a mirror made before the sync into the store, once."""
+"""The run that brought a mirror made before the sync into the store, once: an
+adoption, made by ``gex sync baseline`` of an earlier version, which this one no
+longer has. A store may hold one: ended, it is read as any run; unfinished, the
+commands that waited for it refuse, in the words of :data:`BASELINE_GONE`."""
 KIND_VERIFY = "verify"
 """A run that checks held files against the file store (``gex sync verify``)."""
 RUN_KINDS = (KIND_RUN, KIND_BASELINE, KIND_VERIFY)
 RUN_COMMAND = "gex sync run"
 """The command of a run of kind ``run``."""
-BASELINE_COMMAND = "gex sync baseline"
-"""The command of a run of kind ``baseline``."""
+BASELINE_GONE = (
+    "an adoption of a folder of files, begun by gex sync baseline of an earlier"
+    " version of geotech_extract; this version no longer has that command (the"
+    " last commit that had it is adf6a18)"
+)
+"""What a run of kind ``baseline`` not ended is, in the words of a refusal: only
+the version that began it can finish or abandon it."""
 VERIFY_COMMAND = "gex sync verify"
 """The command of a run of kind ``verify``."""
 

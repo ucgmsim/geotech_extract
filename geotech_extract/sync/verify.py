@@ -198,8 +198,8 @@ def verify(
     if not layout.store.is_file():
         raise SyncStop(
             f"there is no sync store at {layout.store}: no file is held, and there"
-            f" is nothing to verify; {model.RUN_COMMAND} or"
-            f" {model.BASELINE_COMMAND} makes it. Nothing was asked or made"
+            f" is nothing to verify; {model.RUN_COMMAND} makes it. Nothing was asked"
+            " or made"
         )
     command = f"{model.VERIFY_COMMAND} {workspace.root}"
     with (

@@ -456,9 +456,15 @@ def test_a_run_is_refused_while_a_baseline_is_unfinished(tmp_path: Path) -> None
             model.KIND_BASELINE, "1.2.3", _utc(START - 60), types=TYPES
         )
 
-    with pytest.raises(SyncStop, match=f"baseline {baseline.name} has not ended"):
+    with pytest.raises(
+        SyncStop, match=f"baseline {baseline.name} has not ended"
+    ) as raised:
         site.run()
 
+    words = str(raised.value)
+    assert "a run waits for it" in words
+    assert f"It is {model.BASELINE_GONE}: finish it (its --apply)" in words
+    assert words.endswith("or abandon it (its --abandon) with that version")
     assert site.fake.requests == []
     assert site.runs() == [(1, model.LIST, "")]
     with hold(site.layout.lock, shared=False, holder="after"):

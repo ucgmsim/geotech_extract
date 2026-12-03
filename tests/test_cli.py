@@ -1443,13 +1443,22 @@ def _run_at(layout: SourceLayout, kind: str, phase: str | None) -> str:
     return run.name
 
 
+BASELINE_WAY = (
+    "It is an adoption of a folder of files, begun by gex sync baseline of an"
+    " earlier version of geotech_extract; this version no longer has that command"
+    " (the last commit that had it is adf6a18): finish it with that version (its"
+    " --apply) first, then give this command again"
+)
+"""How the refusal of an extraction says to finish an adoption half applied."""
+
+
 @pytest.mark.parametrize(
     ("kind", "phase", "way"),
     [
         (sync_model.KIND_RUN, sync_model.APPLY, "gex sync run"),
         (sync_model.KIND_RUN, sync_model.CATALOG, "gex sync run"),
-        (sync_model.KIND_BASELINE, sync_model.APPLY, "gex sync baseline"),
-        (sync_model.KIND_BASELINE, sync_model.CATALOG, "gex sync baseline"),
+        (sync_model.KIND_BASELINE, sync_model.APPLY, BASELINE_WAY),
+        (sync_model.KIND_BASELINE, sync_model.CATALOG, BASELINE_WAY),
     ],
 )
 @pytest.mark.parametrize("by", ["root", "folder"])
@@ -1489,6 +1498,7 @@ def test_extract_is_refused_while_a_run_of_the_source_is_half_applied(
         (sync_model.KIND_RUN, sync_model.FETCH),
         (sync_model.KIND_RUN, None),
         (sync_model.KIND_BASELINE, sync_model.PLAN),
+        (sync_model.KIND_BASELINE, None),
         (sync_model.KIND_VERIFY, sync_model.FETCH),
     ],
 )

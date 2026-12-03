@@ -1813,7 +1813,7 @@ def test_abandon_says_so_in_the_runs_log(tmp_path: Path) -> None:
     assert "the run was abandoned by gex sync run --abandon at phase fetch" in log
 
 
-def test_abandon_while_only_a_baseline_waits_points_to_the_baselines(
+def test_abandon_while_only_a_baseline_waits_says_its_version_must_end_it(
     tmp_path: Path,
 ) -> None:
     site = _site(tmp_path)
@@ -1826,7 +1826,10 @@ def test_abandon_while_only_a_baseline_waits_points_to_the_baselines(
 
     words = str(raised.value)
     assert "no run of gex sync run is unfinished" in words
-    assert "gex sync baseline --abandon" in words
+    assert "begun by gex sync baseline of an earlier version" in words
+    assert "the last commit that had it is adf6a18" in words
+    assert "finish it (its --apply) or abandon it (its --abandon) with that" in words
+    assert words.endswith("version. No run was changed")
 
 
 def test_a_run_at_its_plan_24_hours_old_is_ended_and_a_new_one_lists_again(

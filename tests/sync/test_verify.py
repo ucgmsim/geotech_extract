@@ -890,11 +890,47 @@ def test_a_verify_is_refused_while_a_run_or_a_baseline_is_unfinished(
     assert f"{other_run.name} has not ended" in words
     assert "a verify waits for it" in words
     assert "nothing was asked" in words
+    if kind == model.KIND_BASELINE:
+        assert f"It is {model.BASELINE_GONE}: finish it (its --apply)" in words
+        assert "gex sync baseline --apply" not in words
     assert site.nzgd.requests == []
     assert site.files.requests == []
     assert site.runs() == [(1, kind, phase, "")]
     with hold(site.layout.lock, shared=False, holder="after"):
         pass
+
+
+def test_a_store_whose_baseline_has_ended_is_verified_and_run_as_any(
+    tmp_path: Path,
+) -> None:
+    # The store an adoption by an earlier version left: its run of kind
+    # baseline ended, its files held and never checked. Built by hand, since
+    # this version has no gex sync baseline to make it.
+    site = _site(tmp_path)
+    site.holds(1, (11, "a.xls"), (12, "b.pdf"))
+    site.holds(2, (21, "c.xls"))
+    with Store(site.layout.store) as store:
+        baseline = store.begin_run(
+            model.KIND_BASELINE, "0.0.1", utc_text(START - 7200), types=TYPES
+        )
+        store.end_run(baseline.run_id, model.DONE, utc_text(START - 3600))
+    mirror = _tree(site.layout.mirror)
+
+    site.verify()
+
+    assert site.runs() == [
+        (1, model.KIND_BASELINE, model.DONE, ""),
+        (2, model.KIND_VERIFY, model.DONE, ""),
+    ]
+    assert site.kinds(2)[check.EVENT_SAME] == 3
+    for record_id, number in ((1, 11), (1, 12), (2, 21)):
+        assert site.known(record_id, number).checked_at is not None
+    site.time.now += 3600
+
+    site.run()
+
+    assert site.runs()[2] == (3, model.KIND_RUN, model.DONE, "")
+    assert _tree(site.layout.mirror) == mirror
 
 
 def test_a_run_begins_while_a_verify_is_unfinished_and_replaces_the_file_marked(

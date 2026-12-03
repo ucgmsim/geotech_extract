@@ -551,7 +551,8 @@ def refuse_while_another_waits(store: Store, kind: str) -> None:
     SyncStop
         If a run of a kind it waits for has not ended: the words name that
         run and why the command waits, say that nothing was asked, and, for
-        a baseline, name the ways on (``--apply`` and ``--abandon``).
+        a baseline, that the earlier version that began it must finish or
+        abandon it.
     StoreError
         If the store cannot be read.
     """
@@ -563,10 +564,8 @@ def refuse_while_another_waits(store: Store, kind: str) -> None:
         if unfinished.kind == model.KIND_BASELINE:
             raise SyncStop(
                 f"the baseline {unfinished.name} has not ended (it is at phase"
-                f" {unfinished.phase}); {waits}. {model.BASELINE_COMMAND} --apply"
-                " carries out its plan, once a dry run has made it, or goes on"
-                f" with it; or {model.BASELINE_COMMAND} --abandon ends it, while its"
-                " folder has not moved"
+                f" {unfinished.phase}); {waits}. It is {model.BASELINE_GONE}: finish"
+                " it (its --apply) or abandon it (its --abandon) with that version"
             )
         raise SyncStop(f"{unfinished.kind} {unfinished.name} has not ended; {waits}")
 

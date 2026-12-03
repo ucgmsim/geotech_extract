@@ -320,9 +320,9 @@ def _abandon(
     ------
     SyncStop
         If another flag was given, no store is there (nothing is made), no
-        run is unfinished (the words name a baseline that waits, and its
-        ``--abandon``), or it is at ``APPLY`` or ``CATALOG``. Nothing is
-        changed.
+        run is unfinished (the words name a baseline that waits, and that
+        the earlier version that began it must end it), or it is at
+        ``APPLY`` or ``CATALOG``. Nothing is changed.
     LockHeldError
         If another holds the source's lock.
     StoreError
@@ -347,8 +347,9 @@ def _abandon(
                 raise SyncStop(
                     f"no run of {model.RUN_COMMAND} is unfinished; the baseline"
                     f" {waiting.name} has not ended (it is at phase {waiting.phase}):"
-                    f" {model.BASELINE_COMMAND} --abandon ends it, while its folder"
-                    " has not moved. No run was changed"
+                    f" it is {model.BASELINE_GONE}: finish it (its --apply) or"
+                    " abandon it (its --abandon) with that version. No run was"
+                    " changed"
                 )
             raise SyncStop(_NOTHING_TO_ABANDON)
         name, phase = unfinished.name, unfinished.phase
