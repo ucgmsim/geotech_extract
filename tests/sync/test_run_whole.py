@@ -19,6 +19,7 @@ import gzip
 import logging
 import os
 import shutil
+import sqlite3
 from collections import Counter
 from collections.abc import Generator, Mapping
 from contextlib import AbstractContextManager
@@ -690,6 +691,38 @@ def _noted_and_renamed(site: Site) -> set[tuple[int, str]]:
         if not staged.with_name(staged.name + fetch.PART).exists():
             renamed.add(key)
     return renamed
+
+
+def test_a_listing_that_cannot_be_read_stops_the_run_before_a_record_is_asked_for(
+    template: Path, tmp_path: Path
+) -> None:
+    # The store damaged once the third run has listed (its table listed_file
+    # gone): the run taken up is refused by the store before it asks for the
+    # record its listing lacks, and notes no miss.
+    site = _third_run(template, tmp_path / "third")
+    with _armed(site, "set_phase", 1), pytest.raises(_Kill):
+        site.run()
+    run_id = site.last_run()
+    asked = len(site.nzgd.requests)
+    with contextlib.closing(sqlite3.connect(site.layout.store)) as connection:
+        connection.execute("DROP TABLE listed_file")
+        connection.commit()
+
+    with pytest.raises(StoreError) as raised:
+        site.run()
+
+    assert str(raised.value).startswith(
+        f"cannot read the listing of run {run_id} from the sync store"
+    )
+    assert str(raised.value).endswith(": no such table: listed_file")
+    assert site.api_paths(asked) == ["/Investigation", "/Investigation/$count"]
+    with contextlib.closing(sqlite3.connect(site.layout.store)) as connection:
+        assert (
+            connection.execute(
+                "SELECT * FROM miss WHERE run_id = ?", (run_id,)
+            ).fetchall()
+            == []
+        )
 
 
 def test_a_run_killed_anywhere_and_run_again_ends_as_an_untouched_run(

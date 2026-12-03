@@ -1487,7 +1487,11 @@ class Store:
     def missing_from_listing(self, run_id: int) -> list[int]:
         """Find the records known as listed that a run's listing lacks.
 
-        One statement: the listing is not read record by record.
+        The listing's ids are read, and its files looked at, then the known
+        records' ids and statuses: no record's fields are read. A store that
+        cannot be read is refused at the first table that fails, the
+        listing's before the records', in the words of
+        :meth:`listed_records` and :meth:`known_records`.
 
         Parameters
         ----------
@@ -1504,15 +1508,28 @@ class Store:
         StoreError
             If the store cannot be read.
         """
-        return [
+        listing = f"the listing of run {run_id}"
+        listed = {
             record_id
             for (record_id,) in self._rows(
-                f"the listing of run {run_id}",
-                "SELECT record_id FROM record WHERE status = ? AND record_id NOT IN"
-                " (SELECT record_id FROM listed_record WHERE run_id = ?)"
-                " ORDER BY record_id",
-                (model.LISTED, run_id),
+                listing,
+                "SELECT record_id FROM listed_record WHERE run_id = ?",
+                (run_id,),
             )
+        }
+        self._rows(
+            listing,
+            f"SELECT record_id, {_LISTED_FILE_COLUMNS} FROM listed_file"
+            " WHERE run_id = ? ORDER BY record_id, position LIMIT 1",
+            (run_id,),
+        )
+        return [
+            record_id
+            for record_id, status in self._rows(
+                "the known records",
+                "SELECT record_id, status FROM record ORDER BY record_id",
+            )
+            if status == model.LISTED and record_id not in listed
         ]
 
     def listed_records(self, run_id: int) -> Iterator[ListedRecord]:

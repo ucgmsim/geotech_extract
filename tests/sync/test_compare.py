@@ -1,5 +1,7 @@
+import contextlib
 import dataclasses
 import os
+import sqlite3
 from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,7 @@ from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.folder import NO_RECORD
 from geotech_extract.sync.model import Action, ListedRecord
 from geotech_extract.sync.plan import Limits, findings
-from geotech_extract.sync.store import Store
+from geotech_extract.sync.store import Store, StoreError
 from tests.sync.fake_api import file_id
 from tests.sync.prepared import (
     add_known_file,
@@ -261,6 +263,36 @@ def test_missing_records_are_read_from_the_runs_own_listing(store: Store) -> Non
     assert store.missing_from_listing(first) == [1, 5]
     # Another run's listing counts for nothing; a run with none lacks them all.
     assert store.missing_from_listing(first + 1) == [1, 3, 5]
+
+
+@pytest.mark.parametrize(
+    ("table", "what"),
+    [
+        ("listed_record", "the listing of run 1"),
+        ("listed_file", "the listing of run 1"),
+        ("record", "the known records"),
+    ],
+)
+def test_missing_records_of_a_store_that_cannot_be_read_are_refused_in_its_words(
+    tmp_path: Path, table: str, what: str
+) -> None:
+    # As the comparison refused them when it read the whole listing, then the
+    # known records: a table of the listing gone, then the records'.
+    path = tmp_path / "sync.sqlite"
+    with Store(path) as store:
+        run_id = begin_run(store)
+        add_known_record(store, 2)
+        add_listing(store, run_id, listed_record(3))
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        connection.execute(f"DROP TABLE {table}")
+        connection.commit()
+
+    with Store(path) as store, pytest.raises(StoreError) as raised:
+        store.missing_from_listing(run_id)
+
+    assert str(raised.value) == (
+        f"cannot read {what} from the sync store {path}: no such table: {table}"
+    )
 
 
 def test_a_record_that_left_the_configured_types_has_its_folder_archived(
