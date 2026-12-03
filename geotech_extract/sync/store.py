@@ -1363,18 +1363,7 @@ class Store:
                     raise StoreError(
                         f"{refusal}: record {record.record_id} is already in it"
                     )
-                try:
-                    fields = json.dumps(
-                        dict(record.fields),
-                        ensure_ascii=False,
-                        allow_nan=False,
-                        separators=(",", ":"),
-                    )
-                except (TypeError, ValueError) as error:
-                    raise StoreError(
-                        f"{refusal}: the fields of record {record.record_id} are "
-                        f"not JSON: {error}"
-                    ) from error
+                fields = _fields_json(record.record_id, record.fields, refusal)
                 connection.execute(
                     "INSERT INTO listed_record (run_id, record_id, type, fields)"
                     " VALUES (?, ?, ?, ?)",
