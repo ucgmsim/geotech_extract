@@ -424,18 +424,34 @@ def _add_test(
         "push": table.push,
     }
     notes = [*test.sheet.notes, *table.notes]
-    if test.sounding_match is None:
-        result.sheets.append(
-            _sheet_row(
-                record_id,
-                **{name: key[name] for name in TEST_KEY[1:]},
-                layout=test.sheet.layout,
-                decision=REFUSED,
-                reason=test.reason,
-                readings=len(table.readings),
-                notes="; ".join(notes),
-            )
+
+    def sheet_row(decision: str, **cells: Any) -> dict[str, Any]:
+        """Make the test's row of the report of sheets.
+
+        Parameters
+        ----------
+        decision : str
+            ``TAKEN`` or ``REFUSED``.
+        **cells : Any
+            The other cells that are not empty.
+
+        Returns
+        -------
+        dict[str, Any]
+            The row, with the notes as they stand when it is made.
+        """
+        return _sheet_row(
+            record_id,
+            **{name: key[name] for name in TEST_KEY[1:]},
+            layout=test.sheet.layout,
+            decision=decision,
+            readings=len(table.readings),
+            notes="; ".join(notes),
+            **cells,
         )
+
+    if test.sounding_match is None:
+        result.sheets.append(sheet_row(REFUSED, reason=test.reason))
         return
     stated = (table.calibration_a, table.calibration_b, table.calibration_unit)
     if details is not None and details.calibration_unit:
@@ -473,16 +489,7 @@ def _add_test(
         result.as_reported.append(
             of_the_reading | dict(zip(REPORTED_COLUMNS, reading.reported, strict=True))
         )
-    result.sheets.append(
-        _sheet_row(
-            record_id,
-            **{name: key[name] for name in TEST_KEY[1:]},
-            layout=test.sheet.layout,
-            decision=TAKEN,
-            readings=len(table.readings),
-            notes="; ".join(notes),
-        )
-    )
+    result.sheets.append(sheet_row(TAKEN))
 
 
 def _read_ags(record_id: int, path: Path, investigation_id: str | None) -> Results:
