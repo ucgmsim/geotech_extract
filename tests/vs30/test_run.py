@@ -712,9 +712,11 @@ def test_the_run_says_the_outcomes_of_each_kind_of_test_and_each_reason(
 # What a run says of the limits on a profile's start and gaps
 
 
-# The paragraph of the design (docs: "How a user is told"), word for word.
+# The paragraph of the design (docs: "How a user is told"), word for word but
+# for its first sentence, made exact in the fix round: eight kinds of reason
+# may stand above it, of which only the last one or two are meant.
 WITHHELD = (
-    "{count} estimates of the kind above were withheld. The first reading's "
+    "{count} estimates were withheld for the last {reasons}. The first reading's "
     "velocity is held from the surface down to it, and each reading's halfway "
     "to its neighbours, so they would rest on an assumption over several metres. "
     "To compute them all the same, raise max_profile_start_m and "
@@ -813,7 +815,7 @@ def test_a_run_says_what_the_default_limits_withheld_and_how_to_compute_them(
         f"{STARTS_BELOW_3_M}: 4",
         f"{GAP_OF_MORE_THAN_5_M}: 4",
     ]
-    assert _paragraphs(said) == [WITHHELD.format(count=8)]
+    assert _paragraphs(said) == [WITHHELD.format(count=8, reasons="two reasons")]
 
 
 def test_a_run_whose_limits_withhold_nothing_says_nothing_of_them(
@@ -870,7 +872,7 @@ def test_a_run_with_one_limit_raised_says_both_what_was_withheld_and_what_is_les
     assert f"{GAP_OF_MORE_THAN_5_M}: 4" in said
     assert not [line for line in said if "the profile starts below" in line]
     assert _paragraphs(said) == [
-        WITHHELD.format(count=4),
+        WITHHELD.format(count=4, reasons="reason"),
         (
             "The limit on a profile's start is raised above the package's default "
             "in this run: max_profile_start_m is 6 (default 3). 4 of its estimates "
@@ -899,8 +901,12 @@ def test_a_run_with_the_gap_raised_names_that_limit(
 
 def test_the_count_of_the_estimates_withheld_is_written_with_its_verb() -> None:
     """The design's own figure, and one estimate as one."""
-    assert run._withheld(14422) == WITHHELD.format(count="14,422")
-    assert run._withheld(1).startswith("1 estimate of the kind above was withheld. ")
+    assert run._withheld(14422, 2) == WITHHELD.format(
+        count="14,422", reasons="two reasons"
+    )
+    assert run._withheld(1, 1).startswith(
+        "1 estimate was withheld for the last reason. "
+    )
 
 
 def test_the_defaults_a_run_compares_its_limits_with_are_the_packages(

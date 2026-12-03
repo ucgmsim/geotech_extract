@@ -257,14 +257,14 @@ class _Counts:
             )
             if (outcome, reason) not in self._of_the_limits
         )
+        given = [key for key in self._of_the_limits if self._reasons[key]]
         lines.extend(
             f"{outcome}, {reason}: {self._reasons[(outcome, reason)]}"
-            for outcome, reason in self._of_the_limits
-            if self._reasons[(outcome, reason)]
+            for outcome, reason in given
         )
-        withheld = sum(self._reasons[key] for key in self._of_the_limits)
-        if withheld:
-            lines.extend(["", *_cut(_withheld(withheld))])
+        if given:
+            withheld = sum(self._reasons[key] for key in given)
+            lines.extend(["", *_cut(_withheld(withheld, len(given)))])
         raised = _raised(self._parameters, self._defaults)
         if raised:
             lines.extend(
@@ -285,24 +285,28 @@ _LIMITS = {"max_profile_start_m": "start", "max_profile_gap_m": "gaps"}
 then its gaps."""
 
 
-def _withheld(count: int) -> str:
+def _withheld(count: int, reasons: int) -> str:
     """Say that the limits withheld some estimates, why, and how to compute them.
 
     Parameters
     ----------
     count : int
         How many estimates the limits withheld: 1 or more.
+    reasons : int
+        How many of the limits' reasons close the list of reasons: 1 or 2.
 
     Returns
     -------
     str
         The paragraph of the design (4 December 2026), word for word but
-        for the count and its verb.
+        for its first sentence, which names the reasons it is of: the last
+        one or two of the list.
     """
     estimates = "1 estimate" if count == 1 else f"{count:,} estimates"
+    of_them = "reason" if reasons == 1 else "two reasons"
     return (
-        f"{estimates} of the kind above {'was' if count == 1 else 'were'} "
-        "withheld. The first reading's velocity is held from the surface down to "
+        f"{estimates} {'was' if count == 1 else 'were'} withheld for the last "
+        f"{of_them}. The first reading's velocity is held from the surface down to "
         "it, and each reading's halfway to its neighbours, so they would rest on "
         "an assumption over several metres. To compute them all the same, raise "
         "max_profile_start_m and max_profile_gap_m under [parameters.vs30] in "

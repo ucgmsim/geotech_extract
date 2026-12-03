@@ -1471,9 +1471,17 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
         )
     except store.Vs30Error as error:
         raise PipelineError(str(error)) from error
+    connection = connect_read_only(layout.vs30_estimates_db)
+    try:
+        ((estimated,),) = connection.execute(
+            "SELECT count(*) FROM vs30_estimate WHERE outcome = 'estimated'"
+        ).fetchall()
+    finally:
+        connection.close()
     say(
-        f"{layout.vs30_estimates_db.name}: {rows['vs30_input']} tests, "
-        f"{rows['vs30_estimate']} estimates"
+        f"{layout.vs30_estimates_db.name}: {rows['vs30_input']} tests; "
+        f"{rows['vs30_estimate']} rows of vs30_estimate, one for each correlation "
+        f"and Vs30 method of each test, {estimated} of them with an estimate"
     )
 
 

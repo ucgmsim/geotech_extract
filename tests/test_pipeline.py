@@ -1724,6 +1724,14 @@ def _with_the_built_databases(
     return layout
 
 
+def _query_of(database: Path, sql: str) -> list[tuple]:
+    connection = sqlite3.connect(database)
+    try:
+        return connection.execute(sql).fetchall()
+    finally:
+        connection.close()
+
+
 def _tests_of(database: Path) -> list[tuple]:
     connection = sqlite3.connect(database)
     try:
@@ -1775,9 +1783,16 @@ def test_vs30_makes_the_file_beside_the_curated_database(
         "vs30_estimates.db",
     ]
     said = capsys.readouterr().out.splitlines()
+    ((estimated,),) = _query_of(
+        layout.vs30_estimates_db,
+        "select count(*) from vs30_estimate where outcome = 'estimated'",
+    )
+    # The rows of vs30_estimate are not all estimates: say what they are.
     assert said[-1] == (
-        f"vs30_estimates.db: {soundings + boreholes} tests, "
-        f"{21 * soundings + 6 * boreholes} estimates"
+        f"vs30_estimates.db: {soundings + boreholes} tests; "
+        f"{21 * soundings + 6 * boreholes} rows of vs30_estimate, one for each "
+        f"correlation and Vs30 method of each test, {estimated} of them with an "
+        "estimate"
     )
     assert not any("site context" in line for line in said)
 

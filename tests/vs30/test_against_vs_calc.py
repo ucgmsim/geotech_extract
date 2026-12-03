@@ -42,9 +42,9 @@ clay), which Kwak et al. (2015) give their model for a sampler that sank
 with no blow; and a CPT reading without fs, which the Cooper Marl equation
 of Andrus et al. (2007) takes and the others cannot. An N of 0 in gravel,
 cobbles, boulders, sandstone, siltstone, basalt, asphalt or concrete, through
-which no sampler sinks so, the new code takes as no count and leaves out
-(the user's decision of 4 December 2026), as the old code left out every
-zero: there the two agree again, which
+which no sampler sinks under its own weight, the new code takes as no count
+and leaves out (the user's decision of 4 December 2026), as the old code left
+out every zero: there the two agree again, which
 ``test_a_zero_where_no_sampler_sinks_is_left_out_by_both_codes`` records.
 
 The new code withholds an estimate whose profile starts deep or has a wide

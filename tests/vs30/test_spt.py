@@ -205,8 +205,9 @@ def test_the_materials_a_sampler_can_sink_in_under_its_own_weight() -> None:
     """The user's decision of 4 December 2026: Kwak's push model only there.
 
     Kwak et al. (2015), Table 4 (p. 1925): a test whose sampler sank with no
-    blow (N = 0). No sampler sinks so through gravel (Kwak's gravel group:
-    gravel, cobbles, boulders), rock, asphalt or concrete.
+    blow (N = 0). No sampler sinks under its own weight through gravel
+    (Kwak's gravel group: gravel, cobbles, boulders), rock, asphalt or
+    concrete.
     """
     assert spt.SAMPLER_CAN_SINK == ("sand", "silt", "clay", "ash", "peat", "topsoil")
     assert spt.SAMPLER_CANNOT_SINK == (

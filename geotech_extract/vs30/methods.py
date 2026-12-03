@@ -307,7 +307,8 @@ METHODS: tuple[Method, ...] = (
         "alone, where the soil type that stands for it lets a sampler sink under "
         f"its own weight: {either(spt.SAMPLER_CAN_SINK)}, or a borehole without "
         f"a log (clay). Where it is {either(spt.SAMPLER_CANNOT_SINK)}, no "
-        "sampler sinks so: the zero is taken as no count, and the test is left "
+        "sampler sinks under its own weight: the zero is taken as no count, and "
+        "the test is left "
         "out of this correlation as of Brandenberg et al. (2010) "
         "(vs30_input.tests_with_n_zero_not_used). Fitted to Japanese K-NET "
         f"sites. {_N60}",

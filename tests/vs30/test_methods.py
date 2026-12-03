@@ -169,6 +169,11 @@ def test_a_test_with_an_n_of_0_takes_kwaks_model_and_no_brandenbergs() -> None:
     )
     assert "no count" in notes["kwak_2015"]
     assert "tests_with_n_zero_not_used" in notes["kwak_2015"]
+    assert (
+        "no sampler sinks under its own weight: the zero is taken as no count"
+        in notes["kwak_2015"]
+    )
+    assert "sinks so" not in notes["kwak_2015"]
     assert "N of 0" in notes["brandenberg_2010"]
     assert "left out" in notes["brandenberg_2010"]
     assert "raises its Vs30" in notes["brandenberg_2010"]

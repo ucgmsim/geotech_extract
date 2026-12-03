@@ -504,6 +504,11 @@ def test_a_zero_where_no_sampler_sinks_is_counted_beside_every_zero() -> None:
     )
     assert "sand, silt, clay, ash, peat or topsoil" in described
     assert "sink under its own weight" in described
+    # Where it lies in the log, as for every other rule of the step.
+    assert (
+        "as for every other rule of the step (the layer above for a test in a "
+        "gap of the log, the nearest layer for a test outside it)" in described
+    )
     assert "no count" in described
     assert "Table 4" in described
     assert "readings_left_out" in described

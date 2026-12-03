@@ -418,7 +418,9 @@ _VS30_INPUT = Table(
             "INTEGER",
             "Of a borehole: the tests whose N is 0 that stand in ground through "
             "which no sampler can sink under its own weight: the soil type that "
-            "stands for the test, as for every other rule of the step, is "
+            "stands for the test, as for every other rule of the step (the "
+            "layer above for a test in a gap of the log, the nearest layer for a "
+            "test outside it), is "
             f"{methods.either(spt.SAMPLER_CANNOT_SINK)}. Such a zero is not a "
             "sampler that sank: it is taken as no count, and the test is left "
             "out, of both correlations and of the tests used (readings_left_out), "
