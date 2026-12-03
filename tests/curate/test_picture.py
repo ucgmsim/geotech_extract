@@ -248,6 +248,34 @@ def test_the_tests_of_a_reading_are_compared_by_the_blows_the_reader_made_of_the
     assert np.isnan(array[0, 2]) and np.isnan(array[1, 3])
 
 
+def test_the_tests_of_a_reading_are_read_once_and_each_caller_has_a_list_of_its_own(
+    extracted: Extracted,
+) -> None:
+    record = extracted.record(8, source_type="RC")
+    hole = extracted.borehole(record, "AGS", tests=[(1.5, "12"), (3.0, "20")])
+    readings = extracted.readings()
+
+    first = readings.tests(hole)
+    first.append((9.0, 1.0, None, None))
+    # What the database holds now is not read again: the tests are kept.
+    extracted.connection.execute("delete from spt_test where borehole_id = ?", (hole,))
+
+    assert readings.tests(hole) == [(1.5, 12.0, None, None), (3.0, 20.0, None, None)]
+    assert readings.tests(hole) is not readings.tests(hole)
+    assert readings.test_array(hole)[:, :2].tolist() == [[1.5, 12.0], [3.0, 20.0]]
+
+
+def test_a_trace_is_kept_once_read(extracted: Extracted) -> None:
+    record = extracted.record(7)
+    cpt = extracted.sounding(record, "a.csv", None, trace(DEPTHS))
+    readings = extracted.readings()
+
+    first = readings.trace(cpt)
+    extracted.connection.execute("delete from cpt_reading where cpt_id = ?", (cpt,))
+
+    assert readings.trace(cpt) is first
+
+
 def test_a_profile_says_what_kind_of_file_it_is_from(extracted: Extracted) -> None:
     record = extracted.record(7, source_type="DMT")
     extracted.profile(record, "s.xlsx", [(1.5, 180.0), (2.5, 210.0)])

@@ -15,7 +15,7 @@ makes those of a sounding's sheet.
 import hashlib
 import sqlite3
 from collections import OrderedDict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -64,6 +64,9 @@ _OF_THE_READER = {words: name for name, words in QUANTITY_OF.items()}
 
 _TRACES_KEPT = 4000
 """How many traces are kept in memory at once."""
+
+_TESTS_KEPT = 50_000
+"""How many readings of boreholes have their SPT tests kept in memory at once."""
 
 natural = natsort_keygen()
 """The key of the natural order of names (``Raw9`` before ``Raw10``)."""
@@ -655,6 +658,38 @@ def read(connection: sqlite3.Connection) -> Picture:
     )
 
 
+def _kept[T](
+    cache: OrderedDict[int, T], key: int, most: int, make: Callable[[], T]
+) -> T:
+    """Give what a cache keeps for a key, making and keeping it if it has none.
+
+    Parameters
+    ----------
+    cache : OrderedDict[int, T]
+        What is kept, the least lately used first.
+    key : int
+        The key.
+    most : int
+        How many keys the cache keeps; the least lately used goes first.
+    make : Callable[[], T]
+        What makes the value of the key.
+
+    Returns
+    -------
+    T
+        The value.
+    """
+    kept = cache.get(key)
+    if kept is not None:
+        cache.move_to_end(key)
+        return kept
+    made = make()
+    cache[key] = made
+    if len(cache) > most:
+        cache.popitem(last=False)
+    return made
+
+
 def _number_or_words(cell: object) -> object:
     """Give a cell as the number it is, or as its words.
 
@@ -704,6 +739,7 @@ class Readings:
         self._connection = connection
         self._emptied = emptied
         self._traces: OrderedDict[int, np.ndarray] = OrderedDict()
+        self._tests: OrderedDict[int, tuple[tuple, ...]] = OrderedDict()
 
     def trace(self, cpt_id: int) -> np.ndarray:
         """Give the readings of a sounding.
@@ -721,23 +757,27 @@ class Readings:
             the order of their numbers); not-a-number for an empty value,
             and for every value of a channel that is held empty.
         """
-        kept = self._traces.get(cpt_id)
-        if kept is not None:
-            self._traces.move_to_end(cpt_id)
-            return kept
-        rows = self._connection.execute(
-            f"SELECT {', '.join(TRACE_COLUMNS)} FROM cpt_reading WHERE cpt_id = ?"
-            " ORDER BY reading_number",
-            (cpt_id,),
-        ).fetchall()
-        trace = np.array(rows, dtype=float).reshape(len(rows), len(TRACE_COLUMNS))
-        trace = trace[np.argsort(trace[:, 0], kind="stable")]
-        for column in self._emptied.get(cpt_id, ()):
-            trace[:, TRACE_COLUMNS.index(column)] = np.nan
-        self._traces[cpt_id] = trace
-        if len(self._traces) > _TRACES_KEPT:
-            self._traces.popitem(last=False)
-        return trace
+
+        def read() -> np.ndarray:
+            """Read the trace from the database.
+
+            Returns
+            -------
+            np.ndarray
+                The trace.
+            """
+            rows = self._connection.execute(
+                f"SELECT {', '.join(TRACE_COLUMNS)} FROM cpt_reading WHERE cpt_id = ?"
+                " ORDER BY reading_number",
+                (cpt_id,),
+            ).fetchall()
+            trace = np.array(rows, dtype=float).reshape(len(rows), len(TRACE_COLUMNS))
+            trace = trace[np.argsort(trace[:, 0], kind="stable")]
+            for column in self._emptied.get(cpt_id, ()):
+                trace[:, TRACE_COLUMNS.index(column)] = np.nan
+            return trace
+
+        return _kept(self._traces, cpt_id, _TRACES_KEPT, read)
 
     def forget(self, cpt_id: int) -> None:
         """Drop a trace from memory, as when one of its channels is emptied.
@@ -791,20 +831,32 @@ class Readings:
         counts increments and is 4 in every test, so that two boreholes
         would look the same test for test.
         """
-        return [
-            (
-                depth,
-                float(blows) if blows is not None else _number_or_words(main),
-                _number_or_words(nval),
-                _number_or_words(reported),
+
+        def read() -> tuple[tuple, ...]:
+            """Read the tests from the database.
+
+            Returns
+            -------
+            tuple[tuple, ...]
+                The tests.
+            """
+            return tuple(
+                (
+                    depth,
+                    float(blows) if blows is not None else _number_or_words(main),
+                    _number_or_words(nval),
+                    _number_or_words(reported),
+                )
+                for depth, blows, main, nval, reported in self._connection.execute(
+                    "SELECT depth_m, coalesce(n_value, main_drive_blows),"
+                    " main_as_written, nval_as_written, reported_as_written"
+                    " FROM spt_test WHERE borehole_id = ? ORDER BY depth_m, test_number",
+                    (borehole_id,),
+                )
             )
-            for depth, blows, main, nval, reported in self._connection.execute(
-                "SELECT depth_m, coalesce(n_value, main_drive_blows), main_as_written,"
-                " nval_as_written, reported_as_written FROM spt_test"
-                " WHERE borehole_id = ? ORDER BY depth_m, test_number",
-                (borehole_id,),
-            )
-        ]
+
+        # A list of its own for each caller: what is kept is not changed.
+        return list(_kept(self._tests, borehole_id, _TESTS_KEPT, read))
 
     def test_array(self, borehole_id: int) -> np.ndarray:
         """Give the SPT tests of a reading as numbers, to compare two readings.
