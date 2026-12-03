@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import geotech_extract
 from geotech_extract import provenance
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,3 +107,23 @@ def test_git_archive_is_told_to_write_the_commit_into_the_copy() -> None:
     marked = _git("check-attr", "export-subst", "--", ".git_archival.txt", cwd=ROOT)
     assert marked.endswith("export-subst: set")
     assert "node: $Format:%H$" in (ROOT / ".git_archival.txt").read_text().splitlines()
+
+
+def test_a_step_is_stamped_with_the_time_then_the_version_then_the_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(
+        provenance, "utc_now", lambda: asked.append("time") or "2026-12-04T01:02:03Z"
+    )
+    monkeypatch.setattr(
+        provenance, "code_commit", lambda: asked.append("commit") or COMMIT
+    )
+
+    made = provenance.stamp()
+
+    assert made == provenance.Stamp(
+        "2026-12-04T01:02:03Z", geotech_extract.__version__, COMMIT
+    )
+    assert (made.made_at, made.package_version, made.git_commit) == made
+    assert asked == ["time", "commit"]

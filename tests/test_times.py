@@ -1,9 +1,16 @@
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from geotech_extract.sync.times import UTC_FORMAT, utc_of_listed, utc_seconds, utc_text
+from geotech_extract.times import (
+    UTC_FORMAT,
+    utc_now,
+    utc_of,
+    utc_of_listed,
+    utc_seconds,
+    utc_text,
+)
 
 
 def test_a_time_is_written_in_utc_and_read_back() -> None:
@@ -89,3 +96,48 @@ def test_a_listed_time_empty_without_an_offset_or_not_a_time_gives_none(
     listed: str | None,
 ) -> None:
     assert utc_of_listed(listed) is None
+
+
+@pytest.mark.parametrize(
+    ("when", "written"),
+    [
+        # The fraction of the second is dropped, not rounded.
+        (datetime(2026, 12, 4, 1, 2, 3, 999_999, tzinfo=UTC), "2026-12-04T01:02:03Z"),
+        # The year 1 keeps four digits, where strftime would write "1".
+        (datetime(1, 1, 1, tzinfo=UTC), "0001-01-01T00:00:00Z"),
+        # Another zone is written in UTC.
+        (
+            datetime(2026, 12, 4, 9, 30, tzinfo=timezone(timedelta(hours=13))),
+            "2026-12-03T20:30:00Z",
+        ),
+        (
+            datetime(2026, 12, 31, 23, 0, tzinfo=timezone(timedelta(hours=-2))),
+            "2027-01-01T01:00:00Z",
+        ),
+    ],
+)
+def test_a_moment_is_written_in_utc(when: datetime, written: str) -> None:
+    assert utc_of(when) == written
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        datetime(2026, 12, 4, 1, 2, 3, 456_789, tzinfo=UTC),
+        datetime(1000, 1, 1, tzinfo=UTC),
+        datetime(9999, 12, 31, 23, 59, 59, 999_999, tzinfo=UTC),
+        datetime(2026, 6, 1, 12, tzinfo=timezone(timedelta(hours=12, minutes=45))),
+    ],
+)
+def test_from_the_year_1000_a_moment_is_written_as_strftime_writes_it(
+    when: datetime,
+) -> None:
+    assert utc_of(when) == when.astimezone(UTC).strftime(UTC_FORMAT)
+
+
+def test_the_time_now_is_written_in_utc_to_the_second() -> None:
+    before = datetime.now(UTC).replace(microsecond=0)
+    now = utc_now()
+    after = datetime.now(UTC)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", now)
+    assert before.timestamp() <= utc_seconds(now) <= after.timestamp()

@@ -25,8 +25,8 @@ from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.times import utc_text
 from geotech_extract.sync.transport import Response
+from geotech_extract.times import utc_text
 from geotech_extract.workspace import Workspace
 from tests.sync import prepared
 from tests.sync.fake_api import (

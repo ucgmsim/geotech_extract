@@ -139,13 +139,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import geotech_extract
+from geotech_extract import times
 from geotech_extract.config import RunConfig
 from geotech_extract.credentials import redact
 from geotech_extract.fileio import atomic_path, flush_folder, sha256_file
 from geotech_extract.locks import hold
 from geotech_extract.logs import say
 from geotech_extract.sync import baseline as matching
-from geotech_extract.sync import common, model, plan, times
+from geotech_extract.sync import common, model, plan
 from geotech_extract.sync.apply import (
     MANIFEST,
     ApplyStop,

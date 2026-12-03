@@ -25,7 +25,7 @@ from geotech_extract.sync import adopt, apply, model
 from geotech_extract.sync import baseline as b
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.times import utc_text
+from geotech_extract.times import utc_text
 from tests.sync.fake_api import KEY, START, file_entry, record
 from tests.sync.test_baseline_run import (
     NEW,

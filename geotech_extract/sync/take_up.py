@@ -25,7 +25,8 @@ changes nothing: that run's plan was let through already. With
 """
 
 import geotech_extract
-from geotech_extract.sync import common, model, times
+from geotech_extract import times
+from geotech_extract.sync import common, model
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.model import Run
 from geotech_extract.sync.store import Store

@@ -19,11 +19,12 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import geotech_extract
+from geotech_extract import times
 from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.credentials import get_secret, redact
 from geotech_extract.fileio import atomic_path
 from geotech_extract.logs import RedactingFormatter
-from geotech_extract.sync import model, plan, times
+from geotech_extract.sync import model, plan
 from geotech_extract.sync.client import Limiter, NzgdApi, sendable_key
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
 from geotech_extract.sync.layout import SourceLayout

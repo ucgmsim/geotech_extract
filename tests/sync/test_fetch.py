@@ -36,8 +36,8 @@ from geotech_extract.sync.fetch import (
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action, Fetched, KnownFile, Run
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.times import utc_text
 from geotech_extract.sync.transport import Response
+from geotech_extract.times import utc_text
 from tests.sync.fake_api import (
     KEY,
     START,

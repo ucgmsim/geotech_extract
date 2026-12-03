@@ -8,6 +8,10 @@ writes the commit it copies.
 
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
+
+import geotech_extract
+from geotech_extract.times import utc_now
 
 UNKNOWN = "unknown"
 """What is recorded where the commit cannot be found."""
@@ -79,3 +83,33 @@ def code_commit(root: Path | None = None) -> str:
         return UNKNOWN
     top, commit = answer
     return commit.strip() if Path(top).resolve() == root else UNKNOWN
+
+
+class Stamp(NamedTuple):
+    """When, and by which code, a step makes what it writes.
+
+    Attributes
+    ----------
+    made_at : str
+        The time, in UTC (``YYYY-MM-DDTHH:MM:SSZ``).
+    package_version : str
+        The version of the package.
+    git_commit : str
+        The commit of the code (:func:`code_commit`).
+    """
+
+    made_at: str
+    package_version: str
+    git_commit: str
+
+
+def stamp() -> Stamp:
+    """Stamp what a step makes now: the time, and the version and commit of the code.
+
+    Returns
+    -------
+    Stamp
+        The time now, then the version of the package, then the commit of
+        the code that is running.
+    """
+    return Stamp(utc_now(), geotech_extract.__version__, code_commit())

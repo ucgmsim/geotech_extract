@@ -84,6 +84,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import geotech_extract
+from geotech_extract import times
 from geotech_extract.config import RunConfig
 from geotech_extract.locks import hold
 from geotech_extract.logs import say
@@ -94,7 +95,6 @@ from geotech_extract.sync import (
     model,
     record_links,
     stops,
-    times,
     verify_report,
 )
 from geotech_extract.sync.blobs import Blobs

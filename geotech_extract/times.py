@@ -1,9 +1,39 @@
-"""Times as the sync writes them: in UTC, ``YYYY-MM-DDTHH:MM:SSZ``."""
+"""Times as the package writes them: in UTC, ``YYYY-MM-DDTHH:MM:SSZ``."""
 
 from datetime import UTC, datetime
 
 UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 """The format of a time in UTC, for ``strftime`` and ``strptime``."""
+
+
+def utc_of(when: datetime) -> str:
+    """Write a moment in UTC.
+
+    Parameters
+    ----------
+    when : datetime
+        The moment, with its offset from UTC.
+
+    Returns
+    -------
+    str
+        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped, the year in
+        four digits whatever it is (``0001-01-01T00:00:00Z``).
+    """
+    # Not strftime: its %Y gives a year below 1000 without its zeros.
+    written = when.astimezone(UTC).replace(tzinfo=None, microsecond=0)
+    return f"{written.isoformat()}Z"
+
+
+def utc_now() -> str:
+    """Write the time now in UTC.
+
+    Returns
+    -------
+    str
+        ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped.
+    """
+    return utc_of(datetime.now(UTC))
 
 
 def utc_text(seconds: float) -> str:
@@ -20,9 +50,7 @@ def utc_text(seconds: float) -> str:
         ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped, the year in
         four digits whatever it is (``0001-01-01T00:00:00Z``).
     """
-    # Not strftime: its %Y gives a year below 1000 without its zeros.
-    written = datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None, microsecond=0)
-    return f"{written.isoformat()}Z"
+    return utc_of(datetime.fromtimestamp(seconds, UTC))
 
 
 def utc_of_listed(text: str | None) -> str | None:
@@ -49,9 +77,7 @@ def utc_of_listed(text: str | None) -> str | None:
         when = datetime.fromisoformat(text)
         if when.utcoffset() is None:
             return None
-        # Not strftime: its %Y gives a year below 1000 without its zeros.
-        written = when.astimezone(UTC).replace(tzinfo=None, microsecond=0)
-        return f"{written.isoformat()}Z"
+        return utc_of(when)
     except (ValueError, OverflowError):
         return None
 

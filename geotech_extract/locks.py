@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.fileio import atomic_path
-from geotech_extract.sync.times import utc_text
+from geotech_extract.times import utc_text
 
 _logger = logging.getLogger(__name__)
 

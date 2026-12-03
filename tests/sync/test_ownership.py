@@ -18,10 +18,11 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from geotech_extract import times
 from geotech_extract.cli import app
 from geotech_extract.config import RunConfig
 from geotech_extract.locks import hold
-from geotech_extract.sync import adopt, common, model, times
+from geotech_extract.sync import adopt, common, model
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop

@@ -23,7 +23,6 @@ Nothing is written until every pass has ended.
 
 import csv
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +45,7 @@ from geotech_extract.db import schema, shape
 from geotech_extract.fileio import atomic_path
 from geotech_extract.logs import say
 from geotech_extract.sql import connect_read_only
+from geotech_extract.times import utc_now
 
 CONFLICT_COLUMNS = ("record_id", "source_record_id", "column", "values")
 """The columns of the report of values that the sheets of a record state
@@ -60,17 +60,6 @@ _LIKENESS = (
     "overlap_containment",
 )
 """What two records are compared by in the pass of near-identical readings."""
-
-
-def _now() -> str:
-    """Give the time now, in UTC, in the form of the database.
-
-    Returns
-    -------
-    str
-        ``YYYY-MM-DDTHH:MM:SSZ``.
-    """
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _report(path: Path, columns: Sequence[str], rows: Sequence[Mapping]) -> None:
@@ -151,7 +140,7 @@ def curate(
         quality.check(settings.get("quality_filter", {}))
     except ValueError as error:
         raise CurationError(str(error)) from error
-    started = _now()
+    started = utc_now()
     near_settings = {
         **settings["near_identical"],
         "random_pair_sample_size": settings.get("calibration", {}).get(
@@ -207,7 +196,7 @@ def curate(
         state,
         {
             "started_at": started,
-            "finished_at": _now(),
+            "finished_at": utc_now(),
             "package_version": package_version,
             "git_commit": git_commit,
             "settings": canonical_json(settings),

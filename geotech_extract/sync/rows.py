@@ -33,7 +33,7 @@ copy that stays). *No copy* is ``stored_name``, ``place``, ``bytes``,
 
 **The record.** Listed: ``LISTED``, its type and fields as listed,
 ``created_at`` its ``CreatedOn`` in UTC
-(:func:`~geotech_extract.sync.times.utc_of_listed`; None if it is not a time
+(:func:`~geotech_extract.times.utc_of_listed`; None if it is not a time
 with an offset), ``first_missed_run`` None. Not listed: with a MARK
 :data:`~geotech_extract.sync.compare.RECORD_NO_LONGER_LISTED`, as it was but
 ``NOT_LISTED``; with a MARK
@@ -116,7 +116,7 @@ from geotech_extract.sync.model import (
     ListedRecord,
     Run,
 )
-from geotech_extract.sync.times import utc_of_listed
+from geotech_extract.times import utc_of_listed
 
 PRODUCTION = "production"
 """The ``origin`` of a copy a run fetched."""

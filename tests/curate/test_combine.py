@@ -651,7 +651,7 @@ def test_estimates_of_another_curation_of_the_build_are_refused(
     ((first,),) = _query(files.curated, "select started_at from curation_run")
     again = "2001-02-03T04:05:06Z"
     # The two curations would else begin in one second, as a test runs.
-    monkeypatch.setattr(run, "_now", lambda: again)
+    monkeypatch.setattr(run, "utc_now", lambda: again)
     settings = {
         **SETTINGS,
         "quality_filter": {**SETTINGS["quality_filter"], "constant_columns": []},

@@ -1072,7 +1072,7 @@ def test_the_module_reads_no_store_folder_or_clock() -> None:
         "geotech_extract.sync.apply",
         "geotech_extract.sync.compare",
         "geotech_extract.sync.model",
-        "geotech_extract.sync.times",
+        "geotech_extract.times",
     }
 
 

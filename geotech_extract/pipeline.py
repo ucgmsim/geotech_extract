@@ -1250,15 +1250,12 @@ def build_databases(
     ):
         _require(path, what, "gex extract --only dilatometer")
 
-    from datetime import UTC, datetime
-
-    import geotech_extract
     from geotech_extract.config import canonical_json
     from geotech_extract.db import assemble, schema, shape, site_context
     from geotech_extract.db.registry import RegistryError
     from geotech_extract.fileio import sha256_file
     from geotech_extract.inputs import InputError
-    from geotech_extract.provenance import code_commit
+    from geotech_extract.provenance import stamp
 
     models = config.context.get("models", {})
     if not isinstance(models, Mapping):
@@ -1283,13 +1280,12 @@ def build_databases(
     _refuse_what_is_not_a_registry(registry, config, under_the_lock=False)
     _refuse_to_pass_by_the_own_registry(workspace, registry)
 
-    built_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    commit = code_commit()
+    made = stamp()
     info = schema.BuildInfo(
-        build_id=f"{built_at}-{commit[:7]}",
-        package_version=geotech_extract.__version__,
-        git_commit=commit,
-        built_at=built_at,
+        build_id=f"{made.made_at}-{made.git_commit[:7]}",
+        package_version=made.package_version,
+        git_commit=made.git_commit,
+        built_at=made.made_at,
         catalog=(
             f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"
         ),
@@ -1396,18 +1392,18 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
         "gex build-db",
     )
 
-    import geotech_extract
     from geotech_extract.curate import run
-    from geotech_extract.provenance import code_commit
+    from geotech_extract.provenance import stamp
 
+    made = stamp()
     try:
         run.curate(
             layout.as_extracted_db,
             layout.curated_db,
             layout.curation_reports_dir,
             settings,
-            geotech_extract.__version__,
-            code_commit(),
+            made.package_version,
+            made.git_commit,
         )
     except run.CurationError as error:
         raise PipelineError(str(error)) from error
@@ -1446,11 +1442,8 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
     settings = parameters.vs30_parameters(config.parameters)
     _require(layout.curated_db, "the curated database", "gex curate")
 
-    from datetime import UTC, datetime
-
-    import geotech_extract
     from geotech_extract.config import canonical_json
-    from geotech_extract.provenance import code_commit
+    from geotech_extract.provenance import stamp
     from geotech_extract.vs30 import run, store
 
     site_context = layout.site_context_db if layout.site_context_db.exists() else None
@@ -1459,10 +1452,11 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
             f"no site context at {layout.site_context_db}: no record has a modelled "
             "depth of the water"
         )
+    made = stamp()
     run_info = store.RunInfo(
-        made_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        package_version=geotech_extract.__version__,
-        git_commit=code_commit(),
+        made_at=made.made_at,
+        package_version=made.package_version,
+        git_commit=made.git_commit,
         settings=canonical_json(config.parameters["vs30"]),
     )
     try:

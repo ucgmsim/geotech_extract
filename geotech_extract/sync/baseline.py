@@ -102,7 +102,7 @@ from geotech_extract.sync.model import (
 )
 from geotech_extract.sync.names import cleaned, stored_names
 from geotech_extract.sync.store import Store
-from geotech_extract.sync.times import utc_of_listed, utc_text
+from geotech_extract.times import utc_of_listed, utc_text
 
 _log = logging.getLogger(__name__)
 
