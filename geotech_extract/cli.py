@@ -242,6 +242,35 @@ def _sync_errors() -> Generator[None]:
         _fail(error)
 
 
+@contextlib.contextmanager
+def _sync_command(workspace: Path) -> Generator[tuple[Workspace, RunConfig]]:
+    """Begin a ``gex sync`` command: its workspace and configuration, its guards.
+
+    The block runs in :func:`_sync_errors` and with what it makes private to
+    its user (``made_private``), from before the configuration is read.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+
+    Yields
+    ------
+    tuple[Workspace, RunConfig]
+        The workspace and its configuration.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after one line ``Error: ...`` on standard error, if
+        the configuration is missing or cannot be used, or the block raised
+        one of :data:`_SYNC_FAILURES`.
+    """
+    target = Workspace(workspace)
+    with _sync_errors(), made_private():
+        yield target, load_config(target.config_path)
+
+
 def _run_step(
     workspace: Path,
     step: Callable[[Workspace, RunConfig], None],
@@ -634,9 +663,7 @@ def sync_run_command(
         abandoned, or the store, the network or the filesystem fails (see
         :func:`_sync_errors`).
     """
-    target = Workspace(workspace)
-    with _sync_errors(), made_private():
-        config = load_config(target.config_path)
+    with _sync_command(workspace) as (target, config):
         sync_run.run(
             target,
             config,
@@ -725,9 +752,7 @@ def sync_verify_command(
         or is not abandoned, or the store, the network or the filesystem
         fails (see :func:`_sync_errors`).
     """
-    target = Workspace(workspace)
-    with _sync_errors(), made_private():
-        config = load_config(target.config_path)
+    with _sync_command(workspace) as (target, config):
         if abandon:
             others = records is not None or replace_uploads
             sync_verify.abandon(target, config, others=others)

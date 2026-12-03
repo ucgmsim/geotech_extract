@@ -20,6 +20,7 @@ from geotech_extract.credentials import MissingSecretError, get_secret
 from geotech_extract.db.registry import Registry
 from geotech_extract.pipeline import Layout
 from geotech_extract.sync import common
+from geotech_extract.sync import layout as sync_layout
 from geotech_extract.sync import model as sync_model
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
@@ -1025,6 +1026,40 @@ def test_the_sync_handler_lets_an_interrupt_and_an_exit_through(
 ) -> None:
     with pytest.raises(error), cli._sync_errors():
         raise error()
+
+
+def test_a_sync_command_is_given_its_workspace_and_configuration(
+    tmp_path: Path,
+) -> None:
+    ws = ready_workspace(tmp_path)
+
+    with cli._sync_command(ws.root) as (target, config):
+        assert target == ws
+        assert config == load_config(ws.config_path)
+        under = os.umask(sync_layout.UMASK)
+        assert under == sync_layout.UMASK
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, SystemExit])
+def test_a_sync_command_lets_an_interrupt_and_an_exit_through(
+    tmp_path: Path, error: type[BaseException]
+) -> None:
+    ws = ready_workspace(tmp_path)
+
+    with pytest.raises(error), cli._sync_command(ws.root):
+        raise error()
+
+
+def test_a_sync_command_ends_a_failure_with_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(cli.typer.Exit) as raised, cli._sync_command(tmp_path / "no"):
+        pass
+
+    assert raised.value.exit_code == 1
+    assert capsys.readouterr().err == (
+        f"Error: configuration file not found: {tmp_path / 'no' / 'config.toml'}\n"
+    )
 
 
 needs_permissions = pytest.mark.skipif(
