@@ -1118,14 +1118,18 @@ Changes that alter what the package produces or how it is used.
   modules `geotech_extract.sync.adopt` and `geotech_extract.sync.baseline`.
   It adopted, once, a folder of files held before the sync as the mirror;
   that adoption has been carried out, and a new mirror is made by
-  `gex sync run`, which fetches every file. The last commit that had the
-  command is `adf6a18`. A sync store whose run of kind `baseline` has
-  ended is read and used as before. One whose baseline has not ended is
-  refused, as before, by `gex sync run`, `gex sync run --abandon`,
-  `gex sync verify` and `gex extract`; their words now say that it is an
-  adoption begun by an earlier version, which must finish (or abandon) it,
-  where they told to run `gex sync baseline`. `gex sync verify` with no
-  store says that `gex sync run` makes one.
+  `gex sync run`, which fetches every file. The last version that had the
+  command is the tag `last-with-sync-baseline` of the repository (today
+  commit `adf6a18`, for as long as the history that holds it is kept): a
+  store with an adoption not ended is finished, or abandoned, with that
+  version. A sync store whose run of kind `baseline` has ended is read and
+  used as before. One whose baseline has not ended is refused, as before,
+  by `gex sync run`, `gex sync run --abandon`, `gex sync verify` and
+  `gex extract`; their words now say that the store holds an unfinished
+  adoption begun by the version its run records, that the command has been
+  removed, and what that version's `--apply` and `--abandon` do, where they
+  told to run `gex sync baseline`. `gex sync verify` with no store says
+  that `gex sync run` makes one.
 - The old database shape and everything that wrote it: the ORM tables, the
   loaders, `geotech_extract.dedup`, the reference tooling under `tools/`,
   and the dependency on `peewee` (and `pyyaml`).
