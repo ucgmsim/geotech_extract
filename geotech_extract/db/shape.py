@@ -1554,6 +1554,8 @@ TABLES: tuple[Table, ...] = tuple(
 )
 """Every table, in an order in which each can be made after those it names."""
 
+_TABLE_OF = {declared.name: declared for declared in TABLES}
+
 _OF_THE_SITE_CONTEXT = ("record_place_name", "model", "record_model_value")
 _SELF_DESCRIPTION = ("build_info", "data_dictionary", "vocabulary")
 
@@ -1616,10 +1618,7 @@ def table(name: str) -> Table:
     KeyError
         If no table has the name.
     """
-    for candidate in TABLES:
-        if candidate.name == name:
-            return candidate
-    raise KeyError(name)
+    return _TABLE_OF[name]
 
 
 _KIND_OF_ID = {
