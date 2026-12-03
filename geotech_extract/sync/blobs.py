@@ -76,18 +76,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from geotech_extract.sync.backoff import FailureRow
 from geotech_extract.sync.client import BASE_URL
-from geotech_extract.sync.errors import FailuresInARow
 from geotech_extract.sync.links import SignedLink
 from geotech_extract.sync.part import READ_BYTES, Part
 from geotech_extract.sync.transport import MOST_DIGITS, Transport, TransportError
 
 _log = logging.getLogger(__name__)
 
-_MOST_FAILURES = 10
-"""The failure in a row that stops a :class:`Blobs`."""
-_LONGEST_BACKOFF = 300.0
-"""The longest wait after a failure, in seconds."""
 _MOST_REFUSALS = 3
 """The 403 of one call that ends it."""
 _MOST_MD5_DIFFERENCES = 2
@@ -192,70 +188,12 @@ def _whole_number(text: str | None) -> int | None:
     return None
 
 
-class _Row:
-    """The failures in a row of a :class:`Blobs`, over all its calls.
-
-    Parameters
-    ----------
-    sleep : Callable[[float], None]
-        Sleeps a number of seconds.
-    """
-
-    def __init__(self, sleep: Callable[[float], None]) -> None:
-        """Begin with none.
-
-        Parameters
-        ----------
-        sleep : Callable[[float], None]
-            Sleeps a number of seconds.
-        """
-        self._sleep = sleep
-        self._failures = 0
-
-    def end(self) -> None:
-        """End the row: an answer was had whole."""
-        self._failures = 0
-
-    def failed(self, say: Callable[[str], str], kind: str, tries: int) -> None:
-        """Wait after a failure, or give its file up, or stop.
-
-        Parameters
-        ----------
-        say : Callable[[str], str]
-            Words a status or a kind of failure as the request's error.
-        kind : str
-            What became of the request: its status, or the kind of failure.
-        tries : int
-            The failures in a row of the call, this one among them.
-
-        Raises
-        ------
-        FailuresInARow
-            At the tenth failure in a row of the :class:`Blobs`.
-        BlobError
-            At the fifth failure in a row of the call: the file is given up.
-        """
-        self._failures += 1
-        if self._failures >= _MOST_FAILURES:
-            raise FailuresInARow(say(f"{kind} ({self._failures} failures in a row)"))
-        if tries >= _MOST_TRIES:
-            raise BlobError(say("no good answer in five tries"))
-        delay = min(2.0**self._failures, _LONGEST_BACKOFF)
-        _log.warning(
-            "%s; asking again in %.0f s (failure %d in a row)",
-            say(kind),
-            delay,
-            self._failures,
-        )
-        self._sleep(delay)
-
-
 class _Call:
     """One call of a :class:`Blobs`: its link as renewed, its 403s, failures, changes.
 
     Parameters
     ----------
-    row : _Row
+    row : FailureRow
         The failures in a row of the :class:`Blobs`.
     method : str
         The request's method.
@@ -268,13 +206,13 @@ class _Call:
     """
 
     def __init__(
-        self, row: _Row, method: str, link: SignedLink, about: str, renew: Renew
+        self, row: FailureRow, method: str, link: SignedLink, about: str, renew: Renew
     ) -> None:
         """Begin a call.
 
         Parameters
         ----------
-        row : _Row
+        row : FailureRow
             The failures in a row of the :class:`Blobs`.
         method : str
             The request's method.
@@ -358,7 +296,12 @@ class _Call:
             At the fifth failure in a row of this call.
         """
         self._tries += 1
-        self._row.failed(self.say, kind, self._tries)
+        self._row.failed(
+            lambda failures: self.say(f"{kind} ({failures} failures in a row)")
+        )
+        if self._tries >= _MOST_TRIES:
+            raise BlobError(self.say("no good answer in five tries"))
+        self._row.wait(self.say(kind))
 
     def ended(self) -> None:
         """End the row of failures, the call's and the :class:`Blobs`': an answer was had whole."""
@@ -498,7 +441,7 @@ class Blobs:
         """
         self._transport = transport
         self._timeout = timeout
-        self._row = _Row(sleep)
+        self._row = FailureRow(sleep, _log)
 
     def head(self, link: SignedLink, about: str, renew: Renew) -> BlobHead:
         """Ask what a blob is, without its bytes (``HEAD``).

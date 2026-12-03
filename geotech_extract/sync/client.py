@@ -59,7 +59,8 @@ from collections.abc import Callable, Sequence
 from typing import Any, NoReturn
 from urllib.parse import quote, urlsplit
 
-from geotech_extract.sync.errors import FailuresInARow, SyncStop, UnexpectedAnswer
+from geotech_extract.sync.backoff import FailureRow
+from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
 from geotech_extract.sync.links import LinkedFile, SignedLink
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import (
@@ -92,14 +93,10 @@ _LONGEST_RETRY_AFTER = 3600.0
 """The longest wait a 429 may ask for, in seconds; a longer one stops."""
 _LONGEST_HOLD_OFF = 3600.0
 """The longest a limiter holds off, in seconds, whatever end it recorded."""
-_LONGEST_BACKOFF = 300.0
-"""The longest wait after a failure, in seconds."""
 _MARGIN = 2.0
 """Seconds past its window that a request still counts. Our clock times a request
 when it is sent, the API when it arrives: while their times of travel differ by
 less than this, the API sees no more than the limit in any window."""
-_MOST_FAILURES = 10
-"""The failure in a row that stops a client."""
 _LONGEST_WINDOW = 600.0
 """The longest window of a limiter, in seconds: as long as the store
 remembers a request (``Store.add_request``)."""
@@ -451,9 +448,8 @@ class NzgdApi:
         }
         self._limiter = limiter
         self._base_url = base_url.rstrip("/")
-        self._sleep = sleep
         self._timeout = timeout
-        self._failures = 0
+        self._row = FailureRow(sleep, _log)
         self._rate_limits = 0
         self._refusal: str | None = None
 
@@ -789,7 +785,7 @@ class NzgdApi:
                 continue
             _log.debug("%s: %d", request, status)
             if status in (200, 404):
-                self._failures = 0
+                self._row.end()
                 if status == 404:
                     raise NotFound(f"{request}: 404")
                 return request, body
@@ -874,19 +870,10 @@ class NzgdApi:
         FailuresInARow
             At the tenth failure in a row.
         """
-        self._failures += 1
-        if self._failures >= _MOST_FAILURES:
-            raise FailuresInARow(
-                f"{request}: {kind}; {self._failures} failures in a row"
-            )
-        delay = min(2.0**self._failures, _LONGEST_BACKOFF)
-        _log.warning(
-            "%s; asking again in %.0f s (failure %d in a row)",
-            detail,
-            delay,
-            self._failures,
+        self._row.failed(
+            lambda failures: f"{request}: {kind}; {failures} failures in a row"
         )
-        self._sleep(delay)
+        self._row.wait(detail)
 
 
 def _body(answer: Response, request: str) -> bytes:
