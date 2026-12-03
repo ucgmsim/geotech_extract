@@ -423,6 +423,20 @@ def test_the_counts_of_the_log_say_which_soil_was_taken_and_what_is_not_known() 
         assert "nothing is counted" in described[name], name
 
 
+def test_the_counts_say_what_a_reading_without_fs_and_a_test_of_n_0_are_given() -> None:
+    described = _described("vs30_input")
+
+    # A reading kept may lack fs: only the Cooper Marl equation takes none.
+    assert "an fs" in described["readings_used"]
+    assert "Cooper Marl" in described["readings_used"]
+    assert "readings_with_default_unit_weight" in described["readings_used"]
+    # A test with an N of 0 is used: Kwak's Table 4; none by Brandenberg.
+    assert described["readings_left_out"].endswith("(tests_unusable).")
+    assert "tests used whose N is 0" in described["tests_with_n_zero"]
+    assert "Table 4" in described["tests_with_n_zero"]
+    assert "Brandenberg" in described["tests_with_n_zero"]
+
+
 def test_an_estimate_names_a_correlation_of_its_kind_of_test_and_a_vs30_method() -> (
     None
 ):

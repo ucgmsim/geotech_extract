@@ -157,14 +157,14 @@ def test_tests_chosen_one_of_each_kind(params: Vs30Parameters) -> None:
         SptTest(6.0, 51.0, None),  # n_50_or_more
         SptTest(5.0, 50.0, None),  # n_50_or_more
         SptTest(4.0, 12.0, None),
-        SptTest(3.0, 0.0, None),  # n_zero
+        SptTest(3.0, 0.0, None),  # n_zero: used, at N = 0
         SptTest(2.0, None, None),  # unusable
         SptTest(0.0, 12.0, None),  # unusable
         SptTest(1.0, None, ""),  # unusable: an empty string is no refusal
     ]
     got = inputs.tests_chosen(tests, params)
-    assert got.depth_m == (4.0, 5.0, 6.0, 7.0, 8.0, 9.0)
-    assert got.n_value == (12.0, 50.0, 51.0, 50.0, 50.0, 100.0)
+    assert got.depth_m == (3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0)
+    assert got.n_value == (0.0, 12.0, 50.0, 51.0, 50.0, 50.0, 100.0)
     assert got.refused == 2
     assert got.n_50_or_more == 3 + 0  # 150, 51, 50 ; the refused 37 is below 50
     assert got.n_zero == 1

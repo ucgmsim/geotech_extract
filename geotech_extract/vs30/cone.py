@@ -51,7 +51,7 @@ class ConeState:
     qc_kpa : np.ndarray
         The cone resistance.
     fs_kpa : np.ndarray
-        The sleeve friction.
+        The sleeve friction; not-a-number where the reading has none.
     u2_kpa : np.ndarray
         The pore pressure behind the cone; not-a-number where the reading has
         none.
@@ -71,8 +71,9 @@ class ConeState:
     readings_with_default_unit_weight : int
         How many of the readings kept were given the default unit weight
         (1.9 times that of water) because the equation of Robertson and
-        Cabal (2010) could not be taken: qc, fs or the resistance used not
-        above 0. A reading raised to the floor of 14 kN/m3 is not counted.
+        Cabal (2010) could not be taken: no fs, or qc, fs or the resistance
+        used not above 0. A reading raised to the floor of 14 kN/m3 is not
+        counted.
     readings_without_pore_pressure : int
         How many of the readings kept have no u2, and so no qt.
     """
@@ -91,6 +92,52 @@ class ConeState:
     readings_without_pore_pressure: int
 
 
+def readings_kept(depth_m: np.ndarray, qc_mpa: np.ndarray) -> np.ndarray:
+    """Give which readings of a trace are kept, in order of depth.
+
+    A reading is kept if its depth is a finite number above 0 and its qc a
+    finite number; its fs and its u2 may be missing (the last centimetres of
+    a trace usually have no fs, the sleeve lying behind the tip). Of the
+    readings at one depth, the first given is kept. This is the rule of
+    ``cone_state``.
+
+    Parameters
+    ----------
+    depth_m : np.ndarray
+        The depth of each reading of the trace.
+    qc_mpa : np.ndarray
+        The cone resistance of each reading.
+
+    Returns
+    -------
+    np.ndarray
+        The positions of the readings kept among those given, in order of
+        depth.
+
+    Raises
+    ------
+    ValueError
+        If the two are not arrays of one dimension and one length.
+    """
+    given_depth_m = np.asarray(depth_m, dtype=float)
+    given_qc_mpa = np.asarray(qc_mpa, dtype=float)
+    if given_depth_m.ndim != 1 or given_qc_mpa.shape != given_depth_m.shape:
+        raise ValueError(
+            "The depths and the qc of a trace must be arrays of one dimension and "
+            f"one length; they have the shapes {given_depth_m.shape} and "
+            f"{given_qc_mpa.shape}."
+        )
+    usable = np.isfinite(given_depth_m) & np.isfinite(given_qc_mpa)
+    usable[usable] = given_depth_m[usable] > 0
+    candidates = np.flatnonzero(usable)
+    # A stable sort keeps the readings of one depth in the order given, so
+    # the first of them comes first.
+    in_order = candidates[np.argsort(given_depth_m[candidates], kind="stable")]
+    first_of_its_depth = np.ones(in_order.size, dtype=bool)
+    first_of_its_depth[1:] = given_depth_m[in_order[1:]] != given_depth_m[in_order[:-1]]
+    return in_order[first_of_its_depth]
+
+
 def cone_state(
     depth_m: np.ndarray,
     qc_mpa: np.ndarray,
@@ -102,15 +149,15 @@ def cone_state(
 ) -> ConeState:
     """Work out what the correlations need of a sounding's readings.
 
-    A reading is kept if its depth is a number above 0 and its qc and fs are
-    numbers; a depth that repeats keeps the first of its readings. The
-    readings kept are put in order of depth.
+    The readings kept are those of ``readings_kept`` (a depth above 0 and a
+    qc that are numbers; the first of a depth that repeats), put in order of
+    depth. An fs or a u2 that is not a finite number is none.
 
     The corrected cone resistance is ``qc + u2 (1 - a)``. The unit weight is
     Robertson and Cabal's (2010) as the old code takes it, from qt, or from
     qc where the reading has no u2; 1.9 times the unit weight of water where
-    the equation cannot be taken (a resistance or an fs of 0 or less), each
-    such reading counted, and never less than 14 kN/m3. The total stress is
+    the equation cannot be taken (no fs, or a resistance or an fs of 0 or
+    less), each such reading counted, and never less than 14 kN/m3. The total stress is
     summed as the old code sums it: the first reading's unit weight from the
     surface to its depth, and each later reading's over the step from the
     reading above. The pore pressure is hydrostatic below the water, the
@@ -170,23 +217,14 @@ def cone_state(
         )
     given_depth_m, given_qc_mpa, given_fs_mpa, given_u2_mpa = arrays
 
-    usable = (
-        np.isfinite(given_depth_m)
-        & np.isfinite(given_qc_mpa)
-        & np.isfinite(given_fs_mpa)
-    )
-    usable[usable] = given_depth_m[usable] > 0
-    candidates = np.flatnonzero(usable)
-    # A stable sort keeps the readings of one depth in the order given, so
-    # the first of them comes first.
-    in_order = candidates[np.argsort(given_depth_m[candidates], kind="stable")]
-    first_of_its_depth = np.ones(in_order.size, dtype=bool)
-    first_of_its_depth[1:] = given_depth_m[in_order[1:]] != given_depth_m[in_order[:-1]]
-    kept = in_order[first_of_its_depth]
+    kept = readings_kept(given_depth_m, given_qc_mpa)
 
     kept_depth_m = given_depth_m[kept]
     qc_kpa = given_qc_mpa[kept] * _KPA_PER_MPA
-    fs_kpa = given_fs_mpa[kept] * _KPA_PER_MPA
+    kept_fs_mpa = given_fs_mpa[kept]
+    fs_kpa = np.full(kept.size, np.nan)
+    has_fs = np.isfinite(kept_fs_mpa)
+    fs_kpa[has_fs] = kept_fs_mpa[has_fs] * _KPA_PER_MPA
     kept_u2_mpa = given_u2_mpa[kept]
     u2_kpa = np.full(kept.size, np.nan)
     has_u2 = np.isfinite(kept_u2_mpa)
@@ -427,7 +465,7 @@ def _unit_weight_kn_per_m3(
     qc_kpa : np.ndarray
         The cone resistance.
     fs_kpa : np.ndarray
-        The sleeve friction.
+        The sleeve friction; not-a-number where there is none.
     qt_kpa : np.ndarray
         The corrected cone resistance; not-a-number where there is no u2, and
         qc is taken there.
@@ -435,9 +473,10 @@ def _unit_weight_kn_per_m3(
     Returns
     -------
     tuple[np.ndarray, np.ndarray]
-        The unit weight, the old code's default where qc, fs or the
-        resistance taken is not above 0, and never less than its floor; and
-        whether each reading's unit weight was taken from the equation.
+        The unit weight, the old code's default where there is no fs or qc,
+        fs or the resistance taken is not above 0, and never less than its
+        floor; and whether each reading's unit weight was taken from the
+        equation.
     """
     q_kpa = np.where(np.isnan(qt_kpa), qc_kpa, qt_kpa)
     computable = (qc_kpa > 0) & (fs_kpa > 0) & (q_kpa > 0)

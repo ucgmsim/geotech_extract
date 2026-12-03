@@ -243,7 +243,10 @@ METHODS: tuple[Method, ...] = (
         "the clay coefficients (the report did not fit gravel, rock, peat or "
         "fill). The report says nothing of refusal: a refused test counts as the "
         "setting refused_test_n_value (50 by default), and any N is limited to "
-        f"the setting max_n_value (100 by default). {_N60}",
+        "the setting max_n_value (100 by default). A test with an N of 0 has no "
+        "value by the equation, which takes ln N60: it is left out of the "
+        "profile, which raises its Vs30 where the ground is very soft. "
+        f"{_N60}",
     ),
     Method(
         "kwak_2015",
@@ -266,9 +269,10 @@ METHODS: tuple[Method, ...] = (
         "N; that split is the paper's own, not a setting. The row is chosen by "
         "the N as counted: a refused test counts as the setting "
         "refused_test_n_value (50 by default), and so takes the second row while "
-        "that setting is 50 or more. The paper's model for a sampler pushed with "
-        "no blow (N = 0), one row for all groups (Table 4), is not used: tests "
-        f"with an N of 0 are left out. Fitted to Japanese K-NET sites. {_N60}",
+        "that setting is 50 or more. A test with an N of 0, whose sampler sank "
+        "with no blow (N = 0), takes the paper's model for that case (Table 4, "
+        "one row for all groups), in which Vs depends on the effective stress "
+        f"alone. Fitted to Japanese K-NET sites. {_N60}",
     ),
     Method(
         "direct",

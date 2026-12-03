@@ -228,6 +228,30 @@ def test_every_correlation_is_nan_not_an_error_where_it_cannot_be_computed() -> 
         assert vs.shape == (0,)
 
 
+def test_a_reading_without_fs_has_a_vs_by_the_cooper_marl_equation_alone() -> None:
+    # Example A's sand to 6 m with no fs at its last two readings (the sleeve
+    # lies behind the tip). Andrus et al. (2007) eq. 9 takes qt and the depth
+    # alone; every other correlation takes fs, or a friction ratio of it.
+    sounding = uniform_sounding(*EXAMPLE_A[:4])
+    sounding["fs_mpa"][-2:] = math.nan
+    whole = every_correlation(example(*EXAMPLE_A))
+
+    with no_warning():
+        state = cone.cone_state(**sounding, net_area_ratio=0.8, water_depth_m=1.0)
+        found = every_correlation(state)
+
+    assert list(found) == NAMES
+    for name, vs in found.items():
+        if name == "andrus_2007_tertiary_cooper_marl":
+            np.testing.assert_allclose(vs, whole[name], rtol=1e-12)
+        else:
+            assert np.isnan(vs[-2:]).all(), name
+            # The readings above have the stresses they had.
+            np.testing.assert_allclose(
+                vs[:-2], whole[name][:-2], rtol=1e-12, err_msg=name
+            )
+
+
 def test_a_reading_with_no_cone_resistance_has_no_vs() -> None:
     # A qc of 0 or less is no measurement, whatever qt the pore pressure
     # makes of it: qc 0, fs 50 kPa and u2 500 kPa at 2 m (qt 100 kPa), qc of

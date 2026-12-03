@@ -31,7 +31,7 @@ import numpy as np
 
 from geotech_extract.parameters import Vs30Parameters
 from geotech_extract.vs30 import spt
-from geotech_extract.vs30.cone import cone_state
+from geotech_extract.vs30.cone import cone_state, readings_kept
 from geotech_extract.vs30.cone_correlations import (
     CONE_CORRELATIONS,
     NEEDS_PORE_PRESSURE,
@@ -234,7 +234,8 @@ class InputRow:
     readings_used : int
         A sounding's readings kept; a borehole's tests used.
     readings_left_out : int
-        A sounding's readings not kept; a borehole's tests left out.
+        A sounding's readings not kept; a borehole's tests left out (those
+        of ``tests_unusable``).
     readings_with_default_unit_weight : int | None
         Of a sounding: the readings kept that were given the default unit
         weight.
@@ -248,7 +249,8 @@ class InputRow:
     tests_with_n_50_or_more : int | None
         Of a borehole: the tests used whose own N was 50 or more.
     tests_with_n_zero : int | None
-        Of a borehole: the tests left out for an N of 0.
+        Of a borehole: the tests used whose N is 0, which have a Vs by Kwak
+        et al. (2015) and none by Brandenberg et al. (2010).
     tests_unusable : int | None
         Of a borehole: the tests left out for no N and no refusal, or no
         depth above 0.
@@ -343,7 +345,8 @@ def estimates_of_a_sounding(
         If the readings are not arrays of one dimension and one length.
     """
     depth_m, qc_mpa, fs_mpa, u2_mpa = _readings_of(sounding)
-    deepest_m = _deepest_reading_kept_m(depth_m, qc_mpa, fs_mpa)
+    kept = readings_kept(depth_m, qc_mpa)
+    deepest_m = float(depth_m[kept[-1]]) if kept.size else None
     water = water_depth_of_a_sounding(
         measured_m=sounding.measured_water_depth_m,
         assumed_m=sounding.assumed_water_depth_m,
@@ -446,7 +449,10 @@ def estimates_of_a_borehole(
     log is counted as outside it; below a layer that states no bottom
     neither can be told, and nothing is counted. With no log the soil is
     clay. Kwak et al. (2015) take the N that stands for the test, so a
-    refused test, counted at the refused test's N, takes their refusal row.
+    refused test, counted at the refused test's N, takes their refusal row,
+    and a test with an N of 0 their model for a sampler that sank with no
+    blow (Table 4). Brandenberg et al. (2010) have no value at an N of 0:
+    such a test is left out of their profile, and is no failure.
 
     Parameters
     ----------
@@ -512,7 +518,7 @@ def estimates_of_a_borehole(
         borehole_diameter_mm=float(diameter.value),
         borehole_diameter_origin=diameter.origin,
         readings_used=len(chosen.depth_m),
-        readings_left_out=chosen.n_zero + chosen.unusable,
+        readings_left_out=chosen.unusable,
         readings_with_default_unit_weight=None,
         readings_without_pore_pressure=None,
         deepest_reading_m=max(chosen.depth_m, default=None),
@@ -571,35 +577,6 @@ def _readings_of(
     return depth_m, qc_mpa, fs_mpa, u2_mpa
 
 
-def _deepest_reading_kept_m(
-    depth_m: np.ndarray, qc_mpa: np.ndarray, fs_mpa: np.ndarray
-) -> float | None:
-    """Give the depth of the deepest reading ``cone_state`` will keep.
-
-    A reading is kept if its depth is a number above 0 and its qc and fs are
-    numbers, as ``cone.cone_state`` keeps them.
-
-    Parameters
-    ----------
-    depth_m : np.ndarray
-        The depth of each reading.
-    qc_mpa : np.ndarray
-        The cone resistance of each reading.
-    fs_mpa : np.ndarray
-        The sleeve friction of each reading.
-
-    Returns
-    -------
-    float | None
-        The depth; None if no reading will be kept.
-    """
-    kept = np.isfinite(depth_m) & np.isfinite(qc_mpa) & np.isfinite(fs_mpa)
-    kept[kept] = depth_m[kept] > 0
-    if not kept.any():
-        return None
-    return float(np.max(depth_m[kept]))
-
-
 def _brandenberg_vs(
     n60: float, n_value: float, stress_kpa: float, soil_type: str
 ) -> float:
@@ -610,7 +587,7 @@ def _brandenberg_vs(
     n60 : float
         The test's N60.
     n_value : float
-        The N that stands for the test; not taken by this correlation.
+        The N that stands for the test: of 0, the test has no Vs.
     stress_kpa : float
         The vertical effective stress at the test.
     soil_type : str
@@ -619,8 +596,12 @@ def _brandenberg_vs(
     Returns
     -------
     float
-        Vs in m/s, with the group of ``spt.BRANDENBERG_GROUP_OF``.
+        Vs in m/s, with the group of ``spt.BRANDENBERG_GROUP_OF``; not a
+        number for a test whose N is 0, which has no value by the equation
+        (it takes ln N60) and so is left out of the profile.
     """
+    if n_value == 0:
+        return math.nan
     return brandenberg_2010(n60, stress_kpa, spt.BRANDENBERG_GROUP_OF[soil_type])
 
 
@@ -632,8 +613,8 @@ def _kwak_vs(n60: float, n_value: float, stress_kpa: float, soil_type: str) -> f
     n60 : float
         The test's N60.
     n_value : float
-        The N that stands for the test, which chooses the row of Kwak's
-        Table 3.
+        The N that stands for the test, which chooses Kwak's model: Table 4
+        for an N of 0, else a row of Table 3.
     stress_kpa : float
         The vertical effective stress at the test.
     soil_type : str

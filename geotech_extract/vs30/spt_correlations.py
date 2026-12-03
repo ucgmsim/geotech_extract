@@ -62,6 +62,11 @@ KWAK_REFUSAL_COEFFICIENTS: Mapping[str, tuple[float, float]] = MappingProxyType(
     }
 )
 
+# Kwak et al. (2015), Table 4 (p. 1925), the push case, N = 0 (the sampler
+# sinks with no blow): (b0, b2), one row for all seven soil groups. b1 is 0:
+# the paper leaves N out and uses only s'v.
+KWAK_PUSH_COEFFICIENTS: tuple[float, float] = (4.537, 0.033)
+
 # Kwak et al. (2015), p. 1922: "blow counts exceeding about 50 correspond to a
 # refusal condition"; Table 3 splits at N = 50.
 _REFUSAL_FROM_N = 50.0
@@ -112,19 +117,22 @@ def kwak_2015(
 ) -> float:
     """Give Vs of one SPT test by Kwak et al. (2015).
 
-    ``ln Vs = b0 + b1 ln N60 + b2 ln s'v`` (eq. 1, p. 1922) with the
-    coefficients of Table 3 (p. 1922) of the soil group. Which row of the
-    table applies is decided by the blow count as counted, ``n_value``, not
-    by N60: for N under 50 (an N above 0 and under 1 too) the first row, with
-    N60; for N of 50 or more the refusal row, whose b1 is 0, so that N60 does
-    not enter. Vs in m/s, s'v in kPa.
+    ``ln Vs = b0 + b1 ln N60 + b2 ln s'v`` (eq. 1, p. 1922). Which model
+    applies is decided by the blow count as counted, ``n_value``, not by
+    N60. For an N of 0, a sampler that sank with no blow (the paper's push
+    case), the one row of Table 4 (p. 1925) for every soil group, whose b1 is
+    0, so that N60 does not enter. Otherwise the coefficients of Table 3
+    (p. 1922) of the soil group: for N under 50 (an N above 0 and under 1
+    too) the first row, with N60; for N of 50 or more the refusal row, whose
+    b1 is 0. Vs in m/s, s'v in kPa.
 
     Parameters
     ----------
     n60 : float
-        The blow count corrected to 60 % energy: a finite number above 0.
+        The blow count corrected to 60 % energy: a finite number above 0, or
+        of 0 or more where N is 0 (it is not taken there).
     n_value : float
-        The blow count as counted, N: a finite number above 0.
+        The blow count as counted, N: a finite number, 0 or more.
     effective_stress_kpa : float
         The vertical effective stress at the test: a finite number above 0.
     group : str
@@ -139,11 +147,19 @@ def kwak_2015(
     Raises
     ------
     ValueError
-        If N60, N or the stress is not a finite number above 0, or the group
-        is not one of the seven.
+        If N is not a finite number of 0 or more; if N60 is not a finite
+        number above 0 (of 0 or more where N is 0); if the stress is not a
+        finite number above 0; or if the group is not one of the seven.
     """
-    _check_positive(n60, "N60")
-    _check_positive(n_value, "The blow count N")
+    if not (math.isfinite(n_value) and n_value >= 0):
+        raise ValueError(
+            f"The blow count N must be a finite number of 0 or more, not {n_value}."
+        )
+    if n_value == 0:
+        if not (math.isfinite(n60) and n60 >= 0):
+            raise ValueError(f"N60 must be a finite number of 0 or more, not {n60}.")
+    else:
+        _check_positive(n60, "N60")
     _check_positive(effective_stress_kpa, "The effective stress")
     if group not in KWAK_COEFFICIENTS:
         raise ValueError(
@@ -152,6 +168,9 @@ def kwak_2015(
             + "."
         )
     log_stress = math.log(effective_stress_kpa)
+    if n_value == 0:
+        b0, b2 = KWAK_PUSH_COEFFICIENTS
+        return math.exp(b0 + b2 * log_stress)
     if n_value >= _REFUSAL_FROM_N:
         b0, b2 = KWAK_REFUSAL_COEFFICIENTS[group]
         return math.exp(b0 + b2 * log_stress)

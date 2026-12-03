@@ -419,25 +419,74 @@ def test_readings_that_cannot_be_used_are_left_out_and_counted() -> None:
         )
 
     # Left out: no depth, depth 0, a depth above the surface, the second
-    # reading at 1.0 m, no qc, no fs. The reading at 1.5 m that came too
-    # early is put in its place; the one without u2 is kept and counted (the
-    # one without depth has no u2 either, and is not counted: it is left out).
-    assert state.readings_left_out == 6
-    assert state.readings_with_default_unit_weight == 0
+    # reading at 1.0 m, no qc. The reading at 1.5 m that came too early is
+    # put in its place; the one without u2 is kept and counted (the one
+    # without depth has no u2 either, and is not counted: it is left out).
+    # The one without fs is kept, with the default unit weight.
+    assert state.readings_left_out == 5
+    assert state.readings_with_default_unit_weight == 1
     assert state.readings_without_pore_pressure == 1
-    assert state.depth_m.tolist() == [0.5, 1.0, 1.5, 3.0]
-    assert state.qc_kpa.tolist() == [8000.0, 7000.0, 8000.0, 8000.0]
+    assert state.depth_m.tolist() == [0.5, 1.0, 1.5, 2.5, 3.0]
+    assert state.qc_kpa.tolist() == [8000.0, 7000.0, 8000.0, 8000.0, 8000.0]
+    assert np.isnan(state.fs_kpa[3])
+    assert state.unit_weight_kn_per_m3[3] == pytest.approx(1.9 * WATER_KN_PER_M3)
     assert np.isnan(state.u2_kpa[-1])
     assert np.isnan(state.qt_kpa[-1])
     assert np.isfinite(state.qt_kpa[:-1]).all()
     # The total stress as the old code sums it (audit section 10): the first
     # reading's weight from the surface, each later one's over its step.
-    steps = np.array([0.5, 0.5, 0.5, 1.5])
+    steps = np.array([0.5, 0.5, 0.5, 1.0, 0.5])
     assert state.total_stress_kpa == pytest.approx(
         np.cumsum(state.unit_weight_kn_per_m3 * steps)
     )
     for field in ARRAY_FIELDS:
-        assert getattr(state, field).shape == (4,)
+        assert getattr(state, field).shape == (5,)
+
+
+def test_the_readings_kept_are_those_with_a_depth_and_a_qc() -> None:
+    """In order of depth; of readings at one depth, the first given; fs plays no part."""
+    nan, inf = math.nan, math.inf
+    depth = np.array([2.0, 0.5, nan, 0.0, 1.0, 1.0, -0.5, 3.0, inf, 1.5])
+    qc = np.array([8.0, 8.0, 8.0, 8.0, 7.0, 6.0, 8.0, inf, 8.0, -1.0])
+    given = (depth.copy(), qc.copy())
+
+    kept = cone.readings_kept(depth, qc)
+
+    # 0.5 m, 1.0 m (the first of two), 1.5 m (a qc below 0 is a number),
+    # 2.0 m; not the depth that is not a number, 0 m, -0.5 m, the infinite
+    # qc at 3.0 m nor the infinite depth.
+    assert kept.tolist() == [1, 4, 9, 0]
+    np.testing.assert_array_equal(depth, given[0])
+    np.testing.assert_array_equal(qc, given[1])
+    assert cone.readings_kept(np.empty(0), np.empty(0)).tolist() == []
+
+
+def test_a_reading_without_fs_is_kept_with_the_default_weight_and_no_fs() -> None:
+    # The sleeve lies behind the tip: example A's sand to 6 m, its last two
+    # readings without fs (one not a number, one infinite).
+    sounding = uniform_sounding(8.0, 0.05, 0.05, 6.0)
+    sounding["fs_mpa"][-2:] = [math.nan, math.inf]
+
+    with no_warning():
+        state = cone.cone_state(**sounding, net_area_ratio=0.8, water_depth_m=1.0)
+        qtn, ic = cone.robertson_2009_normalisation(state)
+        q1n, ic_stepped = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
+    whole = example(8.0, 0.05, 0.05, 6.0, 1.0)
+
+    assert state.depth_m.size == 12
+    assert state.readings_left_out == 0
+    assert np.isnan(state.fs_kpa[-2:]).all()
+    # Audit section 10: the default where the equation of Robertson and Cabal
+    # (2010) cannot be taken, and counted.
+    assert state.unit_weight_kn_per_m3[-2:] == pytest.approx(1.9 * WATER_KN_PER_M3)
+    assert state.readings_with_default_unit_weight == 2
+    # The readings above are as they were; the two have no friction ratio.
+    np.testing.assert_array_equal(
+        state.total_stress_kpa[:-2], whole.total_stress_kpa[:-2]
+    )
+    for values in (qtn, ic, q1n, ic_stepped):
+        assert np.isnan(values[-2:]).all()
+        assert np.isfinite(values[:-2]).all()
 
 
 def test_qc_or_fs_of_zero_or_less_is_kept_with_the_default_weight() -> None:
@@ -572,7 +621,7 @@ def test_nothing_given_is_changed() -> None:
     qc = np.array([8.0, 8.0, 8.0, 0.0, 8.0, 8.0])
     fs = np.array([0.05, 0.05, 0.05, 0.05, 0.05, nan])
     u2 = np.array([0.05, nan, 0.05, 0.05, 0.05, 0.05])
-    resistance = np.array([8000.0, 8000.0, 7000.0])
+    resistance = np.array([8000.0, 8000.0, 7000.0, 6000.0])
     given = [depth, qc, fs, u2, resistance]
     copies = [array.copy() for array in given]
 

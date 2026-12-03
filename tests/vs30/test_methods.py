@@ -154,6 +154,17 @@ def test_kwaks_model_for_no_blow_is_one_for_all_groups() -> None:
     assert "one row for all groups" in kwak.note
 
 
+def test_a_test_with_an_n_of_0_takes_kwaks_model_and_no_brandenbergs() -> None:
+    """Ruling D4 reversed: Kwak's Table 4 is used; Brandenberg has no value at N = 0."""
+    notes = {method.method: method.note for method in methods.METHODS}
+
+    assert "not used" not in notes["kwak_2015"]
+    assert "Table 4" in notes["kwak_2015"]
+    assert "N of 0" in notes["brandenberg_2010"]
+    assert "left out" in notes["brandenberg_2010"]
+    assert "raises its Vs30" in notes["brandenberg_2010"]
+
+
 def test_the_three_vs30_methods_say_the_staircase() -> None:
     """Each reading's Vs between the midpoints; the first's from the surface."""
     notes = {method.method: method.note for method in methods.METHODS}

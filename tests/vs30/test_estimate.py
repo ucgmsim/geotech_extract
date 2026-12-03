@@ -371,8 +371,8 @@ def test_a_sounding_of_one_reading_has_too_few_readings(params: Vs30Parameters) 
     [
         {
             "depth_m": np.array([0.0, 0.5, 1.0, -1.0]),
-            "qc_mpa": np.array([3.0, math.nan, 3.0, 3.0]),
-            "fs_mpa": np.array([0.03, 0.03, math.inf, 0.03]),
+            "qc_mpa": np.array([3.0, math.nan, math.inf, 3.0]),
+            "fs_mpa": np.array([0.03, 0.03, 0.03, 0.03]),
             "u2_mpa": np.full(4, 0.2),
         },
         {
@@ -549,8 +549,8 @@ def test_a_sounding_counts_the_readings_left_out_and_given_the_default_unit_weig
     params: Vs30Parameters,
 ) -> None:
     readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
-    # A depth of 0, a depth given twice, a reading with no fs: three left
-    # out. A reading with an fs of 0: kept, with the default unit weight.
+    # A depth of 0, a depth given twice: two left out. A reading with no fs
+    # and one with an fs of 0: kept, with the default unit weight.
     readings["depth_m"][0] = 0.0
     readings["depth_m"][4] = readings["depth_m"][3]
     readings["fs_mpa"][6] = math.nan
@@ -561,14 +561,45 @@ def test_a_sounding_counts_the_readings_left_out_and_given_the_default_unit_weig
     with no_warning():
         row, estimates = estimates_of_a_sounding(sounding, params)
 
-    assert row.readings_used == 21 == state.depth_m.size
-    assert row.readings_left_out == 3
-    assert row.readings_with_default_unit_weight == 1
+    assert row.readings_used == 22 == state.depth_m.size
+    assert row.readings_left_out == 2
+    assert row.readings_with_default_unit_weight == 2
     for name, correlation in CONE_CORRELATIONS.items():
         vs_m_per_s = correlation(state)
         has_vs = np.isfinite(vs_m_per_s)
         assert within_bounds(vs_m_per_s[has_vs]), name
         assert rows_of(estimates, name) == expected_of(name, state.depth_m, vs_m_per_s)
+
+
+def test_a_trace_whose_last_readings_have_no_fs(params: Vs30Parameters) -> None:
+    """The sleeve lies behind the tip: a 10 m trace has no fs at its last readings.
+
+    The readings are kept. Andrus et al.'s (2007) equation for the Cooper Marl
+    takes no fs: its profile reaches 10 m, and Boore (2004) gives it an
+    estimate. Every other correlation needs fs: its profile stops at 9 m.
+    """
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 10.0)
+    readings["fs_mpa"][-2:] = math.nan
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    state = state_of(readings)
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert (row.readings_used, row.readings_left_out) == (20, 0)
+    assert row.deepest_reading_m == 10.0
+    assert row.readings_with_default_unit_weight == 2
+    for name, correlation in CONE_CORRELATIONS.items():
+        rows = rows_of(estimates, name)
+        assert rows == expected_of(name, state.depth_m, correlation(state)), name
+        methods = by_method(rows)
+        if name == "andrus_2007_tertiary_cooper_marl":
+            assert {row.profile_depth_m for row in rows} == {10.0}
+            assert methods[BOORE_2004].outcome == ESTIMATED
+        else:
+            assert {row.profile_depth_m for row in rows} == {9.0}, name
+            assert methods[BOORE_2004].reason == SHALLOWER_THAN_10_M, name
+        assert methods[BOORE_2011].outcome == ESTIMATED, name
 
 
 def test_a_sounding_does_not_change_its_readings(params: Vs30Parameters) -> None:
@@ -1280,7 +1311,6 @@ def test_a_borehole_takes_the_energy_ratio_and_the_diameter_chosen(
 
 def test_a_borehole_whose_every_test_is_left_out(params: Vs30Parameters) -> None:
     tests = (
-        SptTest(2.0, 0.0, None),  # an N of 0
         SptTest(3.0, None, None),  # no N and no refusal
         SptTest(4.0, None, ""),  # an empty refusal is none
         SptTest(5.0, math.nan, None),
@@ -1311,13 +1341,13 @@ def test_a_borehole_whose_every_test_is_left_out(params: Vs30Parameters) -> None
         borehole_diameter_mm=150.0,
         borehole_diameter_origin=inputs.DEFAULT,
         readings_used=0,
-        readings_left_out=6,
+        readings_left_out=5,
         readings_with_default_unit_weight=None,
         readings_without_pore_pressure=None,
         deepest_reading_m=None,
         tests_refused=0,
         tests_with_n_50_or_more=0,
-        tests_with_n_zero=1,
+        tests_with_n_zero=0,
         tests_unusable=5,
         tests_in_gravel=0,
         tests_in_other_soil=0,
@@ -1332,6 +1362,68 @@ def test_a_borehole_whose_every_test_is_left_out(params: Vs30Parameters) -> None
         )
         for name, method in itertools.product(SPT_CORRELATIONS, VS30_METHODS)
     )
+
+
+# Kwak et al. (2015), Table 4 (p. 1925; the audit, section 13): the push case,
+# one row for all soil groups, b0 and b2 of ln Vs = b0 + b2 ln s'v.
+KWAK_PUSH = (4.537, 0.033)
+
+
+def test_a_test_with_an_n_of_0_takes_kwaks_push_model_and_no_brandenberg_vs(
+    params: Vs30Parameters,
+) -> None:
+    """The sampler sank with no blow: Kwak et al. have a model; Brandenberg none.
+
+    Five tests in clay with no log, two of them with an N of 0. Kwak's
+    profile has all five, the two from Table 4; Brandenberg's has the other
+    three, an N of 0 having no value by its equation (ln N60): not a failure.
+    """
+    tests = (
+        SptTest(1.5, 4.0, None),
+        SptTest(3.0, 0.0, None),
+        SptTest(4.5, 0.0, None),
+        SptTest(6.0, 5.0, None),
+        SptTest(10.5, 9.0, None),
+    )
+    borehole = borehole_of(*tests, measured_water_depth_m=2.0)
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert (row.readings_used, row.readings_left_out) == (5, 0)
+    assert row.tests_with_n_zero == 2
+    assert row.tests_unusable == 0
+    assert FAILED not in {estimate.outcome for estimate in estimates}
+    depth_m = np.array([test.depth_m for test in tests])
+    stress_kpa = [clay_stress_kpa(depth + OFFSET_M) for depth in depth_m]
+    rods = (0.75, 0.8, 0.85, 0.95, 1.0)
+    n60 = [
+        n60_by_hand(test.n_value or 0.0, rod)
+        for test, rod in zip(tests, rods, strict=True)
+    ]
+    kwak = [KWAK_CLAY, KWAK_PUSH, KWAK_PUSH, KWAK_CLAY, KWAK_CLAY]
+    kwak_vs = [vs_by_hand(*args) for args in zip(kwak, n60, stress_kpa, strict=True)]
+    # The push at 3.3048 m: s'v = 16 x 2 + (18 - 9.81) x 1.3048 kPa.
+    assert stress_kpa[1] == pytest.approx(32.0 + 8.19 * 1.3048, rel=1e-12)
+    assert kwak_vs[1] == pytest.approx(
+        math.exp(4.537 + 0.033 * math.log(42.686312)), rel=1e-9
+    )
+    brandenberg_vs = [
+        math.nan if n == 0 else vs_by_hand(BRANDENBERG_CLAY, n, stress)
+        for n, stress in zip(n60, stress_kpa, strict=True)
+    ]
+    assert_close(
+        rows_of(estimates, "kwak_2015"),
+        expected_of("kwak_2015", depth_m, np.array(kwak_vs)),
+    )
+    assert_close(
+        rows_of(estimates, "brandenberg_2010"),
+        expected_of("brandenberg_2010", depth_m, np.array(brandenberg_vs)),
+    )
+    assert {row.readings_used for row in rows_of(estimates, "kwak_2015")} == {5}
+    assert {row.readings_used for row in rows_of(estimates, "brandenberg_2010")} == {3}
+    for name in SPT_CORRELATIONS:
+        assert by_method(rows_of(estimates, name))[BOORE_2004].outcome == ESTIMATED
 
 
 def test_a_borehole_with_no_test_gives_its_six_rows(params: Vs30Parameters) -> None:

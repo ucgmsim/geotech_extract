@@ -298,16 +298,20 @@ _VS30_INPUT = Table(
         Column(
             "readings_used",
             "INTEGER",
-            "Of a sounding: the readings kept (a depth above 0 and a qc and an fs "
-            "that are numbers; the first of a depth that repeats). Of a "
-            "borehole: the tests used.",
+            "Of a sounding: the readings kept (a depth above 0 and a qc that are "
+            "numbers; the first of a depth that repeats). A reading kept may lack "
+            "an fs, as the last centimetres of a trace usually do: it is given "
+            "the default unit weight (readings_with_default_unit_weight), and of "
+            "the correlations only the Cooper Marl equation of Andrus et al. "
+            "(2007), which takes no fs, gives it a Vs. Of a borehole: the tests "
+            "used, those of tests_with_n_zero among them.",
             nullable=False,
         ),
         Column(
             "readings_left_out",
             "INTEGER",
             "Of a sounding: the readings not kept. Of a borehole: the tests left "
-            "out (tests_with_n_zero and tests_unusable).",
+            "out (tests_unusable).",
             nullable=False,
         ),
         Column(
@@ -343,7 +347,10 @@ _VS30_INPUT = Table(
         Column(
             "tests_with_n_zero",
             "INTEGER",
-            "Of a borehole: the tests left out for an N of 0.",
+            "Of a borehole: the tests used whose N is 0, the sampler having sunk "
+            "with no blow. Kwak et al. (2015) take their model for that case "
+            "(Table 4); Brandenberg et al. (2010) have no value there, and leave "
+            "these tests out of their profile.",
         ),
         Column(
             "tests_unusable",

@@ -54,6 +54,41 @@ def test_kwak_matches_the_audits_worked_examples(
     assert value == pytest.approx(expected, rel=AUDIT_REL)
 
 
+@pytest.mark.parametrize("group", list(spt_correlations.KWAK_COEFFICIENTS))
+@pytest.mark.parametrize("n60", [0.0, 5.0])
+def test_kwak_at_n_0_matches_the_audits_worked_example(group: str, n60: float) -> None:
+    # Section 13 ("Push, N = 0, s'v 59.066": 106.87); Kwak et al. (2015),
+    # Table 4 (p. 1925), the push case, one row for SG1-7: b0 4.537, b1 0,
+    # b2 0.033. Whatever the group, and N60 is not taken.
+    value = spt_correlations.kwak_2015(n60, 0.0, 59.066, group)
+    assert value == pytest.approx(106.87, rel=AUDIT_REL)
+
+
+@pytest.mark.parametrize("stress_kpa", [5.0, 35.0, 180.0])
+def test_kwak_at_n_0_is_table_4(stress_kpa: float) -> None:
+    # Kwak et al. (2015), Table 4 (p. 1925): ln Vs = 4.537 + 0.033 ln s'v.
+    expected = math.exp(4.537 + 0.033 * math.log(stress_kpa))
+    value = spt_correlations.kwak_2015(0.0, 0.0, stress_kpa, "clay")
+    assert value == pytest.approx(expected, rel=1e-12)
+
+
+def test_kwak_at_n_0_refuses_what_it_cannot_use() -> None:
+    with pytest.raises(ValueError, match="N60"):
+        spt_correlations.kwak_2015(math.nan, 0.0, 50.0, "sand")
+    with pytest.raises(ValueError, match="N60"):
+        spt_correlations.kwak_2015(-1.0, 0.0, 50.0, "sand")
+    with pytest.raises(ValueError, match="stress"):
+        spt_correlations.kwak_2015(0.0, 0.0, 0.0, "sand")
+    with pytest.raises(ValueError, match="group"):
+        spt_correlations.kwak_2015(0.0, 0.0, 50.0, "peat")
+
+
+def test_brandenberg_has_no_value_at_n60_of_0() -> None:
+    # Brandenberg et al. (2010) eq. 4.1 takes ln N60: an N of 0 has none.
+    with pytest.raises(ValueError, match="N60"):
+        spt_correlations.brandenberg_2010(0.0, 50.0, "clay")
+
+
 def test_kwak_at_50_takes_the_refusal_row_and_does_not_depend_on_n() -> None:
     at_50 = spt_correlations.kwak_2015(40.0, 50.0, 100.0, "sand")
     at_100 = spt_correlations.kwak_2015(90.0, 100.0, 100.0, "sand")
@@ -109,10 +144,15 @@ def test_a_value_that_is_not_above_0_is_refused(bad: float) -> None:
         spt_correlations.brandenberg_2010(10.0, bad, "sand")
     with pytest.raises(ValueError, match="N60"):
         spt_correlations.kwak_2015(bad, 10.0, 50.0, "sand")
-    with pytest.raises(ValueError, match="blow count"):
-        spt_correlations.kwak_2015(10.0, bad, 50.0, "sand")
     with pytest.raises(ValueError, match="stress"):
         spt_correlations.kwak_2015(10.0, 10.0, bad, "sand")
+
+
+@pytest.mark.parametrize("bad", [-1.0, math.nan, math.inf])
+def test_kwak_refuses_an_n_that_is_not_a_number_of_0_or_more(bad: float) -> None:
+    # An N of 0 is the push case of Table 4; a count below 0 is none.
+    with pytest.raises(ValueError, match="blow count"):
+        spt_correlations.kwak_2015(10.0, bad, 50.0, "sand")
 
 
 def test_a_group_that_is_not_the_papers_is_refused() -> None:
