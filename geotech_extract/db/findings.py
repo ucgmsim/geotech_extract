@@ -13,10 +13,13 @@ water reading that was adopted and to its own efficiency, and a dilatometer
 test to the findings that fill its columns.
 """
 
+import itertools
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
+
+import pandas as pd
 
 from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.cells import given, strict_number
@@ -173,6 +176,51 @@ def _next_id(connection: sqlite3.Connection) -> int:
     return (highest or 0) + 1
 
 
+def _add(connection: sqlite3.Connection, ids: Iterator[int], finding: tuple) -> int:
+    """Write a finding under the next id.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+    ids : Iterator[int]
+        The ids of the findings of one load, in their order.
+    finding : tuple
+        The columns of ``finding`` that follow its id, in their order.
+
+    Returns
+    -------
+    int
+        The id the finding was given.
+    """
+    finding_id = next(ids)
+    connection.execute(_INSERT, (finding_id, *finding))
+    return finding_id
+
+
+def _where(row: pd.Series) -> tuple[str, str | None, int | None, int | None]:
+    """Give where a finding of a stage's report was read.
+
+    Parameters
+    ----------
+    row : pd.Series
+        A row of a report of findings, every cell text.
+
+    Returns
+    -------
+    tuple[str, str or None, int or None, int or None]
+        Its file; its sheet as the stage writes it (a space at its end and
+        all), None for a file without sheets; and the row and the column of
+        its label.
+    """
+    return (
+        str(row["file_name"]),
+        str(row["sheet_name"]) or None,
+        _whole(row["row"]),
+        _whole(row["column"]),
+    )
+
+
 def column_of(quantity: str, kind: str) -> str | None:
     """Name the column of ``cpt`` that a finding of a kind could have given.
 
@@ -271,8 +319,8 @@ def load_cpt(
         row[0]: dict(zip(columns, row, strict=True))
         for row in connection.execute("SELECT * FROM cpt")
     }
-    next_id = _next_id(connection)
-    written = 0
+    first = _next_id(connection)
+    ids = itertools.count(first)
     linked: set[tuple[int, str]] = set()
     for _, row in read_as_text(
         findings_path, _OF_A_FINDING, "cpt-supplemental", whole=("nzgd_id",)
@@ -284,19 +332,15 @@ def load_cpt(
             "kind": str(row["kind"]),
             "value_as_written": _text(row["written"]),
         }
-        finding_id = next_id + written
-        connection.execute(
-            _INSERT,
+        # The sheet as the stage writes it is the name its sounding has, and
+        # the two are joined on it.
+        finding_id = _add(
+            connection,
+            ids,
             (
-                finding_id,
                 record_of(records, number, "a finding").record_id,
                 shape.CPT,
-                str(row["file_name"]),
-                # As the stage writes it, a space at its end and all: it is
-                # the name its sounding has, and the two are joined on it.
-                str(row["sheet_name"]) or None,
-                _whole(row["row"]),
-                _whole(row["column"]),
+                *_where(row),
                 finding["quantity"],
                 finding["value"],
                 finding["kind"],
@@ -305,7 +349,6 @@ def load_cpt(
                 _text(row["note"]),
             ),
         )
-        written += 1
         cpt_id = cpt_ids.get(
             (number, str(row["file_name"]), as_stored(row["sheet_name"]))
         )
@@ -317,7 +360,7 @@ def load_cpt(
                 _LINK, (shape.CPT, cpt_id, finding_id, finding["quantity"])
             )
             linked.add((cpt_id, column))
-    return written
+    return _next_id(connection) - first
 
 
 def load_dilatometer(
@@ -366,8 +409,8 @@ def load_dilatometer(
         record that ``records`` does not hold, or of a test that has no
         row, as when the findings and the tests are not of one run.
     """
-    next_id = _next_id(connection)
-    written = 0
+    first = _next_id(connection)
+    ids = itertools.count(first)
     # For each column of each test, the findings that could fill it: the
     # rank of the kind, the finding, its value, kind and quantity.
     could_fill: dict[tuple[int, str], list[tuple[int, int, float, str, str]]] = {}
@@ -378,18 +421,13 @@ def load_dilatometer(
         number = int(float(row["nzgd_id"]))
         quantity = QUANTITY_OF[str(row["quantity"])]
         value, kind = strict_number(row["value"]), str(row["kind"])
-        finding_id = next_id + written
-        connection.execute(
-            _INSERT,
+        finding_id = _add(
+            connection,
+            ids,
             (
-                finding_id,
                 record_of(records, number, "a finding").record_id,
                 shape.DILATOMETER,
-                str(row["file_name"]),
-                # As the file has it: no test is joined on this name.
-                str(row["sheet_name"]) or None,
-                _whole(row["row"]),
-                _whole(row["column"]),
+                *_where(row),
                 quantity,
                 value,
                 kind,
@@ -398,7 +436,6 @@ def load_dilatometer(
                 _text(row["note"]),
             ),
         )
-        written += 1
         of_a_test = (
             str(row["test_sheet_name"]),
             str(row["test_name"]),
@@ -440,7 +477,7 @@ def load_dilatometer(
         connection.execute(
             _LINK, (shape.DILATOMETER, dilatometer_id, finding_id, quantity)
         )
-    return written
+    return _next_id(connection) - first
 
 
 def load_borehole(
@@ -487,18 +524,17 @@ def load_borehole(
     KeyError
         If a finding is of a record that ``records`` does not hold.
     """
-    next_id = _next_id(connection)
-    written = 0
+    first = _next_id(connection)
+    ids = itertools.count(first)
     for _, row in read_as_text(
         groundwater_path, _OF_A_WATER_READING, "spt", whole=("nzgd_id",)
     ).iterrows():
         number = int(row["nzgd_id"])
         usable, adopted = _yes(row["usable"]), _yes(row["adopted"])
-        finding_id = next_id + written
-        connection.execute(
-            _INSERT,
+        finding_id = _add(
+            connection,
+            ids,
             (
-                finding_id,
                 record_of(records, number, "a finding").record_id,
                 shape.BOREHOLE,
                 str(row["AGS_file_name"]),
@@ -513,7 +549,6 @@ def load_borehole(
                 _text(row["adoption_basis"] if usable else row["rejection_reason"]),
             ),
         )
-        written += 1
         borehole_id = borehole_ids.get((number, "AGS"))
         if adopted and borehole_id is not None:
             connection.execute(
@@ -523,11 +558,10 @@ def load_borehole(
     for result in results:
         if result.hammer_efficiency_percent is None:
             continue
-        finding_id = next_id + written
-        connection.execute(
-            _INSERT,
+        finding_id = _add(
+            connection,
+            ids,
             (
-                finding_id,
                 record_of(records, result.record, "a finding").record_id,
                 shape.BOREHOLE,
                 result.source_file,
@@ -542,7 +576,6 @@ def load_borehole(
                 None,
             ),
         )
-        written += 1
         borehole_id = borehole_ids.get((result.record, result.kind))
         # The reading holds another figure, or none, where its tests give
         # their own: the figure of the file then gave it nothing.
@@ -555,4 +588,4 @@ def load_borehole(
                 _LINK,
                 (shape.BOREHOLE, borehole_id, finding_id, shape.HAMMER_EFFICIENCY),
             )
-    return written
+    return _next_id(connection) - first
