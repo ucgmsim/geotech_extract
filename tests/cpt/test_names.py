@@ -171,3 +171,28 @@ def test_the_names_are_those_of_the_combinations() -> None:
         "cone resistance": "qc",
         "fs": "fs",
     }
+
+
+@pytest.mark.parametrize(
+    ("unit", "factor"), [("m", 1.0), ("cm", 0.01), ("mm", 0.001), ("ft", 0.3048)]
+)
+def test_a_length_is_brought_to_metres_by_the_factor_of_its_unit(
+    unit: str, factor: float
+) -> None:
+    assert names.length_factor(unit) == factor
+
+
+@pytest.mark.parametrize(
+    ("unit", "to", "note"),
+    [
+        ("cm", "m", "was converted from cm to m"),
+        ("mm", "m", "was converted from mm to m"),
+        ("kpa", "MPa", "was converted from kPa to MPa"),
+        ("kn/m2", "MPa", "was converted from kN/m2 to MPa"),
+        ("tsf", "MPa", "was converted from tsf to MPa"),
+    ],
+)
+def test_a_conversion_is_noted_with_the_unit_as_a_trace_writes_it(
+    unit: str, to: str, note: str
+) -> None:
+    assert names.conversion_note(unit, to) == note

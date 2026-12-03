@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from geotech_extract.cells import cell_at, holds_something
 from geotech_extract.cpt import supplemental_labels as labels
+from geotech_extract.cpt.names import conversion_note, length_factor
 from geotech_extract.cpt.supplemental_labels import (
     ASSUMED_GROUNDWATER_LEVEL,
     COLLAPSE_DEPTH,
@@ -165,8 +166,8 @@ _NUMBER_ALONE = re.compile(
     r"(?:\s*(?:bgl|below ground(?: level)?))?$",
     re.IGNORECASE,
 )
-_UNIT_FACTORS = {"mm": 0.001, "cm": 0.01, "m": 1.0}
-_CONVERTED = {"mm": "was converted from mm to m", "cm": "was converted from cm to m"}
+_UNIT_FACTORS = {unit: length_factor(unit) for unit in ("mm", "cm", "m")}
+_CONVERTED = {unit: conversion_note(unit, "m") for unit in ("mm", "cm")}
 # A note of the unit, in the place of a value that was not filled in.
 _UNIT_NOTES = frozenset(
     {

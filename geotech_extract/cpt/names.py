@@ -42,6 +42,52 @@ _UNITS: dict[str, tuple[str, float]] = {
     "tsf": (PRESSURE, 0.095760518),
     "psi": (PRESSURE, 0.006894757),
 }
+# How a unit is written in the notes of a trace, where it is not as read.
+_WRITTEN = {
+    "mpa": "MPa",
+    "kpa": "kPa",
+    "pa": "Pa",
+    "mn/m2": "MN/m2",
+    "kn/m2": "kN/m2",
+    "n/mm2": "N/mm2",
+}
+
+
+def length_factor(unit: str) -> float:
+    """Give the factor that brings a length to metres.
+
+    Parameters
+    ----------
+    unit : str
+        A unit of length as it is read (``m``, ``cm``, ``mm``, ...).
+
+    Returns
+    -------
+    float
+        What multiplies a length in that unit to give metres.
+    """
+    return _UNITS[unit][1]
+
+
+def conversion_note(unit: str, to: str) -> str:
+    """Say that a value was converted from its unit.
+
+    Parameters
+    ----------
+    unit : str
+        The unit the value was written in, as it is read.
+    to : str
+        The unit it was brought to, as written in the note.
+
+    Returns
+    -------
+    str
+        ``was converted from <unit> to <to>``, the unit as a trace's
+        notes write it.
+    """
+    return f"was converted from {_WRITTEN.get(unit, unit)} to {to}"
+
+
 QUANTITIES = ("depth", "qc", "fs", "u")
 """The quantities of a trace, in the order of a combination of names."""
 

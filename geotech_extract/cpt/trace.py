@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from geotech_extract.cpt import depth_scale
+from geotech_extract.cpt import depth_scale, names
 from geotech_extract.cpt.tables import SAME_DEPTH, Grid, Table, number
 from geotech_extract.parameters import CptParameters
 
@@ -41,15 +41,6 @@ _MOST_ROWS_A_DEPTH = 6
 _MEASURED = ("qc", "fs", "u")
 _WORDS = {"qc": "cone resistance", "fs": "sleeve friction"}
 _ALL_WORDS = {**_WORDS, "u": "pore pressure"}
-# How a unit is written in the notes of a trace.
-_WRITTEN = {
-    "mpa": "MPa",
-    "kpa": "kPa",
-    "pa": "Pa",
-    "mn/m2": "MN/m2",
-    "kn/m2": "kN/m2",
-    "n/mm2": "N/mm2",
-}
 
 
 @dataclass(frozen=True)
@@ -193,7 +184,7 @@ def _in_megapascals(
             )
         data[name] = data[name] / 1000.0
         factors[quantity] = 0.001
-        judged.append(f"{name} was converted from kPa to MPa")
+        judged.append(f"{name} {names.conversion_note('kpa', 'MPa')}")
 
     # Cone resistance: by its size.
     held = data["qc"].dropna().to_numpy()
@@ -385,8 +376,7 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         name = COLUMN_OF[quantity]
         data[name] = _scaled(data[name], column.factor)
         factors[quantity] = column.factor
-        unit = _WRITTEN.get(column.unit, column.unit)
-        stated.append(f"{column.header} was converted from {unit} to MPa")
+        stated.append(f"{column.header} {names.conversion_note(column.unit, 'MPa')}")
 
     # A placeholder may be written in the unit of its column: -9999 MPa as
     # -9999000 in a column of kilopascals.
@@ -421,8 +411,9 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     as_stated = data["Depth"]
     if stated_factor not in (None, 1.0):
         as_stated = _scaled(data["Depth"], stated_factor)
-        unit = _WRITTEN.get(depth_column.unit or "", depth_column.unit)
-        stated.insert(0, f"{depth_column.header} was converted from {unit} to m")
+        stated.insert(
+            0, f"{depth_column.header} {names.conversion_note(depth_column.unit, 'm')}"
+        )
     scale = depth_scale.depth_factor(as_stated, parameters.depth_scale)
     if stated_factor is not None and math.isclose(scale * stated_factor, 1.0):
         # The step says that the depths were in metres all along: they are
