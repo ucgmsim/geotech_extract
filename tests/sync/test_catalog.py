@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.sync import model
 from geotech_extract.sync.catalog import write_catalog
-from geotech_extract.sync.listing import CATALOG_FIELDS
 from geotech_extract.sync.store import Store
 from tests.sync.prepared import add_known_record, listed_record
 

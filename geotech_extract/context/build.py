@@ -7,42 +7,13 @@ import numpy as np
 import pandas as pd
 from qcore import coordinates
 
+from geotech_extract.catalog_columns import RAW_CATALOG_COLUMNS
 from geotech_extract.context.location import (
     LOCATION_COLUMNS,
     UNCLASSIFIED,
     classify_locations,
 )
 from geotech_extract.context.rasters import MODEL_COLUMNS
-
-# The 26 catalog columns, with Id renamed to nzgd_id, in catalog order.
-RAW_CATALOG_COLUMNS = [
-    "nzgd_id",
-    "State",
-    "InvestigationId",
-    "Type",
-    "TypeDisplay",
-    "Latitude",
-    "Longitude",
-    "Northings",
-    "Eastings",
-    "EpsgCode",
-    "FinalDepth",
-    "GroundLevel",
-    "MethodOfGroundLevel",
-    "MethodOfGroundLevelDisplay",
-    "HasGroundImprovementConducted",
-    "HasReportedIssues",
-    "ElevationDatum",
-    "ElevationDatumDisplay",
-    "Remarks",
-    "LocationDescription",
-    "MethodOfLocation",
-    "MethodOfLocationDisplay",
-    "ProjectId",
-    "EndDate",
-    "CreatedOn",
-    "LastModifiedOn",
-]
 
 NZTM_COLUMNS = ["nztm_y", "nztm_x"]
 # Where the latitude and longitude of a record came from: the catalog's own, or

@@ -14,9 +14,9 @@ import math
 from collections.abc import Iterator
 from pathlib import Path
 
+from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.fileio import atomic_path
 from geotech_extract.sync import model
-from geotech_extract.sync.listing import CATALOG_FIELDS
 from geotech_extract.sync.store import Store
 
 logger = logging.getLogger(__name__)

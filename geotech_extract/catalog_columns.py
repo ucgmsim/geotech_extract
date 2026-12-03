@@ -1,0 +1,42 @@
+"""The fields of a record that the catalog of investigations keeps.
+
+The sync writes the catalog with them (:mod:`geotech_extract.sync.catalog`)
+and the site context reads it (:mod:`geotech_extract.context.build`). The
+module imports nothing, so that the sync names them without the libraries
+of the site context.
+"""
+
+CATALOG_FIELDS = (
+    "Id",
+    "State",
+    "InvestigationId",
+    "Type",
+    "TypeDisplay",
+    "Latitude",
+    "Longitude",
+    "Northings",
+    "Eastings",
+    "EpsgCode",
+    "FinalDepth",
+    "GroundLevel",
+    "MethodOfGroundLevel",
+    "MethodOfGroundLevelDisplay",
+    "HasGroundImprovementConducted",
+    "HasReportedIssues",
+    "ElevationDatum",
+    "ElevationDatumDisplay",
+    "Remarks",
+    "LocationDescription",
+    "MethodOfLocation",
+    "MethodOfLocationDisplay",
+    "ProjectId",
+    "EndDate",
+    "CreatedOn",
+    "LastModifiedOn",
+)
+"""The 26 fields of a record that the catalog keeps, as the API names them, in
+order."""
+
+RAW_CATALOG_COLUMNS = ["nzgd_id", *CATALOG_FIELDS[1:]]
+"""The same fields, in the same order, as the columns of the record index name
+them: ``Id`` is ``nzgd_id``."""

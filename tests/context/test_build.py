@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 from shapely.geometry import Polygon
 
+from geotech_extract.catalog_columns import RAW_CATALOG_COLUMNS
 from geotech_extract.context import build
 
 
@@ -39,7 +40,7 @@ def _toy_gdfs() -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
 
 def _catalog(ids: list) -> pd.DataFrame:
     df = pd.DataFrame({"nzgd_id": ids})
-    for col in build.RAW_CATALOG_COLUMNS:
+    for col in RAW_CATALOG_COLUMNS:
         if col != "nzgd_id":
             df[col] = None
     df["Latitude"] = -43.5

@@ -6,10 +6,9 @@ from typing import Any
 
 import pytest
 
-from geotech_extract.context.build import RAW_CATALOG_COLUMNS
+from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop, UnexpectedAnswer
 from geotech_extract.sync.listing import (
-    CATALOG_FIELDS,
     EVENT_LISTED,
     EVENT_RESUMED,
     list_all,
@@ -373,11 +372,6 @@ def test_the_26_fields_are_kept_as_listed() -> None:
     assert listed.fields["HasReportedIssues"] is True
     assert listed.fields["Remarks"] == 'a text, with a comma and a "quote"'
     assert "MadeUpExtra" not in listed.fields
-
-
-def test_the_fields_are_those_of_the_catalog() -> None:
-    assert RAW_CATALOG_COLUMNS[0] == "nzgd_id"
-    assert CATALOG_FIELDS == ("Id", *RAW_CATALOG_COLUMNS[1:])
 
 
 def test_a_file_is_kept_as_listed() -> None:

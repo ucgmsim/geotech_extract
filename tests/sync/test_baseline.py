@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.sync import baseline as b
 from geotech_extract.sync import compare, model
 from geotech_extract.sync.baseline import (
@@ -16,7 +17,6 @@ from geotech_extract.sync.baseline import (
 from geotech_extract.sync.catalog import write_catalog
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.folder import NO_RECORD, Entry
-from geotech_extract.sync.listing import CATALOG_FIELDS
 from geotech_extract.sync.model import Action, KnownFile, KnownRecord, ListedRecord
 from geotech_extract.sync.store import Store
 from tests.sync.fake_api import file_id

@@ -88,11 +88,11 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.sync import model
 from geotech_extract.sync.compare import RECORD_NO_LONGER_LISTED
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.folder import NO_RECORD, Entry, place, record_of, scan
-from geotech_extract.sync.listing import CATALOG_FIELDS
 from geotech_extract.sync.model import (
     Action,
     KnownFile,

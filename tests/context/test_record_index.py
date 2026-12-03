@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from geotech_extract.catalog_columns import RAW_CATALOG_COLUMNS
 from geotech_extract.context import build
 from geotech_extract.context.rasters import ModelRasters
 from geotech_extract.context.record_index import build_record_index, write_csv_gz
@@ -16,7 +17,7 @@ def _write_catalog(
 ) -> None:
     """Write an investigation catalog of ``{Id: (Latitude, Longitude)}``."""
     catalog = pd.DataFrame({"Id": list(rows)})
-    for column in build.RAW_CATALOG_COLUMNS:
+    for column in RAW_CATALOG_COLUMNS:
         if column != "nzgd_id":
             catalog[column] = None
     catalog["Type"] = "SCP"

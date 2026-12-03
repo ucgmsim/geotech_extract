@@ -6,8 +6,8 @@ from pathlib import Path
 import pandas as pd
 from typer.testing import CliRunner
 
+from geotech_extract.catalog_columns import RAW_CATALOG_COLUMNS
 from geotech_extract.cli import app
-from geotech_extract.context import build
 from geotech_extract.workspace import Workspace
 from tests.borehole import synthetic as borehole_files
 from tests.context.synthetic import INSIDE, OUTSIDE, write_boundaries, write_raster
@@ -40,7 +40,7 @@ runner = CliRunner()
 def write_catalog(path: Path) -> None:
     """Write the data source's catalog of the records."""
     catalog = pd.DataFrame({"Id": list(RECORDS)})
-    for column in build.RAW_CATALOG_COLUMNS:
+    for column in RAW_CATALOG_COLUMNS:
         if column != "nzgd_id":
             catalog[column] = None
     catalog["Type"] = [record[0] for record in RECORDS.values()]

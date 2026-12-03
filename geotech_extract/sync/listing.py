@@ -20,47 +20,13 @@ import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
+from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.sync.client import NzgdApi
 from geotech_extract.sync.errors import ListingInDoubt, UnexpectedAnswer
 from geotech_extract.sync.model import ListedFile, ListedRecord
 from geotech_extract.sync.store import Store
 
 _log = logging.getLogger(__name__)
-
-CATALOG_FIELDS = (
-    "Id",
-    "State",
-    "InvestigationId",
-    "Type",
-    "TypeDisplay",
-    "Latitude",
-    "Longitude",
-    "Northings",
-    "Eastings",
-    "EpsgCode",
-    "FinalDepth",
-    "GroundLevel",
-    "MethodOfGroundLevel",
-    "MethodOfGroundLevelDisplay",
-    "HasGroundImprovementConducted",
-    "HasReportedIssues",
-    "ElevationDatum",
-    "ElevationDatumDisplay",
-    "Remarks",
-    "LocationDescription",
-    "MethodOfLocation",
-    "MethodOfLocationDisplay",
-    "ProjectId",
-    "EndDate",
-    "CreatedOn",
-    "LastModifiedOn",
-)
-"""The 26 fields of a record that the catalog keeps, as the API names them.
-
-They are ``geotech_extract.context.build.RAW_CATALOG_COLUMNS``, in its
-order, with ``Id`` for ``nzgd_id``; written out here, and checked against it
-by a test, so that the sync does not need the libraries of the site context.
-"""
 
 PROGRESS_PAGES = 100
 """How many pages the listing asks between two lines of progress in the log."""
