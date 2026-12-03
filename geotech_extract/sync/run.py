@@ -80,7 +80,7 @@ event of kind ``new listing`` that names the run ended and why.
 
 **Abandoning** (``--abandon``, alone): the unfinished run of kind ``run``
 that has not reached ``APPLY`` is ended as stopped, its note and its event
-:data:`ABANDONED_BY_HAND`, under the source's lock, with no key read and no
+:data:`~geotech_extract.sync.common.ABANDONED_BY_HAND`, under the source's lock, with no key read and no
 request. The next run begins anew, and its sweep empties staging. A run at
 ``APPLY`` or ``CATALOG`` is half carried out: finished, not abandoned.
 """
