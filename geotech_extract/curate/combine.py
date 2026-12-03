@@ -14,7 +14,8 @@ file, made and filled as in one, and the four tables of the estimates.
 """
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 from geotech_extract.db import schema, shape
@@ -211,6 +212,35 @@ def _refuse_estimates_not_of(path: Path, curated: Path, build_id: str) -> None:
         )
 
 
+def _first_and_count(
+    connection: sqlite3.Connection, select: str
+) -> tuple[tuple, int] | None:
+    """Give the first row of a query of the estimates, and how many rows it has.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the combined file, its rows copied.
+    select : str
+        A query of ``main.vs30_input i``, with two parameters: the kinds of
+        a sounding and of a borehole.
+
+    Returns
+    -------
+    tuple[tuple, int] or None
+        The first row in the order of the key of the estimates (kind, then
+        id), and the number of rows; None if the query has none.
+    """
+    kinds = (estimate.CPT, estimate.BOREHOLE)
+    first = connection.execute(
+        f"{select} ORDER BY i.test_kind, i.test_id LIMIT 1", kinds
+    ).fetchone()
+    if first is None:
+        return None
+    (rows,) = connection.execute(f"SELECT count(*) FROM ({select})", kinds).fetchone()
+    return first, rows
+
+
 def _refuse_a_test_not_held(connection: sqlite3.Connection, curated: Path) -> None:
     """Refuse estimates that name a test the combined file does not hold.
 
@@ -238,14 +268,10 @@ def _refuse_a_test_not_held(connection: sqlite3.Connection, curated: Path) -> No
         " AND NOT (i.test_kind = ?"
         " AND i.test_id IN (SELECT borehole_id FROM main.borehole))"
     )
-    kinds = (estimate.CPT, estimate.BOREHOLE)
-    first = connection.execute(
-        f"{missing} ORDER BY i.test_kind, i.test_id LIMIT 1", kinds
-    ).fetchone()
-    if first is None:
+    found = _first_and_count(connection, missing)
+    if found is None:
         return
-    (tests,) = connection.execute(f"SELECT count(*) FROM ({missing})", kinds).fetchone()
-    kind, test_id = first
+    (kind, test_id), tests = found
     raise CombineError(
         f"the Vs30 estimates name the {kind} {test_id}, which {curated} does not "
         f"hold ({tests} test(s) in all): the estimates are not of this curated "
@@ -284,20 +310,39 @@ def _refuse_a_test_under_another_record(
         ") t ON t.test_kind = i.test_kind AND t.test_id = i.test_id"
         " WHERE i.record_id != t.record_id"
     )
-    kinds = (estimate.CPT, estimate.BOREHOLE)
-    first = connection.execute(
-        f"{apart} ORDER BY i.test_kind, i.test_id LIMIT 1", kinds
-    ).fetchone()
-    if first is None:
+    found = _first_and_count(connection, apart)
+    if found is None:
         return
-    (tests,) = connection.execute(f"SELECT count(*) FROM ({apart})", kinds).fetchone()
-    kind, test_id, given, held = first
+    (kind, test_id, given, held), tests = found
     raise CombineError(
         f"the Vs30 estimates give the {kind} {test_id} the record {given}, and "
         f"{curated} holds it under the record {held} ({tests} test(s) in all): "
         "the estimates are not of this curated database; make them again with "
         "`gex vs30`"
     )
+
+
+@contextmanager
+def _attached(connection: sqlite3.Connection, path: Path) -> Generator[None]:
+    """Attach a database read-only as ``source`` for the time of a block.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the new file.
+    path : Path
+        The database to attach.
+
+    Yields
+    ------
+    None
+        While the database is attached. It is detached when the block
+        ends, and not when the block raises: the error then reaches the
+        caller as it was raised.
+    """
+    connection.execute("ATTACH DATABASE ? AS source", (read_only_uri(path),))
+    yield
+    connection.execute("DETACH DATABASE source")
 
 
 def _copy(
@@ -445,19 +490,10 @@ def combine(
         # What its rows name is checked once, when all of them are there.
         connection = schema.open_new(temporary, foreign_keys=False)
         try:
-            connection.execute(
-                "ATTACH DATABASE ? AS source",
-                (read_only_uri(curated),),
-            )
-            with connection:
+            with _attached(connection, curated), connection:
                 counts = _copy(connection, of_the_tests)
-            connection.execute("DETACH DATABASE source")
             for other in others:
-                connection.execute(
-                    "ATTACH DATABASE ? AS source",
-                    (read_only_uri(other),),
-                )
-                with connection:
+                with _attached(connection, other), connection:
                     counts.update(
                         _copy(
                             connection,
@@ -473,16 +509,10 @@ def combine(
                             "WHERE record_id IN (SELECT record_id FROM main.record)",
                         )
                     )
-                connection.execute("DETACH DATABASE source")
             if vs30_estimates is not None:
                 try:
-                    connection.execute(
-                        "ATTACH DATABASE ? AS source",
-                        (read_only_uri(vs30_estimates),),
-                    )
-                    with connection:
+                    with _attached(connection, vs30_estimates), connection:
                         counts.update(_copy(connection, vs30_shape.OWN_TABLES))
-                    connection.execute("DETACH DATABASE source")
                 except sqlite3.Error as error:
                     raise _unreadable(
                         vs30_estimates, _OF_THE_ESTIMATES, error

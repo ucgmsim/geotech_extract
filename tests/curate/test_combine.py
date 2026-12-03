@@ -766,3 +766,23 @@ def test_a_damaged_file_of_estimates_is_refused_in_words(
     assert said.startswith(f"{damaged} cannot be read as a file of Vs30 estimates: ")
     assert table in said
     assert _nothing_at(target)
+
+
+def test_a_file_is_attached_for_a_block_and_left_attached_when_it_raises(
+    tmp_path: Path,
+) -> None:
+    other = tmp_path / "other.db"
+    sqlite3.connect(other).close()
+    connection = sqlite3.connect(tmp_path / "new.db")
+
+    def attached() -> list[str]:
+        return [row[1] for row in connection.execute("PRAGMA database_list")]
+
+    with combine._attached(connection, other):
+        assert "source" in attached()
+    assert "source" not in attached()
+    with pytest.raises(ZeroDivisionError), combine._attached(connection, other):
+        _ = 1 / 0
+    # As before: the error reaches the caller, which closes the connection.
+    assert "source" in attached()
+    connection.close()
