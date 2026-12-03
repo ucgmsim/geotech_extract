@@ -21,7 +21,7 @@ from types import MappingProxyType
 
 from geotech_extract.db import shape
 from geotech_extract.db.shape import Column, Table
-from geotech_extract.vs30 import estimate, inputs, methods
+from geotech_extract.vs30 import estimate, inputs, methods, spt
 from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
 from geotech_extract.vs30.profile import VS30_METHODS
 from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
@@ -198,6 +198,7 @@ _OF_A_BOREHOLE = (
     "tests_refused",
     "tests_with_n_50_or_more",
     "tests_with_n_zero",
+    "tests_with_n_zero_not_used",
     "tests_unusable",
     "tests_in_gravel",
     "tests_in_other_soil",
@@ -349,14 +350,15 @@ _VS30_INPUT = Table(
             "the default unit weight (readings_with_default_unit_weight), and of "
             "the correlations only the Cooper Marl equation of Andrus et al. "
             "(2007), which takes no fs, gives it a Vs. Of a borehole: the tests "
-            "used, those of tests_with_n_zero among them.",
+            "used, those of tests_with_n_zero among them but for those of "
+            "tests_with_n_zero_not_used, which are left out.",
             nullable=False,
         ),
         Column(
             "readings_left_out",
             "INTEGER",
             "Of a sounding: the readings not kept. Of a borehole: the tests left "
-            "out (tests_unusable).",
+            "out (tests_unusable and tests_with_n_zero_not_used).",
             nullable=False,
         ),
         Column(
@@ -403,10 +405,25 @@ _VS30_INPUT = Table(
         Column(
             "tests_with_n_zero",
             "INTEGER",
-            "Of a borehole: the tests used whose N is 0, the sampler having sunk "
-            "with no blow. Kwak et al. (2015) take their model for that case "
-            "(Table 4); Brandenberg et al. (2010) have no value there, and leave "
-            "these tests out of their profile.",
+            "Of a borehole: the tests whose N is 0, those of "
+            "tests_with_n_zero_not_used among them. The others are used: their "
+            "sampler sank with no blow, and Kwak et al. (2015) take their model "
+            "for that case (Table 4); Brandenberg et al. (2010) have no value "
+            "there, and leave these tests out of their profile.",
+        ),
+        Column(
+            "tests_with_n_zero_not_used",
+            "INTEGER",
+            "Of a borehole: the tests whose N is 0 that stand in ground through "
+            "which no sampler can sink under its own weight: the soil type that "
+            "stands for the test, as for every other rule of the step, is "
+            f"{methods.either(spt.SAMPLER_CANNOT_SINK)}. Such a zero is not a "
+            "sampler that sank: it is taken as no count, and the test is left "
+            "out, of both correlations and of the tests used (readings_left_out), "
+            "as a test with no N is. The model of Kwak et al. (2015) for a "
+            "sampler that sank with no blow (Table 4) is taken only where the "
+            f"soil type is {methods.either(spt.SAMPLER_CAN_SINK)}, or where the "
+            "borehole has no log (its tests are then taken as clay).",
         ),
         Column(
             "tests_unusable",

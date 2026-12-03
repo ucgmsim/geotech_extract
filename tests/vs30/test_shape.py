@@ -456,11 +456,48 @@ def test_the_counts_say_what_a_reading_without_fs_and_a_test_of_n_0_are_given() 
     assert "an fs" in described["readings_used"]
     assert "Cooper Marl" in described["readings_used"]
     assert "readings_with_default_unit_weight" in described["readings_used"]
-    # A test with an N of 0 is used: Kwak's Table 4; none by Brandenberg.
-    assert described["readings_left_out"].endswith("(tests_unusable).")
-    assert "tests used whose N is 0" in described["tests_with_n_zero"]
+    # A test with an N of 0 is used where a sampler can sink: Kwak's Table
+    # 4; none by Brandenberg. Elsewhere it is no count, and left out.
+    assert described["readings_left_out"].endswith(
+        "(tests_unusable and tests_with_n_zero_not_used)."
+    )
+    assert "tests_with_n_zero_not_used" in described["readings_used"]
+    assert "tests whose N is 0" in described["tests_with_n_zero"]
     assert "Table 4" in described["tests_with_n_zero"]
     assert "Brandenberg" in described["tests_with_n_zero"]
+    assert "tests_with_n_zero_not_used among them" in described["tests_with_n_zero"]
+
+
+def test_a_zero_where_no_sampler_sinks_is_counted_beside_every_zero() -> None:
+    """The user's decision of 4 December 2026: the rule, and the materials named."""
+    columns = _columns("vs30_input")
+    described = _described("vs30_input")["tests_with_n_zero_not_used"]
+    (column,) = [
+        c
+        for c in _table(vs30_shape.VS30_ESTIMATES, "vs30_input").columns
+        if c.name == "tests_with_n_zero_not_used"
+    ]
+
+    assert columns.index("tests_with_n_zero_not_used") == (
+        columns.index("tests_with_n_zero") + 1
+    )
+    assert (column.type, column.nullable) == ("INTEGER", True)
+    assert (
+        "gravel, cobbles, boulders, sandstone, siltstone, basalt, asphalt or "
+        "concrete" in described
+    )
+    assert "sand, silt, clay, ash, peat or topsoil" in described
+    assert "sink under its own weight" in described
+    assert "no count" in described
+    assert "Table 4" in described
+    assert "readings_left_out" in described
+    assert "no log" in described
+    # Of a borehole only, as the other counts of its tests.
+    for condition in _table(vs30_shape.VS30_ESTIMATES, "vs30_input").conditions:
+        if condition.startswith("test_kind != 'cpt'"):
+            assert "tests_with_n_zero_not_used IS NULL" in condition
+        if condition.startswith("test_kind != 'borehole'"):
+            assert "tests_with_n_zero_not_used IS NOT NULL" in condition
 
 
 def test_an_estimate_names_a_correlation_of_its_kind_of_test_and_a_vs30_method() -> (

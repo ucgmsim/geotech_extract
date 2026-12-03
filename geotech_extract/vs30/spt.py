@@ -65,6 +65,24 @@ BRANDENBERG_GROUP_OF: Mapping[str, str] = MappingProxyType(
     {soil: soil if soil in (SAND, SILT) else CLAY for soil in KWAK_GROUP_OF}
 )
 
+# Kwak et al. (2015), Table 4 (p. 1925): the model of a test whose sampler
+# sank with no blow, N = 0. Such a zero is taken as one only where the soil
+# type that stands for the test could let a sampler sink under its own
+# weight; through the others no sampler sinks, and a zero there is taken as
+# no count (the user's decision of 4 December 2026). Each soil type of the
+# database is in one of the two. A borehole without a log is taken as clay.
+SAMPLER_CAN_SINK: tuple[str, ...] = (SAND, SILT, CLAY, "ash", "peat", "topsoil")
+SAMPLER_CANNOT_SINK: tuple[str, ...] = (
+    GRAVEL,
+    "cobbles",
+    "boulders",
+    "sandstone",
+    "siltstone",
+    "basalt",
+    "asphalt",
+    "concrete",
+)
+
 # Youd and Idriss (2001), Table 2, p. 300.
 _REFERENCE_ENERGY_RATIO_PERCENT = 60.0
 # CR by rod length: < 3 m 0.75, 3-4 m 0.8, 4-6 m 0.85, 6-10 m 0.95, 10-30 m

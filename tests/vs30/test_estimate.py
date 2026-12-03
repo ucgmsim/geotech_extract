@@ -420,6 +420,7 @@ def test_a_sounding_with_no_usable_reading_has_no_state_and_skips_not_encountere
         tests_refused=None,
         tests_with_n_50_or_more=None,
         tests_with_n_zero=None,
+        tests_with_n_zero_not_used=None,
         tests_unusable=None,
         tests_in_gravel=None,
         tests_in_other_soil=None,
@@ -506,6 +507,7 @@ def test_the_input_row_of_a_sounding_for_each_water_origin(
         tests_refused=None,
         tests_with_n_50_or_more=None,
         tests_with_n_zero=None,
+        tests_with_n_zero_not_used=None,
         tests_unusable=None,
         tests_in_gravel=None,
         tests_in_other_soil=None,
@@ -1172,6 +1174,7 @@ def test_a_borehole_of_six_tests_in_sand_over_clay_with_a_refusal(
         tests_refused=1,
         tests_with_n_50_or_more=1,
         tests_with_n_zero=0,
+        tests_with_n_zero_not_used=0,
         tests_unusable=0,
         tests_in_gravel=0,
         tests_in_other_soil=0,
@@ -1548,6 +1551,7 @@ def test_a_borehole_whose_every_test_is_left_out(params: Vs30Parameters) -> None
         tests_refused=0,
         tests_with_n_50_or_more=0,
         tests_with_n_zero=0,
+        tests_with_n_zero_not_used=0,
         tests_unusable=5,
         tests_in_gravel=0,
         tests_in_other_soil=0,
@@ -1592,6 +1596,8 @@ def test_a_test_with_an_n_of_0_takes_kwaks_push_model_and_no_brandenberg_vs(
 
     assert (row.readings_used, row.readings_left_out) == (5, 0)
     assert row.tests_with_n_zero == 2
+    # Without a log the tests are clay, where a sampler can sink.
+    assert row.tests_with_n_zero_not_used == 0
     assert row.tests_unusable == 0
     assert FAILED not in {estimate.outcome for estimate in estimates}
     depth_m = np.array([test.depth_m for test in tests])
@@ -1624,6 +1630,170 @@ def test_a_test_with_an_n_of_0_takes_kwaks_push_model_and_no_brandenberg_vs(
     assert {row.readings_used for row in rows_of(estimates, "brandenberg_2010")} == {3}
     for name in SPT_CORRELATIONS:
         assert by_method(rows_of(estimates, name))[BOORE_2004].outcome == ESTIMATED
+
+
+# The materials where a sampler can sink under its own weight, and where it
+# cannot (the user's decision of 4 December 2026): written out here, not
+# taken from the code.
+CAN_SINK = {"sand", "silt", "clay", "ash", "peat", "topsoil"}
+CANNOT_SINK = {
+    "gravel",
+    "cobbles",
+    "boulders",
+    "sandstone",
+    "siltstone",
+    "basalt",
+    "asphalt",
+    "concrete",
+}
+
+
+def vs_of_each_test(
+    name: str,
+    tests: tuple[SptTest, ...],
+    soils: list[str],
+    layers: list[spt.Layer],
+    params: Vs30Parameters,
+    *,
+    water_depth_m: float,
+) -> np.ndarray:
+    """The Vs of an SPT correlation at each test, each given the soil named.
+
+    By the package's own N60, stress and correlations, with the default
+    energy ratio (75 %) and diameter (150 mm); a test with an N of 0 has no
+    Vs by Brandenberg et al. (2010).
+    """
+    vs_m_per_s = []
+    for test, soil in zip(tests, soils, strict=True):
+        assert test.n_value is not None
+        n60 = spt.n60(
+            test.n_value,
+            test.depth_m,
+            energy_ratio_percent=75.0,
+            borehole_diameter_mm=150.0,
+        )
+        stress = spt.effective_stress_at_kpa(
+            test.depth_m + OFFSET_M,
+            layers,
+            water_depth_m=water_depth_m,
+            unit_weights=params.soil_unit_weights_kn_per_m3,
+        )
+        if name == "kwak_2015":
+            vs_m_per_s.append(
+                spt_correlations.kwak_2015(
+                    n60, test.n_value, stress, spt.KWAK_GROUP_OF[soil]
+                )
+            )
+        elif test.n_value == 0:
+            vs_m_per_s.append(math.nan)
+        else:
+            vs_m_per_s.append(
+                spt_correlations.brandenberg_2010(
+                    n60, stress, spt.BRANDENBERG_GROUP_OF[soil]
+                )
+            )
+    return np.array(vs_m_per_s)
+
+
+def test_a_zero_where_no_sampler_sinks_is_no_count_and_one_in_silt_is_kwaks_push(
+    params: Vs30Parameters,
+) -> None:
+    """Gravel to 5 m, silt to 10 m, sandstone to 20 m; a zero in each.
+
+    The zeros in the gravel and the sandstone are taken as no count: left out
+    of both correlations, and of the tests used. Those in the silt take
+    Kwak's model for a sampler that sank with no blow (Table 4), and are left
+    out of Brandenberg's profile as before.
+    """
+    layers = soil_log(
+        (0.0, "gravel", 5.0), (5.0, "silt", 10.0), (10.0, "sandstone", 20.0)
+    )
+    tests = (
+        SptTest(1.5, 10.0, None),
+        SptTest(3.0, 0.0, None),  # gravel: no count
+        SptTest(4.5, 12.0, None),
+        SptTest(6.0, 0.0, None),  # silt: the push
+        SptTest(7.5, 8.0, None),
+        SptTest(9.0, 0.0, None),  # silt: the push
+        SptTest(10.5, 30.0, None),
+        SptTest(12.0, 0.0, None),  # sandstone: no count
+        SptTest(13.5, 40.0, None),
+    )
+    borehole = borehole_of(*tests, layers=layers, measured_water_depth_m=2.0)
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert (row.readings_used, row.readings_left_out) == (7, 2)
+    assert (row.tests_with_n_zero, row.tests_with_n_zero_not_used) == (4, 2)
+    assert row.tests_unusable == 0
+    # The counts of the tests used leave out the two zeros that are no count.
+    assert (row.tests_in_gravel, row.tests_in_other_soil) == (2, 2)
+    assert row.deepest_reading_m == 13.5
+    used = tuple(test for test in tests if test.depth_m not in (3.0, 12.0))
+    soils = ["gravel", "gravel", "silt", "silt", "silt", "sandstone", "sandstone"]
+    depth_m = np.array([test.depth_m for test in used])
+    for name in SPT_CORRELATIONS:
+        vs_m_per_s = vs_of_each_test(
+            name, used, soils, layers, params, water_depth_m=2.0
+        )
+        assert_close(rows_of(estimates, name), expected_of(name, depth_m, vs_m_per_s))
+        assert by_method(rows_of(estimates, name))[BOORE_2004].outcome == ESTIMATED
+    assert {row.readings_used for row in rows_of(estimates, "kwak_2015")} == {7}
+    assert {row.readings_used for row in rows_of(estimates, "brandenberg_2010")} == {5}
+
+
+@pytest.mark.parametrize("soil", sorted(CAN_SINK | CANNOT_SINK))
+def test_kwaks_push_is_taken_only_where_a_sampler_can_sink(
+    params: Vs30Parameters, soil: str
+) -> None:
+    tests = (
+        SptTest(1.5, 10.0, None),
+        SptTest(3.0, 0.0, None),
+        SptTest(4.5, 10.0, None),
+    )
+    borehole = borehole_of(*tests, layers=soil_log((0.0, soil)))
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    sinks = soil in CAN_SINK
+    assert row.tests_with_n_zero == 1
+    assert row.tests_with_n_zero_not_used == (0 if sinks else 1)
+    assert (row.readings_used, row.readings_left_out) == ((3, 0) if sinks else (2, 1))
+    assert {e.readings_used for e in rows_of(estimates, "kwak_2015")} == {
+        3 if sinks else 2
+    }
+    assert {e.readings_used for e in rows_of(estimates, "brandenberg_2010")} == {2}
+
+
+def test_a_zero_outside_the_log_takes_the_material_that_stands_for_it(
+    params: Vs30Parameters,
+) -> None:
+    """As every other rule of the step: the first layer's above it, the last's below.
+
+    A zero above a log that begins in gravel is no count; one below a log
+    that ends in silt is Kwak's push.
+    """
+    layers = soil_log((1.0, "gravel", 4.0), (4.0, "silt", 6.0))
+    tests = (
+        SptTest(0.5, 0.0, None),  # above the log: gravel, no count
+        SptTest(2.0, 10.0, None),
+        SptTest(5.0, 12.0, None),
+        SptTest(7.0, 0.0, None),  # below the log: silt, the push
+        SptTest(8.0, 9.0, None),
+    )
+    borehole = borehole_of(*tests, layers=layers, measured_water_depth_m=2.0)
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert (row.tests_with_n_zero, row.tests_with_n_zero_not_used) == (2, 1)
+    assert (row.readings_used, row.readings_left_out) == (4, 1)
+    # Below the log, 7 and 8 m; the zero above it is no count, and not counted.
+    assert row.tests_outside_the_log == 2
+    assert {e.readings_used for e in rows_of(estimates, "kwak_2015")} == {4}
+    assert {e.profile_top_m for e in rows_of(estimates, "kwak_2015")} == {2.0}
 
 
 def test_a_borehole_with_no_test_gives_its_six_rows(params: Vs30Parameters) -> None:

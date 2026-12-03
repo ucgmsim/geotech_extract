@@ -81,7 +81,9 @@ class TestsChosen:
     n_50_or_more : int
         Tests used whose own N, before the limit, was 50 or more.
     n_zero : int
-        Tests used whose N is 0: the sampler sank with no blow.
+        Tests used whose N is 0: the sampler sank with no blow. The
+        estimates leave out those whose soil lets no sampler sink
+        (``spt.SAMPLER_CANNOT_SINK``), which is not known here.
     unusable : int
         Tests left out for no N and no refusal, an N below 0 or NaN, or a
         depth that is not finite and above 0.
@@ -299,7 +301,8 @@ def tests_chosen(tests: Sequence[SptTest], parameters: Vs30Parameters) -> TestsC
     The rules for one test, in order: a depth that is not finite and above 0
     makes it unusable; any non-empty refusal text counts it at the refused-test
     N; no N makes it unusable; an N of 0 stands and is counted (Kwak et al.
-    2015 have a model for it, Brandenberg et al. 2010 none); an N below 0 or
+    2015 have a model for it, Brandenberg et al. 2010 none; the estimates
+    take it as no count where the soil lets no sampler sink); an N below 0 or
     NaN makes it unusable; otherwise its N stands, limited to the largest N
     used. The tests used are sorted by depth, equal depths keeping the order
     given.

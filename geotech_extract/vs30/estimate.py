@@ -30,7 +30,9 @@ reason (``reason_of_a_deep_start``, ``reason_of_a_wide_gap``), and keeps the
 figures of its profile. A value at a limit is within it; ``inf`` is no limit.
 """
 
+import dataclasses
 import functools
+import itertools
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -244,7 +246,7 @@ class InputRow:
         A sounding's readings kept; a borehole's tests used.
     readings_left_out : int
         A sounding's readings not kept; a borehole's tests left out (those
-        of ``tests_unusable``).
+        of ``tests_unusable`` and of ``tests_with_n_zero_not_used``).
     readings_with_default_unit_weight : int | None
         Of a sounding: the readings kept that were given the default unit
         weight.
@@ -258,8 +260,15 @@ class InputRow:
     tests_with_n_50_or_more : int | None
         Of a borehole: the tests used whose own N was 50 or more.
     tests_with_n_zero : int | None
-        Of a borehole: the tests used whose N is 0, which have a Vs by Kwak
-        et al. (2015) and none by Brandenberg et al. (2010).
+        Of a borehole: the tests whose N is 0. Where a sampler can sink they
+        are used, and have a Vs by Kwak et al. (2015) and none by
+        Brandenberg et al. (2010); where it cannot, they are those of
+        ``tests_with_n_zero_not_used``.
+    tests_with_n_zero_not_used : int | None
+        Of a borehole: the tests whose N is 0 that stand in a soil type
+        through which no sampler sinks under its own weight
+        (``spt.SAMPLER_CANNOT_SINK``): such a zero is taken as no count, and
+        the test is left out.
     tests_unusable : int | None
         Of a borehole: the tests left out for no N and no refusal, or no
         depth above 0.
@@ -300,6 +309,7 @@ class InputRow:
     tests_refused: int | None
     tests_with_n_50_or_more: int | None
     tests_with_n_zero: int | None
+    tests_with_n_zero_not_used: int | None
     tests_unusable: int | None
     tests_in_gravel: int | None
     tests_in_other_soil: int | None
@@ -429,6 +439,7 @@ def estimates_of_a_sounding(
         tests_refused=None,
         tests_with_n_50_or_more=None,
         tests_with_n_zero=None,
+        tests_with_n_zero_not_used=None,
         tests_unusable=None,
         tests_in_gravel=None,
         tests_in_other_soil=None,
@@ -461,7 +472,14 @@ def estimates_of_a_borehole(
     refused test, counted at the refused test's N, takes their refusal row,
     and a test with an N of 0 their model for a sampler that sank with no
     blow (Table 4). Brandenberg et al. (2010) have no value at an N of 0:
-    such a test is left out of their profile, and is no failure.
+    such a test is left out of their profile, and is no failure. An N of 0
+    is taken as a sampler that sank only where the soil type that stands
+    for the test lets one sink under its own weight
+    (``spt.SAMPLER_CAN_SINK``; clay where there is no log). Elsewhere
+    (``spt.SAMPLER_CANNOT_SINK``) the zero is taken as no count, and the
+    test is left out, of both correlations and of the tests used, as a
+    test with no N is: counted in ``tests_with_n_zero_not_used`` and
+    ``readings_left_out``, not in ``tests_unusable``.
 
     Parameters
     ----------
@@ -492,6 +510,9 @@ def estimates_of_a_borehole(
         if borehole.layers
         else _WITHOUT_A_LOG
         for depth_m in chosen.depth_m
+    )
+    chosen, places, zeros_not_used = _without_a_zero_where_no_sampler_sinks(
+        chosen, places
     )
     depth_m = np.array(chosen.depth_m, dtype=float)
     estimates = tuple(
@@ -527,13 +548,14 @@ def estimates_of_a_borehole(
         borehole_diameter_mm=float(diameter.value),
         borehole_diameter_origin=diameter.origin,
         readings_used=len(chosen.depth_m),
-        readings_left_out=chosen.unusable,
+        readings_left_out=chosen.unusable + zeros_not_used,
         readings_with_default_unit_weight=None,
         readings_without_pore_pressure=None,
         deepest_reading_m=max(chosen.depth_m, default=None),
         tests_refused=chosen.refused,
         tests_with_n_50_or_more=chosen.n_50_or_more,
         tests_with_n_zero=chosen.n_zero,
+        tests_with_n_zero_not_used=zeros_not_used,
         tests_unusable=chosen.unusable,
         tests_in_gravel=sum(place.soil_type == spt.GRAVEL for place in places),
         tests_in_other_soil=sum(place.soil_type not in _FOUR_SOILS for place in places),
@@ -634,6 +656,47 @@ def limit_as_set(limit_m: float) -> str:
     return str(int(limit_m)) if limit_m.is_integer() else repr(limit_m)
 
 
+def _without_a_zero_where_no_sampler_sinks(
+    chosen: TestsChosen, places: tuple[spt.PlaceInTheLog, ...]
+) -> tuple[TestsChosen, tuple[spt.PlaceInTheLog, ...], int]:
+    """Leave out each test whose N of 0 stands in ground no sampler sinks through.
+
+    A sampler that sinks with no blow, N = 0, is Kwak et al.'s push (Table
+    4, p. 1925). Through a soil type of ``spt.SAMPLER_CANNOT_SINK`` none
+    sinks under its own weight: such a zero is taken as no count, and the
+    test is left out as a test with no N is.
+
+    Parameters
+    ----------
+    chosen : TestsChosen
+        The tests used and the N that stands for each.
+    places : tuple[spt.PlaceInTheLog, ...]
+        The place in the log, and the soil taken, of each of them.
+
+    Returns
+    -------
+    tuple[TestsChosen, tuple[spt.PlaceInTheLog, ...], int]
+        The tests used and their places without those tests, in the order
+        given; and how many were left out. The counts of ``chosen`` are
+        kept: ``n_zero`` counts every test whose N is 0.
+    """
+    kept = [
+        n_value != 0 or place.soil_type in spt.SAMPLER_CAN_SINK
+        for n_value, place in zip(chosen.n_value, places, strict=True)
+    ]
+    if all(kept):
+        return chosen, places, 0
+    return (
+        dataclasses.replace(
+            chosen,
+            depth_m=tuple(itertools.compress(chosen.depth_m, kept)),
+            n_value=tuple(itertools.compress(chosen.n_value, kept)),
+        ),
+        tuple(itertools.compress(places, kept)),
+        kept.count(False),
+    )
+
+
 def _readings_of(
     sounding: Sounding,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -710,7 +773,8 @@ def _kwak_vs(n60: float, n_value: float, stress_kpa: float, soil_type: str) -> f
         The test's N60.
     n_value : float
         The N that stands for the test, which chooses Kwak's model: Table 4
-        for an N of 0, else a row of Table 3.
+        for an N of 0 (a test whose zero is no count is not given here),
+        else a row of Table 3.
     stress_kpa : float
         The vertical effective stress at the test.
     soil_type : str

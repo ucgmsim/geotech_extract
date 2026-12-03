@@ -190,6 +190,39 @@ def test_brandenbergs_groups() -> None:
     assert {spt.BRANDENBERG_GROUP_OF[soil] for soil in others} == {"clay"}
 
 
+def test_every_soil_type_is_one_a_sampler_can_sink_in_or_one_it_cannot() -> None:
+    """A material added to the database later cannot fall through the rule."""
+    can, cannot = spt.SAMPLER_CAN_SINK, spt.SAMPLER_CANNOT_SINK
+
+    for soil in shape.SOIL_TYPES:
+        assert (soil in can) + (soil in cannot) == 1, soil
+    assert set(can) | set(cannot) == set(shape.SOIL_TYPES)
+    assert len(set(can)) == len(can)
+    assert len(set(cannot)) == len(cannot)
+
+
+def test_the_materials_a_sampler_can_sink_in_under_its_own_weight() -> None:
+    """The user's decision of 4 December 2026: Kwak's push model only there.
+
+    Kwak et al. (2015), Table 4 (p. 1925): a test whose sampler sank with no
+    blow (N = 0). No sampler sinks so through gravel (Kwak's gravel group:
+    gravel, cobbles, boulders), rock, asphalt or concrete.
+    """
+    assert spt.SAMPLER_CAN_SINK == ("sand", "silt", "clay", "ash", "peat", "topsoil")
+    assert spt.SAMPLER_CANNOT_SINK == (
+        "gravel",
+        "cobbles",
+        "boulders",
+        "sandstone",
+        "siltstone",
+        "basalt",
+        "asphalt",
+        "concrete",
+    )
+    # A borehole without a log is taken as clay, where a sampler can sink.
+    assert spt.CLAY in spt.SAMPLER_CAN_SINK
+
+
 def test_the_group_tables_cannot_be_changed() -> None:
     with pytest.raises(TypeError):
         spt.KWAK_GROUP_OF["fill"] = "fill"  # ty: ignore[invalid-assignment]

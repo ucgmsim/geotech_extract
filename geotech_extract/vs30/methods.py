@@ -12,6 +12,8 @@ that a reader of an estimate should know.
 
 from dataclasses import dataclass
 
+from geotech_extract.vs30 import spt
+
 CPT_TO_VS = "cpt to vs"
 SPT_TO_VS = "spt to vs"
 VS_TO_VS30 = "vs to vs30"
@@ -53,6 +55,22 @@ class Method:
     checked_against: str
     valid_range: str
     note: str
+
+
+def either(names: tuple[str, ...]) -> str:
+    """Write names as a list of which any one may be meant.
+
+    Parameters
+    ----------
+    names : tuple[str, ...]
+        Two or more names.
+
+    Returns
+    -------
+    str
+        The names separated by commas, the last after ``or``.
+    """
+    return f"{', '.join(names[:-1])} or {names[-1]}"
 
 
 _ANDRUS_2007 = (
@@ -285,7 +303,13 @@ METHODS: tuple[Method, ...] = (
         "that setting is 50 or more. A test with an N of 0, whose sampler sank "
         "with no blow (N = 0), takes the paper's model for that case (Table 4, "
         "one row for all groups), in which Vs depends on the effective stress "
-        f"alone. Fitted to Japanese K-NET sites. {_N60}",
+        "alone, where the soil type that stands for it lets a sampler sink under "
+        f"its own weight: {either(spt.SAMPLER_CAN_SINK)}, or a borehole without "
+        f"a log (clay). Where it is {either(spt.SAMPLER_CANNOT_SINK)}, no "
+        "sampler sinks so: the zero is taken as no count, and the test is left "
+        "out of this correlation as of Brandenberg et al. (2010) "
+        "(vs30_input.tests_with_n_zero_not_used). Fitted to Japanese K-NET "
+        f"sites. {_N60}",
     ),
     Method(
         "direct",

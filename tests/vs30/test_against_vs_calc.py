@@ -36,9 +36,22 @@ correlations: the old code never sets its pore pressure (the audit, section
 states by itself.
 
 Two inputs the old batch left out are now used, and recorded as such: an SPT
-test with an N of 0, which Kwak et al. (2015) give their model for a sampler
-that sank with no blow; and a CPT reading without fs, which the Cooper Marl
-equation of Andrus et al. (2007) takes and the others cannot.
+test with an N of 0 where a sampler can sink under its own weight (sand,
+silt, clay, ash, peat or topsoil, or a borehole without a log, taken as
+clay), which Kwak et al. (2015) give their model for a sampler that sank
+with no blow; and a CPT reading without fs, which the Cooper Marl equation
+of Andrus et al. (2007) takes and the others cannot. An N of 0 in gravel,
+cobbles, boulders, sandstone, siltstone, basalt, asphalt or concrete, through
+which no sampler sinks so, the new code takes as no count and leaves out
+(the user's decision of 4 December 2026), as the old code left out every
+zero: there the two agree again, which
+``test_a_zero_where_no_sampler_sinks_is_left_out_by_both_codes`` records.
+
+The new code withholds an estimate whose profile starts deep or has a wide
+gap (``max_profile_start_m``, ``max_profile_gap_m``; 4 December 2026), which
+the old code never did. The comparisons here are of the correlations and of
+``profile``, where no such limit acts; where an estimate of the new code is
+compared, both limits are inf.
 
 Not compared, because the old code has nothing to compare with:
 
@@ -54,6 +67,7 @@ Not compared, because the old code has nothing to compare with:
 
 import ast
 import copy
+import dataclasses
 import functools
 import importlib
 import math
@@ -69,8 +83,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from geotech_extract.config import load_defaults
+from geotech_extract.parameters import vs30_parameters
 from geotech_extract.vs30 import cone, cone_correlations, profile, spt, spt_correlations
-from tests.vs30.making import default_unit_weights, soil_log, uniform_sounding
+from geotech_extract.vs30.estimate import estimates_of_a_borehole
+from geotech_extract.vs30.inputs import SptTest
+from tests.vs30.making import (
+    borehole_of,
+    default_unit_weights,
+    soil_log,
+    uniform_sounding,
+)
 
 OLD_CODE_FOLDER = os.environ.get("GEX_VS_CALC_DIR", "")
 
@@ -1156,6 +1179,66 @@ def test_an_n_of_0_is_left_out_by_the_old_code_and_used_by_the_new(
         ) == pytest.approx(math.exp(4.537 + 0.033 * math.log(stress_kpa)), rel=1e-12)
         with pytest.raises(ValueError, match="N60"):
             spt_correlations.brandenberg_2010(n60, stress_kpa, "clay")
+
+
+def test_a_zero_where_no_sampler_sinks_is_left_out_by_both_codes(
+    old: SimpleNamespace,
+) -> None:
+    # vs_calc skips every test whose N60 is not above 0 (the audit, sections
+    # 13 and 21). The new code takes an N of 0 as no count where the soil
+    # that stands for the test lets no sampler sink under its own weight
+    # (spt.SAMPLER_CANNOT_SINK; the user's decision of 4 December 2026), and
+    # leaves the test out of both correlations: a zero in the gravel and one
+    # in the sandstone here. The two codes then make their profiles of the
+    # same tests. With both limits on a profile inf, as the old code has none.
+    borehole = MadeUpBorehole(
+        "an N of 0 in gravel at 3 m and in sandstone at 7.5 m",
+        np.array([1.5, 3.0, 4.5, 6.0, 7.5, 9.0, 10.5]),
+        np.array([10.0, 0.0, 12.0, 15.0, 0.0, 30.0, 35.0]),
+        np.array([0.0, 5.0]),
+        ("gravel", "sandstone"),
+        11.5,
+        2.0,
+        75.0,
+        150.0,
+    )
+    old_spt = old_borehole(old, borehole, with_log=True)
+    _, _, old_depth, _ = old.brandenberg_2010(old_spt)
+    _, _, old_kwak_depth, _ = old.kwak_2015(old_spt)
+    no_limits = dataclasses.replace(
+        vs30_parameters(load_defaults()["parameters"]),
+        max_profile_start_m=math.inf,
+        max_profile_gap_m=math.inf,
+    )
+    tests = [
+        SptTest(depth_m, n_value, None)
+        for depth_m, n_value in zip(
+            borehole.depth_m.tolist(), borehole.n_value.tolist(), strict=True
+        )
+    ]
+
+    row, estimates = estimates_of_a_borehole(
+        borehole_of(
+            *tests,
+            layers=log_of(borehole),
+            energy_ratio_percent=borehole.energy_ratio_percent,
+            diameter_mm=borehole.diameter_mm,
+            measured_water_depth_m=borehole.water_depth_m,
+        ),
+        no_limits,
+    )
+
+    kept = [1.5, 4.5, 6.0, 9.0, 10.5]
+    assert np.asarray(old_depth).tolist() == kept
+    assert np.asarray(old_kwak_depth).tolist() == kept
+    assert (row.tests_with_n_zero, row.tests_with_n_zero_not_used) == (2, 2)
+    assert (row.readings_used, row.readings_left_out) == (len(kept), 2)
+    for made in estimates:
+        assert (made.readings_used, made.profile_top_m, made.profile_depth_m) == (
+            len(kept),
+            kept[0],
+            kept[-1],
+        ), made.vs_method
 
 
 # The size of Kwak's difference over the domain of the made-up tests: N60 of

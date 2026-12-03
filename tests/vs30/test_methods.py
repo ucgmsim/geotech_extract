@@ -160,6 +160,15 @@ def test_a_test_with_an_n_of_0_takes_kwaks_model_and_no_brandenbergs() -> None:
 
     assert "not used" not in notes["kwak_2015"]
     assert "Table 4" in notes["kwak_2015"]
+    # Only where a sampler can sink under its own weight (the user's
+    # decision of 4 December 2026); elsewhere the zero is no count.
+    assert "sand, silt, clay, ash, peat or topsoil" in notes["kwak_2015"]
+    assert (
+        "gravel, cobbles, boulders, sandstone, siltstone, basalt, asphalt or "
+        "concrete" in notes["kwak_2015"]
+    )
+    assert "no count" in notes["kwak_2015"]
+    assert "tests_with_n_zero_not_used" in notes["kwak_2015"]
     assert "N of 0" in notes["brandenberg_2010"]
     assert "left out" in notes["brandenberg_2010"]
     assert "raises its Vs30" in notes["brandenberg_2010"]

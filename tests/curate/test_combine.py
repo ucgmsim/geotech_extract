@@ -448,6 +448,15 @@ def test_with_estimates_the_four_tables_are_those_of_the_estimates_file(
         with_vs30, "select test_kind, count(*) from vs30_input group by 1"
     ) == [("cpt", 2)]
     assert _query(with_vs30, "select count(*) from vs30_estimate")[0][0] > 0
+    # The limits on a profile the run used, and the count of the zeros where
+    # no sampler sinks, are carried with the rest.
+    assert _query(
+        with_vs30, "select max_profile_start_m, max_profile_gap_m from vs30_run"
+    ) == [(3.0, 5.0)]
+    assert _query(with_vs30, "select tests_with_n_zero_not_used from vs30_input") == [
+        (None,),
+        (None,),
+    ]
     connection = sqlite3.connect(with_vs30)
     try:
         tables = vs30_shape.tables_of(vs30_shape.COMBINED_WITH_VS30)
@@ -612,11 +621,11 @@ def test_estimates_that_name_a_test_the_curated_database_does_not_hold_are_refus
         " hammer_energy_ratio_origin, borehole_diameter_mm,"
         " borehole_diameter_origin, readings_used, readings_left_out,"
         " tests_refused, tests_with_n_50_or_more, tests_with_n_zero,"
-        " tests_unusable, tests_in_gravel, tests_in_other_soil,"
-        " tests_in_layer_of_several_soils, tests_in_a_gap_of_the_log,"
-        " tests_outside_the_log, has_soil_log) values ('borehole',"
-        f" {first}, {record_id}, 2.0, 'default', 60.0, 'default', 100.0,"
-        " 'default', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
+        " tests_with_n_zero_not_used, tests_unusable, tests_in_gravel,"
+        " tests_in_other_soil, tests_in_layer_of_several_soils,"
+        " tests_in_a_gap_of_the_log, tests_outside_the_log, has_soil_log)"
+        f" values ('borehole', {first}, {record_id}, 2.0, 'default', 60.0,"
+        " 'default', 100.0, 'default', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
     )
     with pytest.raises(combine.CombineError, match=f"borehole {first}"):
         combine.combine(
