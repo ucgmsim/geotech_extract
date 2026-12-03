@@ -1,5 +1,6 @@
 """Every value read beside a test goes into the new shape, with where it was read."""
 
+import itertools
 import sqlite3
 from pathlib import Path
 
@@ -761,3 +762,36 @@ def test_the_dilatometer_stage_writes_the_columns_the_findings_are_read_by() -> 
     from geotech_extract.dilatometer.run import FINDINGS_COLUMNS
 
     assert list(FINDINGS_COLUMNS) == DILATOMETER_COLUMNS
+
+
+def test_a_finding_is_written_under_the_next_id_of_its_load(
+    connection: sqlite3.Connection,
+) -> None:
+    ids = itertools.count(41)
+    finding = (10_000_001, "cpt", "a.xls", "Header", 3, 0, "predrill depth", 1.2,
+               "stated", "Predrill:", "1.2", None)  # fmt: skip
+
+    assert findings._add(connection, ids, finding) == 41
+    assert findings._add(connection, ids, (10_000_002, *finding[1:])) == 42
+    assert next(ids) == 43
+    assert connection.execute(
+        "select finding_id, record_id, source_sheet, value from finding order by 1"
+    ).fetchall() == [(41, 10_000_001, "Header", 1.2), (42, 10_000_002, "Header", 1.2)]
+
+
+@pytest.mark.parametrize(
+    ("cells", "where"),
+    [
+        (
+            {"file_name": "a.xls", "sheet_name": "Header ", "row": "15", "column": "0"},
+            ("a.xls", "Header ", 15, 0),
+        ),
+        # A file without sheets, and a label of no known place.
+        ({"file_name": "a.csv", "sheet_name": "", "row": "", "column": ""}, ("a.csv", None, None, None)),
+        ({"file_name": "007", "sheet_name": "NA", "row": "3.0", "column": "2"}, ("007", "NA", 3, 2)),
+    ],
+)  # fmt: skip
+def test_where_a_finding_was_read_is_its_file_sheet_and_place_as_written(
+    cells: dict[str, str], where: tuple
+) -> None:
+    assert findings._where(cells) == where

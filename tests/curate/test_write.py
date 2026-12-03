@@ -10,8 +10,8 @@ import pytest
 from geotech_extract.curate import write
 from geotech_extract.curate.boreholes import Parts
 from geotech_extract.curate.state import Merged, State
-from geotech_extract.db import schema
-from tests.curate.making import DEPTHS, Extracted, trace
+from geotech_extract.db import schema, shape
+from tests.curate.making import BUILD, DEPTHS, Extracted, trace
 
 RUN = {
     "started_at": "2026-11-27T01:02:03Z",
@@ -679,3 +679,56 @@ def test_what_a_velocity_profile_says_of_its_file_is_copied(case: Case) -> None:
         ("s.xlsx", "S", "file of the investigation", None),
         ("SDMT_7_AGS01.ags", "DMTT", "AGS file", "SDMT-01, test 1"),
     ]
+
+
+_READINGS_OF = {
+    "velocity_profile": "velocity_reading",
+    "dilatometer": "dilatometer_reading",
+}
+
+
+@pytest.mark.parametrize("kind", list(_READINGS_OF))
+def test_the_standing_tests_of_a_kind_are_copied_under_their_record_now(
+    case: Case, kind: str
+) -> None:
+    stands, merged = case.extracted.record(7), case.extracted.record(8)
+    made = (
+        case.extracted.profile
+        if kind == "velocity_profile"
+        else case.extracted.dilatometer
+    )
+    reading = (
+        [(1.5, 180.0), (2.5, 210.0)]
+        if kind == "velocity_profile"
+        else [(0.2, 120.0, 310.0, None, 125.0, 270.0, None)]
+    )
+    own = made(stands, "a.xlsx", reading)
+    folded = made(stands, "b.xlsx", reading)
+    moved = made(merged, "c.xlsx", reading)
+    state = case.state
+    state.fold((kind, folded), own, "same test in a merged record", {})
+    state.merge(merged, stands, "identical readings", {})
+    tests = (
+        state.picture.profiles
+        if kind == "velocity_profile"
+        else state.picture.dilatometers
+    )
+    case.extracted.connection.commit()
+    schema.create(case.database, shape.CURATED, BUILD)
+    connection = sqlite3.connect(case.database)
+    connection.execute("ATTACH DATABASE ? AS source", (str(case.extracted.path),))
+
+    write._copy_standing(connection, state, kind, tests, _READINGS_OF[kind])
+
+    key = shape.kind_of_test(kind).id_column
+    assert connection.execute(
+        f"select {key}, record_id from main.{kind} order by 1"
+    ).fetchall() == [(own, stands), (moved, stands)]
+    assert connection.execute(
+        f"select {key}, count(*) from main.{_READINGS_OF[kind]} group by 1 order by 1"
+    ).fetchall() == [(own, len(reading)), (moved, len(reading))]
+    # The ids that stand are left for what is copied after (the links).
+    assert connection.execute(
+        f"select * from temp.standing_{kind} order by 1"
+    ).fetchall() == [(own, stands), (moved, stands)]
+    connection.close()

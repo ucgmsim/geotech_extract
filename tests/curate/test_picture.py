@@ -1,6 +1,8 @@
 """What curation reads of the as-extracted database."""
 
 import math
+from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -412,3 +414,50 @@ def test_the_dilatometer_tests_are_in_the_order_of_the_source(
         "DMT_7_Raw10.xlsx",
         "DMT_8_Raw01.xlsx",
     ]
+
+
+def test_a_cache_keeps_what_was_used_last_up_to_its_bound() -> None:
+    cache: OrderedDict[int, tuple] = OrderedDict()
+    made: list[int] = []
+
+    def make(key: int) -> Callable[[], tuple]:
+        return lambda: (made.append(key), (key,))[1]
+
+    assert picture._kept(cache, 1, 2, make(1)) == (1,)
+    picture._kept(cache, 2, 2, make(2))
+    # A key that is used again is the last to go.
+    assert picture._kept(cache, 1, 2, make(1)) == (1,)
+    picture._kept(cache, 3, 2, make(3))
+
+    assert list(cache) == [1, 3]
+    assert made == [1, 2, 3]
+    picture._kept(cache, 2, 2, make(2))
+    assert made == [1, 2, 3, 2]
+    # Something kept that is empty is kept: only what is missing is made.
+    picture._kept(cache, 9, 2, lambda: ())
+    assert picture._kept(cache, 9, 2, lambda: pytest.fail("made again")) == ()
+
+
+def test_the_readings_keep_no_more_traces_and_tests_than_their_bounds(
+    extracted: Extracted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(picture, "_TRACES_KEPT", 1)
+    monkeypatch.setattr(picture, "_TESTS_KEPT", 1)
+    record = extracted.record(7)
+    first = extracted.sounding(record, "a.csv", None, trace(DEPTHS))
+    second = extracted.sounding(record, "b.csv", None, trace(DEPTHS))
+    hole = extracted.borehole(record, "AGS", tests=[(1.5, "12")])
+    other = extracted.borehole(record, "PDF", tests=[(1.5, "12")])
+    readings = extracted.readings()
+    for cpt in (first, second):
+        readings.trace(cpt)
+    for borehole in (hole, other):
+        readings.tests(borehole)
+    extracted.connection.execute("delete from cpt_reading")
+    extracted.connection.execute("delete from spt_test")
+
+    # The last of each is kept; the one before was let go and is read anew.
+    assert len(readings.trace(second)) == len(DEPTHS)
+    assert len(readings.trace(first)) == 0
+    assert readings.tests(other) == [(1.5, 12.0, None, None)]
+    assert readings.tests(hole) == []

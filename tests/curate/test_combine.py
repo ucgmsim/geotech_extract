@@ -790,3 +790,31 @@ def test_a_file_is_attached_for_a_block_and_left_attached_when_it_raises(
     # As before: the error reaches the caller, which closes the connection.
     assert "source" in attached()
     connection.close()
+
+
+def test_the_first_row_of_a_query_of_the_estimates_is_in_the_order_of_their_key() -> (
+    None
+):
+    connection = sqlite3.connect(":memory:")
+    connection.execute("create table vs30_input (test_kind text, test_id integer)")
+    select = (
+        "SELECT i.test_kind, i.test_id FROM main.vs30_input i"
+        " WHERE i.test_kind IN (?, ?)"
+    )
+
+    assert combine._first_and_count(connection, select) is None
+    connection.executemany(
+        "insert into vs30_input values (?, ?)",
+        [
+            ("cpt", 20_000_005),
+            ("borehole", 30_000_002),
+            ("cpt", 20_000_001),
+            ("other", 1),
+        ],
+    )
+    # By kind, then id; and the count of every row the query gives.
+    assert combine._first_and_count(connection, select) == (
+        ("borehole", 30_000_002),
+        3,
+    )
+    connection.close()

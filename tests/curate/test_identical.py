@@ -1,5 +1,7 @@
 """Records that hold the same readings become one record."""
 
+from typing import Any
+
 import pytest
 
 from geotech_extract.curate import identical, survivor
@@ -8,8 +10,10 @@ from geotech_extract.curate.state import State
 from tests.curate.making import (
     DEPTHS,
     Traces,
+    a_dilatometer,
     a_hole,
     a_picture,
+    a_profile,
     a_record,
     a_sheet,
     trace,
@@ -17,6 +21,7 @@ from tests.curate.making import (
 
 A, B, C, D = 10_000_001, 10_000_002, 10_000_003, 10_000_004
 DEEP = [round(0.1 * step, 2) for step in range(1, 81)]
+RULE = "identical readings"
 SAME_BOREHOLE = {"max_distance_m": 1000.0, "min_readings": 2}
 LOG = [(1.5, 12.0, None, None), (3.0, 20.0, None, None), (4.5, 50.0, None, "N=50+")]
 
@@ -382,3 +387,105 @@ def test_borehole_records_without_a_place_are_listed_and_not_merged() -> None:
     [row] = not_merged
     assert row["reason"] == "one of the two has no place"
     assert row["distance_m"] is None
+
+
+_SAME = ((0.5, 150.0, 300.0, None, 150.0, 290.0, None),)
+_OTHER = ((0.7, 160.0, 320.0, None, 160.0, 300.0, None),)
+_OF_A_KIND = {
+    "velocity_profile": lambda number, record, file, readings, source_kind: a_profile(
+        number, record, file, readings, source_kind=source_kind
+    ),
+    "dilatometer": lambda number, record, file, readings, source_kind: a_dilatometer(
+        number, record, file, readings, source_kind=source_kind
+    ),
+}
+
+
+def _copies(kind: str, *tests: tuple) -> State:
+    """Records A and B, each test given as (id, record, file, readings, source kind)."""
+    made: list[Any] = [_OF_A_KIND[kind](*test) for test in tests]
+    records = [a_record(A), a_record(B)]
+    if kind == "velocity_profile":
+        return State(a_picture(records, profiles=made))
+    return State(a_picture(records, dilatometers=made))
+
+
+@pytest.mark.parametrize("kind", list(_OF_A_KIND))
+def test_of_the_copies_in_a_record_the_file_of_the_investigation_and_the_own_stand(
+    kind: str,
+) -> None:
+    state = _copies(
+        kind,
+        (1, A, "a.ags", _SAME, "AGS file"),
+        (2, A, "b.xlsx", _SAME, "file of the investigation"),
+        (3, A, "c.xlsx", _OTHER, "file of the investigation"),
+        (4, B, "d.xlsx", _SAME, "file of the investigation"),
+    )
+    state.merge(B, A, RULE, {})
+
+    identical.fold_copies(
+        state, kind, lambda test: test.readings, "same test in one record, by kind"
+    )
+
+    assert state.tests_of(A, kind) == [(kind, 2), (kind, 3)]
+    # The other copy of a file of the investigation came by a merge.
+    assert (state.folded[kind, 4].into, state.folded[kind, 4].rule) == (
+        2,
+        "same test in a merged record",
+    )
+    # Both the record's own: the rule of the kind.
+    assert (state.folded[kind, 1].into, state.folded[kind, 1].rule) == (
+        2,
+        "same test in one record, by kind",
+    )
+
+
+@pytest.mark.parametrize("kind", list(_OF_A_KIND))
+def test_the_same_test_in_two_records_is_told_once_for_each_pair(kind: str) -> None:
+    state = _copies(
+        kind,
+        (1, A, "a.xlsx", _SAME, "file of the investigation"),
+        (2, A, "b.xlsx", _OTHER, "file of the investigation"),
+        (3, B, "c.xlsx", _SAME, "file of the investigation"),
+    )
+
+    rows = identical.same_in_two_records(state, kind, lambda test: test.readings)
+
+    assert [
+        (row["kind"], row["test_id_a"], row["test_id_b"], row["n_readings"])
+        for row in rows
+    ] == [(kind, 1, 3, 1)]
+    assert rows[0]["reason"] == identical.NOT_MERGED_FOR_THIS_KIND
+
+
+def test_a_row_of_what_is_not_merged_names_both_records_and_their_distance() -> None:
+    state = State(
+        a_picture(
+            [
+                a_record(A, name="SCPT-1"),
+                a_record(B, latitude=-43.4999, name=None),
+                a_record(C, latitude=None, longitude=None),
+            ]
+        )
+    )
+
+    row = identical._not_merged_row(state, "borehole", (A, 7), (B, 9), 12, "far")
+    no_place = identical._not_merged_row(state, "borehole", (A, 7), (C, 8), 3, "far")
+
+    assert list(row) == list(identical.NOT_MERGED_COLUMNS)
+    assert row == {
+        "kind": "borehole",
+        "source_record_id_a": "1",
+        "source_record_id_b": "2",
+        "record_id_a": A,
+        "record_id_b": B,
+        "test_id_a": 7,
+        "test_id_b": 9,
+        "investigation_name_a": "SCPT-1",
+        "investigation_name_b": None,
+        # 11.12 m, to the decimetre.
+        "distance_m": 11.1,
+        "n_readings": 12,
+        "reason": "far",
+    }
+    assert no_place["distance_m"] is None

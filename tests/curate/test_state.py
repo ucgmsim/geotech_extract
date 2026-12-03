@@ -1,8 +1,13 @@
 """Who holds what now, and every decision of curation."""
 
+from dataclasses import replace
+from typing import Any
+
 import pytest
 
+from geotech_extract.curate.picture import Picture
 from geotech_extract.curate.state import State
+from geotech_extract.db import shape
 from tests.curate.making import (
     a_dilatometer,
     a_hole,
@@ -395,3 +400,49 @@ def test_a_record_is_left_out_only_if_it_holds_nothing() -> None:
     assert state.reject_record_if_empty(A, 1)
     assert state.rejected_records == {A: 1}
     assert not state.reject_record_if_empty(C, 0)
+
+
+_MADE = {
+    "borehole": lambda number, record, file: replace(
+        a_hole(number, record), source_file=file
+    ),
+    "velocity_profile": lambda number, record, file: a_profile(number, record, file),
+    "dilatometer": lambda number, record, file: a_dilatometer(number, record, file),
+}
+
+
+def _picture_of(kind: str, tests: list[Any]) -> Picture:
+    """Records A and B, and the tests of one kind."""
+    records = [a_record(A), a_record(B)]
+    if kind == "borehole":
+        return a_picture(records, holes=tests)
+    if kind == "velocity_profile":
+        return a_picture(records, profiles=tests)
+    return a_picture(records, dilatometers=tests)
+
+
+@pytest.mark.parametrize("kind", list(_MADE))
+def test_a_record_holds_its_standing_tests_of_each_kind_in_the_order_of_the_source(
+    kind: str,
+) -> None:
+    """Whatever the ids: by file, naturally (Raw2, Raw9, Raw10); a merged record's after."""
+    made = _MADE[kind]
+    tests: list[Any] = [
+        made(3, A, "X_Raw10.xlsx"),
+        made(1, A, "X_Raw9.xlsx"),
+        made(2, A, "X_Raw2.xlsx"),
+        made(4, B, "Y.xlsx"),
+    ]
+    state = State(_picture_of(kind, tests))
+    id_column = shape.kind_of_test(kind).id_column
+
+    def ids(record: int) -> list[int]:
+        return [getattr(test, id_column) for test in state.of(kind, record)]
+
+    assert ids(A) == [2, 1, 3]
+    state.fold((kind, 1), 2, "same test in a merged record", {})
+    state.merge(B, A, RULE, {})
+
+    assert ids(A) == [2, 3, 4]
+    assert ids(B) == []
+    assert state.tests_of(A, kind) == [(kind, 2), (kind, 3), (kind, 4)]

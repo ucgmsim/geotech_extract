@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from geotech_extract.db import schema, shape
+from geotech_extract.db import dilatometers, schema, shape
 
 BUILD = schema.BuildInfo(
     build_id="2026-11-26T01:02:03Z-abc1234",
@@ -797,3 +797,39 @@ def test_an_insert_names_the_columns_given_or_all_of_the_table_in_order() -> Non
     )
     with pytest.raises(KeyError):
         schema.insert_sql("no_such_table")
+
+
+def test_a_row_given_fewer_columns_than_its_table_leaves_the_others_empty(
+    tmp_path: Path,
+) -> None:
+    stated = (
+        "measured_gwl_m", "measured_gwl_kind", "assumed_gwl_m", "assumed_gwl_kind",
+        "collapse_depth_m", "predrill_depth_m",
+    )  # fmt: skip
+    given = [
+        column.name
+        for column in shape.table("dilatometer").columns
+        if column.name not in stated
+    ]
+    database = tmp_path / "new.db"
+    schema.create(database, shape.AS_EXTRACTED, BUILD)
+    connection = sqlite3.connect(database)
+    connection.execute(
+        "insert into record (record_id, source, source_record_id, source_type,"
+        " source_status) values (10000001, 'nzgd', '7', 'DMT', 'listed')"
+    )
+
+    # The loader of dilatometer tests gives the columns of its file, in the
+    # order of the table; its findings fill the values beside a test later.
+    assert dilatometers._INSERT_TEST == schema.insert_sql("dilatometer", given)
+    connection.execute(
+        schema.insert_sql("dilatometer", given),
+        (50_000_001, 10_000_001, "only", "d.xlsx", "DMT Data", "SDMT-01", "1",
+         "file of the investigation", 15.0, 40.0, None, None),
+    )  # fmt: skip
+
+    assert connection.execute(
+        f"select dilatometer_id, membrane_calibration_b_kpa, {', '.join(stated)}"
+        " from dilatometer"
+    ).fetchall() == [(50_000_001, 40.0, None, None, None, None, None, None)]
+    connection.close()

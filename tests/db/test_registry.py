@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from geotech_extract.db import registry as registry_module
 from geotech_extract.db import schema, shape
 from geotech_extract.db.registry import Reading, Registry, RegistryError
 
@@ -415,3 +416,42 @@ def test_numbering_many_readings_does_not_search_the_registry_for_each(
     again = registry.number(readings, "b2")
     assert time.perf_counter() - started < 1.0
     assert again == first == list(range(20_000_001, 20_005_001))
+
+
+def test_the_entries_are_read_from_the_registry_and_from_a_copy_in_a_database(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    no_time = ("nzgd", "9", "")
+    _built(path, "b1", _record(), _record(no_time), _trace("a.xlsx", fingerprint=""))
+    database = tmp_path / "as_extracted.db"
+    schema.create(database, shape.AS_EXTRACTED, BUILD)
+    connection = sqlite3.connect(database)
+    Registry(path).copy_into(connection)
+    connection.commit()
+    connection.close()
+
+    entries = registry_module._entries_in(path, read_only=False)
+
+    # In the order of the table, which the registry writes by kind and id.
+    assert [(entry.kind, entry.id) for entry in entries] == [
+        ("cpt", 20_000_001),
+        ("record", 10_000_001),
+        ("record", 10_000_002),
+    ]
+    # Nothing in the table is empty text in the entry; the key is a tuple.
+    assert entries[2].record == no_time
+    assert (entries[0].key, entries[0].fingerprint) == (("a.xlsx", "Sheet1", ""), "")
+    assert entries[0].identity == ("cpt", RECORD, ("a.xlsx", "Sheet1", ""))
+    assert registry_module._entries_in(database, read_only=True) == entries
+
+
+def test_a_database_is_read_only_and_never_made_where_it_is_not(
+    tmp_path: Path,
+) -> None:
+    missing = tmp_path / "not_there.db"
+
+    with pytest.raises(sqlite3.OperationalError):
+        registry_module._entries_in(missing, read_only=True)
+
+    assert not missing.exists()

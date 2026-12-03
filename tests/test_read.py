@@ -433,6 +433,43 @@ def test_merges_that_end_at_no_test_are_refused(
         connection.close()
 
 
+def test_a_merge_is_read_with_its_rule_and_only_for_its_kind(
+    built: SimpleNamespace, tmp_path: Path
+) -> None:
+    copy = _with_merges(
+        built, tmp_path, [(20_000_990, 20_000_991, "same sounding in one record")]
+    )
+    connection = read.open_database(copy, built.site_context)
+    try:
+        assert read._merged_into(connection, "cpt", 20_000_990) == (
+            20_000_991,
+            "same sounding in one record",
+        )
+        assert read._merged_into(connection, "cpt", 20_000_991) is None
+        assert read._merged_into(connection, "borehole", 20_000_990) is None
+    finally:
+        connection.close()
+
+
+def test_an_answer_is_the_unknown_one_with_what_was_found_in_its_place() -> None:
+    unknown: dict[str, object] = {"status": "unknown", "kind": "cpt", "id": 7, "record_id": None,
+               "into_id": None, "rule": None, "reason": None}  # fmt: skip
+
+    answer = read._status(unknown, "merged", record_id=3, into_id=9, rule="r")
+
+    assert list(answer.items()) == [
+        ("status", "merged"),
+        ("kind", "cpt"),
+        ("id", 7),
+        ("record_id", 3),
+        ("into_id", 9),
+        ("rule", "r"),
+        ("reason", None),
+    ]
+    # The answer of the unknown id is not changed.
+    assert unknown["status"] == "unknown" and unknown["record_id"] is None
+
+
 def test_a_record_resolves_to_itself_or_to_its_survivor(
     built: SimpleNamespace, con: sqlite3.Connection
 ) -> None:
