@@ -264,6 +264,46 @@ class _Step:
     target_path: Path
     completes: bool = True
 
+    def read_source(self) -> os.stat_result | None:
+        """Read its source's own state, naming its action if it cannot.
+
+        Returns
+        -------
+        os.stat_result or None
+            The state; None if nothing has that name.
+
+        Raises
+        ------
+        ApplyStop
+            As :func:`_look` raises it.
+        """
+        return _look(
+            self.source_path,
+            self.source,
+            _named(self.move.seq, self.move.action),
+            self.move.action.record_id,
+        )
+
+    def read_target(self) -> os.stat_result | None:
+        """Read its target's own state, naming its action if it cannot.
+
+        Returns
+        -------
+        os.stat_result or None
+            The state; None if nothing has that name.
+
+        Raises
+        ------
+        ApplyStop
+            As :func:`_look` raises it.
+        """
+        return _look(
+            self.target_path,
+            self.target,
+            _named(self.move.seq, self.move.action),
+            self.move.action.record_id,
+        )
+
 
 @dataclass
 class _Unit:
@@ -596,39 +636,17 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
         to move is neither a file nor a symbolic link; or if a name cannot be
         read.
     """
-
-    def look(step: _Step, source: bool) -> os.stat_result | None:
-        """Read a step's source or target, naming its action if it cannot.
-
-        Parameters
-        ----------
-        step : _Step
-            The step.
-        source : bool
-            Whether to read its source, else its target.
-
-        Returns
-        -------
-        os.stat_result or None
-            The name's own state; None if nothing has that name.
-        """
-        named = _named(step.move.seq, step.move.action)
-        record_id = step.move.action.record_id
-        if source:
-            return _look(step.source_path, step.source, named, record_id)
-        return _look(step.target_path, step.target, named, record_id)
-
     made = 0
     for index in range(len(steps) - 1, -1, -1):
         step = steps[index]
-        source = look(step, source=True)
+        source = step.read_source()
         if source is not None:
             _movable(source, step)
-        if source is None or _one_file(source, look(step, source=False)):
+        if source is None or _one_file(source, step.read_target()):
             made = index + 1
             break
     for index, step in enumerate(steps[:made]):
-        if look(step, source=False) is not None:
+        if step.read_target() is not None:
             continue
         named = _named(step.move.seq, step.move.action)
         if index == made - 1:
@@ -642,7 +660,7 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
             " made; nothing was moved",
             record_id=step.move.action.record_id,
         )
-    if made == 0 and look(steps[0], source=False) is not None:
+    if made == 0 and steps[0].read_target() is not None:
         first = steps[0]
         raise ApplyStop(
             f"{_named(first.move.seq, first.move.action)}: its target"
@@ -650,7 +668,7 @@ def _judge(steps: list[_Step]) -> tuple[int, bool]:
             " moves; nothing was moved",
             record_id=first.move.action.record_id,
         )
-    cut = made > 0 and look(steps[made - 1], source=True) is not None
+    cut = made > 0 and steps[made - 1].read_source() is not None
     return made, cut
 
 
@@ -1062,31 +1080,20 @@ class _Carrier:
             a whole line has other than five fields.
         """
         try:
-            state = os.lstat(self.manifest)
-        except FileNotFoundError:
-            return
-        except OSError as error:
-            raise ApplyStop(
-                f"cannot read the archive's manifest {self.manifest}: {error};"
-                " nothing was moved"
-            ) from error
-        if not stat.S_ISREG(state.st_mode):
-            raise ApplyStop(
-                f"cannot read the archive's manifest {self.manifest}: it is not a"
-                " regular file (a symbolic link, a folder or another kind of"
-                " file); nothing was moved"
-            )
-        try:
+            try:
+                state = os.lstat(self.manifest)
+            except FileNotFoundError:
+                return
+            if not stat.S_ISREG(state.st_mode):
+                raise ApplyStop(
+                    f"cannot read the archive's manifest {self.manifest}: it is not"
+                    " a regular file (a symbolic link, a folder or another kind of"
+                    " file); nothing was moved"
+                )
             data = self.manifest.read_bytes()
-        except OSError as error:
-            raise ApplyStop(
-                f"cannot read the archive's manifest {self.manifest}: {error};"
-                " nothing was moved"
-            ) from error
-        whole = data.rfind(b"\n") + 1
-        try:
+            whole = data.rfind(b"\n") + 1
             text = data[:whole].decode("utf-8")
-        except UnicodeDecodeError as error:
+        except (OSError, UnicodeDecodeError) as error:
             raise ApplyStop(
                 f"cannot read the archive's manifest {self.manifest}: {error};"
                 " nothing was moved"
