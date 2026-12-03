@@ -153,27 +153,6 @@ _SAME_STEP_M = 0.011
 _TEXT_ABOVE_ITS_LINE_M = 0.1
 
 
-def depth_scale(lines: Sequence[TextLine]) -> DepthScale | None:
-    """Find the depth scale that a page has by itself.
-
-    Parameters
-    ----------
-    lines : Sequence[TextLine]
-        The lines of text of one page.
-
-    Returns
-    -------
-    DepthScale or None
-        The first of the scales the page may have (see :func:`depth_scales`)
-        if its labels are too many or too even to be a chance: five labels
-        or more, or three or more at even steps. Otherwise None; such a page
-        may still have a scale among the pages of a log (see
-        :func:`read_log`).
-    """
-    scales = depth_scales(lines)
-    return scales[0] if scales and _is_not_a_chance(scales[0]) else None
-
-
 def depth_scales(lines: Sequence[TextLine]) -> list[DepthScale]:
     """Find the depth scales that the numbers of a page may make.
 
@@ -192,7 +171,7 @@ def depth_scales(lines: Sequence[TextLine]) -> list[DepthScale]:
         (a sample number, a stray figure) takes no part. Columns drawn on
         one line are one scale (see :func:`_drawn_with`), and each scale is
         the least-squares fit to its labels. A scale that is not a chance
-        (see :func:`depth_scale`) comes before one that may be, and then
+        (see :func:`_is_not_a_chance`) comes before one that may be, and then
         the one with more labels. But of scales drawn alike, with at least
         half the labels of the first, one whose depths are less by five
         metres or more comes first: the other counts from another datum.
@@ -537,36 +516,6 @@ class Page:
     """How many SPT results and soil descriptions stand outside the scale."""
 
 
-def read_page(number: int, lines: Sequence[TextLine]) -> Page:
-    """Read the SPT results and the soil descriptions of one page.
-
-    Parameters
-    ----------
-    number : int
-        The number of the page in its file, from one.
-    lines : Sequence[TextLine]
-        The lines of text of the page.
-
-    Returns
-    -------
-    Page
-        What the page gives. Each blow count is an SPT result, at the depth
-        where the text of its test begins: the line of the count, or the
-        first of the lines of blows that stand directly above it in its
-        block of text when the block gives the blows before the count. Each
-        block of text that names a soil type is a soil description, at the
-        depth where the block begins; a block that is a list of descriptions,
-        each beginning with the depths of its layer, gives one description
-        for each, at those depths. A result or a description that the
-        scale of the page does not cover (see :meth:`DepthScale.covers`) is
-        left out and counted, and so is one that stands under the line
-        that tells the end of the borehole; one a little above the ground
-        is put at the ground. Where the blows of a test are set up the
-        page directly above its count, the test begins where they begin.
-    """
-    return _read_against(number, lines, depth_scale(lines))
-
-
 def _read_against(
     number: int, lines: Sequence[TextLine], scale: DepthScale | None
 ) -> Page:
@@ -584,8 +533,20 @@ def _read_against(
     Returns
     -------
     Page
-        What the page gives (see :func:`read_page`); nothing without a
-        scale.
+        What the page gives; nothing without a scale. Each blow count is an
+        SPT result, at the depth
+        where the text of its test begins: the line of the count, or the
+        first of the lines of blows that stand directly above it in its
+        block of text when the block gives the blows before the count. Each
+        block of text that names a soil type is a soil description, at the
+        depth where the block begins; a block that is a list of descriptions,
+        each beginning with the depths of its layer, gives one description
+        for each, at those depths. A result or a description that the
+        scale of the page does not cover (see :meth:`DepthScale.covers`) is
+        left out and counted, and so is one that stands under the line
+        that tells the end of the borehole; one a little above the ground
+        is put at the ground. Where the blows of a test are set up the
+        page directly above its count, the test begins where they begin.
     """
     if scale is None:
         return Page(number, None, (), (), 0)

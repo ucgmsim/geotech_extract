@@ -35,8 +35,23 @@ def labels(*depths: float, x: float = 100.0) -> list[TextLine]:
     return [label(depth, x) for depth in depths]
 
 
+def depth_scale(lines: list[TextLine]) -> pdf_log.DepthScale | None:
+    """Find the scale a page has by itself, as the only page of its file without a heading.
+
+    That is the first of the scales it may have if its labels are too many
+    or too even to be a chance, else none.
+    """
+    scale, _ = pdf_log._scale_of_the_page(0, [pdf_log.depth_scales(lines)], [False])
+    return scale
+
+
+def read_page(number: int, lines: list[TextLine]) -> pdf_log.Page:
+    """Read a page against the scale it has by itself."""
+    return pdf_log._read_against(number, lines, depth_scale(lines))
+
+
 def test_the_scale_is_the_line_through_the_depth_labels() -> None:
-    scale = pdf_log.depth_scale(labels(1, 2, 3, 4, 5))
+    scale = depth_scale(labels(1, 2, 3, 4, 5))
 
     assert scale is not None
     assert scale.depth(y_of(2.5)) == pytest.approx(2.5)
@@ -50,7 +65,7 @@ def test_a_number_that_is_not_on_the_line_of_the_labels_does_not_move_the_scale(
     # A stray "0.0" in the column of the labels 11 to 15 (record 19625): a
     # line fitted through all six puts every depth metres off.
     stray = label(12.6, text="0.0")
-    scale = pdf_log.depth_scale([stray, *labels(11, 12, 13, 14, 15)])
+    scale = depth_scale([stray, *labels(11, 12, 13, 14, 15)])
 
     assert scale is not None
     assert scale.depth(y_of(13.0)) == pytest.approx(13.0)
@@ -63,18 +78,18 @@ def test_numbers_that_lie_on_no_line_give_no_scale() -> None:
         for place, shown in ((1, "3"), (2, "1"), (3, "7"), (4, "2"))
     ]
 
-    assert pdf_log.depth_scale(column) is None
+    assert depth_scale(column) is None
 
 
 def test_two_labels_are_too_few_for_a_scale() -> None:
-    assert pdf_log.depth_scale(labels(1, 2)) is None
+    assert depth_scale(labels(1, 2)) is None
 
 
 def test_levels_that_fall_down_the_page_are_not_a_depth_scale() -> None:
     # A column of reduced levels beside the log: 4 at the top, 0 at 4 m.
     levels = [label(depth, text=f"{4 - depth:g}") for depth in (0, 1, 2, 3, 4)]
 
-    assert pdf_log.depth_scale(levels) is None
+    assert depth_scale(levels) is None
 
 
 def test_of_two_columns_the_one_with_more_labels_is_the_scale() -> None:
@@ -82,7 +97,7 @@ def test_of_two_columns_the_one_with_more_labels_is_the_scale() -> None:
     samples = [
         label(depth, x=200.0, text=str(n)) for n, depth in enumerate((1.5, 3.0, 4.5), 1)
     ]
-    scale = pdf_log.depth_scale([*samples, *labels(1, 2, 3, 4, 5)])
+    scale = depth_scale([*samples, *labels(1, 2, 3, 4, 5)])
 
     assert scale is not None
     assert scale.depth(y_of(4.5)) == pytest.approx(4.5)
@@ -94,14 +109,14 @@ def test_labels_are_read_with_their_unit_and_from_any_column_alignment() -> None
         TextLine(120 - 5 * len(shown), y_of(depth) - 4, 120, y_of(depth) + 4, shown, 0)
         for depth, shown in ((8, "8.0 m"), (9, "9.0 m"), (10, "10.0 m"), (11, "11.0 m"))
     ]
-    scale = pdf_log.depth_scale(column)
+    scale = depth_scale(column)
 
     assert scale is not None
     assert scale.depth(y_of(10.5)) == pytest.approx(10.5)
 
 
 def test_a_scale_covers_one_step_beyond_its_labels_and_nothing_above_ground() -> None:
-    scale = pdf_log.depth_scale(labels(1, 2, 3, 4, 5))
+    scale = depth_scale(labels(1, 2, 3, 4, 5))
     assert scale is not None
 
     assert scale.covers(0.0)
@@ -109,14 +124,14 @@ def test_a_scale_covers_one_step_beyond_its_labels_and_nothing_above_ground() ->
     assert not scale.covers(6.5)
     assert not scale.covers(-0.5)
 
-    deeper = pdf_log.depth_scale(labels(11, 12, 13, 14, 15))
+    deeper = depth_scale(labels(11, 12, 13, 14, 15))
     assert deeper is not None
     assert deeper.covers(10.2)
     assert not deeper.covers(9.5)
 
 
 def page_of(*lines: TextLine, number: int = 1) -> pdf_log.Page:
-    return pdf_log.read_page(number, [*labels(1, 2, 3, 4, 5), *lines])
+    return read_page(number, [*labels(1, 2, 3, 4, 5), *lines])
 
 
 def test_a_test_stands_at_the_top_of_its_text() -> None:
@@ -202,9 +217,7 @@ def test_text_a_little_above_the_ground_is_at_the_ground() -> None:
 
 
 def test_a_page_without_a_scale_gives_nothing() -> None:
-    page = pdf_log.read_page(
-        3, [text_at(2.0, "Loose SAND"), text_at(2.0, "N = 12", x=200)]
-    )
+    page = read_page(3, [text_at(2.0, "Loose SAND"), text_at(2.0, "N = 12", x=200)])
 
     assert (page.number, page.scale, page.tests, page.layers) == (3, None, (), ())
 
@@ -700,7 +713,7 @@ def test_columns_that_lie_on_one_line_make_one_scale() -> None:
         count(1.0, 3),
     ]
 
-    scale = pdf_log.depth_scale(page)
+    scale = depth_scale(page)
     read = pdf_log.read_log([page])
 
     assert scale is not None
@@ -720,7 +733,7 @@ def test_a_column_on_another_line_does_not_join_the_scale() -> None:
         label(depth, x=200.0, text=str(n)) for n, depth in enumerate((1.5, 3.0, 4.5), 1)
     ]
 
-    scale = pdf_log.depth_scale([*levels, *samples, *labels(1, 2, 3, 4, 5)])
+    scale = depth_scale([*levels, *samples, *labels(1, 2, 3, 4, 5)])
 
     assert scale is not None
     assert scale.labels == 5
@@ -735,7 +748,7 @@ def test_of_two_scales_drawn_alike_the_one_from_the_ground_is_the_depth() -> Non
         for depth in range(1, 21)
     ]
 
-    scale = pdf_log.depth_scale([*from_a_datum, *depths])
+    scale = depth_scale([*from_a_datum, *depths])
 
     assert scale is not None
     assert (scale.shallowest, scale.deepest) == (0.5, 9.5)
@@ -766,7 +779,7 @@ def test_a_few_even_labels_are_taken_before_more_uneven_ones() -> None:
     )
     page = [*labels(1, 2, 3), *figures, soil(2.0), count(1.0, 3)]
 
-    scale = pdf_log.depth_scale(page)
+    scale = depth_scale(page)
 
     assert scale is not None
     assert (scale.shallowest, scale.deepest, scale.even) == (1.0, 3.0, True)
@@ -785,7 +798,7 @@ def test_a_column_whose_fitted_line_misses_one_of_its_own_labels_is_still_a_scal
         for depth, off in ((1, 0.0), (2, 1.9), (3, -1.9), (4, 1.9), (5, 0.0), (9, 0.0))
     ]
 
-    assert pdf_log.depth_scale(column) is not None
+    assert depth_scale(column) is not None
 
 
 def two_label_page(first: float, *lines: TextLine) -> list[TextLine]:
@@ -909,7 +922,7 @@ def test_text_set_up_the_page_gives_no_rows() -> None:
     # The key of a graphic log, set up the page beside it.
     key = TextLine(500.0, y_of(3.0), 508.0, y_of(2.0), "SAND", 50, False)
 
-    page = pdf_log.read_page(1, [*labels(1, 2, 3, 4, 5), key])
+    page = read_page(1, [*labels(1, 2, 3, 4, 5), key])
 
     assert page.layers == ()
 
@@ -998,7 +1011,7 @@ def test_other_text_set_up_the_page_above_a_count_is_not_its_blows() -> None:
         TextLine(174.0, y_of(1.52), 186.0, y_of(1.4), "N=7", 15),
     ]
 
-    page = pdf_log.read_page(1, [*labels(*range(1, 10)), *lines])
+    page = read_page(1, [*labels(*range(1, 10)), *lines])
 
     assert [test.depth for test in page.tests] == [pytest.approx(1.4)]
 
@@ -1081,7 +1094,7 @@ def test_a_column_a_little_off_the_depths_is_not_another_datum() -> None:
         label(depth, x=192.0, text=f"{depth - 0.56:.2f}") for depth in (1, 3, 5, 7, 9)
     ]
 
-    scale = pdf_log.depth_scale([*others, *depths])
+    scale = depth_scale([*others, *depths])
 
     assert scale is not None
     assert (scale.labels, scale.shallowest, scale.deepest) == (9, 1.0, 9.0)
@@ -1100,7 +1113,7 @@ def test_rows_under_the_end_of_the_borehole_are_left_out() -> None:
         text_at(6.6, "N = 99", x=200.0, block=73),
     ]
 
-    read = pdf_log.read_page(1, page)
+    read = read_page(1, page)
 
     assert [layer.top for layer in read.layers] == [pytest.approx(2.0)]
     assert [test.blows for test in read.tests] == [13]
@@ -1214,7 +1227,7 @@ def test_a_remark_that_runs_to_the_end_of_the_hole_is_not_its_end() -> None:
         count(4.5, 13),
     ]
 
-    read = pdf_log.read_page(1, page)
+    read = read_page(1, page)
 
     assert [layer.top for layer in read.layers] == [pytest.approx(4.0)]
     assert [test.blows for test in read.tests] == [13]
