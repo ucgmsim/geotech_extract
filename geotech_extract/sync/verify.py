@@ -659,18 +659,14 @@ class _Verifying:
         file_id : str or None
             The file, if it is about one.
         """
-        about = (
-            f"record {record_id}"
-            if file_id is None
-            else check.about(record_id, file_id)
-        )
-        level = logging.DEBUG if kind == EVENT_RECORD_CHECKED else logging.INFO
-        _log.log(level, "%s: %s: %s", about, kind, words)
-        self.store.add_event(
+        common.note_event(
+            _log,
+            self.store,
             self.run.run_id,
             kind,
             words,
+            self.now,
             record_id=record_id,
             file_id=file_id,
-            now=self.now(),
+            quiet=kind == EVENT_RECORD_CHECKED,
         )

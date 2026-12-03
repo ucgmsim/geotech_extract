@@ -77,7 +77,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.fileio import lstat_or_none, move_new, remove_if_empty
-from geotech_extract.sync import check, folder, model, record_links, stops
+from geotech_extract.sync import check, common, folder, model, record_links, stops
 from geotech_extract.sync.blobs import BlobError, Blobs
 from geotech_extract.sync.client import NotFound, NzgdApi
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
@@ -414,20 +414,16 @@ class _Phase:
         file_id : str or None
             The file, if it is about one.
         """
-        about = (
-            f"record {record_id}"
-            if file_id is None
-            else check.about(record_id, file_id)
-        )
-        level = logging.DEBUG if kind == EVENT_FETCHED else logging.INFO
-        _log.log(level, "%s: %s: %s", about, kind, words)
-        self.store.add_event(
+        common.note_event(
+            _log,
+            self.store,
             self.run.run_id,
             kind,
             words,
+            self.now,
             record_id=record_id,
             file_id=file_id,
-            now=self.now(),
+            quiet=kind == EVENT_FETCHED,
         )
 
     def all(self) -> int:
@@ -592,7 +588,7 @@ class _Phase:
                 file_id=file_id,
             ):
                 got = self.blobs.download(
-                    link, part, check.about(record_id, file_id), links.renewal(file_id)
+                    link, part, common.about(record_id, file_id), links.renewal(file_id)
                 )
         except BlobError as error:
             self.note(EVENT_NOT_FETCHED, str(error), record_id, file_id)

@@ -41,7 +41,7 @@ import stat
 from collections.abc import Callable
 from pathlib import Path
 
-from geotech_extract.sync import folder
+from geotech_extract.sync import common, folder
 from geotech_extract.sync.blobs import BlobError, BlobHead, Blobs, Renew, md5_of
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
@@ -73,24 +73,6 @@ EVENT_COPY_MISSING = "held file missing"
 
 _PDF = ".pdf"
 """The end of the name of a PDF, in small letters."""
-
-
-def about(record_id: int, file_id: str) -> str:
-    """Name a file in the words of a request about its blob.
-
-    Parameters
-    ----------
-    record_id : int
-        Its record.
-    file_id : str
-        Its id.
-
-    Returns
-    -------
-    str
-        ``record <record>, file <id>``.
-    """
-    return f"record {record_id}, file {file_id}"
 
 
 def judge(known: KnownFile, head: BlobHead, md5: Callable[[], str]) -> str:
@@ -221,10 +203,16 @@ def check_held(
         words : str
             What was found.
         """
-        level = logging.DEBUG if kind == EVENT_SAME else logging.INFO
-        _log.log(level, "%s: %s: %s", about(record_id, file_id), kind, words)
-        store.add_event(
-            run_id, kind, words, record_id=record_id, file_id=file_id, now=now()
+        common.note_event(
+            _log,
+            store,
+            run_id,
+            kind,
+            words,
+            now,
+            record_id=record_id,
+            file_id=file_id,
+            quiet=kind == EVENT_SAME,
         )
 
     if link is None:
@@ -244,7 +232,7 @@ def check_held(
         )
         return DIFFERS
     try:
-        head = blobs.head(link, about(record_id, file_id), renew)
+        head = blobs.head(link, common.about(record_id, file_id), renew)
     except BlobError as error:
         note(EVENT_NO_BLOB, str(error))
         return None

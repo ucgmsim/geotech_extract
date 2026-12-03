@@ -109,13 +109,14 @@ def once(
         yield
     except FailuresInARow as stop:
         if not store.has_event(run_id, common.EVENT_STOPPED_AT, record_id=record_id):
-            _log.info("record %d: %s: %s", record_id, common.EVENT_STOPPED_AT, stop)
-            store.add_event(
+            common.note_event(
+                _log,
+                store,
                 run_id,
                 common.EVENT_STOPPED_AT,
                 str(stop),
+                now,
                 record_id=record_id,
-                now=now(),
             )
             raise
         words = f"{stop}; {PASSED_BY}"
@@ -158,7 +159,13 @@ def rest(
         If the store cannot be written.
     """
     for file_id in file_ids:
-        _log.info("record %d, file %s: %s: %s", record_id, file_id, kind, WITH_RECORD)
-        store.add_event(
-            run_id, kind, WITH_RECORD, record_id=record_id, file_id=file_id, now=now()
+        common.note_event(
+            _log,
+            store,
+            run_id,
+            kind,
+            WITH_RECORD,
+            now,
+            record_id=record_id,
+            file_id=file_id,
         )

@@ -61,7 +61,7 @@ from pathlib import Path
 
 from geotech_extract.credentials import redact
 from geotech_extract.fileio import flush_folder, remove_if_empty
-from geotech_extract.sync import apply, backing, fetch, folder, model, rows
+from geotech_extract.sync import apply, backing, common, fetch, folder, model, rows
 from geotech_extract.sync.apply import ApplyStop, archive_place
 from geotech_extract.sync.compare import fields_digest
 from geotech_extract.sync.layout import SourceLayout
@@ -467,7 +467,7 @@ class _Call:
                 run_id, EVENT_RECORD_LEFT, words, record_id=record_id, now=self.now()
             )
 
-    def note(self, kind: str, words: str, record_id: int, file_id: str | None) -> None:
+    def note(self, kind: str, words: str, record_id: int, file_id: str) -> None:
         """Add an event about a file of a record, unless the run has it already.
 
         Parameters
@@ -478,21 +478,22 @@ class _Call:
             What happened; the same words of the same file are noted once.
         record_id : int
             The record.
-        file_id : str or None
+        file_id : str
             The file.
         """
         key = (kind, record_id, file_id, redact(words))
         if key in self.noted:
             return
         self.noted.add(key)
-        _log.info("record %d, file %s: %s: %s", record_id, file_id, kind, words)
-        self.store.add_event(
+        common.note_event(
+            _log,
+            self.store,
             self.run.run_id,
             kind,
             words,
+            self.now,
             record_id=record_id,
             file_id=file_id,
-            now=self.now(),
         )
 
     def settle(self, record_id: int, seqs: Sequence[int]) -> None:
@@ -544,7 +545,7 @@ class _Call:
                         f"the copy archived {found}, where the store had"
                         f" {row.sha256} for it; the copy is kept in the archive"
                     )
-                    self.note(EVENT_ARCHIVED_DIFFERS, words, record_id, action.file_id)
+                    self.note(EVENT_ARCHIVED_DIFFERS, words, record_id, row.file_id)
         marks = self.marks.get(record_id, [])
         self.write(record_id, sorted({*seqs, *marks}), set(seqs))
 
