@@ -11,7 +11,10 @@ would leave things.
 
 import contextlib
 import dataclasses
+import json
 import logging
+import os
+import sqlite3
 import tracemalloc
 from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
@@ -33,6 +36,7 @@ from geotech_extract.sync import (
     compare,
     fetch,
     model,
+    reading,
     stops,
     verify_report,
 )
@@ -907,37 +911,142 @@ def test_a_verify_is_refused_while_a_run_or_a_baseline_is_unfinished(
         pass
 
 
-def test_a_store_whose_baseline_has_ended_is_verified_and_run_as_any(
+ADOPTED = Path(__file__).with_name("adopted_baseline.sql")
+"""The store that an adoption by ``gex sync baseline`` left, as the last version
+that had the command made it (the file's head says how), dumped line for line."""
+ADOPTED_FILES = Path(__file__).with_name("adopted_baseline.json")
+"""The files that adoption left beside its store, by their paths in the source's
+folder: its mirror, its archive (with its manifest) and its plan, each with its
+text and, for the files it moved, their modification time."""
+ADOPTED_IDS = [file_id(0xA0 + number) for number in range(8)]
+"""The file ids its listing gave, of ``a.pdf`` to ``h.pdf``."""
+ADOPTION_RUN = (
+    "SELECT * FROM run WHERE run_id = 1",
+    "SELECT * FROM event WHERE run_id = 1 ORDER BY event_id",
+    "SELECT * FROM action WHERE run_id = 1 ORDER BY seq",
+    "SELECT * FROM listed_record WHERE run_id = 1 ORDER BY record_id",
+    "SELECT * FROM listed_file WHERE run_id = 1 ORDER BY record_id, position",
+    "SELECT * FROM miss WHERE run_id = 1 ORDER BY record_id",
+)
+"""Every row of the adoption's run in the store: its run, events, plan,
+listing (of records, of files) and misses."""
+
+
+def _fetched(an_id: str) -> bytes:
+    """The made-up bytes of a file the adoption did not hold, as served."""
+    return f"made up, fetched: {an_id}".encode()
+
+
+def _adopted(site: Site) -> None:
+    """Lay down the folder and the store the adoption left, and the site.
+
+    The API lists what the adoption's listing gave: records 1 and 2 (CPT) and
+    3 (BH, of no type of the sync), 1 with ``a.pdf`` to ``f.pdf``, 2 with
+    ``g.pdf``, 3 with ``h.pdf``. The file store serves each file held as it
+    is held, and each other as :func:`_fetched`, without an MD5, as NZGD
+    serves a PDF.
+    """
+    site.layout.create()
+    files = json.loads(ADOPTED_FILES.read_text(encoding="utf-8"))
+    for relative, held in files.items():
+        path = site.layout.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(held["text"].encode())
+        if "modified_ns" in held:
+            os.utime(path, ns=(held["modified_ns"], held["modified_ns"]))
+    with contextlib.closing(sqlite3.connect(site.layout.store)) as connection:
+        connection.executescript(ADOPTED.read_text(encoding="utf-8"))
+        connection.execute("PRAGMA journal_mode = WAL")
+    names = {an_id: f"{letter}.pdf" for an_id, letter in zip(ADOPTED_IDS, "abcdefgh")}
+    owners = [1, 1, 1, 1, 1, 1, 2, 3]
+    for record_id, record_type in ((1, "CPT"), (2, "CPT"), (3, "BH")):
+        entries = [
+            file_entry(an_id, names[an_id])
+            for an_id, owner in zip(ADOPTED_IDS, owners)
+            if owner == record_id
+        ]
+        site.nzgd.records.append(record(record_id, record_type, files=entries))
+    for an_id, owner in zip(ADOPTED_IDS, owners):
+        held = site.layout.mirror / str(owner) / names[an_id]
+        data = held.read_bytes() if held.exists() else _fetched(an_id)
+        site.files.put(owner, an_id, data, md5=False)
+
+
+def _adoption_rows(site: Site) -> list[list[tuple[Any, ...]]]:
+    with Store(site.layout.store) as store:
+        return [
+            store.connection_for_tests.execute(query).fetchall()
+            for query in ADOPTION_RUN
+        ]
+
+
+def test_a_store_whose_baseline_has_ended_is_read_verified_and_run_as_any(
     tmp_path: Path,
 ) -> None:
-    # The store an adoption by an earlier version left: its run of kind
-    # baseline ended, its files held and never checked. Built by hand, since
-    # this version has no gex sync baseline to make it.
-    site = _site(tmp_path)
-    site.holds(1, (11, "a.xls"), (12, "b.pdf"))
-    site.holds(2, (21, "c.xls"))
-    with Store(site.layout.store) as store:
-        baseline = store.begin_run(
-            model.KIND_BASELINE, "0.0.1", utc_text(START - 7200), types=TYPES
-        )
-        store.end_run(baseline.run_id, model.DONE, utc_text(START - 3600))
-    mirror = _tree(site.layout.mirror)
+    # The store and the folder an adoption left (adopted_baseline.sql), as no
+    # version that can be run now could make them: its run of kind baseline
+    # ended, with its counts, its six events, its listing, a miss, a plan of
+    # 14 moves whose four fetches stay not done; records not listed with no
+    # run that saw them; files to fetch with no name or place; held files
+    # with a SHA-256 and no origin, never checked; its archive and its plan.
+    site = _site(tmp_path, now=START + DAY, store=False)
+    _adopted(site)
+    d, e, f, g = ADOPTED_IDS[3:7]
+    adoption = _adoption_rows(site)
+    archive = _tree(site.layout.archive)
+    assert [len(rows) for rows in adoption] == [1, 6, 14, 3, 7, 1]
 
+    reading.refuse_half_applied(site.layout)
     site.verify()
 
     assert site.runs() == [
         (1, model.KIND_BASELINE, model.DONE, ""),
         (2, model.KIND_VERIFY, model.DONE, ""),
     ]
-    assert site.kinds(2)[check.EVENT_SAME] == 3
-    for record_id, number in ((1, 11), (1, 12), (2, 21)):
-        assert site.known(record_id, number).checked_at is not None
+    assert site.kinds(2) == Counter(
+        {check.EVENT_SAME: 3, verify_report.EVENT_RECORD_CHECKED: 1}
+    )
+    for number in (0xA0, 0xA1, 0xA2):
+        assert site.known(1, number).checked_at is not None
     site.time.now += 3600
 
     site.run()
 
     assert site.runs()[2] == (3, model.KIND_RUN, model.DONE, "")
-    assert _tree(site.layout.mirror) == mirror
+    with Store(site.layout.store) as store:
+        actions = store.actions(3)
+    assert [
+        (action.kind, action.record_id, action.file_id, action.source, action.target)
+        for action in actions
+    ] == [
+        (model.FETCH, 1, d, None, "mirror/1/d.pdf"),
+        (model.FETCH, 1, e, None, "mirror/1/e.pdf"),
+        (model.FETCH, 1, f, None, "mirror/1/f.pdf"),
+        (model.FETCH, 2, g, None, "mirror/2/g.pdf"),
+    ]
+    assert {action.reason for action in actions} == {compare.STILL_TO_FETCH}
+    assert site.kinds(3)[fetch.EVENT_FETCHED] == 4
+    assert _tree(site.layout.mirror) == {
+        "1/a.pdf": b"made up",
+        "1/b.pdf": b"made up",
+        "1/c.pdf": b"the API's copy",
+        "1/d.pdf": _fetched(d),
+        "1/e.pdf": _fetched(e),
+        "1/f.pdf": _fetched(f),
+        "2/g.pdf": _fetched(g),
+    }
+    assert _tree(site.layout.archive) == archive
+    site.time.now += 3600
+
+    site.run()
+
+    assert site.runs()[3] == (4, model.KIND_RUN, model.DONE, "")
+    with Store(site.layout.store) as store:
+        assert store.actions(4) == []
+    # Of the adoption's rows only its listing went, as a later run's listing
+    # clears that of any run ended.
+    assert _adoption_rows(site) == [*adoption[:3], [], [], adoption[5]]
+    reading.refuse_half_applied(site.layout)
 
 
 def test_a_run_begins_while_a_verify_is_unfinished_and_replaces_the_file_marked(

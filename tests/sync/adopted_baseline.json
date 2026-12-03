@@ -1,0 +1,52 @@
+{
+ "archive/20251124T160000Z-1/1/c.pdf": {
+  "text": "crawler's",
+  "modified_ns": 1600000000000000000
+ },
+ "archive/20251124T160000Z-1/1/d.pdf": {
+  "text": "",
+  "modified_ns": 1600000000000000000
+ },
+ "archive/20251124T160000Z-1/1/e.pdf": {
+  "text": "made up",
+  "modified_ns": 1600000000000000000
+ },
+ "archive/20251124T160000Z-1/1/report v1.pdf": {
+  "text": "made up",
+  "modified_ns": 1600000000000000000
+ },
+ "archive/20251124T160000Z-1/4/x.pdf": {
+  "text": "made up",
+  "modified_ns": 1600000000000000000
+ },
+ "archive/20251124T160000Z-1/5/y.pdf": {
+  "text": "made up",
+  "modified_ns": 1600000000000000000
+ },
+ "archive/20251124T160000Z-1/77/z.pdf": {
+  "text": "made up",
+  "modified_ns": 1600000000000000000
+ },
+ "archive/20251124T160000Z-1/_loose/loose.txt": {
+  "text": "made up",
+  "modified_ns": 1600000000000000000
+ },
+ "archive/20251124T160000Z-1/manifest.tsv": {
+  "text": "place_in_archive\twas_at\treason\tfile_id\tbytes\narchive/20251124T160000Z-1/_loose/loose.txt\tmirror/loose.txt\trecord in no catalog\t\t7\narchive/20251124T160000Z-1/1/c.pdf\tmirror/1/c.pdf\tsecond copy of a file id\t000000a2-0000-4000-8000-0000000000a2\t9\narchive/20251124T160000Z-1/1/d.pdf\tmirror/1/d.pdf\tempty copy of a file that is not empty\t000000a3-0000-4000-8000-0000000000a3\t0\narchive/20251124T160000Z-1/1/e.pdf\tmirror/1/e.pdf\tone file for two file ids\t\t7\narchive/20251124T160000Z-1/1/report v1.pdf\tmirror/1/report v1.pdf\tnot listed for its record\t\t7\narchive/20251124T160000Z-1/4/x.pdf\tmirror/4/x.pdf\trecord no longer listed\t\t7\narchive/20251124T160000Z-1/5/y.pdf\tmirror/5/y.pdf\trecord no longer listed\t\t7\narchive/20251124T160000Z-1/77/z.pdf\tmirror/77/z.pdf\trecord in no catalog\t\t7\n"
+ },
+ "mirror/1/a.pdf": {
+  "text": "made up",
+  "modified_ns": 1600000000000000000
+ },
+ "mirror/1/b.pdf": {
+  "text": "made up",
+  "modified_ns": 1600000000000000000
+ },
+ "mirror/1/c.pdf": {
+  "text": "the API's copy",
+  "modified_ns": 1700000000000000000
+ },
+ "state/runs/20251124T160000Z-1/plan.tsv": {
+  "text": "seq\tkind\trecord\tfile_id\tfrom\tto\treason\n1\tarchive\t0\t\tmirror/loose.txt\t\trecord in no catalog\n2\tarchive\t1\t000000a2-0000-4000-8000-0000000000a2\tmirror/1/c.pdf\t\tsecond copy of a file id\n3\tarchive\t1\t000000a3-0000-4000-8000-0000000000a3\tmirror/1/d.pdf\t\tempty copy of a file that is not empty\n4\tarchive\t1\t\tmirror/1/e.pdf\t\tone file for two file ids\n5\tarchive\t1\t\tmirror/1/report v1.pdf\t\tnot listed for its record\n6\trename\t1\t000000a1-0000-4000-8000-0000000000a1\tmirror/1/old b.pdf\tmirror/1/b.pdf\tadopted under the listed name\n7\trename\t1\t000000a2-0000-4000-8000-0000000000a2\tmirror/1/new c.pdf\tmirror/1/c.pdf\tadopted under the listed name\n8\tfetch\t1\t000000a3-0000-4000-8000-0000000000a3\t\tmirror/1/d.pdf\tlisted and not held\n9\tfetch\t1\t000000a4-0000-4000-8000-0000000000a4\t\tmirror/1/e.pdf\tlisted and not held\n10\tfetch\t1\t000000a5-0000-4000-8000-0000000000a5\t\tmirror/1/f.pdf\tlisted and not held\n11\tfetch\t2\t000000a6-0000-4000-8000-0000000000a6\t\tmirror/2/g.pdf\tlisted and not held\n12\tarchive\t4\t\tmirror/4/x.pdf\t\trecord no longer listed\n13\tarchive\t5\t\tmirror/5/y.pdf\t\trecord no longer listed\n14\tarchive\t77\t\tmirror/77/z.pdf\t\trecord in no catalog\n"
+ }
+}
