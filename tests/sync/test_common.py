@@ -123,3 +123,12 @@ def test_a_report_that_cannot_be_written_is_said_in_the_log(
     assert said[1][2].startswith("the report of run x cannot be written: ")
     assert len(said) == 2
     assert (tmp_path / common.REPORT_FILE).read_text(encoding="utf-8") == "a report\n"
+
+
+def test_a_clock_of_words_tells_the_clocks_time_each_time_it_is_asked() -> None:
+    seconds = [1_764_000_000.0]
+    now = common.clock_text(lambda: seconds[0])
+
+    assert now() == "2025-11-24T16:00:00Z"
+    seconds[0] += 61.9
+    assert now() == "2025-11-24T16:01:01Z"

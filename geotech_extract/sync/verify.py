@@ -85,7 +85,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import geotech_extract
-from geotech_extract import times
 from geotech_extract.config import RunConfig
 from geotech_extract.locks import hold
 from geotech_extract.logs import say
@@ -207,17 +206,7 @@ def verify(
         if unfinished is not None and unfinished.types != types:
             raise SyncStop(_of_other_types(store, unfinished, types))
         key = common.read_key()
-
-        def now() -> str:
-            """Tell the time, in UTC.
-
-            Returns
-            -------
-            str
-                The clock's time, ``YYYY-MM-DDTHH:MM:SSZ``.
-            """
-            return times.utc_text(clock())
-
+        now = common.clock_text(clock)
         current = unfinished or store.begin_run(
             model.KIND_VERIFY, geotech_extract.__version__, now(), types=types
         )
@@ -230,6 +219,7 @@ def verify(
             layout=layout,
             replace_uploads=replace_uploads,
             now=now,
+            taken_up=unfinished is not None,
         )
         run_dir = common.run_folder(layout, current.name)
         with common.run_log(run_dir / common.LOG_FILE):
@@ -245,7 +235,7 @@ def verify(
                 if records is None
                 else f", at most {common.counted(records, 'record')} in this call",
             )
-            line = verifying.carry_out(records, taken_up=unfinished is not None)
+            line = verifying.carry_out(records)
     say(line)
 
 
@@ -387,6 +377,8 @@ class _Verifying:
         was marked to fetch.
     now : Callable[[], str]
         The time, in UTC.
+    taken_up : bool
+        Whether the verify was begun by an earlier call.
     """
 
     api: NzgdApi
@@ -396,8 +388,9 @@ class _Verifying:
     layout: SourceLayout
     replace_uploads: bool
     now: Callable[[], str]
+    taken_up: bool
 
-    def carry_out(self, records: int | None, *, taken_up: bool) -> str:
+    def carry_out(self, records: int | None) -> str:
         """Take the verify up, make as much of the pass as the call is given, report.
 
         Parameters
@@ -405,8 +398,6 @@ class _Verifying:
         records : int or None
             How many records the call asks for at most; None for all that
             are left.
-        taken_up : bool
-            Whether the verify was begun by an earlier call.
 
         Returns
         -------
@@ -421,7 +412,7 @@ class _Verifying:
             and its report says so.
         """
         try:
-            self._take_up(taken_up=taken_up)
+            self._take_up()
             asked, done = self._pass(records)
             run = self.run
             if not done:
@@ -452,18 +443,15 @@ class _Verifying:
             raise
         return line
 
-    def _take_up(self, *, taken_up: bool) -> None:
+    def _take_up(self) -> None:
         """Set the verify to phase ``FETCH``, noting its take-up if it was begun before.
 
-        Parameters
-        ----------
-        taken_up : bool
-            Whether the verify was begun by an earlier call: it is taken up
-            whatever its age, with the event ``taken up`` (its types are
-            those configured: a verify of others is refused before).
+        A verify begun by an earlier call is taken up whatever its age,
+        with the event ``taken up`` (its types are those configured: a
+        verify of others is refused before).
         """
         run, at = self.run, self.now()
-        if taken_up:
+        if self.taken_up:
             last = self.store.last_record_of(run.run_id, EVENT_RECORD_CHECKED)
             words = f"at phase {run.phase}, " + (
                 "before its first record" if last is None else f"after record {last}"

@@ -105,6 +105,23 @@ def default_transport() -> Transport:
     return UrllibTransport()
 
 
+def clock_text(clock: Callable[[], float]) -> Callable[[], str]:
+    """Give a clock that tells the time in UTC, as a run writes it.
+
+    Parameters
+    ----------
+    clock : Callable[[], float]
+        The time, in seconds since the epoch.
+
+    Returns
+    -------
+    Callable[[], str]
+        Gives the clock's time, ``YYYY-MM-DDTHH:MM:SSZ``, each time it is
+        asked.
+    """
+    return lambda: times.utc_text(clock())
+
+
 def check_source(workspace: Workspace, config: RunConfig) -> None:
     """Refuse a configuration whose source ``gex sync`` does not know.
 
