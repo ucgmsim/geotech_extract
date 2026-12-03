@@ -686,7 +686,10 @@ class _Reader:
                     and labels.NOT_VALUE_WORDS.search(listed) is None
                 ):
                     candidates.append((row, column, text))
-            if not any(place[0] == row for place in reversed(self.labelled)):
+            # Labels are found row by row, so a label of this row would be
+            # the last one found.
+            last = next(reversed(self.labelled), None)
+            if last is None or last[0] != row:
                 self._find_a_cut_label(row, cells)
         return candidates
 
