@@ -390,8 +390,8 @@ def _records(connection: sqlite3.Connection) -> dict[int, Record]:
     return {record.record_id: record for record in records}
 
 
-def _sheets(
-    connection: sqlite3.Connection, records: Mapping[int, Record]
+def read_sheets(
+    connection: sqlite3.Connection, records: Mapping[int, Record] | None = None
 ) -> list[Sheet]:
     """Read the sheets: the soundings, and the sheets that only give values.
 
@@ -399,14 +399,16 @@ def _sheets(
     ----------
     connection : sqlite3.Connection
         A connection to the database.
-    records : Mapping[int, Record]
-        The records.
+    records : Mapping[int, Record] or None, optional
+        The records; read from the database if not given.
 
     Returns
     -------
     list[Sheet]
         The sheets, in the order of the source.
     """
+    if records is None:
+        records = _records(connection)
     sheets = [
         Sheet(
             record_id,
@@ -651,7 +653,7 @@ def read(connection: sqlite3.Connection) -> Picture:
     records = _records(connection)
     return Picture(
         records,
-        tuple(_sheets(connection, records)),
+        tuple(read_sheets(connection, records)),
         tuple(_holes(connection, records)),
         tuple(_profiles(connection, records)),
         tuple(_dilatometers(connection, records)),

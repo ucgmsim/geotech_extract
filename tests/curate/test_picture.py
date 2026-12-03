@@ -276,6 +276,23 @@ def test_a_trace_is_kept_once_read(extracted: Extracted) -> None:
     assert readings.trace(cpt) is first
 
 
+def test_the_sheets_alone_are_those_of_the_whole_picture(extracted: Extracted) -> None:
+    record = extracted.record(7)
+    extracted.sounding(record, "CPT_7_Raw10.csv", None, trace(DEPTHS))
+    extracted.sounding(record, "CPT_7_Raw9.xlsx", "Data", trace(DEPTHS))
+    extracted.finding(
+        record, "CPT_7_Raw9.xlsx", "Header", "predrill depth", 1.2, "stated"
+    )
+
+    whole = extracted.picture()
+
+    assert tuple(picture.read_sheets(extracted.connection)) == whole.sheets
+    assert (
+        tuple(picture.read_sheets(extracted.connection, whole.records)) == whole.sheets
+    )
+    assert len(whole.sheets) == 3
+
+
 def test_a_profile_says_what_kind_of_file_it_is_from(extracted: Extracted) -> None:
     record = extracted.record(7, source_type="DMT")
     extracted.profile(record, "s.xlsx", [(1.5, 180.0), (2.5, 210.0)])

@@ -232,7 +232,7 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
             )
         }
         sheets: dict[int, list[Sheet]] = {}
-        for sheet in picture.read(con).sheets:
+        for sheet in picture.read_sheets(con):
             place = (sheet.record_id, sheet.source_file, sheet.source_sheet or "")
             if sheet.cpt_id is None and place in left_out:
                 continue
