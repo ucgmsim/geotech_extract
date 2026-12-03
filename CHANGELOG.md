@@ -756,6 +756,24 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- `gex vs30 <workspace>`, an optional step, estimates Vs30 for every
+  sounding of `curated.db` and every borehole with SPT tests: by seven
+  published correlations of CPT to Vs and two of SPT to Vs (those of
+  `vs_calc`, of the Vs30 project, rewritten and each checked against its
+  paper, McGann et al. 2015 against its authors' report), each with three
+  published ways of making Vs30 of a profile of Vs. The estimates are not
+  part of the published database: they go to a file of their own,
+  `databases/vs30_estimates.db`, of the build of `curated.db`, which says of
+  every estimate which correlation and way of making Vs30 gave it
+  (`vs30_method`, with the citation and what it was checked against), what
+  was assumed and where it came from (`vs30_input`), and, where there is no
+  estimate, why (`vs30_estimate.outcome` and `reason`). Its settings are
+  under `[parameters.vs30]`. `gex combine --with-vs30` puts the estimates
+  in one file with the tests, `databases/combined_with_vs30.db` (role
+  `combined with vs30 estimates`), which `read.open_database` opens as a
+  combined file; it refuses estimates of another build or of another
+  version of their shape, and an `--output` named `combined.db`. Without
+  `--with-vs30`, `gex combine` makes the file it made before.
 - `gex sync baseline <workspace> --mirror <folder> [--other-names <file>]
   [--earlier-catalog <file>] [--apply]` adopts, once, a folder of files held
   before the sync as the mirror, for a sync store that knows no record yet.

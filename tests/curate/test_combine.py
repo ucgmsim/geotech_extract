@@ -10,11 +10,25 @@ import pytest
 from geotech_extract.config import load_defaults
 from geotech_extract.curate import combine, run
 from geotech_extract.db import schema, shape, site_context
-from geotech_extract.parameters import curation_parameters
+from geotech_extract.parameters import curation_parameters, vs30_parameters
+from geotech_extract.vs30 import run as vs30_run
+from geotech_extract.vs30 import shape as vs30_shape
+from geotech_extract.vs30 import store
 from tests.curate.making import BUILD, DEPTHS, Extracted, trace
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
 
 SETTINGS = curation_parameters(load_defaults()["parameters"])
 SELF_DESCRIPTION = ("build_info", "data_dictionary", "vocabulary")
+VS30_SETTINGS = vs30_parameters(load_defaults()["parameters"])
+VS30_RUN = store.RunInfo(
+    made_at="2026-12-03T01:02:03Z",
+    package_version="0.9.0",
+    git_commit="abc1234",
+    settings="{}",
+)
 
 
 class Files:
@@ -100,18 +114,56 @@ class Files:
     def combine(self) -> dict[str, int]:
         return combine.combine(self.curated, [self.site_context], self.combined)
 
+    def estimate(self) -> Path:
+        """Write the Vs30 estimates of the curated database, as ``gex vs30`` does."""
+        path = self.folder / "vs30_estimates.db"
+        vs30_run.run(
+            self.curated,
+            self.site_context,
+            path,
+            VS30_SETTINGS,
+            run_info=VS30_RUN,
+            workers=1,
+        )
+        return path
 
-def _query(database: Path, sql: str) -> list[tuple]:
+    def combine_with(self, estimates: Path) -> Path:
+        """Combine the curated database and the site context with estimates."""
+        path = self.folder / "out" / "combined_with_vs30.db"
+        combine.combine(
+            self.curated, [self.site_context], path, vs30_estimates=estimates
+        )
+        return path
+
+
+def _query(database: Path, sql: str, *arguments: object) -> list[tuple]:
     connection = sqlite3.connect(database)
     try:
-        return connection.execute(sql).fetchall()
+        return connection.execute(sql, arguments).fetchall()
     finally:
         connection.close()
+
+
+def _all_rows(database: Path, table: shape.Table) -> list[tuple]:
+    """Every row of a table, in the order of all its columns."""
+    columns = ", ".join(column.name for column in table.columns)
+    return _query(database, f"select {columns} from {table.name} order by {columns}")
+
+
+def _as_kept(statement: str) -> str:
+    """Give a statement as SQLite keeps it: without the comment above it or its ``;``."""
+    lines = [line for line in statement.splitlines() if not line.startswith("-- ")]
+    return "\n".join(lines).removesuffix(";")
 
 
 @pytest.fixture
 def files(tmp_path: Path) -> Files:
     return Files(tmp_path)
+
+
+@pytest.fixture
+def estimates(files: Files) -> Path:
+    return files.estimate()
 
 
 def test_the_combined_file_has_the_tests_and_the_place_names(files: Files) -> None:
@@ -310,3 +362,271 @@ def test_the_files_that_are_combined_are_not_changed(files: Files) -> None:
     assert sorted(path.name for path in files.combined.parent.iterdir()) == [
         "combined.db"
     ]
+
+
+def test_without_estimates_the_file_is_what_it_was(files: Files) -> None:
+    """The combined file is made as before the estimates could be put in it.
+
+    Its SQL, read back, is the statements of the role ``combined`` in their
+    order, and its description of itself is that of ``schema.create``.
+    """
+    files.combine()
+    made = files.folder / "made.db"
+    schema.create(made, shape.COMBINED, BUILD)
+
+    kept = [
+        sql
+        for (sql,) in _query(
+            files.combined,
+            "select sql from sqlite_master where sql is not null order by rowid",
+        )
+    ]
+    assert kept == [
+        _as_kept(statement) for statement in schema.statements(shape.COMBINED)
+    ]
+    for table in SELF_DESCRIPTION:
+        sql = f"select * from {table} order by 1, 2, 3"
+        assert _query(files.combined, sql) == _query(made, sql), table
+
+
+def test_with_estimates_the_released_tables_are_those_of_the_combined_file(
+    files: Files, estimates: Path
+) -> None:
+    files.combine()
+    given = [files.curated, files.site_context, estimates]
+    before = [path.read_bytes() for path in given]
+
+    with_vs30 = files.combine_with(estimates)
+
+    for table in shape.tables_of(shape.COMBINED):
+        if table.name in SELF_DESCRIPTION:
+            continue
+        assert _all_rows(with_vs30, table) == _all_rows(files.combined, table), (
+            table.name
+        )
+    # What the combined file says of its columns and words, the file with the
+    # estimates says too; but the words of its role.
+    every = "select * from data_dictionary"
+    assert set(_query(files.combined, every)) <= set(_query(with_vs30, every))
+    every = "select * from vocabulary"
+    assert {
+        row
+        for row in _query(files.combined, every)
+        if row[:2] != ("build_info", "role")
+    } <= set(_query(with_vs30, every))
+    assert _query(
+        with_vs30,
+        "select r.source_record_id, v.foster_2019_vs30 from record r"
+        " join record_model_values v using (record_id) order by r.record_id",
+    ) == [("7", 250.0), ("8", 300.0), ("9", 300.0)]
+    assert [path.read_bytes() for path in given] == before
+    assert sorted(path.name for path in with_vs30.parent.iterdir()) == [
+        "combined.db",
+        "combined_with_vs30.db",
+    ]
+
+
+def test_with_estimates_the_four_tables_are_those_of_the_estimates_file(
+    files: Files, estimates: Path
+) -> None:
+    with_vs30 = files.folder / "out" / "combined_with_vs30.db"
+
+    counts = combine.combine(
+        files.curated, [files.site_context], with_vs30, vs30_estimates=estimates
+    )
+
+    for table in vs30_shape.OWN_TABLES:
+        rows = _all_rows(estimates, table)
+        assert _all_rows(with_vs30, table) == rows, table.name
+        assert counts[table.name] == len(rows), table.name
+    # Two soundings stand in the curated database, each with its estimates.
+    assert _query(
+        with_vs30, "select test_kind, count(*) from vs30_input group by 1"
+    ) == [("cpt", 2)]
+    assert _query(with_vs30, "select count(*) from vs30_estimate")[0][0] > 0
+    connection = sqlite3.connect(with_vs30)
+    try:
+        tables = vs30_shape.tables_of(vs30_shape.COMBINED_WITH_VS30)
+        assert schema.type_faults(connection, tables) == []
+        assert connection.execute("pragma foreign_key_check").fetchall() == []
+        assert connection.execute("pragma quick_check").fetchall() == [("ok",)]
+        assert {
+            name
+            for (name,) in connection.execute(
+                "select name from sqlite_master where type = 'table'"
+            )
+        } == {table.name for table in tables}
+    finally:
+        connection.close()
+
+
+def test_with_estimates_the_file_says_what_it_is(files: Files, estimates: Path) -> None:
+    with_vs30 = files.combine_with(estimates)
+
+    # The released tables are of the released version; the estimates of the
+    # version of their own shape, which their run gives.
+    assert _query(
+        with_vs30,
+        "select role, build_id, schema_version, package_version, git_commit,"
+        " built_at, catalog, settings from build_info",
+    ) == [
+        (
+            "combined with vs30 estimates",
+            "b1",
+            schema.SCHEMA_VERSION,
+            "0.9.0",
+            "abc1234",
+            "2026-11-26T01:02:03Z",
+            "index.csv sha256:0",
+            "{}",
+        )
+    ]
+    assert _query(
+        with_vs30, "select shape_version, curated_build_id from vs30_run"
+    ) == [(vs30_shape.VERSION, "b1")]
+    described = {
+        name
+        for (name,) in _query(
+            with_vs30, "select distinct table_name from data_dictionary"
+        )
+    }
+    assert {table.name for table in vs30_shape.OWN_TABLES} | {
+        "cpt",
+        "model",
+    } <= described
+    roles = _query(
+        with_vs30,
+        "select word from vocabulary where table_name = 'build_info'"
+        " and column_name = 'role' order by word",
+    )
+    assert roles == [("combined with vs30 estimates",), ("vs30 estimates",)]
+    assert ("vs30_estimate", "outcome", "estimated") in _query(
+        with_vs30, "select table_name, column_name, word from vocabulary"
+    )
+
+
+def _changed_copy(files: Files, estimates: Path, *statements: str) -> Path:
+    """Copy the file of estimates, and change it by the statements."""
+    changed = files.folder / "changed.db"
+    shutil.copy(estimates, changed)
+    connection = sqlite3.connect(changed)
+    try:
+        for statement in statements:
+            connection.execute(statement)
+        connection.commit()
+    finally:
+        connection.close()
+    return changed
+
+
+def test_estimates_of_another_build_are_refused(files: Files, estimates: Path) -> None:
+    other = _changed_copy(files, estimates, "update build_info set build_id = 'b2'")
+    target = files.folder / "out" / "combined_with_vs30.db"
+
+    with pytest.raises(combine.CombineError, match="build b2.*build b1"):
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=other
+        )
+
+    assert not target.exists()
+
+
+def test_estimates_of_another_version_of_their_shape_are_refused(
+    files: Files, estimates: Path
+) -> None:
+    older = _changed_copy(
+        files, estimates, "update build_info set schema_version = schema_version + 1"
+    )
+    target = files.folder / "out" / "combined_with_vs30.db"
+
+    with pytest.raises(
+        combine.CombineError,
+        match=f"version {vs30_shape.VERSION + 1}.*version {vs30_shape.VERSION}.*gex vs30",
+    ):
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=older
+        )
+
+    assert not target.exists()
+
+
+def test_a_file_that_is_not_one_of_estimates_is_refused(files: Files) -> None:
+    target = files.folder / "out" / "combined_with_vs30.db"
+    files.combine()
+    text = files.folder / "notes.db"
+    text.write_text("not a database")
+
+    for path, role in (
+        (files.curated, "curated"),
+        (files.site_context, "site context"),
+        (files.combined, "combined"),
+    ):
+        with pytest.raises(
+            combine.CombineError,
+            match=f"{path.name}.*role is '{role}', not 'vs30 estimates'.*gex vs30",
+        ):
+            combine.combine(
+                files.curated, [files.site_context], target, vs30_estimates=path
+            )
+    for path in (text, files.folder / "nowhere.db"):
+        with pytest.raises(combine.CombineError, match=path.name):
+            combine.combine(
+                files.curated, [files.site_context], target, vs30_estimates=path
+            )
+    assert not target.exists()
+
+
+def test_estimates_that_name_a_test_the_curated_database_does_not_hold_are_refused(
+    files: Files, estimates: Path
+) -> None:
+    """Of one build this cannot be; the test ids are the one link of the two."""
+    target = files.folder / "out" / "combined_with_vs30.db"
+    first = _query(estimates, "select min(test_id) from vs30_input")[0][0]
+    record_id = _query(
+        files.curated, "select record_id from cpt where cpt_id = ?", first
+    )[0][0]
+
+    gone = _changed_copy(
+        files,
+        estimates,
+        f"update vs30_estimate set test_id = 20999999 where test_id = {first}",
+        f"update vs30_input set test_id = 20999999 where test_id = {first}",
+    )
+    with pytest.raises(combine.CombineError, match="cpt 20999999.*curated.db.*1 test"):
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=gone
+        )
+    assert not target.exists()
+
+    # A borehole is looked for among the boreholes: the id of a sounding is
+    # not one.
+    as_a_borehole = _changed_copy(
+        files,
+        estimates,
+        "insert into vs30_input (test_kind, test_id, record_id, water_depth_m,"
+        " water_depth_origin, hammer_energy_ratio_percent,"
+        " hammer_energy_ratio_origin, borehole_diameter_mm,"
+        " borehole_diameter_origin, readings_used, readings_left_out,"
+        " tests_refused, tests_with_n_50_or_more, tests_with_n_zero,"
+        " tests_unusable, tests_in_other_soil, tests_in_layer_of_several_soils,"
+        " tests_outside_the_log, has_soil_log) values ('borehole',"
+        f" {first}, {record_id}, 2.0, 'default', 60.0, 'default', 100.0,"
+        " 'default', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
+    )
+    with pytest.raises(combine.CombineError, match=f"borehole {first}"):
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=as_a_borehole
+        )
+    assert not target.exists()
+
+
+def test_a_combined_file_with_estimates_is_not_written_over(
+    files: Files, estimates: Path
+) -> None:
+    with_vs30 = files.combine_with(estimates)
+    before = with_vs30.read_bytes()
+
+    with pytest.raises(combine.CombineError, match="already"):
+        files.combine_with(estimates)
+
+    assert with_vs30.read_bytes() == before

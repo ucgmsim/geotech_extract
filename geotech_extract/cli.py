@@ -455,7 +455,8 @@ def vs30(workspace: WorkspaceArgument) -> None:
 
 
 @app.command(
-    help="Put the curated database and the site context into one file, for handing on."
+    help="Put the curated database and the site context into one file, for handing "
+    "on; with --with-vs30, the Vs30 estimates of `gex vs30` too."
 )
 def combine(
     workspace: WorkspaceArgument,
@@ -464,9 +465,20 @@ def combine(
         typer.Option(
             "--output",
             help="Where the combined file goes; databases/combined.db of the "
-            "workspace if not given. A file that is there is not written over.",
+            "workspace if not given (databases/combined_with_vs30.db with "
+            "--with-vs30). A file that is there is not written over.",
         ),
     ] = None,
+    with_vs30: Annotated[
+        bool,
+        typer.Option(
+            "--with-vs30",
+            help="Put the Vs30 estimates (databases/vs30_estimates.db, made by "
+            "`gex vs30`) in the file too. They are not part of the published "
+            "database: the file is databases/combined_with_vs30.db, and a "
+            "--output named combined.db is refused.",
+        ),
+    ] = False,
 ) -> None:
     """Put the curated database and the site context into one file.
 
@@ -477,8 +489,13 @@ def combine(
     output : Path or None
         Where the combined file goes; the workspace's own place for it if
         not given.
+    with_vs30 : bool
+        Put the Vs30 estimates in the file too.
     """
-    _run_step(workspace, functools.partial(pipeline.combine, output=output))
+    _run_step(
+        workspace,
+        functools.partial(pipeline.combine, output=output, with_vs30=with_vs30),
+    )
 
 
 @app.command(help="Write the summary: one row for each record of the record index.")

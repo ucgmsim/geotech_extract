@@ -360,6 +360,17 @@ class Layout:
         return self.workspace.databases_dir / "combined.db"
 
     @property
+    def combined_with_vs30_db(self) -> Path:
+        """The combined file with the Vs30 estimates in it.
+
+        Returns
+        -------
+        Path
+            ``databases/combined_with_vs30.db``.
+        """
+        return self.workspace.databases_dir / "combined_with_vs30.db"
+
+    @property
     def curated_db(self) -> Path:
         """The database of the new shape with one row for each physical test.
 
@@ -1472,7 +1483,11 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
 
 
 def combine(
-    workspace: Workspace, config: RunConfig, *, output: Path | None = None
+    workspace: Workspace,
+    config: RunConfig,
+    *,
+    output: Path | None = None,
+    with_vs30: bool = False,
 ) -> None:
     """Put the curated database and the site context into one file.
 
@@ -1485,25 +1500,51 @@ def combine(
         same signature.
     output : Path or None, optional
         Where the combined file goes; ``databases/combined.db`` of the
-        workspace if not given. A combined file is made new: one that is
+        workspace if not given, or ``databases/combined_with_vs30.db``
+        with the Vs30 estimates. A combined file is made new: one that is
         there is not written over.
+    with_vs30 : bool, optional
+        Put the Vs30 estimates (``databases/vs30_estimates.db``, made by
+        ``gex vs30``) in the file too. They are not part of the published
+        database, so such a file never goes out under the name of the
+        combined file, ``combined.db``, wherever it is.
 
     Raises
     ------
     PipelineError
-        If the curated database or the site context is missing, the two
-        are not of one build, or a combined file is already there.
-        Nothing is written.
+        If the estimates are asked for and ``output`` is named
+        ``combined.db``; if the curated database, the site context or the
+        estimates asked for are missing; if they are not of one build; or if
+        a combined file is already there. Nothing is written.
     """
     layout = Layout(workspace)
+    if with_vs30 and output is not None and output.name == layout.combined_db.name:
+        raise PipelineError(
+            f"{output} is named as the combined file without the Vs30 estimates, "
+            f"{layout.combined_db.name}; a file with them must not go out under "
+            "that name: give another with --output, or leave it out for "
+            f"{layout.combined_with_vs30_db.name}"
+        )
     _require(layout.curated_db, "the curated database", "gex curate")
     _require(layout.site_context_db, "the site context", "gex build-db")
+    if with_vs30:
+        _require(layout.vs30_estimates_db, "the Vs30 estimates", "gex vs30")
 
     from geotech_extract.curate import combine as combining
 
-    target = layout.combined_db if output is None else output
+    if output is not None:
+        target = output
+    elif with_vs30:
+        target = layout.combined_with_vs30_db
+    else:
+        target = layout.combined_db
     try:
-        rows = combining.combine(layout.curated_db, [layout.site_context_db], target)
+        rows = combining.combine(
+            layout.curated_db,
+            [layout.site_context_db],
+            target,
+            vs30_estimates=layout.vs30_estimates_db if with_vs30 else None,
+        )
     except combining.CombineError as error:
         raise PipelineError(str(error)) from error
     say(f"{target.name}: {sum(rows.values())} rows")

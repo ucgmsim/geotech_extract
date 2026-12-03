@@ -1829,6 +1829,116 @@ def test_vs30_checks_its_settings_first(workspace: Workspace) -> None:
         pipeline.vs30(workspace, RunConfig("local", {}, {}, {}))
 
 
+@pytest.fixture(scope="module")
+def estimated(built: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The Vs30 estimates of the session's databases, made once by the step."""
+    workspace = Workspace(tmp_path_factory.mktemp("estimated") / "ws")
+    workspace.create()
+    layout = _with_the_built_databases(built, workspace)
+    pipeline.vs30(workspace, config())
+    return layout.vs30_estimates_db
+
+
+def _with_the_estimates(
+    built: SimpleNamespace, workspace: Workspace, estimated: Path
+) -> Layout:
+    """Put the session's databases and their estimates into a workspace."""
+    layout = _with_the_built_databases(built, workspace)
+    shutil.copy(estimated, layout.vs30_estimates_db)
+    return layout
+
+
+def test_combine_with_vs30_writes_a_file_of_its_own_and_leaves_combined_alone(
+    built: SimpleNamespace,
+    workspace: Workspace,
+    estimated: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    layout = _with_the_estimates(built, workspace, estimated)
+    assert (
+        layout.combined_with_vs30_db
+        == workspace.databases_dir / "combined_with_vs30.db"
+    )
+    shutil.copy(built.combined, layout.combined_db)
+    given = (
+        layout.curated_db,
+        layout.site_context_db,
+        layout.vs30_estimates_db,
+        layout.combined_db,
+    )
+    before = {path: path.read_bytes() for path in given}
+
+    pipeline.combine(workspace, config(), with_vs30=True)
+
+    connection = sqlite3.connect(layout.combined_with_vs30_db)
+    try:
+        assert connection.execute("select role from build_info").fetchall() == [
+            ("combined with vs30 estimates",)
+        ]
+        tests = connection.execute(
+            "select test_kind, count(*) from vs30_input group by 1"
+        ).fetchall()
+        rows = sum(
+            connection.execute(f"select count(*) from {name}").fetchone()[0]
+            for (name,) in connection.execute(
+                "select name from sqlite_master where type = 'table' and name not in"
+                " ('build_info', 'data_dictionary', 'vocabulary')"
+            ).fetchall()
+        )
+    finally:
+        connection.close()
+    assert tests == [row[:2] for row in _tests_of(layout.vs30_estimates_db)]
+    assert [kind for kind, _ in tests] == ["borehole", "cpt"]
+    assert {path: path.read_bytes() for path in given} == before
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"combined_with_vs30.db: {rows} rows"
+    )
+    with pytest.raises(PipelineError, match="already there"):
+        pipeline.combine(workspace, config(), with_vs30=True)
+
+
+def test_combine_with_vs30_needs_the_estimates(
+    built: SimpleNamespace, workspace: Workspace
+) -> None:
+    _with_the_built_databases(built, workspace)
+
+    with pytest.raises(PipelineError, match="the Vs30 estimates not found.*`gex vs30`"):
+        pipeline.combine(workspace, config(), with_vs30=True)
+
+    assert sorted(path.name for path in workspace.databases_dir.iterdir()) == [
+        "curated.db",
+        "site_context.db",
+    ]
+
+
+def test_combine_with_vs30_refuses_the_name_of_the_combined_file(
+    built: SimpleNamespace, workspace: Workspace, estimated: Path, tmp_path: Path
+) -> None:
+    """A file with the estimates must not go out where the combined file does."""
+    _with_the_estimates(built, workspace, estimated)
+    elsewhere = tmp_path / "out" / "combined.db"
+
+    for output in (workspace.databases_dir / "combined.db", elsewhere):
+        with pytest.raises(PipelineError) as raised:
+            pipeline.combine(workspace, config(), output=output, with_vs30=True)
+        assert str(raised.value) == (
+            f"{output} is named as the combined file without the Vs30 estimates, "
+            "combined.db; a file with them must not go out under that name: give "
+            "another with --output, or leave it out for combined_with_vs30.db"
+        )
+
+    assert not elsewhere.parent.exists()
+    assert sorted(path.name for path in workspace.databases_dir.iterdir()) == [
+        "curated.db",
+        "site_context.db",
+        "vs30_estimates.db",
+    ]
+    # Another name is taken.
+    other = tmp_path / "out" / "with_vs30.db"
+    pipeline.combine(workspace, config(), output=other, with_vs30=True)
+    assert other.exists()
+
+
 def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
     built: SimpleNamespace, workspace: Workspace
 ) -> None:

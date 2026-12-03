@@ -26,6 +26,7 @@ from pathlib import Path
 import pandas as pd
 
 from geotech_extract.db import schema, shape
+from geotech_extract.vs30 import shape as vs30_shape
 
 _OF_THE_RECORD = (
     "source",
@@ -133,13 +134,20 @@ def _identity(path: Path) -> schema.Identity:
     Raises
     ------
     ReadError
-        If the file is no database of this package, or was made with
+        If the file is no database of this package, is the file of the Vs30
+        estimates of a build (no database of its tests), or was made with
         another version of the shape.
     """
     try:
         found = schema.identity(path)
     except schema.IdentityError as error:
         raise ReadError(str(error)) from error
+    if found.role == vs30_shape.VS30_ESTIMATES:
+        raise ReadError(
+            f"{path} is the file of the Vs30 estimates of a build, not a database of "
+            "its tests: `gex combine --with-vs30` puts the estimates in one file "
+            "with the tests, which is opened here"
+        )
     if found.schema_version != schema.SCHEMA_VERSION:
         raise ReadError(schema.of_another_version(path, found.schema_version))
     return found
@@ -154,7 +162,8 @@ def open_database(
     ----------
     path : Path or str
         The curated database, the as-extracted database, or a combined
-        file.
+        file, with the Vs30 estimates in it or not (the estimates are read
+        with SQL: the read functions give the tests).
     site_context : Path or str or None, optional
         The site context of the same build, for the place names and the
         model values of the records. A combined file has it in itself.
@@ -168,9 +177,11 @@ def open_database(
     ------
     ReadError
         If a file is no database of this package or was made with another
-        version of the shape; if ``path`` is a site context (it is given
-        as ``site_context``); if ``site_context`` is not one, is of
-        another build, or is given with a combined file.
+        version of the shape; if a file is the file of the Vs30 estimates
+        (``gex combine --with-vs30`` puts them in one file with the tests);
+        if ``path`` is a site context (it is given as ``site_context``); if
+        ``site_context`` is not one, is of another build, or is given with
+        a combined file.
     """
     path = Path(path)
     found = _identity(path)
@@ -187,7 +198,7 @@ def open_database(
                 f"{site_context} is the {other.role} database of a build, not its "
                 "site context"
             )
-        if found.role == shape.COMBINED:
+        if found.role in (shape.COMBINED, vs30_shape.COMBINED_WITH_VS30):
             raise ReadError(
                 f"{path} is a combined file, which has the site context in "
                 "itself: open it alone"

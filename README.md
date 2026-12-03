@@ -1291,6 +1291,41 @@ WHERE r.source_record_id = '1'
 ORDER BY c.cpt_id, m.reading_number;
 ```
 
+### Vs30 estimates (optional)
+
+`gex vs30` estimates Vs30, the time-averaged shear-wave velocity of the top
+30 m, for every sounding of `curated.db` and every borehole with SPT tests:
+by seven published correlations of CPT to Vs and two of SPT to Vs, each with
+three published ways of making Vs30 of a profile of Vs. Each was checked
+against its paper (one, McGann et al. 2015, against its authors' report).
+The estimates are not part of the published database. They go to a file of
+their own, `databases/vs30_estimates.db`, of the build of `curated.db`;
+`gex combine --with-vs30` puts them in one file with the tests,
+`databases/combined_with_vs30.db` (never under the name `combined.db`),
+which `read.open_database` opens as it opens a combined file.
+
+```bash
+gex vs30 my-workspace                  # databases/vs30_estimates.db
+gex combine my-workspace --with-vs30   # databases/combined_with_vs30.db
+```
+
+The file tells three things of every estimate:
+
+- which correlation and which way of making Vs30 gave it: `vs30_method`
+  has each, with its citation, what it was checked against, the data it was
+  fitted to, and what the package does with it;
+- what was assumed: `vs30_input` has, for each sounding and borehole, the
+  depth of the groundwater, the net area ratio of the cone or the energy
+  ratio of the hammer and the diameter of the borehole that were taken, each
+  with where it came from, and the readings or tests used and left out;
+- why there is none where there is none: `vs30_estimate` has a row for
+  every correlation and way of making Vs30 of each sounding and borehole,
+  with its `outcome`, and the estimate and the standard deviation of its
+  logarithm, or the `reason` there is none.
+
+The settings are under `[parameters.vs30]`; `vs30_run` records those of the
+run.
+
 ### The summary and the reports
 
 `gex summary` writes `reports/record_summary.csv`: one row for each record

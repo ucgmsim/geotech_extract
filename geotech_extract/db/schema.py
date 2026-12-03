@@ -172,8 +172,12 @@ def _table_sql(table: shape.Table) -> str:
     return f"-- {table.description}\nCREATE TABLE {table.name} (\n{body}\n){ending};"
 
 
-def _view_sql() -> str:
+def model_values_view_sql() -> str:
     """Write the view that puts the values of the models side by side.
+
+    A database that has the site context has it; so does a file of another
+    shape that has the site context in it (:func:`create_shaped`), such as
+    the combined database with the Vs30 estimates.
 
     Returns
     -------
@@ -207,7 +211,11 @@ def _views_of(role: str) -> tuple[str, ...]:
         The statement of the view of the models' values for a database that
         has the site context; none for another.
     """
-    return (_view_sql(),) if role in (shape.SITE_CONTEXT, shape.COMBINED) else ()
+    return (
+        (model_values_view_sql(),)
+        if role in (shape.SITE_CONTEXT, shape.COMBINED)
+        else ()
+    )
 
 
 def _statements_of(tables: Sequence[shape.Table], views: Sequence[str]) -> list[str]:

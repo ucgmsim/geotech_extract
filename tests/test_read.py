@@ -18,9 +18,11 @@ import pytest
 
 from geotech_extract import read
 from geotech_extract.config import load_defaults
-from geotech_extract.curate import run
+from geotech_extract.curate import combine, run
 from geotech_extract.db import shape
-from geotech_extract.parameters import curation_parameters
+from geotech_extract.parameters import curation_parameters, vs30_parameters
+from geotech_extract.vs30 import run as vs30_run
+from geotech_extract.vs30 import store
 from tests.curate.making import DEPTHS, Extracted, trace
 from tests.synthetic_workspace import (
     AGS_BOREHOLE,
@@ -495,6 +497,68 @@ def test_a_combined_file_reads_its_own_site_context(
         combined.close()
     with pytest.raises(read.ReadError, match="combined"):
         read.open_database(built.combined, built.site_context)
+
+
+@pytest.fixture(scope="module")
+def with_vs30(
+    built: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory
+) -> SimpleNamespace:
+    """The Vs30 estimates of the build, and the combined file with them."""
+    folder = tmp_path_factory.mktemp("with_vs30")
+    estimates = folder / "vs30_estimates.db"
+    vs30_run.run(
+        built.curated,
+        built.site_context,
+        estimates,
+        vs30_parameters(load_defaults()["parameters"]),
+        run_info=store.RunInfo(
+            made_at="2026-12-03T01:02:03Z",
+            package_version="0.9.0",
+            git_commit="abc1234",
+            settings="{}",
+        ),
+        workers=1,
+    )
+    combined = folder / "combined_with_vs30.db"
+    combine.combine(
+        built.curated, [built.site_context], combined, vs30_estimates=estimates
+    )
+    return SimpleNamespace(estimates=estimates, combined=combined)
+
+
+def test_a_combined_file_with_the_vs30_estimates_reads_as_a_combined_one(
+    built: SimpleNamespace, con: sqlite3.Connection, with_vs30: SimpleNamespace
+) -> None:
+    combined = read.open_database(with_vs30.combined)
+    try:
+        assert len(read.soundings(con)) and len(read.boreholes(con))
+        for function in (
+            read.soundings,
+            read.boreholes,
+            read.records,
+            read.place_names,
+            read.model_values,
+        ):
+            assert _rows(function(combined)) == _rows(function(con)), function
+        assert _rows(read.spt_tests(combined, source_record_id=AGS_BOREHOLE)) == _rows(
+            read.spt_tests(con, source_record_id=AGS_BOREHOLE)
+        )
+    finally:
+        combined.close()
+    with pytest.raises(read.ReadError, match="combined"):
+        read.open_database(with_vs30.combined, built.site_context)
+
+
+def test_the_file_of_vs30_estimates_is_no_database_of_the_tests(
+    built: SimpleNamespace, with_vs30: SimpleNamespace
+) -> None:
+    with pytest.raises(
+        read.ReadError,
+        match="Vs30 estimates.*not a database of.*gex combine --with-vs30",
+    ):
+        read.open_database(with_vs30.estimates)
+    with pytest.raises(read.ReadError, match="Vs30 estimates.*not a database of"):
+        read.open_database(built.curated, with_vs30.estimates)
 
 
 def test_the_as_extracted_database_is_read_the_same_way(
