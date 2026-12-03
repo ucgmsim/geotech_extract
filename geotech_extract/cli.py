@@ -440,6 +440,21 @@ def curate(workspace: WorkspaceArgument) -> None:
 
 
 @app.command(
+    help="Estimate Vs30 for each CPT sounding and each borehole with SPT tests of "
+    "the curated database, by published correlations, into a file of their own."
+)
+def vs30(workspace: WorkspaceArgument) -> None:
+    """Estimate the Vs30 of the curated database's soundings and boreholes.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory.
+    """
+    _run_step(workspace, pipeline.vs30)
+
+
+@app.command(
     help="Put the curated database and the site context into one file, for handing on."
 )
 def combine(

@@ -1,0 +1,851 @@
+"""Estimate the Vs30 of every sounding and every borehole of a curated database.
+
+The run reads the curated database in pieces of some hundreds of tests, each
+piece in a worker process of its own with its own connections that cannot
+write, estimates each test of the piece (``estimate``), and gives the rows to
+``store.write`` as they come, in order of id whatever order the workers finish
+in: the soundings first, then every borehole that has at least one SPT test.
+The readings of a piece are read in a few queries, never one a test and
+never the whole table at once.
+
+Where a sounding's water was not met is tied to the sounding by rule
+(departure D2 of the plan): the database records it by file, not by
+sounding. A sounding takes it when it has no measured and no assumed
+level, its file (the same record and ``source_file``) has a groundwater
+finding of kind ``not encountered`` and no groundwater finding that gives a
+level, and either that finding is on the sounding's own sheet or the
+sounding is the only one of the database read from that file.
+"""
+
+import collections
+import contextlib
+import functools
+import itertools
+import multiprocessing.pool
+import os
+import sqlite3
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from tqdm import tqdm
+
+from geotech_extract import read
+from geotech_extract.cpt import supplemental_labels as labels
+from geotech_extract.db import shape
+from geotech_extract.db.soundings import as_stored
+from geotech_extract.logs import say
+from geotech_extract.parameters import Vs30Parameters
+from geotech_extract.pools import worker_pool
+from geotech_extract.vs30 import store
+from geotech_extract.vs30.estimate import (
+    BOREHOLE,
+    CPT,
+    ESTIMATED,
+    FAILED,
+    NOT_ELIGIBLE,
+    Borehole,
+    Estimate,
+    InputRow,
+    Sounding,
+    estimates_of_a_borehole,
+    estimates_of_a_sounding,
+)
+from geotech_extract.vs30.inputs import SptTest
+from geotech_extract.vs30.spt import Layer
+
+_TESTS_A_PIECE = 200
+"""How many soundings or boreholes a worker estimates at a time."""
+
+_IDS_A_QUERY = 500
+"""How many ids one query of ``soundings_of`` or ``boreholes_of`` names."""
+
+_WATER_MODEL = "nlm_2025_gwl"
+"""The model of ``shape.MODELS`` whose depth of the water is the model's rung."""
+
+# A groundwater finding of these kinds gives a level; of the others
+# (``not encountered``, ``not given``, ``refused``) it gives none.
+_KINDS_THAT_GIVE_A_LEVEL = frozenset(labels.LEVEL_KINDS + labels.ASSUMED_KINDS)
+
+# A main drive whose blows are counted over less than this did not end.
+_WHOLE_MAIN_DRIVE_MM = 300.0
+STOPPED_SHORT = "main drive stopped short"
+"""The refusal a test whose main drive stopped short is given (see ``boreholes_of``)."""
+
+# The readings of a sounding that has none.
+_NO_READINGS = (np.empty(0),) * 4
+
+_NOUN = {CPT: "sounding", BOREHOLE: "borehole"}
+_NOUNS = {CPT: "soundings", BOREHOLE: "boreholes"}
+
+_Estimated = tuple[InputRow, tuple[Estimate, ...]]
+"""A test's row of inputs and its estimates."""
+
+
+@dataclass(frozen=True)
+class _Piece:
+    """Some tests of one kind, which one worker estimates.
+
+    Attributes
+    ----------
+    kind : str
+        ``cpt`` or ``borehole``.
+    ids : tuple[int, ...]
+        The ids of the tests, in order.
+    """
+
+    kind: str
+    ids: tuple[int, ...]
+
+
+class _InStep:
+    """One stream of tests made into the two streams ``store.write`` takes.
+
+    ``store.write`` takes the row of inputs of a test when it meets the
+    test's first estimate; each stream takes a test from the source when it
+    has nothing waiting, and leaves the other's part of it to wait, so that
+    no more than a test or two is held.
+
+    Parameters
+    ----------
+    tests : Iterator[_Estimated]
+        The row of inputs and the estimates of each test.
+    """
+
+    def __init__(self, tests: Iterator[_Estimated]) -> None:
+        self._tests = tests
+        self._inputs: collections.deque[InputRow] = collections.deque()
+        self._estimates: collections.deque[tuple[str, int, Estimate]] = (
+            collections.deque()
+        )
+
+    def _take(self) -> bool:
+        """Take the next test from the source.
+
+        Returns
+        -------
+        bool
+            Whether there was one.
+        """
+        test = next(self._tests, None)
+        if test is None:
+            return False
+        row, estimates = test
+        self._inputs.append(row)
+        self._estimates.extend(
+            (row.test_kind, row.test_id, estimate) for estimate in estimates
+        )
+        return True
+
+    def inputs(self) -> Iterator[InputRow]:
+        """Give the row of inputs of each test.
+
+        Yields
+        ------
+        InputRow
+            Each row, in the order of the source.
+        """
+        while self._inputs or self._take():
+            if self._inputs:
+                yield self._inputs.popleft()
+
+    def estimates(self) -> Iterator[tuple[str, int, Estimate]]:
+        """Give each estimate with the kind and the id of its test.
+
+        Yields
+        ------
+        tuple[str, int, Estimate]
+            Each estimate, in the order of the source.
+        """
+        while self._estimates or self._take():
+            if self._estimates:
+                yield self._estimates.popleft()
+
+
+class _Counts:
+    """The outcomes of the estimates of a run, and the reasons of those without a value."""
+
+    def __init__(self) -> None:
+        self._tests: collections.Counter[str] = collections.Counter()
+        self._outcomes: collections.Counter[tuple[str, str]] = collections.Counter()
+        self._reasons: collections.Counter[tuple[str, str]] = collections.Counter()
+
+    def add(self, test: _Estimated) -> None:
+        """Count one test and its estimates.
+
+        Parameters
+        ----------
+        test : _Estimated
+            The test's row of inputs and its estimates.
+        """
+        row, estimates = test
+        self._tests[row.test_kind] += 1
+        for estimate in estimates:
+            self._outcomes[(row.test_kind, estimate.outcome)] += 1
+            if estimate.reason is not None:
+                self._reasons[(estimate.outcome, estimate.reason)] += 1
+
+    def lines(self) -> list[str]:
+        """Say the counts.
+
+        Returns
+        -------
+        list[str]
+            One line a kind of test, with the outcomes of its estimates;
+            then one line a reason, the most frequent first.
+        """
+        lines = [
+            f"{_NOUNS[kind]}: {self._tests[kind]}; outcomes: "
+            + ", ".join(
+                f"{self._outcomes[(kind, outcome)]} {outcome}"
+                for outcome in (ESTIMATED, NOT_ELIGIBLE, FAILED)
+            )
+            for kind in (CPT, BOREHOLE)
+        ]
+        lines.extend(
+            f"{outcome}, {reason}: {count}"
+            for (outcome, reason), count in sorted(
+                self._reasons.items(), key=lambda item: (-item[1], item[0])
+            )
+        )
+        return lines
+
+
+def soundings_of(
+    curated: sqlite3.Connection,
+    site_context: sqlite3.Connection | None,
+    cpt_ids: Sequence[int],
+) -> Iterator[Sounding]:
+    """Read the soundings the Vs30 step estimates.
+
+    Of each sounding: its readings in order of ``reading_number`` (an empty
+    value as not-a-number); the cone's area ratio, the measured and the
+    assumed depth of the water of ``cpt``; the NLM 2025 depth of the water
+    at its record, from the site context; and whether its water was not
+    met, by departure D2 (see the module). A finding's sheet is the
+    sounding's when it is the sheet's name as the database stores a
+    sounding's (``db.soundings.as_stored``: each hyphen an underscore),
+    a file without sheets matching a file without sheets. The ids are read
+    some hundreds at a time, each kind of row in one query.
+
+    Parameters
+    ----------
+    curated : sqlite3.Connection
+        The curated database. It is only read.
+    site_context : sqlite3.Connection | None
+        The site context of the same build; None if there is none, and then
+        no sounding has a modelled depth of the water.
+    cpt_ids : Sequence[int]
+        The soundings to read.
+
+    Yields
+    ------
+    Sounding
+        Each sounding, in the order of ``cpt_ids``.
+
+    Raises
+    ------
+    ValueError
+        If an id is of no sounding of the database.
+    """
+    for batch in itertools.batched(cpt_ids, _IDS_A_QUERY):
+        marks = _marks(batch)
+        rows = {
+            row[0]: row
+            for row in curated.execute(
+                "SELECT cpt_id, record_id, source_file, source_sheet,"
+                " cone_area_ratio, measured_gwl_m, assumed_gwl_m"
+                f" FROM cpt WHERE cpt_id IN ({marks})",
+                batch,
+            )
+        }
+        _refuse_the_missing(batch, rows, "sounding")
+        records = sorted({row[1] for row in rows.values()})
+        modelled = _modelled_water_depths(site_context, records)
+        not_encountered = _water_not_encountered(curated, rows.values(), records)
+        readings = _readings(curated, batch)
+        for cpt_id in batch:
+            _, record_id, _, _, area_ratio, measured_m, assumed_m = rows[cpt_id]
+            depth_m, qc_mpa, fs_mpa, u2_mpa = readings.get(cpt_id, _NO_READINGS)
+            yield Sounding(
+                cpt_id=cpt_id,
+                record_id=record_id,
+                depth_m=depth_m,
+                qc_mpa=qc_mpa,
+                fs_mpa=fs_mpa,
+                u2_mpa=u2_mpa,
+                net_area_ratio=area_ratio,
+                measured_water_depth_m=measured_m,
+                assumed_water_depth_m=assumed_m,
+                water_not_encountered=cpt_id in not_encountered,
+                modelled_water_depth_m=modelled.get(record_id),
+            )
+
+
+def boreholes_of(
+    curated: sqlite3.Connection,
+    site_context: sqlite3.Connection | None,
+    borehole_ids: Sequence[int],
+) -> Iterator[Borehole]:
+    """Read the boreholes the Vs30 step estimates.
+
+    Of each borehole: its SPT tests in order of ``test_number``, each with
+    its own hammer efficiency; the layers of its log that name a soil type
+    (a layer with none cannot stand for a soil, and is left out), each with
+    the soil types it names; the bottom of the log, which is the bottom of
+    the kept layer with the greatest top where the log gives it (the
+    deepest such bottom where kept layers share that top); the hammer
+    efficiency, the diameter and the measured depth of the water of
+    ``borehole``; and the NLM 2025 depth of the water at its record, from
+    the site context.
+
+    A test with no N and no refusal whose blows were counted over a main
+    drive of less than 300 mm stopped short: it is given the refusal
+    ``main drive stopped short`` (``STOPPED_SHORT``), so that it counts as a
+    refused test. Every other test goes as the database has it.
+
+    Parameters
+    ----------
+    curated : sqlite3.Connection
+        The curated database. It is only read.
+    site_context : sqlite3.Connection | None
+        The site context of the same build; None if there is none, and then
+        no borehole has a modelled depth of the water.
+    borehole_ids : Sequence[int]
+        The boreholes to read.
+
+    Yields
+    ------
+    Borehole
+        Each borehole, in the order of ``borehole_ids``.
+
+    Raises
+    ------
+    ValueError
+        If an id is of no borehole of the database, or a layer's top is not
+        a finite number of 0 or more.
+    """
+    for batch in itertools.batched(borehole_ids, _IDS_A_QUERY):
+        marks = _marks(batch)
+        rows = {
+            row[0]: row
+            for row in curated.execute(
+                "SELECT borehole_id, record_id, hammer_efficiency_percent,"
+                " borehole_diameter_mm, measured_gwl_m"
+                f" FROM borehole WHERE borehole_id IN ({marks})",
+                batch,
+            )
+        }
+        _refuse_the_missing(batch, rows, "borehole")
+        modelled = _modelled_water_depths(
+            site_context, sorted({row[1] for row in rows.values()})
+        )
+        tests = _tests(curated, batch)
+        layers = _layers(curated, batch)
+        for borehole_id in batch:
+            _, record_id, efficiency, diameter_mm, measured_m = rows[borehole_id]
+            own_tests = tests.get(borehole_id, [])
+            own_layers = layers.get(borehole_id, [])
+            yield Borehole(
+                borehole_id=borehole_id,
+                record_id=record_id,
+                tests=tuple(test for test, _ in own_tests),
+                layers=tuple(Layer(top_m, soils) for top_m, soils, _ in own_layers),
+                log_bottom_m=_log_bottom_m(own_layers),
+                energy_ratio_percent=efficiency,
+                energy_ratio_of_tests=tuple(ratio for _, ratio in own_tests),
+                diameter_mm=diameter_mm,
+                measured_water_depth_m=measured_m,
+                modelled_water_depth_m=modelled.get(record_id),
+            )
+
+
+def run(
+    curated: Path,
+    site_context: Path | None,
+    database: Path,
+    parameters: Vs30Parameters,
+    *,
+    run_info: store.RunInfo,
+    workers: int | None = None,
+) -> dict[str, int]:
+    """Estimate the Vs30 of a curated database's tests and write the file of them.
+
+    Every sounding of ``cpt`` and every borehole with at least one row of
+    ``spt_test`` is estimated, in pieces of some hundreds, by a pool of
+    worker processes; the rows go to ``store.write`` in order of id, the
+    soundings first, whatever order the workers finish in. One line a kind
+    of test says how many were estimated and the outcomes of their
+    estimates, and one line a reason the count of estimates without a value
+    for it.
+
+    Parameters
+    ----------
+    curated : Path
+        The curated database. It is only read.
+    site_context : Path | None
+        The site context of the same build, for the model's depth of the
+        water at each record; None if there is none. It is only read.
+    database : Path
+        Where the file of estimates goes (``store.write``).
+    parameters : Vs30Parameters
+        The step's parameters.
+    run_info : store.RunInfo
+        What the file says about the run.
+    workers : int | None, optional
+        How many worker processes; one a processor if None.
+
+    Returns
+    -------
+    dict[str, int]
+        The number of rows written to each table of the file.
+
+    Raises
+    ------
+    store.Vs30Error
+        If a database is not one of this package of this version, the site
+        context is not of the curated database's build, the file cannot be
+        written, or a test cannot be estimated: an error that the
+        estimates of one test do not take as an outcome stops the run, and
+        the error names the test. The file that was there stays, and no
+        other is left.
+    """
+    try:
+        connection = read.open_database(curated, site_context)
+    except read.ReadError as error:
+        raise store.Vs30Error(str(error)) from error
+    try:
+        cpt_ids = [
+            row[0]
+            for row in connection.execute("SELECT cpt_id FROM cpt ORDER BY cpt_id")
+        ]
+        borehole_ids = [
+            row[0]
+            for row in connection.execute(
+                "SELECT DISTINCT borehole_id FROM spt_test ORDER BY borehole_id"
+            )
+        ]
+    finally:
+        connection.close()
+    pieces = [
+        _Piece(kind, piece)
+        for kind, ids in ((CPT, cpt_ids), (BOREHOLE, borehole_ids))
+        for piece in itertools.batched(ids, _TESTS_A_PIECE)
+    ]
+    estimate = functools.partial(
+        _estimates_of_a_piece,
+        curated=curated,
+        site_context=site_context,
+        parameters=parameters,
+    )
+    counts = _Counts()
+    # The workers are made before the file of estimates is opened, so that no
+    # connection to a database is carried across the fork.
+    with worker_pool(max(1, min(workers or os.cpu_count() or 1, len(pieces)))) as pool:
+        tests = _estimated(pool, pieces, estimate, counts)
+        in_step = _InStep(tests)
+        with contextlib.closing(tests):
+            written = store.write(
+                database,
+                curated=curated,
+                run=run_info,
+                inputs=in_step.inputs(),
+                estimates=in_step.estimates(),
+            )
+    for line in counts.lines():
+        say(line)
+    return written
+
+
+def _marks(ids: Sequence[int]) -> str:
+    """Give the placeholders of a query that names some ids.
+
+    Parameters
+    ----------
+    ids : Sequence[int]
+        The ids.
+
+    Returns
+    -------
+    str
+        One ``?`` an id, separated by commas.
+    """
+    return ", ".join("?" * len(ids))
+
+
+def _refuse_the_missing(
+    ids: Iterable[int], found: Mapping[int, object], noun: str
+) -> None:
+    """Refuse ids of tests that the database does not hold.
+
+    Parameters
+    ----------
+    ids : Iterable[int]
+        The ids asked for.
+    found : Mapping[int, object]
+        The rows found, by id.
+    noun : str
+        What a test is called.
+
+    Raises
+    ------
+    ValueError
+        If an id is not among those found.
+    """
+    missing = [test_id for test_id in ids if test_id not in found]
+    if missing:
+        raise ValueError(
+            f"the curated database has no {noun} of id {', '.join(map(str, missing[:10]))}"
+        )
+
+
+def _modelled_water_depths(
+    site_context: sqlite3.Connection | None, record_ids: Sequence[int]
+) -> dict[int, float]:
+    """Read the model's depth of the water at some records.
+
+    Parameters
+    ----------
+    site_context : sqlite3.Connection | None
+        The site context; None if there is none.
+    record_ids : Sequence[int]
+        The records.
+
+    Returns
+    -------
+    dict[int, float]
+        The depth by record, for the records that have one.
+    """
+    if site_context is None:
+        return {}
+    return dict(
+        site_context.execute(
+            "SELECT record_id, value FROM record_model_value"
+            f" WHERE model = ? AND record_id IN ({_marks(record_ids)})",
+            (_WATER_MODEL, *record_ids),
+        )
+    )
+
+
+def _water_not_encountered(
+    curated: sqlite3.Connection, soundings: Iterable[tuple], record_ids: Sequence[int]
+) -> set[int]:
+    """Give the soundings whose water was not met, by departure D2.
+
+    Parameters
+    ----------
+    curated : sqlite3.Connection
+        The curated database.
+    soundings : Iterable[tuple]
+        Rows of ``cpt``: the id, the record, the file, the sheet, the area
+        ratio, the measured and the assumed depth of the water.
+    record_ids : Sequence[int]
+        The records of the soundings.
+
+    Returns
+    -------
+    set[int]
+        The ids of those soundings whose water was not met.
+    """
+    marks = _marks(record_ids)
+    soundings_of_a_file = {
+        (record_id, file): count
+        for record_id, file, count in curated.execute(
+            "SELECT record_id, source_file, count(*) FROM cpt"
+            f" WHERE record_id IN ({marks}) GROUP BY record_id, source_file",
+            record_ids,
+        )
+    }
+    # The sheets of each file that say no water was met, as a sounding's
+    # sheet is stored; and the files that give a level.
+    sheets_without_water: dict[tuple[int, str], set[str]] = collections.defaultdict(set)
+    with_a_level: set[tuple[int, str]] = set()
+    for record_id, file, sheet, kind in curated.execute(
+        "SELECT record_id, source_file, source_sheet, kind FROM finding"
+        f" WHERE test_kind = ? AND quantity = ? AND record_id IN ({marks})",
+        (CPT, shape.GROUNDWATER_LEVEL, *record_ids),
+    ):
+        if kind == labels.NOT_ENCOUNTERED:
+            sheets_without_water[(record_id, file)].add(as_stored(sheet))
+        elif kind in _KINDS_THAT_GIVE_A_LEVEL:
+            with_a_level.add((record_id, file))
+    not_encountered = set()
+    for cpt_id, record_id, file, sheet, _, measured_m, assumed_m in soundings:
+        of_the_file = (record_id, file)
+        if (
+            measured_m is None
+            and assumed_m is None
+            and of_the_file in sheets_without_water
+            and of_the_file not in with_a_level
+            and (
+                as_stored(sheet) in sheets_without_water[of_the_file]
+                or soundings_of_a_file[of_the_file] == 1
+            )
+        ):
+            not_encountered.add(cpt_id)
+    return not_encountered
+
+
+def _readings(
+    curated: sqlite3.Connection, cpt_ids: Sequence[int]
+) -> dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
+    """Read the readings of some soundings, in order of ``reading_number``.
+
+    Parameters
+    ----------
+    curated : sqlite3.Connection
+        The curated database.
+    cpt_ids : Sequence[int]
+        The soundings.
+
+    Returns
+    -------
+    dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]
+        The depth, qc, fs and u2 of each sounding that has readings, an
+        empty value as not-a-number.
+    """
+    rows = curated.execute(
+        "SELECT cpt_id, depth_m, qc_mpa, fs_mpa, u2_mpa FROM cpt_reading"
+        f" WHERE cpt_id IN ({_marks(cpt_ids)}) ORDER BY cpt_id, reading_number",
+        cpt_ids,
+    )
+    readings = {}
+    for cpt_id, of_one in itertools.groupby(rows, key=lambda row: row[0]):
+        columns = np.array([row[1:] for row in of_one], dtype=float).T
+        depth_m, qc_mpa, fs_mpa, u2_mpa = (column.copy() for column in columns)
+        readings[cpt_id] = (depth_m, qc_mpa, fs_mpa, u2_mpa)
+    return readings
+
+
+def _tests(
+    curated: sqlite3.Connection, borehole_ids: Sequence[int]
+) -> dict[int, list[tuple[SptTest, float | None]]]:
+    """Read the SPT tests of some boreholes, in order of ``test_number``.
+
+    Parameters
+    ----------
+    curated : sqlite3.Connection
+        The curated database.
+    borehole_ids : Sequence[int]
+        The boreholes.
+
+    Returns
+    -------
+    dict[int, list[tuple[SptTest, float | None]]]
+        Each test of each borehole that has tests, with the test's own
+        hammer efficiency.
+    """
+    tests: dict[int, list[tuple[SptTest, float | None]]] = collections.defaultdict(list)
+    for (
+        borehole_id,
+        depth_m,
+        n_value,
+        refusal,
+        blows,
+        penetration_mm,
+        efficiency,
+    ) in curated.execute(
+        "SELECT borehole_id, depth_m, n_value, refusal, main_drive_blows,"
+        " main_drive_penetration_mm, hammer_efficiency_percent FROM spt_test"
+        f" WHERE borehole_id IN ({_marks(borehole_ids)})"
+        " ORDER BY borehole_id, test_number",
+        borehole_ids,
+    ):
+        stopped_short = (
+            n_value is None
+            and not refusal
+            and blows is not None
+            and penetration_mm is not None
+            and penetration_mm < _WHOLE_MAIN_DRIVE_MM
+        )
+        test = (
+            SptTest(depth_m, None, STOPPED_SHORT)
+            if stopped_short
+            else SptTest(depth_m, None if n_value is None else float(n_value), refusal)
+        )
+        tests[borehole_id].append((test, efficiency))
+    return tests
+
+
+def _layers(
+    curated: sqlite3.Connection, borehole_ids: Sequence[int]
+) -> dict[int, list[tuple[float, tuple[str, ...], float | None]]]:
+    """Read the layers of the logs of some boreholes that name a soil type.
+
+    Parameters
+    ----------
+    curated : sqlite3.Connection
+        The curated database.
+    borehole_ids : Sequence[int]
+        The boreholes.
+
+    Returns
+    -------
+    dict[int, list[tuple[float, tuple[str, ...], float | None]]]
+        The top, the soil types in alphabetical order and the bottom of
+        each layer, in order of ``layer_number``, of each borehole that has
+        one.
+    """
+    rows = curated.execute(
+        "SELECT l.borehole_id, l.layer_number, l.top_depth_m, l.bottom_depth_m,"
+        " t.soil_type FROM soil_layer AS l JOIN soil_layer_type AS t"
+        " ON t.borehole_id = l.borehole_id AND t.layer_number = l.layer_number"
+        f" WHERE l.borehole_id IN ({_marks(borehole_ids)})"
+        " ORDER BY l.borehole_id, l.layer_number, t.soil_type",
+        borehole_ids,
+    )
+    layers: dict[int, list[tuple[float, tuple[str, ...], float | None]]] = (
+        collections.defaultdict(list)
+    )
+    for (borehole_id, _, top_m, bottom_m), of_one in itertools.groupby(
+        rows, key=lambda row: row[:4]
+    ):
+        soils = tuple(row[4] for row in of_one)
+        layers[borehole_id].append((top_m, soils, bottom_m))
+    return layers
+
+
+def _log_bottom_m(
+    layers: Sequence[tuple[float, tuple[str, ...], float | None]],
+) -> float | None:
+    """Give the bottom of a log: that of its layer with the greatest top.
+
+    Parameters
+    ----------
+    layers : Sequence[tuple[float, tuple[str, ...], float | None]]
+        The top, the soil types and the bottom of each layer kept.
+
+    Returns
+    -------
+    float | None
+        The deepest bottom given of the layers with the greatest top; None
+        if there are no layers or none of those gives a bottom.
+    """
+    if not layers:
+        return None
+    last_top_m = max(top_m for top_m, _, _ in layers)
+    bottoms = [
+        bottom_m
+        for top_m, _, bottom_m in layers
+        if top_m == last_top_m and bottom_m is not None
+    ]
+    return max(bottoms, default=None)
+
+
+def _read_only(path: Path) -> sqlite3.Connection:
+    """Open a database so that it cannot be written.
+
+    Parameters
+    ----------
+    path : Path
+        The database.
+
+    Returns
+    -------
+    sqlite3.Connection
+        The connection; the caller closes it.
+    """
+    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+
+
+def _estimates_of_a_piece(
+    piece: _Piece,
+    *,
+    curated: Path,
+    site_context: Path | None,
+    parameters: Vs30Parameters,
+) -> list[_Estimated]:
+    """Estimate each test of a piece, in a worker process.
+
+    The worker opens its own connections, which cannot write, and closes
+    them before it returns.
+
+    Parameters
+    ----------
+    piece : _Piece
+        The tests.
+    curated : Path
+        The curated database.
+    site_context : Path | None
+        The site context; None if there is none.
+    parameters : Vs30Parameters
+        The step's parameters.
+
+    Returns
+    -------
+    list[_Estimated]
+        The row of inputs and the estimates of each test, in the order of
+        the piece.
+
+    Raises
+    ------
+    store.Vs30Error
+        If a test cannot be read or estimated, naming the test and the
+        error.
+    """
+    with contextlib.ExitStack() as stack:
+        of_the_curated = stack.enter_context(contextlib.closing(_read_only(curated)))
+        of_the_context = (
+            None
+            if site_context is None
+            else stack.enter_context(contextlib.closing(_read_only(site_context)))
+        )
+        tests: Iterator[Sounding | Borehole] = (
+            soundings_of(of_the_curated, of_the_context, piece.ids)
+            if piece.kind == CPT
+            else boreholes_of(of_the_curated, of_the_context, piece.ids)
+        )
+        estimated = []
+        for test_id in piece.ids:
+            try:
+                test = next(tests)
+                estimated.append(
+                    estimates_of_a_sounding(test, parameters)
+                    if isinstance(test, Sounding)
+                    else estimates_of_a_borehole(test, parameters)
+                )
+            except Exception as error:
+                raise store.Vs30Error(
+                    f"the Vs30 of {_NOUN[piece.kind]} {test_id} could not be "
+                    f"estimated: {type(error).__name__}: {error}"
+                ) from error
+        return estimated
+
+
+def _estimated(
+    pool: multiprocessing.pool.Pool,
+    pieces: Sequence[_Piece],
+    estimate: Callable[[_Piece], list[_Estimated]],
+    counts: _Counts,
+) -> Generator[_Estimated]:
+    """Estimate the pieces in a pool of workers, and give their tests in order.
+
+    Nothing is given to the workers until the first test is asked for.
+
+    Parameters
+    ----------
+    pool : multiprocessing.pool.Pool
+        The workers.
+    pieces : Sequence[_Piece]
+        The pieces, in order.
+    estimate : Callable[[_Piece], list[_Estimated]]
+        Estimates one piece in a worker.
+    counts : _Counts
+        Counts the outcomes of each test given.
+
+    Yields
+    ------
+    _Estimated
+        The row of inputs and the estimates of each test, in the order of
+        the pieces whatever order the workers finish them in.
+    """
+    total = sum(len(piece.ids) for piece in pieces)
+    with tqdm(total=total, desc="vs30", unit="test") as bar:
+        for piece, of_the_piece in zip(
+            pieces, pool.imap(estimate, pieces), strict=True
+        ):
+            for test in of_the_piece:
+                counts.add(test)
+                yield test
+            bar.update(len(piece.ids))

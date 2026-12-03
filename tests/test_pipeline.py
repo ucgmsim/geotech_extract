@@ -1711,6 +1711,124 @@ def test_combine_names_the_first_missing_input(workspace: Workspace) -> None:
     assert not layout.combined_db.exists()
 
 
+def _with_the_built_databases(
+    built: SimpleNamespace, workspace: Workspace, *, site_context: bool = True
+) -> Layout:
+    """Copy the session's databases into a workspace of their own: none is written."""
+    layout = Layout(workspace)
+    layout.curated_db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(built.curated, layout.curated_db)
+    if site_context:
+        shutil.copy(built.site_context, layout.site_context_db)
+    return layout
+
+
+def _tests_of(database: Path) -> list[tuple]:
+    connection = sqlite3.connect(database)
+    try:
+        return connection.execute(
+            "select test_kind, count(*), sum(water_depth_origin = 'model')"
+            " from vs30_input group by test_kind"
+        ).fetchall()
+    finally:
+        connection.close()
+
+
+def test_vs30_makes_the_file_beside_the_curated_database(
+    built: SimpleNamespace,
+    workspace: Workspace,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    layout = _with_the_built_databases(built, workspace)
+    assert layout.vs30_estimates_db == workspace.databases_dir / "vs30_estimates.db"
+    given = (layout.curated_db, layout.site_context_db)
+    before = {path: path.read_bytes() for path in given}
+    connection = sqlite3.connect(built.curated)
+    build_id, soundings, boreholes = connection.execute(
+        "select build_id, (select count(*) from cpt),"
+        " (select count(distinct borehole_id) from spt_test) from build_info"
+    ).fetchone()
+    connection.close()
+    assert soundings and boreholes
+
+    pipeline.vs30(workspace, config())
+
+    connection = sqlite3.connect(layout.vs30_estimates_db)
+    try:
+        assert connection.execute(
+            "select role, build_id from build_info"
+        ).fetchall() == [("vs30 estimates", build_id)]
+        settings = connection.execute("select settings from vs30_run").fetchone()[0]
+    finally:
+        connection.close()
+    assert json.loads(settings) == load_defaults()["parameters"]["vs30"]
+    tests = _tests_of(layout.vs30_estimates_db)
+    assert [row[:2] for row in tests] == [("borehole", boreholes), ("cpt", soundings)]
+    # A test without a level of its own takes the site context's model.
+    assert any(row[2] for row in tests)
+    # The curated database and the site context are as they were.
+    assert {path: path.read_bytes() for path in given} == before
+    assert sorted(path.name for path in workspace.databases_dir.iterdir()) == [
+        "curated.db",
+        "site_context.db",
+        "vs30_estimates.db",
+    ]
+    said = capsys.readouterr().out.splitlines()
+    assert said[-1] == (
+        f"vs30_estimates.db: {soundings + boreholes} tests, "
+        f"{21 * soundings + 6 * boreholes} estimates"
+    )
+    assert not any("site context" in line for line in said)
+
+
+def test_vs30_without_the_site_context_says_so_and_takes_no_model(
+    built: SimpleNamespace,
+    workspace: Workspace,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    layout = _with_the_built_databases(built, workspace, site_context=False)
+
+    pipeline.vs30(workspace, config())
+
+    said = capsys.readouterr().out.splitlines()
+    assert said[0] == (
+        f"no site context at {layout.site_context_db}: no record has a modelled "
+        "depth of the water"
+    )
+    assert [row[2] for row in _tests_of(layout.vs30_estimates_db)] == [0, 0]
+
+
+def test_vs30_names_the_missing_curated_database(workspace: Workspace) -> None:
+    layout = Layout(workspace)
+
+    with pytest.raises(
+        PipelineError, match="the curated database not found.*gex curate"
+    ):
+        pipeline.vs30(workspace, config())
+
+    assert not layout.vs30_estimates_db.exists()
+
+
+def test_vs30_says_what_is_wrong_with_the_curated_database(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    layout.curated_db.parent.mkdir(parents=True, exist_ok=True)
+    layout.curated_db.write_bytes(b"")
+
+    with pytest.raises(PipelineError, match="not a database made by gex"):
+        pipeline.vs30(workspace, config())
+
+    assert sorted(path.name for path in workspace.databases_dir.iterdir()) == [
+        "curated.db"
+    ]
+
+
+def test_vs30_checks_its_settings_first(workspace: Workspace) -> None:
+    with pytest.raises(ConfigError, match=r"parameters\.vs30 must be a table"):
+        pipeline.vs30(workspace, RunConfig("local", {}, {}, {}))
+
+
 def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
     built: SimpleNamespace, workspace: Workspace
 ) -> None:

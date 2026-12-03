@@ -371,6 +371,17 @@ class Layout:
         return self.workspace.databases_dir / "curated.db"
 
     @property
+    def vs30_estimates_db(self) -> Path:
+        """The file of the Vs30 estimates of the curated database's tests.
+
+        Returns
+        -------
+        Path
+            ``databases/vs30_estimates.db``.
+        """
+        return self.workspace.databases_dir / "vs30_estimates.db"
+
+    @property
     def curation_reports_dir(self) -> Path:
         """The folder of the reports of curation.
 
@@ -1390,6 +1401,74 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
         )
     except run.CurationError as error:
         raise PipelineError(str(error)) from error
+
+
+def vs30(workspace: Workspace, config: RunConfig) -> None:
+    """Estimate the Vs30 of the curated database's soundings and boreholes.
+
+    Every sounding and every borehole with an SPT test is estimated by each
+    combination of a correlation and a method of Vs30, and the estimates go
+    to a file of their own, ``databases/vs30_estimates.db``, which takes the
+    place of an older one only when it is whole. The model's depth of the
+    water at each record is read from the site context; without it, a line
+    says so and no record has one. The curated database and the site context
+    are only read.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration; ``parameters.vs30`` holds the settings of the
+        estimates, which the file records.
+
+    Raises
+    ------
+    PipelineError
+        If the curated database is missing, or the estimates cannot be made
+        (``vs30.store.Vs30Error``): a database that is not of this package
+        and this version, a site context of another build, or a test that
+        cannot be estimated. The file that was there stays.
+    ConfigError
+        If the settings of the estimates are missing or wrong.
+    """
+    layout = Layout(workspace)
+    settings = parameters.vs30_parameters(config.parameters)
+    _require(layout.curated_db, "the curated database", "gex curate")
+
+    from datetime import UTC, datetime
+
+    import geotech_extract
+    from geotech_extract.config import canonical_json
+    from geotech_extract.provenance import code_commit
+    from geotech_extract.vs30 import run, store
+
+    site_context = layout.site_context_db if layout.site_context_db.exists() else None
+    if site_context is None:
+        say(
+            f"no site context at {layout.site_context_db}: no record has a modelled "
+            "depth of the water"
+        )
+    run_info = store.RunInfo(
+        made_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        package_version=geotech_extract.__version__,
+        git_commit=code_commit(),
+        settings=canonical_json(config.parameters["vs30"]),
+    )
+    try:
+        rows = run.run(
+            layout.curated_db,
+            site_context,
+            layout.vs30_estimates_db,
+            settings,
+            run_info=run_info,
+        )
+    except store.Vs30Error as error:
+        raise PipelineError(str(error)) from error
+    say(
+        f"{layout.vs30_estimates_db.name}: {rows['vs30_input']} tests, "
+        f"{rows['vs30_estimate']} estimates"
+    )
 
 
 def combine(

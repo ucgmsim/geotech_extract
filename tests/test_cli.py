@@ -69,6 +69,7 @@ def test_the_help_lists_the_commands_of_a_build_in_their_order() -> None:
         "extract",
         "build-db",
         "curate",
+        "vs30",
         "combine",
         "summary",
         "restore-registry",
@@ -458,6 +459,7 @@ def ready_workspace(tmp_path: Path) -> Workspace:
             {"first_build": True, "allow_mass_retirement": True},
         ),
         (["curate"], "curate", {}),
+        (["vs30"], "vs30", {}),
         (["combine"], "combine", {"output": None}),
         (
             ["combine", "--output", "elsewhere/one.db"],
