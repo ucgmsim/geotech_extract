@@ -31,6 +31,7 @@ from typing import Any
 
 import pandas as pd
 
+from geotech_extract.cpt.supplemental import finding_row
 from geotech_extract.db.shape import AGS_FILE, FILE_OF_THE_INVESTIGATION
 from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
@@ -351,18 +352,8 @@ def _read_workbook(
             if test is not None:
                 details_of[_within_the_workbook(test)] = details
             result.findings.extend(
-                {
-                    "nzgd_id": record_id,
-                    "file_name": file_name,
-                    "sheet_name": name,
-                    "quantity": finding.quantity,
-                    "value": finding.value,
-                    "kind": finding.kind,
-                    "label": finding.label,
-                    "written": finding.written,
-                    "row": finding.row,
-                    "column": finding.column,
-                    "note": finding.note,
+                finding_row(record_id, file_name, name, finding)
+                | {
                     "test_sheet_name": test.sheet_name if test else None,
                     "test_name": test.table.test_name if test else None,
                     "push": test.table.push if test else None,
@@ -578,18 +569,11 @@ def _read_ags(record_id: int, path: Path, investigation_id: str | None) -> Resul
         if match is None:
             continue
         result.findings.extend(
-            {
-                "nzgd_id": record_id,
-                "file_name": path.name,
-                "sheet_name": ags.TESTS_GROUP,
-                "quantity": finding.quantity,
-                "value": finding.value,
-                "kind": finding.kind,
-                "label": finding.label,
-                "written": finding.written,
+            finding_row(record_id, path.name, ags.TESTS_GROUP, finding)
+            | {
+                # A value of an AGS file has no row or column of a sheet.
                 "row": None,
                 "column": None,
-                "note": finding.note,
                 "test_sheet_name": ags.READINGS_GROUP,
                 "test_name": test.location,
                 "push": test.test,
