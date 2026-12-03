@@ -206,14 +206,27 @@ def _copy_the_boreholes(connection: sqlite3.Connection, state: State) -> None:
     CurationError
         If a borehole that stands has no parts named.
     """
-    as_read = {
-        row[0]: row
-        for row in connection.execute(
-            "SELECT borehole_id, source_file, source_file_kind,"
-            " hammer_efficiency_percent, measured_gwl_m, borehole_diameter_mm,"
-            " casing_diameter_mm FROM source.borehole"
-        )
-    }
+    # Every reading as read, standing or not: the parts are taken from them.
+    as_read = {hole.borehole_id: hole for hole in state.picture.holes}
+
+    def of(giver: int | None, name: str) -> object:
+        """Give a value of the reading a part is taken from.
+
+        Parameters
+        ----------
+        giver : int or None
+            The reading.
+        name : str
+            The attribute of the reading (a column of ``borehole``) that
+            holds the value.
+
+        Returns
+        -------
+        object
+            The value; None if no reading gives the part.
+        """
+        return None if giver is None else getattr(as_read[giver], name)
+
     connection.execute(
         "CREATE TEMP TABLE part_from (part TEXT, borehole_id INTEGER, from_id INTEGER,"
         " PRIMARY KEY (part, from_id))"
@@ -225,25 +238,6 @@ def _copy_the_boreholes(connection: sqlite3.Connection, state: State) -> None:
         parts = state.parts.get(number)
         if parts is None:
             raise CurationError(f"borehole {number} stands and has no parts named")
-        _, file, kind, _, _, _, _ = as_read[number]
-
-        def of(giver: int | None, place: int) -> object:
-            """Give a value of the reading a part is taken from.
-
-            Parameters
-            ----------
-            giver : int or None
-                The reading.
-            place : int
-                The place of the value in a row of ``as_read``.
-
-            Returns
-            -------
-            object
-                The value; None if no reading gives the part.
-            """
-            return None if giver is None else as_read[giver][place]
-
         connection.execute(
             "INSERT INTO borehole (borehole_id, record_id, source_file,"
             " source_file_kind, spt_source_file, soil_source_file,"
@@ -252,14 +246,14 @@ def _copy_the_boreholes(connection: sqlite3.Connection, state: State) -> None:
             (
                 number,
                 state.holder((BOREHOLE, number)),
-                file,
-                kind,
-                of(parts.tests_from, 1),
-                of(parts.layers_from, 1),
-                of(parts.efficiency_from, 3),
-                of(parts.level_from, 4),
-                of(parts.diameter_from, 5),
-                of(parts.casing_from, 6),
+                hole.source_file,
+                hole.kind,
+                of(parts.tests_from, "source_file"),
+                of(parts.layers_from, "source_file"),
+                of(parts.efficiency_from, "hammer_efficiency_percent"),
+                of(parts.level_from, "measured_gwl_m"),
+                of(parts.diameter_from, "borehole_diameter_mm"),
+                of(parts.casing_from, "casing_diameter_mm"),
             ),
         )
         connection.executemany(
