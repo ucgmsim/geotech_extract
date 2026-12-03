@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 
 import geotech_extract
-from geotech_extract import locks, pipeline, source_places
+from geotech_extract import locks, pipeline, registry_place, source_places
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.db.registry import Registry
 from geotech_extract.errors import PipelineError
@@ -1135,14 +1135,14 @@ def test_the_lock_of_the_root_s_registry_is_the_one_beside_it(
     rooted = config({"root": setting})
     layout = source_layout(workspace, rooted)
 
-    assert pipeline.registry_lock(source_places.id_registry(workspace, rooted)) == (
-        layout.id_registry_lock.resolve()
-    )
+    assert registry_place.registry_lock(
+        source_places.id_registry(workspace, rooted)
+    ) == (layout.id_registry_lock.resolve())
     named = config({"id_registry": str(source / "state" / "id_registry.db")})
-    assert pipeline.registry_lock(source_places.id_registry(workspace, named)) == (
-        layout.id_registry_lock.resolve()
-    )
-    assert pipeline.registry_lock(tmp_path / "shared" / "ids.db") == (
+    assert registry_place.registry_lock(
+        source_places.id_registry(workspace, named)
+    ) == (layout.id_registry_lock.resolve())
+    assert registry_place.registry_lock(tmp_path / "shared" / "ids.db") == (
         tmp_path.resolve() / "shared" / "ids.lock"
     )
 
@@ -1158,8 +1158,11 @@ def test_the_lock_of_a_registry_however_it_is_reached_is_one(
     link.symlink_to(source / "state" / "id_registry.db")
 
     rooted = config({"root": setting})
-    assert pipeline.registry_lock(source_places.id_registry(workspace, rooted)) == lock
-    assert pipeline.registry_lock(link) == lock
+    assert (
+        registry_place.registry_lock(source_places.id_registry(workspace, rooted))
+        == lock
+    )
+    assert registry_place.registry_lock(link) == lock
 
 
 @pytest.mark.parametrize("first_build", [False, True])
@@ -1407,7 +1410,7 @@ def test_a_build_refused_for_want_of_a_registry_makes_nothing(
         with pytest.raises(PipelineError, match="stopped here"):
             pipeline.build_databases(workspace, config(options), first_build=True)
         assert given == [place]
-        assert pipeline.registry_lock(place).is_file()
+        assert registry_place.registry_lock(place).is_file()
 
 
 def test_a_first_build_refused_for_a_registry_there_makes_nothing(
@@ -1460,7 +1463,9 @@ def test_a_registry_being_begun_is_left_to_its_lock(
 
     with (
         locks.hold(
-            pipeline.registry_lock(place), shared=False, holder="gex build-db beginning"
+            registry_place.registry_lock(place),
+            shared=False,
+            holder="gex build-db beginning",
         ),
         pytest.raises(LockHeldError, match="gex build-db beginning"),
     ):
@@ -2158,7 +2163,7 @@ def test_restore_registry_looks_for_a_registry_under_its_lock(
         with taking(path, shared=shared, holder=holder):
             yield
 
-    monkeypatch.setattr(pipeline, "hold", made_meanwhile)
+    monkeypatch.setattr(registry_place, "hold", made_meanwhile)
 
     with pytest.raises(PipelineError, match="already"):
         pipeline.restore_registry(workspace, config({"root": setting}))

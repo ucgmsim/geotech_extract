@@ -6,11 +6,9 @@ each step: it pulls in large libraries, and the record index needs the
 optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
-import contextlib
 import math
 import shutil
-import sqlite3
-from collections.abc import Collection, Generator, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,17 +16,18 @@ from typing import Any
 from geotech_extract import parameters
 from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.errors import PipelineError
-from geotech_extract.locks import hold
 from geotech_extract.logs import say
+from geotech_extract.registry_place import (
+    being_begun,
+    checked_registry,
+    holding_the_registry,
+)
 from geotech_extract.source_places import (
-    id_registry,
-    own_registry,
     path_setting,
     source_catalog,
     source_files_dir,
 )
 from geotech_extract.sql import connect_read_only
-from geotech_extract.sync.layout import has_root
 from geotech_extract.workspace import Workspace
 
 EXTRACT_KINDS = ("cpt-traces", "cpt-supplemental", "spt", "velocity", "dilatometer")
@@ -470,236 +469,6 @@ def _require_inputs(inputs: Mapping[str, Path]) -> None:
             raise ConfigError(f"{dotted} names {path}, which does not exist")
 
 
-def registry_lock(registry: Path) -> Path:
-    """Name the lock of a registry of ids: the file beside it, of its name with ``.lock``.
-
-    The registry is resolved first, so every spelling of one registry names
-    one lock. For the source's registry under ``source.root`` this is the
-    sync layout's ``id_registry_lock``.
-
-    Parameters
-    ----------
-    registry : Path
-        The registry; it need not exist.
-
-    Returns
-    -------
-    Path
-        The resolved registry with the suffix ``.lock`` in place of its own.
-    """
-    return registry.resolve().with_suffix(".lock")
-
-
-def _named_by(config: RunConfig) -> str:
-    """Say what puts the registry of ids where it is, for the words of a refusal.
-
-    Parameters
-    ----------
-    config : RunConfig
-        The configuration.
-
-    Returns
-    -------
-    str
-        Words that the registry's path follows.
-    """
-    if "id_registry" in config.source_options:
-        return "source.id_registry names"
-    if has_root(config):
-        return "source.root puts the registry of ids at"
-    return "the workspace keeps its registry of ids at"
-
-
-def _being_begun(registry: Path) -> bool:
-    """Tell whether a registry's file is empty, as in the first instant of its making.
-
-    Parameters
-    ----------
-    registry : Path
-        The place of the registry.
-
-    Returns
-    -------
-    bool
-        True if a file of 0 bytes is there. Before the lock such a file is
-        not judged: it may be a registry that another command, holding the
-        lock, is beginning.
-    """
-    try:
-        return registry.is_file() and registry.stat().st_size == 0
-    except OSError:
-        return False
-
-
-def _refuse_what_is_not_a_registry(
-    registry: Path, config: RunConfig, *, under_the_lock: bool
-) -> None:
-    """Refuse a place of the registry that holds something else than a registry.
-
-    Only the kind of what is there is looked at: a file there is opened
-    read-only and without waiting, its rows are not read, and nothing is
-    written. Before the lock this refuses what no lock would mend, so that
-    no lock is made beside it.
-
-    Parameters
-    ----------
-    registry : Path
-        The place of the registry.
-    config : RunConfig
-        The configuration that names it, for the words.
-    under_the_lock : bool
-        Whether the registry's lock is held. Before it, a file of 0 bytes is
-        let through (:func:`_being_begun`); under it, such a file is not a
-        registry.
-
-    Raises
-    ------
-    ConfigError
-        If a folder is there, or a file that is no SQLite database with the
-        table ``id_registry``. Nothing there, or a database that cannot be
-        read now (busy, or with a journal to roll back), is let through: the
-        build reads it under the lock.
-    """
-    if not registry.exists() or (not under_the_lock and _being_begun(registry)):
-        return
-    words = f"{_named_by(config)} {registry}, which is"
-    if registry.is_dir():
-        raise ConfigError(f"{words} a folder, not a registry of ids")
-    found = None
-    if registry.is_file():
-        try:
-            with contextlib.closing(
-                connect_read_only(registry, timeout=0)
-            ) as connection:
-                found = connection.execute(
-                    "SELECT 1 FROM sqlite_master"
-                    " WHERE type = 'table' AND name = 'id_registry'"
-                ).fetchone()
-        except sqlite3.OperationalError:
-            return
-        except sqlite3.DatabaseError:
-            found = None
-    if found is None:
-        raise ConfigError(f"{words} not a registry of ids")
-
-
-def _refuse_to_pass_by_the_own_registry(workspace: Workspace, registry: Path) -> None:
-    """Refuse a build that would number with a registry beside the workspace's own.
-
-    Parameters
-    ----------
-    workspace : Workspace
-        The workspace.
-    registry : Path
-        The registry the build numbers with.
-
-    Raises
-    ------
-    PipelineError
-        If the workspace's own registry is there and is not ``registry``,
-        whether or not a registry is at ``registry``: the ids of the one
-        would be passed by for those of the other.
-    """
-    own = own_registry(workspace)
-    if own.exists() and own.resolve() != registry.resolve():
-        raise PipelineError(
-            f"a registry of ids is at {own}, in this workspace, but its builds now "
-            f"number with the registry at {registry}: move the workspace's "
-            "registry there if none is there and its ids are to go on, or out of "
-            "the workspace's state/ if the one there is the one to number with"
-        )
-
-
-def _checked_registry(workspace: Workspace, config: RunConfig) -> Path:
-    """Locate the registry of ids, refusing at once what no lock would mend.
-
-    What is refused here is refused before the lock's file and folder are
-    made, so that a refused command makes nothing.
-
-    Parameters
-    ----------
-    workspace : Workspace
-        The workspace.
-    config : RunConfig
-        Its configuration, which names the place of the registry
-        (:func:`id_registry`).
-
-    Returns
-    -------
-    Path
-        The place of the registry; it need not exist.
-
-    Raises
-    ------
-    ConfigError
-        If the place cannot be found, or holds a folder or a file that is
-        not a registry (:func:`_refuse_what_is_not_a_registry`, before the
-        lock).
-    PipelineError
-        If the workspace's own registry is there and another is in use
-        (:func:`_refuse_to_pass_by_the_own_registry`).
-    """
-    registry = id_registry(workspace, config)
-    _refuse_what_is_not_a_registry(registry, config, under_the_lock=False)
-    _refuse_to_pass_by_the_own_registry(workspace, registry)
-    return registry
-
-
-@contextlib.contextmanager
-def _holding_the_registry(
-    workspace: Workspace, config: RunConfig, registry: Path, command: str
-) -> Generator[None]:
-    """Hold a registry of ids alone for a block, and look at its place again.
-
-    Any registry may be reached by the builds of other workspaces (the
-    source's under ``source.root``, one named in ``source.id_registry``,
-    a workspace's own named by another), so every one is held, by one rule:
-    its lock is :func:`registry_lock`, whose folder is made if absent. Once
-    the lock is held, what is at the registry's place is looked at again
-    (:func:`_refuse_what_is_not_a_registry`, under the lock): another
-    command may have put something there before the lock was had.
-
-    Parameters
-    ----------
-    workspace : Workspace
-        The workspace.
-    config : RunConfig
-        Its configuration, which names the registry, for the words.
-    registry : Path
-        The registry the block reads and writes.
-    command : str
-        The command, which a refused one is told with the workspace.
-
-    Yields
-    ------
-    None
-        Control, while the lock is held.
-
-    Raises
-    ------
-    LockHeldError
-        If another holds the registry's lock; its words name the holder.
-    PipelineError
-        If the lock's folder or the lock cannot be made or opened.
-    ConfigError
-        If, under the lock, a folder or a file that is not a registry is at
-        its place.
-    """
-    lock = registry_lock(registry)
-    with contextlib.ExitStack() as stack:
-        try:
-            lock.parent.mkdir(parents=True, exist_ok=True)
-            stack.enter_context(
-                hold(lock, shared=False, holder=f"{command} {workspace.root}")
-            )
-        except OSError as error:
-            raise PipelineError(
-                f"the lock of the registry of ids, {lock}, cannot be held: {error}"
-            ) from error
-        _refuse_what_is_not_a_registry(registry, config, under_the_lock=True)
-        yield
-
-
 def _require_source_files(index_path: Path, source_dir: Path) -> None:
     """Refuse to extract when the source folder holds no record of the index.
 
@@ -1047,25 +816,26 @@ def build_databases(
     workspace : Workspace
         The workspace.
     config : RunConfig
-        Its configuration: the name of the source, the parameters that
-        the databases record as the settings of their build, under
-        ``context.models`` the rasters that the record index was sampled
-        from (a model whose raster is not named there is not in the site
-        context), and the place of the registry of ids
-        (:func:`id_registry`). The registry is held alone, by its lock
-        (:func:`registry_lock`), from before its rows are read until it is
-        written. What needs no lock to be refused (no registry without
-        ``first_build``, one with it, a folder or a file that is not a
-        registry at its place, the workspace's own registry passed by) is
-        refused before the lock is made.
+        Its configuration: the name of the source, the parameters that the
+        databases record as the settings of their build, under
+        ``context.models`` the rasters that the record index was sampled from
+        (a model whose raster is not named there is not in the site context),
+        and the place of the registry of ids
+        (:func:`~geotech_extract.source_places.id_registry`). The registry is
+        held alone, by its lock
+        (:func:`~geotech_extract.registry_place.registry_lock`), from before
+        its rows are read until it is written. What needs no lock to be refused
+        (no registry without ``first_build``, one with it, a folder or a file
+        that is not a registry at its place, the workspace's own registry
+        passed by) is refused before the lock is made.
     first_build : bool, optional
-        Whether this is the first build ever, which begins the registry of
-        ids. Every later build needs the registry of the build before it
-        (at the place :func:`id_registry` names), and is refused without
-        it: it would give every record and reading another id. Every build,
-        a first one or not, is refused while the workspace's own registry
-        (``state/id_registry.db``) is there and another is in use: the ids
-        of the one would be passed by for those of the other.
+        Whether this is the first build ever, which begins the registry of ids.
+        Every later build needs the registry of the build before it (at the
+        place :func:`~geotech_extract.source_places.id_registry` names), and is
+        refused without it: it would give every record and reading another id.
+        Every build, a first one or not, is refused while the workspace's own
+        registry (``state/id_registry.db``) is there and another is in use: the
+        ids of the one would be passed by for those of the other.
     allow_mass_retirement : bool, optional
         Whether the build may retire more than one in twenty of the ids
         of a kind that the last build held. It is refused otherwise: so
@@ -1152,7 +922,7 @@ def build_databases(
     )
     # Before the index's hash and the build's record are made: a refused
     # build makes nothing.
-    registry = _checked_registry(workspace, config)
+    registry = checked_registry(workspace, config)
 
     made = stamp()
     info = schema.BuildInfo(
@@ -1177,10 +947,10 @@ def build_databases(
         ),
     )
     try:
-        if not _being_begun(registry):
+        if not being_begun(registry):
             assemble.refuse_to_number(layout.as_extracted_db, registry, first_build)
         # The assembly reads the registry first and writes it last.
-        with _holding_the_registry(workspace, config, registry, "gex build-db"):
+        with holding_the_registry(workspace, config, registry, "gex build-db"):
             summary = assemble.build(
                 layout.as_extracted_db,
                 registry,
@@ -1476,11 +1246,13 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
         The workspace.
     config : RunConfig
         Its configuration, which names the place of the registry
-        (:func:`id_registry`). The registry is held alone, by its lock
-        (:func:`registry_lock`), from before its rows are looked for until
-        it is written; what is at its place is looked at before the lock
-        too (a folder, or a file that is not a registry, is refused). One
-        line names the registry made, by its full path.
+        (:func:`~geotech_extract.source_places.id_registry`). The registry is
+        held alone, by its lock
+        (:func:`~geotech_extract.registry_place.registry_lock`), from before
+        its rows are looked for until it is written; what is at its place is
+        looked at before the lock too (a folder, or a file that is not a
+        registry, is refused). One line names the registry made, by its full
+        path.
 
     Raises
     ------
@@ -1499,11 +1271,11 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
     """
     layout = Layout(workspace)
     _require(layout.as_extracted_db, "the as-extracted database", "gex build-db")
-    registry = _checked_registry(workspace, config)
+    registry = checked_registry(workspace, config)
 
     from geotech_extract.db.registry import Registry
 
-    with _holding_the_registry(workspace, config, registry, "gex restore-registry"):
+    with holding_the_registry(workspace, config, registry, "gex restore-registry"):
         if registry.exists():
             raise PipelineError(
                 f"a registry of ids is already at {registry}; a registry is "
