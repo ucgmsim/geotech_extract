@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 from geotech_extract.cells import number_of_text
-from geotech_extract.db import shape
+from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError, read_as_text
@@ -57,6 +57,9 @@ _READING_COLUMNS = [
 
 OF_A_READING = (*_PROFILE_KEY, *_READING_COLUMNS)
 """The columns that are read of the file of readings."""
+
+_INSERT_PROFILE = schema.insert_sql("velocity_profile")
+_INSERT_READING = schema.insert_sql("velocity_reading")
 
 _WHOLE_NUMBERS = ["nzgd_id", "column_number", "header_row"]
 """The columns of the key that hold whole numbers."""
@@ -148,10 +151,7 @@ def load(
     ids = registry.number(keyed, build_id)
     for profile_id, (profile, rows) in zip(ids, found, strict=True):
         connection.execute(
-            "INSERT INTO velocity_profile (velocity_profile_id, record_id, wave_type,"
-            " depth_kind, sounding_match, source_file, source_sheet, source_column,"
-            " source_location, source_kind, test_comment)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            _INSERT_PROFILE,
             (
                 profile_id,
                 records[int(profile["nzgd_id"])].record_id,
@@ -169,9 +169,7 @@ def load(
             ),
         )
         connection.executemany(
-            "INSERT INTO velocity_reading (velocity_profile_id, reading_number,"
-            " top_depth_m, bottom_depth_m, depth_m, velocity_m_per_s,"
-            " lower_bound_m_per_s, upper_bound_m_per_s) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            _INSERT_READING,
             [
                 (profile_id, place, *(number_of_text(cell) for cell in row))
                 for place, row in enumerate(rows, start=1)

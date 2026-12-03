@@ -149,8 +149,7 @@ def build(
             }
             with connection:
                 connection.executemany(
-                    "INSERT INTO model (model, quantity, unit, citation,"
-                    " raster_file, raster_sha256) VALUES (?, ?, ?, ?, ?, ?)",
+                    schema.insert_sql("model"),
                     [
                         (
                             model.name,
@@ -164,13 +163,11 @@ def build(
                     ],
                 )
                 connection.executemany(
-                    "INSERT INTO record_place_name (record_id,"
-                    f" {', '.join(PLACE_COLUMNS)}) VALUES (?, ?, ?, ?, ?)",
+                    schema.insert_sql("record_place_name"),
                     places,
                 )
                 connection.executemany(
-                    "INSERT INTO record_model_value (record_id, model, value)"
-                    " VALUES (?, ?, ?)",
+                    schema.insert_sql("record_model_value"),
                     values,
                 )
             faults, orphans = schema.shape_faults(connection)

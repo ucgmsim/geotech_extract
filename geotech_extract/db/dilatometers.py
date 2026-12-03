@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 
 from geotech_extract.cells import number_of_text
-from geotech_extract.db import shape
+from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError, read_as_text
@@ -43,6 +43,27 @@ _MEASURED = ["depth_m", "a_kpa", "b_kpa", "c_kpa", "p0_kpa", "p1_kpa", "p2_kpa"]
 
 OF_A_READING = (*TEST_KEY, "reading_number", *_MEASURED)
 """The columns that are read of the stage's file of readings."""
+
+_INSERT_TEST = schema.insert_sql(
+    "dilatometer",
+    (
+        "dilatometer_id",
+        "record_id",
+        "sounding_match",
+        "source_file",
+        "source_sheet",
+        "test_name",
+        "push",
+        "source_kind",
+        "membrane_calibration_a_kpa",
+        "membrane_calibration_b_kpa",
+        "test_comment",
+        "reader_marks",
+    ),
+)
+"""The columns of a test that its row of the stage's file gives: the values
+beside it come from its findings."""
+_INSERT_READING = schema.insert_sql("dilatometer_reading")
 
 TestKey = tuple[int, str, str, str, str]
 """A test of the stage: the number of its record, and its file, sheet, name
@@ -172,10 +193,7 @@ def load(
     numbered: dict[TestKey, int] = {}
     for dilatometer_id, (test, key, rows) in zip(ids, found, strict=True):
         connection.execute(
-            "INSERT INTO dilatometer (dilatometer_id, record_id, sounding_match,"
-            " source_file, source_sheet, test_name, push, source_kind,"
-            " membrane_calibration_a_kpa, membrane_calibration_b_kpa, test_comment,"
-            " reader_marks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            _INSERT_TEST,
             (
                 dilatometer_id,
                 records[int(test["nzgd_id"])].record_id,
@@ -192,9 +210,7 @@ def load(
             ),
         )
         connection.executemany(
-            "INSERT INTO dilatometer_reading (dilatometer_id, reading_number,"
-            " depth_m, a_kpa, b_kpa, c_kpa, p0_kpa, p1_kpa, p2_kpa)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            _INSERT_READING,
             [(dilatometer_id, *row) for row in rows],
         )
         numbered[(int(key[0]), *key[1:])] = dilatometer_id

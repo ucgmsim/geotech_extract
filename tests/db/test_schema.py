@@ -781,3 +781,19 @@ def test_the_faults_of_a_written_database_are_its_types_and_its_orphans(
     assert faults == []
     assert orphans == [("cpt", 20000001, "record", 0)]
     assert schema.shape_faults(connection, [shape.table("record")]) == ([], orphans)
+
+
+def test_an_insert_names_the_columns_given_or_all_of_the_table_in_order() -> None:
+    assert schema.insert_sql("value_source") == (
+        "INSERT INTO value_source (test_kind, test_id, finding_id, quantity)"
+        " VALUES (?, ?, ?, ?)"
+    )
+    assert schema.insert_sql("record", ("record_id", "source")) == (
+        "INSERT INTO record (record_id, source) VALUES (?, ?)"
+    )
+    every = [column.name for column in shape.table("borehole").columns]
+    assert schema.insert_sql("borehole") == (
+        f"INSERT INTO borehole ({', '.join(every)}) VALUES ({', '.join('?' * len(every))})"
+    )
+    with pytest.raises(KeyError):
+        schema.insert_sql("no_such_table")

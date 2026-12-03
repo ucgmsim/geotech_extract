@@ -457,8 +457,7 @@ def build(
                 _refuse_a_mass_retirement(registry, build.build_id, most_retired_share)
                 retired = registry.retired(build.build_id)
                 connection.executemany(
-                    "INSERT INTO retired_id (kind, id, record_id, was,"
-                    " last_build_id, reason) VALUES (?, ?, ?, ?, ?, ?)",
+                    schema.insert_sql("retired_id"),
                     retired,
                 )
                 registry.copy_into(connection)

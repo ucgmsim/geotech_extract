@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from geotech_extract.db import shape
-from geotech_extract.sql import connect_read_only
+from geotech_extract.sql import connect_read_only, placeholders
 
 SCHEMA_VERSION = 3
 """The version of the shape. The databases of the shape before the redesign
@@ -266,6 +266,36 @@ def statements(role: str = shape.COMBINED) -> list[str]:
         context, the view of the models' values.
     """
     return _statements_of(shape.tables_of(role), _views_of(role))
+
+
+def insert_sql(table: str, columns: Sequence[str] | None = None) -> str:
+    """Write the statement that puts a row into a table of the shape.
+
+    Parameters
+    ----------
+    table : str
+        The name of a table of ``shape.TABLES``.
+    columns : Sequence[str] or None, optional
+        The columns that are given, in the order of the values; every
+        column of the table, in the order it declares them, if None.
+
+    Returns
+    -------
+    str
+        ``INSERT INTO <table> (<columns>) VALUES (?, ...)``, with one
+        placeholder for each column.
+
+    Raises
+    ------
+    KeyError
+        If the shape has no table of the name.
+    """
+    names = (
+        [column.name for column in shape.table(table).columns]
+        if columns is None
+        else list(columns)
+    )
+    return f"INSERT INTO {table} ({', '.join(names)}) VALUES ({placeholders(names)})"
 
 
 def _absolute_path_in(value: object) -> str | None:

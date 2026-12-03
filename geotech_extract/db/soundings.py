@@ -18,11 +18,10 @@ import pandas as pd
 
 from geotech_extract.cpt.grids import stored_sheet_name
 from geotech_extract.cpt.record import TRACE
-from geotech_extract.db import shape
+from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError, columns_of
-from geotech_extract.sql import placeholders
 
 _TRACE_COLUMNS = ["Depth", "qc", "fs", "u"]
 _VALUE_COLUMNS = {
@@ -307,10 +306,20 @@ def load(
             for column, source in _VALUE_COLUMNS.items()
         }
         connection.execute(
-            "INSERT INTO cpt (cpt_id, record_id, source_file, source_sheet,"
-            " trace_origin, min_depth_m, max_depth_m, reading_count,"
-            f" {', '.join(beside)}) VALUES (?, ?, ?, ?, ?, ?, ?, ?,"
-            f" {placeholders(beside)})",
+            schema.insert_sql(
+                "cpt",
+                (
+                    "cpt_id",
+                    "record_id",
+                    "source_file",
+                    "source_sheet",
+                    "trace_origin",
+                    "min_depth_m",
+                    "max_depth_m",
+                    "reading_count",
+                    *beside,
+                ),
+            ),
             (
                 cpt_id,
                 records[number].record_id,
@@ -329,8 +338,7 @@ def load(
             .where(trace[_TRACE_COLUMNS].notna(), None)
         )
         connection.executemany(
-            "INSERT INTO cpt_reading (cpt_id, reading_number, depth_m, qc_mpa,"
-            " fs_mpa, u2_mpa) VALUES (?, ?, ?, ?, ?, ?)",
+            schema.insert_sql("cpt_reading"),
             (
                 (cpt_id, place, *reading)
                 for place, reading in enumerate(
@@ -344,8 +352,7 @@ def load(
             for column, from_column in _SOURCE_COLUMNS.items()
         }
         connection.execute(
-            f"INSERT INTO cpt_trace_source (cpt_id, {', '.join(source)})"
-            f" VALUES (?, {placeholders(source)})",
+            schema.insert_sql("cpt_trace_source", ("cpt_id", *source)),
             (cpt_id, *source.values()),
         )
     return ids

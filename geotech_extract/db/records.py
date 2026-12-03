@@ -16,7 +16,7 @@ from typing import NamedTuple
 import pandas as pd
 
 from geotech_extract.cells import given, strict_number
-from geotech_extract.db import shape
+from geotech_extract.db import schema, shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError
 
@@ -292,10 +292,10 @@ def load(
         of_the_index = described(row)
         if of_the_index["source_type"] is None:
             raise InputError(f"record {record[1]} has no type in the index")
-        columns = ", ".join(of_the_index)
         connection.execute(
-            f"INSERT INTO record (record_id, source, source_record_id, {columns})"
-            f" VALUES (?, ?, ?{', ?' * len(of_the_index)})",
+            schema.insert_sql(
+                "record", ("record_id", "source", "source_record_id", *of_the_index)
+            ),
             (record_id, source, record[1], *of_the_index.values()),
         )
         refs[int(row["nzgd_id"])] = RecordRef(record_id, record)

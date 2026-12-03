@@ -24,7 +24,7 @@ import pandas as pd
 from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.cells import given, strict_number
 from geotech_extract.cpt import supplemental_labels as labels
-from geotech_extract.db import shape
+from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.soundings import as_stored
 from geotech_extract.inputs import InputError, read_as_text
@@ -39,16 +39,8 @@ QUANTITY_OF = {
 """The quantity of the database for each quantity the reader of the values
 beside a CPT trace writes."""
 
-_INSERT = (
-    "INSERT INTO finding (finding_id, record_id, test_kind, source_file,"
-    " source_sheet, label_row, label_column, quantity, value, kind,"
-    " label_as_written, value_as_written, note)"
-    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-)
-_LINK = (
-    "INSERT INTO value_source (test_kind, test_id, finding_id, quantity)"
-    " VALUES (?, ?, ?, ?)"
-)
+_INSERT = schema.insert_sql("finding")
+_LINK = schema.insert_sql("value_source")
 _SAME = 1e-9
 """Two values of the same reader are one if they differ by less."""
 

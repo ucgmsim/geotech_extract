@@ -16,9 +16,15 @@ import pandas as pd
 
 from geotech_extract.borehole import counts, results
 from geotech_extract.borehole.results import BoreholeResult
-from geotech_extract.db import shape
+from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
+
+_INSERT_BOREHOLE = schema.insert_sql("borehole")
+_INSERT_TEST = schema.insert_sql("spt_test")
+_INSERT_LAYER = schema.insert_sql("soil_layer")
+_INSERT_SOIL_TYPE = schema.insert_sql("soil_layer_type")
+_INSERT_DENSITY = schema.insert_sql("density_layer")
 
 
 @dataclass(frozen=True)
@@ -202,10 +208,7 @@ def load(
         ]
         without_a_top += len(result.soil_layers) - len(layers)
         connection.execute(
-            "INSERT INTO borehole (borehole_id, record_id, source_file,"
-            " source_file_kind, spt_source_file, soil_source_file,"
-            " hammer_efficiency_percent, measured_gwl_m, borehole_diameter_mm,"
-            " casing_diameter_mm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            _INSERT_BOREHOLE,
             (
                 borehole_id,
                 records[result.record].record_id,
@@ -220,16 +223,12 @@ def load(
             ),
         )
         connection.executemany(
-            "INSERT INTO spt_test (borehole_id, test_number, depth_m, n_value,"
-            " refusal, main_drive_blows, main_drive_penetration_mm,"
-            " main_as_written, nval_as_written, reported_as_written,"
-            " hammer_efficiency_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            _INSERT_TEST,
             [(borehole_id, place, *test) for place, test in enumerate(tests, start=1)],
         )
         for place, layer in enumerate(layers, start=1):
             connection.execute(
-                "INSERT INTO soil_layer (borehole_id, layer_number, top_depth_m,"
-                " bottom_depth_m) VALUES (?, ?, ?, ?)",
+                _INSERT_LAYER,
                 (
                     borehole_id,
                     place,
@@ -238,8 +237,7 @@ def load(
                 ),
             )
             connection.executemany(
-                "INSERT INTO soil_layer_type (borehole_id, layer_number, soil_type)"
-                " VALUES (?, ?, ?)",
+                _INSERT_SOIL_TYPE,
                 [
                     (borehole_id, place, soil_type)
                     for soil_type in sorted(
@@ -248,8 +246,7 @@ def load(
                 ],
             )
         connection.executemany(
-            "INSERT INTO density_layer (borehole_id, layer_number, top_depth_m,"
-            " bottom_depth_m, density_term) VALUES (?, ?, ?, ?, ?)",
+            _INSERT_DENSITY,
             [
                 (
                     borehole_id,

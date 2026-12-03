@@ -26,7 +26,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from geotech_extract.db import shape
+from geotech_extract.db import schema, shape
 from geotech_extract.sql import connect_read_only
 
 _RECORD = "record"
@@ -49,6 +49,9 @@ _COLUMNS = (
     "kind, id, source, source_record_id, source_created_at, reading_key,"
     " fingerprint, first_build_id, last_build_id"
 )
+_INSERT = schema.insert_sql("id_registry")
+"""The statement that writes an entry, in the registry's file and in the copy
+of it in a database: the two tables have the same columns."""
 
 
 class RegistryError(RuntimeError):
@@ -505,11 +508,7 @@ class Registry:
             with connection:
                 connection.execute(_CREATE)
                 connection.execute("DELETE FROM id_registry")
-                connection.executemany(
-                    f"INSERT INTO id_registry ({_COLUMNS})"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    self.rows(),
-                )
+                connection.executemany(_INSERT, self.rows())
         finally:
             connection.close()
 
@@ -522,10 +521,7 @@ class Registry:
             A connection to a database of the declared shape. The caller
             commits.
         """
-        connection.executemany(
-            f"INSERT INTO id_registry ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            self.rows(),
-        )
+        connection.executemany(_INSERT, self.rows())
 
     @classmethod
     def restore(cls, path: Path, database: Path) -> "Registry":
