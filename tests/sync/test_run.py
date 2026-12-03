@@ -481,9 +481,7 @@ def test_a_verify_waits_for_a_run_and_for_a_baseline(
     assert "nothing was asked" in words
 
 
-@pytest.mark.parametrize(
-    "kind", [model.KIND_RUN, model.KIND_BASELINE, model.KIND_VERIFY]
-)
+@pytest.mark.parametrize("kind", [model.KIND_RUN, model.KIND_VERIFY])
 def test_nothing_waits_for_a_verify(tmp_path: Path, kind: str) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         store.begin_run(model.KIND_VERIFY, "1.2.3", _utc(START), types=TYPES)

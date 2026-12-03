@@ -13,8 +13,7 @@ the only thing removed is a record's folder (of the mirror, or of staging)
 left empty. A symbolic link is
 moved as the link it is, never followed. :func:`check_plan` makes the same
 look at a plan as :func:`carry_out` makes before its first move, changing
-nothing, with any folder standing for ``mirror/``: a plan can be judged
-against a folder before it is moved in.
+nothing.
 
 **What is accepted.** An archive's source is ``mirror/<record>/<name>``, or,
 for a file of no record (:data:`~geotech_extract.sync.folder.NO_RECORD`),
@@ -915,8 +914,6 @@ class _Carrier:
         The source's folders.
     now : Callable[[], str]
         Gives the time, in UTC.
-    mirror : Path or None
-        The folder a plan's ``mirror/`` names; the source's mirror if None.
     fetched : Collection[int] or None
         The seqs of the fetches whose file is fetched; None to pass every
         fetch by and hold nothing back.
@@ -933,7 +930,6 @@ class _Carrier:
         layout: SourceLayout,
         now: Callable[[], str],
         *,
-        mirror: Path | None = None,
         fetched: Collection[int] | None = None,
         leave: Collection[int] = (),
         settle: Settle | None = None,
@@ -950,10 +946,6 @@ class _Carrier:
             The source's folders.
         now : Callable[[], str]
             Gives the time, in UTC.
-        mirror : Path or None
-            The folder a plan's ``mirror/`` names; the source's mirror if
-            None. Every other path (the archive's) is under the source's
-            folder.
         fetched : Collection[int] or None
             The seqs of the fetches whose file is fetched; None to pass
             every fetch by and hold nothing back.
@@ -972,7 +964,6 @@ class _Carrier:
         self.store = store
         self.run = run
         self.root = layout.root
-        self.mirror = layout.mirror if mirror is None else mirror
         self.now = now
         self.fetched = None if fetched is None else frozenset(fetched)
         self.leave = frozenset(leave)
@@ -1012,7 +1003,7 @@ class _Carrier:
         return self.place(relative)
 
     def place(self, relative: str) -> Path:
-        """Find a path of the source's folder, ``mirror/`` being the carrier's mirror.
+        """Find a path of the source's folder.
 
         Parameters
         ----------
@@ -1022,11 +1013,9 @@ class _Carrier:
         Returns
         -------
         Path
-            Under the carrier's mirror if its first part is ``mirror``; else
-            under the source's folder.
+            It, under the source's folder.
         """
-        top, *rest = relative.split("/")
-        return (self.mirror if top == "mirror" else self.root / top).joinpath(*rest)
+        return self.root.joinpath(*relative.split("/"))
 
     def step(
         self, move: _Move, source: str, target: str, *, completes: bool = True
@@ -1808,7 +1797,6 @@ def check_plan(
     run: Run,
     layout: SourceLayout,
     *,
-    mirror: Path | None = None,
     fetched: Collection[int] | None = None,
     leave: Collection[int] = (),
 ) -> int:
@@ -1838,9 +1826,6 @@ def check_plan(
     layout : SourceLayout
         The source's folders. The archive, its manifest and the archive's
         folders on the way are looked at under its folder.
-    mirror : Path or None
-        The folder that stands for ``mirror/`` (a folder to adopt, before it
-        is moved in); the source's mirror if None.
     fetched : Collection[int] or None
         As :func:`carry_out` takes it.
     leave : Collection[int]
@@ -1859,9 +1844,7 @@ def check_plan(
     ValueError
         If ``leave`` is given without ``fetched``.
     """
-    carrier = _Carrier(
-        store, run, layout, _no_time, mirror=mirror, fetched=fetched, leave=leave
-    )
+    carrier = _Carrier(store, run, layout, _no_time, fetched=fetched, leave=leave)
     records = carrier.look()
     return sum(len(unit.moves) for record in records for unit in record.units)
 
@@ -2020,7 +2003,7 @@ def carry_out(
     fetched : Collection[int] or None
         The seqs of the plan's fetches whose file is fetched, in staging (or
         moved in before a stop): each is moved in. None to pass every fetch
-        by and hold nothing back, as the baseline does.
+        by and hold nothing back.
     leave : Collection[int]
         The records held back whole: nothing of them is moved or marked, and
         they are looked at only to refuse one that has begun

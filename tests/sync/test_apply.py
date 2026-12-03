@@ -1773,26 +1773,29 @@ def test_a_manifest_that_is_a_link_is_refused_before_anything_is_cut_or_written(
 # The engine's look at a plan, before anything is moved.
 
 
-def _stand_in(tmp_path: Path) -> Path:
-    """A folder that stands in for mirror/, outside the source's folder."""
-    held = tmp_path / "held"
-    held.mkdir()
-    return held
+def _in_the_mirror(layout: SourceLayout) -> dict[Path, bytes | None]:
+    """Every entry of the mirror: a file's bytes, None for anything else."""
+    return {
+        path: path.read_bytes() if path.is_file() else None
+        for path in layout.mirror.rglob("*")
+    }
 
 
-def _unchanged(layout: SourceLayout, store: Store, run: Run) -> None:
+def _unchanged(
+    layout: SourceLayout, store: Store, run: Run, mirror: dict[Path, bytes | None]
+) -> None:
     """Nothing of the source's folder or the run's progress was changed."""
-    assert list(layout.mirror.iterdir()) == []
+    assert _in_the_mirror(layout) == mirror
     assert list(layout.archive.iterdir()) == []
     assert pending(store, run) == list(range(1, len(store.actions(run.run_id)) + 1))
     assert store.events(run.run_id) == []
 
 
-def test_the_look_at_a_plan_takes_a_folder_for_the_mirror_and_changes_nothing(
-    source: tuple[SourceLayout, Store, Run], tmp_path: Path
+def test_the_look_at_a_plan_counts_its_moves_and_changes_nothing(
+    source: tuple[SourceLayout, Store, Run],
 ) -> None:
     layout, store, run = source
-    held = _stand_in(tmp_path)
+    held = layout.mirror
     for relative in ("3/x.pdf", "3/y.pdf", "3/a.pdf", "3/b.pdf", "loose.txt"):
         (held / relative).parent.mkdir(exist_ok=True)
         (held / relative).write_bytes(relative.encode())
@@ -1806,32 +1809,30 @@ def test_the_look_at_a_plan_takes_a_folder_for_the_mirror_and_changes_nothing(
             rename(3, "b.pdf", "a.pdf"),
         ],
     )
-    before = {path: path.read_bytes() for path in held.rglob("*") if path.is_file()}
+    before = _in_the_mirror(layout)
 
-    assert apply.check_plan(store, run, layout, mirror=held) == 5
+    assert apply.check_plan(store, run, layout) == 5
 
-    assert {path: path.read_bytes() for path in held.rglob("*") if path.is_file()} == (
-        before
-    )
-    _unchanged(layout, store, run)
+    _unchanged(layout, store, run, before)
 
 
 def test_the_look_at_a_plan_refuses_two_actions_with_one_target(
-    source: tuple[SourceLayout, Store, Run], tmp_path: Path
+    source: tuple[SourceLayout, Store, Run],
 ) -> None:
     layout, store, run = source
-    held = _stand_in(tmp_path)
+    held = layout.mirror
     (held / "3").mkdir()
     (held / "3" / "x.pdf").write_bytes(b"x")
     (held / "3" / "y.pdf").write_bytes(b"y")
     store.set_actions(
         run.run_id, [rename(3, "x.pdf", "z.pdf"), rename(3, "y.pdf", "z.pdf")]
     )
+    before = _in_the_mirror(layout)
 
     with pytest.raises(ApplyStop, match="action 2 .* has the same target as action 1"):
-        apply.check_plan(store, run, layout, mirror=held)
+        apply.check_plan(store, run, layout)
 
-    _unchanged(layout, store, run)
+    _unchanged(layout, store, run, before)
 
 
 # The archive's own names.
@@ -1845,10 +1846,10 @@ _RESERVED_WORDS = {
 @pytest.mark.parametrize("how", ["the look", "carry_out"])
 @pytest.mark.parametrize("name", [apply.MANIFEST, apply.LOOSE])
 def test_an_archive_from_a_folder_named_as_the_archives_own_names_is_refused(
-    source: tuple[SourceLayout, Store, Run], tmp_path: Path, name: str, how: str
+    source: tuple[SourceLayout, Store, Run], name: str, how: str
 ) -> None:
     layout, store, run = source
-    stand_in = _stand_in(tmp_path) if how == "the look" else layout.mirror
+    stand_in = layout.mirror
     for relative in ("3/x.pdf", "loose.txt", f"{name}/notes.txt"):
         (stand_in / relative).parent.mkdir(exist_ok=True)
         (stand_in / relative).write_bytes(relative.encode())
@@ -1866,7 +1867,7 @@ def test_an_archive_from_a_folder_named_as_the_archives_own_names_is_refused(
 
     with pytest.raises(ApplyStop) as raised:
         if how == "the look":
-            apply.check_plan(store, run, layout, mirror=stand_in)
+            apply.check_plan(store, run, layout)
         else:
             carry_out(store, run, layout, _now)
 
@@ -1892,13 +1893,12 @@ def test_an_archive_from_a_folder_named_as_the_archives_own_names_is_refused(
 )
 def test_an_archive_from_a_folder_named_so_in_another_case_is_refused(
     source: tuple[SourceLayout, Store, Run],
-    tmp_path: Path,
     name: str,
     reserved: str,
     how: str,
 ) -> None:
     layout, store, run = source
-    stand_in = _stand_in(tmp_path) if how == "the look" else layout.mirror
+    stand_in = layout.mirror
     for relative in ("3/x.pdf", "loose.txt", f"{name}/notes.txt"):
         (stand_in / relative).parent.mkdir(exist_ok=True)
         (stand_in / relative).write_bytes(relative.encode())
@@ -1916,7 +1916,7 @@ def test_an_archive_from_a_folder_named_so_in_another_case_is_refused(
 
     with pytest.raises(ApplyStop) as raised:
         if how == "the look":
-            apply.check_plan(store, run, layout, mirror=stand_in)
+            apply.check_plan(store, run, layout)
         else:
             carry_out(store, run, layout, _now)
 
@@ -1997,27 +1997,28 @@ def test_files_named_as_the_archives_own_names_are_archived_beside_them(
 
 
 def test_the_look_at_a_plan_refuses_a_source_that_is_not_a_file(
-    source: tuple[SourceLayout, Store, Run], tmp_path: Path
+    source: tuple[SourceLayout, Store, Run],
 ) -> None:
     layout, store, run = source
-    held = _stand_in(tmp_path)
+    held = layout.mirror
     (held / "3").mkdir()
     os.mkfifo(held / "3" / "a pipe")
     store.set_actions(run.run_id, [archive(3, "a pipe")])
+    before = _in_the_mirror(layout)
 
     with pytest.raises(ApplyStop, match="mirror/3/a pipe is not a file") as raised:
-        apply.check_plan(store, run, layout, mirror=held)
+        apply.check_plan(store, run, layout)
 
     assert "nothing was moved" in str(raised.value)
     assert stat.S_ISFIFO((held / "3" / "a pipe").lstat().st_mode)
-    _unchanged(layout, store, run)
+    _unchanged(layout, store, run, before)
 
 
 def test_the_look_at_a_plan_reads_the_archive_where_it_is(
     source: tuple[SourceLayout, Store, Run], tmp_path: Path
 ) -> None:
     layout, store, run = source
-    held = _stand_in(tmp_path)
+    held = layout.mirror
     (held / "3").mkdir()
     (held / "3" / "x.pdf").write_bytes(b"x")
     linked = layout.archive_dir(RUN) / "manifest.tsv"
@@ -2026,7 +2027,7 @@ def test_the_look_at_a_plan_reads_the_archive_where_it_is(
     store.set_actions(run.run_id, [archive(3, "x.pdf")])
 
     with pytest.raises(ApplyStop, match="manifest .* not a regular file"):
-        apply.check_plan(store, run, layout, mirror=held)
+        apply.check_plan(store, run, layout)
 
     assert (held / "3" / "x.pdf").read_bytes() == b"x"
     assert pending(store, run) == [1]

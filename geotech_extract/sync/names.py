@@ -13,9 +13,8 @@ A run's comparison does not stop at a listed name the rule cannot store
 name's extension if that is 1 to 10 ASCII letters or digits and the rule
 keeps it so (``§§.pdf`` of 300 bytes -> ``<id>.pdf``; ``x.part`` -> ``<id>``),
 and that name goes through the rule, and through the rule of names taken
-below, as any name. A name the rule can store is named as it always was. The
-baseline (``sync/baseline.py``) keeps the rule as it was: such a name stops
-it.
+below, as any name. A name the rule can store is named as it always was.
+Without ``unstorable_by_id`` such a name is refused, as the rule was.
 
 Within one record's folder two names that are equal when case-folded
 (``str.casefold``) are one name, since the mirror is copied to a store that
@@ -216,7 +215,7 @@ def stored_names(
     unstorable_by_id : bool
         Whether a file whose listed name the rule cannot store is named by
         its id (see the module), as a run's comparison names it; else that
-        name is refused, as the baseline refuses it.
+        name is refused.
 
     Returns
     -------

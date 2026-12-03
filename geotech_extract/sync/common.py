@@ -1,4 +1,4 @@
-"""What ``gex sync run``, ``gex sync baseline`` and ``gex sync verify`` share.
+"""What ``gex sync run`` and ``gex sync verify`` share.
 
 The one source the sync knows and where its key is read from; the names of
 the files in a run's folder and the kinds of event the commands write; how
@@ -68,20 +68,15 @@ EVENT_LET_THROUGH = "safeguards let through"
 ABANDONED_BY_HAND = "abandoned by hand"
 """The note, and the kind of the event, of a run or a verify ended by ``--abandon``."""
 
-TAKEN_UP_PHASES = (model.LIST, model.COMPARE, model.PLAN)
-"""The phases at which a baseline's dry run is taken up (a run of kind ``run`` has a
-rule of its own: ``run.py``)."""
 _WAITS_FOR = {
     model.KIND_RUN: (model.KIND_BASELINE,),
-    model.KIND_BASELINE: (model.KIND_RUN,),
     model.KIND_VERIFY: (model.KIND_RUN, model.KIND_BASELINE),
 }
-"""For each kind of run, the kinds whose unfinished run its command waits for:
-a run and a baseline wait for each other, a verify for both, and nothing for a
-verify."""
+"""For the kinds of run of the commands, the kinds whose unfinished run the
+command waits for: a run for a baseline (an adoption an earlier version began),
+a verify for both, and nothing for a verify."""
 _WHY_WAIT = {
     model.KIND_RUN: "since both write the plan and, later, the mirror",
-    model.KIND_BASELINE: "since both write the plan and, later, the mirror",
     model.KIND_VERIFY: "since it changes the mirror whose files a verify checks",
 }
 """Why a command of each kind waits, in the words of its refusal."""
@@ -458,7 +453,7 @@ def note_stop(
     store : Store
         The sync's store.
     current : Run
-        The run, of kind ``run``, ``baseline`` or ``verify``; its kind and
+        The run, of kind ``run`` or ``verify``; its kind and
         name begin the warning.
     phase : str
         The phase it is at.
@@ -503,7 +498,7 @@ def begin_run(store: Store, kind: str, now: str, types: Collection[str]) -> Run:
     store : Store
         The sync's store.
     kind : str
-        The kind of run, ``run`` or ``baseline``.
+        The kind of run, ``run``.
     now : str
         The time, in UTC.
     types : Collection[str]
@@ -521,7 +516,6 @@ def begin_run(store: Store, kind: str, now: str, types: Collection[str]) -> Run:
     StoreError
         If the store refuses a write.
     """
-    noun = "baseline" if kind == model.KIND_BASELINE else "run"
     before = store.last_ended_run(kind)
     begun = store.begin_run(
         kind, geotech_extract.__version__, now, types=tuple(sorted(set(types)))
@@ -531,7 +525,7 @@ def begin_run(store: Store, kind: str, now: str, types: Collection[str]) -> Run:
         store.add_event(
             begun.run_id,
             EVENT_NEW_LISTING,
-            f"{noun} {ended.name} was ended as stopped ({note}); this {noun} lists"
+            f"run {ended.name} was ended as stopped ({note}); this run lists"
             " the source again",
             now=now,
         )
@@ -541,16 +535,16 @@ def begin_run(store: Store, kind: str, now: str, types: Collection[str]) -> Run:
 def refuse_while_another_waits(store: Store, kind: str) -> None:
     """Refuse a command while a run it waits for has not ended.
 
-    Nothing is asked before: a run waits for a baseline, a baseline for a
-    run (both write the plan and, later, the mirror), a verify for both;
-    nothing waits for a verify.
+    Nothing is asked before: a run waits for a baseline (an adoption of a
+    folder begun by an earlier version: both write the plan and, later, the
+    mirror), a verify for both; nothing waits for a verify.
 
     Parameters
     ----------
     store : Store
         The sync's store.
     kind : str
-        The kind of run of the command, one of ``model.RUN_KINDS``.
+        The kind of run of the command, ``run`` or ``verify``.
 
     Raises
     ------

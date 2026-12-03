@@ -1,6 +1,7 @@
 """``gex sync verify``: each held file never checked, checked against its blob.
 
-A file a baseline adopted into the mirror was never checked against the
+A file adopted into the mirror from a folder held before the sync (by
+``gex sync baseline``, which an earlier version had) was never checked against the
 blob NZGD's file store serves for it (its ``checked_at`` is NULL); a file
 the sync fetched was checked as it came. :func:`verify` makes one pass over
 the records that hold such a file, asking the API for each record's links

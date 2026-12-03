@@ -4,10 +4,8 @@
 goes on with (:mod:`~geotech_extract.sync.take_up`), the listing, the
 comparison, the plan, the fetch (:mod:`~geotech_extract.sync.fetch`), the
 apply (:mod:`~geotech_extract.sync.apply_run`), the catalog and the reports
-(:mod:`~geotech_extract.sync.report`). Its sibling, ``gex sync baseline``,
-which adopts a folder of files held before the sync, is
-:func:`geotech_extract.sync.adopt.baseline`; what the two share is in
-:mod:`geotech_extract.sync.common`.
+(:mod:`~geotech_extract.sync.report`). What it shares with ``gex sync
+verify`` is in :mod:`geotech_extract.sync.common`.
 
 Before anything is asked, the configuration is checked (the source must be
 ``nzgd``, with ``source.root`` and ``source.types``); the source's folders

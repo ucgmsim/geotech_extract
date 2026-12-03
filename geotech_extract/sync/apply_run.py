@@ -203,7 +203,7 @@ def _changed(
 
 
 def _remove_empty_folders(mirror: Path) -> None:
-    """Remove every empty folder directly in the mirror, as the baseline's apply does.
+    """Remove every empty folder directly in the mirror.
 
     Parameters
     ----------
