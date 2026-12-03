@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from geotech_extract.cpt import supplemental
 from geotech_extract.cpt import supplemental_labels as labels
-from geotech_extract.curate.picture import Sheet, SheetKey, source_order
+from geotech_extract.curate.picture import Sheet, SheetKey, sheet_order
 from geotech_extract.curate.state import State
 
 
@@ -221,13 +221,7 @@ def _in_source_order(state: State, sheets: Sequence[Sheet]) -> list[Sheet]:
     list[Sheet]
         The sheets by record, file and sheet in natural order.
     """
-    records = state.picture.records
-    return sorted(
-        sheets,
-        key=lambda sheet: source_order(
-            records[sheet.record_id], sheet.source_file, sheet.source_sheet
-        ),
-    )
+    return sorted(sheets, key=lambda sheet: sheet_order(state.picture.records, sheet))
 
 
 def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> None:

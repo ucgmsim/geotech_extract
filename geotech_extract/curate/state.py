@@ -8,7 +8,7 @@ channels held empty, the values a sounding was given from another sheet.
 Nothing here writes a database.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -21,8 +21,10 @@ from geotech_extract.curate.picture import (
     Record,
     Sheet,
     SheetKey,
-    natural,
-    source_order,
+    dilatometer_order,
+    hole_order,
+    profile_order,
+    sheet_order,
 )
 from geotech_extract.db import shape
 
@@ -32,6 +34,16 @@ Test = tuple[str, int]
 
 CPT, BOREHOLE, PROFILE = shape.CPT, shape.BOREHOLE, shape.VELOCITY_PROFILE
 DILATOMETER = shape.DILATOMETER
+
+_ID_OF = {test.kind: test.id_column for test in shape.TESTS}
+"""The attribute that holds the id of a test of each kind."""
+
+_ORDER_OF: dict[str, Callable[..., tuple]] = {
+    BOREHOLE: hole_order,
+    PROFILE: profile_order,
+    DILATOMETER: dilatometer_order,
+}
+"""What a test of each kind that is one object with an id is ordered by."""
 
 
 @dataclass(frozen=True)
@@ -144,9 +156,12 @@ class State:
         self.given: dict[SheetKey, dict[str, tuple[object, SheetKey]]] = {}
         self.parts: dict[int, Any] = {}
         self._sheets: dict[int, list[Sheet]] = {}
-        self._holes: dict[int, list[Hole]] = {}
-        self._profiles: dict[int, list[Profile]] = {}
-        self._dilatometers: dict[int, list[Dilatometer]] = {}
+        # The kinds of which each test is one object with an id of its own:
+        # for each, the tests each record holds.
+        self._held: dict[str, dict[int, list[Any]]] = {kind: {} for kind in _ORDER_OF}
+        # What each sheet and each test is ordered by, made once.
+        self._sheet_order: dict[SheetKey, tuple] = {}
+        self._order: dict[Test, tuple] = {}
         self._holder: dict[Test, int] = {}
         self._under: dict[int, set[Test]] = {}
         self._read_under: dict[Test, int] = {}
@@ -162,20 +177,22 @@ class State:
                     "both (two traces of one file and sheet must be told apart)"
                 )
             self._by_key[sheet.key] = sheet
+            self._sheet_order[sheet.key] = sheet_order(picture.records, sheet)
             self._sheet_holder[sheet.key] = sheet.record_id
             self._sheets.setdefault(sheet.record_id, []).append(sheet)
             if sheet.cpt_id is not None:
                 self._begin((CPT, sheet.cpt_id), sheet.record_id)
                 self._sounding[sheet.cpt_id] = sheet
-        for hole in picture.holes:
-            self._holes.setdefault(hole.record_id, []).append(hole)
-            self._begin((BOREHOLE, hole.borehole_id), hole.record_id)
-        for profile in picture.profiles:
-            self._profiles.setdefault(profile.record_id, []).append(profile)
-            self._begin((PROFILE, profile.velocity_profile_id), profile.record_id)
-        for test in picture.dilatometers:
-            self._dilatometers.setdefault(test.record_id, []).append(test)
-            self._begin((DILATOMETER, test.dilatometer_id), test.record_id)
+        for kind, tests in (
+            (BOREHOLE, picture.holes),
+            (PROFILE, picture.profiles),
+            (DILATOMETER, picture.dilatometers),
+        ):
+            for test in tests:
+                key = (kind, getattr(test, _ID_OF[kind]))
+                self._held[kind].setdefault(test.record_id, []).append(test)
+                self._order[key] = _ORDER_OF[kind](picture.records, test)
+                self._begin(key, test.record_id)
 
     def _begin(self, test: Test, record_id: int) -> None:
         """Put a test under the record it was read under.
@@ -190,25 +207,6 @@ class State:
         self._holder[test] = record_id
         self._under.setdefault(record_id, set()).add(test)
         self._read_under[test] = record_id
-
-    def _order(self, record_id: int, file: str, sheet: str | None = "") -> tuple:
-        """Give what a file or sheet of a record is ordered by.
-
-        Parameters
-        ----------
-        record_id : int
-            The record it was read under.
-        file : str
-            The file.
-        sheet : str or None, optional
-            The sheet.
-
-        Returns
-        -------
-        tuple
-            Its place in the order of the source.
-        """
-        return source_order(self.picture.records[record_id], file, sheet)
 
     def distance_m(self, record_id: int, other: int) -> float | None:
         """Give how far apart two records are listed.
@@ -247,9 +245,27 @@ class State:
         """
         return sorted(
             self._sheets.get(record_id, []),
-            key=lambda sheet: self._order(
-                sheet.record_id, sheet.source_file, sheet.source_sheet
-            ),
+            key=lambda sheet: self._sheet_order[sheet.key],
+        )
+
+    def _of(self, kind: str, record_id: int) -> list[Any]:
+        """Give the tests of a kind with an id of their own that a record holds now.
+
+        Parameters
+        ----------
+        kind : str
+            ``borehole``, ``velocity_profile`` or ``dilatometer``.
+        record_id : int
+            The record.
+
+        Returns
+        -------
+        list
+            Those that stand, in the order of the source.
+        """
+        return sorted(
+            self._held[kind].get(record_id, []),
+            key=lambda test: self._order[kind, getattr(test, _ID_OF[kind])],
         )
 
     def holes_of(self, record_id: int) -> list[Hole]:
@@ -265,10 +281,7 @@ class State:
         list[Hole]
             Those that stand, in the order of the source.
         """
-        return sorted(
-            self._holes.get(record_id, []),
-            key=lambda hole: self._order(hole.record_id, hole.source_file),
-        )
+        return self._of(BOREHOLE, record_id)
 
     def profiles_of(self, record_id: int) -> list[Profile]:
         """Give the velocity profiles a record holds now.
@@ -281,17 +294,10 @@ class State:
         Returns
         -------
         list[Profile]
-            Those that stand, in the order of the source.
+            Those that stand, in the order of the source: by file and
+            sheet, then by column.
         """
-        return sorted(
-            self._profiles.get(record_id, []),
-            key=lambda profile: (
-                self._order(
-                    profile.record_id, profile.source_file, profile.source_sheet
-                ),
-                natural(profile.source_column or ""),
-            ),
-        )
+        return self._of(PROFILE, record_id)
 
     def dilatometers_of(self, record_id: int) -> list[Dilatometer]:
         """Give the dilatometer tests a record holds now.
@@ -307,14 +313,7 @@ class State:
             Those that stand, in the order of the source: by file and
             sheet, then by the name and the push of the test.
         """
-        return sorted(
-            self._dilatometers.get(record_id, []),
-            key=lambda test: (
-                self._order(test.record_id, test.source_file, test.source_sheet),
-                natural(test.test_name or ""),
-                natural(test.push or ""),
-            ),
-        )
+        return self._of(DILATOMETER, record_id)
 
     def sounding(self, cpt_id: int) -> Sheet:
         """Give the sheet of a sounding.
@@ -357,17 +356,10 @@ class State:
                 for sheet in self.sheets_of(record_id)
                 if sheet.cpt_id is not None
             ]
-        if kind == BOREHOLE:
-            return [(BOREHOLE, hole.borehole_id) for hole in self.holes_of(record_id)]
-        if kind == PROFILE:
+        if kind in self._held:
             return [
-                (PROFILE, profile.velocity_profile_id)
-                for profile in self.profiles_of(record_id)
-            ]
-        if kind == DILATOMETER:
-            return [
-                (DILATOMETER, test.dilatometer_id)
-                for test in self.dilatometers_of(record_id)
+                (kind, getattr(test, _ID_OF[kind]))
+                for test in self._of(kind, record_id)
             ]
         raise ValueError(f"unknown kind {kind!r} of a test")
 
@@ -543,21 +535,12 @@ class State:
         if kind == CPT:
             self._sheets[record_id].remove(self._sounding[number])
             del self._sheet_holder[self._sounding[number].key]
-        elif kind == BOREHOLE:
-            self._holes[record_id] = [
-                hole for hole in self._holes[record_id] if hole.borehole_id != number
-            ]
-        elif kind == PROFILE:
-            self._profiles[record_id] = [
-                profile
-                for profile in self._profiles[record_id]
-                if profile.velocity_profile_id != number
-            ]
         else:
-            self._dilatometers[record_id] = [
+            held = self._held[kind]
+            held[record_id] = [
                 test
-                for test in self._dilatometers[record_id]
-                if test.dilatometer_id != number
+                for test in held[record_id]
+                if getattr(test, _ID_OF[kind]) != number
             ]
         return record_id
 
@@ -662,11 +645,8 @@ class State:
         ValueError
             If the record still holds a test or a sheet of values.
         """
-        if (
-            self._sheets.get(record_id)
-            or self._holes.get(record_id)
-            or self._profiles.get(record_id)
-            or self._dilatometers.get(record_id)
+        if self._sheets.get(record_id) or any(
+            held.get(record_id) for held in self._held.values()
         ):
             raise ValueError(f"record {record_id} still holds a test or a value")
         self.rejected_records[record_id] = tests_rejected
@@ -714,11 +694,8 @@ class State:
         for sheet in moved:
             self._sheet_holder[sheet.key] = into
         self._sheets.setdefault(into, []).extend(moved)
-        self._holes.setdefault(into, []).extend(self._holes.pop(record_id, []))
-        self._profiles.setdefault(into, []).extend(self._profiles.pop(record_id, []))
-        self._dilatometers.setdefault(into, []).extend(
-            self._dilatometers.pop(record_id, [])
-        )
+        for held in self._held.values():
+            held.setdefault(into, []).extend(held.pop(record_id, []))
         moved_tests = self._under.pop(record_id, set())
         for test in moved_tests:
             self._holder[test] = into

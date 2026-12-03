@@ -315,6 +315,90 @@ def source_order(record: Record, file: str = "", sheet: str | None = "") -> tupl
     return (record.source, natural(f"{record.number}_AND_{file}_AND_{sheet or ''}"))
 
 
+def sheet_order(records: Mapping[int, Record], sheet: Sheet) -> tuple:
+    """Give what a sheet is ordered by.
+
+    Parameters
+    ----------
+    records : Mapping[int, Record]
+        The records, by their ids.
+    sheet : Sheet
+        The sheet.
+
+    Returns
+    -------
+    tuple
+        The order of the source (:func:`source_order`) of its record, file
+        and sheet.
+    """
+    return source_order(records[sheet.record_id], sheet.source_file, sheet.source_sheet)
+
+
+def hole_order(records: Mapping[int, Record], hole: Hole) -> tuple:
+    """Give what a reading of a borehole is ordered by.
+
+    Parameters
+    ----------
+    records : Mapping[int, Record]
+        The records, by their ids.
+    hole : Hole
+        The reading.
+
+    Returns
+    -------
+    tuple
+        The order of the source of its record and file.
+    """
+    return source_order(records[hole.record_id], hole.source_file)
+
+
+def profile_order(records: Mapping[int, Record], profile: Profile) -> tuple:
+    """Give what a velocity profile is ordered by.
+
+    Parameters
+    ----------
+    records : Mapping[int, Record]
+        The records, by their ids.
+    profile : Profile
+        The profile.
+
+    Returns
+    -------
+    tuple
+        The order of the source of its record, file and sheet, then the
+        natural order of its column.
+    """
+    return (
+        source_order(
+            records[profile.record_id], profile.source_file, profile.source_sheet
+        ),
+        natural(profile.source_column or ""),
+    )
+
+
+def dilatometer_order(records: Mapping[int, Record], test: Dilatometer) -> tuple:
+    """Give what a dilatometer test is ordered by.
+
+    Parameters
+    ----------
+    records : Mapping[int, Record]
+        The records, by their ids.
+    test : Dilatometer
+        The test.
+
+    Returns
+    -------
+    tuple
+        The order of the source of its record, file and sheet, then the
+        natural order of its name and of its push.
+    """
+    return (
+        source_order(records[test.record_id], test.source_file, test.source_sheet),
+        natural(test.test_name or ""),
+        natural(test.push or ""),
+    )
+
+
 def _values_of(found: Sequence[supplemental.Finding], file: str) -> dict[str, object]:
     """Make the values of a sheet from its findings, as the extraction does.
 
@@ -453,11 +537,7 @@ def read_sheets(
         values = _values_of(findings, file)
         if any(value is not None for value in values.values()):
             sheets.append(Sheet(record_id, file, sheet or None, None, None, values))
-    sheets.sort(
-        key=lambda sheet: source_order(
-            records[sheet.record_id], sheet.source_file, sheet.source_sheet
-        )
-    )
+    sheets.sort(key=lambda sheet: sheet_order(records, sheet))
     return sheets
 
 
@@ -511,7 +591,7 @@ def _holes(connection: sqlite3.Connection, records: Mapping[int, Record]) -> lis
             " casing_diameter_mm FROM borehole"
         )
     ]
-    holes.sort(key=lambda hole: source_order(records[hole.record_id], hole.source_file))
+    holes.sort(key=lambda hole: hole_order(records, hole))
     return holes
 
 
@@ -566,14 +646,7 @@ def _profiles(
             " FROM velocity_profile ORDER BY velocity_profile_id"
         )
     ]
-    profiles.sort(
-        key=lambda profile: (
-            source_order(
-                records[profile.record_id], profile.source_file, profile.source_sheet
-            ),
-            natural(profile.source_column or ""),
-        )
-    )
+    profiles.sort(key=lambda profile: profile_order(records, profile))
     return profiles
 
 
@@ -625,13 +698,7 @@ def _dilatometers(
             " source_kind, test_name, push FROM dilatometer ORDER BY dilatometer_id"
         )
     ]
-    tests.sort(
-        key=lambda test: (
-            source_order(records[test.record_id], test.source_file, test.source_sheet),
-            natural(test.test_name or ""),
-            natural(test.push or ""),
-        )
-    )
+    tests.sort(key=lambda test: dilatometer_order(records, test))
     return tests
 
 

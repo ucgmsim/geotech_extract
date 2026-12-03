@@ -335,6 +335,48 @@ def test_a_dilatometer_test_comes_with_its_readings(extracted: Extracted) -> Non
     assert made.readings == tuple(readings)
 
 
+def test_each_kind_is_ordered_by_its_own_key(extracted: Extracted) -> None:
+    record = extracted.record(7, source_type="DMT")
+    extracted.sounding(record, "CPT_7_Raw10.csv", None, trace(DEPTHS))
+    extracted.sounding(record, "CPT_7_Raw9.xlsx", "Data", trace(DEPTHS))
+    extracted.borehole(record, "PDF", file="BH_7_Raw10.pdf")
+    extracted.borehole(record, "AGS", file="BH_7_Raw9.ags")
+    extracted.profile(record, "s.xlsx", [(1.5, 180.0)], sheet="Vs")
+    extracted.profile(record, "s.xlsx", [(1.5, 190.0)], sheet="Vp", wave="P")
+    reading = [(0.2, 120.0, 310.0, None, 125.0, 270.0, None)]
+    extracted.dilatometer(record, "d.xlsx", reading, name="S1", push="10")
+    extracted.dilatometer(record, "d.xlsx", reading, name="S1", push="9")
+
+    made = extracted.picture()
+    records = made.records
+    [of_the_record] = records.values()
+
+    for found, order in (
+        (made.sheets, picture.sheet_order),
+        (made.holes, picture.hole_order),
+        (made.profiles, picture.profile_order),
+        (made.dilatometers, picture.dilatometer_order),
+    ):
+        keys = [order(records, item) for item in found]  # ty: ignore[invalid-argument-type]
+        assert keys == sorted(keys)
+        assert len(set(keys)) == len(keys) == 2
+    assert [sheet.source_file for sheet in made.sheets] == [
+        "CPT_7_Raw9.xlsx",
+        "CPT_7_Raw10.csv",
+    ]
+    assert [hole.source_file for hole in made.holes] == [
+        "BH_7_Raw9.ags",
+        "BH_7_Raw10.pdf",
+    ]
+    assert [test.push for test in made.dilatometers] == ["9", "10"]
+    assert picture.hole_order(records, made.holes[0]) == picture.source_order(
+        of_the_record, "BH_7_Raw9.ags"
+    )
+    assert picture.sheet_order(records, made.sheets[0]) == picture.source_order(
+        of_the_record, "CPT_7_Raw9.xlsx", "Data"
+    )
+
+
 def test_the_dilatometer_tests_are_in_the_order_of_the_source(
     extracted: Extracted,
 ) -> None:
