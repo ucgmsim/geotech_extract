@@ -272,6 +272,72 @@ def _stands(known: KnownFile, present: Collection[str]) -> bool:
     )
 
 
+def _file_actions(
+    record_id: int,
+    listed: ListedFile,
+    known: KnownFile | None,
+    present: Collection[str],
+    name: str,
+) -> list[Action]:
+    """Give the actions of a listed file not flagged deleted, by the rules of the module.
+
+    Parameters
+    ----------
+    record_id : int
+        Its record, listed, of a configured type.
+    listed : ListedFile
+        The file, its first entry in its record's list.
+    known : KnownFile or None
+        What the store knows of its id under the record, if anything.
+    present : Collection[str]
+        The names of the regular files of the record's folder.
+    name : str
+        The name it is to have in the folder.
+
+    Returns
+    -------
+    list[Action]
+        A FETCH of a file not known (:data:`NEW_FILE`); an ARCHIVE of a copy
+        that stands and a FETCH (:data:`DIFFERS_FROM_SOURCE`); a FETCH of
+        another file to fetch (:data:`STILL_TO_FETCH`), of a file archived or
+        not held (:data:`LISTED_AGAIN`), of a held file not in the folder
+        (:data:`HELD_FILE_MISSING`); an ARCHIVE of a held file whose listed
+        time or size changed and a FETCH (:data:`CHANGED_AT_SOURCE`); else,
+        for a held file in step, a RENAME if the name it is to have is not
+        its own (:data:`RENAMED_AT_SOURCE`), or nothing.
+    """
+    file_id = listed.file_id
+    target = folder.place(record_id, name)
+    if known is None:
+        return [Action(model.FETCH, record_id, file_id, None, target, NEW_FILE)]
+    if _stands(known, present):
+        reason = DIFFERS_FROM_SOURCE
+    elif known.status == model.TO_FETCH:
+        reason = STILL_TO_FETCH
+    elif known.status != model.HELD:
+        reason = LISTED_AGAIN
+    elif known.stored_name not in present:
+        reason = HELD_FILE_MISSING
+    elif (
+        listed.last_modified_on != known.last_modified_on
+        or listed.size != known.listed_size
+    ):
+        reason = CHANGED_AT_SOURCE
+    elif name != known.stored_name:
+        return [
+            Action(
+                model.RENAME, record_id, file_id, known.place, target, RENAMED_AT_SOURCE
+            )
+        ]
+    else:
+        return []
+    fetch = Action(model.FETCH, record_id, file_id, None, target, reason)
+    if reason in (DIFFERS_FROM_SOURCE, CHANGED_AT_SOURCE):
+        archive = Action(model.ARCHIVE, record_id, file_id, known.place, None, reason)
+        return [archive, fetch]
+    return [fetch]
+
+
 class _Comparison:
     """One comparison: what it read, and the actions it has found so far.
 
@@ -646,49 +712,9 @@ class _Comparison:
                 if known is not None and _has_copy(known):
                     self._take_out(known, present, FLAGGED_DELETED)
                 continue
-            name = names[file_id]
-            target = folder.place(record_id, name)
-            if known is None:
-                reason = NEW_FILE
-            elif _stands(known, present):
-                reason = DIFFERS_FROM_SOURCE
-                self._add(
-                    model.ARCHIVE,
-                    record_id,
-                    DIFFERS_FROM_SOURCE,
-                    file_id=file_id,
-                    source=known.place,
-                )
-            elif known.status == model.TO_FETCH:
-                reason = STILL_TO_FETCH
-            elif known.status != model.HELD:
-                reason = LISTED_AGAIN
-            elif known.stored_name not in present:
-                reason = HELD_FILE_MISSING
-            elif (
-                listed_file.last_modified_on != known.last_modified_on
-                or listed_file.size != known.listed_size
-            ):
-                reason = CHANGED_AT_SOURCE
-                self._add(
-                    model.ARCHIVE,
-                    record_id,
-                    CHANGED_AT_SOURCE,
-                    file_id=file_id,
-                    source=known.place,
-                )
-            else:
-                if name != known.stored_name:
-                    self._add(
-                        model.RENAME,
-                        record_id,
-                        RENAMED_AT_SOURCE,
-                        file_id=file_id,
-                        source=known.place,
-                        target=target,
-                    )
-                continue
-            self._add(model.FETCH, record_id, reason, file_id=file_id, target=target)
+            self._actions += _file_actions(
+                record_id, listed_file, known, present, names[file_id]
+            )
         for known in copies:
             if known.file_id not in first:
                 self._take_out(known, present, NO_LONGER_LISTED)
