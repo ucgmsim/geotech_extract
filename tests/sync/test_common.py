@@ -6,6 +6,8 @@ import pytest
 
 from geotech_extract.sync import common, model
 from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.model import Run
 from geotech_extract.sync.store import Store, StoreError
 
 NOW = "2026-12-04T10:00:00Z"
@@ -76,6 +78,93 @@ def test_a_report_that_cannot_be_written_is_said_in_the_log(
     assert said[1][2].startswith("the report of run x cannot be written: ")
     assert len(said) == 2
     assert (tmp_path / common.REPORT_FILE).read_text(encoding="utf-8") == "a report\n"
+
+
+def _abandon(
+    store: Store, layout: SourceLayout
+) -> tuple[Run, list[tuple[object, ...]]]:
+    """Begin a run at ``NOW`` and abandon it an hour later; give the run and
+    each call of its ``write_stopped``."""
+    run = store.begin_run(model.KIND_RUN, "1.2.3", NOW, types=("CPT",))
+    calls: list[tuple[object, ...]] = []
+
+    def write_stopped(*args: object, **kwargs: object) -> None:
+        calls.append((*args, kwargs))
+
+    common.abandon_run(
+        store,
+        layout,
+        run,
+        "made-up words of what was done",
+        lambda: 1_796_378_400.0 + 3600,
+        log=_log,
+        write_stopped=write_stopped,
+    )
+    return run, calls
+
+
+def test_a_run_abandoned_is_ended_noted_and_said_in_its_log_and_report(
+    store: Store, tmp_path: Path
+) -> None:
+    layout = SourceLayout(tmp_path / "nzgd")
+    layout.create()
+    run_dir = layout.run_dir(model.run_name(NOW, 1))
+    run_dir.mkdir()
+
+    run, calls = _abandon(store, layout)
+
+    assert store.unfinished_run(model.KIND_RUN) is None
+    assert store.connection_for_tests.execute(
+        "SELECT ended_at, phase, note FROM run WHERE run_id = ?", (run.run_id,)
+    ).fetchall() == [("2026-12-04T11:00:00Z", model.STOPPED, common.ABANDONED_BY_HAND)]
+    assert [(kind, words) for _, kind, _, _, words in store.events(run.run_id)] == [
+        (common.ABANDONED_BY_HAND, "made-up words of what was done")
+    ]
+    assert calls == [
+        (store, run, layout, {"stopped": "made-up words of what was done"})
+    ]
+    log = (run_dir / common.LOG_FILE).read_text(encoding="utf-8").splitlines()
+    assert [line.split(" ", 1)[1] for line in log] == [
+        (
+            "INFO geotech_extract.sync.made_up: run 20261204T100000Z-1: made-up"
+            " words of what was done"
+        )
+    ]
+
+
+def test_a_run_abandoned_without_a_folder_is_ended_and_noted_only(
+    store: Store, tmp_path: Path
+) -> None:
+    layout = SourceLayout(tmp_path / "nzgd")
+    layout.create()
+
+    run, calls = _abandon(store, layout)
+
+    assert store.unfinished_run(model.KIND_RUN) is None
+    assert [kind for _, kind, _, _, _ in store.events(run.run_id)] == [
+        common.ABANDONED_BY_HAND
+    ]
+    assert calls == []
+    assert list(layout.runs.iterdir()) == []
+
+
+def test_a_run_whose_folder_is_a_link_is_not_abandoned(
+    store: Store, tmp_path: Path
+) -> None:
+    layout = SourceLayout(tmp_path / "nzgd")
+    layout.create()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    layout.run_dir(model.run_name(NOW, 1)).symlink_to(elsewhere)
+
+    with pytest.raises(SyncStop, match="symbolic link"):
+        _abandon(store, layout)
+
+    unfinished = store.unfinished_run(model.KIND_RUN)
+    assert unfinished is not None
+    assert unfinished.phase == model.LIST
+    assert store.events(unfinished.run_id) == []
+    assert list(elsewhere.iterdir()) == []
 
 
 def test_a_clock_of_words_tells_the_clocks_time_each_time_it_is_asked() -> None:

@@ -13,11 +13,13 @@ from geotech_extract.sync import model
 from geotech_extract.sync.compare import compare
 from geotech_extract.sync.errors import SyncStop, UnstorableName
 from geotech_extract.sync.folder import NO_RECORD
-from geotech_extract.sync.model import Action, ListedRecord
+from geotech_extract.sync.model import Action, KnownFile, ListedRecord
 from geotech_extract.sync.plan import Limits, findings
 from geotech_extract.sync.store import Store, StoreError
 from tests.sync.fake_api import file_id
 from tests.sync.prepared import (
+    LAST_MODIFIED,
+    SIZE,
     add_known_file,
     add_known_record,
     add_listing,
@@ -329,6 +331,118 @@ def test_a_record_that_left_the_configured_types_has_its_folder_archived(
         _archive(4, None, "4/y.pdf", c.UNKNOWN_TO_STORE),
         _mark(4, c.NEW_RECORD),
     ]
+
+
+HELD_A = KnownFile(
+    file_id=A,
+    record_id=1,
+    listed_name="a.pdf",
+    listed_size=SIZE,
+    last_modified_on=LAST_MODIFIED,
+    listed=True,
+    stored_name="a.pdf",
+    status=model.HELD,
+    bytes=SIZE,
+    sha256=None,
+    etag=None,
+    origin=None,
+    held_modified_at=None,
+    checked_at=None,
+    place="mirror/1/a.pdf",
+)
+"""A file held in step with its listing, as ``a.pdf`` in record 1's folder."""
+
+
+@pytest.mark.parametrize(
+    ("known", "present", "name", "expected"),
+    [
+        pytest.param(None, {"a.pdf"}, "a.pdf", [("fetch", c.NEW_FILE)], id="new"),
+        pytest.param(
+            dataclasses.replace(HELD_A, status=model.TO_FETCH),
+            {"a.pdf"},
+            "a.pdf",
+            [("archive", c.DIFFERS_FROM_SOURCE), ("fetch", c.DIFFERS_FROM_SOURCE)],
+            id="a copy that stands",
+        ),
+        pytest.param(
+            dataclasses.replace(HELD_A, status=model.TO_FETCH),
+            set(),
+            "a.pdf",
+            [("fetch", c.STILL_TO_FETCH)],
+            id="to fetch, its copy gone",
+        ),
+        pytest.param(
+            dataclasses.replace(
+                HELD_A, status=model.TO_FETCH, stored_name=None, place=None
+            ),
+            {"a.pdf"},
+            "a.pdf",
+            [("fetch", c.STILL_TO_FETCH)],
+            id="to fetch, never placed",
+        ),
+        pytest.param(
+            dataclasses.replace(HELD_A, status=model.ARCHIVED, place=None),
+            {"a.pdf"},
+            "a.pdf",
+            [("fetch", c.LISTED_AGAIN)],
+            id="archived",
+        ),
+        pytest.param(
+            dataclasses.replace(HELD_A, status=model.NOT_HELD, place=None),
+            set(),
+            "a.pdf",
+            [("fetch", c.LISTED_AGAIN)],
+            id="not held",
+        ),
+        pytest.param(
+            HELD_A, {"b.pdf"}, "a.pdf", [("fetch", c.HELD_FILE_MISSING)], id="missing"
+        ),
+        pytest.param(
+            dataclasses.replace(HELD_A, last_modified_on="2020-01-01T00:00:00"),
+            {"a.pdf"},
+            "a.pdf",
+            [("archive", c.CHANGED_AT_SOURCE), ("fetch", c.CHANGED_AT_SOURCE)],
+            id="its time changed",
+        ),
+        pytest.param(
+            dataclasses.replace(HELD_A, listed_size=SIZE + 1),
+            {"a.pdf"},
+            "a.pdf",
+            [("archive", c.CHANGED_AT_SOURCE), ("fetch", c.CHANGED_AT_SOURCE)],
+            id="its size changed",
+        ),
+        pytest.param(
+            HELD_A,
+            {"a.pdf"},
+            "b.pdf",
+            [("rename", c.RENAMED_AT_SOURCE)],
+            id="renamed",
+        ),
+        pytest.param(HELD_A, {"a.pdf"}, "a.pdf", [], id="in step"),
+    ],
+)
+def test_the_actions_of_one_listed_file_follow_the_rules_in_their_order(
+    known: KnownFile | None,
+    present: set[str],
+    name: str,
+    expected: list[tuple[str, str]],
+) -> None:
+    listed = listed_file(A, "a.pdf")
+
+    actions = c._file_actions(1, listed, known, present, name)
+
+    assert [(action.kind, action.reason) for action in actions] == expected
+    for action in actions:
+        assert (action.record_id, action.file_id) == (1, A)
+        if action.kind == model.FETCH:
+            assert (action.source, action.target) == (None, f"mirror/1/{name}")
+        elif action.kind == model.ARCHIVE:
+            assert (action.source, action.target) == ("mirror/1/a.pdf", None)
+        else:
+            assert (action.source, action.target) == (
+                "mirror/1/a.pdf",
+                "mirror/1/b.pdf",
+            )
 
 
 def test_a_new_file_is_fetched(store: Store, mirror: Path) -> None:
