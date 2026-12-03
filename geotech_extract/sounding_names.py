@@ -2,6 +2,14 @@
 
 import itertools
 import re
+from collections.abc import Iterable
+
+AGREES, CONFLICTS, NEUTRAL = "agrees", "conflicts", "neutral"
+"""What one name says of the sounding another names (see :func:`sounding_relation`)."""
+MATCHED, ONLY, UNMATCHED = "matched", "only", "unmatched"
+SOUNDING_MATCHES = (MATCHED, ONLY, UNMATCHED)
+"""How a profile or a test that is taken is known to be of its record's
+sounding (see :func:`sounding_match`), as the databases store it."""
 
 _TOKEN = re.compile(r"[a-z]+|\d+")
 # What may stand between two numbers of one label, and between its last
@@ -69,10 +77,10 @@ def sounding_relation(name: str | None, other_name: str | None) -> str:
     other_labels = _sounding_labels(other_name or "")
     shared_letters = labels.keys() & other_labels.keys()
     if not shared_letters:
-        return "neutral"
+        return NEUTRAL
     if any(not labels[letters] & other_labels[letters] for letters in shared_letters):
-        return "conflicts"
-    return "agrees"
+        return CONFLICTS
+    return AGREES
 
 
 def _whole_labels(name: str) -> dict[str, set[_Identity]]:
@@ -162,21 +170,54 @@ def sheet_relation(sheet_name: str | None, investigation_name: str | None) -> st
     bare_number = _BARE_NUMBER.fullmatch((sheet_name or "").lower())
     if bare_number is not None:
         if not investigation_labels:
-            return "neutral"
+            return NEUTRAL
         identity = ((int(bare_number[1]),), bare_number[2] or "")
         if any(identity in found for found in investigation_labels.values()):
-            return "agrees"
-        return "conflicts"
+            return AGREES
+        return CONFLICTS
     labels = _whole_labels(sheet_name or "")
     shared_letters = labels.keys() & investigation_labels.keys()
     if not shared_letters:
-        return "neutral"
+        return NEUTRAL
     if any(
         not labels[letters] & investigation_labels[letters]
         for letters in shared_letters
     ):
-        return "conflicts"
-    return "agrees"
+        return CONFLICTS
+    return AGREES
+
+
+def sounding_match(
+    names: Iterable[str | None], investigation_name: str | None, *, alone: bool
+) -> str | None:
+    """Say how a profile or a test is known to be of its record's sounding.
+
+    Parameters
+    ----------
+    names : Iterable[str or None]
+        The names that may say whose it is, in the order they are asked: the
+        name of its sheet or of its location in a file, then any other its
+        file gives it.
+    investigation_name : str or None
+        The name the index gives the record's investigation.
+    alone : bool
+        Whether no other of its file is taken, by its stage's count.
+
+    Returns
+    -------
+    str or None
+        None, for another sounding's, if the first name that says anything
+        conflicts with the investigation's (see :func:`sheet_relation`);
+        ``MATCHED`` if it agrees; where no name says anything, ``ONLY`` if
+        it is alone and ``UNMATCHED`` if not.
+    """
+    for name in names:
+        relation = sheet_relation(name, investigation_name)
+        if relation == CONFLICTS:
+            return None
+        if relation == AGREES:
+            return MATCHED
+    return ONLY if alone else UNMATCHED
 
 
 def stored_sheet_name(name: str) -> str:

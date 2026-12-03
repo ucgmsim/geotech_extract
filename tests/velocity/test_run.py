@@ -9,6 +9,7 @@ import pytest
 from geotech_extract.db import shape
 from geotech_extract.dilatometer import layouts
 from geotech_extract.parameters import VelocityParameters
+from geotech_extract.sounding_names import sheet_relation
 from geotech_extract.velocity import run
 from geotech_extract.velocity.profiles import velocity_columns
 from tests.dilatometer import synthetic as dilatometer
@@ -360,7 +361,7 @@ def test_two_tables_in_the_same_columns_are_two_profiles(tmp_path: Path) -> None
 def test_what_a_sheets_name_says_about_whose_profile_it_holds(
     sheet_name: str, investigation_id: str | None, relation: str
 ) -> None:
-    assert run.sheet_relation(sheet_name, investigation_id) == relation
+    assert sheet_relation(sheet_name, investigation_id) == relation
 
 
 def test_the_cells_a_workbook_reader_gives_are_understood() -> None:

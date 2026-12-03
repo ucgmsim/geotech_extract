@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 
 from geotech_extract import constants
 from geotech_extract.cpt import supplemental_labels as labels
+from geotech_extract.sounding_names import SOUNDING_MATCHES
 
 RECORD = "record"
 CPT = "cpt"
@@ -816,7 +817,7 @@ _VELOCITY_PROFILE = Table(
             "Whether the sheet of the profile is known to be of the record's "
             "own investigation.",
             nullable=False,
-            words=("matched", "only", "unmatched"),
+            words=SOUNDING_MATCHES,
         ),
         _text("source_file", "The file the profile was read from.", nullable=False),
         _text(
@@ -898,7 +899,7 @@ _DILATOMETER = Table(
             "sounding_match",
             "Whether the test is known to be of the record's own investigation.",
             nullable=False,
-            words=("matched", "only", "unmatched"),
+            words=SOUNDING_MATCHES,
         ),
         _text("source_file", "The file the test was read from.", nullable=False),
         _text(

@@ -41,7 +41,7 @@ from geotech_extract.pools import imap_with_progress
 from geotech_extract.result_files import (
     DILATOMETER_FINDING_COLUMNS as FINDINGS_COLUMNS,
 )
-from geotech_extract.sounding_names import sheet_relation
+from geotech_extract.sounding_names import AGREES, sheet_relation, sounding_match
 
 AGS = "AGS"
 """The layout of a test that was read from an AGS file."""
@@ -236,15 +236,11 @@ def _decided(
     for sheet_name, sheet, table in found:
         match, reason = None, table.refusal
         if not reason:
-            relation = sheet_relation(sheet_name, investigation_id)
-            if relation == "neutral" and table.test_name:
-                relation = sheet_relation(table.test_name, investigation_id)
-            if relation == "conflicts":
+            match = sounding_match(
+                [sheet_name, table.test_name], investigation_id, alone=readable == 1
+            )
+            if match is None:
                 reason = ANOTHER_SOUNDING
-            elif relation == "agrees":
-                match = "matched"
-            else:
-                match = "only" if readable == 1 else "unmatched"
         decided.append(_Found(sheet_name, sheet, table, match, reason))
     return decided
 
@@ -287,7 +283,7 @@ def _test_of(
         named = [
             test
             for test in found
-            if "agrees"
+            if AGREES
             in (
                 sheet_relation(test.sheet_name, details.test_name),
                 sheet_relation(test.table.test_name, details.test_name),
@@ -572,13 +568,11 @@ def _read_ags(record_id: int, path: Path, investigation_id: str | None) -> Resul
             continue
         match, reason = None, table.refusal
         if not reason:
-            relation = sheet_relation(test.location, investigation_id)
-            if relation == "conflicts":
+            match = sounding_match(
+                [test.location], investigation_id, alone=len(locations) == 1
+            )
+            if match is None:
                 reason = ANOTHER_SOUNDING
-            elif relation == "agrees":
-                match = "matched"
-            else:
-                match = "only" if len(locations) == 1 else "unmatched"
         found = _Found(ags.READINGS_GROUP, sheet, table, match, reason)
         _add_test(result, record_id, path.name, found, None, AGS_FILE)
         if match is None:

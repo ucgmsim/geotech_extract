@@ -23,7 +23,7 @@ from geotech_extract.files.records import DILATOMETER, read_index
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.result_files import ACCEPTED, REJECTED
-from geotech_extract.sounding_names import sheet_relation
+from geotech_extract.sounding_names import sounding_match
 from geotech_extract.velocity.profiles import (
     VelocityColumn,
     comment,
@@ -128,17 +128,15 @@ def _sounding_outcomes(
     }
     outcomes: list[tuple[str | None, str | None]] = []
     for sheet_name, column in found:
-        relation = sheet_relation(sheet_name, investigation_id)
         if not column.accepted:
             outcomes.append((column.rejection_reason, None))
-        elif relation == "conflicts":
-            outcomes.append(("another sounding's sheet", None))
-        elif relation == "agrees":
-            outcomes.append((None, "matched"))
-        elif len(sheets_with_a_profile) == 1:
-            outcomes.append((None, "only"))
-        else:
-            outcomes.append((None, "unmatched"))
+            continue
+        match = sounding_match(
+            [sheet_name], investigation_id, alone=len(sheets_with_a_profile) == 1
+        )
+        outcomes.append(
+            ("another sounding's sheet", None) if match is None else (None, match)
+        )
     return outcomes
 
 
@@ -248,13 +246,11 @@ def _ags_profiles(
     for test, column, judged in found:
         reason, match = judged, None
         if reason is None:
-            relation = sheet_relation(test.location, investigation_id)
-            if relation == "conflicts":
+            match = sounding_match(
+                [test.location], investigation_id, alone=len(locations) == 1
+            )
+            if match is None:
                 reason = "another sounding's location"
-            elif relation == "agrees":
-                match = "matched"
-            else:
-                match = "only" if len(locations) == 1 else "unmatched"
         report.append(
             row
             | _report_cells(column)
