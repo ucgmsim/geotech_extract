@@ -344,6 +344,9 @@ def test_a_run_that_finds_nothing_writes_files_with_only_their_headers(
 def test_the_words_for_the_kind_of_source_are_the_databases() -> None:
     assert run.FILE_OF_THE_INVESTIGATION == shape.FILE_OF_THE_INVESTIGATION
     assert run.AGS_FILE == shape.AGS_FILE
+    # Spelled out, as the files of the stage and the database hold them.
+    assert run.FILE_OF_THE_INVESTIGATION == "file of the investigation"
+    assert run.AGS_FILE == "AGS file"
 
 
 def test_a_sheet_named_for_the_record_is_matched_and_anothers_is_refused(

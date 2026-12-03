@@ -857,7 +857,7 @@ def read_earlier_catalog(path: Path) -> dict[int, dict[str, object]]:
     ----------
     path : Path
         The catalog: gzipped CSV, its header the 26 fields of
-        ``listing.CATALOG_FIELDS`` in their order, one row a record.
+        ``catalog_columns.CATALOG_FIELDS`` in their order, one row a record.
 
     Returns
     -------

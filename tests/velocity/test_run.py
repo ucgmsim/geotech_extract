@@ -538,6 +538,9 @@ def ags_file(
 def test_the_words_for_the_kind_of_source_are_the_databases() -> None:
     assert run.FILE_OF_THE_INVESTIGATION == shape.FILE_OF_THE_INVESTIGATION
     assert run.AGS_FILE == shape.AGS_FILE
+    # Spelled out, as the files of the stage and the database hold them.
+    assert run.FILE_OF_THE_INVESTIGATION == "file of the investigation"
+    assert run.AGS_FILE == "AGS file"
 
 
 @pytest.mark.parametrize("version_3", [False, True])

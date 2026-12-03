@@ -9,6 +9,38 @@ from geotech_extract import catalog_columns
 from geotech_extract.catalog_columns import CATALOG_FIELDS, RAW_CATALOG_COLUMNS
 
 
+def test_the_fields_are_the_26_the_api_names() -> None:
+    # Spelled out, as the catalog's header and the API hold them.
+    assert CATALOG_FIELDS == (
+        "Id",
+        "State",
+        "InvestigationId",
+        "Type",
+        "TypeDisplay",
+        "Latitude",
+        "Longitude",
+        "Northings",
+        "Eastings",
+        "EpsgCode",
+        "FinalDepth",
+        "GroundLevel",
+        "MethodOfGroundLevel",
+        "MethodOfGroundLevelDisplay",
+        "HasGroundImprovementConducted",
+        "HasReportedIssues",
+        "ElevationDatum",
+        "ElevationDatumDisplay",
+        "Remarks",
+        "LocationDescription",
+        "MethodOfLocation",
+        "MethodOfLocationDisplay",
+        "ProjectId",
+        "EndDate",
+        "CreatedOn",
+        "LastModifiedOn",
+    )
+
+
 def test_the_columns_of_the_index_are_the_fields_with_id_named_nzgd_id() -> None:
     assert len(CATALOG_FIELDS) == 26
     assert CATALOG_FIELDS[0] == "Id"
