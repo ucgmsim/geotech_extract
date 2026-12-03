@@ -15,13 +15,16 @@ package describes itself, its ``build_info`` holding the roles of this shape.
 The words of its closed sets are the constants of the code that writes them.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from types import MappingProxyType
 
 from geotech_extract.db import shape
 from geotech_extract.db.shape import Column, Table
 from geotech_extract.vs30 import estimate, inputs, methods
+from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
+from geotech_extract.vs30.profile import VS30_METHODS
+from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
 
 VERSION = 1
 """The version of the shape of the file of estimates."""
@@ -180,6 +183,23 @@ def _of_its_kind(kind: str, given: tuple[str, ...], empty: tuple[str, ...]) -> s
     return f"test_kind != '{kind}' OR ({' AND '.join(holds)})"
 
 
+def _listed(names: Iterable[str]) -> str:
+    """Write names of the code as the list of an ``IN`` of SQL.
+
+    Parameters
+    ----------
+    names : Iterable[str]
+        The names: words of lower case and ``_``, which need no quoting
+        within the quotes.
+
+    Returns
+    -------
+    str
+        Each name in single quotes, separated by a comma and a space.
+    """
+    return ", ".join(f"'{name}'" for name in names)
+
+
 _VS30_INPUT = Table(
     "vs30_input",
     "What the estimates of one sounding or one borehole took: the value that "
@@ -274,8 +294,10 @@ _VS30_INPUT = Table(
         Column(
             "readings_without_pore_pressure",
             "INTEGER",
-            "Of a sounding: the readings kept that have no u2, where qc stands "
-            "for qt in every correlation but Robertson (2009).",
+            "Of a sounding: the readings kept that have no u2. There McGann "
+            "(2018) and the three of Andrus et al. (2007) take qc for qt, and "
+            "Robertson (2009) gives no Vs; McGann (2015) and Hegazy and Mayne "
+            "(2006) take qc at every reading.",
         ),
         Column(
             "deepest_reading_m",
@@ -416,15 +438,24 @@ _VS30_ESTIMATE = Table(
         ("vs_method", "vs30_method", "method"),
         ("vs30_method", "vs30_method", "method"),
     ),
-    # An estimate has a value and no reason; the other outcomes a reason and
-    # no value.
     conditions=(
+        # An estimate has a value and no reason; the other outcomes a reason
+        # and no value.
         (
             f"(outcome = '{estimate.ESTIMATED}' AND reason IS NULL"
             " AND vs30_m_per_s IS NOT NULL AND ln_stddev IS NOT NULL)"
             f" OR (outcome != '{estimate.ESTIMATED}' AND reason IS NOT NULL"
             " AND vs30_m_per_s IS NULL AND ln_stddev IS NULL)"
         ),
+        # A sounding's profile is of a CPT correlation, a borehole's of an SPT
+        # one; the Vs30 is by a Vs30 method.
+        (
+            f"(test_kind = '{estimate.CPT}' AND vs_method IN"
+            f" ({_listed(CONE_CORRELATIONS)}))"
+            f" OR (test_kind = '{estimate.BOREHOLE}' AND vs_method IN"
+            f" ({_listed(SPT_CORRELATIONS)}))"
+        ),
+        f"vs30_method IN ({_listed(VS30_METHODS)})",
     ),
 )
 
@@ -531,9 +562,9 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "author assumed.",
             inputs.NOT_ENCOUNTERED: "The file says no groundwater was met: it is "
             "taken just below the deepest reading kept.",
-            inputs.MODEL: "The file gives no depth, and does not say that no "
-            "groundwater was met: the depth of a groundwater model at the "
-            "record, from the site context.",
+            inputs.MODEL: "The file gives no depth of the groundwater (for a "
+            "sounding, nor says that none was met): the depth of a groundwater "
+            "model at the record, from the site context.",
             inputs.DEFAULT: "Neither the file nor a model gives one: the default "
             "depth of the settings.",
         },

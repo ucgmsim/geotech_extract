@@ -13,7 +13,10 @@ from geotech_extract.db import schema
 from geotech_extract.db import shape as released
 from geotech_extract.vs30 import estimate, inputs, methods
 from geotech_extract.vs30 import shape as vs30_shape
+from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
 from geotech_extract.vs30.estimate import Estimate, InputRow
+from geotech_extract.vs30.profile import VS30_METHODS
+from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
 
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
 _SUFFIX_OF_A_UNIT = {
@@ -333,3 +336,41 @@ def test_a_file_of_the_shape_is_made_as_a_released_database_is(tmp_path: Path) -
     assert schema.identity(path) == schema.Identity(
         "vs30 estimates", vs30_shape.VERSION, "b1"
     )
+
+
+def test_the_origin_model_is_said_truly_of_a_sounding_and_a_borehole() -> None:
+    """A borehole's rungs are measured, model, default: no "not encountered"."""
+    meaning = vs30_shape.WORDS[("vs30_input", "water_depth_origin", inputs.MODEL)]
+
+    assert "for a sounding" in meaning
+    assert "borehole" not in meaning or "for a borehole" in meaning
+
+
+def test_the_readings_without_pore_pressure_say_what_each_correlation_does_there() -> (
+    None
+):
+    (column,) = [
+        column
+        for column in _table(vs30_shape.VS30_ESTIMATES, "vs30_input").columns
+        if column.name == "readings_without_pore_pressure"
+    ]
+
+    for named in (
+        "McGann (2015)",
+        "Hegazy and Mayne (2006)",
+        "McGann (2018)",
+        "Andrus et al. (2007)",
+        "Robertson (2009)",
+    ):
+        assert named in column.description, named
+    assert "every correlation but" not in column.description
+
+
+def test_an_estimate_names_a_correlation_of_its_kind_of_test_and_a_vs30_method() -> (
+    None
+):
+    """The kinds are conditions of the table, written from the code's names."""
+    conditions = " ".join(_table(vs30_shape.VS30_ESTIMATES, "vs30_estimate").conditions)
+
+    for name in (*CONE_CORRELATIONS, *SPT_CORRELATIONS, *VS30_METHODS):
+        assert f"'{name}'" in conditions, name

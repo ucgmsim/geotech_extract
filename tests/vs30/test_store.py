@@ -215,14 +215,18 @@ def test_its_dictionary_and_vocabulary_describe_every_column_and_word(
     } == {table.name for table in tables}
 
 
-def _estimate_changed(of_outcome: str, /, **changes: Any) -> Callable[[Tests], Tests]:
-    """Change the sounding's first estimate of an outcome."""
+def _estimate_changed(
+    of_outcome: str, which: int = 0, /, **changes: Any
+) -> Callable[[Tests], Tests]:
+    """Change the first estimate of an outcome of the sounding (0) or the borehole (1)."""
 
     def changed(tests: Tests) -> Tests:
-        row, estimates = tests[0]
+        tests = list(tests)
+        row, estimates = tests[which]
         at = [estimate.outcome for estimate in estimates].index(of_outcome)
         new = dataclasses.replace(estimates[at], **changes)
-        return [(row, (*estimates[:at], new, *estimates[at + 1 :])), *tests[1:]]
+        tests[which] = (row, (*estimates[:at], new, *estimates[at + 1 :]))
+        return tests
 
     return changed
 
@@ -273,6 +277,21 @@ _BROKEN = {
     "an origin of no closed set": _input_changed(0, water_depth_origin="guessed"),
     "a log that is neither had nor not": _input_changed(1, has_soil_log=2),
     "two rows of one test": lambda tests: [tests[0], *tests],
+    "a sounding given an SPT correlation": _estimate_changed(
+        ESTIMATED, vs_method="brandenberg_2010"
+    ),
+    "a borehole given a CPT correlation": _estimate_changed(
+        NOT_ELIGIBLE, 1, vs_method="mcgann_2015"
+    ),
+    "a Vs30 method given as the correlation": _estimate_changed(
+        ESTIMATED, vs_method="boore_2011"
+    ),
+    "a correlation given as the Vs30 method": _estimate_changed(
+        ESTIMATED, vs30_method="mcgann_2015"
+    ),
+    # Errors of binding, not of a constraint: sqlite3 cannot hold the value.
+    "an id beyond 64 bits": _input_changed(0, test_id=2**70),
+    "a value of a type SQLite does not take": _input_changed(0, water_depth_m=object()),
 }
 
 
@@ -482,24 +501,75 @@ def test_the_inputs_and_the_estimates_are_taken_in_step(
     assert _query(database, "select count(*) from vs30_input") == [(60,)]
 
 
-def test_inputs_without_estimates_are_written(
+def test_an_input_without_its_estimates_leaves_no_file(
     tmp_path: Path, build: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each batch of inputs is written when it is full, before any estimate comes."""
+    """Every test has a row for every combination: a test with none is refused.
+
+    Batches of one row: each input is written when it is taken, the last one
+    after the estimates are done, and the file is refused when the rows are
+    counted.
+    """
     monkeypatch.setattr(store, "_BATCH_ROWS", 1)
     database = tmp_path / "vs30_estimates.db"
+    (sounding, _), borehole = _tests()
+
+    with pytest.raises(store.Vs30Error, match=r"cpt 20000001 has 0 .* not 21"):
+        store.write(
+            database,
+            curated=build / "curated.db",
+            run=RUN,
+            inputs=iter([borehole[0], sounding]),
+            estimates=_estimates([borehole]),
+        )
+
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("which", "kept", "said"),
+    [
+        (0, 20, r"cpt 20000001 has 20 .* not 21"),
+        (1, 1, r"borehole 30000001 has 1 .* not 6"),
+    ],
+)
+def test_an_input_with_some_of_its_estimates_leaves_no_file(
+    tmp_path: Path, build: Path, which: int, kept: int, said: str
+) -> None:
+    """A sounding has 7 x 3 = 21 rows of estimates, a borehole 2 x 3 = 6."""
+    tests = _tests()
+    row, estimates = tests[which]
+    tests[which] = (row, estimates[:kept])
+    database = tmp_path / "vs30_estimates.db"
+
+    with pytest.raises(store.Vs30Error, match=said):
+        _write(database, build, tests)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_curated_database_is_never_written_over(
+    tmp_path: Path, build: Path
+) -> None:
+    curated = tmp_path / "databases" / "curated.db"
+    curated.parent.mkdir()
+    shutil.copy(build / "curated.db", curated)
+    before = curated.read_bytes()
     tests = _tests()
 
-    counts = store.write(
-        database,
-        curated=build / "curated.db",
-        run=RUN,
-        inputs=_inputs(tests),
-        estimates=iter(()),
-    )
+    for database in (
+        curated,
+        tmp_path / "databases" / ".." / "databases" / "curated.db",
+    ):
+        with pytest.raises(store.Vs30Error, match="curated database itself"):
+            store.write(
+                database,
+                curated=curated,
+                run=RUN,
+                inputs=_inputs(tests),
+                estimates=_estimates(tests),
+            )
 
-    assert counts["vs30_input"] == 2
-    assert counts["vs30_estimate"] == 0
-    assert _query(database, "select * from vs30_input order by test_id") == [
-        _values(row) for row, _ in tests
-    ]
+    assert curated.read_bytes() == before
+    assert schema.identity(curated).role == "curated"
+    assert list(curated.parent.iterdir()) == [curated]

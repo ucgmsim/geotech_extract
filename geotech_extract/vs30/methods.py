@@ -85,14 +85,15 @@ _N60 = (
     "N60 is N times the energy ratio over 60 and the factors of Youd and Idriss "
     "(2001), Table 2, for the borehole's diameter (the nearest of its three "
     "sizes) and for rod length (taken as the test's depth); no correction is made "
-    "for a sampler without liners. The effective stress is taken 0.3048 m below "
-    "the test's top, with the unit weights of the step's settings; a layer of the "
-    "log runs from its top to the next layer's top."
+    "for a sampler without liners. The effective stress is taken at the setting "
+    "spt_stress_depth_offset_m (0.3048 m by default) below the test's top, with "
+    "the unit weights of the step's settings; a layer of the log runs from its "
+    "top to the next layer's top."
 )
 _DEVIATION_OF_THE_PROFILE = (
-    "The standard deviation of ln Vs30 is the profile's (the step's setting, 0.2: "
-    "the measurement uncertainty of Foster et al. 2019, not any correlation's own "
-    "scatter)"
+    "The standard deviation of ln Vs30 is the profile's: the step's setting "
+    "profile_ln_stddev (0.2 by default: the measurement uncertainty of Foster et "
+    "al. 2019, not any correlation's own scatter)"
 )
 _DEVIATION_THROUGH_THE_RELATION = (
     f"{_DEVIATION_OF_THE_PROFILE}, carried through the slope of the relation and "
@@ -107,9 +108,9 @@ METHODS: tuple[Method, ...] = (
         "(the journal paper, not seen); the correlation as its authors' report "
         "gives it: McGann C.R., Bradley B.A., Cubrinovski M., Taylor M.L., "
         "Wotherspoon L.M. (2014). Development and evaluation of CPT-Vs "
-        "correlation for Canterbury, New Zealand soils of the shallow "
-        "Christchurch and Springston formations. Research Report 2014-01, "
-        "University of Canterbury.",
+        "correlation for Canterbury New Zealand soils of the shallow Christchurch "
+        "and Springston formations. Research Report 2014-01, Civil and Natural "
+        "Resources Engineering, University of Canterbury.",
         THE_AUTHORS_REPORT,
         "Non-gravel Holocene soils of the Christchurch and Springston Formations, "
         "Canterbury, in their post-earthquake state (86 SCPTu sites). The data "
@@ -218,20 +219,25 @@ METHODS: tuple[Method, ...] = (
         SPT_TO_VS,
         "Brandenberg S.J., Bellana N., Shantz T. (2010). Shear wave velocity as "
         "function of standard penetration test resistance and vertical effective "
-        "stress at Caltrans bridge sites. PEER Report 2010/03. Also published in "
-        "Soil Dynamics and Earthquake Engineering 30(10).",
-        THE_AUTHORS_REPORT,
+        "stress at California bridge sites. Soil Dynamics and Earthquake "
+        "Engineering 30: 1026-1035. doi:10.1016/j.soildyn.2010.04.014. The same "
+        "work as the authors' report: Brandenberg S.J., Bellana N., Shantz T. "
+        "(2010). Shear wave velocity as function of standard penetration test "
+        "resistance and vertical effective stress at Caltrans bridge sites. PEER "
+        "Report 2010/03.",
+        THE_PAPER,
         "Sand, silt and clay at Caltrans bridge sites in California: 911 data "
         "pairs, with Vs by suspension logging in the same borehole. The standard "
         "SPT sampler only; not for soft clays with an N60 under 3; too few gravel "
         "data to fit.",
-        "Eq. 4.1 and Table 4.1 of PEER report 2010/03 (the same as Table 4 of the "
-        "journal paper; the worked medians in the journal's text do not follow "
-        "from its own table, and the table is used). Three soil groups: every "
-        "soil that is not sand or silt takes the clay coefficients (the report "
-        "did not fit gravel, rock, peat or fill). The report says nothing of "
-        "refusal: a refused test counts as N = 50, and any N is limited to 100. "
-        f"{_N60}",
+        "Eq. 5 and Table 4 (p. 1030) of the paper, the same as eq. 4.1 and Table "
+        "4.1 of the authors' PEER report 2010/03. The worked medians in the "
+        "paper's text (p. 1031) do not follow from its own table, and the table "
+        "is used. Three soil groups: every soil that is not sand or silt takes "
+        "the clay coefficients (the report did not fit gravel, rock, peat or "
+        "fill). The report says nothing of refusal: a refused test counts as the "
+        "setting refused_test_n_value (50 by default), and any N is limited to "
+        f"the setting max_n_value (100 by default). {_N60}",
     ),
     Method(
         "kwak_2015",
@@ -244,16 +250,19 @@ METHODS: tuple[Method, ...] = (
         THE_PAPER,
         "Japanese K-NET sites: 16,845 data pairs at 1,102 sites, in boreholes 10 "
         "to 20 m deep with downhole Vs. Energy ratios assumed (67 % or 78 %), not "
-        "measured. Separate models for an N of 1 to under 50, of 50 or more "
-        "(refusal) and of 0 (push), each for seven soil groups.",
+        "measured. Separate models, for each of seven soil groups, for an N of 1 "
+        "to under 50 and of 50 or more (refusal), and one model for all groups "
+        "for an N of 0 (push).",
         "Eq. 1 and Table 3 of the paper: seven soil groups (rock: sandstone, "
         "siltstone, basalt; gravel: gravel, cobbles, boulders; sand; silt; clay: "
         "clay, ash; organic: peat; fill: topsoil, asphalt, concrete), and for "
         "each a second row for an N of 50 or more, in which Vs does not depend on "
-        "N. The row is chosen by the N as counted, so a refused test (counted as "
-        "N = 50) takes the second. The paper's model for a sampler pushed with no "
-        "blow (N = 0) is not used: tests with an N of 0 are left out. Fitted to "
-        f"Japanese K-NET sites. {_N60}",
+        "N; that split is the paper's own, not a setting. The row is chosen by "
+        "the N as counted: a refused test counts as the setting "
+        "refused_test_n_value (50 by default), and so takes the second row while "
+        "that setting is 50 or more. The paper's model for a sampler pushed with "
+        "no blow (N = 0), one row for all groups (Table 4), is not used: tests "
+        f"with an N of 0 are left out. Fitted to Japanese K-NET sites. {_N60}",
     ),
     Method(
         "direct",
@@ -272,8 +281,8 @@ METHODS: tuple[Method, ...] = (
         VS_TO_VS30,
         _BOORE_2004,
         THE_PAPER,
-        "A profile whose deepest reading lies at 10 to 29 m (a row of Table 2 for "
-        "each whole metre). Fitted to 135 boreholes in California that reach at "
+        "A profile whose deepest reading lies from 10 m to short of 30 m (a row of "
+        "Table 2 for each whole metre). Fitted to 135 boreholes in California that reach at "
         "least 30 m, mostly of Holocene and then of Pleistocene soils.",
         "Table 2 of the paper, for a profile that reaches 10 m and not 30 m; the "
         "row of the whole metres of the profile's depth. Fitted to 135 "
@@ -289,8 +298,8 @@ METHODS: tuple[Method, ...] = (
         "meters. Bulletin of the Seismological Society of America 101(6): "
         "3046-3059.",
         THE_PAPER,
-        "A profile whose deepest reading lies at 5 to 29 m (a row of Table 2 for "
-        "each whole metre). Fitted to KiK-net profiles in Japan, without regard to "
+        "A profile whose deepest reading lies from 5 m to short of 30 m (a row of "
+        "Table 2 for each whole metre). Fitted to KiK-net profiles in Japan, without regard to "
         "site class, mostly on rock or rock-like sites. At NEHRP class E sites "
         "the Vs30 is lower than it predicts, by a factor of about 0.6 at 5 m and "
         "0.7 at 10 m.",

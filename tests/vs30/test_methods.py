@@ -7,9 +7,28 @@ from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
 from geotech_extract.vs30.profile import VS30_METHODS
 from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
 
-# The rulings of the plan (task 8): the two methods checked against their
-# authors' own report, not the journal paper; every other against its paper.
-_CHECKED_AGAINST_THE_AUTHORS_REPORT = {"mcgann_2015", "brandenberg_2010"}
+# The rulings of the plan (task 8 and its fix round): McGann et al. (2015) was
+# checked against its authors' own report, the journal paper not seen; every
+# other method against its paper (Brandenberg et al. 2010 against the journal
+# paper as well as the report, whose Table 4.1 its Table 4 equals).
+_CHECKED_AGAINST_THE_AUTHORS_REPORT = {"mcgann_2015"}
+
+# The settings of [parameters.vs30] whose defaults a note or a range could
+# state as a fact, false in a run that changes them: each with its default as
+# a text would write it, and the methods it bears on.
+_SETTINGS = {
+    "refused_test_n_value": (r"(?<![\d.,])50(?!\d|\.\d)", SPT_CORRELATIONS),
+    "max_n_value": (r"(?<![\d.,])100(?!\d|\.\d)", SPT_CORRELATIONS),
+    "spt_stress_depth_offset_m": (r"0\.3048", tuple(CONE_CORRELATIONS)
+                                  + SPT_CORRELATIONS + VS30_METHODS),
+    "profile_ln_stddev": (r"(?<![\d.])0\.2(?!\d)", tuple(CONE_CORRELATIONS)
+                          + SPT_CORRELATIONS + VS30_METHODS),
+}  # fmt: skip
+# Kwak et al. (2015), Table 3, split N at 50: the paper's own split, not a
+# setting, which their range and note state as "under 50" and "50 or more".
+_KWAKS_SPLIT = re.compile(r"under 50|50 or more")
+# How far before a default its setting's name must stand.
+_BESIDE = 60
 
 
 def test_twelve_methods_named_as_the_code_names_them_in_its_order() -> None:
@@ -60,6 +79,41 @@ def test_each_citation_names_the_year_of_the_method() -> None:
         assert f"({year})" in method.citation, method.method
 
 
+def test_brandenberg_is_cited_by_the_journal_paper_and_the_report() -> None:
+    """Soil Dyn. Earthq. Eng. 30 (2010) 1026-1035, from its first page."""
+    (brandenberg,) = [m for m in methods.METHODS if m.method == "brandenberg_2010"]
+
+    assert "at California bridge sites" in brandenberg.citation
+    assert "Soil Dynamics and Earthquake Engineering 30: 1026-1035" in (
+        brandenberg.citation
+    )
+    assert "PEER Report 2010/03" in brandenberg.citation
+    assert "Table 4" in brandenberg.note
+    assert "Table 4.1" in brandenberg.note
+
+
+def test_no_note_or_range_states_the_default_of_a_setting_without_naming_it() -> None:
+    """A setting's default is written beside its name, never alone as a fact.
+
+    Each setting's default is searched for in the texts of the methods it bears
+    on, Kwak's own split at 50 set aside; the setting's name must stand just
+    before each one found. Every setting is named by some text.
+    """
+    texts = {
+        method.method: (method.valid_range, method.note) for method in methods.METHODS
+    }
+    named = set()
+    for setting, (default, bearing_on) in _SETTINGS.items():
+        for name in bearing_on:
+            for text in texts[name]:
+                searched = _KWAKS_SPLIT.sub("", text)
+                for found in re.finditer(default, searched):
+                    before = searched[max(0, found.start() - _BESIDE) : found.start()]
+                    assert setting in before, (name, setting, found.group(), text)
+                    named.add(setting)
+    assert named == set(_SETTINGS)
+
+
 def test_the_notes_say_what_the_package_does_that_a_reader_should_know() -> None:
     """The points of the plan, each in the note of its method."""
     notes = {method.method: method.note for method in methods.METHODS}
@@ -75,13 +129,34 @@ def test_the_notes_say_what_the_package_does_that_a_reader_should_know() -> None
     assert "1.7" in notes["hegazy_mayne_2006"]
     assert "Youd and Idriss" in notes["hegazy_mayne_2006"]
     assert "clay coefficients" in notes["brandenberg_2010"]
-    assert "N = 50" in notes["brandenberg_2010"]
+    assert "refused_test_n_value (50 by default)" in notes["brandenberg_2010"]
+    assert "max_n_value (100 by default)" in notes["brandenberg_2010"]
     assert "50 or more" in notes["kwak_2015"]
+    assert "not a setting" in notes["kwak_2015"]
+    assert "refused_test_n_value (50 by default)" in notes["kwak_2015"]
     assert "N = 0" in notes["kwak_2015"]
     for name in SPT_CORRELATIONS:
         assert "rod length" in notes[name], name
         assert "liners" in notes[name], name
-        assert "0.3048 m" in notes[name], name
+        assert "spt_stress_depth_offset_m (0.3048 m by default)" in notes[name], name
     assert "rock-like" in notes["boore_2011"]
     for name in VS30_METHODS:
+        assert "profile_ln_stddev (0.2 by default" in notes[name], name
         assert "Foster et al. 2019" in notes[name], name
+
+
+def test_kwaks_model_for_no_blow_is_one_for_all_groups() -> None:
+    """Kwak et al. (2015), Table 4 (p. 1925): one row for SG1 to SG7 (the audit, section 13)."""
+    (kwak,) = [m for m in methods.METHODS if m.method == "kwak_2015"]
+
+    assert "each for seven soil groups" not in kwak.valid_range
+    assert "one model for all groups for an N of 0" in kwak.valid_range
+    assert "one row for all groups" in kwak.note
+
+
+def test_the_extrapolations_take_a_profile_short_of_30_m() -> None:
+    """A profile at 29.6 m takes the row of 29 m (Boore 2004 and 2011, Table 2)."""
+    ranges = {method.method: method.valid_range for method in methods.METHODS}
+
+    assert "from 10 m to short of 30 m" in ranges["boore_2004"]
+    assert "from 5 m to short of 30 m" in ranges["boore_2011"]

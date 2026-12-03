@@ -19,7 +19,9 @@ from geotech_extract.db import schema
 from geotech_extract.db import shape as released
 from geotech_extract.fileio import atomic_path
 from geotech_extract.vs30 import methods
-from geotech_extract.vs30.estimate import Estimate, InputRow
+from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
+from geotech_extract.vs30.estimate import BOREHOLE, CPT, Estimate, InputRow
+from geotech_extract.vs30.profile import VS30_METHODS
 from geotech_extract.vs30.shape import (
     OWN_TABLES,
     ROLES,
@@ -28,9 +30,17 @@ from geotech_extract.vs30.shape import (
     WORDS,
     tables_of,
 )
+from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
 
 _BATCH_ROWS = 10_000
 """How many rows of inputs or of estimates are inserted at a time."""
+
+_ESTIMATES_OF_A_TEST = {
+    CPT: (len(CONE_CORRELATIONS), len(VS30_METHODS)),
+    BOREHOLE: (len(SPT_CORRELATIONS), len(VS30_METHODS)),
+}
+"""Of a test of each kind: its correlations and the Vs30 methods, whose
+product is its rows of ``vs30_estimate``."""
 
 _TABLE = {table.name: table for table in OWN_TABLES}
 _VALUES_OF_AN_INPUT = attrgetter(*(field.name for field in fields(InputRow)))
@@ -81,14 +91,19 @@ def write(
     gives the build id of the curated database, the role ``vs30 estimates``
     and the version of the shape of the estimates, and the rest from the
     run. When the rows are written, no column may hold another type than it
-    declares and no row may name a row that is not there.
+    declares and no row may name a row that is not there; and every test of
+    ``vs30_input`` must have a row of ``vs30_estimate`` for every
+    combination of its kind: a sounding one for each CPT correlation and Vs30
+    method, a borehole one for each SPT correlation and Vs30 method.
 
     The inputs and the estimates are taken in step, and inserted in batches:
     an estimate is taken after the input of its test, which is written
     before it, and an input is taken only when an estimate needs it or the
     estimates are done. A caller that makes both of one stream of tests, a
     test's input and its estimates together, so holds no more than a test or
-    two at a time; neither is ever held whole here.
+    two at a time; neither is ever held whole here. What this function holds
+    for the whole run is the key of each input taken, one a test (about 120
+    bytes each).
 
     Parameters
     ----------
@@ -113,16 +128,24 @@ def write(
     Raises
     ------
     Vs30Error
-        If ``curated`` is not the curated database of a build of this
-        version of the shape; if the run's time is not written in UTC, or its
-        settings are not JSON or hold an absolute path; or if a row does not
-        hold to the shape of the file: a word of no closed set, a value on a
+        If ``database`` is ``curated`` itself, which is then not touched; if
+        ``curated`` is not the curated database of a build of this version
+        of the shape; if the run's time is not written in UTC, or its
+        settings are not JSON or hold an absolute path; if a row does not
+        hold to the shape of the file (a word of no closed set, a value on a
         row without an estimate or none on a row with one, a column of the
         other kind of test given, two rows of one test or of one
-        combination, an estimate of a test without inputs or by a method
-        that ``methods.METHODS`` does not have. The file that was there
-        stays, and no other is left.
+        combination, an estimate of a test without inputs, by a method that
+        ``methods.METHODS`` does not have, or by a correlation of the other
+        kind of test) or cannot be held by SQLite at all; or if a test lacks
+        some of its estimates, naming the first such test. The file that was
+        there stays, and no other is left.
     """
+    if database.resolve() == curated.resolve():
+        raise Vs30Error(
+            f"{database} is the curated database itself; the Vs30 estimates go "
+            "to a file of their own"
+        )
     build_id = _curated_build_id(curated)
     build = schema.BuildInfo(
         build_id=build_id,
@@ -180,6 +203,7 @@ def write(
                 written_inputs, written_estimates = _write_in_step(
                     connection, inputs, estimates
                 )
+            _refuse_a_test_without_all_its_estimates(connection)
             faults = schema.type_faults(connection, tables)
             orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
         finally:
@@ -229,6 +253,55 @@ def _curated_build_id(curated: Path) -> str:
     if found.schema_version != schema.SCHEMA_VERSION:
         raise Vs30Error(schema.of_another_version(curated, found.schema_version))
     return found.build_id
+
+
+def _refuse_a_test_without_all_its_estimates(connection: sqlite3.Connection) -> None:
+    """Refuse a file in which a test lacks some of its rows of estimates.
+
+    With the key and the conditions of ``vs30_estimate`` (one row of a
+    combination; a correlation of the test's kind; a Vs30 method), a test
+    with as many rows as its kind's correlations times the Vs30 methods has
+    one for every combination.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The file, its rows written.
+
+    Raises
+    ------
+    Vs30Error
+        If a test of ``vs30_input`` has another number of rows of
+        ``vs30_estimate``: naming the first such test in the order of the key
+        (kind, then id), its rows and how many tests lack rows.
+    """
+    expected = " ".join(
+        f"WHEN '{kind}' THEN {correlations * vs30_methods}"
+        for kind, (correlations, vs30_methods) in _ESTIMATES_OF_A_TEST.items()
+    )
+    lacking = (
+        "SELECT vs30_input.test_kind, vs30_input.test_id,"
+        " count(vs30_estimate.test_id) AS estimates"
+        " FROM vs30_input LEFT JOIN vs30_estimate"
+        " ON vs30_estimate.test_kind = vs30_input.test_kind"
+        " AND vs30_estimate.test_id = vs30_input.test_id"
+        " GROUP BY vs30_input.test_kind, vs30_input.test_id"
+        f" HAVING estimates != CASE vs30_input.test_kind {expected} END"
+    )
+    first = connection.execute(
+        f"{lacking} ORDER BY vs30_input.test_kind, vs30_input.test_id LIMIT 1"
+    ).fetchone()
+    if first is None:
+        return
+    (tests,) = connection.execute(f"SELECT count(*) FROM ({lacking})").fetchone()
+    kind, test_id, estimates = first
+    correlations, vs30_methods = _ESTIMATES_OF_A_TEST[kind]
+    raise Vs30Error(
+        f"the estimates are not complete: the {kind} {test_id} has {estimates} "
+        f"rows of vs30_estimate, not {correlations * vs30_methods} ({correlations} "
+        f"correlations by {vs30_methods} Vs30 methods); {tests} test(s) in all "
+        "lack rows"
+    )
 
 
 def _write_in_step(
@@ -335,8 +408,10 @@ def _insert(
     Raises
     ------
     Vs30Error
-        If a row does not hold to the shape of the table, with the keys of
-        the first and the last row of the batch.
+        If a row does not hold to the shape of the table, or SQLite cannot
+        hold or bind one of its values (an integer beyond 64 bits, a value of
+        a type it does not take), with the keys of the first and the last row
+        of the batch.
     """
     if not rows:
         return
@@ -348,9 +423,9 @@ def _insert(
             f" VALUES ({', '.join('?' * len(columns))})",
             rows,
         )
-    except sqlite3.IntegrityError as error:
+    except (sqlite3.Error, OverflowError, ValueError, TypeError) as error:
         first, last = ([row[index] for index in at] for row in (rows[0], rows[-1]))
         raise Vs30Error(
             f"a row of {table.name} does not hold to the shape of the file "
-            f"({error}), in the rows from {first} to {last}"
+            f"({type(error).__name__}: {error}), in the rows from {first} to {last}"
         ) from error
