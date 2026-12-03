@@ -101,6 +101,7 @@ def _write(database: Path, build: Path, tests: Tests) -> dict[str, int]:
     return store.write(
         database,
         curated=build / "curated.db",
+        site_context_build_id=None,
         run=RUN,
         inputs=_inputs(tests),
         estimates=_estimates(tests),
@@ -163,9 +164,51 @@ def test_a_file_is_written_and_read_back_row_for_row(
             vs30_shape.VERSION,
             curated,
             started,
+            None,
             RUN.settings,
         )
     ]
+
+
+def test_the_run_names_the_build_of_its_site_context(
+    tmp_path: Path, build: Path
+) -> None:
+    """The model's groundwater depths come from the site context of the same build."""
+    curated = schema.identity(build / "curated.db").build_id
+    database = tmp_path / "vs30_estimates.db"
+    tests = _tests()
+
+    store.write(
+        database,
+        curated=build / "curated.db",
+        site_context_build_id=curated,
+        run=RUN,
+        inputs=_inputs(tests),
+        estimates=_estimates(tests),
+    )
+
+    assert _query(database, "select site_context_build_id from vs30_run") == [
+        (curated,)
+    ]
+
+
+def test_a_site_context_of_another_build_is_refused(
+    tmp_path: Path, build: Path
+) -> None:
+    database = tmp_path / "vs30_estimates.db"
+    tests = _tests()
+
+    with pytest.raises(store.Vs30Error, match="site context.*b-other"):
+        store.write(
+            database,
+            curated=build / "curated.db",
+            site_context_build_id="b-other",
+            run=RUN,
+            inputs=_inputs(tests),
+            estimates=_estimates(tests),
+        )
+
+    assert list(tmp_path.iterdir()) == []
 
 
 def _curated_with_runs(build: Path, folder: Path, *statements: str) -> Path:
@@ -200,6 +243,7 @@ def test_the_run_names_the_latest_curation_of_the_curated_database(
     store.write(
         database,
         curated=curated,
+        site_context_build_id=None,
         run=RUN,
         inputs=_inputs(tests),
         estimates=_estimates(tests),
@@ -221,6 +265,7 @@ def test_a_curated_database_without_a_run_of_curation_is_refused(
         store.write(
             database,
             curated=curated,
+            site_context_build_id=None,
             run=RUN,
             inputs=_inputs(tests),
             estimates=_estimates(tests),
@@ -378,11 +423,34 @@ def test_a_row_that_breaks_the_shape_leaves_no_file(
 ) -> None:
     database = tmp_path / "databases" / "vs30_estimates.db"
 
-    with pytest.raises(store.Vs30Error):
+    with pytest.raises(store.Vs30Error, match="does not hold to (the|its) shape"):
         _write(database, build, _BROKEN[fault](_tests()))
 
     assert not database.exists()
     assert list(database.parent.iterdir()) == []
+
+
+class _FullDisk:
+    """A connection on which every insert fails as on a full disk."""
+
+    def executemany(self, sql: str, rows: Any) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+
+def test_an_insert_that_fails_for_another_reason_says_what_sqlite_said() -> None:
+    """Not every error of SQLite is a row that breaks the shape."""
+    (row, _), _ = _tests()
+    table = vs30_shape.OWN_TABLES[2]
+    assert table.name == "vs30_input"
+
+    with pytest.raises(store.Vs30Error) as raised:
+        store._insert(_FullDisk(), table, [_values(row)])  # ty: ignore[invalid-argument-type]
+
+    said = str(raised.value)
+    assert "does not hold to the shape" not in said
+    assert "database or disk is full" in said
+    assert "vs30_input" in said
+    assert str(CPT_ID) in said
 
 
 def test_an_estimate_of_a_test_without_inputs_leaves_no_file(
@@ -395,6 +463,7 @@ def test_an_estimate_of_a_test_without_inputs_leaves_no_file(
         store.write(
             database,
             curated=build / "curated.db",
+            site_context_build_id=None,
             run=RUN,
             inputs=iter([sounding]),
             estimates=((borehole.test_kind, borehole.test_id, e) for e in estimates),
@@ -461,6 +530,7 @@ def test_a_curated_that_is_an_as_extracted_database_is_refused(
         store.write(
             database,
             curated=build / "as_extracted.db",
+            site_context_build_id=None,
             run=RUN,
             inputs=_inputs(tests),
             estimates=_estimates(tests),
@@ -492,6 +562,7 @@ def test_a_curated_of_another_version_or_none_at_all_is_refused(
             store.write(
                 database,
                 curated=curated,
+                site_context_build_id=None,
                 run=RUN,
                 inputs=_inputs(tests),
                 estimates=_estimates(tests),
@@ -517,6 +588,7 @@ def test_a_run_that_a_database_may_not_say_is_refused(
         store.write(
             database,
             curated=build / "curated.db",
+            site_context_build_id=None,
             run=run,
             inputs=_inputs(tests),
             estimates=_estimates(tests),
@@ -575,6 +647,7 @@ def test_the_inputs_and_the_estimates_are_taken_in_step(
     counts = store.write(
         database,
         curated=build / "curated.db",
+        site_context_build_id=None,
         run=RUN,
         inputs=inputs(),
         estimates=estimates(),
@@ -604,6 +677,7 @@ def test_an_input_without_its_estimates_leaves_no_file(
         store.write(
             database,
             curated=build / "curated.db",
+            site_context_build_id=None,
             run=RUN,
             inputs=iter([borehole[0], sounding]),
             estimates=_estimates([borehole]),
@@ -651,6 +725,7 @@ def test_the_curated_database_is_never_written_over(
             store.write(
                 database,
                 curated=curated,
+                site_context_build_id=None,
                 run=RUN,
                 inputs=_inputs(tests),
                 estimates=_estimates(tests),

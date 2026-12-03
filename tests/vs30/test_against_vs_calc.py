@@ -20,17 +20,25 @@ logs, logs and profiles of Vs, each drawn with every one of the five seeds of
   written down: asserted as the exact relation (new / old as a function of
   the inputs) on every input;
 - different by design where it cannot: asserted for each seed by robust
-  statistics of a group of readings (a median, a share within a tolerance),
-  within bounds that hold on all five seeds with a stated margin beyond the
-  worst of them. The figures were measured on these seeds and the bounds
-  checked on five other seeds (11 to 15) that the tests do not draw. numpy
-  does not promise the same random streams across its versions (NEP 19); the
-  bounds are made to survive other draws, but that is not certain.
+  statistics of a group of readings (a median; for a group of at least
+  ``LEAST_GROUP_FOR_A_SHARE`` readings, a share), within bounds sized from
+  the spread of the seeds' figures over 25 seeds, the five of ``SEEDS`` and
+  1000 to 1019: the mean, give or take four standard deviations (at least
+  0.005 for a median and 0.03 for a share), rounded outward. 30 other seeds,
+  2000 to 2019 and two sets of five (101, 202, 303, 404, 505; 8675309, 1, 2,
+  3, 99991), fall inside every bound. numpy does not promise the same random
+  streams across its versions (NEP 19); the bounds are made to survive other
+  draws, but that is not certain.
 
 The first reading of a sounding is left out of every comparison of the CPT
 correlations: the old code never sets its pore pressure (the audit, section
 11), which ``test_the_first_reading_has_its_pore_pressure_only_in_the_new``
 states by itself.
+
+Two inputs the old batch left out are now used, and recorded as such: an SPT
+test with an N of 0, which Kwak et al. (2015) give their model for a sampler
+that sank with no blow; and a CPT reading without fs, which the Cooper Marl
+equation of Andrus et al. (2007) takes and the others cannot.
 
 Not compared, because the old code has nothing to compare with:
 
@@ -88,8 +96,10 @@ OLD_PROFILE_SIGMA_LN_VS30 = 0.2
 BAND_EDGES_KPA = (100 / 1.7, 150.0)
 SHALLOW, MIDDLE, DEEP = "under 58.8 kPa", "58.8 to 150 kPa", "above 150 kPa"
 BANDS = (SHALLOW, MIDDLE, DEEP)
-# A group of readings is judged in a seed only if the seed has this many.
+# A group of readings is judged in a seed only if the seed has this many, and
+# its share of readings only if the seed has the second number.
 LEAST_GROUP = 100
+LEAST_GROUP_FOR_A_SHARE = 2000
 
 # The CPT correlations by their names in the new code and in the old.
 CONE_NAMES = {
@@ -609,7 +619,10 @@ def readings_of_both(
     }
     for new_name, old_name in CONE_NAMES.items():
         # The new correlation by the module's own name, so that a change
-        # undone in the module is seen here.
+        # undone in the module is seen here. That each entry of
+        # CONE_CORRELATIONS, which the package estimates by, is the function
+        # of its name is checked always, by
+        # tests/vs30/test_cone_correlations.py::test_the_table_of_correlations.
         columns["new_" + new_name] = getattr(cone_correlations, new_name)(state)
         old_vs, _ = old.cpt_correlations[old_name](copy.deepcopy(cpt))
         columns["old_" + new_name] = np.asarray(old_vs).reshape(-1)
@@ -1013,6 +1026,7 @@ def boreholes_of_both(old: SimpleNamespace) -> SimpleNamespace:
                         }
                     )
     tests = pd.DataFrame(rows)
+    boreholes = len(SEEDS) * 50
     # The new correlations given the old code's own N60 (rounded to two
     # decimals) and stress.
     inputs = list(
@@ -1040,7 +1054,15 @@ def boreholes_of_both(old: SimpleNamespace) -> SimpleNamespace:
         for n60, _, stress_kpa, soil in inputs
     ]
     assert set(tests["soil"]) == {*FOUR_SOILS, *OTHER_MATERIALS}
-    return SimpleNamespace(tests=tests, refused=pd.DataFrame(refused))
+    # Named columns, so that a draw with no borehole refused gives a frame
+    # that has them.
+    return SimpleNamespace(
+        tests=tests,
+        boreholes=boreholes,
+        refused=pd.DataFrame(
+            refused, columns=pd.Index(["seed", "borehole", "water_at_a_top", "error"])
+        ),
+    )
 
 
 def test_brandenberg_is_equal_given_the_same_n60_and_stress(
@@ -1085,6 +1107,55 @@ def test_kwak_differs_only_by_its_row_and_its_group(
         assert spt_correlations.kwak_2015(
             n60, n_value, stress_kpa, group
         ) == spt_correlations.kwak_2015(2 * n60, n_value, stress_kpa, group)
+
+
+def test_an_n_of_0_is_left_out_by_the_old_code_and_used_by_the_new(
+    old: SimpleNamespace,
+) -> None:
+    # vs_calc skips a test whose N60 is not above 0 (the audit, sections 13
+    # and 21). The new code uses it (ruling D4 reversed): Kwak et al. (2015)
+    # give it their model for a sampler that sank with no blow, Table 4 (p.
+    # 1925), one row for all soil groups; Brandenberg et al. (2010), whose
+    # equation takes ln N60, have no value for it, and the estimate leaves
+    # it out of their profile (tests/vs30/test_estimate.py). At the tests
+    # both keep, the two codes are as recorded above.
+    borehole = MadeUpBorehole(
+        "an N of 0 at 3 and 4.5 m",
+        np.array([1.5, 3.0, 4.5, 6.0, 10.5]),
+        np.array([8.0, 0.0, 0.0, 12.0, 20.0]),
+        np.array([0.0]),
+        ("clay",),
+        11.0,
+        2.0,
+        75.0,
+        150.0,
+    )
+    old_spt = old_borehole(old, borehole, with_log=False)
+    _, _, old_depth, old_stress = old.brandenberg_2010(old_spt)
+    _, _, old_kwak_depth, _ = old.kwak_2015(old_spt)
+
+    assert np.asarray(old_depth).tolist() == [1.5, 6.0, 10.5]
+    assert np.asarray(old_kwak_depth).tolist() == [1.5, 6.0, 10.5]
+    new_stress = [
+        spt.effective_stress_at_kpa(
+            depth_m + SPT_STRESS_DEPTH_OFFSET_M,
+            [],
+            water_depth_m=2.0,
+            unit_weights=unit_weights(),
+        )
+        for depth_m in (1.5, 3.0, 4.5, 6.0, 10.5)
+    ]
+    assert np.asarray(new_stress)[[0, 3, 4]] == equal(np.asarray(old_stress))
+    for depth_m, stress_kpa in zip((3.0, 4.5), new_stress[1:3], strict=True):
+        n60 = spt.n60(
+            0.0, depth_m, energy_ratio_percent=75.0, borehole_diameter_mm=150.0
+        )
+        assert n60 == 0.0
+        assert spt_correlations.kwak_2015(
+            n60, 0.0, stress_kpa, "clay"
+        ) == pytest.approx(math.exp(4.537 + 0.033 * math.log(stress_kpa)), rel=1e-12)
+        with pytest.raises(ValueError, match="N60"):
+            spt_correlations.brandenberg_2010(n60, stress_kpa, "clay")
 
 
 # The size of Kwak's difference over the domain of the made-up tests: N60 of
@@ -1161,11 +1232,12 @@ def test_the_effective_stress_of_a_borehole_is_equal_where_the_old_code_gives_on
     assert (tests["new_stress"] / tests["old_stress"]).to_numpy() == equal(1.0)
     # The old code refuses a borehole only with its log, and only so
     # (test_the_old_code_fails_where_its_sums_of_thicknesses_miss_the_water).
-    # Measured: 1 of the 250 boreholes (seed 555, the water at 3.9 m, inside
-    # a layer; on the seeds 11 to 15 also 1, the water at 7.2 m, inside a
-    # layer).
+    # Measured: 0 to 3 of the 50 boreholes of a seed on each of the 55 seeds
+    # of the module's docstring; 12 of 1,250 on the 25 measuring seeds, 21 of
+    # 1,500 on the 30 checking ones; up to 7 in five seeds. Asserted: at most
+    # 5 % of the boreholes (12 of 250).
     refused = boreholes_of_both.refused
-    assert len(refused) <= 5
+    assert len(refused) <= 0.05 * boreholes_of_both.boreholes
     assert set(refused["error"]) <= {"fp and xp are not of the same length."}
 
 
@@ -1213,9 +1285,10 @@ def test_the_old_code_fails_where_its_sums_of_thicknesses_miss_the_water(
 
     # How often: 400 random logs a seed, the water at 0.5 to 8 m to the
     # centimetre. Measured on the five seeds: 31 of the 2,000 fail (11, 7, 6,
-    # 4 and 3 a seed), none with the water at a top; on the seeds 11 to 15,
-    # 18 of 2,000. Where the old code answers, it is the new (the greatest
-    # difference 7.8e-16 relative).
+    # 4 and 3 a seed), none with the water at a top; 1 to 12 a seed on the 55
+    # seeds of the module's docstring, 23 to 32 in each of its six sets of
+    # five checking seeds. Where the old code answers, it is the new (the
+    # greatest difference 7.8e-16 relative).
     failed = failed_inside_a_layer = 0
     for seed in SEEDS:
         for log in random_logs(400, seed):
@@ -1267,6 +1340,48 @@ def test_the_cooper_marl_is_equal(cone_readings: pd.DataFrame) -> None:
     # Measured: the greatest difference 4.4e-16.
     found = ratio(cone_readings, "andrus_2007_tertiary_cooper_marl")
     assert found.to_numpy() == equal(1.0)
+
+
+def test_a_reading_without_fs_is_kept_by_the_cooper_marl_in_both_and_by_all_in_the_new(
+    old: SimpleNamespace,
+) -> None:
+    # The old batch (batch.py, prepare_cpt) gave the Cooper Marl equation of
+    # Andrus et al. (2007) the readings with a depth, a qc and a u2, with an
+    # fs of 0 (its group "qt"), and the six others only the readings with an
+    # fs above 0. The new code keeps a reading without fs for all seven (the
+    # last centimetres of a trace usually have none): the Cooper Marl
+    # equation has its value there, equal in both; the six others have none
+    # there, and above it what they have of the trace without those readings,
+    # which is what the old batch gave them.
+    readings = uniform_sounding(3.0, 0.03, 0.2, 10.0)
+    readings["fs_mpa"][-3:] = math.nan
+    state = cone.cone_state(**readings, net_area_ratio=0.8, water_depth_m=1.0)
+    cut = cone.cone_state(
+        **{name: values[:-3] for name, values in readings.items()},
+        net_area_ratio=0.8,
+        water_depth_m=1.0,
+    )
+    group_qt = old.CPT(
+        "group qt",
+        readings["depth_m"].copy(),
+        readings["qc_mpa"].copy(),
+        np.zeros(readings["depth_m"].size),
+        readings["u2_mpa"].copy(),
+        ground_water_level=1.0,
+        net_area_ratio=0.8,
+    )
+    old_vs, _ = old.cpt_correlations["andrus_2007_tertiary_age_cooper_marl"](group_qt)
+
+    assert state.depth_m.size == readings["depth_m"].size
+    assert cone_correlations.andrus_2007_tertiary_cooper_marl(state) == equal(
+        np.asarray(old_vs).reshape(-1)
+    )
+    for name, correlation in cone_correlations.CONE_CORRELATIONS.items():
+        if name == "andrus_2007_tertiary_cooper_marl":
+            continue
+        vs_m_per_s = correlation(state)
+        assert np.isnan(vs_m_per_s[-3:]).all(), name
+        assert vs_m_per_s[:-3] == equal(correlation(cut)), name
 
 
 def test_andrus_differs_only_by_the_index(cone_readings: pd.DataFrame) -> None:
@@ -1354,33 +1469,35 @@ def test_the_first_reading_has_its_pore_pressure_only_in_the_new(
 # the step of the stepped normalisation from qt the reading ends at
 # (``stepped_step``). Pleistocene's is Holocene's to the power 0.912 / 0.989
 # (test_andrus_differs_only_by_the_index), a little nearer 1.
-# Measured on the five seeds, all readings pooled: least, median, greatest
-# (readings); and the range over the seeds of each seed's median and share
-# within 1 %. Asserted for each seed with at least LEAST_GROUP readings in the
-# group: the median within 0.01 beyond the seeds' range, the share within
-# 0.08, rounded outward. The seeds 11 to 15 fall inside every bound.
+# Measured: each seed's median of the group, and its share within 1 % where
+# the seed's group has LEAST_GROUP_FOR_A_SHARE readings, over the 25 seeds of
+# the module's docstring; the bounds from their mean and spread as it says. A
+# share is not asserted (None) where too few seeds had a group that large.
 ANDRUS_BY_GROUP = [
     # band, step, median from, to, share within 1 % from, to
-    # 0.76606, 0.96020, 1.0000 (12,634); medians 0.9534 to 0.9674, shares
-    # 0.132 to 0.205: the old limit of 1.7 no longer applied at the first
-    # step, and Robertson's own n of about 0.9 there, not 1.
-    (SHALLOW, 1, 0.943, 0.978, 0.05, 0.29),
-    # 0.93743, 0.99964, 1.0251 (32,256); 0.9995 to 0.9997; 0.675 to 0.753
-    (SHALLOW, 2, 0.989, 1.010, 0.59, 0.84),
-    # 0.97184, 0.99805, 1.0057 (7,649); 0.9976 to 0.9983; 0.922 to 0.998
-    (SHALLOW, 3, 0.987, 1.009, 0.84, 1.00),
-    # 0.99047, 1.0001, 1.0056 (49,781); 1.0001; 1.000: clay-like, unchanged
-    (MIDDLE, 1, 0.990, 1.011, 0.92, 1.00),
-    # 0.94007, 0.99579, 1.0200 (63,551); 0.9951 to 0.9968; 0.583 to 0.661
-    (MIDDLE, 2, 0.985, 1.007, 0.50, 0.75),
-    # 0.98036, 0.99889, 1.0044 (1,017); 0.9969 to 1.0004; 0.894 to 1.000
-    (MIDDLE, 3, 0.986, 1.011, 0.81, 1.00),
-    # 1.0001, 1.0001, 1.0077 (40,222); 1.0001; 1.000: clay-like, unchanged
-    (DEEP, 1, 0.990, 1.011, 0.92, 1.00),
-    # 0.88711, 0.96755, 1.0136 (44,662); 0.9595 to 0.9711; 0.064 to 0.184:
-    # the stepped n of 0.5 where Robertson's is 0.89 to 0.985 in the worst
-    # readings, and the gross qt of the later steps.
-    (DEEP, 2, 0.949, 0.982, 0.00, 0.27),
+    # 1,375 to 3,989 readings a seed; medians 0.9519 to 0.9693 (mean 0.9612,
+    # sd 0.0047); shares 0.123 to 0.205 (16 seeds): the old limit of 1.7 no
+    # longer applied at the first step, and Robertson's own n of about 0.9
+    # there, not 1.
+    (SHALLOW, 1, 0.942, 0.980, 0.05, 0.26),
+    # 5,237 to 8,772; 0.9995 to 0.9998; 0.661 to 0.772 (mean 0.708, sd 0.030)
+    (SHALLOW, 2, 0.994, 1.005, 0.58, 0.83),
+    # 873 to 2,085; 0.9970 to 0.9987; a share in 2 seeds only
+    (SHALLOW, 3, 0.992, 1.003, None, None),
+    # 7,474 to 11,231; 1.0001; 1.000: clay-like, unchanged
+    (MIDDLE, 1, 0.995, 1.006, 0.97, 1.00),
+    # 10,752 to 14,225; 0.9951 to 0.9974 (sd 0.0007); 0.562 to 0.712 (mean
+    # 0.650, sd 0.036)
+    (MIDDLE, 2, 0.991, 1.002, 0.50, 0.80),
+    # 80 to 268; 0.9948 to 1.0009 (24 seeds; mean 0.9980, sd 0.0015)
+    (MIDDLE, 3, 0.992, 1.004, None, None),
+    # 4,563 to 13,517; 1.0001; 1.000: clay-like, unchanged
+    (DEEP, 1, 0.995, 1.006, 0.97, 1.00),
+    # 5,566 to 11,021; 0.9587 to 0.9765 (mean 0.9668, sd 0.0042); 0.039 to
+    # 0.236 (mean 0.121, sd 0.051): the stepped n of 0.5 where Robertson's is
+    # 0.89 to 0.985 in the worst readings, and the gross qt of the later
+    # steps.
+    (DEEP, 2, 0.949, 0.984, 0.00, 0.33),
 ]
 
 
@@ -1394,8 +1511,8 @@ def test_andrus_by_band_and_step(
     step: int,
     median_from: float,
     median_to: float,
-    share_from: float,
-    share_to: float,
+    share_from: float | None,
+    share_to: float | None,
 ) -> None:
     # Andrus et al. (2007) eq. 5 with Robertson and Wride's (1998) Ic in the
     # new code, Robertson's (2009) in the old: the index alone differs. Two
@@ -1423,7 +1540,9 @@ def test_andrus_by_band_and_step(
             continue
         found = ratio(group, "andrus_2007_holocene")
         assert median_from <= found.median() <= median_to, seed
-        assert share_from <= share_within(found, 0.01) <= share_to, seed
+        if share_from is not None and len(group) >= LEAST_GROUP_FOR_A_SHARE:
+            assert share_to is not None
+            assert share_from <= share_within(found, 0.01) <= share_to, seed
 
 
 def test_no_reading_above_100_kpa_ends_at_the_third_step(
@@ -1448,15 +1567,16 @@ def test_robertson_2009_differs_where_the_old_limit_binds(
     # are told apart by the old code's own (pa/s'v)^n, its stress and its
     # final n (``old_cn``), so the band of the new stress plays no part.
     # Measured on the five seeds (the seeds 11 to 15 in brackets):
-    # - old factor at most 1.7, the limit not binding (39,994 to 46,209
-    #   readings a seed): the loose iteration and the unit weight of water.
-    #   |new / old - 1| at most 0.00386 to 0.00443 a seed (0.00375 to
-    #   0.00419), its 99th percentile 0.00231 to 0.00270 (0.00203 to
-    #   0.00253), its median 7e-5 to 1.2e-4. Asserted: at most 0.0055 and
-    #   0.0035, for each seed.
-    # - old factor above 1.8, well into the limit (7,119 to 8,000 a seed):
-    #   new / old at least 1.0125 to 1.0137 (1.0124 to 1.0133), median 1.129
-    #   to 1.142 (1.110 to 1.143), greatest 2.80 to 2.96. Asserted: every
+    # Measured on the 25 seeds of the module's docstring (on its 30 checking
+    # seeds in brackets):
+    # - old factor at most 1.7, the limit not binding: the loose iteration
+    #   and the unit weight of water. |new / old - 1| at most 0.00337 to
+    #   0.00443 a seed (0.00332 to 0.00478), its 99th percentile 0.00185 to
+    #   0.00275 (0.00201 to 0.00290). Asserted: at most 0.0055 and 0.0035, for
+    #   each seed (the mean and some 8 and 5 standard deviations).
+    # - old factor above 1.8, well into the limit (7,119 to 8,325 a seed;
+    #   6,721 to 8,558): new / old at least 1.01241 to 1.01367 (1.01228 to
+    #   1.01357), median 1.114 to 1.143 (1.110 to 1.147). Asserted: every
     #   reading above 1.01, the median at least 1.08, for each seed. With the
     #   old limit put back into the new code, new / old is at most 1.0026
     #   there.
@@ -1478,28 +1598,31 @@ def test_robertson_2009_differs_where_the_old_limit_binds(
 # Hegazy and Mayne (2006), new / old by band of effective stress and by the
 # step of the stepped normalisation from qc the reading ends at. Measured and
 # asserted as for Andrus et al. above, with the share of readings where the
-# new is higher in place of the share within 1 %.
+# new is higher in place of the share within 1 %; that share is asserted only
+# where the group moves (its median is not within 1 % of 1): elsewhere it is
+# the sign of noise (0.54 to 0.90 over the seeds above 150 kPa at step 1).
 HEGAZY_BY_GROUP = [
     # band, step, median from, to, share new higher from, to
-    # 0.99994, 1.1613, 3.1729 (12,715); medians 1.127 to 1.197; shares
-    # 0.9995 to 1: clay-like near the surface, the unlimited first step.
-    (SHALLOW, 1, 1.116, 1.207, 0.91, 1.00),
-    # 0.91268, 1.0009, 1.1005 (32,187); 1.0008 to 1.0011; 0.630 to 0.714
-    (SHALLOW, 2, 0.990, 1.012, 0.54, 0.80),
-    # 0.97778, 1.0062, 1.0558 (7,637); 1.0056 to 1.0074; 0.932 to 0.979
-    (SHALLOW, 3, 0.995, 1.018, 0.85, 1.00),
-    # 0.98449, 1.0028, 1.0294 (50,265); 1.0020 to 1.0032; 0.732 to 0.848
-    (MIDDLE, 1, 0.991, 1.014, 0.65, 0.93),
-    # 0.93014, 1.0086, 1.1045 (63,093); 1.0067 to 1.0100; 0.719 to 0.792
-    (MIDDLE, 2, 0.996, 1.021, 0.63, 0.88),
-    # 0.98326, 1.0040, 1.0443 (991); 1.0000 to 1.0067; 0.500 to 0.892
-    (MIDDLE, 3, 0.990, 1.017, 0.42, 0.98),
-    # 0.97933, 1.0016, 1.0210 (40,578); 1.0010 to 1.0023; 0.725 to 0.805
-    (DEEP, 1, 0.990, 1.013, 0.64, 0.89),
-    # 0.98313, 1.0746, 1.3431 (44,306); 1.060 to 1.097; 0.959 to 0.998: n =
-    # 0.5 where Robertson's n grows towards 1 (the audit's example D: old /
-    # new 0.900).
-    (DEEP, 2, 1.050, 1.108, 0.87, 1.00),
+    # 1,381 to 4,001 readings a seed; medians 1.1218 to 1.2073 (mean 1.1585,
+    # sd 0.0234); shares 0.9995 to 1 (16 seeds): clay-like near the surface,
+    # the unlimited first step.
+    (SHALLOW, 1, 1.064, 1.253, 0.96, 1.00),
+    # 5,232 to 8,766; 1.0005 to 1.0013
+    (SHALLOW, 2, 0.995, 1.006, None, None),
+    # 857 to 2,109; 1.0045 to 1.0083 (sd 0.0009)
+    (SHALLOW, 3, 1.001, 1.012, None, None),
+    # 7,536 to 11,305; 1.0020 to 1.0038
+    (MIDDLE, 1, 0.997, 1.008, None, None),
+    # 10,696 to 14,124; 1.0055 to 1.0106 (mean 1.0080, sd 0.0015)
+    (MIDDLE, 2, 1.001, 1.015, None, None),
+    # 82 to 262; 0.9979 to 1.0106 (24 seeds; mean 1.0056, sd 0.0034)
+    (MIDDLE, 3, 0.991, 1.020, None, None),
+    # 4,584 to 13,592; 1.0005 to 1.0051 (sd 0.0009)
+    (DEEP, 1, 0.996, 1.007, None, None),
+    # 5,475 to 10,902; 1.0520 to 1.0974 (mean 1.0766, sd 0.0115); 0.905 to
+    # 1 (mean 0.974, sd 0.023): n = 0.5 where Robertson's n grows towards 1
+    # (the audit's example D: old / new 0.900).
+    (DEEP, 2, 1.030, 1.123, 0.88, 1.00),
 ]
 
 
@@ -1513,8 +1636,8 @@ def test_hegazy_mayne_2006_by_band_and_step(
     step: int,
     median_from: float,
     median_to: float,
-    share_from: float,
-    share_to: float,
+    share_from: float | None,
+    share_to: float | None,
 ) -> None:
     # Hegazy and Mayne (2006) eq. 2a to 6 (the audit, section 7): the old
     # code feeds the correlation Robertson's (2009) Qtn and Ic (from qt, a
@@ -1531,4 +1654,6 @@ def test_hegazy_mayne_2006_by_band_and_step(
             continue
         found = ratio(group, "hegazy_mayne_2006")
         assert median_from <= found.median() <= median_to, seed
-        assert share_from <= float((found > 1).mean()) <= share_to, seed
+        if share_from is not None and len(group) >= LEAST_GROUP_FOR_A_SHARE:
+            assert share_to is not None
+            assert share_from <= float((found > 1).mean()) <= share_to, seed

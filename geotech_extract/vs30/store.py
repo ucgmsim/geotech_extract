@@ -43,6 +43,18 @@ _ESTIMATES_OF_A_TEST = {
 product is its rows of ``vs30_estimate``."""
 
 _TABLE = {table.name: table for table in OWN_TABLES}
+
+_OF_A_ROW = (
+    sqlite3.IntegrityError,
+    sqlite3.InterfaceError,
+    sqlite3.ProgrammingError,
+    OverflowError,
+    ValueError,
+    TypeError,
+)
+"""The errors of an insert that are of the rows given: a constraint of the
+table, or a value SQLite cannot hold or bind. Any other error of SQLite (a
+full disk, an error of the file) is not the rows'."""
 _VALUES_OF_AN_INPUT = attrgetter(*(field.name for field in fields(InputRow)))
 _VALUES_OF_AN_ESTIMATE = attrgetter(*(field.name for field in fields(Estimate)))
 _VALUES_OF_A_METHOD = attrgetter(*(field.name for field in fields(methods.Method)))
@@ -79,6 +91,7 @@ def write(
     database: Path,
     *,
     curated: Path,
+    site_context_build_id: str | None,
     run: RunInfo,
     inputs: Iterable[InputRow],
     estimates: Iterable[tuple[str, int, Estimate]],
@@ -94,11 +107,13 @@ def write(
     made the curated database began (the ``started_at`` of its
     ``curation_run``): a curated database made again of one build keeps
     the build id, so that alone does not say which one the estimates are
-    of. When the rows are written, no column may hold another type than it
-    declares and no row may name a row that is not there; and every test of
-    ``vs30_input`` must have a row of ``vs30_estimate`` for every
-    combination of its kind: a sounding one for each CPT correlation and Vs30
-    method, a borehole one for each SPT correlation and Vs30 method.
+    of; and the build of the site context the run read the model's depths
+    of the water from, if it had one. When the rows are written, no column
+    may hold another type than it declares and no row may name a row that
+    is not there; and every test of ``vs30_input`` must have a row of
+    ``vs30_estimate`` for every combination of its kind: a sounding one for
+    each CPT correlation and Vs30 method, a borehole one for each SPT
+    correlation and Vs30 method.
 
     The inputs and the estimates are taken in step, and inserted in batches:
     an estimate is taken after the input of its test, which is written
@@ -117,6 +132,9 @@ def write(
     curated : Path
         The curated database whose soundings and boreholes were estimated.
         Only what it says it is is read.
+    site_context_build_id : str | None
+        The build of the site context the run read, which is the curated
+        database's; None if the run had none.
     run : RunInfo
         What the file says about the run.
     inputs : Iterable[InputRow]
@@ -134,7 +152,8 @@ def write(
     Vs30Error
         If ``database`` is ``curated`` itself, which is then not touched; if
         ``curated`` is not the curated database of a build of this version
-        of the shape, or has no run of curation; if the run's time is not
+        of the shape, or has no run of curation; if the site context is of
+        another build than ``curated``; if the run's time is not
         written in UTC, or its settings are not JSON or hold an absolute
         path; if a row does not
         hold to the shape of the file (a word of no closed set, a value on a
@@ -143,8 +162,10 @@ def write(
         combination, an estimate of a test without inputs, by a method that
         ``methods.METHODS`` does not have, or by a correlation of the other
         kind of test) or cannot be held by SQLite at all; or if a test lacks
-        some of its estimates, naming the first such test. The file that was
-        there stays, and no other is left.
+        some of its estimates, naming the first such test; or if SQLite
+        cannot write a row for another reason (a full disk, an error of the
+        file), saying what it said. The file that was there stays, and no
+        other is left.
     """
     if database.resolve() == curated.resolve():
         raise Vs30Error(
@@ -152,6 +173,12 @@ def write(
             "to a file of their own"
         )
     build_id, curation_started_at = _of_the_curated(curated)
+    if site_context_build_id is not None and site_context_build_id != build_id:
+        raise Vs30Error(
+            f"the site context of the run is of the build {site_context_build_id} "
+            f"and {curated} of the build {build_id}: only the databases of one "
+            "build hold the same records"
+        )
     build = schema.BuildInfo(
         build_id=build_id,
         package_version=run.package_version,
@@ -197,6 +224,7 @@ def write(
                             VERSION,
                             build_id,
                             curation_started_at,
+                            site_context_build_id,
                             run.settings,
                         )
                     ],
@@ -434,9 +462,11 @@ def _insert(
     Raises
     ------
     Vs30Error
-        If a row does not hold to the shape of the table, or SQLite cannot
-        hold or bind one of its values (an integer beyond 64 bits, a value of
-        a type it does not take), with the keys of the first and the last row
+        If a row does not hold to the shape of the table (a constraint), or
+        SQLite cannot hold or bind one of its values (an integer beyond 64
+        bits, a value of a type it does not take); or if SQLite cannot write
+        the rows for another reason (a full disk, an error of the file),
+        saying what it said. Each with the keys of the first and the last row
         of the batch.
     """
     if not rows:
@@ -449,9 +479,15 @@ def _insert(
             f" VALUES ({', '.join('?' * len(columns))})",
             rows,
         )
-    except (sqlite3.Error, OverflowError, ValueError, TypeError) as error:
+    except _OF_A_ROW as error:
         first, last = ([row[index] for index in at] for row in (rows[0], rows[-1]))
         raise Vs30Error(
             f"a row of {table.name} does not hold to the shape of the file "
             f"({type(error).__name__}: {error}), in the rows from {first} to {last}"
+        ) from error
+    except sqlite3.Error as error:
+        first, last = ([row[index] for index in at] for row in (rows[0], rows[-1]))
+        raise Vs30Error(
+            f"the rows of {table.name} from {first} to {last} could not be "
+            f"written: SQLite said {type(error).__name__}: {error}"
         ) from error

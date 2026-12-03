@@ -1436,6 +1436,48 @@ def test_a_borehole_with_no_test_gives_its_six_rows(params: Vs30Parameters) -> N
     }
 
 
+def test_the_bounds_of_a_velocity_apply_to_a_borehole(params: Vs30Parameters) -> None:
+    """A test's Vs outside the bounds is left out of its profile, as a reading's is.
+
+    Bounds set between the two smallest and the two largest Vs of each
+    correlation leave out its slowest and its fastest test.
+    """
+    borehole = borehole_of(*NO_LOG_TESTS, measured_water_depth_m=2.0)
+    depth_m = np.array([test.depth_m for test in NO_LOG_TESTS])
+    n60 = [
+        n60_by_hand(test.n_value or 0.0, rod)
+        for test, rod in zip(NO_LOG_TESTS, NO_LOG_ROD_FACTORS, strict=True)
+    ]
+    stress_kpa = [clay_stress_kpa(test.depth_m + OFFSET_M) for test in NO_LOG_TESTS]
+    for name, coefficients in (
+        ("brandenberg_2010", BRANDENBERG_CLAY),
+        ("kwak_2015", KWAK_CLAY),
+    ):
+        vs_m_per_s = np.array(
+            [
+                vs_by_hand(coefficients, *args)
+                for args in zip(n60, stress_kpa, strict=True)
+            ]
+        )
+        in_order = np.sort(vs_m_per_s)
+        bounds = (
+            float(in_order[0] + in_order[1]) / 2,
+            float(in_order[-2] + in_order[-1]) / 2,
+        )
+        narrower = dataclasses.replace(params, vs_bounds_m_per_s=bounds)
+
+        with no_warning():
+            _, estimates = estimates_of_a_borehole(borehole, narrower)
+
+        kept = np.where(
+            (vs_m_per_s >= bounds[0]) & (vs_m_per_s <= bounds[1]), vs_m_per_s, math.nan
+        )
+        assert np.count_nonzero(np.isfinite(kept)) == 2
+        rows = rows_of(estimates, name)
+        assert_close(rows, expected_of(name, depth_m, kept))
+        assert {row.readings_used for row in rows} == {2}
+
+
 def test_tests_at_one_depth_each_count(params: Vs30Parameters) -> None:
     tests = (
         SptTest(1.5, 10.0, None),

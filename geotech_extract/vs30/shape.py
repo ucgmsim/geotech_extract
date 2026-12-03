@@ -93,6 +93,14 @@ _VS30_RUN = Table(
             form="time",
         ),
         Column(
+            "site_context_build_id",
+            "TEXT",
+            "The build of the site context from which the run read the model's "
+            "depth of the groundwater at each record (nlm_2025_gwl): the curated "
+            "database's build. Empty where the run had no site context: then no "
+            "estimate could take the model's depth (water_depth_origin model).",
+        ),
+        Column(
             "settings",
             "TEXT",
             "The settings of the step ([parameters.vs30]), as JSON.",
@@ -100,7 +108,10 @@ _VS30_RUN = Table(
         ),
     ),
     key=("run_id",),
-    conditions=("run_id = 1",),
+    conditions=(
+        "run_id = 1",
+        "site_context_build_id IS NULL OR site_context_build_id = curated_build_id",
+    ),
 )
 
 _VS30_METHOD = Table(

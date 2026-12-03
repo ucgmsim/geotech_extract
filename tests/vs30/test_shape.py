@@ -201,6 +201,7 @@ def test_the_run_and_the_methods_have_the_columns_of_the_plan() -> None:
         "shape_version",
         "curated_build_id",
         "curation_started_at",
+        "site_context_build_id",
         "settings",
     ]
     assert _columns("vs30_method") == [
@@ -484,3 +485,17 @@ def test_the_rules_that_choose_a_soil_and_a_refusal_are_said() -> None:
     assert "refused_test_n_value" in refused
     assert "less than 300 mm" in refused
     assert "no word of refusal" in refused
+
+
+def test_the_run_says_whether_it_had_a_site_context() -> None:
+    columns = _columns("vs30_run")
+    (column,) = [
+        c
+        for c in _table(vs30_shape.VS30_ESTIMATES, "vs30_run").columns
+        if c.name == "site_context_build_id"
+    ]
+
+    assert columns.index("site_context_build_id") == columns.index("settings") - 1
+    assert (column.type, column.nullable) == ("TEXT", True)
+    assert "nlm_2025_gwl" in column.description
+    assert "no estimate could take" in column.description

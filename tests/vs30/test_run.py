@@ -553,6 +553,10 @@ def test_the_depth_of_the_water_each_sounding_takes(
     assert origins[MEASURED] == inputs.MEASURED
     assert origins[WITHOUT_A_WORD] == origins[UNLOGGED] == inputs.MODEL
     assert origins[BESIDE_ANOTHER] == inputs.DEFAULT
+    # The run says which site context the model's depths came from.
+    assert _query(database, "select site_context_build_id from vs30_run") == [
+        (BUILD.build_id,)
+    ]
 
 
 def test_without_a_site_context_no_origin_is_the_model(
@@ -568,6 +572,8 @@ def test_without_a_site_context_no_origin_is_the_model(
     assert len(origins) == 13
     assert inputs.MODEL not in origins.values()
     assert origins[WITHOUT_A_WORD] == origins[UNLOGGED] == inputs.DEFAULT
+    # The run says it had no site context.
+    assert _query(database, "select site_context_build_id from vs30_run") == [(None,)]
 
 
 def test_the_rows_reach_the_file_in_order_of_id_whatever_order_the_workers_finish_in(

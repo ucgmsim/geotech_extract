@@ -698,8 +698,12 @@ def test_estimates_of_another_curation_of_the_build_are_refused(
 def test_estimates_whose_run_names_another_build_are_refused(
     files: Files, estimates: Path
 ) -> None:
+    # The run's site context is of its curated database's build (a condition
+    # of vs30_run): a run of another build names it for both.
     changed = _changed_copy(
-        files, estimates, "update vs30_run set curated_build_id = 'b9'"
+        files,
+        estimates,
+        "update vs30_run set curated_build_id = 'b9', site_context_build_id = 'b9'",
     )
     target = files.folder / "out" / "combined_with_vs30.db"
 

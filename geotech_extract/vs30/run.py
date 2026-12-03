@@ -34,7 +34,7 @@ from tqdm import tqdm
 
 from geotech_extract import read
 from geotech_extract.cpt import supplemental_labels as labels
-from geotech_extract.db import shape
+from geotech_extract.db import schema, shape
 from geotech_extract.db.soundings import as_stored
 from geotech_extract.logs import say
 from geotech_extract.parameters import Vs30Parameters
@@ -417,6 +417,10 @@ def run(
         connection = read.open_database(curated, site_context)
     except read.ReadError as error:
         raise store.Vs30Error(str(error)) from error
+    # The site context is of the curated database's build (open_database).
+    site_context_build_id = (
+        None if site_context is None else schema.identity(site_context).build_id
+    )
     try:
         cpt_ids = [
             row[0]
@@ -451,6 +455,7 @@ def run(
             written = store.write(
                 database,
                 curated=curated,
+                site_context_build_id=site_context_build_id,
                 run=run_info,
                 inputs=in_step.inputs(),
                 estimates=in_step.estimates(),
