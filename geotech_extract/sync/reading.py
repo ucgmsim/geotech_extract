@@ -36,14 +36,6 @@ from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout, source_layout
 from geotech_extract.workspace import Workspace
 
-_FINISH = {
-    model.KIND_RUN: f"Finish it with {model.RUN_COMMAND} first",
-    model.KIND_BASELINE: (
-        f"It is {model.BASELINE_GONE}: finish it with that version (its --apply) first"
-    ),
-}
-"""For each kind of run that changes the mirror, how it is finished."""
-
 
 def sync_of(files: Path) -> SourceLayout | None:
     """Tell whether a folder of files is a sync's mirror, by the folder itself.
@@ -117,7 +109,7 @@ def refuse_half_applied(layout: SourceLayout) -> None:
     try:
         with contextlib.closing(connect_read_only(layout.store, timeout=5)) as store:
             found = store.execute(
-                "SELECT run_id, kind, started_at, phase FROM run"
+                "SELECT run_id, kind, started_at, phase, package_version FROM run"
                 " WHERE ended_at IS NULL AND kind IN (?, ?) AND phase IN (?, ?)"
                 " ORDER BY run_id",
                 (model.KIND_RUN, model.KIND_BASELINE, *model.APPLYING_PHASES),
@@ -129,11 +121,18 @@ def refuse_half_applied(layout: SourceLayout) -> None:
         ) from None
     if found is None:
         return
-    run_id, kind, started_at, phase = found
+    run_id, kind, started_at, phase, version = found
+    if kind == model.KIND_RUN:
+        finish = f"Finish it with {model.RUN_COMMAND} first"
+    else:
+        finish = (
+            f"{model.adoption_left(version)}: finish it with gex sync baseline"
+            " --apply of that version first"
+        )
     raise SyncStop(
         f"{kind} {model.run_name(started_at, run_id)} of the sync of {layout.root}"
         f" has not ended and is at phase {phase}: its plan is half carried out,"
-        f" and the mirror half applied, so its files are not read. {_FINISH[kind]},"
+        f" and the mirror half applied, so its files are not read. {finish},"
         " then give this command again"
     )
 

@@ -324,12 +324,12 @@ def _abandon(
         if unfinished is None:
             waiting = store.unfinished_run(model.KIND_BASELINE)
             if waiting is not None:
+                left = model.adoption_left(store.package_version(waiting.run_id))
                 raise SyncStop(
                     f"no run of {model.RUN_COMMAND} is unfinished; the baseline"
-                    f" {waiting.name} has not ended (it is at phase {waiting.phase}):"
-                    f" it is {model.BASELINE_GONE}: finish it (its --apply) or"
-                    " abandon it (its --abandon) with that version. No run was"
-                    " changed"
+                    f" {waiting.name} has not ended (it is at phase {waiting.phase})."
+                    f" {left}: with that version, gex sync baseline --abandon ends"
+                    " it, while its folder has not moved. No run was changed"
                 )
             raise SyncStop(_NOTHING_TO_ABANDON)
         name, phase = unfinished.name, unfinished.phase

@@ -872,6 +872,33 @@ class Store:
             return None
         return unfinished.phase
 
+    def package_version(self, run_id: int) -> str:
+        """Read the version of the package that began a run.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+
+        Returns
+        -------
+        str
+            Its ``package_version``, as begun.
+
+        Raises
+        ------
+        StoreError
+            If there is no such run, or the store cannot be read.
+        """
+        row = self._one(
+            f"run {run_id}",
+            "SELECT package_version FROM run WHERE run_id = ?",
+            (run_id,),
+        )
+        if row is None:
+            raise StoreError(f"there is no run {run_id}")
+        return row[0]
+
     def last_ended_run(self, kind: str) -> tuple[Run, str] | None:
         """Find the run of a kind that ended last.
 

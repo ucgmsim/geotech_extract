@@ -448,6 +448,21 @@ def test_a_run_unfinished_under_other_types_is_ended_and_a_new_one_begun(
         ).fetchall() == [('["BH"]',), ('["CPT"]',)]
 
 
+ADOPTION_LEFT = (
+    "This store holds an unfinished adoption (gex sync baseline) begun by"
+    " geotech_extract 1.2.3; that command has been removed (CHANGELOG.md, under"
+    " Removed, says where to find the last version that had it)"
+)
+"""What an unfinished baseline of a store is, in the words of a refusal (its run
+begun by version 1.2.3)."""
+ADOPTION_WAYS = (
+    "with that version, gex sync baseline --apply carries out its plan, once a"
+    " dry run has made it, or goes on with it; or gex sync baseline --abandon"
+    " ends it, while its folder has not moved"
+)
+"""The ways on, with the version that began it."""
+
+
 def test_a_run_is_refused_while_a_baseline_is_unfinished(tmp_path: Path) -> None:
     site = _site(tmp_path, _rows())
     site.layout.create()
@@ -461,10 +476,11 @@ def test_a_run_is_refused_while_a_baseline_is_unfinished(tmp_path: Path) -> None
     ) as raised:
         site.run()
 
-    words = str(raised.value)
-    assert "a run waits for it" in words
-    assert f"It is {model.BASELINE_GONE}: finish it (its --apply)" in words
-    assert words.endswith("or abandon it (its --abandon) with that version")
+    assert str(raised.value) == (
+        f"the baseline {baseline.name} has not ended (it is at phase list); a run"
+        " waits for it, since both write the plan and, later, the mirror; nothing"
+        " was asked. " + ADOPTION_LEFT + ": " + ADOPTION_WAYS
+    )
     assert site.fake.requests == []
     assert site.runs() == [(1, model.LIST, "")]
     with hold(site.layout.lock, shared=False, holder="after"):

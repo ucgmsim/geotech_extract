@@ -1479,10 +1479,11 @@ def _run_at(layout: SourceLayout, kind: str, phase: str | None) -> str:
 
 
 BASELINE_WAY = (
-    "It is an adoption of a folder of files, begun by gex sync baseline of an"
-    " earlier version of geotech_extract; this version no longer has that command"
-    " (the last commit that had it is adf6a18): finish it with that version (its"
-    " --apply) first, then give this command again"
+    "so its files are not read. This store holds an unfinished adoption (gex sync"
+    " baseline) begun by geotech_extract 1.2.3; that command has been removed"
+    " (CHANGELOG.md, under Removed, says where to find the last version that had"
+    " it): finish it with gex sync baseline --apply of that version first, then"
+    " give this command again"
 )
 """How the refusal of an extraction says to finish an adoption half applied."""
 

@@ -453,6 +453,20 @@ def test_the_current_phase_is_that_of_the_unfinished_run_of_its_kind(
         )
 
 
+def test_the_version_that_began_a_run_is_read_from_its_row(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        first = store.begin_run(
+            model.KIND_BASELINE, "0.0.1.dev1+gmadeup", NOW, types=TYPES
+        )
+        store.end_run(first.run_id, model.DONE, NOW)
+        store.begin_run(model.KIND_RUN, "1.2.3", LATER, types=TYPES)
+
+        assert store.package_version(first.run_id) == "0.0.1.dev1+gmadeup"
+        assert store.package_version(2) == "1.2.3"
+        with pytest.raises(StoreError, match="there is no run 9"):
+            store.package_version(9)
+
+
 def test_an_event_may_be_added_to_a_run_that_has_ended(tmp_path: Path) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("run", "1.2.3", NOW, types=TYPES)

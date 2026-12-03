@@ -45,6 +45,7 @@ from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.sync.transport import Response, Transport
 from geotech_extract.times import utc_text
 from geotech_extract.workspace import Workspace
+from tests.sync import test_run
 from tests.sync.breaking import Breaking
 from tests.sync.fake_api import (
     KEY,
@@ -891,8 +892,14 @@ def test_a_verify_is_refused_while_a_run_or_a_baseline_is_unfinished(
     assert "a verify waits for it" in words
     assert "nothing was asked" in words
     if kind == model.KIND_BASELINE:
-        assert f"It is {model.BASELINE_GONE}: finish it (its --apply)" in words
-        assert "gex sync baseline --apply" not in words
+        assert words == (
+            f"the baseline {other_run.name} has not ended (it is at phase {phase});"
+            " a verify waits for it, since it changes the mirror whose files a"
+            " verify checks; nothing was asked. "
+            + test_run.ADOPTION_LEFT
+            + ": "
+            + test_run.ADOPTION_WAYS
+        )
     assert site.nzgd.requests == []
     assert site.files.requests == []
     assert site.runs() == [(1, kind, phase, "")]

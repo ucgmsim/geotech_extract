@@ -53,7 +53,7 @@ from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.sync.transport import Response, Transport
 from geotech_extract.times import utc_seconds, utc_text
 from geotech_extract.workspace import Workspace
-from tests.sync import prepared
+from tests.sync import prepared, test_run
 from tests.sync.breaking import Breaking
 from tests.sync.fake_api import (
     KEY,
@@ -1853,17 +1853,20 @@ def test_abandon_while_only_a_baseline_waits_says_its_version_must_end_it(
     site = _site(tmp_path)
     site.layout.create()
     with Store(site.layout.store) as store:
-        store.begin_run(model.KIND_BASELINE, "1.2.3", prepared.NOW, types=TYPES)
+        baseline = store.begin_run(
+            model.KIND_BASELINE, "1.2.3", prepared.NOW, types=TYPES
+        )
 
     with pytest.raises(SyncStop) as raised:
         site.run(abandon=True)
 
-    words = str(raised.value)
-    assert "no run of gex sync run is unfinished" in words
-    assert "begun by gex sync baseline of an earlier version" in words
-    assert "the last commit that had it is adf6a18" in words
-    assert "finish it (its --apply) or abandon it (its --abandon) with that" in words
-    assert words.endswith("version. No run was changed")
+    assert str(raised.value) == (
+        f"no run of gex sync run is unfinished; the baseline {baseline.name} has not"
+        " ended (it is at phase list). "
+        + test_run.ADOPTION_LEFT
+        + ": with that version, gex sync baseline --abandon ends it, while its"
+        " folder has not moved. No run was changed"
+    )
 
 
 def test_a_run_at_its_plan_24_hours_old_is_ended_and_a_new_one_lists_again(

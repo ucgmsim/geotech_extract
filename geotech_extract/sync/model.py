@@ -74,19 +74,12 @@ KIND_BASELINE = "baseline"
 """The run that brought a mirror made before the sync into the store, once: an
 adoption, made by ``gex sync baseline`` of an earlier version, which this one no
 longer has. A store may hold one: ended, it is read as any run; unfinished, the
-commands that waited for it refuse, in the words of :data:`BASELINE_GONE`."""
+commands that waited for it refuse, in the words of :func:`adoption_left`."""
 KIND_VERIFY = "verify"
 """A run that checks held files against the file store (``gex sync verify``)."""
 RUN_KINDS = (KIND_RUN, KIND_BASELINE, KIND_VERIFY)
 RUN_COMMAND = "gex sync run"
 """The command of a run of kind ``run``."""
-BASELINE_GONE = (
-    "an adoption of a folder of files, begun by gex sync baseline of an earlier"
-    " version of geotech_extract; this version no longer has that command (the"
-    " last commit that had it is adf6a18)"
-)
-"""What a run of kind ``baseline`` not ended is, in the words of a refusal: only
-the version that began it can finish or abandon it."""
 VERIFY_COMMAND = "gex sync verify"
 """The command of a run of kind ``verify``."""
 
@@ -340,6 +333,32 @@ class Run:
     phase: str
     started_at: str
     types: tuple[str, ...]
+
+
+def adoption_left(version: str) -> str:
+    """Say what a run of kind ``baseline`` not ended is, in the words of a refusal.
+
+    Only the version of the package that began it can finish or abandon it.
+
+    Parameters
+    ----------
+    version : str
+        The version that began it, as its run's row records it
+        (``package_version``).
+
+    Returns
+    -------
+    str
+        ``This store holds an unfinished adoption (gex sync baseline) begun
+        by geotech_extract <version>; that command has been removed
+        (CHANGELOG.md, under Removed, says where to find the last version
+        that had it)``.
+    """
+    return (
+        "This store holds an unfinished adoption (gex sync baseline) begun by"
+        f" geotech_extract {version}; that command has been removed (CHANGELOG.md,"
+        " under Removed, says where to find the last version that had it)"
+    )
 
 
 def action_key(action: Action) -> tuple[int, int, str, str, str]:

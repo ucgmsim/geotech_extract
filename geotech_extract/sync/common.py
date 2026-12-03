@@ -604,10 +604,13 @@ def refuse_while_another_waits(store: Store, kind: str) -> None:
             continue
         waits = f"a {kind} waits for it, {_WHY_WAIT[kind]}; nothing was asked"
         if unfinished.kind == model.KIND_BASELINE:
+            left = model.adoption_left(store.package_version(unfinished.run_id))
             raise SyncStop(
                 f"the baseline {unfinished.name} has not ended (it is at phase"
-                f" {unfinished.phase}); {waits}. It is {model.BASELINE_GONE}: finish"
-                " it (its --apply) or abandon it (its --abandon) with that version"
+                f" {unfinished.phase}); {waits}. {left}: with that version, gex sync"
+                " baseline --apply carries out its plan, once a dry run has made"
+                " it, or goes on with it; or gex sync baseline --abandon ends it,"
+                " while its folder has not moved"
             )
         raise SyncStop(f"{unfinished.kind} {unfinished.name} has not ended; {waits}")
 
