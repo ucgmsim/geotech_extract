@@ -359,6 +359,80 @@ def test_a_folded_sounding_resolves_to_the_one_that_stands(
     assert read.cpt_readings(con, cpt_id=folded)["cpt_id"].unique().tolist() == [stands]
 
 
+def _with_merges(built: SimpleNamespace, folder: Path, merges: list[tuple]) -> Path:
+    """A copy of the curated database with more rows of merged soundings."""
+    copy = folder / "curated.db"
+    shutil.copyfile(built.curated, copy)
+    writing = sqlite3.connect(copy)
+    writing.executemany(
+        "insert into merged_test (test_kind, merged_test_id, into_test_id, rule)"
+        " values ('cpt', ?, ?, ?)",
+        merges,
+    )
+    writing.commit()
+    writing.close()
+    return copy
+
+
+def test_a_chain_of_merges_is_followed_to_the_test_that_stands_with_the_first_rule(
+    built: SimpleNamespace, tmp_path: Path
+) -> None:
+    ((stands, record_id),) = _sql(
+        built.curated, "select cpt_id, record_id from cpt order by cpt_id limit 1"
+    )
+    copy = _with_merges(
+        built,
+        tmp_path,
+        [
+            (20_000_990, 20_000_991, "same sounding in one record"),
+            (20_000_991, stands, "same test in a merged record"),
+        ],
+    )
+
+    connection = read.open_database(copy, built.site_context)
+    try:
+        assert read.resolve(connection, "cpt", 20_000_990) == {
+            "status": "merged",
+            "kind": "cpt",
+            "id": 20_000_990,
+            "record_id": record_id,
+            "into_id": stands,
+            "rule": "same sounding in one record",
+            "reason": None,
+        }
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize(
+    "merges",
+    [
+        # Into a test that has no row and is merged into nothing.
+        [(20_000_980, 20_000_981, "same sounding in one record")],
+        # Round in a circle.
+        [
+            (20_000_980, 20_000_981, "same sounding in one record"),
+            (20_000_981, 20_000_980, "same sounding in one record"),
+        ],
+    ],
+)
+def test_merges_that_end_at_no_test_are_refused(
+    built: SimpleNamespace, tmp_path: Path, merges: list[tuple]
+) -> None:
+    copy = _with_merges(built, tmp_path, merges)
+
+    connection = read.open_database(copy, built.site_context)
+    try:
+        with pytest.raises(
+            read.ReadError,
+            match="^the cpt 20000980 was merged into a test that the database does "
+            "not hold: the database does not resolve its own ids$",
+        ):
+            read.resolve(connection, "cpt", 20_000_980)
+    finally:
+        connection.close()
+
+
 def test_a_record_resolves_to_itself_or_to_its_survivor(
     built: SimpleNamespace, con: sqlite3.Connection
 ) -> None:

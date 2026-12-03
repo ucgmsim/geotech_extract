@@ -397,6 +397,55 @@ def dilatometer_tests(con: sqlite3.Connection) -> pd.DataFrame:
     )
 
 
+def _merged_into(
+    con: sqlite3.Connection, kind: str, test_id: int
+) -> tuple[int, str] | None:
+    """Give the test that a test was merged into, and the rule.
+
+    Parameters
+    ----------
+    con : sqlite3.Connection
+        A connection made by :func:`open_database`.
+    kind : str
+        The kind of the test.
+    test_id : int
+        Its id.
+
+    Returns
+    -------
+    tuple[int, str] or None
+        The id of the test it is a copy of, and why; None if it was not
+        merged.
+    """
+    return con.execute(
+        "SELECT into_test_id, rule FROM merged_test WHERE test_kind = ?"
+        " AND merged_test_id = ?",
+        (kind, test_id),
+    ).fetchone()
+
+
+def _status(
+    answer: dict[str, object], status: str, **found: object
+) -> dict[str, object]:
+    """Give the answer of :func:`resolve` for what became of an id.
+
+    Parameters
+    ----------
+    answer : dict[str, object]
+        The answer of an id that was never given, with every key.
+    status : str
+        What became of the id.
+    **found : object
+        What was found, by key of the answer.
+
+    Returns
+    -------
+    dict[str, object]
+        The answer, its keys in their order.
+    """
+    return {**answer, "status": status, **found}
+
+
 def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, object]:
     """Say what became of the id of a test.
 
@@ -465,29 +514,19 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
 
     record_id = holder(test_id)
     if record_id is not None:
-        return {**answer, "status": "row", "record_id": record_id}
-    merged = con.execute(
-        "SELECT into_test_id, rule FROM merged_test WHERE test_kind = ?"
-        " AND merged_test_id = ?",
-        (kind, test_id),
-    ).fetchone()
+        return _status(answer, "row", record_id=record_id)
+    merged = _merged_into(con, kind, test_id)
     if merged is not None:
+        # The rule is that of the first merge; a chain of merges is followed
+        # to the test that has a row.
         into, rule = merged
         for _ in range(_MOST_HOPS):
             record_id = holder(into)
             if record_id is not None:
-                return {
-                    **answer,
-                    "status": "merged",
-                    "record_id": record_id,
-                    "into_id": into,
-                    "rule": rule,
-                }
-            further = con.execute(
-                "SELECT into_test_id FROM merged_test WHERE test_kind = ?"
-                " AND merged_test_id = ?",
-                (kind, into),
-            ).fetchone()
+                return _status(
+                    answer, "merged", record_id=record_id, into_id=into, rule=rule
+                )
+            further = _merged_into(con, kind, into)
             if further is None:
                 break
             into = further[0]
@@ -501,23 +540,13 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
         (kind, test_id),
     ).fetchone()
     if rejected is not None:
-        return {
-            **answer,
-            "status": "rejected",
-            "record_id": rejected[0],
-            "reason": rejected[1],
-        }
+        return _status(answer, "rejected", record_id=rejected[0], reason=rejected[1])
     retired = con.execute(
         "SELECT record_id, reason FROM retired_id WHERE kind = ? AND id = ?",
         (kind, test_id),
     ).fetchone()
     if retired is not None:
-        return {
-            **answer,
-            "status": "retired",
-            "record_id": retired[0],
-            "reason": retired[1],
-        }
+        return _status(answer, "retired", record_id=retired[0], reason=retired[1])
     return answer
 
 
