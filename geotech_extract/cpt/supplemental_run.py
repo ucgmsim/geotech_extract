@@ -11,8 +11,8 @@ import csv
 import logging
 import os
 import re
-from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -112,9 +112,7 @@ def extract_supplemental_values(
     jobs = [(path, of_the_trace.get(path.name, {})) for path in record_dirs]
     for path in (values_path, findings_path, record_values_path, unread_path):
         path.parent.mkdir(parents=True, exist_ok=True)
-    cells: Counter[tuple[str, str]] = Counter()
-    records: dict[tuple[str, str], list[str]] = {}
-    examples: dict[tuple[str, str], list[str]] = {}
+    unread: dict[tuple[str, str], _Unread] = {}
     with (
         imap_with_progress(
             _read_job,
@@ -137,19 +135,47 @@ def extract_supplemental_values(
             findings.writerows(read["findings"])
             of_records.writerow(read["record"])
             for record_id, where, label, text in read["unread"]:
-                key = (_counted(label), _counted(text))
-                cells[key] += 1
-                if record_id not in records.setdefault(key, []):
-                    records[key].append(record_id)
-                    if len(examples.setdefault(key, [])) < _EXAMPLES:
-                        examples[key].append(f"{record_id}:{where}")
+                counted = unread.setdefault(
+                    (_counted(label), _counted(text)), _Unread()
+                )
+                counted.cells += 1
+                # The records come in order, each once: a record met again
+                # is the last one counted.
+                if counted.last != record_id:
+                    counted.last = record_id
+                    counted.records += 1
+                    if len(counted.examples) < _EXAMPLES:
+                        counted.examples.append(f"{record_id}:{where}")
     with writing_text(unread_path) as unread_file:
-        unread = csv.writer(unread_file)
-        unread.writerow(UNREAD_COLUMNS)
-        for key in sorted(cells, key=lambda key: (-len(records[key]), key)):
-            unread.writerow(
-                [len(records[key]), cells[key], *key, " ".join(examples[key])]
+        writer = csv.writer(unread_file)
+        writer.writerow(UNREAD_COLUMNS)
+        for key in sorted(unread, key=lambda key: (-unread[key].records, key)):
+            counted = unread[key]
+            writer.writerow(
+                [counted.records, counted.cells, *key, " ".join(counted.examples)]
             )
+
+
+@dataclass
+class _Unread:
+    """How often one kind of cell was not understood.
+
+    Attributes
+    ----------
+    cells : int
+        The cells of that kind.
+    records : int
+        The records that hold one.
+    last : str or None
+        The last record counted.
+    examples : list[str]
+        The first records that hold one, each with its file and sheet.
+    """
+
+    cells: int = 0
+    records: int = 0
+    last: str | None = None
+    examples: list[str] = field(default_factory=list)
 
 
 def _traces(sheets_path: Path) -> dict[str, dict[str, list[float]]]:
