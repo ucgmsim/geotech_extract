@@ -331,23 +331,6 @@ def _file_values(known: KnownFile) -> tuple[Any, ...]:
     return tuple(getattr(known, name) for name in _KNOWN_FILE_NAMES)
 
 
-def _carrying_out(phase: str) -> bool:
-    """Tell whether a run at a phase has begun to carry its plan out.
-
-    Parameters
-    ----------
-    phase : str
-        One of ``model.WORKING_PHASES``.
-
-    Returns
-    -------
-    bool
-        True from ``FETCH`` on: the plan is final, and the run is not taken
-        back to an earlier phase.
-    """
-    return phase in model.CARRYING_OUT_PHASES
-
-
 def _check_row(
     connection: sqlite3.Connection,
     statement: str,
@@ -680,8 +663,8 @@ class Store:
         with self._refusing(self._cannot_read(what)) as connection:
             return connection.execute(query, parameters).fetchone()
 
-    def _ended_at(self, run_id: int) -> str | None:
-        """Read when a run ended.
+    def _run_state(self, run_id: int) -> tuple[str | None, str]:
+        """Read when a run ended, and its phase.
 
         Parameters
         ----------
@@ -690,8 +673,9 @@ class Store:
 
         Returns
         -------
-        str or None
-            When it ended; None if it has not.
+        tuple[str or None, str]
+            When it ended (None if it has not), and the phase it is at or
+            ended in.
 
         Raises
         ------
@@ -699,13 +683,15 @@ class Store:
             If there is no such run, or the store cannot be read.
         """
         row = self._one(
-            f"run {run_id}", "SELECT ended_at FROM run WHERE run_id = ?", (run_id,)
+            f"run {run_id}",
+            "SELECT ended_at, phase FROM run WHERE run_id = ?",
+            (run_id,),
         )
         if row is None:
             raise StoreError(f"there is no run {run_id}")
-        return row[0]
+        return row
 
-    def _require_unfinished(self, run_id: int) -> None:
+    def _require_unfinished(self, run_id: int) -> str:
         """Refuse a run that has ended.
 
         Parameters
@@ -713,13 +699,20 @@ class Store:
         run_id : int
             The run.
 
+        Returns
+        -------
+        str
+            The phase it is at.
+
         Raises
         ------
         StoreError
             If there is no such run, or it has ended.
         """
-        if self._ended_at(run_id) is not None:
+        ended_at, phase = self._run_state(run_id)
+        if ended_at is not None:
             raise StoreError(f"run {run_id} has ended")
+        return phase
 
     @property
     def connection_for_tests(self) -> sqlite3.Connection:
@@ -909,12 +902,10 @@ class Store:
             )
         refusal = f"cannot set the phase of run {run_id}"
         with self._transaction(refusal) as connection:
-            self._require_unfinished(run_id)
-            (current,) = connection.execute(
-                "SELECT phase FROM run WHERE run_id = ?", (run_id,)
-            ).fetchone()
+            current = self._require_unfinished(run_id)
             order = model.WORKING_PHASES
-            if _carrying_out(current) and order.index(phase) < order.index(current):
+            carrying_out = current in model.CARRYING_OUT_PHASES
+            if carrying_out and order.index(phase) < order.index(current):
                 raise StoreError(
                     f"{refusal}: it is at phase {current}, and a run that has"
                     f" reached {model.FETCH} is not taken back to {phase}"
@@ -1041,7 +1032,7 @@ class Store:
             If there is no such run, or the time is not written in UTC.
         """
         with self._transaction(f"cannot add an event to run {run_id}") as connection:
-            self._ended_at(run_id)
+            self._run_state(run_id)
             connection.execute(
                 "INSERT INTO event (run_id, at, kind, record_id, file_id, words)"
                 " VALUES (?, ?, ?, ?, ?, ?)",
@@ -1919,11 +1910,8 @@ class Store:
         """
         refusal = f"cannot set the plan of run {run_id}"
         with self._transaction(refusal) as connection:
-            self._require_unfinished(run_id)
-            (phase,) = connection.execute(
-                "SELECT phase FROM run WHERE run_id = ?", (run_id,)
-            ).fetchone()
-            if _carrying_out(phase):
+            phase = self._require_unfinished(run_id)
+            if phase in model.CARRYING_OUT_PHASES:
                 raise StoreError(
                     f"{refusal}: it is at phase {phase}; a plan is not replaced"
                     " once carrying it out has begun"

@@ -680,9 +680,7 @@ def id_lines(title: str, record_ids: Collection[int]) -> list[str]:
     ]
 
 
-def count_lines(
-    store: Store, run_id: int, listed_of_type: Mapping[str, int]
-) -> list[str]:
+def count_lines(store: Store, run_id: int, of_type: Mapping[str, int]) -> list[str]:
     """Say what the source counted and what the listing gave, for a report.
 
     Parameters
@@ -691,7 +689,7 @@ def count_lines(
         The sync's store.
     run_id : int
         The run.
-    listed_of_type : Mapping[str, int]
+    of_type : Mapping[str, int]
         For each configured type, in order, how many records the listing
         gave of it.
 
@@ -710,7 +708,7 @@ def count_lines(
     lines += wrapped(
         "Listed records of each configured type: "
         + (
-            ", ".join(f"{name} {count}" for name, count in listed_of_type.items())
+            ", ".join(f"{name} {count}" for name, count in of_type.items())
             or "none is configured"
         )
         + "."
