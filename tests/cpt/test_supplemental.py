@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from geotech_extract.cpt import grids, supplemental
+from geotech_extract.cpt import grids, supplemental, supplemental_choice
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.supplemental import (
     ASSUMED_GROUNDWATER_LEVEL,
@@ -1253,7 +1253,7 @@ def _level(value: float | None, kind: str, written: str = "") -> Finding:
 
 
 def test_a_measured_level_is_chosen_before_a_derived_and_a_stated_one() -> None:
-    chosen = supplemental.choose(
+    chosen = supplemental_choice.choose(
         {
             "a.xls": [_level(1.5, labels.STATED)],
             "b.xls": [_level(1.9, labels.DERIVED), _level(2.1, labels.MEASURED)],
@@ -1273,7 +1273,7 @@ def test_a_measured_level_is_chosen_before_a_derived_and_a_stated_one() -> None:
 def test_an_assumed_level_is_kept_apart_from_a_measured_one() -> None:
     # 2629: Assumed GWL 2 in one file; a dipped level in another is how other
     # records of the same programme hold both.
-    chosen = supplemental.choose(
+    chosen = supplemental_choice.choose(
         {
             "CPT_2629_AGS01.xls": [_level(2.0, labels.ASSUMED)],
             "CPT_2629_Raw01.xls": [_level(1.4, labels.MEASURED)],
@@ -1288,7 +1288,7 @@ def test_an_assumed_level_is_kept_apart_from_a_measured_one() -> None:
 
 
 def test_an_assumed_or_estimated_level_never_fills_the_groundwater_level() -> None:
-    chosen = supplemental.choose(
+    chosen = supplemental_choice.choose(
         {
             "a.xls": [_level(2.0, labels.ASSUMED)],
             "b.xls": [_level(1.3, labels.ESTIMATED)],
@@ -1310,7 +1310,9 @@ def test_among_findings_of_one_kind_the_file_of_the_trace_is_taken() -> None:
         "c.txt": [_level(1.8, labels.STATED)],
     }
 
-    level = supplemental.choose(findings, trace_files=["c.txt"])[GROUNDWATER_LEVEL]
+    level = supplemental_choice.choose(findings, trace_files=["c.txt"])[
+        GROUNDWATER_LEVEL
+    ]
 
     assert level is not None
     assert (level.value, level.file, level.distinct) == (1.8, "c.txt", 2)
@@ -1323,7 +1325,7 @@ def test_then_the_value_that_most_files_agree_on_is_taken() -> None:
         "c.txt": [_level(1.5, labels.STATED)],
     }
 
-    level = supplemental.choose(findings)[GROUNDWATER_LEVEL]
+    level = supplemental_choice.choose(findings)[GROUNDWATER_LEVEL]
 
     assert level is not None
     assert (level.value, level.file, level.distinct) == (1.5, "b.xls", 2)
@@ -1335,7 +1337,7 @@ def test_a_record_whose_files_only_say_why_there_is_no_level_keeps_that() -> Non
         "b.xls": [_level(None, labels.NOT_ENCOUNTERED, "Dry")],
     }
 
-    level = supplemental.choose(findings)[GROUNDWATER_LEVEL]
+    level = supplemental_choice.choose(findings)[GROUNDWATER_LEVEL]
 
     assert level is not None
     assert (level.value, level.kind, level.distinct) == (
@@ -1349,7 +1351,7 @@ def test_a_collapse_depth_is_a_value_of_its_own() -> None:
     # 2562: SWL | collapsed at 1.7 m.
     reading = supplemental.read_grid([["SWL", "collapsed at 1.7 m"]])
 
-    chosen = supplemental.choose({"CPT_2562_Raw01.xls": reading.findings})
+    chosen = supplemental_choice.choose({"CPT_2562_Raw01.xls": reading.findings})
 
     collapse, level = chosen[COLLAPSE_DEPTH], chosen[GROUNDWATER_LEVEL]
     assert collapse is not None
@@ -1368,7 +1370,7 @@ def test_the_reason_of_a_record_is_kept_as_written_with_its_class() -> None:
         ]
     )
 
-    reason = supplemental.choose({"CPT_71714_Raw01.xls": reading.findings})[
+    reason = supplemental_choice.choose({"CPT_71714_Raw01.xls": reading.findings})[
         TERMINATION_REASON
     ]
 
@@ -1387,7 +1389,7 @@ def test_an_area_ratio_stated_by_name_is_taken_before_a_factor_of_the_program() 
         [["Alpha Factor", 0.81], ["Beta Factor", 1], ["Cone Area Ratio", 0.8]]
     )
 
-    ratio = supplemental.choose({"CPT_59079_Raw01.xlsx": reading.findings})[
+    ratio = supplemental_choice.choose({"CPT_59079_Raw01.xlsx": reading.findings})[
         CONE_AREA_RATIO
     ]
 
@@ -1410,8 +1412,10 @@ def test_a_predrill_that_is_not_zero_is_taken_before_a_zero() -> None:
     zero = Finding(PREDRILL_DEPTH, 0.0, labels.STATED, "Predrill", "0", 0, 0)
     stated = Finding(PREDRILL_DEPTH, 0.8, labels.STATED, "Pre-Drill:", "0.8", 0, 0)
 
-    in_one_sheet = supplemental.choose({"a.xlsx": sheet.findings})[PREDRILL_DEPTH]
-    in_three_files = supplemental.choose(
+    in_one_sheet = supplemental_choice.choose({"a.xlsx": sheet.findings})[
+        PREDRILL_DEPTH
+    ]
+    in_three_files = supplemental_choice.choose(
         {"a.xls": [zero], "b.txt": [zero], "c.xls": [stated]}, trace_files=["b.txt"]
     )[PREDRILL_DEPTH]
 
@@ -1439,7 +1443,7 @@ def test_a_reason_that_is_stated_is_chosen_before_a_target_that_was_not_reached(
     alone = supplemental.read_grid([["Target Depth", "No"]])
 
     reasons = [
-        supplemental.choose({"a.xls": reading.findings})[TERMINATION_REASON]
+        supplemental_choice.choose({"a.xls": reading.findings})[TERMINATION_REASON]
         for reading in (answered, remarked, alone)
     ]
 
@@ -1461,7 +1465,7 @@ def test_a_refused_value_is_never_chosen() -> None:
         ]
     )
 
-    chosen = supplemental.choose({"a.xls": reading.findings})
+    chosen = supplemental_choice.choose({"a.xls": reading.findings})
 
     assert {finding.kind for finding in reading.findings} == {labels.REFUSED}
     assert chosen[CONE_AREA_RATIO] is None
@@ -1604,7 +1608,7 @@ def test_a_level_measured_in_the_field_and_one_estimated_are_both_kept() -> None
         "Field water measurement: Measured after testing, depth: 1.5 m"
     )
 
-    chosen = supplemental.choose({"a.xlsx": [*setup.findings, *told.findings]})
+    chosen = supplemental_choice.choose({"a.xlsx": [*setup.findings, *told.findings]})
 
     level, assumed = chosen[GROUNDWATER_LEVEL], chosen[ASSUMED_GROUNDWATER_LEVEL]
     assert level is not None and (level.value, level.kind) == (1.5, labels.MEASURED)
@@ -1722,7 +1726,7 @@ def test_a_predrill_told_under_the_other_testing_is_read() -> None:
     ]
 
     reading = supplemental.read_grid(grid)
-    chosen = supplemental.choose({"a.xlsx": reading.findings})[PREDRILL_DEPTH]
+    chosen = supplemental_choice.choose({"a.xlsx": reading.findings})[PREDRILL_DEPTH]
 
     assert _values(grid, PREDRILL_DEPTH) == [
         (0.0, labels.STATED),

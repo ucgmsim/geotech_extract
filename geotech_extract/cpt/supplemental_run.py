@@ -27,9 +27,9 @@ from geotech_extract.cpt.supplemental import (
     GROUNDWATER_LEVEL,
     PREDRILL_DEPTH,
     TERMINATION_REASON,
-    Choice,
     Finding,
 )
+from geotech_extract.cpt.supplemental_choice import Choice, choose
 from geotech_extract.fileio import writing_text
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.result_files import FINDING_COLUMNS, TRACE
@@ -297,7 +297,7 @@ def read_record(
                 (record_id, f"{path.name}[{sheet.name}]", cell.label, cell.text)
                 for cell in reading.unread
             )
-            of_sheet = _sheet_row(supplemental.choose({path.name: reading.findings}))
+            of_sheet = _sheet_row(choose({path.name: reading.findings}))
             if any(cell != "" for cell in of_sheet.values()):
                 values.append(
                     {
@@ -307,7 +307,7 @@ def read_record(
                         **of_sheet,
                     }
                 )
-    chosen = supplemental.choose(of_files, set(traces))
+    chosen = choose(of_files, set(traces))
     return {
         "values": values,
         "findings": findings,
@@ -354,7 +354,7 @@ def _sheet_row(chosen: Mapping[str, Choice | None]) -> dict[str, float | str]:
     Parameters
     ----------
     chosen : Mapping[str, Choice or None]
-        What :func:`geotech_extract.cpt.supplemental.choose` gave for the
+        What :func:`geotech_extract.cpt.supplemental_choice.choose` gave for the
         findings of the sheet.
 
     Returns
@@ -385,7 +385,7 @@ def _record_row(chosen: Mapping[str, Choice | None]) -> dict[str, float | int | 
     Parameters
     ----------
     chosen : Mapping[str, Choice or None]
-        What :func:`geotech_extract.cpt.supplemental.choose` gave for the
+        What :func:`geotech_extract.cpt.supplemental_choice.choose` gave for the
         findings of all the files of the record.
 
     Returns

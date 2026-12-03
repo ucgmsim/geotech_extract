@@ -10,27 +10,22 @@ measured is not a level that was assumed, a 0 that a program left in its
 field is not a level, and the depth at which a hole collapsed is a fact of
 its own. A cell that holds a word of the values and is not understood is
 reported, never guessed at. One value for a record is then chosen from the
-findings of its files by a stated rule (:func:`choose`).
+findings of its files by a stated rule
+(:func:`geotech_extract.cpt.supplemental_choice.choose`).
 """
 
-import math
 import re
-from collections import Counter
 from collections.abc import (
-    Callable,
     Collection,
     Iterable,
     Iterator,
-    Mapping,
     Sequence,
 )
 from dataclasses import dataclass
-from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from geotech_extract.cells import cell_at, compared, holds_something
 from geotech_extract.cpt import supplemental_labels as labels
-from geotech_extract.cpt.names import conversion_note, length_factor
 from geotech_extract.cpt.supplemental_labels import (
     ASSUMED_GROUNDWATER_LEVEL,
     COLLAPSE_DEPTH,
@@ -39,6 +34,20 @@ from geotech_extract.cpt.supplemental_labels import (
     PREDRILL_DEPTH,
     TERMINATION_REASON,
     Label,
+)
+from geotech_extract.cpt.supplemental_words import (
+    _CONVERTED,
+    _DEEPEST_M,
+    _NUMBERS,
+    _SEPARATORS,
+    _UNIT_FACTORS,
+    _collapse_depth,
+    _depth_in_words,
+    _kind_of_an_origin,
+    _label_with_its_value,
+    _level_in_words,
+    _number,
+    _one_depth_among,
 )
 from geotech_extract.result_files import FINDING_COLUMNS
 
@@ -55,11 +64,9 @@ __all__ = [
     "PREDRILL_DEPTH",
     "TERMINATION_REASON",
     "VALUES",
-    "Choice",
     "Finding",
     "Reading",
     "Unread",
-    "choose",
     "finding_row",
     "read_sheet",
     "reason_of",
@@ -138,10 +145,6 @@ _NEAR_THE_END = 0.95
 # or more (177713 to 177718, 55519, 55592, 23703, 179810); none lies
 # between 3 and 6 m.
 _SHALLOW_PREDRILL_M = 5.0
-# No level, no predrill and no collapse is deeper than this.
-_DEEPEST_M = 100.0
-# No label is longer than this: a colon further into a cell closes none.
-_LONGEST_LABEL = 80
 _AREA_RATIO_FROM, _AREA_RATIO_TO = 0.3, 1.0
 # A label that the columns of a text file cut up lies in at most this many
 # cells, with its value.
@@ -158,15 +161,6 @@ _LONGEST_READ = 2000
 _DECIMALS = 3
 
 _HAS_WORDS = re.compile(r"[A-Za-z]{2}")
-# A number alone in a cell, with or without its unit.
-_NUMBER_ALONE = re.compile(
-    r"^[:=@]?\s*([-+]?\s?(?:\d+(?:[.,]\d+)?|[.,]\d+))\s*"
-    r"(mm|cm|m|metres?|meters?|mbgl|m\s?bgl|m ?[.,]?b[.,]g[.,]l\.?)?\.?"
-    r"(?:\s*(?:bgl|below ground(?: level)?))?$",
-    re.IGNORECASE,
-)
-_UNIT_FACTORS = {unit: length_factor(unit) for unit in ("mm", "cm", "m")}
-_CONVERTED = {unit: conversion_note(unit, "m") for unit in ("mm", "cm")}
 # A note of the unit, in the place of a value that was not filled in.
 _UNIT_NOTES = frozenset(
     {
@@ -179,13 +173,6 @@ _UNIT_NOTES = frozenset(
         "metres below ground level",
     }
 )
-_SEPARATORS = ":="
-_A_NUMBER = re.compile(r"\d+(?:\.\d+)?")
-_A_DEPTH = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?|\.\d+)\s*(mm|cm|m)?\b")
-# A number that follows a label after a space ("GWL 1.93m").
-_NUMBER_AFTER_A_SPACE = re.compile(r"\s[-+]?\d")
-# The quantities whose label may hold its number after a space.
-_NUMBERS = (GROUNDWATER_LEVEL, PREDRILL_DEPTH, CONE_AREA_RATIO, COLLAPSE_DEPTH)
 
 
 @dataclass(frozen=True)
@@ -317,33 +304,6 @@ class Reading:
     unread: tuple[Unread, ...]
 
 
-@dataclass(frozen=True)
-class Choice:
-    """The value of a record, chosen from the findings of its files.
-
-    Attributes
-    ----------
-    value : float or None
-        The value; None for a reason, and for a groundwater level of which
-        the files only say why there is none.
-    kind : str
-        The kind of the finding that was chosen.
-    written : str
-        The value as written in that finding.
-    file : str
-        The file of that finding.
-    distinct : int
-        How many distinct values the findings that could have been chosen
-        hold (classes, for a reason).
-    """
-
-    value: float | None
-    kind: str
-    written: str
-    file: str
-    distinct: int
-
-
 def read_sheet(sheet: "Sheet", trace_ends: Collection[float] = ()) -> Reading:
     """Read the values beside the trace of a sheet.
 
@@ -455,57 +415,6 @@ def _as_written(cell: object) -> str:
     if isinstance(cell, float) and cell.is_integer():
         return str(int(cell))
     return " ".join(str(cell).split())
-
-
-def _number(cell: object) -> tuple[float, str] | None:
-    """Read a cell as a number alone, with or without its unit.
-
-    Parameters
-    ----------
-    cell : object
-        A cell of a grid.
-
-    Returns
-    -------
-    tuple[float, str] or None
-        The number, and the unit written with it (``mm``, ``cm``, ``m`` or
-        empty); None if the cell holds anything else.
-    """
-    if isinstance(cell, bool):
-        return None
-    if isinstance(cell, int | float):
-        return (float(cell), "") if math.isfinite(cell) else None
-    if not isinstance(cell, str):
-        return None
-    text = cell.strip()
-    try:
-        value = float(text)
-    except ValueError:
-        found = _NUMBER_ALONE.match(text)
-        if found is None:
-            return None
-        value = float(found.group(1).replace(" ", "").replace(",", "."))
-        return value, _unit_of(found.group(2))
-    return (value, "") if math.isfinite(value) else None
-
-
-def _unit_of(written: str | None) -> str:
-    """Name the unit written with a number.
-
-    Parameters
-    ----------
-    written : str or None
-        The unit as a pattern found it.
-
-    Returns
-    -------
-    str
-        ``mm``, ``cm`` or ``m``; empty for none.
-    """
-    if not written:
-        return ""
-    unit = written.lower()
-    return unit if unit in ("mm", "cm") else "m"
 
 
 def reason_of(text: str, under_its_label: bool) -> tuple[str, str] | None:
@@ -1943,457 +1852,4 @@ class _Reader:
                 return
 
 
-def _kind_of_an_origin(text: str) -> str | None:
-    """Say what the cell of an origin says of its level.
-
-    Parameters
-    ----------
-    text : str
-        The words of the cell, their white space as single spaces.
-
-    Returns
-    -------
-    str or None
-        The kind of level the words name, wherever in the cell they stand:
-        estimated, assumed, or measured (also for water that stands at the
-        surface). ``not given`` for an origin that is unknown: its level is
-        none. Empty for an origin that is not given, which leaves the level
-        a stated one. None for words that are not understood, or that say
-        the level was not measured.
-    """
-    words = text.lower()
-    if labels.SAYS_ESTIMATED.search(words):
-        return labels.ESTIMATED
-    if labels.SAYS_ASSUMED.search(words):
-        return labels.ASSUMED
-    if labels.NEGATED.search(words):
-        return None
-    if labels.ORIGIN_UNKNOWN.search(words):
-        return labels.NOT_GIVEN
-    if words in labels.NO_VALUE_WORDS:
-        return ""
-    if labels.SAYS_MEASURED.search(words) or labels.AT_THE_SURFACE.search(words):
-        return labels.MEASURED
-    return None
-
-
-def _one_depth_among(words: str) -> tuple[float, str] | None:
-    """Read the one depth that stands among words.
-
-    Parameters
-    ----------
-    words : str
-        Words in the place of a depth, in lower case (``0.2 concrete cut``,
-        ``vacuum cleared top 1.5m``).
-
-    Returns
-    -------
-    tuple[float, str] or None
-        The number and the unit written with it, if the words hold one
-        number and no other digits; else None.
-    """
-    if len(_A_NUMBER.findall(words)) != 1:
-        return None
-    found = _A_DEPTH.search(words)
-    if found is None:
-        return None
-    return float(found.group(1)), _unit_of(found.group(2))
-
-
-def _label_with_its_value(text: str) -> tuple[Label, str, str] | None:
-    """Split a cell that holds a label and its value.
-
-    Parameters
-    ----------
-    text : str
-        The text of a cell, its white space as single spaces.
-
-    Returns
-    -------
-    tuple[Label, str, str] or None
-        What the label says, the label as written and the value as written
-        (``GWL: 1.5m``, ``Pre drill depth: 0.70``, ``GWL 1.93m``); None if
-        the cell does not begin with a known label that is followed by a
-        colon or an equals sign, or by a space and a number.
-    """
-    head = text[: _LONGEST_LABEL + 1]
-    for at, character in enumerate(head):
-        if character not in _SEPARATORS:
-            continue
-        label = labels.LABELS.get(labels.as_listed(text[:at]))
-        if label is not None:
-            return label, text[:at].strip(), text[at + 1 :].strip(" ;")
-    for found in _NUMBER_AFTER_A_SPACE.finditer(head):
-        label = labels.LABELS.get(labels.as_listed(text[: found.start()]))
-        rest = text[found.start() :].strip()
-        if label is not None and label.quantity in _NUMBERS and _number(rest):
-            return label, text[: found.start()].strip(), rest
-    return None
-
-
-def _depth_in_words(
-    found: re.Match[str], alone: bool, at: int = 1
-) -> tuple[float, str] | None:
-    """Read the depth a pattern found in words.
-
-    Parameters
-    ----------
-    found : re.Match[str]
-        A match with a group for the number and, after it, one for its
-        unit, if it has one.
-    alone : bool
-        Whether the words stand in the place of a groundwater level, where
-        a number without a unit is in metres. Elsewhere such a number is
-        read only if it is written with a decimal point (``Collapsed
-        1.03``): a whole number may count anything.
-    at : int, optional
-        Which group of the match is the number.
-
-    Returns
-    -------
-    tuple[float, str] or None
-        The depth in metres, its sign dropped, and a note of its
-        conversion; None for a whole number without a unit in a remark,
-        and for a depth deeper than any sounding.
-    """
-    unit = _unit_of(found.group(at + 1))
-    if not unit and not alone and "." not in found.group(at):
-        return None
-    depth = abs(float(found.group(at).replace(" ", ""))) * _UNIT_FACTORS[unit or "m"]
-    if depth >= _DEEPEST_M:
-        return None
-    return depth, _CONVERTED.get(unit, "")
-
-
-def _collapse_depth(words: str, alone: bool) -> tuple[float, str] | None:
-    """Read the depth at which words say a hole collapsed.
-
-    Parameters
-    ----------
-    words : str
-        The words, in lower case.
-    alone : bool
-        Whether the words stand in the place of a groundwater level.
-
-    Returns
-    -------
-    tuple[float, str] or None
-        The depth in metres and a note of its conversion; None if the
-        words give no depth.
-    """
-    if labels.COLLAPSE_AT_THE_SURFACE.search(words):
-        return 0.0, ""
-    for pattern in (labels.COLLAPSE_DEPTH_AFTER, labels.COLLAPSE_DEPTH_BEFORE):
-        found = pattern.search(words)
-        if found is not None:
-            return _depth_in_words(found, alone)
-    return None
-
-
-def _level_in_words(words: str, alone: bool) -> tuple[tuple[float, str], str] | None:
-    """Read the groundwater level that words state.
-
-    Parameters
-    ----------
-    words : str
-        The words, in lower case.
-    alone : bool
-        Whether the words stand in the place of a groundwater level: there
-        a number may follow the word that says it was measured, with no
-        word for the water.
-
-    Returns
-    -------
-    tuple[tuple[float, str], str] or None
-        The level in metres below the ground with a note of its
-        conversion, and the sentences that may say how it was got; None if
-        the words state none. A number is a level only where it follows
-        its word, in the same sentence, and the sentence does not say that
-        no level was got.
-    """
-    # The depth of a collapse is no level, though the hole was dipped.
-    for pattern in (
-        labels.COLLAPSE_DEPTH_AFTER,
-        labels.COLLAPSE_DEPTH_BEFORE,
-        labels.COLLAPSE_AT_THE_SURFACE,
-    ):
-        words = pattern.sub(" ", words)
-    sentences = [
-        sentence
-        for sentence in labels.SENTENCE_END.split(words)
-        if labels.NEGATED.search(sentence) is None
-    ]
-    patterns = labels.LEVEL_IN_WORDS
-    if alone:
-        patterns = (
-            *patterns,
-            labels.LEVEL_AFTER_MEASURED,
-            labels.LEVEL_BEFORE_THE_WATER,
-            labels.LEVEL_WHERE_WATER_WAS_MET,
-        )
-    for sentence in sentences:
-        for pattern in patterns:
-            found = pattern.search(sentence)
-            if found is None:
-                continue
-            depth = _depth_in_words(found, alone=False)
-            if depth is not None:
-                return depth, " ".join(sentences)
-    return None
-
-
 # One value for a record.
-
-
-def choose(
-    findings: Mapping[str, Sequence[Finding]], trace_files: Collection[str] = ()
-) -> dict[str, Choice | None]:
-    """Choose the values of a record from the findings of its files.
-
-    Parameters
-    ----------
-    findings : Mapping[str, Sequence[Finding]]
-        For each file of the record, in the order of the files, the
-        findings of its sheets.
-    trace_files : Collection[str], optional
-        The files a trace of the record was read from.
-
-    Returns
-    -------
-    dict[str, Choice or None]
-        For each of ``VALUES`` the value chosen, or None where no file
-        gives one. The groundwater level is chosen only from levels that
-        were measured, then derived, then stated; the assumed groundwater
-        level only from levels that were estimated, then assumed: the two
-        are never mixed. A reason under a label of its own is taken before
-        one in a remark, and either before a target depth that was not
-        reached; an area ratio that a sheet states by name
-        before the factor of a logging program; a predrill depth that is
-        not 0 before a 0. Among findings that rank
-        alike, those of the files of the trace are taken; then the value
-        most files agree on; then the first. Where the files only say why
-        there is no groundwater level, the choice has no value and the kind
-        says why.
-    """
-    of_quantity: dict[str, list[tuple[str, Finding]]] = {}
-    for file, found in findings.items():
-        for finding in found:
-            of_quantity.setdefault(finding.quantity, []).append((file, finding))
-    levels = of_quantity.get(GROUNDWATER_LEVEL, [])
-    chosen: dict[str, Choice | None] = {
-        GROUNDWATER_LEVEL: _choose(
-            levels, trace_files, partial(_rank_by_kind, labels.LEVEL_KINDS)
-        )
-        or _why_no_level(levels),
-        ASSUMED_GROUNDWATER_LEVEL: _choose(
-            levels, trace_files, partial(_rank_by_kind, labels.ASSUMED_KINDS)
-        ),
-        TERMINATION_REASON: _choose(
-            of_quantity.get(TERMINATION_REASON, []), trace_files, _rank_of_a_reason
-        ),
-    }
-    chosen[COLLAPSE_DEPTH] = _choose(
-        of_quantity.get(COLLAPSE_DEPTH, []),
-        trace_files,
-        partial(_rank_by_kind, (labels.STATED,)),
-    )
-    chosen[PREDRILL_DEPTH] = _choose(
-        of_quantity.get(PREDRILL_DEPTH, []), trace_files, _rank_of_a_predrill
-    )
-    chosen[CONE_AREA_RATIO] = _choose(
-        of_quantity.get(CONE_AREA_RATIO, []), trace_files, _rank_of_a_ratio
-    )
-    return {quantity: chosen[quantity] for quantity in VALUES}
-
-
-def _rank_by_kind(kinds: Sequence[str], finding: Finding) -> int | None:
-    """Rank a finding by its kind.
-
-    Parameters
-    ----------
-    kinds : Sequence[str]
-        The kinds that can be chosen, the best first.
-    finding : Finding
-        A finding.
-
-    Returns
-    -------
-    int or None
-        The place of its kind among the kinds, the best 0; None for a
-        finding that cannot be chosen: one without a value, or of another
-        kind.
-    """
-    if finding.value is None or finding.kind not in kinds:
-        return None
-    return kinds.index(finding.kind)
-
-
-def _rank_of_a_reason(finding: Finding) -> int | None:
-    """Rank a reason by where it stands.
-
-    Parameters
-    ----------
-    finding : Finding
-        A finding of the reason a sounding ended.
-
-    Returns
-    -------
-    int or None
-        0 for a reason under a label of its own, 1 for one in a remark, 2
-        for a target depth that was not reached (it says that the sounding
-        stopped short, not why); None for a reason that was refused.
-    """
-    if finding.kind == labels.REFUSED:
-        return None
-    if finding.kind == labels.TARGET_NOT_REACHED:
-        return 2
-    label = labels.LABELS.get(labels.as_listed(finding.label))
-    return 1 if label is not None and label.quantity == labels.REMARK else 0
-
-
-def _rank_of_a_predrill(finding: Finding) -> int | None:
-    """Rank a predrill depth by whether it is a depth.
-
-    Parameters
-    ----------
-    finding : Finding
-        A finding of the predrill depth.
-
-    Returns
-    -------
-    int or None
-        0 for a depth, 1 for a 0: a field holds 0 before anything is
-        entered, so that where another finding of the record states a
-        depth, the 0 was not entered. None for a finding without a value.
-    """
-    if finding.value is None:
-        return None
-    return 0 if finding.value > 0 else 1
-
-
-def _rank_of_a_ratio(finding: Finding) -> int | None:
-    """Rank an area ratio by the label it stands under.
-
-    Parameters
-    ----------
-    finding : Finding
-        A finding of the area ratio of the cone.
-
-    Returns
-    -------
-    int or None
-        0 for a ratio that a sheet states by name, 1 for the factor of a
-        logging program; None for a finding without a value.
-    """
-    if finding.value is None:
-        return None
-    label = labels.LABELS.get(labels.as_listed(finding.label))
-    return 1 if label is not None and label.program else 0
-
-
-def _same(finding: Finding) -> float | str:
-    """Give what makes two findings the same value.
-
-    Parameters
-    ----------
-    finding : Finding
-        A finding.
-
-    Returns
-    -------
-    float or str
-        Its value, rounded; its class for a reason.
-    """
-    return finding.kind if finding.value is None else round(finding.value, _DECIMALS)
-
-
-def _choose(
-    found: Sequence[tuple[str, Finding]],
-    trace_files: Collection[str],
-    rank: Callable[[Finding], int | None],
-) -> Choice | None:
-    """Choose one of the findings of a quantity.
-
-    Parameters
-    ----------
-    found : Sequence[tuple[str, Finding]]
-        The findings of the quantity, each with its file, in the order of
-        the files.
-    trace_files : Collection[str]
-        The files a trace of the record was read from.
-    rank : Callable[[Finding], int or None]
-        What ranks a finding, the best 0, and gives None for one that
-        cannot be chosen.
-
-    Returns
-    -------
-    Choice or None
-        The finding of the best rank; of several, one of a file of the
-        trace; then one whose value most files hold; then the first. None
-        if no finding can be chosen.
-    """
-    ranked = [(rank(finding), file, finding) for file, finding in found]
-    # A number that was refused and is not 0 says that a 0 found elsewhere
-    # is not the whole story: neither is stored.
-    doubt_on_zero = any(
-        finding.kind == labels.REFUSED and _is_a_number_but_zero(finding.written)
-        for _, finding in found
-    )
-    able = [
-        (place, file, finding)
-        for place, file, finding in ranked
-        if place is not None and not (doubt_on_zero and finding.value == 0)
-    ]
-    if not able:
-        return None
-    distinct = len({_same(finding) for _, _, finding in able})
-    best = min(place for place, _, _ in able)
-    among = [(file, finding) for place, file, finding in able if place == best]
-    of_the_trace = [entry for entry in among if entry[0] in trace_files]
-    among = of_the_trace or among
-    files: Counter[float | str] = Counter()
-    for value, _ in {(_same(finding), file) for file, finding in among}:
-        files[value] += 1
-    most = max(files.values())
-    file, finding = next(entry for entry in among if files[_same(entry[1])] == most)
-    return Choice(finding.value, finding.kind, finding.written, file, distinct)
-
-
-def _is_a_number_but_zero(written: str) -> bool:
-    """Say whether a value as written is a number other than 0.
-
-    Parameters
-    ----------
-    written : str
-        What stood in the place of a value: one cell, or the cells of two
-        soundings side by side (``1.6 | 4.1``).
-
-    Returns
-    -------
-    bool
-        True if any of the cells is a number that is not 0.
-    """
-    numbers = [_number(part.strip()) for part in written.split("|")]
-    return any(number is not None and number[0] != 0 for number in numbers)
-
-
-def _why_no_level(found: Sequence[tuple[str, Finding]]) -> Choice | None:
-    """Say why a record has no groundwater level, if its files do.
-
-    Parameters
-    ----------
-    found : Sequence[tuple[str, Finding]]
-        The findings of the groundwater level, each with its file.
-
-    Returns
-    -------
-    Choice or None
-        A choice without a value: of the first finding that says no water
-        was met, else of the first that says no level is given. None if
-        the files say neither.
-    """
-    for kind in (labels.NOT_ENCOUNTERED, labels.NOT_GIVEN):
-        for file, finding in found:
-            if finding.kind == kind:
-                return Choice(None, kind, finding.written, file, 0)
-    return None

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 from natsort import natsort_keygen
 
-from geotech_extract.cpt import supplemental
+from geotech_extract.cpt import supplemental, supplemental_choice
 from geotech_extract.curate.traces import coerce_to_float, trace_depth_extent
 from geotech_extract.db import shape
 from geotech_extract.db.findings import QUANTITY_OF
@@ -413,10 +413,10 @@ def _values_of(found: Sequence[supplemental.Finding], file: str) -> dict[str, ob
     -------
     dict[str, object]
         The value of each of ``VALUE_COLUMNS`` that
-        :func:`geotech_extract.cpt.supplemental.choose` chooses among
+        :func:`geotech_extract.cpt.supplemental_choice.choose` chooses among
         them; None where it chooses none or the choice has no value.
     """
-    chosen = supplemental.choose({file: found})
+    chosen = supplemental_choice.choose({file: found})
     value = {
         quantity: None if choice is None else choice.value
         for quantity, choice in chosen.items()

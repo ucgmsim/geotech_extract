@@ -24,9 +24,13 @@ ALLOWED = {
         "geotech_extract.cpt.supplemental_labels",
     },
     "geotech_extract.db.shape": {"geotech_extract.cpt.supplemental_labels"},
-    "geotech_extract.curate.picture": {"geotech_extract.cpt.supplemental"},
+    "geotech_extract.curate.picture": {
+        "geotech_extract.cpt.supplemental",
+        "geotech_extract.cpt.supplemental_choice",
+    },
     "geotech_extract.curate.values": {
         "geotech_extract.cpt.supplemental",
+        "geotech_extract.cpt.supplemental_choice",
         "geotech_extract.cpt.supplemental_labels",
     },
 }

@@ -3,7 +3,7 @@
 Each sheet holds what it states itself. Where sheets are brought together
 (those of one sounding, those of one record), the value that stands for
 them is chosen as the reader of the values chooses among the findings of a
-record (:func:`geotech_extract.cpt.supplemental.choose`): the better kind
+record (:func:`geotech_extract.cpt.supplemental_choice.choose`): the better kind
 first (a measured level before a stated one), then the sheet that has the
 trace, then the value most sheets hold. An assumed or estimated level has
 columns of its own and is never chosen as the groundwater level.
@@ -12,7 +12,7 @@ columns of its own and is never chosen as the groundwater level.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from geotech_extract.cpt import supplemental
+from geotech_extract.cpt import supplemental, supplemental_choice
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.curate.picture import Sheet, SheetKey, sheet_order
 from geotech_extract.curate.state import State
@@ -168,7 +168,7 @@ def among(
     -------
     dict[str, Chosen]
         For the column of each value that a sheet holds: what
-        :func:`geotech_extract.cpt.supplemental.choose` chooses among the
+        :func:`geotech_extract.cpt.supplemental_choice.choose` chooses among the
         sheets, each sheet standing as a file of a record and each of its
         values as a finding. A level of an assumed kind among the measured
         ones is no value and is not counted.
@@ -190,7 +190,7 @@ def among(
     with_a_trace = [
         str(place) for place, sheet in enumerate(sheets) if sheet.cpt_id is not None
     ]
-    choices = supplemental.choose(findings, with_a_trace)
+    choices = supplemental_choice.choose(findings, with_a_trace)
     chosen = {}
     for group in _GROUPS:
         choice = choices[group.chosen_as]

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from geotech_extract.cpt import grids, supplemental
+from geotech_extract.cpt import grids, supplemental, supplemental_choice
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.supplemental import (
     ASSUMED_GROUNDWATER_LEVEL,
@@ -686,7 +686,7 @@ def test_the_hydrostatic_line_is_an_assumed_level() -> None:
     grid = [["Depth [cm]"], ["Hydrostatic line [cm]:", 150]]
 
     (finding,) = _found(grid, GROUNDWATER_LEVEL)
-    chosen = supplemental.choose({"a.xls": [finding]})
+    chosen = supplemental_choice.choose({"a.xls": [finding]})
 
     assert (finding.value, finding.kind) == (1.5, labels.ASSUMED)
     assumed = chosen[ASSUMED_GROUNDWATER_LEVEL]
@@ -719,9 +719,9 @@ def test_a_zero_is_not_chosen_beside_a_refused_number_that_is_not_zero() -> None
         (None, labels.REFUSED),
         (0.0, labels.STATED),
     ]
-    assert supplemental.choose({"a.xlsx": found})[PREDRILL_DEPTH] is None
+    assert supplemental_choice.choose({"a.xlsx": found})[PREDRILL_DEPTH] is None
     # Without the refused number the 0 is chosen.
-    alone = supplemental.choose({"a.xlsx": found[1:]})[PREDRILL_DEPTH]
+    alone = supplemental_choice.choose({"a.xlsx": found[1:]})[PREDRILL_DEPTH]
     assert alone is not None
     assert alone.value == 0.0
 
