@@ -9,14 +9,14 @@ of the test when they are loaded (:mod:`geotech_extract.db.findings`).
 
 import hashlib
 import sqlite3
-from collections.abc import Collection
 from pathlib import Path
 
 import pandas as pd
 
+from geotech_extract.cells import number_of_text
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
-from geotech_extract.inputs import InputError, columns_of
+from geotech_extract.inputs import InputError, read_as_text
 
 KIND = "dilatometer"
 """The kind of the stage, as ``gex extract --only`` names it, and the kind
@@ -46,54 +46,6 @@ OF_A_READING = (*TEST_KEY, "reading_number", *_MEASURED)
 TestKey = tuple[int, str, str, str, str]
 """A test of the stage: the number of its record, and its file, sheet, name
 and push as the stage writes them (empty text where it has none)."""
-
-
-def as_text(path: Path, needed: Collection[str]) -> pd.DataFrame:
-    """Read a file of the stage with every cell as the text it holds.
-
-    Parameters
-    ----------
-    path : Path
-        A CSV file of the dilatometer stage.
-    needed : Collection[str]
-        The columns that are read from it.
-
-    Returns
-    -------
-    pd.DataFrame
-        Its rows, every cell text and an empty cell empty text, so that the
-        name of a sheet or of a test is kept as it is written (``1047``,
-        ``007``, ``NA``). The number of the record is the text of a whole
-        number (``7`` for ``7.0``), so that the files of the stage meet,
-        and the records, however a number was written.
-
-    Raises
-    ------
-    InputError
-        If the file lacks a column that is read.
-    """
-    columns_of(path, needed, KIND)
-    rows = pd.read_csv(path, dtype=str, keep_default_na=False)
-    rows["nzgd_id"] = [
-        str(int(float(number))) if number else "" for number in rows["nzgd_id"]
-    ]
-    return rows
-
-
-def _number(text: str) -> float | None:
-    """Give the text of a cell as a number.
-
-    Parameters
-    ----------
-    text : str
-        The cell.
-
-    Returns
-    -------
-    float or None
-        The number; None for an empty cell.
-    """
-    return float(text) if text else None
 
 
 def _named(key: tuple[str, ...]) -> str:
@@ -160,7 +112,7 @@ def load(
         as the file of tests counts, or readings are of a test that the
         file of tests lacks, as when the two files are not of one run.
     """
-    tests = as_text(tests_path, OF_A_TEST)
+    tests = read_as_text(tests_path, OF_A_TEST, KIND, whole=("nzgd_id",))
     unknown = sorted({int(number) for number in tests["nzgd_id"]} - set(records))
     if unknown:
         raise InputError(
@@ -168,9 +120,9 @@ def load(
         )
     readings: dict[tuple[str, ...], pd.DataFrame] = {
         tuple(rows.iloc[0][TEST_KEY]): rows
-        for _, rows in as_text(readings_path, OF_A_READING).groupby(
-            TEST_KEY, sort=False
-        )
+        for _, rows in read_as_text(
+            readings_path, OF_A_READING, KIND, whole=("nzgd_id",)
+        ).groupby(TEST_KEY, sort=False)
     }
     known = {tuple(test[name] for name in TEST_KEY) for _, test in tests.iterrows()}
     stray = sorted(set(readings) - known)
@@ -196,7 +148,7 @@ def load(
             if measured is None
             else sorted(
                 (
-                    (int(float(number)), *(_number(cell) for cell in cells))
+                    (int(float(number)), *(number_of_text(cell) for cell in cells))
                     for number, cells in zip(
                         measured["reading_number"],
                         measured[_MEASURED].to_numpy().tolist(),
@@ -232,8 +184,8 @@ def load(
                 test["test_name"] or None,
                 test["push"] or None,
                 test["source_kind"],
-                _number(test["membrane_calibration_a_kpa"]),
-                _number(test["membrane_calibration_b_kpa"]),
+                number_of_text(test["membrane_calibration_a_kpa"]),
+                number_of_text(test["membrane_calibration_b_kpa"]),
                 test["test_comment"] or None,
                 test["notes"] or None,
             ),

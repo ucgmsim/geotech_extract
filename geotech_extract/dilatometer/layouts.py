@@ -38,6 +38,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from geotech_extract.cells import cell_at, text_of
+
 type Grid = Sequence[Sequence[Any]]
 
 TWO_BLOCK = "two-block"
@@ -116,25 +118,6 @@ _NAMES_OF_P0 = frozenset({"po", "p0", "p0 (kpa)"})
 _NAMES_OF_P1 = frozenset({"p1", "p1 (kpa)"})
 
 _SUBSCRIPTS = str.maketrans("₀₁₂", "012")
-
-
-def text_of(cell: Any) -> str:
-    """Give the words of a cell.
-
-    Parameters
-    ----------
-    cell : Any
-        A cell of a grid.
-
-    Returns
-    -------
-    str
-        What the cell holds as text, its white space as single spaces;
-        empty for an empty cell.
-    """
-    if cell is None or (isinstance(cell, float) and math.isnan(cell)):
-        return ""
-    return " ".join(str(cell).split())
 
 
 def fold(cell: Any) -> str:
@@ -370,8 +353,7 @@ class _Combination:
         """
         if what not in self.columns:
             return None
-        column = self.columns.index(what)
-        return row[column] if column < len(row) else None
+        return cell_at(row, self.columns.index(what))
 
 
 _OF_THE_TWO_BLOCK = {

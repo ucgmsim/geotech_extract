@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from geotech_extract.cells import cell_at, text_of
 from geotech_extract.parameters import VelocityParameters
 
 type Grid = Sequence[Sequence[Any]]
@@ -194,25 +195,6 @@ class VelocityColumn:
         return self.rejection_reason is None
 
 
-def _text(cell: Any) -> str:
-    """Return a cell as text with single spaces.
-
-    Parameters
-    ----------
-    cell : Any
-        The value of a cell.
-
-    Returns
-    -------
-    str
-        Its text without surrounding or repeated spaces; empty for a missing
-        cell.
-    """
-    if cell is None or (isinstance(cell, float) and math.isnan(cell)):
-        return ""
-    return " ".join(str(cell).split())
-
-
 def _number(cell: Any) -> float | None:
     """Return the number a cell holds.
 
@@ -252,26 +234,6 @@ def _positive(depth: float | None) -> float | None:
     return None if depth is None else abs(depth)
 
 
-def _cell(grid: Grid, row: int, column: int) -> Any:
-    """Return one cell of a grid whose rows may be short.
-
-    Parameters
-    ----------
-    grid : Grid
-        The cells of the sheet.
-    row : int
-        The row of the cell.
-    column : int
-        The column of the cell.
-
-    Returns
-    -------
-    Any
-        The cell, or None if the row does not reach the column.
-    """
-    return grid[row][column] if column < len(grid[row]) else None
-
-
 def _is_header_text(cell: Any) -> bool:
     """Say whether a cell could be part of a header.
 
@@ -285,7 +247,7 @@ def _is_header_text(cell: Any) -> bool:
     bool
         True if the cell holds text that is not a number.
     """
-    return bool(_text(cell)) and _number(cell) is None
+    return bool(text_of(cell)) and _number(cell) is None
 
 
 def _header_stack(grid: Grid, row: int, column: int) -> list[str]:
@@ -310,9 +272,9 @@ def _header_stack(grid: Grid, row: int, column: int) -> list[str]:
     while (
         row < len(grid)
         and len(stack) < _HEADER_STACK_ROWS
-        and _is_header_text(_cell(grid, row, column))
+        and _is_header_text(cell_at(grid[row], column))
     ):
-        stack.append(_text(_cell(grid, row, column)))
+        stack.append(text_of(cell_at(grid[row], column)))
         row += 1
     return stack
 
@@ -363,7 +325,7 @@ def _band_headers(grid: Grid, rows: range) -> dict[int, str]:
     width = max(len(grid[row]) for row in rows)
     headers = {}
     for column in range(width):
-        cells = [_text(_cell(grid, row, column)) for row in rows]
+        cells = [text_of(cell_at(grid[row], column)) for row in rows]
         headers[column] = " | ".join(cell for cell in cells if cell)
     return headers
 
@@ -482,9 +444,9 @@ def _on_a_cone_trace(grid: Grid, first_row: int, column: int, cone_at: int) -> b
     """
     trace_rows = with_a_velocity = 0
     for row in range(first_row, len(grid)):
-        if _number(_cell(grid, row, cone_at)) is not None:
+        if _number(cell_at(grid[row], cone_at)) is not None:
             trace_rows += 1
-            with_a_velocity += _number(_cell(grid, row, column)) is not None
+            with_a_velocity += _number(cell_at(grid[row], column)) is not None
     return (
         trace_rows >= _ROWS_OF_A_CONE_TRACE
         and with_a_velocity >= _MOST_OF_A_CONE_TRACE * trace_rows
@@ -611,10 +573,10 @@ def comment(grid: Grid) -> str | None:
             for beside in row[index + 1 :]:
                 if (
                     isinstance(beside, str)
-                    and _text(beside)
+                    and text_of(beside)
                     and _number(beside) is None
                 ):
-                    return _text(beside)
+                    return text_of(beside)
     return None
 
 
@@ -671,10 +633,10 @@ def velocity_columns(
     in_a_header: set[tuple[int, int]] = set()
     for row in range(min(len(grid), _HEADER_SEARCH_ROWS)):
         for column in range(len(grid[row])):
-            cell = _cell(grid, row, column)
+            cell = cell_at(grid[row], column)
             if (row, column) in in_a_header or not _is_header_text(cell):
                 continue
-            if len(_text(cell)) > _LONGEST_HEADER_CELL:
+            if len(text_of(cell)) > _LONGEST_HEADER_CELL:
                 continue
             stack = _header_stack(grid, row, column)
             header = " | ".join(stack)
@@ -699,10 +661,10 @@ def velocity_columns(
             previous: float | None = None
             direction = 0.0
             for data_row in range(band.stop, len(grid)):
-                velocity = _number(_cell(grid, data_row, column))
+                velocity = _number(cell_at(grid[data_row], column))
                 if velocity is None:
                     continue
-                depths = [_number(_cell(grid, data_row, at)) for at in depth_at]
+                depths = [_number(cell_at(grid[data_row], at)) for at in depth_at]
                 first_depth = None if not depths or None in depths else depths[0]
                 step = (
                     0.0
@@ -731,10 +693,10 @@ def velocity_columns(
                         velocity_m_per_s=velocity,
                         lower_bound_m_per_s=None
                         if lower_at is None
-                        else _number(_cell(grid, data_row, lower_at)),
+                        else _number(cell_at(grid[data_row], lower_at)),
                         upper_bound_m_per_s=None
                         if upper_at is None
-                        else _number(_cell(grid, data_row, upper_at)),
+                        else _number(cell_at(grid[data_row], upper_at)),
                     )
                 )
             if not values:

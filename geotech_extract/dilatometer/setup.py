@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from geotech_extract.cells import cell_at, text_of
 from geotech_extract.cpt import supplemental
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.supplemental import Finding
@@ -40,7 +41,6 @@ from geotech_extract.dilatometer.layouts import (
     folded_row,
     label,
     number_of,
-    text_of,
 )
 
 HOLD_AS_BAR = (
@@ -125,24 +125,6 @@ class Details:
     comment: str | None = None
 
 
-def _cell(row: Sequence[Any], column: int) -> Any:
-    """Give a cell of a row.
-
-    Parameters
-    ----------
-    row : Sequence[Any]
-        The cells of a row.
-    column : int
-        The column.
-
-    Returns
-    -------
-    Any
-        The cell; None if the row ends before it.
-    """
-    return row[column] if column < len(row) else None
-
-
 def depth_finding(
     quantity: str, kind: str, written_label: str, cell: Any, place: tuple[int, int]
 ) -> Finding | None:
@@ -216,7 +198,7 @@ def read_information(grid: Grid) -> Details | None:
             continue
         written_label = text_of(row[0])
         name = written_label.lower()
-        beside = _cell(row, 1)
+        beside = cell_at(row, 1)
         if name == "sdmt id code:":
             test_name = label(beside)
         elif name == "comments:":
@@ -233,7 +215,7 @@ def read_information(grid: Grid) -> Details | None:
             )
             if finding is None:
                 continue
-            unit = text_of(_cell(row, 2))
+            unit = text_of(cell_at(row, 2))
             if finding.value is not None and unit.lower() != _UNIT_OF_A_DEPTH:
                 finding = dataclasses.replace(
                     finding,
@@ -360,22 +342,22 @@ def read_setup(grid: Grid) -> tuple[Details, ...] | None:
         return None
     tests = []
     for row in grid[1:]:
-        test_name, push = label(_cell(row, 6)), label(_cell(row, 7))
+        test_name, push = label(cell_at(row, 6)), label(cell_at(row, 7))
         if not test_name and not push:
             continue
         findings = (
             depth_finding(
-                labels.PREDRILL_DEPTH, labels.STATED, _SETUP[0], _cell(row, 0), (0, 0)
+                labels.PREDRILL_DEPTH, labels.STATED, _SETUP[0], cell_at(row, 0), (0, 0)
             ),
-            level_finding(_cell(row, 1), _cell(row, 2), (0, 1)),
+            level_finding(cell_at(row, 1), cell_at(row, 2), (0, 1)),
         )
         tests.append(
             Details(
                 test_name,
                 push,
                 tuple(finding for finding in findings if finding is not None),
-                number_of(_cell(row, 4)),
-                number_of(_cell(row, 5)),
+                number_of(cell_at(row, 4)),
+                number_of(cell_at(row, 5)),
                 "kPa",
             )
         )

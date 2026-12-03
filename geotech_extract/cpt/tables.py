@@ -16,6 +16,7 @@ from typing import Any, Self
 
 import numpy as np
 
+from geotech_extract.cells import cell_at, holds_something
 from geotech_extract.cpt import names
 from geotech_extract.cpt.names import HeaderCell
 from geotech_extract.parameters import CptParameters
@@ -209,44 +210,6 @@ def number(cell: object) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _holds_something(cell: object) -> bool:
-    """Say whether a cell is not empty.
-
-    Parameters
-    ----------
-    cell : object
-        A cell of a grid.
-
-    Returns
-    -------
-    bool
-        False for None, a missing number and text of white space only.
-    """
-    if cell is None:
-        return False
-    if isinstance(cell, str):
-        return bool(cell.strip())
-    return not (isinstance(cell, float) and math.isnan(cell))
-
-
-def _cell(row: Sequence[Any], index: int) -> object:
-    """Give a cell of a row that may be shorter than the table.
-
-    Parameters
-    ----------
-    row : Sequence[Any]
-        A row of a grid.
-    index : int
-        A column.
-
-    Returns
-    -------
-    object
-        The cell, or None beyond the end of the row.
-    """
-    return row[index] if index < len(row) else None
-
-
 def written(row: Sequence[Any]) -> tuple[Any, ...]:
     """Give the cells of a row that hold something.
 
@@ -260,7 +223,7 @@ def written(row: Sequence[Any]) -> tuple[Any, ...]:
     tuple[Any, ...]
         Those cells, as written.
     """
-    return tuple(cell for cell in row if _holds_something(cell))
+    return tuple(cell for cell in row if holds_something(cell))
 
 
 def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
@@ -412,7 +375,7 @@ def _table_under(
     depth_columns = [index for index, cell in named.items() if cell.quantity == "depth"]
 
     def holds_a_depth(row: Sequence[Any]) -> bool:
-        return any(number(_cell(row, index)) is not None for index in depth_columns)
+        return any(number(cell_at(row, index)) is not None for index in depth_columns)
 
     unit_of_column: dict[int, HeaderCell] = {}
     unit_of_quantity: dict[str, HeaderCell] = {}
@@ -440,7 +403,7 @@ def _table_under(
         return NoTable(NO_DATA, names_row, refusal_header)
 
     def depth_in(row: Sequence[Any]) -> float | None:
-        found = (number(_cell(row, index)) for index in depth_columns)
+        found = (number(cell_at(row, index)) for index in depth_columns)
         return next((depth for depth in found if depth is not None), None)
 
     data_rows: list[int] = []
@@ -459,7 +422,7 @@ def _table_under(
             if since_the_end is not None:
                 since_the_end += 1
             elif not written(row) or any(
-                _holds_something(_cell(row, column)) for column in depth_columns
+                holds_something(cell_at(row, column)) for column in depth_columns
             ):
                 # The table ends at a blank row and where its depth holds words.
                 since_the_end = 1
@@ -510,7 +473,7 @@ def _table_under(
     empty: list[HeaderCell] = []
     unchanging = False
     for index, cell in sorted(named.items()):
-        held = [number(_cell(grid[row], index)) for row in data_rows]
+        held = [number(cell_at(grid[row], index)) for row in data_rows]
         numbers_held = [value for value in held if value is not None]
         # A depth is a column that changes: one that holds the same number
         # on every row is something else with a name like a depth's.

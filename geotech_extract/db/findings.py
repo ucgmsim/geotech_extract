@@ -13,19 +13,17 @@ water reading that was adopted and to its own efficiency, and a dilatometer
 test to the findings that fill its columns.
 """
 
-import math
 import sqlite3
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
-
 from geotech_extract.borehole.results import BoreholeResult
+from geotech_extract.cells import given, strict_number
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.db import shape
 from geotech_extract.db.soundings import RecordRefs, as_stored
-from geotech_extract.inputs import InputError, columns_of
+from geotech_extract.inputs import InputError, read_as_text
 
 QUANTITY_OF = {
     labels.GROUNDWATER_LEVEL: shape.GROUNDWATER_LEVEL,
@@ -49,29 +47,6 @@ _LINK = (
 )
 _SAME = 1e-9
 """Two values of the same reader are one if they differ by less."""
-
-
-def _given(value: object) -> Any:
-    """Give a cell of a result file, or None for an empty one.
-
-    Parameters
-    ----------
-    value : object
-        A cell read by pandas.
-
-    Returns
-    -------
-    Any
-        None for a missing value and for empty text; text without the
-        spaces around it; anything else as a Python value.
-    """
-    if value is None or value is pd.NA:
-        return None
-    if isinstance(value, float) and math.isnan(value):
-        return None
-    if isinstance(value, str):
-        return value.strip() or None
-    return value.item() if hasattr(value, "item") else value  # ty: ignore[call-non-callable]
 
 
 _OF_A_FINDING = (
@@ -130,51 +105,6 @@ _OF_A_WATER_READING = (
 """The columns that are read of the report of the water readings of AGS files."""
 
 
-def _as_text(path: Path, needed: Collection[str], kind: str) -> pd.DataFrame:
-    """Read a result file with every cell as the text it holds.
-
-    Parameters
-    ----------
-    path : Path
-        A CSV file of a stage.
-    needed : Collection[str]
-        The columns that are read from it.
-    kind : str
-        The kind of extraction that writes the file.
-
-    Returns
-    -------
-    pd.DataFrame
-        Its rows, every cell text and an empty cell empty text: what a
-        file writes ("0", "2.30") is then kept as it is written, where
-        pandas would make numbers of it ("0.0", "2.3").
-
-    Raises
-    ------
-    InputError
-        If the file lacks a column that is read.
-    """
-    columns_of(path, needed, kind)
-    return pd.read_csv(path, dtype=str, keep_default_na=False)
-
-
-def _number(value: object) -> float | None:
-    """Give a cell as a number.
-
-    Parameters
-    ----------
-    value : object
-        A cell of a result file.
-
-    Returns
-    -------
-    float or None
-        The number; None for an empty cell.
-    """
-    cell = _given(value)
-    return None if cell is None else float(cell)
-
-
 def _whole(value: object) -> int | None:
     """Give a cell as a whole number.
 
@@ -188,7 +118,7 @@ def _whole(value: object) -> int | None:
     int or None
         The whole number; None for an empty cell.
     """
-    number = _number(value)
+    number = strict_number(value)
     return None if number is None else int(number)
 
 
@@ -205,7 +135,7 @@ def _text(value: object) -> str | None:
     str or None
         The text; None for an empty cell.
     """
-    cell = _given(value)
+    cell = given(value)
     return None if cell is None else str(cell)
 
 
@@ -222,7 +152,7 @@ def _yes(value: object) -> bool:
     bool
         True if the cell reads ``true``, in whatever case.
     """
-    return str(_given(value)).lower() == "true"
+    return str(given(value)).lower() == "true"
 
 
 def _next_id(connection: sqlite3.Connection) -> int:
@@ -368,11 +298,13 @@ def load_cpt(
     next_id = _next_id(connection)
     written = 0
     linked: set[tuple[int, str]] = set()
-    for _, row in _as_text(findings_path, _OF_A_FINDING, "cpt-supplemental").iterrows():
+    for _, row in read_as_text(
+        findings_path, _OF_A_FINDING, "cpt-supplemental", whole=("nzgd_id",)
+    ).iterrows():
         number = int(row["nzgd_id"])
         finding = {
             "quantity": QUANTITY_OF[str(row["quantity"])],
-            "value": _number(row["value"]),
+            "value": strict_number(row["value"]),
             "kind": str(row["kind"]),
             "value_as_written": _text(row["written"]),
         }
@@ -461,11 +393,13 @@ def load_dilatometer(
     # For each column of each test, the findings that could fill it: the
     # rank of the kind, the finding, its value, kind and quantity.
     could_fill: dict[tuple[int, str], list[tuple[int, int, float, str, str]]] = {}
-    rows = _as_text(findings_path, OF_A_DILATOMETER_FINDING, "dilatometer")
+    rows = read_as_text(
+        findings_path, OF_A_DILATOMETER_FINDING, "dilatometer", whole=("nzgd_id",)
+    )
     for _, row in rows.iterrows():
         number = int(float(row["nzgd_id"]))
         quantity = QUANTITY_OF[str(row["quantity"])]
-        value, kind = _number(row["value"]), str(row["kind"])
+        value, kind = strict_number(row["value"]), str(row["kind"])
         finding_id = next_id + written
         connection.execute(
             _INSERT,
@@ -571,7 +505,9 @@ def load_borehole(
     """
     next_id = _next_id(connection)
     written = 0
-    for _, row in _as_text(groundwater_path, _OF_A_WATER_READING, "spt").iterrows():
+    for _, row in read_as_text(
+        groundwater_path, _OF_A_WATER_READING, "spt", whole=("nzgd_id",)
+    ).iterrows():
         number = int(row["nzgd_id"])
         usable, adopted = _yes(row["usable"]), _yes(row["adopted"])
         finding_id = next_id + written
@@ -586,7 +522,7 @@ def load_borehole(
                 None,
                 None,
                 shape.GROUNDWATER_LEVEL,
-                _number(row["depth_m"]),
+                strict_number(row["depth_m"]),
                 labels.MEASURED if usable else labels.REFUSED,
                 _text(row["source"]),
                 _text(row["raw_value"]),

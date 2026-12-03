@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from geotech_extract.cells import cell_at, holds_something
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.supplemental_labels import (
     ASSUMED_GROUNDWATER_LEVEL,
@@ -368,29 +369,6 @@ def read_grid(
     return _Reader(grid, trace_ends).read()
 
 
-def _filled(cell: object) -> bool:
-    """Say whether a cell holds anything.
-
-    Parameters
-    ----------
-    cell : object
-        A cell of a grid.
-
-    Returns
-    -------
-    bool
-        False for None, for a number that is not one and for text that is
-        only white space.
-    """
-    if cell is None:
-        return False
-    if isinstance(cell, float):
-        return not math.isnan(cell)
-    if isinstance(cell, str):
-        return bool(cell.strip())
-    return True
-
-
 def _comparable(cell: object) -> float | str:
     """Give what makes two cells hold the same.
 
@@ -698,7 +676,9 @@ class _Reader:
             its value, the first of them is kept as that label with its
             value.
         """
-        filled = [(column, cell) for column, cell in enumerate(cells) if _filled(cell)]
+        filled = [
+            (column, cell) for column, cell in enumerate(cells) if holds_something(cell)
+        ]
         if not 1 < len(filled) <= _MOST_PARTS or not all(
             isinstance(cell, str) for _, cell in filled
         ):
@@ -731,8 +711,7 @@ class _Reader:
         """
         if row >= len(self.grid):
             return None
-        cells = self.grid[row]
-        return cells[column] if column < len(cells) else None
+        return cell_at(self.grid[row], column)
 
     def _at(
         self, place: tuple[int, int], label: Label
@@ -758,7 +737,7 @@ class _Reader:
         for where in label.places:
             if where == labels.RIGHT:
                 for right in range(column + 1, column + 1 + label.reach):
-                    if _filled(cell := self._cell(row, right)):
+                    if holds_something(cell := self._cell(row, right)):
                         yield row, right, cell
                         break
             elif where == labels.BELOW:
@@ -768,7 +747,7 @@ class _Reader:
             else:
                 last = min(len(self.grid), row + 1 + _MOST_ENTRIES)
                 for below in range(row + 1, last):
-                    if _filled(cell := self._cell(below, column)):
+                    if holds_something(cell := self._cell(below, column)):
                         yield below, column, cell
 
     def _under(self, place: tuple[int, int], label: Label) -> tuple[int, object] | None:
@@ -799,12 +778,12 @@ class _Reader:
         row, column = place
         first = self._cell(row + 1, column)
         rows = self._rows_that_follow(place)
-        if _filled(first):
+        if holds_something(first):
             value = _comparable(first)
             for below in rows:
                 cell = self._cell(below, column)
                 other = _comparable(cell)
-                if not _filled(cell) or isinstance(other, str) != isinstance(
+                if not holds_something(cell) or isinstance(other, str) != isinstance(
                     value, str
                 ):
                     break
@@ -817,7 +796,7 @@ class _Reader:
         held = [
             (below, cell)
             for below in rows
-            if _filled(cell := self._cell(below, column))
+            if holds_something(cell := self._cell(below, column))
         ]
         if len({_comparable(cell) for _, cell in held}) > 1:
             self.disagreeing[place] = held[0][1]
@@ -855,12 +834,12 @@ class _Reader:
             for at, cell in enumerate(self.grid[row])
             if at != column and isinstance(cell, str) and cell.strip()
         ]
-        filled = [at for at in heads if _filled(self._cell(row + 1, at))]
+        filled = [at for at in heads if holds_something(self._cell(row + 1, at))]
         rows: list[int] = []
         if len(filled) < _COLUMNS_OF_A_ROW:
             return rows
         for below in range(row + 2, min(len(self.grid), row + 2 + _MOST_ENTRIES)):
-            shared = sum(1 for at in filled if _filled(self._cell(below, at)))
+            shared = sum(1 for at in filled if holds_something(self._cell(below, at)))
             if shared < _COLUMNS_OF_A_ROW:
                 break
             rows.append(below)
@@ -891,7 +870,7 @@ class _Reader:
         if not names or not rows:
             return False
         return all(
-            _filled(self._cell(row + 1, at))
+            holds_something(self._cell(row + 1, at))
             and len({_comparable(self._cell(below, at)) for below in (row + 1, *rows)})
             == 1
             for at in names

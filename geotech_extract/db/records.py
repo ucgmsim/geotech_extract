@@ -11,10 +11,10 @@ import re
 import sqlite3
 from collections.abc import Collection
 from datetime import UTC, datetime
-from typing import Any
 
 import pandas as pd
 
+from geotech_extract.cells import given, strict_number
 from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
@@ -31,29 +31,6 @@ _EARLIEST_YEAR = 1900
 
 _FRACTION = re.compile(r"\.(\d{6})\d*")
 _DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
-
-
-def _given(value: object) -> Any:
-    """Give a cell of the index, or None for an empty one.
-
-    Parameters
-    ----------
-    value : object
-        A cell read by pandas.
-
-    Returns
-    -------
-    Any
-        None for a missing value and for empty text; text without the
-        spaces around it; anything else as a Python value.
-    """
-    if value is None or value is pd.NA:
-        return None
-    if isinstance(value, float) and math.isnan(value):
-        return None
-    if isinstance(value, str):
-        return value.strip() or None
-    return value.item() if hasattr(value, "item") else value  # ty: ignore[call-non-callable]
 
 
 def utc(listed: object) -> str | None:
@@ -77,7 +54,7 @@ def utc(listed: object) -> str | None:
         If the time has neither: a record is known by the time it was
         created, and a guess at its zone would be a guess at the record.
     """
-    text = _given(listed)
+    text = given(listed)
     if text is None:
         return None
     # No more of a fraction than a datetime holds, and an offset in digits.
@@ -106,28 +83,11 @@ def day(listed: object) -> str | None:
         investigation was made, not the day in UTC); None if none is
         given, and for a day before 1900, which is a placeholder.
     """
-    text = _given(listed)
+    text = given(listed)
     found = None if text is None else _DAY.match(str(text))
     if found is None or int(found.group(1)) < _EARLIEST_YEAR:
         return None
     return found.group(0)
-
-
-def _number(value: object) -> float | None:
-    """Give a cell as a number.
-
-    Parameters
-    ----------
-    value : object
-        A cell of the index.
-
-    Returns
-    -------
-    float or None
-        The number; None for an empty cell.
-    """
-    cell = _given(value)
-    return None if cell is None else float(cell)
 
 
 def _place(
@@ -147,14 +107,17 @@ def _place(
         they are from the listed northing and easting where the source
         lists both. All None for a record with no place.
     """
-    origin = _given(row.get("position_origin"))
-    latitude, longitude = _number(row.get("Latitude")), _number(row.get("Longitude"))
+    origin = given(row.get("position_origin"))
+    latitude, longitude = (
+        strict_number(row.get("Latitude")),
+        strict_number(row.get("Longitude")),
+    )
     if origin is None or latitude is None or longitude is None:
         return None, None, None, None
     discrepancy = None
     if origin == shape.LISTED_LATITUDE_AND_LONGITUDE:
-        listed = [_number(row.get(name)) for name in ("Northings", "Eastings")]
-        worked_out = [_number(row.get(name)) for name in ("nztm_y", "nztm_x")]
+        listed = [strict_number(row.get(name)) for name in ("Northings", "Eastings")]
+        worked_out = [strict_number(row.get(name)) for name in ("nztm_y", "nztm_x")]
         if all(listed) and all(part is not None for part in worked_out):
             discrepancy = math.hypot(
                 listed[0] - worked_out[0],  # ty: ignore[unsupported-operator]
@@ -189,17 +152,17 @@ def described(row: pd.Series) -> dict[str, object]:
     """
     # A catalog that gives no state says, by holding the record, that it
     # lists it.
-    state = _given(row.get("State")) or "Published"
+    state = given(row.get("State")) or "Published"
     if state not in _STATUS_OF:
         raise InputError(
-            f"record {_given(row.get('nzgd_id'))} is in a state that is not known: "
+            f"record {given(row.get('nzgd_id'))} is in a state that is not known: "
             f"{state!r}"
         )
-    source_type = _given(row.get("Type"))
+    source_type = given(row.get("Type"))
     latitude, longitude, origin, discrepancy = _place(row)
     return {
         "source_type": None if source_type is None else str(source_type),
-        "investigation_name": _given(row.get("InvestigationId")),
+        "investigation_name": given(row.get("InvestigationId")),
         "latitude": latitude,
         "longitude": longitude,
         "position_origin": origin,

@@ -2,15 +2,13 @@
 
 import hashlib
 import sqlite3
-from collections.abc import Collection
 from pathlib import Path
 
-import pandas as pd
-
+from geotech_extract.cells import number_of_text
 from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
-from geotech_extract.inputs import InputError, columns_of
+from geotech_extract.inputs import InputError, read_as_text
 
 _PROFILE_KEY = [
     "nzgd_id",
@@ -63,71 +61,6 @@ _WHOLE_NUMBERS = ["nzgd_id", "column_number", "header_row"]
 """The columns of the key that hold whole numbers."""
 
 
-def _with_whole_numbers(rows: pd.DataFrame) -> pd.DataFrame:
-    """Write the whole numbers of the key of a profile in one way.
-
-    Parameters
-    ----------
-    rows : pd.DataFrame
-        The rows of a result file, as text.
-
-    Returns
-    -------
-    pd.DataFrame
-        The rows with the record's number, the column number and the
-        header row as the text of a whole number (``7`` for ``7.0``), so
-        that the two files of the stage meet, and the records, however a
-        number was written. An empty cell stays empty: the report has a
-        row for a file that could not be read, which has no column.
-    """
-    rows = rows.copy()
-    for column in _WHOLE_NUMBERS:
-        rows[column] = [
-            str(int(float(number))) if number else "" for number in rows[column]
-        ]
-    return rows
-
-
-def _as_text(path: Path, needed: Collection[str]) -> pd.DataFrame:
-    """Read a result file with every cell as the text it holds.
-
-    Parameters
-    ----------
-    path : Path
-        A CSV file of the stage.
-    needed : Collection[str]
-        The columns that are read from it.
-
-    Returns
-    -------
-    pd.DataFrame
-        Its rows, every cell text and an empty cell empty text.
-
-    Raises
-    ------
-    InputError
-        If the file lacks a column that is read.
-    """
-    columns_of(path, needed, "velocity")
-    return pd.read_csv(path, dtype=str, keep_default_na=False)
-
-
-def _number(text: str) -> float | None:
-    """Give the text of a cell as a number.
-
-    Parameters
-    ----------
-    text : str
-        The cell.
-
-    Returns
-    -------
-    float or None
-        The number; None for an empty cell.
-    """
-    return float(text) if text else None
-
-
 def load(
     connection: sqlite3.Connection,
     columns_path: Path,
@@ -171,7 +104,7 @@ def load(
         row; or if the readings found for a profile are not as many as its
         report row counts, as when the two files are not from the same run.
     """
-    report = _with_whole_numbers(_as_text(columns_path, OF_A_PROFILE))
+    report = read_as_text(columns_path, OF_A_PROFILE, "velocity", whole=_WHOLE_NUMBERS)
     profiles = report[report["decision"] == "accepted"]
     unknown = sorted({int(n) for n in profiles["nzgd_id"]} - set(records))
     if unknown:
@@ -180,8 +113,8 @@ def load(
         )
     readings = {
         key: rows
-        for key, rows in _with_whole_numbers(
-            _as_text(readings_path, OF_A_READING)
+        for key, rows in read_as_text(
+            readings_path, OF_A_READING, "velocity", whole=_WHOLE_NUMBERS
         ).groupby(_PROFILE_KEY, sort=False)
     }
     found, keyed = [], []
@@ -239,7 +172,7 @@ def load(
             " top_depth_m, bottom_depth_m, depth_m, velocity_m_per_s,"
             " lower_bound_m_per_s, upper_bound_m_per_s) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
-                (profile_id, place, *(_number(cell) for cell in row))
+                (profile_id, place, *(number_of_text(cell) for cell in row))
                 for place, row in enumerate(rows, start=1)
             ],
         )
