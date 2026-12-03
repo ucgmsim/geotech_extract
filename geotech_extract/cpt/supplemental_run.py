@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from geotech_extract.cells import compared
 from geotech_extract.cpt import grids, supplemental
 from geotech_extract.cpt.record import record_files
 from geotech_extract.cpt.run import cpt_record_dirs
@@ -219,7 +220,7 @@ def _counted(text: str) -> str:
         numbers as ``#``, so that cells that differ only in a depth are
         counted together.
     """
-    return _A_NUMBER.sub("#", " ".join(text.lower().split()))[:_LONGEST_COUNTED]
+    return _A_NUMBER.sub("#", compared(text))[:_LONGEST_COUNTED]
 
 
 def _read_job(job: tuple[Path, Mapping[str, Sequence[float]]]) -> dict[str, Any]:

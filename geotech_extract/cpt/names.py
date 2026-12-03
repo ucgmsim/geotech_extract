@@ -13,6 +13,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
+from geotech_extract.cells import compared
+
 LENGTH = "length"
 PRESSURE = "pressure"
 
@@ -143,7 +145,7 @@ def as_listed(name: str) -> str:
         The name in lower case, its underscores and white space as single
         spaces.
     """
-    return " ".join(name.lower().replace("_", " ").split())
+    return compared(name.replace("_", " "))
 
 
 def lexicon(combinations: Sequence[Sequence[str]]) -> Lexicon:

@@ -13,6 +13,8 @@ so that they can grow from what the files hold.
 import re
 from dataclasses import dataclass
 
+from geotech_extract.cells import compared
+
 # The quantities.
 GROUNDWATER_LEVEL = "groundwater_level"
 ASSUMED_GROUNDWATER_LEVEL = "assumed_groundwater_level"
@@ -177,7 +179,7 @@ def as_listed(text: str) -> str:
         The text in lower case, its white space as single spaces and
         without a closing colon.
     """
-    listed = " ".join(text.lower().split())
+    listed = compared(text)
     return listed[:-1].rstrip() if listed.endswith(":") else listed
 
 

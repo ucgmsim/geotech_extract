@@ -4,7 +4,8 @@ The package reads two kinds of cell, each by rules of its own:
 
 - a cell of a grid, a sheet of a workbook or a text file of a source as a
   reader finds it: :func:`holds_something`, :func:`text_of` and
-  :func:`cell_at`;
+  :func:`cell_at`, and the text of a cell as it is compared with a list of
+  names or labels, :func:`compared`;
 - a cell of a file that the package wrote itself, or of the record index:
   :func:`given`, :func:`strict_number`, :func:`number_of_text` and
   :func:`whole_number_text`. A value there that is no number where one
@@ -64,6 +65,23 @@ def text_of(cell: Any) -> str:
     if cell is None or (isinstance(cell, float) and math.isnan(cell)):
         return ""
     return " ".join(str(cell).split())
+
+
+def compared(text: str) -> str:
+    """Give text as it is compared with names and labels.
+
+    Parameters
+    ----------
+    text : str
+        The text of a cell.
+
+    Returns
+    -------
+    str
+        The text in lower case, without the white space around it and with
+        the white space inside it as single spaces.
+    """
+    return " ".join(text.lower().split())
 
 
 def cell_at(row: Sequence[Any], column: int) -> Any:

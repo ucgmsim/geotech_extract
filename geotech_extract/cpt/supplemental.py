@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from geotech_extract.cells import cell_at, holds_something
+from geotech_extract.cells import cell_at, compared, holds_something
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.names import conversion_note, length_factor
 from geotech_extract.cpt.supplemental_labels import (
@@ -414,12 +414,13 @@ def _comparable(cell: object) -> float | str:
     Returns
     -------
     float or str
-        Its number, as a number or as text; else its text in lower case.
+        Its number, as a number or as text; else its text as it is
+        compared (:func:`geotech_extract.cells.compared`).
     """
     number = _number(cell)
     if number is not None and not number[1]:
         return round(number[0], _DECIMALS)
-    return " ".join(str(cell).lower().split())
+    return compared(str(cell))
 
 
 def _as_written(cell: object) -> str:

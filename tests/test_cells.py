@@ -8,6 +8,7 @@ import pytest
 
 from geotech_extract.cells import (
     cell_at,
+    compared,
     given,
     holds_something,
     number_of_text,
@@ -147,3 +148,18 @@ def test_a_whole_number_is_written_in_one_way(text: str, whole: str) -> None:
 def test_a_whole_number_that_is_no_number_is_refused() -> None:
     with pytest.raises(ValueError, match="could not convert"):
         whole_number_text("x")
+
+
+@pytest.mark.parametrize(
+    ("text", "as_compared"),
+    [
+        ("  Water  LEVEL:\t", "water level:"),
+        ("Depth_(m)", "depth_(m)"),
+        ("", ""),
+        ("İ", "i̇"),
+    ],
+)
+def test_text_is_compared_in_lower_case_with_single_spaces(
+    text: str, as_compared: str
+) -> None:
+    assert compared(text) == as_compared
