@@ -848,6 +848,30 @@ class Store:
         )
         return None if row is None else _run(row)
 
+    def current_phase(self, run: Run) -> str | None:
+        """Tell the phase of a run, if it is the unfinished run of its kind.
+
+        Parameters
+        ----------
+        run : Run
+            The run.
+
+        Returns
+        -------
+        str or None
+            The phase it has reached; None if it has ended, or is not the
+            unfinished run of its kind.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        unfinished = self.unfinished_run(run.kind)
+        if unfinished is None or unfinished.run_id != run.run_id:
+            return None
+        return unfinished.phase
+
     def last_ended_run(self, kind: str) -> tuple[Run, str] | None:
         """Find the run of a kind that ended last.
 

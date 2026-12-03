@@ -208,8 +208,7 @@ def _head(store: Store, run: Run, stopped: str | None) -> list[str]:
     )
     goes_on += f" A {model.RUN_COMMAND} does not wait for it."
     if stopped is not None:
-        unfinished = store.unfinished_run(model.KIND_VERIFY)
-        if unfinished is None or unfinished.run_id != run.run_id:
+        if store.current_phase(run) is None:
             goes_on = f"It is ended: the next {model.VERIFY_COMMAND} begins a new pass."
         else:
             goes_on = f"It is left unfinished. {goes_on}"

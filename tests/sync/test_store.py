@@ -430,6 +430,28 @@ def test_a_run_that_has_ended_takes_no_listing_miss_plan_or_count(
         assert after == before
 
 
+def test_the_current_phase_is_that_of_the_unfinished_run_of_its_kind(
+    tmp_path: Path,
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        first = store.begin_run(model.KIND_RUN, "1.2.3", NOW, types=TYPES)
+        assert store.current_phase(first) == model.LIST
+        store.set_phase(first.run_id, model.APPLY)
+        assert store.current_phase(first) == model.APPLY
+        verify = store.begin_run(model.KIND_VERIFY, "1.2.3", NOW, types=TYPES)
+        assert store.current_phase(verify) == model.LIST
+        store.end_run(first.run_id, model.DONE, LATER)
+        assert store.current_phase(first) is None
+        second = store.begin_run(model.KIND_RUN, "1.2.3", LATER, types=TYPES)
+        assert store.current_phase(first) is None
+        assert store.current_phase(second) == model.LIST
+        # A run of another kind, of the same number, is not the unfinished one.
+        assert (
+            store.current_phase(dataclasses.replace(verify, kind=model.KIND_RUN))
+            is None
+        )
+
+
 def test_an_event_may_be_added_to_a_run_that_has_ended(tmp_path: Path) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("run", "1.2.3", NOW, types=TYPES)

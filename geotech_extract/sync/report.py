@@ -434,8 +434,7 @@ class _Report:
                 f" a kill, a closed terminal): {take_up.what_next(run.phase)}"
             )
         lines = common.wrapped(f"{begun} stopped in phase {run.phase}: {self.stopped}")
-        unfinished = self.store.unfinished_run(run.kind)
-        if unfinished is None or unfinished.run_id != run.run_id:
+        if self.store.current_phase(run) is None:
             return lines + common.wrapped(
                 f"The run is ended: {next_run} begins a new run, which lists the"
                 " source again."

@@ -491,10 +491,9 @@ class _Verifying:
             or the store cannot be read.
         """
         try:
-            unfinished = self.store.unfinished_run(model.KIND_VERIFY)
+            return self.store.current_phase(self.run) is None
         except StoreError:
             return False
-        return unfinished is None or unfinished.run_id != self.run.run_id
 
     def _pass(self, records: int | None) -> tuple[int, bool]:
         """Check the records left, in ascending id, read a batch at a time.

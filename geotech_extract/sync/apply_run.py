@@ -242,10 +242,18 @@ class _Call:
         The source's folders.
     now : Callable[[], str]
         Gives the time, in UTC.
+    at_apply : bool
+        Whether the run is at ``APPLY``: every refusal of the look goes up.
     """
 
     def __init__(
-        self, store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]
+        self,
+        store: Store,
+        run: Run,
+        layout: SourceLayout,
+        now: Callable[[], str],
+        *,
+        at_apply: bool,
     ) -> None:
         """Begin a call.
 
@@ -259,6 +267,8 @@ class _Call:
             The source's folders.
         now : Callable[[], str]
             Gives the time, in UTC.
+        at_apply : bool
+            Whether the run is at ``APPLY``.
         """
         self.store, self.run, self.layout, self.now = store, run, layout, now
         self.actions: list[Action] = []
@@ -268,7 +278,7 @@ class _Call:
         self.notes: dict[int, dict[str, Fetched]] = {}
         self.misses: dict[int, bool] = {}
         self.noted: set[tuple[str, int | None, str | None, str]] = set()
-        self.at_apply = False
+        self.at_apply = at_apply
         self.fetched: set[int] = set()
         self.leave: set[int] = set()
         self.begun: set[int] = set()
@@ -287,10 +297,6 @@ class _Call:
             What is fetched, what is held back, and the moves.
         """
         run_id = self.run.run_id
-        unfinished = self.store.unfinished_run(self.run.kind)
-        self.at_apply = unfinished is not None and (
-            (unfinished.run_id, unfinished.phase) == (run_id, model.APPLY)
-        )
         self.actions = self.store.actions(run_id)
         self.pending = {seq for seq, _ in self.store.pending_actions(run_id)}
         for seq, action in enumerate(self.actions, start=1):
@@ -622,7 +628,8 @@ def look(store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]) -
     StoreError
         If the store cannot be read or written.
     """
-    return _Call(store, run, layout, now).look()
+    at_apply = store.current_phase(run) == model.APPLY
+    return _Call(store, run, layout, now, at_apply=at_apply).look()
 
 
 def apply_run(
@@ -658,16 +665,12 @@ def apply_run(
     StoreError
         If the store cannot be read or written.
     """
-    unfinished = store.unfinished_run(run.kind)
-    if unfinished is None or (unfinished.run_id, unfinished.phase) != (
-        run.run_id,
-        model.APPLY,
-    ):
+    if store.current_phase(run) != model.APPLY:
         raise ApplyStop(
             f"run {run.name} is not the unfinished run of its kind at phase"
             f" {model.APPLY}: its plan is carried out only there; nothing was moved"
         )
-    call = _Call(store, run, layout, now)
+    call = _Call(store, run, layout, now, at_apply=True)
     seen = call.look()
     apply.carry_out(
         store,

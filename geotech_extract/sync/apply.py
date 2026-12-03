@@ -2000,15 +2000,15 @@ def carry_out(
     Exception
         Whatever ``settle`` raises, as it is (see ``settle``).
     """
-    unfinished = store.unfinished_run(run.kind)
-    if unfinished is None or unfinished.run_id != run.run_id:
+    phase = store.current_phase(run)
+    if phase is None:
         raise ApplyStop(
             f"run {run.run_id} has ended, or is not the unfinished run of its kind:"
             " its plan is not carried out"
         )
-    if unfinished.phase != model.APPLY:
+    if phase != model.APPLY:
         raise ApplyStop(
-            f"run {run.name} is at phase {unfinished.phase}: its plan is carried"
+            f"run {run.name} is at phase {phase}: its plan is carried"
             f" out only at phase {model.APPLY}, which a run reaches once its plan"
             " is final; nothing was moved"
         )

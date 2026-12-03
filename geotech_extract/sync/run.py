@@ -542,10 +542,9 @@ class _Running:
             it is, or the store cannot be read.
         """
         try:
-            unfinished = self.store.unfinished_run(self.run.kind)
+            return self.store.current_phase(self.run) is None
         except StoreError:
             return False
-        return unfinished is None or unfinished.run_id != self.run.run_id
 
     def _under_way(self, phase: str) -> None:
         """Write the report of the run as under way at a phase.
