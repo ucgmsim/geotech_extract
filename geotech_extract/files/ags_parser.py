@@ -14,12 +14,7 @@ from python_ags4.AGS4 import AGS4Error
 logger = logging.getLogger("geotech_extract.borehole.ags_parser")
 
 
-def load_ags_tables(
-    filepath: Path,
-    *,
-    encoding: str | None = None,
-    rename_duplicate_headers: bool = True,
-) -> dict[str, pd.DataFrame]:
+def load_ags_tables(filepath: Path) -> dict[str, pd.DataFrame]:
     """Load AGS tables into pandas DataFrames.
 
     Attempts to use the official `AGS4.AGS4_to_dataframe` implementation first.
@@ -31,9 +26,7 @@ def load_ags_tables(
 
     try:
         tables, _headings = AGS4.AGS4_to_dataframe(
-            filepath,
-            encoding=encoding or "utf-8",
-            rename_duplicate_headers=rename_duplicate_headers,
+            filepath, encoding="utf-8", rename_duplicate_headers=True
         )
         if tables:
             return tables
@@ -45,7 +38,7 @@ def load_ags_tables(
 
     # Try fallback parser
     try:
-        parsed = _parse_nonstandard_ags(filepath, encoding=encoding)
+        parsed = _parse_nonstandard_ags(filepath)
         if parsed:
             return parsed
     except Exception as exc:
@@ -63,12 +56,8 @@ def load_ags_tables(
     return parsed
 
 
-def _parse_nonstandard_ags(
-    filepath: Path,
-    *,
-    encoding: str | None = None,
-) -> dict[str, pd.DataFrame]:
-    detected_encoding = encoding or _detect_encoding(filepath)
+def _parse_nonstandard_ags(filepath: Path) -> dict[str, pd.DataFrame]:
+    detected_encoding = _detect_encoding(filepath)
     tables: dict[str, pd.DataFrame] = {}
 
     current_group: str | None = None
@@ -78,33 +67,27 @@ def _parse_nonstandard_ags(
 
     def flush_group() -> None:
         nonlocal current_group, current_headings, current_rows, collecting_headings
-        if not current_group or not current_headings:
-            current_group = None
-            current_headings = []
-            current_rows = []
-            collecting_headings = False
-            return
+        # A group is kept if it has a name, headings and rows.
+        if current_group and current_headings and any(row for row in current_rows):
+            # Insert placeholder TYPE row if it is missing so downstream logic
+            # that slices off UNIT/TYPE continues to operate.
+            if not any(row[0] == "TYPE" for row in current_rows):
+                current_rows.insert(1, ["TYPE"] + [""] * len(current_headings))
 
-        if not any(row for row in current_rows):
-            current_group = None
-            current_headings = []
-            current_rows = []
-            collecting_headings = False
-            return
-
-        # Insert placeholder TYPE row if it is missing so downstream logic
-        # that slices off UNIT/TYPE continues to operate.
-        if not any(row[0] == "TYPE" for row in current_rows):
-            current_rows.insert(1, ["TYPE"] + [""] * len(current_headings))
-
-        columns = ["HEADING"] + current_headings
-        normalized_rows = [_pad_or_truncate(row, len(columns)) for row in current_rows]
-        tables[current_group] = pd.DataFrame(normalized_rows, columns=columns)
+            columns = ["HEADING"] + current_headings
+            normalized_rows = [_fit(row, len(columns)) for row in current_rows]
+            tables[current_group] = pd.DataFrame(normalized_rows, columns=columns)
 
         current_group = None
         current_headings = []
         current_rows = []
         collecting_headings = False
+
+    def start(group: str) -> None:
+        nonlocal current_group, collecting_headings
+        flush_group()
+        current_group = group
+        collecting_headings = True
 
     with filepath.open(
         encoding=detected_encoding,
@@ -121,20 +104,12 @@ def _parse_nonstandard_ags(
 
             # Handle both **GROUP and GROUP formats
             if first_cell.startswith("**"):
-                flush_group()
-                current_group = first_cell.lstrip("*")
-                current_headings = []
-                current_rows = []
-                collecting_headings = True
+                start(first_cell.lstrip("*"))
                 continue
 
             # Handle GROUP format (without asterisks) - common in CSV files
             if first_cell == "GROUP" and len(row) > 1:
-                flush_group()
-                current_group = row[1].strip() if len(row) > 1 else None
-                current_headings = []
-                current_rows = []
-                collecting_headings = True
+                start(row[1].strip())
                 continue
 
             # Handle HEADING format (without asterisks) - common in CSV files
@@ -162,7 +137,7 @@ def _parse_nonstandard_ags(
                 continue
 
             heading, values = _extract_row_heading_and_values(row)
-            values = _ensure_length(values, len(current_headings))
+            values = _fit(values, len(current_headings))
             current_rows.append([heading] + values)
 
     flush_group()
@@ -185,20 +160,9 @@ def _extract_row_heading_and_values(row: list[str]) -> tuple[str, list[str]]:
     return "DATA", row
 
 
-def _ensure_length(values: list[str], expected: int) -> list[str]:
-    if len(values) < expected:
-        return values + [""] * (expected - len(values))
-    if len(values) > expected:
-        return values[:expected]
-    return values
-
-
-def _pad_or_truncate(row: list[str], expected_len: int) -> list[str]:
-    if len(row) < expected_len:
-        return row + [""] * (expected_len - len(row))
-    if len(row) > expected_len:
-        return row[:expected_len]
-    return row
+def _fit(row: list[str], length: int) -> list[str]:
+    """Give a row so many cells: empty ones added at its end, or the last cut off."""
+    return (row + [""] * length)[:length]
 
 
 def _strip_trailing_blanks(row: Iterable[str]) -> list[str]:

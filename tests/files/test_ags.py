@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from geotech_extract.files import ags
+from geotech_extract.files import ags, ags_parser
 from geotech_extract.files.ags_parser import load_ags_tables
 
 AGS_4 = (
@@ -90,3 +90,41 @@ def test_the_location_column_is_loca_id_else_hole_id(
     columns: list[str], expected: str | None
 ) -> None:
     assert ags.location_column(pd.DataFrame(columns=pd.Index(columns))) == expected
+
+
+@pytest.mark.parametrize(
+    ("row", "length", "fitted"),
+    [
+        (["DATA", "a"], 4, ["DATA", "a", "", ""]),
+        (["DATA", "a", "b", "c"], 2, ["DATA", "a"]),
+        (["DATA", "a"], 2, ["DATA", "a"]),
+        ([], 2, ["", ""]),
+        (["a"], 0, []),
+    ],
+)
+def test_a_row_of_the_tolerant_reader_is_fitted_to_its_headings(
+    row: list[str], length: int, fitted: list[str]
+) -> None:
+    assert ags_parser._fit(row, length) == fitted
+
+
+def test_a_group_of_version_3_without_a_row_of_types_is_given_an_empty_one(
+    tmp_path: Path,
+) -> None:
+    # A row shorter than the headings is filled, one longer cut, and the
+    # group that follows a group without rows is read.
+    path = tmp_path / "file.ags"
+    path.write_text(
+        '"**PROJ"\r\n"*PROJ_ID"\r\n'
+        + AGS_3.replace('"BH1","CP","12.50"', '"BH1","CP"\r\n"BH2","CP","9.0","x"')
+    )
+
+    tables = load_ags_tables(path)
+
+    assert list(tables) == ["HOLE"]
+    assert tables["HOLE"].to_numpy().tolist() == [
+        ["UNIT", "", "m", ""],
+        ["TYPE", "", "", ""],
+        ["DATA", "BH1", "CP", ""],
+        ["DATA", "BH2", "CP", "9.0"],
+    ]
