@@ -44,7 +44,6 @@ Notes
 """
 
 import json
-import os
 import re
 import warnings
 from collections.abc import Sequence
@@ -76,153 +75,6 @@ from geotech_extract.pools import imap_with_progress
 
 # Initialize Typer app
 app = typer.Typer()
-
-
-class ExtractionStatusLogger:
-    """Tracks extraction status and writes to a file."""
-
-    def __init__(self, output_file: Path, nzgd_id: int, file_name: str):
-        """Initialize the extraction status logger.
-
-        Parameters
-        ----------
-        output_file : Path
-            Path to the CSV file where extraction status will be written.
-        nzgd_id : int
-            The NZGD ID for this file.
-        file_name : str
-            The name of the file being processed.
-        """
-        self.output_file = output_file
-        self.nzgd_id = nzgd_id
-        self.file_name = file_name
-        self.original_showwarning = warnings.showwarning
-        # Initialize extraction status - default to 1 (success) for all
-        self.extraction_status = {
-            "nzgd_id": nzgd_id,
-            "file_name": file_name,
-            "extracted_spt_measurements": 1,
-            "extracted_soil_measurements": 1,
-            "extracted_density_measurements": 1,
-            "extracted_efficiency": 1,
-            "extracted_diameter": 1,
-            "extracted_casing_diameter": 1,
-        }
-
-    def __enter__(self):
-        """Set up the warning handler."""
-        warnings.showwarning = self._showwarning
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: Any,
-    ) -> None:
-        """Restore the original warning handler and write extraction status to file."""
-        warnings.showwarning = self.original_showwarning
-        self._write_extraction_status_to_file()
-
-    def _showwarning(
-        self,
-        message: Warning | str,
-        category: type[Warning],
-        filename: str,
-        lineno: int,
-        file: Any = None,
-        line: str | None = None,
-    ) -> None:
-        """Custom warning handler that captures warnings and updates extraction status."""
-        # Call the original showwarning to print to terminal
-        self.original_showwarning(message, category, filename, lineno, file, line)
-
-        # Update extraction status based on warning messages
-        warning_text = str(message) if isinstance(message, Warning) else message
-
-        # Check for specific warning patterns that indicate extraction failures
-        if "No SPT" in warning_text or "no SPT measurements" in warning_text:
-            self.extraction_status["extracted_spt_measurements"] = 0
-        if (
-            "no soil measurements" in warning_text
-            or "No meaningful data" in warning_text
-        ):
-            self.extraction_status["extracted_soil_measurements"] = 0
-        if "no density" in warning_text.lower():
-            self.extraction_status["extracted_density_measurements"] = 0
-        if (
-            "no efficiency" in warning_text
-            or "efficiency" in warning_text.lower()
-            and "not found" in warning_text.lower()
-        ):
-            self.extraction_status["extracted_efficiency"] = 0
-        if (
-            "no diameter" in warning_text.lower()
-            and "casing" not in warning_text.lower()
-        ):
-            self.extraction_status["extracted_diameter"] = 0
-        if "no casing diameter" in warning_text.lower():
-            self.extraction_status["extracted_casing_diameter"] = 0
-
-    def update_extraction_status(
-        self,
-        extracted_spt: bool | None = None,
-        extracted_soil: bool | None = None,
-        extracted_density: bool | None = None,
-        extracted_efficiency: bool | None = None,
-        extracted_diameter: bool | None = None,
-        extracted_casing_diameter: bool | None = None,
-    ):
-        """Update extraction status based on actual extraction results.
-
-        Parameters
-        ----------
-        extracted_spt : bool | None
-            Whether SPT measurements were extracted.
-        extracted_soil : bool | None
-            Whether soil measurements were extracted.
-        extracted_density : bool | None
-            Whether density measurements were extracted.
-        extracted_efficiency : bool | None
-            Whether efficiency was extracted.
-        extracted_diameter : bool | None
-            Whether diameter was extracted.
-        extracted_casing_diameter : bool | None
-            Whether casing diameter was extracted.
-        """
-        if extracted_spt is not None:
-            self.extraction_status["extracted_spt_measurements"] = (
-                1 if extracted_spt else 0
-            )
-        if extracted_soil is not None:
-            self.extraction_status["extracted_soil_measurements"] = (
-                1 if extracted_soil else 0
-            )
-        if extracted_density is not None:
-            self.extraction_status["extracted_density_measurements"] = (
-                1 if extracted_density else 0
-            )
-        if extracted_efficiency is not None:
-            self.extraction_status["extracted_efficiency"] = (
-                1 if extracted_efficiency else 0
-            )
-        if extracted_diameter is not None:
-            self.extraction_status["extracted_diameter"] = (
-                1 if extracted_diameter else 0
-            )
-        if extracted_casing_diameter is not None:
-            self.extraction_status["extracted_casing_diameter"] = (
-                1 if extracted_casing_diameter else 0
-            )
-
-    def _write_extraction_status_to_file(self):
-        """Write extraction status to a CSV file."""
-        # Ensure the output directory exists
-        self.output_file.parent.mkdir(parents=True, exist_ok=True)
-
-        # Write to CSV
-        status_df = pd.DataFrame([self.extraction_status])
-        status_df.to_csv(self.output_file, index=False)
 
 
 @dataclass
@@ -301,12 +153,53 @@ class BoreholeProcessingResult:
         One row per SPT of the record's borehole that was read from its
         blows by increment, with the columns of
         ``increments.REPORT_COLUMNS``.
+    status : dict[str, Any]
+        The file's row of the extraction status, with the columns of
+        ``STATUS_COLUMNS`` (see :func:`_status`).
     """
 
     report: SPTReport
     log_row: dict[str, Any]
     groundwater_rows: list[dict[str, Any]]
     increment_rows: list[dict[str, Any]] = field(default_factory=list)
+    status: dict[str, Any] = field(default_factory=dict)
+
+
+STATUS_COLUMNS = (
+    "nzgd_id",
+    "file_name",
+    "extracted_spt_measurements",
+    "extracted_soil_measurements",
+    "extracted_density_measurements",
+    "extracted_efficiency",
+    "extracted_diameter",
+    "extracted_casing_diameter",
+)
+"""The columns of the extraction status: the record, the file, and whether
+the file gave SPTs, soil types, density terms, a hammer efficiency, a
+borehole diameter and a casing diameter (1 or 0)."""
+
+
+def _status(nzgd_id: int, file_name: str, *extracted: bool) -> dict[str, Any]:
+    """Make the row of the extraction status of a file.
+
+    Parameters
+    ----------
+    nzgd_id : int
+        The record.
+    file_name : str
+        The name of the file.
+    *extracted : bool
+        Whether each of the six things of ``STATUS_COLUMNS`` was extracted,
+        in that order.
+
+    Returns
+    -------
+    dict[str, Any]
+        The row, each of the six as 1 or 0.
+    """
+    flags = [1 if found else 0 for found in extracted]
+    return dict(zip(STATUS_COLUMNS, (nzgd_id, file_name, *flags), strict=True))
 
 
 LOG_COLUMNS = [
@@ -1406,6 +1299,16 @@ def process_borehole(
             {"nzgd_id": borehole_id, "AGS_file_name": report.name, **row}
             for row in increment_rows
         ],
+        status=_status(
+            borehole_id,
+            report.name,
+            has_spt_data,
+            has_soil_data,
+            has_density_data,
+            has_efficiency,
+            diameter is not None,
+            casing_diameter is not None,
+        ),
     )
 
 
@@ -1645,9 +1548,8 @@ _FIGURE_WITHIN_OF_LABEL = 200
 
 def process_borehole_no_exceptions(
     borehole_file_tuple: tuple[int, Path, str | None],
-    warnings_dir: Path,
     parameters: BoreholeParameters,
-) -> BoreholeProcessingResult | None:
+) -> tuple[BoreholeProcessingResult | None, dict[str, Any]]:
     """Process a borehole report while suppressing exceptions.
 
     Parameters
@@ -1655,125 +1557,46 @@ def process_borehole_no_exceptions(
     borehole_file_tuple : tuple[int, Path, str | None]
         A tuple containing (borehole_id, file_path, investigation_id), the
         last as :func:`investigation_names` gives it.
-    warnings_dir : Path
-        The folder that receives this file's extraction status CSV.
     parameters : BoreholeParameters
         The density keywords to look for and the bounds of an accepted
         groundwater level.
 
     Returns
     -------
-    Optional[BoreholeProcessingResult]
+    tuple[BoreholeProcessingResult | None, dict[str, Any]]
         Aggregated borehole output containing both the SPT report and its
-        logging metadata, or None if an exception occurs.
+        logging metadata, or None if an exception occurs; and the file's
+        row of the extraction status, all zeros for a file that failed.
 
     """
 
     borehole_id, report, investigation_id = borehole_file_tuple
-
-    # Create a unique extraction status file for this worker process
-    # Use process ID and borehole ID to ensure uniqueness
-    process_id = os.getpid()
-    status_file = warnings_dir / f"extraction_status_{process_id}_{borehole_id}.csv"
-
-    # Track extraction status for this file
-    status_logger = ExtractionStatusLogger(status_file, borehole_id, report.name)
-    with status_logger:
-        try:
-            result = process_borehole(borehole_id, report, investigation_id, parameters)
-
-            # Update extraction status based on actual results
-            if result:
-                report_obj = result.report
-                # The tests of the borehole, with or without a number: a
-                # table that gave no SPT results comes back empty.
-                extracted_spt = not report_obj.spt_measurements.empty
-                extracted_soil = (
-                    not report_obj.soil_measurements.empty
-                    and report_obj.soil_measurements["soil_types"]
-                    .apply(lambda x: len(x) > 0 if isinstance(x, set) else False)
-                    .any()
-                )
-                extracted_density = not report_obj.density_measurements.empty
-                extracted_efficiency = report_obj.efficiency is not None
-                extracted_diameter = report_obj.extracted_diameter is not None
-                extracted_casing_diameter = (
-                    report_obj.extracted_casing_diameter is not None
-                )
-
-                # Update status before context exits
-                status_logger.update_extraction_status(
-                    extracted_spt=extracted_spt,
-                    extracted_soil=extracted_soil,
-                    extracted_density=extracted_density,
-                    extracted_efficiency=extracted_efficiency,
-                    extracted_diameter=extracted_diameter,
-                    extracted_casing_diameter=extracted_casing_diameter,
-                )
-
-            return result
-        except Exception as e:
-            warnings.warn(f"Failed to process {report}: {e}")
-            # Update status to indicate failure - all extractions failed
-            status_logger.update_extraction_status(
-                extracted_spt=False,
-                extracted_soil=False,
-                extracted_density=False,
-                extracted_efficiency=False,
-                extracted_diameter=False,
-                extracted_casing_diameter=False,
-            )
-            return None
+    try:
+        result = process_borehole(borehole_id, report, investigation_id, parameters)
+    except Exception as e:
+        warnings.warn(f"Failed to process {report}: {e}")
+        # Nothing was extracted from a file that failed.
+        return None, _status(borehole_id, report.name, *[False] * 6)
+    return result, result.status
 
 
-def _consolidate_warning_files(warnings_dir: Path) -> None:
-    """Consolidate all extraction status CSV files from worker processes into a single file.
+def _write_status(warnings_dir: Path, statuses: Sequence[dict[str, Any]]) -> None:
+    """Write the extraction status of every file mined, in one file.
 
     Parameters
     ----------
     warnings_dir : Path
-        The folder holding the per-file extraction status CSVs. The
-        consolidated file is written there and the per-file ones are removed.
+        The folder that receives ``all_spt_ags_extraction_status.csv``.
+    statuses : Sequence[dict[str, Any]]
+        The row of each file (see :func:`_status`). Without any, no file
+        is written.
     """
-    if not warnings_dir.exists():
+    if not statuses:
         return
-
-    # Find all extraction status CSV files
-    status_files = list(warnings_dir.glob("extraction_status_*.csv"))
-
-    if not status_files:
-        return
-
-    # Read and combine all status files
-    all_statuses: list[dict[str, Any]] = []
-    for status_file in status_files:
-        try:
-            status_df = pd.read_csv(status_file)
-            all_statuses.extend(status_df.to_dict("records"))
-        except Exception:
-            # Skip files that can't be read
-            continue
-
-    if not all_statuses:
-        return
-
-    # Create consolidated DataFrame and write to main file
-    consolidated_df = pd.DataFrame(all_statuses)
-    consolidated_df.sort_values(
-        by=["nzgd_id", "file_name"], inplace=True, ignore_index=True
-    )
-
-    consolidated_file = warnings_dir / "all_spt_ags_extraction_status.csv"
-    with atomic_path(consolidated_file) as temporary:
-        consolidated_df.to_csv(temporary, index=False)
-
-    # Clean up individual status files
-    for status_file in status_files:
-        try:
-            status_file.unlink()
-        except Exception:
-            # Ignore errors when deleting files
-            pass
+    status_df = pd.DataFrame(list(statuses), columns=pd.Index(STATUS_COLUMNS))
+    status_df.sort_values(by=["nzgd_id", "file_name"], inplace=True, ignore_index=True)
+    with atomic_path(warnings_dir / "all_spt_ags_extraction_status.csv") as temporary:
+        status_df.to_csv(temporary, index=False)
 
 
 def _row_value_or_none(row: pd.Series, col: str) -> Any:
@@ -1916,14 +1739,11 @@ def mine_borehole_log(
     # Ensure warnings directory exists
     warnings_dir.mkdir(parents=True, exist_ok=True)
 
-    # Each worker process receives the paths and parameters with its task.
-    worker = partial(
-        process_borehole_no_exceptions,
-        warnings_dir=warnings_dir,
-        parameters=parameters,
-    )
+    # Each worker process receives the parameters with its task.
+    worker = partial(process_borehole_no_exceptions, parameters=parameters)
     with imap_with_progress(worker, input_file_tuples) as mined:
-        results = [result for result in mined if result is not None]
+        outcomes = list(mined)
+    results = [result for result, _status in outcomes if result is not None]
 
     reports = [result.report for result in results]
     log_rows = [result.log_row for result in results]
@@ -1963,8 +1783,8 @@ def mine_borehole_log(
         with atomic_path(increments_path) as temporary:
             increments_df.to_csv(temporary, index=False)
 
-    # Consolidate all warning files into a single file
-    _consolidate_warning_files(warnings_dir)
+    # The extraction status of every file, those that failed among them.
+    _write_status(warnings_dir, [status for _result, status in outcomes])
 
 
 if __name__ == "__main__":

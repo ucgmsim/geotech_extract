@@ -211,6 +211,64 @@ def test_mining_an_ags_file_writes_its_result_and_the_logs(
     ]
 
 
+def test_each_file_has_a_row_of_what_was_extracted_from_it(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    whole = synthetic.write_two_borehole_ags(tmp_path / "7" / "Borehole_7.ags")
+    # SPTs, soils and density terms, but no efficiency and no diameters.
+    older = synthetic.write_old_format_ags(tmp_path / "5" / "Borehole_5.ags")
+    # A file that gives nothing fails, and has a row all of zeros.
+    nothing = tmp_path / "3" / "Borehole_3.ags"
+    nothing.parent.mkdir()
+    nothing.write_text("not an AGS file\n")
+    warnings_dir = tmp_path / "ags_warnings"
+
+    ags_miner.mine_borehole_log(
+        [
+            (RECORD, whole, _naming("BH01")),
+            (5, older, _naming("BH301")),
+            (3, nothing, None),
+        ],
+        tmp_path / "records",
+        tmp_path / "ags_log.csv",
+        warnings_dir,
+        tmp_path / "ags_groundwater_readings.csv",
+        default_parameters,
+    )
+
+    assert [path.name for path in warnings_dir.iterdir()] == [
+        "all_spt_ags_extraction_status.csv"
+    ]
+    assert (warnings_dir / "all_spt_ags_extraction_status.csv").read_text() == (
+        "nzgd_id,file_name,extracted_spt_measurements,extracted_soil_measurements,"
+        "extracted_density_measurements,extracted_efficiency,extracted_diameter,"
+        "extracted_casing_diameter\n"
+        "3,Borehole_3.ags,0,0,0,0,0,0\n"
+        "5,Borehole_5.ags,1,1,1,0,0,0\n"
+        "7,Borehole_7.ags,1,1,1,1,1,1\n"
+    )
+
+
+def test_a_run_without_ags_files_writes_no_status_file(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    warnings_dir = tmp_path / "ags_warnings"
+
+    ags_miner.mine_borehole_log(
+        [],
+        tmp_path / "records",
+        tmp_path / "ags_log.csv",
+        warnings_dir,
+        tmp_path / "ags_groundwater_readings.csv",
+        default_parameters,
+    )
+
+    assert warnings_dir.is_dir()
+    assert list(warnings_dir.iterdir()) == []
+
+
 def test_worker_processes_use_the_parameters_they_are_given(
     tmp_path: Path,
     default_parameters: BoreholeParameters,

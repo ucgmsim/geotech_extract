@@ -220,7 +220,10 @@ def test_a_second_extraction_leaves_nothing_of_the_first(workspace: Workspace) -
     _gex("extract", workspace.root, "--workers", 2)
     assert _names(layout.cpt_trace_dir) == [f"{CPT}.parquet", f"{CPT_COPY}.parquet"]
     assert _names(layout.failed_cpt_trace_dir) == []
-    # A status file such as an interrupted borehole run leaves behind.
+    # A file an earlier run left in the folder of the status file, such as the
+    # per-file status files of the AGS miner before it wrote the status once:
+    # the stage starts from an empty folder, and it neither stays nor enters
+    # the status.
     stray = layout.spt_ags_warnings_dir / "extraction_status_1_99.csv"
     stray.write_text(
         (layout.spt_ags_warnings_dir / "all_spt_ags_extraction_status.csv")
