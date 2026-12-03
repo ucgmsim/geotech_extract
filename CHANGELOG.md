@@ -780,6 +780,18 @@ Changes that alter what the package produces or how it is used.
   shape, and an `--output` named `combined.db`. Without `--with-vs30`,
   `gex combine` makes the file it made before, and refuses an `--output`
   named `combined_with_vs30.db`.
+  - An estimate whose profile starts below 3 m (`max_profile_start_m`), or
+    has a gap of more than 5 m within the depth it averages to
+    (`max_profile_gap_m`), is `not eligible`, the limit named in its
+    `reason`: it would rest on velocities held over several metres. `inf`
+    lifts a limit; the run says how many it withheld and how to raise them,
+    and `vs30_run` records the limits it used.
+  - An SPT test with an N of 0 takes the model of Kwak et al. (2015) for a
+    sampler that sank with no blow only where the soil that stands for it is
+    sand, silt, clay, ash, peat or topsoil, or the borehole has no log; in
+    gravel, cobbles, boulders, sandstone, siltstone, basalt, asphalt or
+    concrete it is taken as no count and the test is left out
+    (`vs30_input.tests_with_n_zero_not_used`).
 - `gex sync baseline <workspace> --mirror <folder> [--other-names <file>]
   [--earlier-catalog <file>] [--apply]` adopts, once, a folder of files held
   before the sync as the mirror, for a sync store that knows no record yet.

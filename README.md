@@ -1364,6 +1364,18 @@ max_profile_start_m = inf   # every profile, wherever it starts
 max_profile_gap_m = 10.0
 ```
 
+An SPT test with an N of 0, whose sampler sank under its own weight with no
+blow, takes the model of Kwak et al. (2015) for that case where the soil
+that stands for the test (the layer it lies in, as for every other rule of
+the step) is sand, silt, clay, ash, peat or topsoil, or where the borehole
+has no log (its tests are taken as clay); Brandenberg et al. (2010) have no
+value for it. Through gravel, cobbles, boulders, sandstone, siltstone,
+basalt, asphalt or concrete no sampler sinks under its own weight: there
+the zero is taken as no count, and the test is left out of both
+correlations and of the tests used. `vs30_input` counts such tests in
+`tests_with_n_zero_not_used`, and every test with an N of 0 in
+`tests_with_n_zero`.
+
 The settings are under `[parameters.vs30]`; `vs30_run` records those of the
 run, and the two limits it used in columns of their own (empty for no
 limit).
