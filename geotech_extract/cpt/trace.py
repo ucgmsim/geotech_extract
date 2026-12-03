@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from geotech_extract.cpt import depth_scale, names
-from geotech_extract.cpt.tables import SAME_DEPTH, Grid, Table, number
+from geotech_extract.cpt.tables import SAME_DEPTH, Column, Grid, Table, number
 from geotech_extract.parameters import CptParameters
 
 COLUMN_OF = {"depth": "Depth", "qc": "qc", "fs": "fs", "u": "u"}
@@ -314,6 +314,91 @@ def _one_sounding_in_order(
     return data.iloc[longest].reset_index(drop=True), note
 
 
+def _depths_in_metres(
+    depths: pd.Series, depth_column: Column, thresholds: Mapping[str, Any]
+) -> tuple[pd.Series | None, float, str | None, str | None]:
+    """Bring the depths of a trace to metres.
+
+    The depths are in the unit their header states, then in the unit their
+    step says, stated or not: a count of centimetres stands under headers
+    that say metres.
+
+    Parameters
+    ----------
+    depths : pd.Series
+        The depths as written.
+    depth_column : Column
+        The column of the depths, with the unit its header states.
+    thresholds : Mapping[str, Any]
+        The thresholds for judging the depth scale (see
+        :func:`geotech_extract.cpt.depth_scale.depth_factor`).
+
+    Returns
+    -------
+    tuple[pd.Series | None, float, str | None, str | None]
+        The depths in metres, or None where they are stored as written; the
+        factor that brought them to metres; the note of the conversion the
+        header states, if any; and the note of the one the step says, if
+        any. Where the step says that depths whose header states another
+        unit were in metres all along, they are stored as written, not
+        divided and multiplied back. Depths are multiplied only to undo
+        what a header made of them.
+    """
+    stated_factor = depth_column.factor if depth_column.unit is not None else None
+    as_stated = depths
+    stated_note = None
+    if stated_factor not in (None, 1.0):
+        as_stated = _scaled(depths, stated_factor)
+        stated_note = (
+            f"{depth_column.header} {names.conversion_note(depth_column.unit, 'm')}"
+        )
+    scale = depth_scale.depth_factor(as_stated, thresholds)
+    judged = f"Depth {depth_scale.NOTES[scale]}" if scale != 1.0 else None
+    if stated_factor is not None and math.isclose(scale * stated_factor, 1.0):
+        # The step says that the depths were in metres all along.
+        return None, 1.0, stated_note, judged
+    factor = 1.0 if stated_factor is None else stated_factor
+    if scale < 1.0:
+        return _scaled(as_stated, scale), factor * scale, stated_note, judged
+    return as_stated, factor, stated_note, None
+
+
+def _too_little(data: pd.DataFrame, fewest: int) -> str | None:
+    """Say why a trace is too little to keep, if it is.
+
+    Readings can be placed only by depths that change, and not by depths
+    rounded until many rows share each.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        The trace, its depths in metres.
+    fewest : int
+        A column must hold more numbers than this.
+
+    Returns
+    -------
+    str or None
+        Why the trace is not kept: its depths do not change, are too few,
+        or are each met by too many rows, or its cone resistance or its
+        sleeve friction holds too few numbers; None if it is kept.
+    """
+    different = data["Depth"].nunique()
+    if different == 1:
+        return SAME_DEPTH
+    if different <= fewest:
+        return f"the table holds only {different} depths"
+    if len(data) > _MOST_ROWS_A_DEPTH * different:
+        return f"the depths repeat: {len(data)} rows at {different} depths"
+    for quantity, words in _WORDS.items():
+        held = data[COLUMN_OF[quantity]].count()
+        if held <= fewest:
+            return (
+                f"the {words} holds too few numbers once the placeholders are taken out"
+            )
+    return None
+
+
 def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | str:
     """Make the trace of a table.
 
@@ -402,48 +487,18 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         data = data[~repeats].reset_index(drop=True)
         notes.append(f"{int(repeats.sum())} rows that repeat another row were left out")
 
-    # The depths: the unit their header states, then what their step says,
-    # stated or not (a count of centimetres stands under headers that say
-    # metres).
-    judged: list[str] = []
-    depth_column = table.columns["depth"]
-    stated_factor = depth_column.factor if depth_column.unit is not None else None
-    as_stated = data["Depth"]
-    if stated_factor not in (None, 1.0):
-        as_stated = _scaled(data["Depth"], stated_factor)
-        stated.insert(
-            0, f"{depth_column.header} {names.conversion_note(depth_column.unit, 'm')}"
-        )
-    scale = depth_scale.depth_factor(as_stated, parameters.depth_scale)
-    if stated_factor is not None and math.isclose(scale * stated_factor, 1.0):
-        # The step says that the depths were in metres all along: they are
-        # stored as written, not divided and multiplied back.
-        if scale != 1.0:
-            judged.append(f"Depth {depth_scale.NOTES[scale]}")
-    else:
-        data["Depth"] = as_stated
-        factors["depth"] = 1.0 if stated_factor is None else stated_factor
-        # Depths are multiplied only to undo what a header made of them.
-        if scale < 1.0:
-            data["Depth"] = _scaled(as_stated, scale)
-            factors["depth"] *= scale
-            judged.append(f"Depth {depth_scale.NOTES[scale]}")
+    in_metres, factors["depth"], stated_note, judged_note = _depths_in_metres(
+        data["Depth"], table.columns["depth"], parameters.depth_scale
+    )
+    if in_metres is not None:
+        data["Depth"] = in_metres
+    if stated_note is not None:
+        stated.insert(0, stated_note)
+    judged = [] if judged_note is None else [judged_note]
 
-    # Readings can be placed only by depths that change, and not by depths
-    # rounded until many rows share each.
-    different = data["Depth"].nunique()
-    if different == 1:
-        return SAME_DEPTH
-    if different <= parameters.min_num_data_points_per_column:
-        return f"the table holds only {different} depths"
-    if len(data) > _MOST_ROWS_A_DEPTH * different:
-        return f"the depths repeat: {len(data)} rows at {different} depths"
-    for quantity, words in _WORDS.items():
-        held = data[COLUMN_OF[quantity]].count()
-        if held <= parameters.min_num_data_points_per_column:
-            return (
-                f"the {words} holds too few numbers once the placeholders are taken out"
-            )
+    too_little = _too_little(data, parameters.min_num_data_points_per_column)
+    if too_little is not None:
+        return too_little
 
     data, converted, doubts, by = _in_megapascals(
         data, table, parameters.unit_judgement
