@@ -588,8 +588,8 @@ def listed_at(store: Store, run_id: int) -> str | None:
         The time of its last event of kind ``listed``, in UTC; None if it
         has none.
     """
-    listed = [at for at, kind, _, _, _ in store.events(run_id) if kind == EVENT_LISTED]
-    return listed[-1] if listed else None
+    last = store.last_event(run_id, (EVENT_LISTED,))
+    return None if last is None else last[0]
 
 
 def age_words(seconds: float) -> str:

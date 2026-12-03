@@ -1309,8 +1309,10 @@ class _Carrier:
             for ring in _chains_and_rings(moves)[1]
         }
         broken = set()
-        for _, kind, record_id, _, words in self.store.events(self.run.run_id):
-            if kind != RING_BROKEN or record_id in self.leave:
+        for _, _, record_id, _, words in self.store.events(
+            self.run.run_id, (RING_BROKEN,)
+        ):
+            if record_id in self.leave:
                 continue
             if (record_id, words) not in rings:
                 raise ApplyStop(
@@ -1364,8 +1366,9 @@ class _Carrier:
                 by_record.setdefault(move.action.record_id, []).append(move)
         noted = {
             (record_id, words)
-            for _, kind, record_id, _, words in self.store.events(self.run.run_id)
-            if kind == RING_BROKEN
+            for _, _, record_id, _, words in self.store.events(
+                self.run.run_id, (RING_BROKEN,)
+            )
         }
         begun: dict[int, _Move] = {}
         for record_id in sorted(by_record):

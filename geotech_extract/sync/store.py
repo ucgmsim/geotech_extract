@@ -1048,13 +1048,17 @@ class Store:
                 (run_id, now, redact(kind), record_id, file_id, redact(words)),
             )
 
-    def events(self, run_id: int) -> list[tuple[str, str, int | None, str | None, str]]:
-        """Read the events of a run, in the order they were added.
+    def events(
+        self, run_id: int, kinds: Collection[str] | None = None
+    ) -> list[tuple[str, str, int | None, str | None, str]]:
+        """Read the events of a run, or those of some kinds, in the order they were added.
 
         Parameters
         ----------
         run_id : int
             The run.
+        kinds : Collection[str] or None
+            The kinds of event read, as they were added; None for every kind.
 
         Returns
         -------
@@ -1067,11 +1071,39 @@ class Store:
         StoreError
             If the store cannot be read.
         """
+        query, parameters = _of_kinds(run_id, kinds)
         return self._rows(
+            f"the events of run {run_id}", f"{query} ORDER BY event_id", parameters
+        )
+
+    def last_event(
+        self, run_id: int, kinds: Collection[str]
+    ) -> tuple[str, str, int | None, str | None, str] | None:
+        """Read the event of some kinds that a run added last.
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        kinds : Collection[str]
+            The kinds of event, as they were added.
+
+        Returns
+        -------
+        tuple[str, str, int or None, str or None, str] or None
+            When, its kind, its record, its file and its words; None if the
+            run has no event of those kinds.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        query, parameters = _of_kinds(run_id, kinds)
+        return self._one(
             f"the events of run {run_id}",
-            "SELECT at, kind, record_id, file_id, words FROM event"
-            " WHERE run_id = ? ORDER BY event_id",
-            (run_id,),
+            f"{query} ORDER BY event_id DESC LIMIT 1",
+            parameters,
         )
 
     def stream_events(
@@ -2383,6 +2415,32 @@ class Store:
             return connection.execute(
                 f"DELETE FROM listed_record WHERE run_id IN ({ended})", (keep,)
             ).rowcount
+
+
+def _of_kinds(
+    run_id: int, kinds: Collection[str] | None
+) -> tuple[str, tuple[object, ...]]:
+    """Give the statement that reads a run's events, of some kinds if named.
+
+    Parameters
+    ----------
+    run_id : int
+        The run.
+    kinds : Collection[str] or None
+        The kinds of event read, as they were added; None for every kind.
+
+    Returns
+    -------
+    tuple[str, tuple[object, ...]]
+        The statement, without its order, and its values.
+    """
+    query = "SELECT at, kind, record_id, file_id, words FROM event WHERE run_id = ?"
+    if kinds is None:
+        return query, (run_id,)
+    return (
+        f"{query} AND kind IN (SELECT value FROM json_each(?))",
+        (run_id, json.dumps(list(kinds), ensure_ascii=False)),
+    )
 
 
 def _mark_done(

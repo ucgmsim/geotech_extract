@@ -2580,6 +2580,44 @@ def test_stream_events_yields_all_but_some_kinds_in_order(tmp_path: Path) -> Non
         assert list(store.stream_events(run_id)) == store.events(run_id)
 
 
+def test_events_of_some_kinds_are_those_of_all_of_those_kinds_in_order(
+    tmp_path: Path,
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run_id, other_id = _events_to_count(store)
+        every = store.events(run_id)
+
+        for kinds in (["taken up"], ["record checked", "taken up"], [], ["none"]):
+            assert store.events(run_id, kinds) == [
+                event for event in every if event[1] in kinds
+            ]
+        assert store.events(run_id, None) == every
+        assert store.events(other_id, ["taken up"]) == []
+
+
+def test_the_last_event_of_some_kinds_is_the_one_added_last(tmp_path: Path) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run_id, other_id = _events_to_count(store)
+
+        assert store.last_event(run_id, ["taken up"]) == (
+            NOW,
+            "taken up",
+            None,
+            None,
+            "again",
+        )
+        assert store.last_event(run_id, ["blob not had", "record checked"]) == (
+            NOW,
+            "record checked",
+            2,
+            None,
+            "",
+        )
+        assert store.last_event(run_id, ["none"]) is None
+        assert store.last_event(run_id, []) is None
+        assert store.last_event(other_id, ["taken up"]) is None
+
+
 def _listed_by_run(store: Store) -> dict[str, list[tuple[int, int]]]:
     connection = store.connection_for_tests
     return {

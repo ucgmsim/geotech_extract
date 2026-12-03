@@ -247,8 +247,10 @@ def tally(store: Store, run: Run) -> Tally:
     notes = store.fetched(run_id)
     held_back = {
         record_id
-        for _, kind, record_id, _, _ in store.events(run_id)
-        if kind == apply_run.EVENT_RECORD_LEFT and record_id is not None
+        for _, _, record_id, _, _ in store.events(
+            run_id, (apply_run.EVENT_RECORD_LEFT,)
+        )
+        if record_id is not None
     }
     done = [action for seq, action in enumerate(actions, 1) if seq not in pending]
     waiting = [action for seq, action in enumerate(actions, 1) if seq in pending]
