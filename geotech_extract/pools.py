@@ -71,7 +71,7 @@ def _taken[T, R](
     function: Callable[[T], R],
     items: Sequence[T],
     chunksize: int,
-) -> Iterator[R]:
+) -> Generator[R]:
     """Hand the items to the workers, and give their results under a bar.
 
     Parameters
@@ -130,4 +130,10 @@ def imap_with_progress[T, R](
         and the error goes on.
     """
     with worker_pool(processes) as pool:
-        yield _taken(pool, function, items, chunksize)
+        taken = _taken(pool, function, items, chunksize)
+        try:
+            yield taken
+        finally:
+            # The bar is closed when the block ends, before an error of the
+            # block reaches the caller, as a bar in the loop itself was.
+            taken.close()

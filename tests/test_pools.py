@@ -193,3 +193,31 @@ def test_no_task_is_handed_out_before_the_results_are_taken(
         assert capsys.readouterr().err == ""
         assert list(results) == [0, 1, 2, 3]
     assert marks_within(tmp_path, 0) == ["0.done", "1.done", "2.done", "3.done"]
+
+
+def _a_stage_whose_loop_fails(error: BaseException) -> None:
+    taken = []
+    with imap_with_progress(_same, range(10), processes=2) as results:
+        for result in results:
+            taken.append(result)
+            if len(taken) == 2:
+                raise error
+
+
+@pytest.mark.parametrize(
+    "error", [OSError(28, "No space left on device"), KeyboardInterrupt()]
+)
+def test_the_bar_is_closed_before_an_error_of_the_loop_reaches_the_caller(
+    capsys: pytest.CaptureFixture[str], error: BaseException
+) -> None:
+    # A command prints one line for the error it is handed: the bar's last
+    # state stands before it, on a line of its own, and not after it.
+    with pytest.raises(type(error)):
+        try:
+            _a_stage_whose_loop_fails(error)
+        except type(error):
+            shown = capsys.readouterr().err
+            raise
+
+    assert shown.endswith("\n")
+    assert "| 1/10 [" in shown.rsplit("\r", 1)[-1]
