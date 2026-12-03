@@ -80,6 +80,22 @@ def test_a_merge_moves_every_standing_test_to_the_survivor() -> None:
     assert not state.is_own(("cpt", 20_000_003))
 
 
+def test_a_record_merged_twice_moves_only_what_still_stands() -> None:
+    state = _state()
+    state.merge(B, A, RULE, {})
+    state.fold(("cpt", 20_000_003), 20_000_001, "same test in a merged record", {})
+
+    state.merge(A, C, RULE, {})
+
+    assert state.holder(("cpt", 20_000_001)) == C
+    assert state.holder(("cpt", 20_000_002)) == C
+    assert state.holder(("velocity_profile", 40_000_001)) == C
+    assert state.holder(("borehole", 30_000_001)) == C
+    assert not state.standing(("cpt", 20_000_003))
+    assert [record.record_id for record in state.records_with("cpt")] == [C]
+    assert state.tests_of(C, "cpt") == [("cpt", 20_000_001), ("cpt", 20_000_002)]
+
+
 def test_a_record_merged_into_a_merged_record_points_at_the_survivor() -> None:
     state = _state()
     state.merge(B, A, RULE, {})

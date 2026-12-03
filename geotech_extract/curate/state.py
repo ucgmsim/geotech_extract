@@ -147,6 +147,7 @@ class State:
         self._profiles: dict[int, list[Profile]] = {}
         self._dilatometers: dict[int, list[Dilatometer]] = {}
         self._holder: dict[Test, int] = {}
+        self._under: dict[int, set[Test]] = {}
         self._read_under: dict[Test, int] = {}
         self._sounding: dict[int, Sheet] = {}
         self._merged_into: dict[int, list[int]] = {}
@@ -186,6 +187,7 @@ class State:
             Its record.
         """
         self._holder[test] = record_id
+        self._under.setdefault(record_id, set()).add(test)
         self._read_under[test] = record_id
 
     def _order(self, record_id: int, file: str, sheet: str | None = "") -> tuple:
@@ -535,6 +537,7 @@ class State:
         """
         record_id = self.holder(test)
         del self._holder[test]
+        self._under[record_id].remove(test)
         kind, number = test
         if kind == CPT:
             self._sheets[record_id].remove(self._sounding[number])
@@ -715,9 +718,10 @@ class State:
         self._dilatometers.setdefault(into, []).extend(
             self._dilatometers.pop(record_id, [])
         )
-        for test, holder in self._holder.items():
-            if holder == record_id:
-                self._holder[test] = into
+        moved_tests = self._under.pop(record_id, set())
+        for test in moved_tests:
+            self._holder[test] = into
+        self._under.setdefault(into, set()).update(moved_tests)
         # A record merged into this one before now points at the survivor,
         # never at a merged record.
         earlier = self._merged_into.pop(record_id, [])
