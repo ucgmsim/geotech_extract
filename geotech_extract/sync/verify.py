@@ -91,6 +91,7 @@ from geotech_extract.logs import say
 from geotech_extract.sync import (
     check,
     common,
+    events,
     fetch,
     model,
     record_links,
@@ -624,7 +625,7 @@ class _Verifying:
         file_id : str or None
             The file, if it is about one.
         """
-        common.note_event(
+        events.note_event(
             _log,
             self.store,
             self.run.run_id,

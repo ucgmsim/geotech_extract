@@ -41,7 +41,7 @@ import logging
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 
-from geotech_extract.sync import common
+from geotech_extract.sync import common, events
 from geotech_extract.sync.errors import FailuresInARow
 from geotech_extract.sync.store import Store
 
@@ -109,7 +109,7 @@ def once(
         yield
     except FailuresInARow as stop:
         if not store.has_event(run_id, common.EVENT_STOPPED_AT, record_id=record_id):
-            common.note_event(
+            events.note_event(
                 _log,
                 store,
                 run_id,
@@ -159,7 +159,7 @@ def rest(
         If the store cannot be written.
     """
     for file_id in file_ids:
-        common.note_event(
+        events.note_event(
             _log,
             store,
             run_id,

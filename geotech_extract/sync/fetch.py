@@ -77,7 +77,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.fileio import lstat_or_none, move_new, remove_if_empty
-from geotech_extract.sync import check, common, folder, model, record_links, stops
+from geotech_extract.sync import check, events, folder, model, record_links, stops
 from geotech_extract.sync.blobs import BlobError, Blobs
 from geotech_extract.sync.client import NotFound, NzgdApi
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
@@ -438,7 +438,7 @@ class _Phase:
         file_id : str or None
             The file, if it is about one.
         """
-        common.note_event(
+        events.note_event(
             _log,
             self.store,
             self.run.run_id,
@@ -613,7 +613,7 @@ class _Phase:
                 file_id=file_id,
             ):
                 got = self.blobs.download(
-                    link, part, common.about(record_id, file_id), links.renewal(file_id)
+                    link, part, events.about(record_id, file_id), links.renewal(file_id)
                 )
         except BlobError as error:
             self.note(EVENT_NOT_FETCHED, str(error), record_id, file_id)

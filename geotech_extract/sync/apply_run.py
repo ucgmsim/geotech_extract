@@ -63,7 +63,7 @@ from pathlib import Path
 
 from geotech_extract.credentials import redact
 from geotech_extract.fileio import flush_folder, remove_if_empty
-from geotech_extract.sync import apply, backing, common, fetch, folder, model, rows
+from geotech_extract.sync import apply, backing, events, fetch, folder, model, rows
 from geotech_extract.sync.apply import ApplyStop, archive_place
 from geotech_extract.sync.compare import fields_digest
 from geotech_extract.sync.layout import SourceLayout
@@ -497,7 +497,7 @@ class _Call:
         if key in self.noted:
             return
         self.noted.add(key)
-        common.note_event(
+        events.note_event(
             _log,
             self.store,
             self.run.run_id,

@@ -41,7 +41,7 @@ import stat
 from collections.abc import Callable
 from pathlib import Path
 
-from geotech_extract.sync import common, folder
+from geotech_extract.sync import events, folder
 from geotech_extract.sync.blobs import BlobError, BlobHead, Blobs, Renew, md5_of
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
@@ -203,7 +203,7 @@ def check_held(
         words : str
             What was found.
         """
-        common.note_event(
+        events.note_event(
             _log,
             store,
             run_id,
@@ -232,7 +232,7 @@ def check_held(
         )
         return DIFFERS
     try:
-        head = blobs.head(link, common.about(record_id, file_id), renew)
+        head = blobs.head(link, events.about(record_id, file_id), renew)
     except BlobError as error:
         note(EVENT_NO_BLOB, str(error))
         return None
