@@ -24,6 +24,7 @@ import contextlib
 import sqlite3
 from pathlib import Path
 
+from geotech_extract.sql import connect_read_only
 from geotech_extract.sync import model
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
@@ -103,9 +104,8 @@ def refuse_half_applied(layout: SourceLayout) -> None:
     """
     if not layout.store.is_file():
         return
-    uri = f"{layout.store.resolve().as_uri()}?mode=ro"
     try:
-        with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=5)) as store:
+        with contextlib.closing(connect_read_only(layout.store, timeout=5)) as store:
             found = store.execute(
                 "SELECT run_id, kind, started_at, phase FROM run"
                 " WHERE ended_at IS NULL AND kind IN (?, ?) AND phase IN (?, ?)"

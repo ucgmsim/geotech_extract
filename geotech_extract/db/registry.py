@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from geotech_extract.db import shape
+from geotech_extract.sql import connect_read_only
 
 _RECORD = "record"
 
@@ -465,7 +466,7 @@ class Registry:
             earlier file of it was put back): a build with it would give
             ids of the database to other readings.
         """
-        connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+        connection = connect_read_only(database)
         try:
             copied = [
                 _entry(row)
@@ -551,7 +552,7 @@ class Registry:
         if path.exists():
             raise FileExistsError(f"a registry is already at {path}")
         registry = cls(path)
-        connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+        connection = connect_read_only(database)
         try:
             for row in connection.execute(f"SELECT {_COLUMNS} FROM id_registry"):
                 registry._keep(_entry(row))

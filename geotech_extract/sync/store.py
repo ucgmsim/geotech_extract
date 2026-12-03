@@ -57,6 +57,7 @@ from types import TracebackType
 from typing import Any, Self
 
 from geotech_extract.credentials import redact
+from geotech_extract.sql import placeholders
 from geotech_extract.sync import model
 from geotech_extract.sync.model import (
     Action,
@@ -266,7 +267,7 @@ fields."""
 
 _PUT_FILE = (
     f"INSERT INTO file ({', '.join(_KNOWN_FILE_NAMES)})"
-    f" VALUES ({', '.join('?' for _ in _KNOWN_FILE_NAMES)})"
+    f" VALUES ({placeholders(_KNOWN_FILE_NAMES)})"
     f" ON CONFLICT ({', '.join(_KNOWN_FILE_KEY)}) DO UPDATE SET "
     + ", ".join(
         f"{name} = excluded.{name}"

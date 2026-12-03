@@ -39,6 +39,7 @@ from geotech_extract.db.soundings import as_stored
 from geotech_extract.logs import say
 from geotech_extract.parameters import Vs30Parameters
 from geotech_extract.pools import worker_pool
+from geotech_extract.sql import connect_read_only, placeholders
 from geotech_extract.vs30 import store
 from geotech_extract.vs30.estimate import (
     BOREHOLE,
@@ -251,7 +252,7 @@ def soundings_of(
         If an id is of no sounding of the database.
     """
     for batch in itertools.batched(cpt_ids, _IDS_A_QUERY):
-        marks = _marks(batch)
+        marks = placeholders(batch)
         rows = {
             row[0]: row
             for row in curated.execute(
@@ -327,7 +328,7 @@ def boreholes_of(
         a finite number of 0 or more.
     """
     for batch in itertools.batched(borehole_ids, _IDS_A_QUERY):
-        marks = _marks(batch)
+        marks = placeholders(batch)
         rows = {
             row[0]: row
             for row in curated.execute(
@@ -465,22 +466,6 @@ def run(
     return written
 
 
-def _marks(ids: Sequence[int]) -> str:
-    """Give the placeholders of a query that names some ids.
-
-    Parameters
-    ----------
-    ids : Sequence[int]
-        The ids.
-
-    Returns
-    -------
-    str
-        One ``?`` an id, separated by commas.
-    """
-    return ", ".join("?" * len(ids))
-
-
 def _refuse_the_missing(
     ids: Iterable[int], found: Mapping[int, object], noun: str
 ) -> None:
@@ -529,7 +514,7 @@ def _modelled_water_depths(
     return dict(
         site_context.execute(
             "SELECT record_id, value FROM record_model_value"
-            f" WHERE model = ? AND record_id IN ({_marks(record_ids)})",
+            f" WHERE model = ? AND record_id IN ({placeholders(record_ids)})",
             (_WATER_MODEL, *record_ids),
         )
     )
@@ -555,7 +540,7 @@ def _water_not_encountered(
     set[int]
         The ids of those soundings whose water was not met.
     """
-    marks = _marks(record_ids)
+    marks = placeholders(record_ids)
     soundings_of_a_file = {
         (record_id, file): count
         for record_id, file, count in curated.execute(
@@ -614,7 +599,7 @@ def _readings(
     """
     rows = curated.execute(
         "SELECT cpt_id, depth_m, qc_mpa, fs_mpa, u2_mpa FROM cpt_reading"
-        f" WHERE cpt_id IN ({_marks(cpt_ids)}) ORDER BY cpt_id, reading_number",
+        f" WHERE cpt_id IN ({placeholders(cpt_ids)}) ORDER BY cpt_id, reading_number",
         cpt_ids,
     )
     readings = {}
@@ -655,7 +640,7 @@ def _tests(
     ) in curated.execute(
         "SELECT borehole_id, depth_m, n_value, refusal, main_drive_blows,"
         " main_drive_penetration_mm, hammer_efficiency_percent FROM spt_test"
-        f" WHERE borehole_id IN ({_marks(borehole_ids)})"
+        f" WHERE borehole_id IN ({placeholders(borehole_ids)})"
         " ORDER BY borehole_id, test_number",
         borehole_ids,
     ):
@@ -698,7 +683,7 @@ def _layers(
         "SELECT l.borehole_id, l.layer_number, l.top_depth_m, l.bottom_depth_m,"
         " t.soil_type FROM soil_layer AS l JOIN soil_layer_type AS t"
         " ON t.borehole_id = l.borehole_id AND t.layer_number = l.layer_number"
-        f" WHERE l.borehole_id IN ({_marks(borehole_ids)})"
+        f" WHERE l.borehole_id IN ({placeholders(borehole_ids)})"
         " ORDER BY l.borehole_id, l.layer_number, t.soil_type",
         borehole_ids,
     )
@@ -733,22 +718,6 @@ def _stated_bottom_m(top_m: float, bottom_m: float | None) -> float | None:
     if bottom_m is None or not (math.isfinite(bottom_m) and bottom_m >= top_m):
         return None
     return bottom_m
-
-
-def _read_only(path: Path) -> sqlite3.Connection:
-    """Open a database so that it cannot be written.
-
-    Parameters
-    ----------
-    path : Path
-        The database.
-
-    Returns
-    -------
-    sqlite3.Connection
-        The connection; the caller closes it.
-    """
-    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
 
 
 def _estimates_of_a_piece(
@@ -787,11 +756,15 @@ def _estimates_of_a_piece(
         error.
     """
     with contextlib.ExitStack() as stack:
-        of_the_curated = stack.enter_context(contextlib.closing(_read_only(curated)))
+        of_the_curated = stack.enter_context(
+            contextlib.closing(connect_read_only(curated))
+        )
         of_the_context = (
             None
             if site_context is None
-            else stack.enter_context(contextlib.closing(_read_only(site_context)))
+            else stack.enter_context(
+                contextlib.closing(connect_read_only(site_context))
+            )
         )
         tests: Iterator[Sounding | Borehole] = (
             soundings_of(of_the_curated, of_the_context, piece.ids)

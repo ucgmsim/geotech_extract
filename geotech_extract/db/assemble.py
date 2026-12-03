@@ -11,7 +11,6 @@ the registry is ahead of the database (it knows ids of a database that
 never came), never behind it, and no id is given twice.
 """
 
-import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -417,13 +416,8 @@ def build(
     database.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(database) as temporary:
         schema.create(temporary, shape.AS_EXTRACTED, build)
-        connection = sqlite3.connect(temporary)
+        connection = schema.open_new(temporary)
         try:
-            # The file is new and takes its place only when complete, so
-            # nothing is lost by writing it without a journal.
-            connection.execute("PRAGMA journal_mode = OFF")
-            connection.execute("PRAGMA synchronous = OFF")
-            connection.execute("PRAGMA foreign_keys = ON")
             with connection:
                 refs = records.load(
                     connection,
@@ -486,8 +480,7 @@ def build(
                     retired,
                 )
                 registry.copy_into(connection)
-            faults = schema.type_faults(connection)
-            orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
+            faults, orphans = schema.shape_faults(connection)
         finally:
             connection.close()
         if faults or orphans:

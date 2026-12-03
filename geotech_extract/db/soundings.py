@@ -19,6 +19,7 @@ import pandas as pd
 from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError, columns_of
+from geotech_extract.sql import placeholders
 
 RecordRefs = Mapping[int, tuple[int, tuple[str, str, str]]]
 """For each record's number in its source: its ``record_id`` and what the
@@ -311,7 +312,7 @@ def load(
             "INSERT INTO cpt (cpt_id, record_id, source_file, source_sheet,"
             " trace_origin, min_depth_m, max_depth_m, reading_count,"
             f" {', '.join(beside)}) VALUES (?, ?, ?, ?, ?, ?, ?, ?,"
-            f" {', '.join('?' * len(beside))})",
+            f" {placeholders(beside)})",
             (
                 cpt_id,
                 records[number][0],
@@ -346,7 +347,7 @@ def load(
         }
         connection.execute(
             f"INSERT INTO cpt_trace_source (cpt_id, {', '.join(source)})"
-            f" VALUES (?, {', '.join('?' * len(source))})",
+            f" VALUES (?, {placeholders(source)})",
             (cpt_id, *source.values()),
         )
     return ids

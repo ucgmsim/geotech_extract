@@ -8,7 +8,6 @@ them, and for each model the raster file its values were sampled from.
 """
 
 import math
-import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -141,13 +140,8 @@ def build(
     database.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(database) as temporary:
         schema.create(temporary, shape.SITE_CONTEXT, build)
-        connection = sqlite3.connect(temporary)
+        connection = schema.open_new(temporary)
         try:
-            # The file is new and takes its place only when complete, so
-            # nothing is lost by writing it without a journal.
-            connection.execute("PRAGMA journal_mode = OFF")
-            connection.execute("PRAGMA synchronous = OFF")
-            connection.execute("PRAGMA foreign_keys = ON")
             # One raster gives the values of two models.
             hashes = {
                 path: sha256_file(path)
@@ -179,8 +173,7 @@ def build(
                     " VALUES (?, ?, ?)",
                     values,
                 )
-            faults = schema.type_faults(connection)
-            orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
+            faults, orphans = schema.shape_faults(connection)
         finally:
             connection.close()
         if faults or orphans:

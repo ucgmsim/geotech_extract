@@ -469,7 +469,9 @@ def test_a_database_that_does_not_hold_to_its_shape_is_refused_and_the_old_one_s
     workspace.build("b1")
     before = (workspace.database.read_bytes(), Registry(workspace.registry).rows())
     monkeypatch.setattr(
-        schema, "type_faults", lambda connection: [("cpt", "min_depth_m", "text", 1)]
+        schema,
+        "type_faults",
+        lambda connection, tables=None: [("cpt", "min_depth_m", "text", 1)],
     )
 
     with pytest.raises(assemble.BuildError, match="min_depth_m"):

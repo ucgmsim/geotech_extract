@@ -19,6 +19,7 @@ from pathlib import Path
 
 from geotech_extract.db import schema, shape
 from geotech_extract.fileio import atomic_path
+from geotech_extract.sql import connect_read_only, read_only_uri
 from geotech_extract.vs30 import estimate
 from geotech_extract.vs30 import shape as vs30_shape
 
@@ -52,18 +53,12 @@ def _identity(path: Path, role: str) -> schema.Identity:
         If the file is no database of this package, is of another role,
         or was made with another version of the shape.
     """
-    try:
-        found = schema.identity(path)
-    except schema.IdentityError as error:
-        raise CombineError(str(error)) from error
-    if found.role != role:
-        raise CombineError(
-            f"{path} is the {found.role} database of a build; the {role} "
-            "database is needed here"
-        )
-    if found.schema_version != schema.SCHEMA_VERSION:
-        raise CombineError(schema.of_another_version(path, found.schema_version))
-    return found
+    return schema.require(
+        path,
+        role,
+        needed_for=f"the {role} database is needed here",
+        error=CombineError,
+    )
 
 
 _OF_THE_ESTIMATES = ("a file of Vs30 estimates", "make it again with `gex vs30`")
@@ -116,7 +111,7 @@ def _rows(path: Path, sql: str, of: tuple[str, str]) -> list[tuple]:
         If SQLite cannot run the query on the database (a table or a column
         that is not there, a file that is damaged), naming the file.
     """
-    connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    connection = connect_read_only(path)
     try:
         return connection.execute(sql).fetchall()
     except sqlite3.Error as error:
@@ -416,14 +411,7 @@ def combine(
             f"{combined} is already there; a combined file is made new, so move "
             "that one away or give another name"
         )
-    reading = sqlite3.connect(f"{curated.resolve().as_uri()}?mode=ro", uri=True)
-    try:
-        (build,) = reading.execute(
-            "SELECT build_id, package_version, git_commit, built_at, catalog,"
-            " settings FROM build_info"
-        ).fetchall()
-    finally:
-        reading.close()
+    build = schema.read_build_info(curated)
     of_the_tests = [
         table
         for table in shape.tables_of(shape.CURATED)
@@ -442,27 +430,24 @@ def combine(
     combined.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(combined) as temporary:
         if tables is None:
-            schema.create(temporary, shape.COMBINED, schema.BuildInfo(*build))
+            schema.create(temporary, shape.COMBINED, build)
         else:
             schema.create_shaped(
                 temporary,
                 vs30_shape.COMBINED_WITH_VS30,
-                schema.BuildInfo(*build),
+                build,
                 tables=tables,
                 words=vs30_shape.words_of(vs30_shape.COMBINED_WITH_VS30),
                 version=schema.SCHEMA_VERSION,
                 roles=vs30_shape.ROLES,
                 views=(schema.model_values_view_sql(),),
             )
-        connection = sqlite3.connect(temporary.resolve().as_uri(), uri=True)
+        # What its rows name is checked once, when all of them are there.
+        connection = schema.open_new(temporary, foreign_keys=False)
         try:
-            # The file is new and takes its place only when complete; what
-            # its rows name is checked once, when all of them are there.
-            connection.execute("PRAGMA journal_mode = OFF")
-            connection.execute("PRAGMA synchronous = OFF")
             connection.execute(
                 "ATTACH DATABASE ? AS source",
-                (f"{curated.resolve().as_uri()}?mode=ro",),
+                (read_only_uri(curated),),
             )
             with connection:
                 counts = _copy(connection, of_the_tests)
@@ -470,7 +455,7 @@ def combine(
             for other in others:
                 connection.execute(
                     "ATTACH DATABASE ? AS source",
-                    (f"{other.resolve().as_uri()}?mode=ro",),
+                    (read_only_uri(other),),
                 )
                 with connection:
                     counts.update(
@@ -493,7 +478,7 @@ def combine(
                 try:
                     connection.execute(
                         "ATTACH DATABASE ? AS source",
-                        (f"{vs30_estimates.resolve().as_uri()}?mode=ro",),
+                        (read_only_uri(vs30_estimates),),
                     )
                     with connection:
                         counts.update(_copy(connection, vs30_shape.OWN_TABLES))
@@ -504,8 +489,7 @@ def combine(
                     ) from error
                 _refuse_a_test_not_held(connection, curated)
                 _refuse_a_test_under_another_record(connection, curated)
-            faults = schema.type_faults(connection, tables)
-            orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
+            faults, orphans = schema.shape_faults(connection, tables)
         finally:
             connection.close()
         if faults or orphans:

@@ -22,7 +22,6 @@ Nothing is written until every pass has ended.
 """
 
 import csv
-import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,6 +45,7 @@ from geotech_extract.curate.write import CurationError
 from geotech_extract.db import schema, shape
 from geotech_extract.fileio import atomic_path
 from geotech_extract.logs import say
+from geotech_extract.sql import connect_read_only
 
 CONFLICT_COLUMNS = ("record_id", "source_record_id", "column", "values")
 """The columns of the report of values that the sheets of a record state
@@ -141,19 +141,12 @@ def curate(
         in the checks, leaves the database that was there and writes no
         report.
     """
-    try:
-        found = schema.identity(as_extracted)
-    except schema.IdentityError as error:
-        raise CurationError(str(error)) from error
-    if found.role != shape.AS_EXTRACTED:
-        raise CurationError(
-            f"{as_extracted} is the {found.role} database of a build; curation "
-            f"is made of the {shape.AS_EXTRACTED} database"
-        )
-    if found.schema_version != schema.SCHEMA_VERSION:
-        raise CurationError(
-            schema.of_another_version(as_extracted, found.schema_version)
-        )
+    schema.require(
+        as_extracted,
+        shape.AS_EXTRACTED,
+        needed_for=f"curation is made of the {shape.AS_EXTRACTED} database",
+        error=CurationError,
+    )
     try:
         quality.check(settings.get("quality_filter", {}))
     except ValueError as error:
@@ -169,7 +162,7 @@ def curate(
     apart: list[dict] = []
     conflicts: list[dict] = []
     compared: dict[str, dict[str, list]] = {CPT: {}, BOREHOLE: {}}
-    connection = sqlite3.connect(f"{as_extracted.resolve().as_uri()}?mode=ro", uri=True)
+    connection = connect_read_only(as_extracted)
     try:
         state = State(picture.read(connection))
         quality.apply(state, connection, settings.get("quality_filter", {}))

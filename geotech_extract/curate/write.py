@@ -25,6 +25,7 @@ from geotech_extract.curate.state import (
 from geotech_extract.db import findings, schema, shape
 from geotech_extract.db.soundings import as_stored
 from geotech_extract.fileio import atomic_path
+from geotech_extract.sql import read_only_uri
 
 _CHANNEL_OF = {"u2_mpa": shape.PORE_PRESSURE}
 """The channel that each column of the readings that may be emptied is."""
@@ -704,26 +705,15 @@ def write(
         exist, or if an id of the as-extracted database does not resolve.
         The database that was there stays.
     """
-    reading = sqlite3.connect(f"{as_extracted.resolve().as_uri()}?mode=ro", uri=True)
-    try:
-        (build,) = reading.execute(
-            "SELECT build_id, package_version, git_commit, built_at, catalog,"
-            " settings FROM build_info"
-        ).fetchall()
-    finally:
-        reading.close()
+    build = schema.read_build_info(as_extracted)
     database.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(database) as temporary:
-        schema.create(temporary, shape.CURATED, schema.BuildInfo(*build))
-        connection = sqlite3.connect(temporary.resolve().as_uri(), uri=True)
+        schema.create(temporary, shape.CURATED, build)
+        connection = schema.open_new(temporary)
         try:
-            # The file is new and takes its place only when complete.
-            connection.execute("PRAGMA journal_mode = OFF")
-            connection.execute("PRAGMA synchronous = OFF")
-            connection.execute("PRAGMA foreign_keys = ON")
             connection.execute(
                 "ATTACH DATABASE ? AS source",
-                (f"{as_extracted.resolve().as_uri()}?mode=ro",),
+                (read_only_uri(as_extracted),),
             )
             with connection:
                 _copy_the_records(connection, state)
@@ -743,8 +733,7 @@ def write(
                 for table in shape.tables_of(shape.CURATED)
             }
             connection.execute("DETACH DATABASE source")
-            faults = schema.type_faults(connection)
-            orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
+            faults, orphans = schema.shape_faults(connection)
         finally:
             connection.close()
         if unresolved or faults or orphans:

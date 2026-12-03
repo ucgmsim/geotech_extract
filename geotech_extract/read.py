@@ -26,6 +26,7 @@ from pathlib import Path
 import pandas as pd
 
 from geotech_extract.db import schema, shape
+from geotech_extract.sql import connect_read_only, placeholders, read_only_uri
 from geotech_extract.vs30 import shape as vs30_shape
 
 _OF_THE_RECORD = (
@@ -209,12 +210,12 @@ def open_database(
                 f"build {found.build_id}: only the databases of one build hold the "
                 "same records"
             )
-    connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    connection = connect_read_only(path)
     if site_context is not None:
         try:
             connection.execute(
                 f"ATTACH DATABASE ? AS {_CONTEXT}",
-                (f"{site_context.resolve().as_uri()}?mode=ro",),
+                (read_only_uri(site_context),),
             )
         except BaseException:
             connection.close()
@@ -752,7 +753,7 @@ def _rows_of(con: sqlite3.Connection, table: str, tests: list[int]) -> pd.DataFr
     return _frame(
         con,
         f"SELECT {_columns(table, 't')} FROM {table} t"
-        f" WHERE t.{declared.key[0]} IN ({', '.join('?' * len(tests))})"
+        f" WHERE t.{declared.key[0]} IN ({placeholders(tests)})"
         f" ORDER BY {', '.join(f't.{name}' for name in declared.key)}",
         tuple(tests),
     )
@@ -863,7 +864,7 @@ def soil_layers(
     types: dict[tuple[int, int], list[str]] = {}
     for hole, layer, soil_type in con.execute(
         "SELECT borehole_id, layer_number, soil_type FROM soil_layer_type"
-        f" WHERE borehole_id IN ({', '.join('?' * len(tests))})"
+        f" WHERE borehole_id IN ({placeholders(tests)})"
         " ORDER BY borehole_id, layer_number, soil_type",
         tuple(tests),
     ):

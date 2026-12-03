@@ -642,3 +642,142 @@ def test_a_file_that_is_no_database_of_ours_has_no_identity(tmp_path: Path) -> N
             schema.identity(path)
     # Asking does not make the file.
     assert not (tmp_path / "nowhere.db").exists()
+
+
+class _RefusedError(RuntimeError):
+    """A caller's refusal, which ``require`` raises."""
+
+
+def test_a_database_of_the_role_and_version_is_required(tmp_path: Path) -> None:
+    _new(tmp_path, shape.CURATED).close()
+
+    found = schema.require(
+        tmp_path / "a.db", shape.CURATED, needed_for="unused", error=_RefusedError
+    )
+
+    assert found == schema.identity(tmp_path / "a.db")
+
+
+def test_a_database_of_another_role_is_refused_in_the_callers_words(
+    tmp_path: Path,
+) -> None:
+    _new(tmp_path, shape.AS_EXTRACTED).close()
+    path = tmp_path / "a.db"
+
+    with pytest.raises(_RefusedError) as refused:
+        schema.require(
+            path,
+            shape.CURATED,
+            needed_for="the summary is of the curated database",
+            error=_RefusedError,
+        )
+
+    assert str(refused.value) == (
+        f"{path} is the as extracted database of a build; the summary is of the "
+        "curated database"
+    )
+    assert refused.value.__cause__ is None
+
+
+def test_a_database_of_another_version_is_refused(tmp_path: Path) -> None:
+    connection = _new(tmp_path, shape.CURATED)
+    connection.execute("update build_info set schema_version = 2")
+    connection.commit()
+    connection.close()
+    path = tmp_path / "a.db"
+
+    with pytest.raises(_RefusedError) as refused:
+        schema.require(path, shape.CURATED, needed_for="unused", error=_RefusedError)
+
+    assert str(refused.value) == schema.of_another_version(path, 2)
+    assert refused.value.__cause__ is None
+
+
+def test_a_file_that_is_no_database_of_ours_is_refused_with_its_cause(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "nowhere.db"
+
+    with pytest.raises(_RefusedError, match=f"there is no file {path}") as refused:
+        schema.require(path, shape.CURATED, needed_for="unused", error=_RefusedError)
+
+    assert isinstance(refused.value.__cause__, schema.IdentityError)
+
+
+def test_the_build_of_a_database_is_read_back(tmp_path: Path) -> None:
+    _new(tmp_path, shape.CURATED).close()
+
+    assert schema.read_build_info(tmp_path / "a.db") == BUILD
+
+
+def test_a_database_that_says_twice_how_it_was_built_is_refused(
+    tmp_path: Path,
+) -> None:
+    connection = _new(tmp_path, shape.CURATED)
+    connection.execute("drop table build_info")
+    connection.execute(
+        "create table build_info (build_id, package_version, git_commit,"
+        " built_at, catalog, settings)"
+    )
+    connection.executemany(
+        "insert into build_info values (?, ?, ?, ?, ?, ?)",
+        [tuple(vars(BUILD).values())] * 2,
+    )
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(ValueError, match="too many values to unpack"):
+        schema.read_build_info(tmp_path / "a.db")
+
+
+@pytest.mark.parametrize("foreign_keys", [True, False])
+def test_a_new_database_is_written_without_a_journal(
+    tmp_path: Path, foreign_keys: bool
+) -> None:
+    path = tmp_path / "a.db"
+    schema.create(path, shape.AS_EXTRACTED, BUILD)
+
+    connection = schema.open_new(path, foreign_keys=foreign_keys)
+    try:
+        assert connection.execute("pragma journal_mode").fetchone() == ("off",)
+        assert connection.execute("pragma synchronous").fetchone() == (0,)
+        assert connection.execute("pragma foreign_keys").fetchone() == (
+            int(foreign_keys),
+        )
+        # Opened by its URI: a database is attached read-only by its own.
+        other = tmp_path / "other.db"
+        sqlite3.connect(other).close()
+        connection.execute(
+            "attach database ? as other", (f"{other.resolve().as_uri()}?mode=ro",)
+        )
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            connection.execute("create table other.t (x)")
+    finally:
+        connection.close()
+
+
+def test_a_new_database_that_holds_to_its_shape_has_no_faults(tmp_path: Path) -> None:
+    path = tmp_path / "a.db"
+    schema.create(path, shape.AS_EXTRACTED, BUILD)
+    connection = schema.open_new(path)
+    _a_sounding(connection)
+
+    assert schema.shape_faults(connection) == ([], [])
+
+
+def test_the_faults_of_a_written_database_are_its_types_and_its_orphans(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "a.db"
+    schema.create(path, shape.AS_EXTRACTED, BUILD)
+    connection = schema.open_new(path, foreign_keys=False)
+    connection.execute(
+        "insert into cpt (cpt_id, record_id, source_file, trace_origin, reading_count)"
+        " values (20000001, 10000001, 'a.csv', 'file of the investigation', 1)"
+    )
+
+    faults, orphans = schema.shape_faults(connection)
+
+    assert faults == []
+    assert orphans == [("cpt", 20000001, "record", 0)]
+    assert schema.shape_faults(connection, [shape.table("record")]) == ([], orphans)

@@ -18,8 +18,10 @@ import sqlite3
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from geotech_extract.db import shape
+from geotech_extract.sql import connect_read_only
 
 SCHEMA_VERSION = 3
 """The version of the shape. The databases of the shape before the redesign
@@ -534,7 +536,7 @@ def identity(path: Path) -> Identity:
     """
     if not path.is_file():
         raise IdentityError(f"there is no file {path}")
-    connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    connection = connect_read_only(path)
     try:
         rows = connection.execute(
             "SELECT role, schema_version, build_id FROM build_info"
@@ -549,6 +551,77 @@ def identity(path: Path) -> Identity:
             "it is"
         )
     return Identity(*rows[0])
+
+
+def require(
+    path: Path, role: str, *, needed_for: str, error: type[Exception]
+) -> Identity:
+    """Check that a file is the database of a role, made with this shape.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+    role : str
+        The role it must have.
+    needed_for : str
+        What the database of that role is needed for, which ends the
+        refusal of a database of another role (``"curation is made of the
+        as_extracted database"``).
+    error : type[Exception]
+        The class of the caller's refusals.
+
+    Returns
+    -------
+    Identity
+        What the database says it is.
+
+    Raises
+    ------
+    Exception
+        Of the class ``error``: if the file is no database of this package
+        (caused by the :class:`IdentityError` that says so), is the
+        database of another role, or was made with another version of the
+        shape.
+    """
+    try:
+        found = identity(path)
+    except IdentityError as refusal:
+        raise error(str(refusal)) from refusal
+    if found.role != role:
+        raise error(f"{path} is the {found.role} database of a build; {needed_for}")
+    if found.schema_version != SCHEMA_VERSION:
+        raise error(of_another_version(path, found.schema_version))
+    return found
+
+
+def read_build_info(path: Path) -> BuildInfo:
+    """Read what a database says about how it was built.
+
+    Parameters
+    ----------
+    path : Path
+        A database of this package. It is opened read-only.
+
+    Returns
+    -------
+    BuildInfo
+        The row of its ``build_info``.
+
+    Raises
+    ------
+    ValueError
+        If ``build_info`` has not one row.
+    """
+    connection = connect_read_only(path)
+    try:
+        (build,) = connection.execute(
+            "SELECT build_id, package_version, git_commit, built_at, catalog,"
+            " settings FROM build_info"
+        ).fetchall()
+    finally:
+        connection.close()
+    return BuildInfo(*build)
 
 
 def type_faults(
@@ -605,3 +678,63 @@ def type_faults(
                 if stored not in allowed
             )
     return faults
+
+
+def open_new(path: Path, *, foreign_keys: bool = True) -> sqlite3.Connection:
+    """Open a database that is being made, to write it whole.
+
+    The file is new and takes its place only when complete (the temporary
+    file of :func:`~geotech_extract.fileio.atomic_path`), so nothing is
+    lost by writing it without a journal and without waiting for the disk.
+
+    Parameters
+    ----------
+    path : Path
+        The new database.
+    foreign_keys : bool, default True
+        Whether SQLite refuses each row that names a row that does not
+        exist, as it is written. A caller that checks every row at the end
+        (:func:`shape_faults`) may leave it off.
+
+    Returns
+    -------
+    sqlite3.Connection
+        The connection, opened by the URI of the file, so that a database
+        can be attached to it read-only by its URI. The caller closes it.
+    """
+    connection = sqlite3.connect(path.resolve().as_uri(), uri=True)
+    try:
+        connection.execute("PRAGMA journal_mode = OFF")
+        connection.execute("PRAGMA synchronous = OFF")
+        if foreign_keys:
+            connection.execute("PRAGMA foreign_keys = ON")
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
+def shape_faults(
+    connection: sqlite3.Connection, tables: Sequence[shape.Table] | None = None
+) -> tuple[list[tuple[str, str, str, int]], list[tuple[Any, ...]]]:
+    """Find what does not hold to its shape in a database that was written.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database, its rows written.
+    tables : Sequence[shape.Table] or None, optional
+        The declared tables to check it by; every table of the released
+        shape if None (see :func:`type_faults`).
+
+    Returns
+    -------
+    tuple[list[tuple[str, str, str, int]], list[tuple[Any, ...]]]
+        The columns that hold another type than declared
+        (:func:`type_faults`), and the rows that name a row that does not
+        exist, as ``PRAGMA foreign_key_check`` gives them. Both empty for a
+        database that holds to its shape.
+    """
+    faults = type_faults(connection, tables)
+    orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
+    return faults, orphans

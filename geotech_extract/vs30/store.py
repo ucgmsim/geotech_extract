@@ -18,6 +18,7 @@ from pathlib import Path
 from geotech_extract.db import schema
 from geotech_extract.db import shape as released
 from geotech_extract.fileio import atomic_path
+from geotech_extract.sql import connect_read_only, placeholders
 from geotech_extract.vs30 import methods
 from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
 from geotech_extract.vs30.estimate import BOREHOLE, CPT, Estimate, InputRow
@@ -204,13 +205,8 @@ def write(
             raise Vs30Error(
                 f"the run cannot be recorded in the file of estimates: {error}"
             ) from error
-        connection = sqlite3.connect(temporary)
+        connection = schema.open_new(temporary)
         try:
-            # The file is new and takes its place only when complete, so
-            # nothing is lost by writing it without a journal.
-            connection.execute("PRAGMA journal_mode = OFF")
-            connection.execute("PRAGMA synchronous = OFF")
-            connection.execute("PRAGMA foreign_keys = ON")
             with connection:
                 _insert(
                     connection,
@@ -238,8 +234,7 @@ def write(
                     connection, inputs, estimates
                 )
             _refuse_a_test_without_all_its_estimates(connection)
-            faults = schema.type_faults(connection, tables)
-            orphans = connection.execute("PRAGMA foreign_key_check").fetchall()
+            faults, orphans = schema.shape_faults(connection, tables)
         finally:
             connection.close()
         if faults or orphans:
@@ -279,18 +274,13 @@ def _of_the_curated(curated: Path) -> tuple[str, str]:
         build, or of another version of the shape; or if it has no run of
         curation (no row of ``curation_run``, or no such table).
     """
-    try:
-        found = schema.identity(curated)
-    except schema.IdentityError as error:
-        raise Vs30Error(str(error)) from error
-    if found.role != released.CURATED:
-        raise Vs30Error(
-            f"{curated} is the {found.role} database of a build; the Vs30 "
-            f"estimates are made of the {released.CURATED} database"
-        )
-    if found.schema_version != schema.SCHEMA_VERSION:
-        raise Vs30Error(schema.of_another_version(curated, found.schema_version))
-    connection = sqlite3.connect(f"{curated.resolve().as_uri()}?mode=ro", uri=True)
+    found = schema.require(
+        curated,
+        released.CURATED,
+        needed_for=f"the Vs30 estimates are made of the {released.CURATED} database",
+        error=Vs30Error,
+    )
+    connection = connect_read_only(curated)
     try:
         latest = connection.execute(
             "SELECT started_at FROM curation_run ORDER BY run_id DESC LIMIT 1"
@@ -476,7 +466,7 @@ def _insert(
     try:
         connection.executemany(
             f"INSERT INTO {table.name} ({', '.join(columns)})"
-            f" VALUES ({', '.join('?' * len(columns))})",
+            f" VALUES ({placeholders(columns)})",
             rows,
         )
     except _OF_A_ROW as error:

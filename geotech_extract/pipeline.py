@@ -18,6 +18,7 @@ from geotech_extract import parameters
 from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.locks import hold
 from geotech_extract.logs import say
+from geotech_extract.sql import connect_read_only
 from geotech_extract.sync.layout import has_root, source_layout
 from geotech_extract.workspace import Workspace
 
@@ -702,9 +703,7 @@ def _refuse_what_is_not_a_registry(
     if registry.is_file():
         try:
             with contextlib.closing(
-                sqlite3.connect(
-                    f"{registry.resolve().as_uri()}?mode=ro", uri=True, timeout=0
-                )
+                connect_read_only(registry, timeout=0)
             ) as connection:
                 found = connection.execute(
                     "SELECT 1 FROM sqlite_master"

@@ -201,15 +201,12 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
     ValueError
         If the index has a record in a state that is not known.
     """
-    try:
-        found = schema.identity(curated)
-    except schema.IdentityError as error:
-        raise SummaryError(str(error)) from error
-    if found.role != shape.CURATED:
-        raise SummaryError(
-            f"{curated} is the {found.role} database of a build; the summary is "
-            "of the curated database"
-        )
+    schema.require(
+        curated,
+        shape.CURATED,
+        needed_for="the summary is of the curated database",
+        error=SummaryError,
+    )
     try:
         con = read.open_database(curated, site_context)
     except read.ReadError as error:
