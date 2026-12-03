@@ -9,11 +9,13 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from geotech_extract.credentials import get_secret
 from geotech_extract.sync import model, schema
+from geotech_extract.sync import store as store_module
 from geotech_extract.sync.model import (
     Action,
     Fetched,
@@ -911,6 +913,36 @@ def _columns(store: Store, table: str) -> set[str]:
         row[1]
         for row in store.connection_for_tests.execute(f"PRAGMA table_info({table})")
     }
+
+
+def _names(columns: str) -> tuple[str, ...]:
+    return tuple(name.strip() for name in columns.split(","))
+
+
+def _fields_of(kind: Any) -> tuple[str, ...]:
+    return tuple(field.name for field in dataclasses.fields(kind))
+
+
+def test_the_columns_the_store_reads_a_row_by_are_its_dataclasss_fields_in_order() -> (
+    None
+):
+    # The rows of record, file, listed_file and staged are made into their
+    # dataclasses by the order of these columns: a column out of place would
+    # shuffle values silently.
+    assert _names(store_module._KNOWN_FILE_COLUMNS) == _fields_of(KnownFile)
+    assert store_module._KNOWN_FILE_NAMES == _fields_of(KnownFile)
+    assert _names(store_module._KNOWN_RECORD_COLUMNS) == _fields_of(KnownRecord)
+    assert _names(store_module._LISTED_FILE_COLUMNS) == _fields_of(ListedFile)
+    staged, fetched = _names(store_module._STAGED_COLUMNS), _fields_of(Fetched)
+    assert staged[:-1] == fetched[:-1]
+    assert (staged[-1], fetched[-1]) == ("fetched_at", "at")
+    flags = {
+        field.name
+        for field in dataclasses.fields(KnownFile)
+        if field.type is bool or field.type == "bool"
+    }
+    assert set(store_module._KNOWN_FILE_FLAGS) == flags
+    assert dataclasses.fields(ListedFile)[-1].name == "is_deleted"
 
 
 def test_known_records_and_files_carry_every_column_of_their_tables(

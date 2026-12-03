@@ -93,6 +93,8 @@ _RUN_COLUMNS = "run_id, kind, phase, started_at, types"
 """The columns of ``run`` that :func:`_run` reads."""
 _KNOWN_FILE_NAMES = tuple(name.strip() for name in _KNOWN_FILE_COLUMNS.split(","))
 """The columns of ``file``, which are also the names of ``KnownFile``'s fields."""
+_KNOWN_FILE_FLAGS = ("listed", "is_deleted")
+"""The columns of ``file`` that ``KnownFile`` carries as booleans."""
 _KNOWN_FILE_KEY = ("record_id", "file_id")
 """The key of ``file``: a file id is unique within a record."""
 _PAGE = 1000
@@ -125,47 +127,34 @@ def _known_file(row: tuple[Any, ...]) -> KnownFile:
     KnownFile
         The file.
     """
-    (
-        file_id,
-        of_record,
-        listed_name,
-        listed_size,
-        last_modified_on,
-        listed,
-        stored_name,
-        status,
-        length,
-        sha256,
-        etag,
-        origin,
-        held_modified_at,
-        checked_at,
-        place,
-        original_name,
-        created_on,
-        is_deleted,
-        fetched_at,
-    ) = row
-    return KnownFile(
-        file_id=file_id,
-        record_id=of_record,
-        listed_name=listed_name,
-        listed_size=listed_size,
-        last_modified_on=last_modified_on,
-        listed=bool(listed),
-        stored_name=stored_name,
-        status=status,
-        bytes=length,
-        sha256=sha256,
-        etag=etag,
-        origin=origin,
-        held_modified_at=held_modified_at,
-        checked_at=checked_at,
-        place=place,
-        original_name=original_name,
-        created_on=created_on,
-        is_deleted=bool(is_deleted),
-        fetched_at=fetched_at,
+    values = dict(zip(_KNOWN_FILE_NAMES, row, strict=True))
+    for flag in _KNOWN_FILE_FLAGS:
+        values[flag] = bool(values[flag])
+    return KnownFile(**values)
+
+
+def _run(row: tuple[Any, ...]) -> Run:
+    """Make a run of a row of ``run``.
+
+    Parameters
+    ----------
+    row : tuple[Any, ...]
+        The row's first columns, those of ``_RUN_COLUMNS``; others after
+        them are passed by.
+
+    Returns
+    -------
+    Run
+        The run, named by when it began and its number.
+    """
+    run_id, kind, phase, started_at, types = row[:5]
+    return Run(
+        run_id,
+        kind,
+        model.run_name(started_at, run_id),
+        phase,
+        started_at,
+        tuple(json.loads(types)),
     )
 
 
@@ -839,17 +828,7 @@ class Store:
                 " WHERE kind = ? AND ended_at IS NULL ORDER BY run_id DESC LIMIT 1",
                 (kind,),
             ).fetchone()
-        if row is None:
-            return None
-        run_id, found_kind, phase, started_at, types = row
-        return Run(
-            run_id,
-            found_kind,
-            model.run_name(started_at, run_id),
-            phase,
-            started_at,
-            tuple(json.loads(types)),
-        )
+        return None if row is None else _run(row)
 
     def last_ended_run(self, kind: str) -> tuple[Run, str] | None:
         """Find the run of a kind that ended last.
@@ -880,16 +859,7 @@ class Store:
             ).fetchone()
         if row is None:
             return None
-        run_id, found_kind, phase, started_at, types, note = row
-        run = Run(
-            run_id,
-            found_kind,
-            model.run_name(started_at, run_id),
-            phase,
-            started_at,
-            tuple(json.loads(types)),
-        )
-        return run, note
+        return _run(row), row[5]
 
     def set_phase(self, run_id: int, phase: str) -> None:
         """Record the phase an unfinished run has reached.
@@ -1518,29 +1488,9 @@ class Store:
         for record_id, record_type, fields in records:
             listed = []
             while pending is not None and pending[0] == record_id:
-                (
-                    _,
-                    file_id,
-                    entry_id,
-                    name,
-                    original_name,
-                    size,
-                    created_on,
-                    last_modified_on,
-                    is_deleted,
-                ) = pending
-                listed.append(
-                    model.ListedFile(
-                        file_id,
-                        entry_id,
-                        name,
-                        original_name,
-                        size,
-                        created_on,
-                        last_modified_on,
-                        bool(is_deleted),
-                    )
-                )
+                # The columns after the record's id are in the order of the
+                # fields; the last is the flag.
+                listed.append(model.ListedFile(*pending[1:-1], bool(pending[-1])))
                 pending = next(files, None)
             yield ListedRecord(
                 record_id, record_type, json.loads(fields), tuple(listed)
@@ -1576,28 +1526,10 @@ class Store:
         KnownRecord
             Each record, by id, with every column of its row.
         """
-        for (
-            record_id,
-            record_type,
-            fields,
-            status,
-            first_missed_run,
-            created_at,
-            first_seen_run,
-            last_seen_run,
-        ) in self._connection.execute(
+        for record_id, record_type, fields, *rest in self._connection.execute(
             f"SELECT {_KNOWN_RECORD_COLUMNS} FROM record ORDER BY record_id"
         ):
-            yield KnownRecord(
-                record_id=record_id,
-                type=record_type,
-                fields=json.loads(fields),
-                status=status,
-                first_missed_run=first_missed_run,
-                created_at=created_at,
-                first_seen_run=first_seen_run,
-                last_seen_run=last_seen_run,
-            )
+            yield KnownRecord(record_id, record_type, json.loads(fields), *rest)
 
     def known_files(self, record_id: int | None = None) -> Iterator[KnownFile]:
         """Read the files the store knows.
@@ -2227,13 +2159,7 @@ class Store:
                 (run_id,),
             ).fetchall()
         return {
-            (record_id, file_id): Fetched(
-                bytes=length,
-                sha256=sha256,
-                etag=etag,
-                md5_checked=bool(md5_checked),
-                at=at,
-            )
+            (record_id, file_id): Fetched(length, sha256, etag, bool(md5_checked), at)
             for record_id, file_id, length, sha256, etag, md5_checked, at in rows
         }
 
