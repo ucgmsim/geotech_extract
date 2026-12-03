@@ -4,7 +4,8 @@ import pickle
 
 import pytest
 
-from geotech_extract.sync.links import LinkedFile, SignedLink
+from geotech_extract.sync.errors import UnexpectedAnswer
+from geotech_extract.sync.links import LinkedFile, SignedLink, parse_linked_files
 from tests.sync.fake_blobs import HOST, SIGNATURE, UNASKABLE_NETLOCS
 
 QUERY = f"sv=2025-01-05&sig={SIGNATURE}"
@@ -103,3 +104,54 @@ def test_a_link_of_a_plain_host_but_another_form_cannot_be_asked_for(
 
     assert not link.askable()
     assert link.host() == HOST
+
+
+# The answer that gives a record's files and their links.
+
+REQUEST = "GET api.nzgd.org.nz/v1/Investigation/7/Files"
+
+
+def test_a_records_files_are_read_in_order_each_id_once_by_its_first_entry() -> None:
+    url = _link(HOST)
+    entries = [
+        {"fileId": "a", "fileName": "a.pdf", "sasUri": url, "other": 1},
+        {"fileId": "b", "fileName": "", "sasUri": url},
+        {"fileId": "a", "fileName": "again.pdf", "sasUri": url},
+    ]
+
+    assert parse_linked_files(REQUEST, 7, entries) == [
+        LinkedFile("a", "a.pdf", SignedLink(url)),
+        LinkedFile("b", "", SignedLink(url)),
+    ]
+    assert parse_linked_files(REQUEST, 7, []) == []
+
+
+PLACE = f"{REQUEST}: 200, but entry 0 of record 7's files"
+
+
+@pytest.mark.parametrize(
+    ("entries", "words"),
+    [
+        ({}, f"{REQUEST}: 200, but the files of record 7 are not a list"),
+        ([1], f"{PLACE} is not an object"),
+        (
+            [{"fileId": "", "fileName": "a", "sasUri": "https://x"}],
+            f"{PLACE} has no fileId that is a text of at least one character",
+        ),
+        (
+            [{"fileId": "a", "fileName": None, "sasUri": "https://x"}],
+            f"{PLACE} has no fileName that is a text",
+        ),
+        (
+            [{"fileId": "a", "fileName": "a", "sasUri": "http://x"}],
+            f"{PLACE} has no sasUri that is a text beginning https://",
+        ),
+    ],
+)
+def test_an_answer_of_another_shape_is_unexpected_naming_where(
+    entries: object, words: str
+) -> None:
+    with pytest.raises(UnexpectedAnswer) as raised:
+        parse_linked_files(REQUEST, 7, entries)
+
+    assert str(raised.value) == words

@@ -20,12 +20,11 @@ from geotech_extract.sync.blobs import (
 from geotech_extract.sync.client import (
     KEY_HEADER,
     Limiter,
-    LinkedFile,
     NotFound,
     NzgdApi,
-    SignedLink,
 )
 from geotech_extract.sync.errors import FailuresInARow, SyncStop
+from geotech_extract.sync.links import LinkedFile, SignedLink
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import Response, Transport, Unsendable
 from tests.sync.fake_api import (

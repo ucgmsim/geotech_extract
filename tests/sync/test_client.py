@@ -13,14 +13,13 @@ from geotech_extract.sync.client import (
     KEY_HEADER,
     MOST_BODY_BYTES,
     Limiter,
-    LinkedFile,
     NotFound,
     NzgdApi,
     Refused,
-    SignedLink,
     sendable_key,
 )
 from geotech_extract.sync.errors import FailuresInARow, SyncStop, UnexpectedAnswer
+from geotech_extract.sync.links import LinkedFile, SignedLink
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import Response, TransportError
 from tests.sync.fake_api import (

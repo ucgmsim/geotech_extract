@@ -49,7 +49,8 @@ show the other's words either.
 
 A signed link is a secret: it lives in a
 :class:`~geotech_extract.sync.links.SignedLink`, which shows nothing of it
-(``sync/links.py``; ``SignedLink`` and ``LinkedFile`` are named here too).
+(``sync/links.py``, which also reads the answer that gives a record's files
+and their links).
 """
 
 import json
@@ -61,7 +62,7 @@ from urllib.parse import quote, urlsplit
 
 from geotech_extract.sync.backoff import FailureRow
 from geotech_extract.sync.errors import SyncStop, UnexpectedAnswer
-from geotech_extract.sync.links import LinkedFile, SignedLink
+from geotech_extract.sync.links import LinkedFile, parse_linked_files
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import (
     MOST_DIGITS,
@@ -571,11 +572,8 @@ class NzgdApi:
     def files(self, record_id: int) -> list[LinkedFile]:
         """Ask for a record's files with their signed links (``Investigation/<id>/Files``).
 
-        The answer is a list of objects whose fields are in lower camel case:
-        each must have ``fileId``, a text of at least one character,
-        ``fileName``, a text, and ``sasUri``, a text that begins
-        ``https://``; their other fields are not read. A file id named twice
-        gives one file, its first entry's.
+        The answer is read by
+        :func:`~geotech_extract.sync.links.parse_linked_files`.
 
         Parameters
         ----------
@@ -618,33 +616,7 @@ class NzgdApi:
                 f" {record_id} are refused while the key is accepted (the count"
                 " answers)"
             )
-        entries = _json(request, body)
-        if not isinstance(entries, list):
-            raise UnexpectedAnswer(
-                f"{request}: 200, but the files of record {record_id} are not a list"
-            )
-        linked: dict[str, LinkedFile] = {}
-        for position, entry in enumerate(entries):
-            place = (
-                f"{request}: 200, but entry {position} of record {record_id}'s files"
-            )
-            if not isinstance(entry, dict):
-                raise UnexpectedAnswer(f"{place} is not an object")
-            file_id = entry.get("fileId")
-            name = entry.get("fileName")
-            url = entry.get("sasUri")
-            if not isinstance(file_id, str) or not file_id:
-                raise UnexpectedAnswer(
-                    f"{place} has no fileId that is a text of at least one character"
-                )
-            if not isinstance(name, str):
-                raise UnexpectedAnswer(f"{place} has no fileName that is a text")
-            if not isinstance(url, str) or not url.startswith("https://"):
-                raise UnexpectedAnswer(
-                    f"{place} has no sasUri that is a text beginning https://"
-                )
-            linked.setdefault(file_id, LinkedFile(file_id, name, SignedLink(url)))
-        return list(linked.values())
+        return parse_linked_files(request, record_id, _json(request, body))
 
     def _is_the_key_refused(self, refusal: _Refusal) -> None:
         """Ask for the count, to tell a request refused from a key refused.
