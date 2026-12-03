@@ -16,17 +16,14 @@ remarks, and are not read.
 The units decide what is stored, so each is kept with its heading, as the
 file states it. An AGS file of version 3 writes ``<UNITS>`` in the place of
 the unit of its first heading; the reader of the package gives its row of
-units one place to the left, so the units of such a file are read here from
-the file itself.
+units one place to the left, so the units of such a file are read from the
+file itself (:mod:`geotech_extract.files.ags`).
 """
 
-import csv
 import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-
-import pandas as pd
 
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.supplemental import Finding
@@ -42,6 +39,7 @@ from geotech_extract.dilatometer.layouts import (
     number_of,
     under_what_they_are,
 )
+from geotech_extract.files.ags import AgsError, rows_and_units, units_of_ags_3
 from geotech_extract.files.ags_parser import load_ags_tables
 
 TESTS_GROUP = "DMTG"
@@ -109,12 +107,6 @@ _OF_A_READING = (
 )
 _OF_A_TEST = (PREDRILL, WATER_LEVEL, WATER_LEVEL_ORIGIN, CALIBRATION_A, CALIBRATION_B)
 _WORKED_OUT = tuple(heading for heading in REPORTED if heading.startswith("DMTP"))
-_KINDS_OF_ROW = {"UNIT", "TYPE", "DATA"}
-_MARK_OF_UNITS = "<UNITS>"
-
-
-class AgsError(Exception):
-    """Raised when an AGS file cannot be read."""
 
 
 class HeadingsError(AgsError):
@@ -155,104 +147,6 @@ class AgsTest:
     rows: tuple[Mapping[str, str], ...]
     units: Mapping[str, str]
     setup: Mapping[str, str]
-
-
-def _units_of_ags_3(path: Path) -> dict[str, list[str]] | None:
-    """Read the rows of units of an AGS file of version 3.
-
-    Parameters
-    ----------
-    path : Path
-        An AGS file.
-
-    Returns
-    -------
-    dict[str, list[str]] or None
-        For each group its row of units as the file writes it, the mark
-        ``<UNITS>`` in the place of the first heading. None for a file that
-        is not of version 3 (no group is named with ``**``).
-
-    Raises
-    ------
-    AgsError
-        If a row of the file cannot be read (a field longer than the reader
-        of rows takes).
-    """
-    lines = path.read_bytes().decode("latin-1").splitlines()
-    units: dict[str, list[str]] = {}
-    group = None
-    try:
-        for row in csv.reader(lines):
-            first = row[0].strip() if row else ""
-            if first.startswith("**"):
-                group = first.lstrip("*")
-            elif first == _MARK_OF_UNITS and group is not None and group not in units:
-                units[group] = [cell.strip() for cell in row]
-    except csv.Error as error:
-        raise AgsError(f"{type(error).__name__}: {error}") from error
-    return units if group is not None else None
-
-
-def _rows_and_units(
-    frame: pd.DataFrame, group: str, of_ags_3: Mapping[str, Sequence[str]] | None
-) -> tuple[list[dict[str, str]], dict[str, str]]:
-    """Give the rows of data of a group and the unit of each of its headings.
-
-    Parameters
-    ----------
-    frame : pd.DataFrame
-        The group as the reader of the package gives it: a column
-        ``HEADING`` that says what each row is, and one column a heading.
-    group : str
-        The name of the group.
-    of_ags_3 : Mapping[str, Sequence[str]] or None
-        The rows of units of a file of version 3; None for another file.
-
-    Returns
-    -------
-    tuple[list[dict[str, str]], dict[str, str]]
-        The rows of data, each cell as written without the white space
-        around it, and the stated unit of each heading.
-
-    Raises
-    ------
-    AgsError
-        If the group has a row that is neither of units, of types nor of
-        data (a continuation line of version 3), or a row of units that is
-        not as long as its headings: the cells of such a group cannot be
-        told to their headings.
-    """
-    headings = [str(name) for name in frame.columns[1:]]
-    kinds = {str(kind) for kind in frame["HEADING"]}
-    if kinds - _KINDS_OF_ROW:
-        raise AgsError(
-            f"the group {group} has rows that are not read: "
-            f"{', '.join(sorted(kinds - _KINDS_OF_ROW))}"
-        )
-    if of_ags_3 is None:
-        stated = frame.loc[frame["HEADING"] == "UNIT", headings]
-        written = stated.iloc[0].tolist() if len(stated) else [""] * len(headings)
-    else:
-        written = list(of_ags_3.get(group, [""] * len(headings)))
-        if len(written) != len(headings):
-            raise AgsError(
-                f"the row of units of the group {group} is not as long as its headings"
-            )
-        # The mark stands where the unit of the first heading would.
-        written[0] = ""
-    units = {
-        heading: str(unit).strip()
-        for heading, unit in zip(headings, written, strict=True)
-    }
-    data = frame.loc[frame["HEADING"] == "DATA", headings]
-    rows = [
-        {
-            heading: str(cell).strip()
-            for heading, cell in zip(headings, row, strict=True)
-        }
-        for row in data.to_numpy().tolist()
-    ]
-    return rows, units
 
 
 def _depth_key(cell: str) -> float | str:
@@ -305,8 +199,8 @@ def read_tests(path: Path) -> list[AgsTest]:
         raise AgsError(f"{type(error).__name__}: {error}") from error
     if READINGS_GROUP not in tables:
         return []
-    of_ags_3 = _units_of_ags_3(path)
-    readings, units = _rows_and_units(tables[READINGS_GROUP], READINGS_GROUP, of_ags_3)
+    of_ags_3 = units_of_ags_3(path)
+    readings, units = rows_and_units(tables[READINGS_GROUP], READINGS_GROUP, of_ags_3)
     keys = next((keys for keys in _KEYS if set(keys) <= units.keys()), None)
     lacking = [heading for heading in (*READINGS, *PRESSURES) if heading not in units]
     if keys is None or lacking:
@@ -323,7 +217,7 @@ def read_tests(path: Path) -> list[AgsTest]:
 
     setups: dict[tuple[str, str], dict[str, str]] = {}
     if TESTS_GROUP in tables:
-        rows, units_of_a_test = _rows_and_units(
+        rows, units_of_a_test = rows_and_units(
             tables[TESTS_GROUP], TESTS_GROUP, of_ags_3
         )
         if not {location_heading, test_heading} <= units_of_a_test.keys():
@@ -341,7 +235,7 @@ def read_tests(path: Path) -> list[AgsTest]:
 
     worked_out: dict[tuple[str, str, float | str], dict[str, str] | None] = {}
     if REPORTED_GROUP in tables:
-        rows, units_worked_out = _rows_and_units(
+        rows, units_worked_out = rows_and_units(
             tables[REPORTED_GROUP], REPORTED_GROUP, of_ags_3
         )
         if not set(keys) <= units_worked_out.keys():
