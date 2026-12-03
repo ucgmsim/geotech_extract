@@ -150,17 +150,19 @@ def test_one_record_is_read_into_its_rows_and_its_unread_cells(source: Path) -> 
     read = supplemental_run.read_record(source / record_id, {"CPT_4_Raw02.csv": [0.8]})
 
     assert sorted(read) == ["findings", "record", "unread", "values"]
-    assert [row[:3] for row in read["values"]] == [
+    assert [list(row.values())[:3] for row in read["values"]] == [
         [record_id, "CPT_4_Raw01.csv", "0"],
         [record_id, "CPT_4_Raw02.csv", "0"],
     ]
+    # Each row holds the columns of its file, in their order.
     assert all(
-        len(row) == len(supplemental_run.VALUE_COLUMNS) for row in read["values"]
+        list(row) == list(supplemental_run.VALUE_COLUMNS) for row in read["values"]
     )
     assert all(
-        len(row) == len(supplemental_run.FINDING_COLUMNS) for row in read["findings"]
+        list(row) == list(supplemental_run.FINDING_COLUMNS) for row in read["findings"]
     )
-    record = dict(zip(supplemental_run.RECORD_COLUMNS, read["record"], strict=True))
+    record = read["record"]
+    assert list(record) == list(supplemental_run.RECORD_COLUMNS)
     # Two stated levels: the one of the file the trace was read from.
     assert record["nzgd_id"] == record_id
     assert record["groundwater_level"] == 1.8
@@ -340,9 +342,10 @@ def test_the_workbook_of_a_dilatometer_test_is_not_read(tmp_path: Path) -> None:
 
     read = supplemental_run.read_record(folder, {})
 
-    assert [(row[1], row[2], row[3]) for row in read["findings"]] == [
-        ("SCP_7_1.xlsx", "Test Information", supplemental.COLLAPSE_DEPTH)
-    ]
+    assert [
+        (row["file_name"], row["sheet_name"], row["quantity"])
+        for row in read["findings"]
+    ] == [("SCP_7_1.xlsx", "Test Information", supplemental.COLLAPSE_DEPTH)]
     assert read["unread"] == []
 
 

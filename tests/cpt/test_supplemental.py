@@ -18,6 +18,7 @@ from geotech_extract.cpt.supplemental import (
     TERMINATION_REASON,
     Finding,
 )
+from geotech_extract.result_files import FINDING_COLUMNS
 
 EMPTY = float("nan")
 
@@ -1728,3 +1729,26 @@ def test_a_predrill_told_under_the_other_testing_is_read() -> None:
         (1.25, labels.STATED),
     ]
     assert chosen is not None and chosen.value == 1.25
+
+
+def test_the_row_of_a_finding_has_the_columns_of_a_file_of_findings() -> None:
+    finding = supplemental.Finding(
+        "groundwater_level", None, "refused", "GWL", "dry", 3, 1, "not a number"
+    )
+
+    row = supplemental.finding_row("7", "CPT_7.csv", "Sheet1", finding)
+
+    assert list(row) == list(FINDING_COLUMNS)
+    assert list(row.values()) == [
+        "7",
+        "CPT_7.csv",
+        "Sheet1",
+        "groundwater_level",
+        None,
+        "refused",
+        "GWL",
+        "dry",
+        3,
+        1,
+        "not a number",
+    ]

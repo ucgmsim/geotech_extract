@@ -39,6 +39,7 @@ from geotech_extract.cpt.supplemental_labels import (
     TERMINATION_REASON,
     Label,
 )
+from geotech_extract.result_files import FINDING_COLUMNS
 
 if TYPE_CHECKING:
     # The choice among findings is also made where no file is read (the
@@ -58,6 +59,7 @@ __all__ = [
     "Reading",
     "Unread",
     "choose",
+    "finding_row",
     "read_grid",
     "read_sheet",
     "reason_of",
@@ -224,6 +226,37 @@ class Finding:
     row: int
     column: int
     note: str = ""
+
+
+def finding_row(
+    record_id: object, file_name: str, sheet_name: str | None, finding: Finding
+) -> dict[str, Any]:
+    """Give the row of a finding in a file of findings.
+
+    Parameters
+    ----------
+    record_id : object
+        The number of the record, as the stage writes it.
+    file_name : str
+        The name of the file the finding was read from.
+    sheet_name : str or None
+        The sheet, or the group of an AGS file, it was read from.
+    finding : Finding
+        The finding.
+
+    Returns
+    -------
+    dict[str, Any]
+        The row, with the columns of
+        :data:`geotech_extract.result_files.FINDING_COLUMNS`: the record,
+        the file, the sheet, then each field of the finding under its own
+        name. A missing value is None, which a file of findings writes as
+        an empty cell.
+    """
+    where = dict(
+        zip(FINDING_COLUMNS[:3], (record_id, file_name, sheet_name), strict=True)
+    )
+    return where | {name: getattr(finding, name) for name in FINDING_COLUMNS[3:]}
 
 
 @dataclass(frozen=True)

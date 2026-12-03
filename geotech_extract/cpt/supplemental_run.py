@@ -51,13 +51,12 @@ VALUE_COLUMNS = (
 )
 """The columns of the values of each sheet."""
 
+# The columns of each value of a record: its value, kind, count of
+# distinct values, file and value as written.
+_RECORD_PARTS = ("", "_kind", "_distinct", "_file", "_written")
 RECORD_COLUMNS = (
     "nzgd_id",
-    *(
-        f"{value}{part}"
-        for value in supplemental.VALUES
-        for part in ("", "_kind", "_distinct", "_file", "_written")
-    ),
+    *(f"{value}{part}" for value in supplemental.VALUES for part in _RECORD_PARTS),
 )
 """The columns of the values chosen for each record."""
 
@@ -127,12 +126,12 @@ def extract_supplemental_values(
         writing_text(findings_path) as findings_file,
         writing_text(record_values_path) as records_file,
     ):
-        values = csv.writer(values_file)
-        findings = csv.writer(findings_file)
-        of_records = csv.writer(records_file)
-        values.writerow(VALUE_COLUMNS)
-        findings.writerow(FINDING_COLUMNS)
-        of_records.writerow(RECORD_COLUMNS)
+        values = csv.DictWriter(values_file, fieldnames=VALUE_COLUMNS)
+        findings = csv.DictWriter(findings_file, fieldnames=FINDING_COLUMNS)
+        of_records = csv.DictWriter(records_file, fieldnames=RECORD_COLUMNS)
+        values.writeheader()
+        findings.writeheader()
+        of_records.writeheader()
         for read in reads:
             values.writerows(read["values"])
             findings.writerows(read["findings"])
@@ -232,16 +231,18 @@ def read_record(
     -------
     dict[str, Any]
         ``values``: a row of ``VALUE_COLUMNS`` for each sheet that gives a
-        value; ``findings``: a row of ``FINDING_COLUMNS`` for each finding;
-        ``record``: the row of ``RECORD_COLUMNS`` of the record; ``unread``:
+        value; ``findings``: a row of ``FINDING_COLUMNS`` for each finding
+        (see :func:`geotech_extract.cpt.supplemental.finding_row`);
+        ``record``: the row of ``RECORD_COLUMNS`` of the record (each row
+        a mapping of its columns to its cells); ``unread``:
         for each cell that was not understood the record, the file with its
         sheet, the label and the text. A file that cannot be read gives
         nothing: the CPT stage reports it. Nor does the workbook of another
         kind of test (a dilatometer's).
     """
     record_id = record_dir.name
-    values: list[list[Any]] = []
-    findings: list[list[Any]] = []
+    values: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     unread: list[tuple[str, str, str, str]] = []
     of_files: dict[str, list[Finding]] = {}
     for path in record_files(record_dir):
@@ -262,19 +263,7 @@ def read_record(
             reading = supplemental.read_sheet(sheet, traces.get(path.name, ()))
             of_file.extend(reading.findings)
             findings.extend(
-                [
-                    record_id,
-                    path.name,
-                    sheet.name,
-                    found.quantity,
-                    "" if found.value is None else found.value,
-                    found.kind,
-                    found.label,
-                    found.written,
-                    found.row,
-                    found.column,
-                    found.note,
-                ]
+                supplemental.finding_row(record_id, path.name, sheet.name, found)
                 for found in reading.findings
             )
             unread.extend(
@@ -282,13 +271,20 @@ def read_record(
                 for cell in reading.unread
             )
             of_sheet = _sheet_row(supplemental.choose({path.name: reading.findings}))
-            if any(cell != "" for cell in of_sheet):
-                values.append([record_id, path.name, sheet.name, *of_sheet])
+            if any(cell != "" for cell in of_sheet.values()):
+                values.append(
+                    {
+                        "nzgd_id": record_id,
+                        "file_name": path.name,
+                        "sheet_name": sheet.name,
+                        **of_sheet,
+                    }
+                )
     chosen = supplemental.choose(of_files, set(traces))
     return {
         "values": values,
         "findings": findings,
-        "record": [record_id, *_record_row(chosen)],
+        "record": {"nzgd_id": record_id, **_record_row(chosen)},
         "unread": unread,
     }
 
@@ -325,7 +321,7 @@ def _kind(choice: Choice | None) -> str:
     return "" if choice is None or choice.value is None else choice.kind
 
 
-def _sheet_row(chosen: Mapping[str, Choice | None]) -> list[float | str]:
+def _sheet_row(chosen: Mapping[str, Choice | None]) -> dict[str, float | str]:
     """Write the values chosen among the findings of one sheet.
 
     Parameters
@@ -336,26 +332,27 @@ def _sheet_row(chosen: Mapping[str, Choice | None]) -> list[float | str]:
 
     Returns
     -------
-    list[float or str]
-        The cells of ``VALUE_COLUMNS`` after the name of the sheet. The
-        groundwater level holds only a level that was measured, derived or
-        stated; an assumed or estimated level has columns of its own.
+    dict[str, float or str]
+        The cells of ``VALUE_COLUMNS`` after the name of the sheet, by
+        column. The groundwater level holds only a level that was measured,
+        derived or stated; an assumed or estimated level has columns of its
+        own.
     """
     reason = chosen[TERMINATION_REASON]
-    return [
-        "" if reason is None else reason.kind,
-        _value(chosen[GROUNDWATER_LEVEL]),
-        _kind(chosen[GROUNDWATER_LEVEL]),
-        _value(chosen[CONE_AREA_RATIO]),
-        _value(chosen[PREDRILL_DEPTH]),
-        _value(chosen[ASSUMED_GROUNDWATER_LEVEL]),
-        _kind(chosen[ASSUMED_GROUNDWATER_LEVEL]),
-        _value(chosen[COLLAPSE_DEPTH]),
-        "" if reason is None else reason.written,
-    ]
+    return {
+        "termination_reason": "" if reason is None else reason.kind,
+        "ground_water_level": _value(chosen[GROUNDWATER_LEVEL]),
+        "gwl_method": _kind(chosen[GROUNDWATER_LEVEL]),
+        "tip_net_area_ratio": _value(chosen[CONE_AREA_RATIO]),
+        "predrill_depth": _value(chosen[PREDRILL_DEPTH]),
+        "assumed_ground_water_level": _value(chosen[ASSUMED_GROUNDWATER_LEVEL]),
+        "assumed_gwl_method": _kind(chosen[ASSUMED_GROUNDWATER_LEVEL]),
+        "collapse_depth": _value(chosen[COLLAPSE_DEPTH]),
+        "termination_reason_as_written": "" if reason is None else reason.written,
+    }
 
 
-def _record_row(chosen: Mapping[str, Choice | None]) -> list[float | int | str]:
+def _record_row(chosen: Mapping[str, Choice | None]) -> dict[str, float | int | str]:
     """Write the values chosen for a record.
 
     Parameters
@@ -366,22 +363,25 @@ def _record_row(chosen: Mapping[str, Choice | None]) -> list[float | int | str]:
 
     Returns
     -------
-    list[float or int or str]
-        The cells of ``RECORD_COLUMNS`` after the number of the record: of
-        each value the value, its kind, the count of distinct values, the
-        file and the value as written.
+    dict[str, float or int or str]
+        The cells of ``RECORD_COLUMNS`` after the number of the record, by
+        column: of each value the value, its kind, the count of distinct
+        values, the file and the value as written.
     """
-    row: list[float | int | str] = []
+    row: dict[str, float | int | str] = {}
     for value in supplemental.VALUES:
         choice = chosen[value]
-        if choice is None:
-            row += ["", "", "", "", ""]
-        else:
-            row += [
+        cells = (
+            ("", "", "", "", "")
+            if choice is None
+            else (
                 _value(choice),
                 choice.kind,
                 choice.distinct,
                 choice.file,
                 choice.written,
-            ]
+            )
+        )
+        for part, cell in zip(_RECORD_PARTS, cells, strict=True):
+            row[f"{value}{part}"] = cell
     return row
