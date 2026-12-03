@@ -16,7 +16,8 @@ from geotech_extract.cli import app
 from geotech_extract.config import load_config
 from geotech_extract.db import schema
 from geotech_extract.dilatometer import setup as dilatometer_setup
-from geotech_extract.pipeline import Layout, PipelineError
+from geotech_extract.errors import PipelineError
+from geotech_extract.pipeline import Layout
 from geotech_extract.workspace import Workspace
 from tests import synthetic_workspace
 from tests.cpt import synthetic as cpt_files

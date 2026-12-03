@@ -17,6 +17,7 @@ from typing import Any
 
 from geotech_extract import parameters
 from geotech_extract.config import ConfigError, RunConfig
+from geotech_extract.errors import PipelineError
 from geotech_extract.locks import hold
 from geotech_extract.logs import say
 from geotech_extract.sql import connect_read_only
@@ -30,10 +31,6 @@ _MODEL_KEYS = (
     "nlm_2025_gw_std",
     "foster_2019_vs30",
 )
-
-
-class PipelineError(RuntimeError):
-    """Raised when a step cannot run or does not finish its work."""
 
 
 @dataclass(frozen=True)

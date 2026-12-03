@@ -19,6 +19,7 @@ import geotech_extract
 from geotech_extract import pipeline
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
+from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
@@ -292,7 +293,7 @@ def _run_step(
         ConfigError,
         WorkspaceLockedError,
         LockHeldError,
-        pipeline.PipelineError,
+        PipelineError,
         SyncStop,
     ) as error:
         typer.echo(redact(f"Error: {error}"), err=True)

@@ -17,9 +17,10 @@ import geotech_extract
 from geotech_extract import locks, pipeline
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.db.registry import Registry
+from geotech_extract.errors import PipelineError
 from geotech_extract.inputs import InputError
 from geotech_extract.locks import LockHeldError
-from geotech_extract.pipeline import Layout, PipelineError
+from geotech_extract.pipeline import Layout
 from geotech_extract.sync.layout import source_layout
 from geotech_extract.workspace import Workspace
 from tests.dilatometer import synthetic as dilatometer_files
