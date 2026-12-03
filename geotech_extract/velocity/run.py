@@ -14,6 +14,7 @@ from typing import Any
 
 import pandas as pd
 
+from geotech_extract.db.shape import AGS_FILE, FILE_OF_THE_INVESTIGATION
 from geotech_extract.dilatometer import ags
 from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
 from geotech_extract.fileio import atomic_path
@@ -29,8 +30,10 @@ from geotech_extract.velocity.profiles import (
     velocity_columns,
 )
 
-FILE_OF_THE_INVESTIGATION = "file of the investigation"
-AGS_FILE = "AGS file"
+ACCEPTED = "accepted"
+"""The decision on a velocity column that is a profile of the record."""
+REJECTED = "rejected"
+"""The decision on one that is not."""
 
 COLUMN_REPORT_COLUMNS = (
     "nzgd_id",
@@ -214,7 +217,7 @@ def _ags_profiles(
             row
             | {
                 "sheet_name": ags.READINGS_GROUP,
-                "decision": "rejected",
+                "decision": REJECTED,
                 "reason": HEADER_NOT_KNOWN,
                 "source_note": str(error),
             }
@@ -261,7 +264,7 @@ def _ags_profiles(
             | _report_cells(column)
             | {
                 "sheet_name": ags.READINGS_GROUP,
-                "decision": "accepted" if reason is None else "rejected",
+                "decision": ACCEPTED if reason is None else REJECTED,
                 "reason": reason,
                 "sounding_match": match,
                 "source_kind": AGS_FILE,
@@ -352,7 +355,7 @@ def record_profiles(
                     "sheet_name": sheet_name,
                     "column_number": column.column_index + 1,
                     "header_row": column.header_row + 1,
-                    "decision": "accepted" if reason is None else "rejected",
+                    "decision": ACCEPTED if reason is None else REJECTED,
                     "reason": reason,
                     "sounding_match": match,
                     "source_kind": FILE_OF_THE_INVESTIGATION,
@@ -380,7 +383,7 @@ def record_profiles(
                 for reading in column.readings
             )
     has_a_shear_wave_profile = any(
-        line["decision"] == "accepted" and line["wave_type"] == "S" for line in report
+        line["decision"] == ACCEPTED and line["wave_type"] == "S" for line in report
     )
     if record_type == DILATOMETER and not has_a_shear_wave_profile:
         for path in sorted(record_dir.iterdir()):

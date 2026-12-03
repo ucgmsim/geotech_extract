@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from geotech_extract.cpt import grids, supplemental
-from geotech_extract.cpt.record import record_files
+from geotech_extract.cpt.record import TRACE, record_files
 from geotech_extract.cpt.run import cpt_record_dirs
 from geotech_extract.cpt.supplemental import (
     ASSUMED_GROUNDWATER_LEVEL,
@@ -78,8 +78,6 @@ RECORD_COLUMNS = (
 UNREAD_COLUMNS = ("records", "cells", "under_label", "text", "examples")
 """The columns of the report of the cells that were not understood."""
 
-# The outcome of a sheet in the report of the CPT stage that gave a trace.
-_TRACE = "trace"
 # How many records are named as examples of a cell that was not understood.
 _EXAMPLES = 3
 # The cells that were not understood are counted with their numbers as "#".
@@ -186,7 +184,7 @@ def _traces(sheets_path: Path) -> dict[str, dict[str, list[float]]]:
     files: dict[str, dict[str, list[float]]] = {}
     with sheets_path.open(newline="", encoding="utf-8") as stream:
         for row in csv.DictReader(stream):
-            if row["outcome"] == _TRACE:
+            if row["outcome"] == TRACE:
                 ends = files.setdefault(row["nzgd_id"], {}).setdefault(
                     row["file_name"], []
                 )

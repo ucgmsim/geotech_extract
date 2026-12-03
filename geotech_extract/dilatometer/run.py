@@ -31,6 +31,7 @@ from typing import Any
 
 import pandas as pd
 
+from geotech_extract.db.shape import AGS_FILE, FILE_OF_THE_INVESTIGATION
 from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
 from geotech_extract.fileio import atomic_path
@@ -38,9 +39,6 @@ from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.records import DILATOMETER
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
-
-FILE_OF_THE_INVESTIGATION = "file of the investigation"
-AGS_FILE = "AGS file"
 
 AGS = "AGS"
 """The layout of a test that was read from an AGS file."""

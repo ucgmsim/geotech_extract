@@ -9,6 +9,7 @@ from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.inputs import InputError, read_as_text
+from geotech_extract.velocity.run import ACCEPTED
 
 _PROFILE_KEY = [
     "nzgd_id",
@@ -105,7 +106,7 @@ def load(
         report row counts, as when the two files are not from the same run.
     """
     report = read_as_text(columns_path, OF_A_PROFILE, "velocity", whole=_WHOLE_NUMBERS)
-    profiles = report[report["decision"] == "accepted"]
+    profiles = report[report["decision"] == ACCEPTED]
     unknown = sorted({int(n) for n in profiles["nzgd_id"]} - set(records))
     if unknown:
         raise InputError(

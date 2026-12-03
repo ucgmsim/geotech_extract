@@ -173,9 +173,26 @@ def read_sheets(path: Path) -> list[Sheet]:
     except sheets.UnreadableFileError as error:
         raise NotReadError("unreadable_file", str(error)) from error
     return [
-        _sheet(name.replace("-", "_"), _with_decimal_points(grid))
+        _sheet(stored_sheet_name(name), _with_decimal_points(grid))
         for name, grid in grids.items()
     ]
+
+
+def stored_sheet_name(name: str) -> str:
+    """Write the name of a worksheet as the sheets of a CPT record are named.
+
+    Parameters
+    ----------
+    name : str
+        The name of a worksheet, as its workbook has it.
+
+    Returns
+    -------
+    str
+        The name with every hyphen as an underscore: ``CPT-01`` is
+        ``CPT_01``.
+    """
+    return name.replace("-", "_")
 
 
 def _sheet(name: str, grid: list[list[Any]]) -> Sheet:

@@ -31,6 +31,7 @@ from geotech_extract.db.registry import Registry, RegistryError
 from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.fileio import atomic_path
 from geotech_extract.inputs import columns_of
+from geotech_extract.velocity.run import ACCEPTED
 
 
 @dataclass(frozen=True)
@@ -173,7 +174,7 @@ def records_with_data(inputs: Inputs) -> set[int]:
     found |= _numbers(inputs.findings) | _numbers(inputs.groundwater_readings)
     found |= _numbers(inputs.dilatometer_tests) | _numbers(inputs.dilatometer_findings)
     columns = pd.read_csv(inputs.velocity_columns, dtype=str, keep_default_na=False)
-    accepted = columns[columns["decision"] == "accepted"]["nzgd_id"]
+    accepted = columns[columns["decision"] == ACCEPTED]["nzgd_id"]
     return found | {int(float(number)) for number in accepted if number}
 
 

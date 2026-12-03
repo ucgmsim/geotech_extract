@@ -110,6 +110,16 @@ def test_a_workbook_gives_a_sheet_for_each_worksheet(tmp_path: Path) -> None:
     assert first_sheet.grid == [["Depth (m)", "qc (MPa)"], [0.01, 1.5]]
 
 
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [("CPT-01", "CPT_01"), ("A-B-C", "A_B_C"), ("CPT 01", "CPT 01"), ("", "")],
+)
+def test_every_hyphen_of_the_name_of_a_sheet_is_stored_as_an_underscore(
+    name: str, stored: str
+) -> None:
+    assert grids.stored_sheet_name(name) == stored
+
+
 def test_text_in_a_file_named_as_a_workbook_is_read_as_text(tmp_path: Path) -> None:
     text = synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0))
 

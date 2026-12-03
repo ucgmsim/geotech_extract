@@ -16,6 +16,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from geotech_extract.cpt.grids import stored_sheet_name
+from geotech_extract.cpt.record import TRACE
 from geotech_extract.db import shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError, columns_of
@@ -97,7 +99,7 @@ def as_stored(sheet_name: object) -> str:
     """
     if sheet_name is None or (isinstance(sheet_name, float) and math.isnan(sheet_name)):
         return ""
-    return str(sheet_name).replace("-", "_")
+    return stored_sheet_name(str(sheet_name))
 
 
 def _given(value: object) -> Any:
@@ -296,7 +298,7 @@ def load(
         for key, row in _by_sheet(
             sheets_path, ("outcome", *_SOURCE_COLUMNS.values()), "cpt-traces"
         ).items()
-        if _given(row.get("outcome")) == "trace"
+        if _given(row.get("outcome")) == TRACE
     }
     values = _by_sheet(sheet_values_path, _VALUE_COLUMNS.values(), "cpt-supplemental")
     for number, file, sheet, trace in _traces(trace_dir):
