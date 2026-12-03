@@ -35,7 +35,7 @@ _VELOCITY_KEYS = (
     "s_wave_bounds_m_per_s",
     "p_wave_bounds_m_per_s",
 )
-_VS30_KEYS = (
+_VS30_NUMBER_KEYS = (
     "default_water_depth_cpt_m",
     "default_water_depth_borehole_m",
     "default_net_area_ratio",
@@ -45,6 +45,10 @@ _VS30_KEYS = (
     "max_n_value",
     "spt_stress_depth_offset_m",
     "profile_ln_stddev",
+)
+_VS30_KEYS = (
+    *_VS30_NUMBER_KEYS,
+    "vs_bounds_m_per_s",
     "min_readings",
     "soil_unit_weights_kn_per_m3",
 )
@@ -170,6 +174,10 @@ class Vs30Parameters:
     profile_ln_stddev : float
         The standard deviation of the natural logarithm of Vs30 given to a
         profile of estimates.
+    vs_bounds_m_per_s : tuple[float, float]
+        The smallest and the largest Vs, in metres per second, that a
+        correlation may give at a reading or a test for it to be used: a
+        value outside them is left out of the profile, as no velocity.
     min_readings : int
         The fewest readings with which a sounding or a borehole is estimated.
     soil_unit_weights_kn_per_m3 : Mapping[str, tuple[float, float]]
@@ -186,6 +194,7 @@ class Vs30Parameters:
     max_n_value: float
     spt_stress_depth_offset_m: float
     profile_ln_stddev: float
+    vs_bounds_m_per_s: tuple[float, float]
     min_readings: int
     soil_unit_weights_kn_per_m3: Mapping[str, tuple[float, float]]
 
@@ -400,6 +409,44 @@ def _number(table: Mapping[str, Any], key: str) -> float:
     return float(value)
 
 
+def _vs_bounds(value: Any, path: str) -> tuple[float, float]:
+    """Read the bounds of the velocities taken from a correlation.
+
+    Parameters
+    ----------
+    value : Any
+        The value of ``vs_bounds_m_per_s``.
+    path : str
+        The dotted path of the key, for the error message.
+
+    Returns
+    -------
+    tuple[float, float]
+        The lower and the upper bound, in m/s.
+
+    Raises
+    ------
+    ConfigError
+        If the value is not two finite numbers (a true or false is not one),
+        the lower above 0 and below the upper.
+    """
+    if not (
+        isinstance(value, list | tuple)
+        and len(value) == 2
+        and all(
+            isinstance(bound, int | float)
+            and not isinstance(bound, bool)
+            and math.isfinite(bound)
+            for bound in value
+        )
+        and 0 < value[0] < value[1]
+    ):
+        raise ConfigError(
+            f"{path} must be two finite numbers above 0, the lower then the upper"
+        )
+    return float(value[0]), float(value[1])
+
+
 def _unit_weights(table: Mapping[str, Any]) -> dict[str, tuple[float, float]]:
     """Check the unit weights of the soil types.
 
@@ -481,9 +528,10 @@ def vs30_parameters(parameters: Mapping[str, Any]) -> Vs30Parameters:
     ------
     ConfigError
         If the ``vs30`` table is absent, has a missing or an unknown key, a
-        value that is not a number or is out of its range, or unit weights
-        that are not two positive numbers for each soil type the database
-        allows.
+        value that is not a number or is out of its range, velocity bounds
+        that are not two finite numbers above 0 with the lower first, or
+        unit weights that are not two positive numbers for each soil type the
+        database allows.
     """
     path = "parameters.vs30"
     table = _checked_table(parameters, "vs30", path, _VS30_KEYS)
@@ -493,7 +541,7 @@ def vs30_parameters(parameters: Mapping[str, Any]) -> Vs30Parameters:
         f"{path}.soil_unit_weights_kn_per_m3",
         None,
     )
-    numbers = {key: _number(table, key) for key in _VS30_KEYS[:-2]}
+    numbers = {key: _number(table, key) for key in _VS30_NUMBER_KEYS}
     for key in ("default_water_depth_cpt_m", "default_water_depth_borehole_m"):
         if numbers[key] < 0:
             raise ConfigError(f"{path}.{key} must be 0 or more")
@@ -522,6 +570,9 @@ def vs30_parameters(parameters: Mapping[str, Any]) -> Vs30Parameters:
     ):
         raise ConfigError(f"{path}.min_readings must be a whole number, 1 or more")
     return Vs30Parameters(
+        vs_bounds_m_per_s=_vs_bounds(
+            table["vs_bounds_m_per_s"], f"{path}.vs_bounds_m_per_s"
+        ),
         min_readings=min_readings,
         soil_unit_weights_kn_per_m3=_unit_weights(unit_weights),
         **numbers,

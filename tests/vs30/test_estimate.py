@@ -1,0 +1,1181 @@
+import copy
+import dataclasses
+import itertools
+import math
+import warnings
+from collections.abc import Generator
+from contextlib import contextmanager
+from types import MappingProxyType
+from typing import Any
+
+import numpy as np
+import pytest
+
+from geotech_extract import parameters
+from geotech_extract.config import load_defaults
+from geotech_extract.parameters import Vs30Parameters
+from geotech_extract.vs30 import cone, estimate, inputs, spt, spt_correlations
+from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
+from geotech_extract.vs30.estimate import (
+    BOREHOLE,
+    CPT,
+    ESTIMATED,
+    FAILED,
+    NO_PORE_PRESSURE,
+    NOT_ELIGIBLE,
+    Estimate,
+    InputRow,
+    estimates_of_a_borehole,
+    estimates_of_a_sounding,
+)
+from geotech_extract.vs30.inputs import SptTest
+from geotech_extract.vs30.profile import (
+    BOORE_2004,
+    BOORE_2011,
+    DIRECT,
+    VS30_METHODS,
+    vs30_of,
+)
+from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
+from tests.vs30.making import borehole_of, soil_log, sounding_of, uniform_sounding
+
+# The package's defaults (resources/defaults.toml): Foster et al. (2019)'s 0.2
+# (the audit, section 20), two usable readings, and the bounds of a measured
+# S-wave velocity.
+PROFILE_LN_STDDEV = 0.2
+MIN_READINGS = 2
+VS_BOUNDS_M_PER_S = (10.0, 5000.0)
+
+FEWER_THAN_2 = "fewer than 2 usable readings"
+DOES_NOT_REACH_30_M = "the profile does not reach 30 m"
+REACHES_30_M = "the profile reaches 30 m"
+SHALLOWER_THAN_10_M = "the profile is shallower than 10 m"
+SHALLOWER_THAN_5_M = "the profile is shallower than 5 m"
+
+# A sounding of a stiff silty sand: Vs by every correlation is finite and
+# within the bounds at every reading (checked where a test relies on it).
+QC_MPA, FS_MPA, U2_MPA = 3.0, 0.03, 0.2
+WATER_M = 1.0
+
+# Brandenberg et al. (2010), Table 4.1 (the audit, section 12): b0, b1, b2 of
+# ln Vs = b0 + b1 ln N60 + b2 ln s'v.
+BRANDENBERG_SAND = (4.045, 0.096, 0.236)
+BRANDENBERG_CLAY = (3.996, 0.230, 0.164)
+# Kwak et al. (2015), Table 3, p. 1922 (the audit, section 13): b0, b1, b2 for
+# 1 <= N < 50; b0, b2 for N >= 50, a refusal (b1 = 0).
+KWAK_SAND = (3.913, 0.167, 0.216)
+KWAK_CLAY = (4.119, 0.209, 0.165)
+KWAK_SAND_REFUSAL = (4.510, 0.274)
+KWAK_CLAY_REFUSAL = (4.549, 0.257)
+
+# The stress of an SPT test is taken one foot below its depth
+# (spt_stress_depth_offset_m; the audit, section 15).
+OFFSET_M = 0.3048
+
+# Six tests in sand over clay: a refusal in the sand; in the clay an N of 45,
+# whose N60 is above 50, and an N of 55.
+SAND_OVER_CLAY_TESTS = (
+    SptTest(1.5, 8.0, None),
+    SptTest(3.0, 12.0, None),
+    SptTest(4.5, None, "refused after 30 blows"),
+    SptTest(6.0, 6.0, ""),
+    SptTest(7.5, 45.0, None),
+    SptTest(10.5, 55.0, None),
+)
+
+# Four tests of a borehole with no log, and their rod factors by depth (Youd
+# and Idriss 2001, Table 2; the audit, section 14).
+NO_LOG_TESTS = (
+    SptTest(1.5, 10.0, None),
+    SptTest(3.0, 15.0, None),
+    SptTest(6.0, 20.0, None),
+    SptTest(10.5, 25.0, None),
+)
+NO_LOG_ROD_FACTORS = (0.75, 0.8, 0.95, 1.0)
+
+
+@pytest.fixture
+def params() -> Vs30Parameters:
+    return parameters.vs30_parameters(copy.deepcopy(load_defaults()["parameters"]))
+
+
+@contextmanager
+def no_warning() -> Generator[None]:
+    """Turn every warning, and every floating-point error of numpy, into an error."""
+    with warnings.catch_warnings(), np.errstate(all="raise"):
+        warnings.simplefilter("error")
+        yield
+
+
+def state_of(
+    readings: dict[str, np.ndarray],
+    *,
+    water_depth_m: float = WATER_M,
+    net_area_ratio: float = 0.8,
+) -> cone.ConeState:
+    return cone.cone_state(
+        **readings, net_area_ratio=net_area_ratio, water_depth_m=water_depth_m
+    )
+
+
+def expected_of(
+    vs_method: str, depth_m: np.ndarray, vs_m_per_s: np.ndarray
+) -> tuple[Estimate, ...]:
+    """The three rows of a correlation whose profile is given, by vs30_of.
+
+    Every Vs given is NaN or within the bounds.
+    """
+    depth_m = np.asarray(depth_m, dtype=float)
+    vs_m_per_s = np.asarray(vs_m_per_s, dtype=float)
+    has_vs = np.isfinite(vs_m_per_s)
+    used = int(np.count_nonzero(has_vs))
+    deepest = float(np.max(depth_m[has_vs])) if used else None
+    # A Vs30 with a reason has no value: its row is not eligible.
+    return tuple(
+        Estimate(
+            vs_method,
+            vs30.method,
+            ESTIMATED if vs30.reason is None else NOT_ELIGIBLE,
+            vs30.reason,
+            vs30.vs30_m_per_s,
+            vs30.ln_stddev,
+            deepest,
+            used,
+        )
+        for vs30 in vs30_of(
+            depth_m,
+            vs_m_per_s,
+            profile_ln_stddev=PROFILE_LN_STDDEV,
+            min_readings=MIN_READINGS,
+        )
+    )
+
+
+def rows_of(estimates: tuple[Estimate, ...], vs_method: str) -> tuple[Estimate, ...]:
+    return tuple(row for row in estimates if row.vs_method == vs_method)
+
+
+def by_method(rows: tuple[Estimate, ...]) -> dict[str, Estimate]:
+    return {row.vs30_method: row for row in rows}
+
+
+def assert_close(actual: tuple[Estimate, ...], expected: tuple[Estimate, ...]) -> None:
+    """The rows are equal, but for their values of Vs30 and its standard
+    deviation, which agree to a relative 1e-9 (a profile computed by hand)."""
+    assert len(actual) == len(expected)
+    for got, want in zip(actual, expected, strict=True):
+        for field in dataclasses.fields(Estimate):
+            got_value = getattr(got, field.name)
+            want_value = getattr(want, field.name)
+            if field.name in ("vs30_m_per_s", "ln_stddev") and want_value is not None:
+                assert got_value == pytest.approx(want_value, rel=1e-9), field.name
+            else:
+                assert got_value == want_value, field.name
+
+
+def within_bounds(vs_m_per_s: np.ndarray) -> bool:
+    lower, upper = VS_BOUNDS_M_PER_S
+    return bool(
+        np.all(np.isfinite(vs_m_per_s) & (vs_m_per_s >= lower) & (vs_m_per_s <= upper))
+    )
+
+
+# --- soundings ---------------------------------------------------------------
+
+
+def test_a_sounding_gives_21_rows_one_for_every_correlation_and_method(
+    params: Vs30Parameters,
+) -> None:
+    sounding = sounding_of(
+        uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0), measured_water_depth_m=WATER_M
+    )
+
+    _, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert len(estimates) == 21
+    assert [(row.vs_method, row.vs30_method) for row in estimates] == list(
+        itertools.product(CONE_CORRELATIONS, VS30_METHODS)
+    )
+
+
+def test_a_sounding_to_12_m_is_estimated_by_both_boore_methods_for_every_correlation(
+    params: Vs30Parameters,
+) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    state = state_of(readings)
+
+    with no_warning():
+        _, estimates = estimates_of_a_sounding(sounding, params)
+
+    for name, correlation in CONE_CORRELATIONS.items():
+        vs_m_per_s = correlation(state)
+        assert within_bounds(vs_m_per_s), name
+        rows = rows_of(estimates, name)
+        assert rows == expected_of(name, state.depth_m, vs_m_per_s)
+        methods = by_method(rows)
+        assert methods[DIRECT].outcome == NOT_ELIGIBLE
+        assert methods[DIRECT].reason == DOES_NOT_REACH_30_M
+        assert methods[BOORE_2004].outcome == ESTIMATED
+        assert methods[BOORE_2011].outcome == ESTIMATED
+        assert all(row.readings_used == 24 for row in rows)
+        assert all(row.profile_depth_m == 12.0 for row in rows)
+
+
+def test_a_sounding_with_no_pore_pressure_has_no_estimate_by_robertson_2009_alone(
+    params: Vs30Parameters,
+) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, math.nan, 12.0)
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    state = state_of(readings)
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row.readings_used == 24
+    assert row.readings_without_pore_pressure == row.readings_used
+    assert rows_of(estimates, "robertson_2009") == tuple(
+        Estimate(
+            "robertson_2009",
+            method,
+            NOT_ELIGIBLE,
+            NO_PORE_PRESSURE,
+            None,
+            None,
+            None,
+            0,
+        )
+        for method in VS30_METHODS
+    )
+    for name, correlation in CONE_CORRELATIONS.items():
+        if name == "robertson_2009":
+            continue
+        rows = rows_of(estimates, name)
+        assert rows == expected_of(name, state.depth_m, correlation(state))
+        assert by_method(rows)[BOORE_2004].outcome == ESTIMATED
+        assert by_method(rows)[BOORE_2011].outcome == ESTIMATED
+
+
+def test_robertson_2009_takes_the_readings_with_a_pore_pressure_where_some_have_one(
+    params: Vs30Parameters,
+) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    readings["u2_mpa"][:12] = math.nan
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    state = state_of(readings)
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row.readings_without_pore_pressure == 12
+    rows = rows_of(estimates, "robertson_2009")
+    assert rows == expected_of(
+        "robertson_2009", state.depth_m, CONE_CORRELATIONS["robertson_2009"](state)
+    )
+    assert all(row.readings_used == 12 for row in rows)
+    assert by_method(rows)[BOORE_2011].outcome == ESTIMATED
+
+
+def test_a_pore_pressure_on_a_reading_left_out_does_not_count(
+    params: Vs30Parameters,
+) -> None:
+    # The one reading with a u2 has no qc, so no reading kept has a u2.
+    readings = uniform_sounding(QC_MPA, FS_MPA, math.nan, 12.0)
+    readings["u2_mpa"][5] = U2_MPA
+    readings["qc_mpa"][5] = math.nan
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row.readings_used == 23
+    assert row.readings_left_out == 1
+    assert row.readings_without_pore_pressure == 23
+    assert {row.reason for row in rows_of(estimates, "robertson_2009")} == {
+        NO_PORE_PRESSURE
+    }
+
+
+def test_a_sounding_to_31_m_is_estimated_directly(params: Vs30Parameters) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 31.0)
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    state = state_of(readings)
+
+    with no_warning():
+        _, estimates = estimates_of_a_sounding(sounding, params)
+
+    for name, correlation in CONE_CORRELATIONS.items():
+        vs_m_per_s = correlation(state)
+        assert within_bounds(vs_m_per_s), name
+        rows = rows_of(estimates, name)
+        assert rows == expected_of(name, state.depth_m, vs_m_per_s)
+        methods = by_method(rows)
+        assert methods[DIRECT].outcome == ESTIMATED
+        assert methods[DIRECT].ln_stddev == PROFILE_LN_STDDEV
+        assert methods[BOORE_2004].reason == REACHES_30_M
+        assert methods[BOORE_2011].reason == REACHES_30_M
+        assert methods[DIRECT].profile_depth_m == 31.0
+
+
+def test_a_sounding_to_4_m_has_no_estimate_and_each_method_says_why(
+    params: Vs30Parameters,
+) -> None:
+    sounding = sounding_of(
+        uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 4.0), measured_water_depth_m=WATER_M
+    )
+
+    with no_warning():
+        _, estimates = estimates_of_a_sounding(sounding, params)
+
+    reasons = {
+        DIRECT: DOES_NOT_REACH_30_M,
+        BOORE_2004: SHALLOWER_THAN_10_M,
+        BOORE_2011: SHALLOWER_THAN_5_M,
+    }
+    assert len(estimates) == 21
+    for row in estimates:
+        assert row.outcome == NOT_ELIGIBLE
+        assert row.reason == reasons[row.vs30_method]
+        assert row.vs30_m_per_s is None
+        assert row.ln_stddev is None
+        assert row.readings_used == 8
+        assert row.profile_depth_m == 4.0
+
+
+def test_a_sounding_of_one_reading_has_too_few_readings(params: Vs30Parameters) -> None:
+    sounding = sounding_of(
+        uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 0.5), measured_water_depth_m=WATER_M
+    )
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row.readings_used == 1
+    assert row.deepest_reading_m == 0.5
+    assert len(estimates) == 21
+    assert {(row.outcome, row.reason) for row in estimates} == {
+        (NOT_ELIGIBLE, FEWER_THAN_2)
+    }
+    assert {row.readings_used for row in estimates} == {1}
+
+
+@pytest.mark.parametrize(
+    "readings",
+    [
+        {
+            "depth_m": np.array([0.0, 0.5, 1.0, -1.0]),
+            "qc_mpa": np.array([3.0, math.nan, 3.0, 3.0]),
+            "fs_mpa": np.array([0.03, 0.03, math.inf, 0.03]),
+            "u2_mpa": np.full(4, 0.2),
+        },
+        {
+            "depth_m": np.empty(0),
+            "qc_mpa": np.empty(0),
+            "fs_mpa": np.empty(0),
+            "u2_mpa": np.empty(0),
+        },
+    ],
+    ids=["none usable", "none at all"],
+)
+def test_a_sounding_with_no_usable_reading_has_no_state_and_skips_not_encountered(
+    params: Vs30Parameters, readings: dict[str, np.ndarray]
+) -> None:
+    sounding = sounding_of(
+        readings,
+        cpt_id=3,
+        record_id=30,
+        water_not_encountered=True,
+        modelled_water_depth_m=3.0,
+    )
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row == InputRow(
+        test_kind=CPT,
+        test_id=3,
+        record_id=30,
+        water_depth_m=3.0,
+        water_depth_origin=inputs.MODEL,
+        net_area_ratio=0.8,
+        net_area_ratio_origin=inputs.DEFAULT,
+        hammer_energy_ratio_percent=None,
+        hammer_energy_ratio_origin=None,
+        borehole_diameter_mm=None,
+        borehole_diameter_origin=None,
+        readings_used=0,
+        readings_left_out=readings["depth_m"].size,
+        readings_with_default_unit_weight=0,
+        readings_without_pore_pressure=0,
+        deepest_reading_m=None,
+        tests_refused=None,
+        tests_with_n_50_or_more=None,
+        tests_with_n_zero=None,
+        tests_unusable=None,
+        tests_in_other_soil=None,
+        tests_in_layer_of_several_soils=None,
+        tests_outside_the_log=None,
+        has_soil_log=None,
+    )
+    assert estimates == tuple(
+        Estimate(name, method, NOT_ELIGIBLE, FEWER_THAN_2, None, None, None, 0)
+        for name, method in itertools.product(CONE_CORRELATIONS, VS30_METHODS)
+    )
+
+
+# The deepest reading given (13 m) has no qc: water not encountered lies just
+# below the deepest reading kept, 12 m.
+@pytest.mark.parametrize(
+    ("water", "water_depth_m", "origin"),
+    [
+        (
+            {
+                "measured_water_depth_m": 1.5,
+                "assumed_water_depth_m": 2.5,
+                "water_not_encountered": True,
+                "modelled_water_depth_m": 3.5,
+            },
+            1.5,
+            inputs.MEASURED,
+        ),
+        (
+            {
+                "assumed_water_depth_m": 2.5,
+                "water_not_encountered": True,
+                "modelled_water_depth_m": 3.5,
+            },
+            2.5,
+            inputs.ASSUMED,
+        ),
+        (
+            {"water_not_encountered": True, "modelled_water_depth_m": 3.5},
+            12.0 + 0.01,
+            inputs.NOT_ENCOUNTERED,
+        ),
+        ({"modelled_water_depth_m": 3.5}, 3.5, inputs.MODEL),
+        ({}, 1.0, inputs.DEFAULT),
+    ],
+    ids=["measured", "assumed", "not encountered", "model", "default"],
+)
+def test_the_input_row_of_a_sounding_for_each_water_origin(
+    params: Vs30Parameters,
+    water: dict[str, Any],
+    water_depth_m: float,
+    origin: str,
+) -> None:
+    readings = {
+        name: np.append(values, 13.0 if name == "depth_m" else values[0])
+        for name, values in uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0).items()
+    }
+    readings["qc_mpa"][-1] = math.nan
+    sounding = sounding_of(readings, cpt_id=7, record_id=70, **water)
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row == InputRow(
+        test_kind=CPT,
+        test_id=7,
+        record_id=70,
+        water_depth_m=water_depth_m,
+        water_depth_origin=origin,
+        net_area_ratio=0.8,
+        net_area_ratio_origin=inputs.DEFAULT,
+        hammer_energy_ratio_percent=None,
+        hammer_energy_ratio_origin=None,
+        borehole_diameter_mm=None,
+        borehole_diameter_origin=None,
+        readings_used=24,
+        readings_left_out=1,
+        readings_with_default_unit_weight=0,
+        readings_without_pore_pressure=0,
+        deepest_reading_m=12.0,
+        tests_refused=None,
+        tests_with_n_50_or_more=None,
+        tests_with_n_zero=None,
+        tests_unusable=None,
+        tests_in_other_soil=None,
+        tests_in_layer_of_several_soils=None,
+        tests_outside_the_log=None,
+        has_soil_log=None,
+    )
+    # The estimates were made with that depth of the water.
+    state = state_of(readings, water_depth_m=water_depth_m)
+    for name in ("robertson_2009", "hegazy_mayne_2006"):
+        assert rows_of(estimates, name) == expected_of(
+            name, state.depth_m, CONE_CORRELATIONS[name](state)
+        )
+
+
+@pytest.mark.parametrize(
+    ("of_the_file", "ratio", "origin"),
+    [
+        (0.7, 0.7, inputs.FROM_THE_FILE),
+        (1.5, 0.8, inputs.DEFAULT),
+        (None, 0.8, inputs.DEFAULT),
+    ],
+)
+def test_a_sounding_takes_the_net_area_ratio_chosen(
+    params: Vs30Parameters, of_the_file: float | None, ratio: float, origin: str
+) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    sounding = sounding_of(
+        readings, net_area_ratio=of_the_file, measured_water_depth_m=WATER_M
+    )
+
+    row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert (row.net_area_ratio, row.net_area_ratio_origin) == (ratio, origin)
+    state = state_of(readings, net_area_ratio=ratio)
+    assert rows_of(estimates, "mcgann_2018") == expected_of(
+        "mcgann_2018", state.depth_m, CONE_CORRELATIONS["mcgann_2018"](state)
+    )
+
+
+def test_a_sounding_counts_the_readings_left_out_and_given_the_default_unit_weight(
+    params: Vs30Parameters,
+) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    # A depth of 0, a depth given twice, a reading with no fs: three left
+    # out. A reading with an fs of 0: kept, with the default unit weight.
+    readings["depth_m"][0] = 0.0
+    readings["depth_m"][4] = readings["depth_m"][3]
+    readings["fs_mpa"][6] = math.nan
+    readings["fs_mpa"][8] = 0.0
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    state = state_of(readings)
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row.readings_used == 21 == state.depth_m.size
+    assert row.readings_left_out == 3
+    assert row.readings_with_default_unit_weight == 1
+    for name, correlation in CONE_CORRELATIONS.items():
+        vs_m_per_s = correlation(state)
+        has_vs = np.isfinite(vs_m_per_s)
+        assert within_bounds(vs_m_per_s[has_vs]), name
+        assert rows_of(estimates, name) == expected_of(name, state.depth_m, vs_m_per_s)
+
+
+def test_a_sounding_does_not_change_its_readings(params: Vs30Parameters) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    readings["u2_mpa"][:3] = math.nan
+    copies = {name: values.copy() for name, values in readings.items()}
+    for values in readings.values():
+        values.setflags(write=False)
+
+    estimates_of_a_sounding(sounding_of(readings), params)
+
+    for name, values in readings.items():
+        np.testing.assert_array_equal(values, copies[name])
+
+
+def test_readings_of_different_lengths_are_refused(params: Vs30Parameters) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    readings["u2_mpa"] = readings["u2_mpa"][:-1]
+
+    with pytest.raises(ValueError, match="one length"):
+        estimates_of_a_sounding(sounding_of(readings), params)
+
+
+# --- the bounds of a velocity -------------------------------------------------
+
+
+def test_a_velocity_outside_the_bounds_is_left_out(params: Vs30Parameters) -> None:
+    # A first reading 0.01 m deep, of a friction ratio of 9 %: the first step
+    # of the stepped normalisation (Hegazy and Mayne 2006, eq. 2c) makes the
+    # soil clay-like and gives Q of about 9e4, and their eq. 6 a Vs of about
+    # 1.7e5 m/s there.
+    readings = uniform_sounding(20.0, 1.8, 0.0, 12.0)
+    readings = {
+        name: np.concatenate(([0.01 if name == "depth_m" else values[0]], values))
+        for name, values in readings.items()
+    }
+    sounding = sounding_of(readings, measured_water_depth_m=WATER_M)
+    state = state_of(readings)
+    vs_m_per_s = CONE_CORRELATIONS["hegazy_mayne_2006"](state)
+    assert vs_m_per_s[0] > 5000.0
+    assert within_bounds(vs_m_per_s[1:])
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row.readings_used == 25
+    rows = rows_of(estimates, "hegazy_mayne_2006")
+    assert all(row.readings_used == 24 for row in rows)
+    assert rows == expected_of("hegazy_mayne_2006", state.depth_m[1:], vs_m_per_s[1:])
+    assert by_method(rows)[BOORE_2011].outcome == ESTIMATED
+    # Every other correlation keeps every reading there.
+    for name, correlation in CONE_CORRELATIONS.items():
+        if name != "hegazy_mayne_2006":
+            assert within_bounds(correlation(state)), name
+            assert {row.readings_used for row in rows_of(estimates, name)} == {25}
+
+
+def test_a_velocity_on_a_bound_is_kept_and_one_beyond_it_is_not(
+    params: Vs30Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    vs_m_per_s = np.full(24, 200.0)
+    vs_m_per_s[:6] = [9.999, 10.0, 5000.0, 5000.001, math.inf, math.nan]
+    vs_m_per_s[-1] = 6000.0
+    given = vs_m_per_s.copy()
+    vs_m_per_s.setflags(write=False)
+    patched = dict(CONE_CORRELATIONS)
+    patched["mcgann_2015"] = lambda state: vs_m_per_s
+    monkeypatch.setattr(estimate, "CONE_CORRELATIONS", MappingProxyType(patched))
+
+    with no_warning():
+        _, estimates = estimates_of_a_sounding(sounding_of(readings), params)
+
+    kept = vs_m_per_s.copy()
+    kept[[0, 3, 4, 23]] = math.nan
+    rows = rows_of(estimates, "mcgann_2015")
+    assert rows == expected_of("mcgann_2015", readings["depth_m"], kept)
+    assert all(row.readings_used == 19 for row in rows)
+    # The deepest reading with a Vs within the bounds.
+    assert all(row.profile_depth_m == 11.5 for row in rows)
+    np.testing.assert_array_equal(vs_m_per_s, given)
+
+
+def test_other_bounds_are_taken_from_the_parameters(params: Vs30Parameters) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    state = state_of(readings)
+    vs_m_per_s = CONE_CORRELATIONS["mcgann_2015"](state)
+    lower = 100.0
+    narrower = dataclasses.replace(params, vs_bounds_m_per_s=(lower, 5000.0))
+
+    _, estimates = estimates_of_a_sounding(
+        sounding_of(readings, measured_water_depth_m=WATER_M), narrower
+    )
+
+    below = vs_m_per_s < lower
+    assert 0 < np.count_nonzero(below) < 24
+    rows = rows_of(estimates, "mcgann_2015")
+    assert rows == expected_of(
+        "mcgann_2015", state.depth_m, np.where(below, math.nan, vs_m_per_s)
+    )
+    assert {row.readings_used for row in rows} == {24 - int(np.count_nonzero(below))}
+
+
+# --- failures -----------------------------------------------------------------
+
+
+def test_a_failure_in_one_combination_is_its_outcome_alone(
+    params: Vs30Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sounding = sounding_of(
+        uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0), measured_water_depth_m=WATER_M
+    )
+    _, unpatched = estimates_of_a_sounding(sounding, params)
+
+    def overflowing(state: cone.ConeState) -> np.ndarray:
+        raise FloatingPointError("overflow encountered in power")
+
+    patched = dict(CONE_CORRELATIONS)
+    patched["andrus_2007_holocene"] = overflowing
+    monkeypatch.setattr(estimate, "CONE_CORRELATIONS", MappingProxyType(patched))
+
+    _, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert rows_of(estimates, "andrus_2007_holocene") == tuple(
+        Estimate(
+            "andrus_2007_holocene",
+            method,
+            FAILED,
+            "FloatingPointError: overflow encountered in power",
+            None,
+            None,
+            None,
+            0,
+        )
+        for method in VS30_METHODS
+    )
+    assert [row for row in estimates if row.vs_method != "andrus_2007_holocene"] == [
+        row for row in unpatched if row.vs_method != "andrus_2007_holocene"
+    ]
+
+
+def test_a_failure_of_vs30_of_is_the_outcome_of_its_correlation(
+    params: Vs30Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sounding = sounding_of(
+        uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0), measured_water_depth_m=WATER_M
+    )
+    real_vs30_of = estimate.vs30_of
+    calls = []
+
+    def vs30_of_failing_once(*args: Any, **kwargs: Any) -> Any:
+        calls.append(None)
+        if len(calls) == 2:
+            raise OverflowError("math range error")
+        return real_vs30_of(*args, **kwargs)
+
+    monkeypatch.setattr(estimate, "vs30_of", vs30_of_failing_once)
+
+    _, estimates = estimates_of_a_sounding(sounding, params)
+
+    # The second correlation's profile was made: its counts stand.
+    assert rows_of(estimates, "mcgann_2018") == tuple(
+        Estimate(
+            "mcgann_2018",
+            method,
+            FAILED,
+            "OverflowError: math range error",
+            None,
+            None,
+            12.0,
+            24,
+        )
+        for method in VS30_METHODS
+    )
+    assert {row.outcome for row in rows_of(estimates, "mcgann_2015")} == {
+        NOT_ELIGIBLE,
+        ESTIMATED,
+    }
+
+
+@pytest.mark.parametrize("error", [RuntimeError("a bug"), KeyError("a bug")])
+def test_an_error_that_is_not_arithmetic_or_of_a_value_is_not_caught(
+    params: Vs30Parameters, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def raising(state: cone.ConeState) -> np.ndarray:
+        raise error
+
+    patched = dict(CONE_CORRELATIONS)
+    patched["mcgann_2015"] = raising
+    monkeypatch.setattr(estimate, "CONE_CORRELATIONS", MappingProxyType(patched))
+    sounding = sounding_of(uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0))
+
+    with pytest.raises(type(error), match="a bug"):
+        estimates_of_a_sounding(sounding, params)
+
+
+def test_a_failure_in_one_spt_correlation_is_its_outcome_alone(
+    params: Vs30Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    borehole = borehole_of(*NO_LOG_TESTS, measured_water_depth_m=2.0)
+    _, unpatched = estimates_of_a_borehole(borehole, params)
+
+    def refusing(*args: Any) -> float:
+        raise ValueError("The group 'x' is not one of Kwak et al.'s.")
+
+    monkeypatch.setattr(estimate, "kwak_2015", refusing)
+
+    _, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert rows_of(estimates, "kwak_2015") == tuple(
+        Estimate(
+            "kwak_2015",
+            method,
+            FAILED,
+            "ValueError: The group 'x' is not one of Kwak et al.'s.",
+            None,
+            None,
+            None,
+            0,
+        )
+        for method in VS30_METHODS
+    )
+    assert rows_of(estimates, "brandenberg_2010") == rows_of(
+        unpatched, "brandenberg_2010"
+    )
+
+
+def test_one_test_that_cannot_be_used_fails_its_correlations_whole(
+    params: Vs30Parameters,
+) -> None:
+    # A saturated clay lighter than water: below about 8.7 m the effective
+    # stress is below 0, so the deepest test cannot be used by either
+    # correlation; the tests above it could, but a correlation's profile is
+    # one whole.
+    weights = dict(params.soil_unit_weights_kn_per_m3)
+    weights[spt.CLAY] = (16.0, 5.0)
+    light = dataclasses.replace(params, soil_unit_weights_kn_per_m3=weights)
+    borehole = borehole_of(*NO_LOG_TESTS, measured_water_depth_m=2.0)
+
+    with no_warning():
+        _, estimates = estimates_of_a_borehole(borehole, light)
+
+    assert len(estimates) == 6
+    for row in estimates:
+        assert row.outcome == FAILED
+        assert row.reason is not None
+        assert row.reason.startswith(
+            "ValueError: The effective stress must be a finite number above 0, not -"
+        )
+        assert (row.vs30_m_per_s, row.ln_stddev) == (None, None)
+        assert (row.readings_used, row.profile_depth_m) == (0, None)
+
+
+# --- boreholes ----------------------------------------------------------------
+
+
+def n60_by_hand(
+    n_value: float,
+    rod_factor: float,
+    *,
+    energy_percent: float = 75.0,
+    diameter_factor: float = 1.05,
+) -> float:
+    """N60 = N (ER/60) CB CR: Youd and Idriss (2001), Table 2 (the audit, section 14)."""
+    return n_value * energy_percent / 60.0 * diameter_factor * rod_factor
+
+
+def vs_by_hand(coefficients: tuple[float, ...], n60: float, stress_kpa: float) -> float:
+    """ln Vs = b0 + b1 ln N60 + b2 ln s'v (Brandenberg et al. 2010 eq. 4.1; Kwak et al. 2015 eq. 1)."""
+    if len(coefficients) == 2:  # Kwak's refusal row: b1 = 0
+        b0, b2 = coefficients
+        return math.exp(b0 + b2 * math.log(stress_kpa))
+    b0, b1, b2 = coefficients
+    return math.exp(b0 + b1 * math.log(n60) + b2 * math.log(stress_kpa))
+
+
+def sand_over_clay_stress_kpa(depth_m: float) -> float:
+    """s'v of sand (18/20 kN/m3) to 5 m over clay (16/18), water at 2 m."""
+    total = (
+        18.0 * min(depth_m, 2.0)
+        + 20.0 * max(0.0, min(depth_m, 5.0) - 2.0)
+        + 18.0 * max(0.0, depth_m - 5.0)
+    )
+    return total - 9.81 * max(0.0, depth_m - 2.0)
+
+
+def clay_stress_kpa(depth_m: float) -> float:
+    """s'v of clay (16/18 kN/m3) throughout, water at 2 m."""
+    total = 16.0 * min(depth_m, 2.0) + 18.0 * max(0.0, depth_m - 2.0)
+    return total - 9.81 * max(0.0, depth_m - 2.0)
+
+
+def test_a_borehole_of_six_tests_in_sand_over_clay_with_a_refusal(
+    params: Vs30Parameters,
+) -> None:
+    borehole = borehole_of(
+        *SAND_OVER_CLAY_TESTS,
+        layers=soil_log((0.0, "sand"), (5.0, "clay")),
+        log_bottom_m=12.0,
+        borehole_id=4,
+        record_id=40,
+        measured_water_depth_m=2.0,
+    )
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert row == InputRow(
+        test_kind=BOREHOLE,
+        test_id=4,
+        record_id=40,
+        water_depth_m=2.0,
+        water_depth_origin=inputs.MEASURED,
+        net_area_ratio=None,
+        net_area_ratio_origin=None,
+        hammer_energy_ratio_percent=75.0,
+        hammer_energy_ratio_origin=inputs.DEFAULT,
+        borehole_diameter_mm=150.0,
+        borehole_diameter_origin=inputs.DEFAULT,
+        readings_used=6,
+        readings_left_out=0,
+        readings_with_default_unit_weight=None,
+        readings_without_pore_pressure=None,
+        deepest_reading_m=10.5,
+        tests_refused=1,
+        tests_with_n_50_or_more=1,
+        tests_with_n_zero=0,
+        tests_unusable=0,
+        tests_in_other_soil=0,
+        tests_in_layer_of_several_soils=0,
+        tests_outside_the_log=0,
+        has_soil_log=1,
+    )
+    assert [(row.vs_method, row.vs30_method) for row in estimates] == list(
+        itertools.product(SPT_CORRELATIONS, VS30_METHODS)
+    )
+
+    depth_m = [1.5, 3.0, 4.5, 6.0, 7.5, 10.5]
+    stress_kpa = [sand_over_clay_stress_kpa(depth + OFFSET_M) for depth in depth_m]
+    # The refused test counts at N = 50 (refused_test_n_value).
+    n60 = [
+        n60_by_hand(8.0, 0.75),
+        n60_by_hand(12.0, 0.8),
+        n60_by_hand(50.0, 0.85),
+        n60_by_hand(6.0, 0.95),
+        n60_by_hand(45.0, 0.95),
+        n60_by_hand(55.0, 1.0),
+    ]
+    assert n60[4] > 50.0
+    brandenberg = [BRANDENBERG_SAND] * 3 + [BRANDENBERG_CLAY] * 3
+    # Kwak's row is chosen by N (Kwak et al. 2015, Table 3): the refusal row
+    # for the refused test (its N stands at 50) and for the N of 55, the
+    # first row for the N of 45 whatever its N60.
+    kwak = [
+        KWAK_SAND,
+        KWAK_SAND,
+        KWAK_SAND_REFUSAL,
+        KWAK_CLAY,
+        KWAK_CLAY,
+        KWAK_CLAY_REFUSAL,
+    ]
+    brandenberg_vs = [
+        vs_by_hand(*args) for args in zip(brandenberg, n60, stress_kpa, strict=True)
+    ]
+    kwak_vs = [vs_by_hand(*args) for args in zip(kwak, n60, stress_kpa, strict=True)]
+    # The refused test's Vs by Kwak's refusal row of sand: s'v at 4.8048 m is
+    # 18 x 2 + (20 - 9.81) x 2.8048 kPa.
+    assert stress_kpa[2] == pytest.approx(36.0 + 10.19 * 2.8048, rel=1e-12)
+    assert kwak_vs[2] == pytest.approx(
+        math.exp(4.510 + 0.274 * math.log(64.580912)), rel=1e-9
+    )
+
+    assert_close(
+        rows_of(estimates, "brandenberg_2010"),
+        expected_of("brandenberg_2010", np.array(depth_m), np.array(brandenberg_vs)),
+    )
+    assert_close(
+        rows_of(estimates, "kwak_2015"),
+        expected_of("kwak_2015", np.array(depth_m), np.array(kwak_vs)),
+    )
+    methods = by_method(rows_of(estimates, "kwak_2015"))
+    assert methods[DIRECT].reason == DOES_NOT_REACH_30_M
+    assert methods[BOORE_2004].outcome == ESTIMATED
+    assert methods[BOORE_2011].outcome == ESTIMATED
+    # Kwak's first row at the refused test would give another estimate.
+    first_row = list(kwak_vs)
+    first_row[2] = vs_by_hand(KWAK_SAND, n60[2], stress_kpa[2])
+    other = expected_of("kwak_2015", np.array(depth_m), np.array(first_row))
+    assert by_method(other)[BOORE_2004].vs30_m_per_s != pytest.approx(
+        methods[BOORE_2004].vs30_m_per_s, rel=1e-3
+    )
+
+
+def test_a_test_outside_the_log_takes_the_nearest_layers_soil_and_is_counted(
+    params: Vs30Parameters,
+) -> None:
+    # The log begins at 1 m and ends at 8 m; the middle layer names clay and
+    # silt (clay stands for it), the last peat (none of the four soils).
+    layers = soil_log((1.0, "sand"), (3.0, ("silt", "clay")), (6.0, "peat"))
+    tests = (
+        SptTest(0.5, 5.0, None),  # above the first top: sand, outside
+        SptTest(2.0, 10.0, None),  # sand
+        SptTest(4.0, 12.0, None),  # clay and silt: clay
+        SptTest(7.0, 4.0, None),  # peat
+        SptTest(8.0, 7.0, None),  # on the log's bottom: peat, inside
+        SptTest(9.0, 6.0, None),  # below the log's bottom: peat, outside
+    )
+    borehole = borehole_of(*tests, layers=layers, log_bottom_m=8.0)
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert (row.water_depth_m, row.water_depth_origin) == (2.0, inputs.DEFAULT)
+    assert row.tests_in_other_soil == 3
+    assert row.tests_in_layer_of_several_soils == 1
+    assert row.tests_outside_the_log == 2
+    assert row.has_soil_log == 1
+    assert row.readings_used == 6
+    assert row.deepest_reading_m == 9.0
+
+    soils = [spt.SAND, spt.SAND, spt.CLAY, "peat", "peat", "peat"]
+    depth_m = np.array([test.depth_m for test in tests])
+    weights = params.soil_unit_weights_kn_per_m3
+    expected = {}
+    for name, correlation in (
+        (
+            "brandenberg_2010",
+            lambda n60, n, s, soil: spt_correlations.brandenberg_2010(
+                n60, s, spt.BRANDENBERG_GROUP_OF[soil]
+            ),
+        ),
+        (
+            "kwak_2015",
+            lambda n60, n, s, soil: spt_correlations.kwak_2015(
+                n60, n, s, spt.KWAK_GROUP_OF[soil]
+            ),
+        ),
+    ):
+        vs_m_per_s = []
+        for test, soil in zip(tests, soils, strict=True):
+            assert test.n_value is not None
+            n60 = spt.n60(
+                test.n_value,
+                test.depth_m,
+                energy_ratio_percent=75.0,
+                borehole_diameter_mm=150.0,
+            )
+            stress = spt.effective_stress_at_kpa(
+                test.depth_m + OFFSET_M, layers, water_depth_m=2.0, unit_weights=weights
+            )
+            vs_m_per_s.append(correlation(n60, test.n_value, stress, soil))
+        expected[name] = expected_of(name, depth_m, np.array(vs_m_per_s))
+    assert spt.KWAK_GROUP_OF["peat"] == "organic"
+    for name in SPT_CORRELATIONS:
+        assert_close(rows_of(estimates, name), expected[name])
+        methods = by_method(rows_of(estimates, name))
+        assert methods[BOORE_2004].reason == SHALLOWER_THAN_10_M
+        assert methods[BOORE_2011].outcome == ESTIMATED
+
+
+def test_a_borehole_with_no_log_is_clay(params: Vs30Parameters) -> None:
+    borehole = borehole_of(*NO_LOG_TESTS, measured_water_depth_m=2.0, log_bottom_m=None)
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert row.has_soil_log == 0
+    assert row.tests_in_other_soil == 0
+    assert row.tests_in_layer_of_several_soils == 0
+    assert row.tests_outside_the_log == 0
+    assert row.readings_used == 4
+    assert row.deepest_reading_m == 10.5
+
+    depth_m = np.array([test.depth_m for test in NO_LOG_TESTS])
+    n60 = [
+        n60_by_hand(test.n_value or 0.0, rod)
+        for test, rod in zip(NO_LOG_TESTS, NO_LOG_ROD_FACTORS, strict=True)
+    ]
+    stress_kpa = [clay_stress_kpa(test.depth_m + OFFSET_M) for test in NO_LOG_TESTS]
+    for name, coefficients in (
+        ("brandenberg_2010", BRANDENBERG_CLAY),
+        ("kwak_2015", KWAK_CLAY),
+    ):
+        vs_m_per_s = [
+            vs_by_hand(coefficients, *args)
+            for args in zip(n60, stress_kpa, strict=True)
+        ]
+        assert_close(
+            rows_of(estimates, name), expected_of(name, depth_m, np.array(vs_m_per_s))
+        )
+        assert by_method(rows_of(estimates, name))[BOORE_2004].outcome == ESTIMATED
+
+
+@pytest.mark.parametrize(
+    ("fields", "energy", "diameter", "diameter_factor"),
+    [
+        (
+            {"energy_ratio_of_tests": (80.0, 80.0, None, 80.0), "diameter_mm": 100.0},
+            (80.0, inputs.FROM_THE_TESTS),
+            (100.0, inputs.FROM_THE_FILE),
+            1.0,
+        ),
+        (
+            {
+                "energy_ratio_percent": 60.0,
+                "energy_ratio_of_tests": (80.0, 90.0, None, 80.0),
+                "diameter_mm": 200.0,
+            },
+            (60.0, inputs.FROM_THE_FILE),
+            (200.0, inputs.FROM_THE_FILE),
+            1.15,
+        ),
+    ],
+    ids=["of the tests", "of the borehole"],
+)
+def test_a_borehole_takes_the_energy_ratio_and_the_diameter_chosen(
+    params: Vs30Parameters,
+    fields: dict[str, Any],
+    energy: tuple[float, str],
+    diameter: tuple[float, str],
+    diameter_factor: float,
+) -> None:
+    borehole = borehole_of(*NO_LOG_TESTS, measured_water_depth_m=2.0, **fields)
+
+    row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert (row.hammer_energy_ratio_percent, row.hammer_energy_ratio_origin) == energy
+    assert (row.borehole_diameter_mm, row.borehole_diameter_origin) == diameter
+    depth_m = np.array([test.depth_m for test in NO_LOG_TESTS])
+    vs_m_per_s = [
+        vs_by_hand(
+            BRANDENBERG_CLAY,
+            n60_by_hand(
+                test.n_value or 0.0,
+                rod,
+                energy_percent=energy[0],
+                diameter_factor=diameter_factor,
+            ),
+            clay_stress_kpa(test.depth_m + OFFSET_M),
+        )
+        for test, rod in zip(NO_LOG_TESTS, NO_LOG_ROD_FACTORS, strict=True)
+    ]
+    assert_close(
+        rows_of(estimates, "brandenberg_2010"),
+        expected_of("brandenberg_2010", depth_m, np.array(vs_m_per_s)),
+    )
+
+
+def test_a_borehole_whose_every_test_is_left_out(params: Vs30Parameters) -> None:
+    tests = (
+        SptTest(2.0, 0.0, None),  # an N of 0
+        SptTest(3.0, None, None),  # no N and no refusal
+        SptTest(4.0, None, ""),  # an empty refusal is none
+        SptTest(5.0, math.nan, None),
+        SptTest(0.0, 10.0, None),  # no depth above 0
+        SptTest(math.nan, 10.0, "refused"),
+    )
+    borehole = borehole_of(
+        *tests,
+        layers=soil_log((0.0, "sand")),
+        borehole_id=9,
+        record_id=90,
+        modelled_water_depth_m=4.0,
+    )
+
+    with no_warning():
+        row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert row == InputRow(
+        test_kind=BOREHOLE,
+        test_id=9,
+        record_id=90,
+        water_depth_m=4.0,
+        water_depth_origin=inputs.MODEL,
+        net_area_ratio=None,
+        net_area_ratio_origin=None,
+        hammer_energy_ratio_percent=75.0,
+        hammer_energy_ratio_origin=inputs.DEFAULT,
+        borehole_diameter_mm=150.0,
+        borehole_diameter_origin=inputs.DEFAULT,
+        readings_used=0,
+        readings_left_out=6,
+        readings_with_default_unit_weight=None,
+        readings_without_pore_pressure=None,
+        deepest_reading_m=None,
+        tests_refused=0,
+        tests_with_n_50_or_more=0,
+        tests_with_n_zero=1,
+        tests_unusable=5,
+        tests_in_other_soil=0,
+        tests_in_layer_of_several_soils=0,
+        tests_outside_the_log=0,
+        has_soil_log=1,
+    )
+    assert estimates == tuple(
+        Estimate(name, method, NOT_ELIGIBLE, FEWER_THAN_2, None, None, None, 0)
+        for name, method in itertools.product(SPT_CORRELATIONS, VS30_METHODS)
+    )
+
+
+def test_a_borehole_with_no_test_gives_its_six_rows(params: Vs30Parameters) -> None:
+    row, estimates = estimates_of_a_borehole(borehole_of(), params)
+
+    assert (row.readings_used, row.readings_left_out, row.has_soil_log) == (0, 0, 0)
+    assert len(estimates) == 6
+    assert {(row.outcome, row.reason) for row in estimates} == {
+        (NOT_ELIGIBLE, FEWER_THAN_2)
+    }
+
+
+def test_tests_at_one_depth_each_count(params: Vs30Parameters) -> None:
+    tests = (
+        SptTest(1.5, 10.0, None),
+        SptTest(6.0, 12.0, None),
+        SptTest(6.0, 30.0, None),
+        SptTest(10.5, 25.0, None),
+    )
+    borehole = borehole_of(*tests, measured_water_depth_m=2.0)
+
+    row, estimates = estimates_of_a_borehole(borehole, params)
+
+    assert row.readings_used == 4
+    assert {row.readings_used for row in estimates} == {4}

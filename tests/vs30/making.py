@@ -1,11 +1,14 @@
 """Make up soundings and boreholes for the tests of the Vs30 step."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
 from geotech_extract.config import load_defaults
 from geotech_extract.parameters import vs30_parameters
+from geotech_extract.vs30.estimate import Borehole, Sounding
+from geotech_extract.vs30.inputs import SptTest
 from geotech_extract.vs30.spt import Layer
 
 
@@ -85,3 +88,75 @@ def soil_log(*layers: tuple[float, str | tuple[str, ...]]) -> list[Layer]:
         Layer(top_m, (soils,) if isinstance(soils, str) else soils)
         for top_m, soils in layers
     ]
+
+
+def sounding_of(readings: Mapping[str, np.ndarray], **fields: Any) -> Sounding:
+    """Make up a sounding as the run reads it.
+
+    Parameters
+    ----------
+    readings : Mapping[str, np.ndarray]
+        ``depth_m``, ``qc_mpa``, ``fs_mpa`` and ``u2_mpa``, as
+        ``uniform_sounding`` gives them.
+    **fields : Any
+        Any other field of ``Sounding``. A field not given: ids of 1, no net
+        area ratio, no depth of the water, and water not said to be not
+        encountered.
+
+    Returns
+    -------
+    Sounding
+        The sounding.
+    """
+    values: dict[str, Any] = {
+        "cpt_id": 1,
+        "record_id": 1,
+        "net_area_ratio": None,
+        "measured_water_depth_m": None,
+        "assumed_water_depth_m": None,
+        "water_not_encountered": False,
+        "modelled_water_depth_m": None,
+    }
+    values.update(fields)
+    return Sounding(
+        depth_m=readings["depth_m"],
+        qc_mpa=readings["qc_mpa"],
+        fs_mpa=readings["fs_mpa"],
+        u2_mpa=readings["u2_mpa"],
+        **values,
+    )
+
+
+def borehole_of(
+    *tests: SptTest, layers: Sequence[Layer] = (), **fields: Any
+) -> Borehole:
+    """Make up a borehole as the run reads it.
+
+    Parameters
+    ----------
+    *tests : SptTest
+        The borehole's tests.
+    layers : Sequence[Layer], optional
+        The layers of its log; none if it has no log.
+    **fields : Any
+        Any other field of ``Borehole``. A field not given: ids of 1, no
+        bottom of the log, no energy ratio of the borehole or of any test, no
+        diameter and no depth of the water.
+
+    Returns
+    -------
+    Borehole
+        The borehole.
+    """
+    values: dict[str, Any] = {
+        "borehole_id": 1,
+        "record_id": 1,
+        "log_bottom_m": None,
+        "energy_ratio_percent": None,
+        "energy_ratio_of_tests": (None,) * len(tests),
+        "diameter_mm": None,
+        "measured_water_depth_m": None,
+        "modelled_water_depth_m": None,
+    }
+    values.update(fields)
+    return Borehole(tests=tuple(tests), layers=tuple(layers), **values)

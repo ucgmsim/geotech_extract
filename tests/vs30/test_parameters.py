@@ -1,4 +1,5 @@
 import copy
+import math
 import pickle
 from typing import Any
 
@@ -88,6 +89,57 @@ def test_a_default_out_of_range_is_refused(
     defaults["vs30"][key] = value
 
     with pytest.raises(ConfigError, match=key):
+        parameters.vs30_parameters(defaults)
+
+
+def test_the_velocity_bounds_are_those_of_a_measured_s_wave_velocity(
+    defaults: dict[str, Any],
+) -> None:
+    vs30 = parameters.vs30_parameters(defaults)
+
+    assert vs30.vs_bounds_m_per_s == (10.0, 5000.0)
+    assert vs30.vs_bounds_m_per_s == tuple(
+        defaults["velocity"]["s_wave_bounds_m_per_s"]
+    )
+
+
+def test_velocity_bounds_given_as_whole_numbers_are_taken_as_floats(
+    defaults: dict[str, Any],
+) -> None:
+    defaults["vs30"]["vs_bounds_m_per_s"] = [20, 3000]
+
+    bounds = parameters.vs30_parameters(defaults).vs_bounds_m_per_s
+
+    assert bounds == (20.0, 3000.0)
+    assert all(type(bound) is float for bound in bounds)
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        [0.0, 5000.0],
+        [-10.0, 5000.0],
+        [10.0, 10.0],
+        [5000.0, 10.0],
+        [10.0],
+        [10.0, 100.0, 5000.0],
+        [10.0, math.inf],
+        [math.nan, 5000.0],
+        [True, 5000.0],
+        ["10", 5000.0],
+        5000.0,
+        "10, 5000",
+    ],
+)
+def test_velocity_bounds_that_are_not_two_rising_numbers_above_0_are_refused(
+    defaults: dict[str, Any], bounds: object
+) -> None:
+    defaults["vs30"]["vs_bounds_m_per_s"] = bounds
+
+    with pytest.raises(
+        ConfigError,
+        match=r"parameters\.vs30\.vs_bounds_m_per_s must be two finite numbers above 0",
+    ):
         parameters.vs30_parameters(defaults)
 
 
