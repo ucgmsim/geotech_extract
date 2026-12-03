@@ -35,15 +35,37 @@ from pdfminer.pdfparser import PDFParser
 from pdfminer.psparser import KWD, PSKeyword
 
 from geotech_extract.borehole import pdf_log, results
-from geotech_extract.borehole.utils import (
-    SPTReport,
-    TextObject,
-    hammer_label,
-    nearest_percentage,
-)
+from geotech_extract.borehole.report import SPTReport
+from geotech_extract.borehole.text import hammer_label, nearest_percentage
 from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
+
+
+@dataclasses.dataclass
+class TextObject:
+    """Represents a text object with positional and textual data.
+
+    Attributes
+    ----------
+    y0 : float
+        The lower y-coordinate of the text object.
+    y1 : float
+        The upper y-coordinate of the text object.
+    x0 : float
+        The left x-coordinate of the text object.
+    x1 : float
+        The right x-coordinate of the text object.
+    text : str
+        The textual content of the object.
+
+    """
+
+    y0: float
+    y1: float
+    x0: float
+    x1: float
+    text: str
 
 
 def text_lines(
@@ -246,7 +268,7 @@ def get_ratio_near(node: TextObject, page: list[TextObject]) -> float | None:
     -------
     Optional[float]
         The percentage nearest the node's label of a hammer efficiency (see
-        :func:`geotech_extract.borehole.utils.hammer_label`), or the first
+        :func:`geotech_extract.borehole.text.hammer_label`), or the first
         percentage in the label's row when the node has none. None if the
         node has no such label or no percentage is found.
 

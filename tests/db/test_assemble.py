@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.borehole import results
-from geotech_extract.borehole.utils import SPTReport
+from geotech_extract.borehole.report import SPTReport
 from geotech_extract.db import assemble, boreholes, schema, shape
 from geotech_extract.db.registry import Registry, RegistryError
 from geotech_extract.dilatometer import run as dilatometer_stage

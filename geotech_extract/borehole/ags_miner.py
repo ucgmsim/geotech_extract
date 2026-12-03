@@ -59,9 +59,9 @@ import typer
 
 from geotech_extract import constants
 from geotech_extract.borehole import groundwater, increments
+from geotech_extract.borehole.report import SPTReport
 from geotech_extract.borehole.results import write as write_result
-from geotech_extract.borehole.utils import (
-    SPTReport,
+from geotech_extract.borehole.text import (
     extract_soil_report,
     hammer_label,
     nearest_percentage,

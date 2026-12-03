@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.borehole import increments, results
-from geotech_extract.borehole.utils import SPTReport
+from geotech_extract.borehole.report import SPTReport
 from geotech_extract.db import boreholes, schema, shape
 from geotech_extract.db.records import RecordRef
 from geotech_extract.db.registry import Registry

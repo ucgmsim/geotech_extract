@@ -11,7 +11,7 @@ import re
 import statistics
 from collections.abc import Iterator, Sequence
 
-from geotech_extract.borehole.utils import extract_soil_report
+from geotech_extract.borehole.text import extract_soil_report
 
 
 @dataclasses.dataclass(frozen=True)

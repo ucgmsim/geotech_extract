@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.borehole import ags_miner, increments, results
-from geotech_extract.borehole.utils import SPTReport
+from geotech_extract.borehole.report import SPTReport
 
 
 def _ags_report(record: int = 7) -> SPTReport:
