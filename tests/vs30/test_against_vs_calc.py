@@ -4,16 +4,28 @@ Where the environment variable ``GEX_VS_CALC_DIR`` names the folder that
 holds ``vs_calc``, these tests feed the same made-up soundings, boreholes and
 profiles to the old code and to the new, and state where the two are equal
 and where, and by how much, they differ: the record of what the rewrite
-changed. With the variable unset every test is skipped. The old code is
-imported here only, inside the tests, and nothing is written to its folder;
-nothing of the package imports it.
+changed. A test that needs the old code is skipped where the variable is
+unset (one that names a folder without vs_calc fails on the import). The old
+code is imported here only, inside the tests, and nothing is written to its
+folder; that nothing of the package imports it is checked always.
 
-The inputs are made up: the audit's uniform soundings A to D (the audit of the
-correlations of vs_calc, 3 December 2026, section 8), 50 seeded random
-soundings, 50 seeded random boreholes with logs, and seeded random profiles of
-Vs. No real data. Every bound of a difference by design was measured on these
-inputs: each carries, in a comment, the figures measured (the least, the
-median and the greatest), and is a little outside them.
+The inputs are made up, with no real data: the audit's uniform soundings A to
+D (the audit of the correlations of vs_calc, 3 December 2026, section 8),
+checked against the audit's own figures; and random soundings, boreholes with
+logs, logs and profiles of Vs, each drawn with every one of the five seeds of
+``SEEDS``. What is recorded is of three kinds:
+
+- equal: asserted to 1e-9 relative on every input;
+- different by a known amount, or by design where the difference can be
+  written down: asserted as the exact relation (new / old as a function of
+  the inputs) on every input;
+- different by design where it cannot: asserted for each seed by robust
+  statistics of a group of readings (a median, a share within a tolerance),
+  within bounds that hold on all five seeds with a stated margin beyond the
+  worst of them. The figures were measured on these seeds and the bounds
+  checked on five other seeds (11 to 15) that the tests do not draw. numpy
+  does not promise the same random streams across its versions (NEP 19); the
+  bounds are made to survive other draws, but that is not certain.
 
 The first reading of a sounding is left out of every comparison of the CPT
 correlations: the old code never sets its pore pressure (the audit, section
@@ -54,10 +66,10 @@ from tests.vs30.making import default_unit_weights, soil_log, uniform_sounding
 
 OLD_CODE_FOLDER = os.environ.get("GEX_VS_CALC_DIR", "")
 
-pytestmark = pytest.mark.skipif(
-    not OLD_CODE_FOLDER,
-    reason="GEX_VS_CALC_DIR does not name the folder that holds vs_calc",
-)
+# The seeds of every random draw: of the soundings, the boreholes, the logs
+# and the profiles.
+SEEDS = (20261203, 777, 555, 31, 4242)
+AUDIT = 0  # the "seed" of the audit's examples among the readings
 
 PA_KPA = 100.0
 WATER_KN_PER_M3 = 9.81
@@ -74,7 +86,10 @@ OLD_PROFILE_SIGMA_LN_VS30 = 0.2
 # (pa/s'v)^n can bind, whatever n is (n is at most 1); above 150 kPa a reading
 # is deep.
 BAND_EDGES_KPA = (100 / 1.7, 150.0)
-BANDS = ("under 58.8 kPa", "58.8 to 150 kPa", "above 150 kPa")
+SHALLOW, MIDDLE, DEEP = "under 58.8 kPa", "58.8 to 150 kPa", "above 150 kPa"
+BANDS = (SHALLOW, MIDDLE, DEEP)
+# A group of readings is judged in a seed only if the seed has this many.
+LEAST_GROUP = 100
 
 # The CPT correlations by their names in the new code and in the old.
 CONE_NAMES = {
@@ -146,7 +161,12 @@ class MadeUpBorehole:
 
 @pytest.fixture(scope="module")
 def old() -> SimpleNamespace:
-    """Import vs_calc from the folder GEX_VS_CALC_DIR names, writing nothing there."""
+    """Import vs_calc from the folder GEX_VS_CALC_DIR names, writing nothing there.
+
+    Skips the test that asks for it where the variable is unset.
+    """
+    if not OLD_CODE_FOLDER:
+        pytest.skip("GEX_VS_CALC_DIR is not set: the old code is not at hand")
     folder = str(Path(OLD_CODE_FOLDER).resolve())
     writes_bytecode = sys.dont_write_bytecode
     sys.path.insert(0, folder)
@@ -255,6 +275,11 @@ def old_soil_type(old: SimpleNamespace, soil: str) -> Any:
     )
 
 
+def old_kwak_group(soil: str) -> str:
+    """The group of Kwak et al. (2015) the old code took: clay for all but the four."""
+    return soil if soil in FOUR_SOILS else spt.CLAY
+
+
 def soils_of_the_tests(borehole: MadeUpBorehole, *, with_log: bool) -> list[str]:
     """The soil the new code finds for each test; clay where there is no log."""
     if not with_log:
@@ -328,11 +353,11 @@ def random_soundings(count: int, seed: int) -> list[MadeUpSounding]:
     6 m; a net area ratio of 0.75, 0.8 or 0.85. Each sounding has 2 to 8
     layers, and each layer a resistance and a friction ratio of its kind,
     which every reading takes with scatter: qc from 0.3 to 40 MPa, the
-    friction ratio from 0.3 to 8 %. Silts and clays have qc above the
-    overburden (0.018 MPa a metre) at every depth. u2 is from -0.02 to
-    0.005 MPa above the water; hydrostatic within 10 % in sands below it,
-    and above hydrostatic by up to 0.1 MPa in silts and by 0.05 to 0.3 MPa
-    in clays.
+    friction ratio from 0.3 to 8 %. Loose sands, silts and clays have qc
+    above the overburden (0.018 MPa a metre) at every depth. u2 is from -0.02
+    to 0.005 MPa above the water; hydrostatic within 10 % in sands below it,
+    and above hydrostatic by up to 0.1 MPa in silts and by 0.05 to 0.3 MPa in
+    clays.
     """
     rng = np.random.default_rng(seed)
     kinds = {
@@ -340,7 +365,7 @@ def random_soundings(count: int, seed: int) -> list[MadeUpSounding]:
         # greatest friction ratio in %), whether qc stands above the
         # overburden.
         "sand": ((5.0, 30.0), (0.3, 1.2), False),
-        "loose sand": ((0.5, 4.0), (0.3, 1.0), False),
+        "loose sand": ((0.5, 4.0), (0.3, 1.0), True),
         "silt": ((1.0, 6.0), (1.0, 3.5), True),
         "clay": ((0.3, 1.5), (2.5, 8.0), True),
     }
@@ -391,7 +416,7 @@ def random_soundings(count: int, seed: int) -> list[MadeUpSounding]:
         fs_mpa = qc_mpa * np.clip(ratio_percent, 0.3, 8.0) / 100
         made.append(
             MadeUpSounding(
-                f"random sounding {number}",
+                f"random sounding {number} of seed {seed}",
                 depth_m,
                 qc_mpa,
                 fs_mpa,
@@ -437,7 +462,7 @@ def random_boreholes(count: int, seed: int) -> list[MadeUpBorehole]:
             water_depth_m = round(float(rng.uniform(0.5, 8.0)), 1)
         made.append(
             MadeUpBorehole(
-                f"random borehole {number}",
+                f"random borehole {number} of seed {seed}",
                 depth_m,
                 n_value,
                 tops_m,
@@ -449,6 +474,52 @@ def random_boreholes(count: int, seed: int) -> list[MadeUpBorehole]:
             )
         )
     return made
+
+
+def random_logs(count: int, seed: int) -> list[MadeUpBorehole]:
+    """Made-up logs of the four soils with a test at every whole metre.
+
+    2 to 8 layers from the surface, tops on a grid of 0.1 m, to 8 to 30 m;
+    the water at 0.5 to 8 m (above the bottom) to the centimetre, wherever
+    that falls; N of 10 at every whole metre from 1 m to 1 m above the bottom.
+    """
+    rng = np.random.default_rng(seed)
+    made = []
+    for number in range(count):
+        layer_count = int(rng.integers(2, 9))
+        bottom_m = round(float(rng.uniform(8.0, 30.0)), 1)
+        grid_m = np.round(np.arange(0.1, bottom_m - 0.05, 0.1), 1)
+        tops_m = np.r_[0.0, np.sort(rng.choice(grid_m, layer_count - 1, replace=False))]
+        soils = tuple(str(rng.choice(FOUR_SOILS)) for _ in range(layer_count))
+        water_m = round(float(rng.uniform(0.5, 8.0)), 2)
+        made.append(
+            log_with_tests(
+                f"log {number} of seed {seed}", tops_m, soils, water_m, bottom_m
+            )
+        )
+    return made
+
+
+def log_with_tests(
+    name: str,
+    tops_m: np.ndarray | list[float],
+    soils: tuple[str, ...],
+    water_m: float,
+    bottom_m: float,
+) -> MadeUpBorehole:
+    """A log with a test of N 10 at every whole metre from 1 m to 1 m above its bottom."""
+    depth_m = np.arange(1.0, bottom_m - 0.5, 1.0)
+    return MadeUpBorehole(
+        name,
+        depth_m,
+        np.full(depth_m.size, 10.0),
+        np.asarray(tops_m, dtype=float),
+        soils,
+        bottom_m,
+        water_m,
+        75.0,
+        150.0,
+    )
 
 
 def random_profile(rng: np.random.Generator, depth_m: np.ndarray) -> np.ndarray:
@@ -463,23 +534,38 @@ def random_profile(rng: np.random.Generator, depth_m: np.ndarray) -> np.ndarray:
 # The CPT readings of both codes, side by side
 
 
-def hegazy_step(state: cone.ConeState) -> np.ndarray:
-    """The step of Hegazy and Mayne's normalisation each reading ends in.
+def stepped_step(state: cone.ConeState, resistance_kpa: np.ndarray) -> np.ndarray:
+    """The step of the stepped normalisation each reading ends in: for grouping only.
 
-    Hegazy and Mayne (2006) eq. 2a to 4, as ``cone.stepped_normalisation``
-    takes them from qc: 1 where the first Ic (n = 1) is above 2.6; else 3
-    where the second (n = 0.5, limited at 1.7) is above 2.6; else 2.
+    Restated from ``cone.stepped_normalisation`` (Hegazy and Mayne 2006, eq.
+    2a to 4) only to put the readings in groups; every value compared is the
+    package's own. 1 where the first Ic (n = 1, of the net resistance,
+    without a limit) is above 2.6; else 3 where the second (n = 0.5, of the
+    resistance, limited at 1.7) is above 2.6; else 2; 0 where the resistance
+    is not above the total stress. Hegazy and Mayne take qc, Andrus et al.
+    qt.
     """
-    net_kpa = state.qc_kpa - state.total_stress_kpa
-    effective_kpa = state.effective_stress_kpa
-    friction_term = (np.log10(state.fs_kpa / net_kpa * 100) + 1.22) ** 2
-    first_ic = np.sqrt((3.47 - np.log10(net_kpa / effective_kpa)) ** 2 + friction_term)
-    second = state.qc_kpa / PA_KPA * np.minimum((PA_KPA / effective_kpa) ** 0.5, 1.7)
+    step = np.zeros(resistance_kpa.size, dtype=int)
+    net_kpa = resistance_kpa - state.total_stress_kpa
+    usable = net_kpa > 0
+    effective_kpa = state.effective_stress_kpa[usable]
+    friction_term = (np.log10(state.fs_kpa[usable] / net_kpa[usable] * 100) + 1.22) ** 2
+    first_ic = np.sqrt(
+        (3.47 - np.log10(net_kpa[usable] / effective_kpa)) ** 2 + friction_term
+    )
+    second = (
+        resistance_kpa[usable]
+        / PA_KPA
+        * np.minimum((PA_KPA / effective_kpa) ** 0.5, 1.7)
+    )
     second_ic = np.sqrt((3.47 - np.log10(second)) ** 2 + friction_term)
-    return np.where(first_ic > 2.6, 1, np.where(second_ic > 2.6, 3, 2))
+    step[usable] = np.where(first_ic > 2.6, 1, np.where(second_ic > 2.6, 3, 2))
+    return step
 
 
-def readings_of_both(old: SimpleNamespace, sounding: MadeUpSounding) -> pd.DataFrame:
+def readings_of_both(
+    old: SimpleNamespace, sounding: MadeUpSounding, seed: int
+) -> pd.DataFrame:
     """Every reading of a sounding with the quantities of both codes."""
     state = cone.cone_state(
         sounding.depth_m,
@@ -495,6 +581,7 @@ def readings_of_both(old: SimpleNamespace, sounding: MadeUpSounding) -> pd.DataF
     old_effective_kpa = cpt.effStress * 1000
     old_total_kpa = cpt.totalStress * 1000
     columns = {
+        "seed": seed,
         "sounding": sounding.name,
         "reading": np.arange(state.depth_m.size),
         "depth_m": state.depth_m,
@@ -510,17 +597,20 @@ def readings_of_both(old: SimpleNamespace, sounding: MadeUpSounding) -> pd.DataF
         "effective_new": state.effective_stress_kpa,
         "effective_old": old_effective_kpa,
         "old_ic": cpt.Ic,
-        # The old code's (pa/s'v)^n, before its limit of 1.7 (CPT.py).
+        # The old code's (pa/s'v)^n with its own stress and final n, before
+        # its limit of 1.7 (CPT.py; it limited with the n of the round before
+        # the last, so near 1.7 this can be either side of the limit).
         "old_cn": (0.1 / cpt.effStress) ** cpt.n,
         "andrus_ic_new": cone.stepped_normalisation(state, resistance_kpa=state.qt_kpa)[
             1
         ],
-        "hegazy_step": hegazy_step(state),
+        "hegazy_step": stepped_step(state, state.qc_kpa),
+        "andrus_step": stepped_step(state, state.qt_kpa),
     }
     for new_name, old_name in CONE_NAMES.items():
-        columns["new_" + new_name] = cone_correlations.CONE_CORRELATIONS[new_name](
-            state
-        )
+        # The new correlation by the module's own name, so that a change
+        # undone in the module is seen here.
+        columns["new_" + new_name] = getattr(cone_correlations, new_name)(state)
         old_vs, _ = old.cpt_correlations[old_name](copy.deepcopy(cpt))
         columns["old_" + new_name] = np.asarray(old_vs).reshape(-1)
     readings = pd.DataFrame(columns)
@@ -535,15 +625,21 @@ def readings_of_both(old: SimpleNamespace, sounding: MadeUpSounding) -> pd.DataF
 
 @pytest.fixture(scope="module")
 def cone_readings(old: SimpleNamespace) -> pd.DataFrame:
-    """The readings of the audit's examples and the random soundings, but the first."""
-    soundings = the_audits_examples() + random_soundings(50, seed=20261203)
-    every = pd.concat(
-        [readings_of_both(old, sounding) for sounding in soundings], ignore_index=True
-    )
+    """The readings of the audit's examples and of 50 random soundings a seed.
+
+    The first reading of every sounding is left out. Every reading kept has a
+    value by every correlation in both codes.
+    """
+    frames = [
+        readings_of_both(old, sounding, AUDIT) for sounding in the_audits_examples()
+    ]
+    for seed in SEEDS:
+        frames += [
+            readings_of_both(old, sounding, seed)
+            for sounding in random_soundings(50, seed)
+        ]
+    every = pd.concat(frames, ignore_index=True)
     later = every[every["reading"] > 0].reset_index(drop=True)
-    # 54,838 readings of 54 soundings; every one has a value by every
-    # correlation in both codes.
-    assert len(later) == 54_838
     assert later.filter(regex="^(new|old)_").notna().all().all()
     return later
 
@@ -553,9 +649,14 @@ def ratio(readings: pd.DataFrame, name: str) -> pd.Series:
     return readings["new_" + name] / readings["old_" + name]
 
 
-def least_and_greatest(values: pd.Series) -> tuple[float, float]:
-    """The least and the greatest of some values."""
-    return float(values.min()), float(values.max())
+def by_seed(readings: pd.DataFrame) -> list[tuple[int, pd.DataFrame]]:
+    """The random readings of each seed (the audit's examples left out)."""
+    return [(seed, readings[readings["seed"] == seed]) for seed in SEEDS]
+
+
+def share_within(values: pd.Series, tolerance: float) -> float:
+    """The share of the values within a tolerance of 1."""
+    return float(((values - 1).abs() <= tolerance).mean())
 
 
 # Nothing of the package imports the old code
@@ -582,7 +683,8 @@ def test_the_package_does_not_import_vs_calc() -> None:
 def test_the_harness_gives_the_audits_figures_for_its_examples(
     cone_readings: pd.DataFrame,
 ) -> None:
-    last = cone_readings.groupby("sounding").last()
+    examples = cone_readings[cone_readings["seed"] == AUDIT]
+    last = examples.groupby("sounding").last()
     # The audit, section 7, the worked examples of hegazy_2006: "code"
     # against "published" (the stepped normalisation from qc, with the limit
     # of 1.7 at the second and third steps, which is the new code's).
@@ -640,37 +742,38 @@ def test_the_average_and_vs30_are_equal_where_the_deepest_reading_is_at_a_whole_
     # reading is at a whole metre, or a reading is at 30 m, the old code
     # moves no reading and the new cuts none. Two readings at one depth are
     # both kept by both. Measured: the greatest difference 3e-16 relative.
-    rng = np.random.default_rng(1)
     compared = 0
-    for depth_m in profiles_to_whole_metres(rng):
-        vs_m_per_s = random_profile(rng, depth_m)
-        to_m = min(math.floor(depth_m[-1]), 30)
-        direct, boore_2004, boore_2011 = profile.vs30_of(
-            depth_m, vs_m_per_s, profile_ln_stddev=PROFILE_LN_STDDEV, min_readings=2
-        )
-        old_average = old_profile(old, depth_m, vs_m_per_s, "boore_2004")
-        assert profile.time_averaged_velocity(depth_m, vs_m_per_s, to_m) == equal(
-            old_average.vsz
-        )
-        if to_m == 30:
-            assert direct.vs30_m_per_s == equal(old_average.vs30)
-            assert boore_2004.vs30_m_per_s is None
-            assert boore_2011.vs30_m_per_s is None
-        else:
-            assert direct.vs30_m_per_s is None
-            assert boore_2011.vs30_m_per_s == equal(
-                old_profile(old, depth_m, vs_m_per_s, "boore_2011").vs30
+    for seed in SEEDS:
+        rng = np.random.default_rng(seed)
+        for depth_m in profiles_to_whole_metres(rng):
+            vs_m_per_s = random_profile(rng, depth_m)
+            to_m = min(math.floor(depth_m[-1]), 30)
+            direct, boore_2004, boore_2011 = profile.vs30_of(
+                depth_m, vs_m_per_s, profile_ln_stddev=PROFILE_LN_STDDEV, min_readings=2
             )
-            if to_m >= 10:
-                assert boore_2004.vs30_m_per_s == equal(old_average.vs30)
-            else:
-                # Neither gives Boore (2004) from under 10 m: the old code
-                # raises, the new gives a reason.
+            old_average = old_profile(old, depth_m, vs_m_per_s, "boore_2004")
+            assert profile.time_averaged_velocity(depth_m, vs_m_per_s, to_m) == equal(
+                old_average.vsz
+            )
+            if to_m == 30:
+                assert direct.vs30_m_per_s == equal(old_average.vs30)
                 assert boore_2004.vs30_m_per_s is None
-                with pytest.raises(IndexError):
-                    _ = old_average.vs30
-        compared += 1
-    assert compared == 61
+                assert boore_2011.vs30_m_per_s is None
+            else:
+                assert direct.vs30_m_per_s is None
+                assert boore_2011.vs30_m_per_s == equal(
+                    old_profile(old, depth_m, vs_m_per_s, "boore_2011").vs30
+                )
+                if to_m >= 10:
+                    assert boore_2004.vs30_m_per_s == equal(old_average.vs30)
+                else:
+                    # Neither gives Boore (2004) from under 10 m: the old
+                    # code raises, the new gives a reason.
+                    assert boore_2004.vs30_m_per_s is None
+                    with pytest.raises(IndexError):
+                        _ = old_average.vs30
+            compared += 1
+    assert compared == 61 * len(SEEDS)
 
 
 def test_the_standard_deviation_of_vs30_carries_the_profiles_through_the_slope(
@@ -681,33 +784,38 @@ def test_the_standard_deviation_of_vs30_carries_the_profiles_through_the_slope(
     # (2004) Table 2 or c1 + 2 c2 log10 VsZ of Boore et al. (2011) eq. 2
     # (the audit, section 20). So new^2 - old^2 = (slope^2 - 1) 0.2^2, and
     # the two are equal at 30 m (0.2, with no extrapolation).
-    rng = np.random.default_rng(1)
-    for depth_m in profiles_to_whole_metres(rng):
-        vs_m_per_s = random_profile(rng, depth_m)
-        estimates = profile.vs30_of(
-            depth_m, vs_m_per_s, profile_ln_stddev=PROFILE_LN_STDDEV, min_readings=2
-        )
-        whole_m = math.floor(depth_m[-1])
-        if whole_m >= 30:
-            old_sd = old_profile(old, depth_m, vs_m_per_s, "boore_2004").vs30_sd
-            assert estimates[0].ln_stddev == equal(old_sd)
-            continue
-        log_vsz = math.log10(
-            profile.time_averaged_velocity(depth_m, vs_m_per_s, whole_m)
-        )
-        _, c1, c2, _ = profile.BOORE_2011_COEFFICIENTS[whole_m]
-        slopes = {"boore_2011": c1 + 2 * c2 * log_vsz}
-        if whole_m >= 10:
-            slopes["boore_2004"] = profile.BOORE_2004_COEFFICIENTS[whole_m][1]
-        for estimate in estimates[1:]:
-            if estimate.method not in slopes:
-                continue
-            old_sd = old_profile(old, depth_m, vs_m_per_s, estimate.method).vs30_sd
-            assert estimate.ln_stddev is not None
-            assert estimate.ln_stddev**2 - old_sd**2 == pytest.approx(
-                (slopes[estimate.method] ** 2 - 1) * OLD_PROFILE_SIGMA_LN_VS30**2,
-                abs=1e-12,
+    compared = 0
+    for seed in SEEDS:
+        rng = np.random.default_rng(seed)
+        for depth_m in profiles_to_whole_metres(rng):
+            vs_m_per_s = random_profile(rng, depth_m)
+            estimates = profile.vs30_of(
+                depth_m, vs_m_per_s, profile_ln_stddev=PROFILE_LN_STDDEV, min_readings=2
             )
+            whole_m = math.floor(depth_m[-1])
+            if whole_m >= 30:
+                old_sd = old_profile(old, depth_m, vs_m_per_s, "boore_2004").vs30_sd
+                assert estimates[0].ln_stddev == equal(old_sd)
+                compared += 1
+                continue
+            log_vsz = math.log10(
+                profile.time_averaged_velocity(depth_m, vs_m_per_s, whole_m)
+            )
+            _, c1, c2, _ = profile.BOORE_2011_COEFFICIENTS[whole_m]
+            slopes = {"boore_2011": c1 + 2 * c2 * log_vsz}
+            if whole_m >= 10:
+                slopes["boore_2004"] = profile.BOORE_2004_COEFFICIENTS[whole_m][1]
+            for estimate in estimates[1:]:
+                if estimate.method not in slopes:
+                    continue
+                old_sd = old_profile(old, depth_m, vs_m_per_s, estimate.method).vs30_sd
+                assert estimate.ln_stddev is not None
+                assert estimate.ln_stddev**2 - old_sd**2 == pytest.approx(
+                    (slopes[estimate.method] ** 2 - 1) * OLD_PROFILE_SIGMA_LN_VS30**2,
+                    abs=1e-12,
+                )
+                compared += 1
+    assert compared > 400
 
 
 def off_the_metre(
@@ -728,45 +836,62 @@ def off_the_metre(
 
 
 @pytest.mark.parametrize(
-    ("spacing_m", "first_m", "greatest"),
+    ("spacing_m", "first_m"),
     [
-        # Every 0.02 m, off the grid of 0.02 m: where the midpoint is below d
-        # the lower reading holds for up to 5 mm more in the old code.
-        # Measured: 23 of the 50 differ, the greatest by 4.66e-4 relative (a
-        # layer of 80 m/s beside one of 600 m/s), the median 2e-15. No
-        # direction: 13 higher, 10 lower.
-        (0.02, None, 4.7e-4),
+        # Every 0.02 m, off the grid of 0.02 m: the midpoint of the readings
+        # about d is below d in about half the profiles; the lower then
+        # holds for up to 5 mm more in the old code.
+        (0.02, None),
         # Every 1.5 m from 1 m: the readings about d are d - 1 and d + 0.5,
-        # whose midpoint is below d, so the lower holds for 0.25 m more in
-        # the old code (about 30 m, 29.5 and 31, whose midpoint is above).
-        # Measured: 45 of the 50 differ, the greatest by 4.97e-2, the median
-        # by 1.4e-3; 18 higher, 27 lower.
-        (1.5, 1.0, 0.0498),
+        # whose midpoint is below d (about 30 m: 29.5 and 31, above it).
+        (1.5, 1.0),
         # Every 1 m from 0.5 m: the midpoint of the readings about d is d.
-        # Measured: the greatest difference 4.4e-16, equal.
-        (1.0, 0.5, 1e-9),
+        (1.0, 0.5),
     ],
 )
 def test_the_average_where_the_deepest_reading_is_not_at_a_whole_metre(
-    old: SimpleNamespace, spacing_m: float, first_m: float | None, greatest: float
+    old: SimpleNamespace, spacing_m: float, first_m: float | None
 ) -> None:
     # The whole metres of the deepest reading, d (or 30 m), lie between two
-    # readings. The new code cuts the staircase at d: the upper reading holds
-    # down to the midpoint of the two (or to d, if that is above d), the
-    # lower from the midpoint to d. The old code (VsProfile.__init__), where
-    # the midpoint is below d, moves the lower reading up to d, so that it
-    # holds from the midpoint of the upper reading and d, which is shallower;
-    # where the midpoint is at d or above, it puts the upper reading's Vs at
-    # d, so that the upper reading holds down to d, as in the new code.
-    rng = np.random.default_rng(3)
-    differences = []
-    for depth_m in off_the_metre(rng, spacing_m, first_m):
-        vs_m_per_s = random_profile(rng, depth_m)
-        to_m = min(math.floor(depth_m[-1]), 30)
-        new = profile.time_averaged_velocity(depth_m, vs_m_per_s, to_m)
-        old_vsz = old_profile(old, depth_m, vs_m_per_s, "boore_2011").vsz
-        differences.append(new / old_vsz - 1)
-    assert np.max(np.abs(differences)) <= greatest
+    # readings, the upper and the lower. The new code cuts the staircase at
+    # d: the upper holds down to their midpoint (or to d, if that is above
+    # d), the lower from the midpoint to d. The old code (VsProfile.__init__)
+    # moves the lower reading up to d where the midpoint is below d, so that
+    # the lower holds from the midpoint of the upper and d, (lower - d) / 2
+    # higher than in the new code: the old travel time to d is the new one
+    # plus (lower - d) / 2 (1 / Vs of the lower - 1 / Vs of the upper).
+    # Where the midpoint is at d or above, it puts the upper reading's Vs at
+    # d, which is the new code's cut: equal. Both asserted, on 50 profiles a
+    # seed, so that the size of the difference needs no bound of its own.
+    # Measured on the five seeds (the seeds 11 to 15 in brackets): every
+    # 0.02 m, 133 of the 250 profiles differ (127), by 9e-6 in median and
+    # 3.3e-4 at most (1.4e-4); every 1.5 m from 1 m, 227 (221), by 1.9e-3 in
+    # median and 7.7e-2 at most (13.1e-2); every 1 m from 0.5 m, none. No
+    # direction: about as many higher as lower.
+    moved = 0
+    for seed in SEEDS:
+        rng = np.random.default_rng(seed)
+        for depth_m in off_the_metre(rng, spacing_m, first_m):
+            vs_m_per_s = random_profile(rng, depth_m)
+            to_m = min(math.floor(depth_m[-1]), 30)
+            new = profile.time_averaged_velocity(depth_m, vs_m_per_s, to_m)
+            old_vsz = old_profile(old, depth_m, vs_m_per_s, "boore_2011").vsz
+            upper = int(np.flatnonzero(depth_m <= to_m)[-1])
+            lower = upper + 1
+            if (depth_m[upper] + depth_m[lower]) / 2 < to_m:
+                old_travel_time_s = to_m / new + (depth_m[lower] - to_m) / 2 * (
+                    1 / vs_m_per_s[lower] - 1 / vs_m_per_s[upper]
+                )
+                assert old_vsz == equal(to_m / old_travel_time_s)
+                assert abs(new / old_vsz - 1) > 1e-12
+                moved += 1
+            else:
+                assert new == equal(old_vsz)
+    if spacing_m == 1.0:
+        assert moved == 0
+    else:
+        # Both cases are met.
+        assert 0 < moved < 50 * len(SEEDS)
 
 
 # N60
@@ -836,39 +961,57 @@ def test_n60_at_other_diameters_takes_the_nearest_size(
 
 
 @pytest.fixture(scope="module")
-def tests_of_both(old: SimpleNamespace) -> pd.DataFrame:
-    """Every test of the random boreholes by both codes, with its log and without."""
-    rows = []
+def boreholes_of_both(old: SimpleNamespace) -> SimpleNamespace:
+    """Every test of 50 random boreholes a seed by both codes, with its log and without.
+
+    ``tests`` holds the tests of the boreholes the old code answers;
+    ``refused`` the boreholes it fails on with their log, with the error.
+    """
+    rows, refused = [], []
     weights = unit_weights()
-    for borehole in random_boreholes(50, seed=3122026):
-        for with_log in (True, False):
-            old_spt = old_borehole(old, borehole, with_log=with_log)
-            old_brandenberg, _, old_depth, old_stress = old.brandenberg_2010(old_spt)
-            old_kwak, _, _, old_kwak_stress = old.kwak_2015(old_spt)
-            assert np.array_equal(old_depth, borehole.depth_m), "every N60 is above 0"
-            assert np.array_equal(old_stress, old_kwak_stress)
-            soils = soils_of_the_tests(borehole, with_log=with_log)
-            layers = log_of(borehole) if with_log else []
-            for index, depth_m in enumerate(borehole.depth_m.tolist()):
-                rows.append(
-                    {
-                        "borehole": borehole.name,
-                        "with_log": with_log,
-                        "water_at_a_top": borehole.water_depth_m in borehole.tops_m,
-                        "n_value": borehole.n_value[index],
-                        "soil": soils[index],
-                        "old_n60": old_spt.N60[index],
-                        "old_stress": old_stress[index],
-                        "new_stress": spt.effective_stress_at_kpa(
-                            depth_m + SPT_STRESS_DEPTH_OFFSET_M,
-                            layers,
-                            water_depth_m=borehole.water_depth_m,
-                            unit_weights=weights,
-                        ),
-                        "old_brandenberg": old_brandenberg[index],
-                        "old_kwak": old_kwak[index],
-                    }
-                )
+    for seed in SEEDS:
+        for borehole in random_boreholes(50, seed):
+            for with_log in (True, False):
+                old_spt = old_borehole(old, borehole, with_log=with_log)
+                try:
+                    old_brandenberg, _, old_depth, old_stress = old.brandenberg_2010(
+                        old_spt
+                    )
+                except ValueError as error:
+                    refused.append(
+                        {
+                            "seed": seed,
+                            "borehole": borehole.name,
+                            "water_at_a_top": borehole.water_depth_m in borehole.tops_m,
+                            "error": str(error),
+                        }
+                    )
+                    continue
+                old_kwak, _, _, old_kwak_stress = old.kwak_2015(old_spt)
+                assert np.array_equal(old_depth, borehole.depth_m), "every N60 above 0"
+                assert np.array_equal(old_stress, old_kwak_stress)
+                soils = soils_of_the_tests(borehole, with_log=with_log)
+                layers = log_of(borehole) if with_log else []
+                for index, depth_m in enumerate(borehole.depth_m.tolist()):
+                    rows.append(
+                        {
+                            "seed": seed,
+                            "borehole": borehole.name,
+                            "with_log": with_log,
+                            "n_value": borehole.n_value[index],
+                            "soil": soils[index],
+                            "old_n60": old_spt.N60[index],
+                            "old_stress": old_stress[index],
+                            "new_stress": spt.effective_stress_at_kpa(
+                                depth_m + SPT_STRESS_DEPTH_OFFSET_M,
+                                layers,
+                                water_depth_m=borehole.water_depth_m,
+                                unit_weights=weights,
+                            ),
+                            "old_brandenberg": old_brandenberg[index],
+                            "old_kwak": old_kwak[index],
+                        }
+                    )
     tests = pd.DataFrame(rows)
     # The new correlations given the old code's own N60 (rounded to two
     # decimals) and stress.
@@ -891,178 +1034,202 @@ def tests_of_both(old: SimpleNamespace) -> pd.DataFrame:
         spt_correlations.kwak_2015(n60, n_value, stress_kpa, spt.KWAK_GROUP_OF[soil])
         for n60, n_value, stress_kpa, soil in inputs
     ]
-    # 808 tests of 50 boreholes, each with its log and without; ten
-    # boreholes have the water at one of their tops.
-    assert len(tests) == 2 * 808
-    assert tests.loc[tests["water_at_a_top"], "borehole"].nunique() == 10
+    # The old code's first row of Table 3 (N < 50), in the group it took.
+    tests["old_row_by_new_code"] = [
+        spt_correlations.kwak_2015(n60, 1.0, stress_kpa, old_kwak_group(soil))
+        for n60, _, stress_kpa, soil in inputs
+    ]
     assert set(tests["soil"]) == {*FOUR_SOILS, *OTHER_MATERIALS}
-    return tests
+    return SimpleNamespace(tests=tests, refused=pd.DataFrame(refused))
 
 
 def test_brandenberg_is_equal_given_the_same_n60_and_stress(
-    tests_of_both: pd.DataFrame,
+    boreholes_of_both: SimpleNamespace,
 ) -> None:
     # Brandenberg et al. (2010) eq. 4.1 and Table 4.1 in both (the audit,
     # section 12): sand and silt by their rows, every other soil and
     # material by clay's, in both. Measured: identical.
-    found = tests_of_both["new_brandenberg"] / tests_of_both["old_brandenberg"]
+    tests = boreholes_of_both.tests
+    found = tests["new_brandenberg"] / tests["old_brandenberg"]
     assert found.to_numpy() == equal(1.0)
 
 
-def test_kwak_is_equal_under_50_in_the_four_soils(tests_of_both: pd.DataFrame) -> None:
-    # Kwak et al. (2015) eq. 1 and Table 3, 1 <= N < 50, soil groups 2 to 5
-    # (the audit, section 13), in both; ash is clay in both. N, not N60,
-    # chooses the row in the new code; the old code has one row. Measured:
-    # identical, in 1,181 tests.
-    same = tests_of_both[
-        (tests_of_both["n_value"] < 50)
-        & tests_of_both["soil"].isin([*FOUR_SOILS, "ash"])
-    ]
-    assert len(same) == 1181
+def test_kwak_differs_only_by_its_row_and_its_group(
+    boreholes_of_both: SimpleNamespace,
+) -> None:
+    # Kwak et al. (2015) eq. 1 and Table 3 (the audit, sections 13, 21 and
+    # 22). The old code is the new code's first row (1 <= N < 50) in the
+    # group the old code took (each of the four soils its own, every other
+    # material clay), whatever N: so the whole difference is the row (the
+    # refusal row from N = 50) and the group (rock, organic, fill, and
+    # gravel for cobbles and boulders). Measured: identical.
+    tests = boreholes_of_both.tests
+    assert tests["old_kwak"].to_numpy() == equal(
+        tests["old_row_by_new_code"].to_numpy()
+    )
+    # Where neither applies, equal: N under 50 in the four soils and ash.
+    same = tests[(tests["n_value"] < 50) & tests["soil"].isin([*FOUR_SOILS, "ash"])]
+    assert len(same) > 4000
     assert (same["new_kwak"] / same["old_kwak"]).to_numpy() == equal(1.0)
+    # The refusal row takes no N60.
+    refused = tests[tests["n_value"] >= 50]
+    assert len(refused) > 500
+    for n60, n_value, stress_kpa, soil in zip(
+        refused["old_n60"],
+        refused["n_value"],
+        refused["old_stress"],
+        refused["soil"],
+        strict=True,
+    ):
+        group = spt.KWAK_GROUP_OF[soil]
+        assert spt_correlations.kwak_2015(
+            n60, n_value, stress_kpa, group
+        ) == spt_correlations.kwak_2015(2 * n60, n_value, stress_kpa, group)
+
+
+# The size of Kwak's difference over the domain of the made-up tests: N60 of
+# the refused tests from 37.5 to 103.5 (N of 50 to 60, an energy ratio of 60
+# to 90 %, CB 1 to 1.15, CR 0.75 to 1), of the others from 0.75 to 84.5, and
+# s'v from 5 to 500 kPa. ln(new / old) is linear in ln N60 and ln s'v, so its
+# least and greatest are at the corners of that domain, which are computed
+# with the new code's own function (the old being its first row in the old
+# group, as asserted above).
+KWAK_REFUSED_N60 = (37.5, 103.5)
+KWAK_UNDER_50_N60 = (0.75, 84.5)
+KWAK_STRESS_KPA = (5.0, 500.0)
+
+
+def kwak_change_at_the_corners(
+    group: str, old_group: str, *, refused: bool
+) -> tuple[float, float]:
+    """The least and greatest new / old of Kwak et al. over the domain."""
+    n60s = KWAK_REFUSED_N60 if refused else KWAK_UNDER_50_N60
+    changes = [
+        spt_correlations.kwak_2015(n60, 60.0 if refused else 1.0, stress_kpa, group)
+        / spt_correlations.kwak_2015(n60, 1.0, stress_kpa, old_group)
+        for n60 in n60s
+        for stress_kpa in KWAK_STRESS_KPA
+    ]
+    return min(changes), max(changes)
 
 
 @pytest.mark.parametrize(
-    ("soil", "least", "greatest"),
+    ("group", "old_group", "refused", "least", "greatest"),
     [
-        # Measured new / old: least, median, greatest (tests).
-        ("sand", 1.144, 1.251),  # 1.1446, 1.1938, 1.2502 (31): new higher
-        ("gravel", 1.128, 1.225),  # 1.1283, 1.1562, 1.2247 (26): new higher
-        ("clay", 0.809, 1.104),  # 0.80918, 0.97023, 1.1038 (170)
-        ("silt", 0.413, 1.977),  # 0.41314, 0.94605, 1.9763 (29)
+        # In each comment, the median new / old of the made-up tests of the
+        # five seeds (how many); a few of them have s'v under 5 kPa, outside
+        # the domain.
+        # The four soils from N = 50: Table 3's refusal row against its first.
+        ("sand", "sand", True, 0.91901, 1.42217),  # 1.193 (126)
+        ("gravel", "gravel", True, 1.03032, 1.30278),  # 1.164 (100); higher
+        ("clay", "clay", True, 0.67597, 1.27667),  # 0.990 (120, with ash)
+        ("silt", "silt", True, 0.21106, 2.43691),  # 1.048 (168)
+        # Other materials: their own group against clay's first row. Rock
+        # (sandstone, siltstone, basalt):
+        ("rock", "clay", False, 0.74641, 1.50738),  # 1.183 (186)
+        ("rock", "clay", True, 1.01101, 2.26414),  # 1.723 (35); higher
+        # Cobbles and boulders:
+        ("gravel", "clay", False, 0.71900, 1.62024),  # 1.154 (134)
+        ("gravel", "clay", True, 0.73258, 1.70219),  # 1.286 (29)
+        # Peat:
+        ("organic", "clay", False, 0.59916, 1.06406),  # 0.854 (43)
+        ("organic", "clay", True, 0.25728, 1.42086),  # 0.932 (11)
+        # Topsoil, asphalt and concrete:
+        ("fill", "clay", False, 0.81119, 1.28832),  # 0.985 (220)
+        ("fill", "clay", True, 0.55380, 1.29867),  # 0.980 (55)
     ],
 )
-def test_kwak_takes_the_refusal_row_from_50(
-    tests_of_both: pd.DataFrame, soil: str, least: float, greatest: float
+def test_kwak_changes_over_the_domain(
+    group: str, old_group: str, refused: bool, least: float, greatest: float
 ) -> None:
-    # Kwak et al. (2015) Table 3, N >= 50: the new code takes the refusal
-    # row, in which Vs depends on s'v alone (b1 = 0); the old code
-    # extrapolated the first row with N60 (the audit, sections 13 and 21).
-    # The difference grows with N60 and with how far s'v is from where the
-    # two rows cross: silt's refusal row (b2 0.643) is steep.
-    refused = tests_of_both[
-        (tests_of_both["n_value"] >= 50) & (tests_of_both["soil"] == soil)
-    ]
-    found_least, found_greatest = least_and_greatest(
-        refused["new_kwak"] / refused["old_kwak"]
+    found_least, found_greatest = kwak_change_at_the_corners(
+        group, old_group, refused=refused
     )
-    assert least <= found_least
-    assert found_greatest <= greatest
-
-
-@pytest.mark.parametrize(
-    ("group", "refused", "least", "greatest"),
-    [
-        # Measured new / old: least, median, greatest (tests).
-        # Sandstone, siltstone and basalt.
-        ("rock", False, 0.897, 1.430),  # 0.89768, 1.2392, 1.4293 (57)
-        ("rock", True, 1.318, 1.835),  # 1.3190, 1.6665, 1.8346 (6): new higher
-        # Cobbles and boulders.
-        ("gravel", False, 0.855, 1.323),  # 0.85518, 1.1785, 1.3222 (30)
-        ("gravel", True, 1.146, 1.426),  # 1.1460, 1.2328, 1.4250 (9): new higher
-        # Peat: new lower.
-        ("organic", False, 0.683, 0.943),  # 0.68322, 0.84156, 0.94240 (15)
-        ("organic", True, 0.674, 0.702),  # 0.67410, 0.69850, 0.70180 (4)
-        # Topsoil, asphalt and concrete.
-        ("fill", False, 0.897, 1.191),  # 0.89784, 1.0058, 1.1910 (49)
-        ("fill", True, 0.853, 1.059),  # 0.85303, 0.99049, 1.0588 (6)
-    ],
-)
-def test_kwak_gives_other_materials_their_own_groups(
-    tests_of_both: pd.DataFrame,
-    group: str,
-    refused: bool,
-    least: float,
-    greatest: float,
-) -> None:
-    # Kwak et al. (2015), p. 1921 and Table 3: rock, gravel, organic soil and
-    # peat, and surface soil and fill are groups of their own, each with both
-    # rows; the old code gave every material but the four soils clay's
-    # first row (the audit, sections 13 and 22).
-    others = tests_of_both[
-        tests_of_both["soil"].isin(OTHER_MATERIALS)
-        & (tests_of_both["soil"].map(spt.KWAK_GROUP_OF) == group)
-        & ((tests_of_both["n_value"] >= 50) == refused)
-    ]
-    found_least, found_greatest = least_and_greatest(
-        others["new_kwak"] / others["old_kwak"]
-    )
-    assert least <= found_least
-    assert found_greatest <= greatest
+    assert found_least == pytest.approx(least, abs=1e-5)
+    assert found_greatest == pytest.approx(greatest, abs=1e-5)
 
 
 def test_the_effective_stress_of_a_borehole_is_equal_where_the_old_code_gives_one(
-    tests_of_both: pd.DataFrame,
+    boreholes_of_both: SimpleNamespace,
 ) -> None:
     # The total stress summed layer by layer from the unit weights of the
     # log's soils, split at the water, less 9.81 (z - water depth), at the
     # test's depth plus 0.3048 m, in both (the audit, section 15); without a
     # log, clay of 16 and 18 kN/m3 throughout in both. Measured: the
-    # greatest difference 5.6e-16 relative with the log (the ten boreholes
-    # with the water at a top included), 3.3e-16 without.
-    found = tests_of_both["new_stress"] / tests_of_both["old_stress"]
-    assert found.to_numpy() == equal(1.0)
+    # greatest difference 6.7e-16 relative (3.6e-15 on the seeds 11 to 15).
+    tests = boreholes_of_both.tests
+    assert (tests["new_stress"] / tests["old_stress"]).to_numpy() == equal(1.0)
+    # The old code refuses a borehole only with its log, and only so
+    # (test_the_old_code_fails_where_its_sums_of_thicknesses_miss_the_water).
+    # Measured: 1 of the 250 boreholes (seed 555, the water at 3.9 m, inside
+    # a layer; on the seeds 11 to 15 also 1, the water at 7.2 m, inside a
+    # layer).
+    refused = boreholes_of_both.refused
+    assert len(refused) <= 5
+    assert set(refused["error"]) <= {"fp and xp are not of the same length."}
 
 
-def test_the_old_code_fails_where_the_water_is_at_a_top_its_sums_miss(
+def test_the_old_code_fails_where_its_sums_of_thicknesses_miss_the_water(
     old: SimpleNamespace,
 ) -> None:
     # vs_calc splits the layers at the water twice, in SPT.__init__ and again
-    # in utils.effective_stress_from_layers, each time at the running sums of
-    # the thicknesses. Where the water is at a top that the sum misses by a
-    # rounding (2.3 + 13.100000000000001 = 15.400000000000002, not 15.4),
-    # the first split adds a sliver of a layer, the second another, and
-    # np.interp is given 5 bottoms and 6 stresses: ValueError. The new code
-    # takes the tops as given.
-
-    def borehole_of_log(
-        tops_m: list[float], soils: list[str], water_m: float, bottom_m: float
-    ) -> MadeUpBorehole:
-        """Tests at every whole metre of a log from 1 m to 1 m above its bottom."""
-        depth_m = np.arange(1.0, bottom_m - 0.5, 1.0)
-        return MadeUpBorehole(
-            "a log",
-            depth_m,
-            np.full(depth_m.size, 10.0),
-            np.asarray(tops_m),
-            tuple(soils),
-            bottom_m,
-            water_m,
-            75.0,
-            150.0,
+    # in utils.effective_stress_from_layers, each time at the running sums
+    # of the thicknesses (the differences of the tops). Where such a sum
+    # misses the depth of the water by a rounding, the split adds a sliver of
+    # a layer; the second split re-sums the first's thicknesses, misses
+    # again and adds another, and np.interp is given bottoms and stresses of
+    # two lengths: ValueError. That needs no water at a top: inside a layer
+    # the first split's own sums miss it too. The new code takes the tops and
+    # the water as given, and answers.
+    for tops_m, soils, water_m, bottom_m in (
+        # At a top: 2.3 + 13.100000000000001 is 15.400000000000002.
+        ([0.0, 2.3, 15.4, 21.8], FOUR_SOILS, 15.4, 24.8),
+        # Inside a layer: the bottoms are 4.8, 13.100000000000001 and 19.6
+        # after one split, and 4.8, 13.100000000000001, 13.100000000000003
+        # and 19.6 after two.
+        ([0.0, 4.8], ("sand", "clay"), 13.1, 19.6),
+    ):
+        log = log_with_tests(
+            "a log the old code refuses", tops_m, soils, water_m, bottom_m
         )
-
-    failing = borehole_of_log([0.0, 2.3, 15.4, 21.8], list(FOUR_SOILS), 15.4, 24.8)
-    with pytest.raises(ValueError, match="same length"):
-        stresses_of_both(old, failing)
-    # The same log with tops whose sums are exact: equal.
-    exact = borehole_of_log([0.0, 2.25, 15.5, 21.75], list(FOUR_SOILS), 15.5, 24.75)
+        with pytest.raises(ValueError, match="same length"):
+            stresses_of_both(old, log)
+        layers = log_of(log)
+        assert all(
+            math.isfinite(
+                spt.effective_stress_at_kpa(
+                    depth_m + SPT_STRESS_DEPTH_OFFSET_M,
+                    layers,
+                    water_depth_m=water_m,
+                    unit_weights=unit_weights(),
+                )
+            )
+            for depth_m in log.depth_m.tolist()
+        )
+    # The first log on tops whose sums are exact: equal.
+    exact = log_with_tests("exact", [0.0, 2.25, 15.5, 21.75], FOUR_SOILS, 15.5, 24.75)
     old_stress, new_stress = stresses_of_both(old, exact)
     assert new_stress == equal(old_stress)
 
-    # How often: 1,000 seeded logs of 2 to 8 layers of the four soils, tops
-    # on a grid of 0.1 m, to 8 to 30 m, the water at one of their tops.
-    # Measured: 2 fail; where the old code gives a stress it is the new's
-    # (the greatest difference 6.7e-16 relative).
-    rng = np.random.default_rng(4)
-    failed = 0
-    for _ in range(1000):
-        layer_count = int(rng.integers(2, 9))
-        bottom_m = round(float(rng.uniform(8.0, 30.0)), 1)
-        grid_m = np.round(np.arange(0.1, bottom_m - 0.05, 0.1), 1)
-        tops_m = np.r_[0.0, np.sort(rng.choice(grid_m, layer_count - 1, replace=False))]
-        soils = [str(rng.choice(FOUR_SOILS)) for _ in range(layer_count)]
-        borehole = borehole_of_log(
-            tops_m.tolist(), soils, float(rng.choice(tops_m[1:])), bottom_m
-        )
-        try:
-            old_stress, new_stress = stresses_of_both(old, borehole)
-        except ValueError as error:
-            assert "same length" in str(error)
-            failed += 1
-            continue
-        assert new_stress == equal(old_stress)
-    assert 1 <= failed <= 3
+    # How often: 400 random logs a seed, the water at 0.5 to 8 m to the
+    # centimetre. Measured on the five seeds: 31 of the 2,000 fail (11, 7, 6,
+    # 4 and 3 a seed), none with the water at a top; on the seeds 11 to 15,
+    # 18 of 2,000. Where the old code answers, it is the new (the greatest
+    # difference 7.8e-16 relative).
+    failed = failed_inside_a_layer = 0
+    for seed in SEEDS:
+        for log in random_logs(400, seed):
+            try:
+                old_stress, new_stress = stresses_of_both(old, log)
+            except ValueError as error:
+                assert "same length" in str(error)
+                failed += 1
+                failed_inside_a_layer += log.water_depth_m not in log.tops_m
+                continue
+            assert new_stress == equal(old_stress)
+    # Asserted: 0.4 to 3 % of the logs, some with the water inside a layer.
+    assert 8 <= failed <= 60
+    assert failed_inside_a_layer > 0
 
 
 # Soundings: the CPT correlations and the stresses
@@ -1074,8 +1241,7 @@ def test_mcgann_2018_is_equal_where_u2_is_0_and_differs_by_qt_over_qc_elsewhere(
     # McGann et al. (2018) eq. 6 (the audit, section 2): the new code takes
     # qt, the old qc; with u2 of 0, qt is qc (example C, and the old batch,
     # which gave McGann's correlations a u2 of 0). Elsewhere new / old is
-    # (qt / qc)^0.0074 exactly. Measured: the relation to 6.7e-16; new / old
-    # from 0.99988 to 1.00142.
+    # (qt / qc)^0.0074 exactly. Measured: the relation to 6.7e-16.
     found = ratio(cone_readings, "mcgann_2018")
     expected = (cone_readings["qt_kpa"] / cone_readings["qc_kpa"]) ** 0.0074
     assert found.to_numpy() == equal(expected.to_numpy())
@@ -1086,13 +1252,14 @@ def test_mcgann_2018_is_equal_where_u2_is_0_and_differs_by_qt_over_qc_elsewhere(
 def test_mcgann_2015_differs_by_fs_to_the_0_0002(cone_readings: pd.DataFrame) -> None:
     # McGann et al. (2015) as their report prints it (eq. 4.10): fs^0.0832;
     # the old code fs^0.083 (the audit, section 1). New / old is fs^0.0002
-    # exactly, fs in kPa. Measured: the relation to 4.4e-16; new / old from
-    # 1.00010 to 1.00127 (fs from 1.7 to 576 kPa), within the brief's 0.15 %.
+    # exactly, fs in kPa: above 1 wherever fs is above 1 kPa, and within the
+    # brief's 0.15 % wherever fs is under 1.7 MPa (1.0015 at 1.8 MPa).
+    # Measured: the relation to 4.4e-16.
     found = ratio(cone_readings, "mcgann_2015")
-    expected = cone_readings["fs_kpa"] ** 0.0002
-    assert found.to_numpy() == equal(expected.to_numpy())
-    assert 1 < found.min()
-    assert found.max() <= 1.0013
+    fs_kpa = cone_readings["fs_kpa"]
+    assert found.to_numpy() == equal((fs_kpa**0.0002).to_numpy())
+    assert (found[fs_kpa > 1] > 1).all()
+    assert (found[fs_kpa < 1700] <= 1.0015).all()
 
 
 def test_the_cooper_marl_is_equal(cone_readings: pd.DataFrame) -> None:
@@ -1104,9 +1271,11 @@ def test_the_cooper_marl_is_equal(cone_readings: pd.DataFrame) -> None:
 
 def test_andrus_differs_only_by_the_index(cone_readings: pd.DataFrame) -> None:
     # Andrus et al. (2007) eq. 5 and 7 from qt in both (the audit, sections 3
-    # and 4): the old code feeds them Robertson's (2009) Ic, the new the
-    # stepped index of Robertson and Wride (1998) from qt. Given the same Ic
+    # and 4): the old code feeds them Robertson's (2009) Ic (n continuous,
+    # (pa/s'v)^n limited at 1.7), the new the stepped index of Robertson and
+    # Wride (1998) from qt (cone.stepped_normalisation). Given the same Ic
     # they are equal: new / old is (new Ic / old Ic) to the exponent of Ic.
+    # So Pleistocene's new / old is Holocene's to the power 0.912 / 0.989.
     # Measured: the relation to 6.7e-16.
     index_ratio = cone_readings["andrus_ic_new"] / cone_readings["old_ic"]
     for name, exponent in (
@@ -1117,72 +1286,38 @@ def test_andrus_differs_only_by_the_index(cone_readings: pd.DataFrame) -> None:
         assert found.to_numpy() == equal((index_ratio**exponent).to_numpy())
 
 
-@pytest.mark.parametrize(
-    ("name", "band", "least", "greatest"),
-    [
-        # Measured new / old: least, median, greatest, of 10,551, 23,092 and
-        # 21,195 readings by band.
-        # 0.77609, 0.99824, 1.0248
-        ("andrus_2007_holocene", BANDS[0], 0.776, 1.025),
-        # 0.95663, 1.0000, 1.0198
-        ("andrus_2007_holocene", BANDS[1], 0.956, 1.020),
-        # 0.90116, 1.0001, 1.0121
-        ("andrus_2007_holocene", BANDS[2], 0.901, 1.013),
-        # 0.79156, 0.99838, 1.0229
-        ("andrus_2007_pleistocene", BANDS[0], 0.791, 1.023),
-        # 0.95994, 1.0000, 1.0182
-        ("andrus_2007_pleistocene", BANDS[1], 0.959, 1.019),
-        # 0.90849, 1.0001, 1.0112
-        ("andrus_2007_pleistocene", BANDS[2], 0.908, 1.012),
-    ],
-)
-def test_andrus_by_band_of_effective_stress(
-    cone_readings: pd.DataFrame, name: str, band: str, least: float, greatest: float
-) -> None:
-    # The index alone differs (test_andrus_differs_only_by_the_index). The
-    # median is within 0.2 % in every band (measured: 0.18 % at most), but
-    # only 58 % (under 58.8 kPa), 83 % and 60 % (above 150 kPa) of the
-    # readings are within 1 %, and the tails are long, the new lower:
-    # - near the surface, clay-like readings: Robertson's n of 1 with its
-    #   limit of 1.7 gives a small Qtn and an Ic of about 3.4; the stepped
-    #   first step, n = 1 without a limit, a large one and an Ic of about
-    #   2.6 (at 0.3 m and 5 kPa: 3.37 against 2.60, Andrus 22 % lower);
-    # - at depth, intermediate soils (Robertson's Ic 1.8 to 2.6, n 0.7 to
-    #   0.9 as the stress grows): the stepped n of 0.5 gives an Ic lower by
-    #   about 0.25, Andrus up to 10 % lower.
-    readings = cone_readings[cone_readings["band"] == band]
-    found = ratio(readings, name)
-    found_least, found_greatest = least_and_greatest(found)
-    assert least <= found_least
-    assert found_greatest <= greatest
-    assert abs(found.median() - 1) <= 0.002
-
-
 def test_unit_weight_and_stresses_differ_by_the_unit_weight_of_water(
     cone_readings: pd.DataFrame,
 ) -> None:
     # Robertson and Cabal (2010), the audit, section 10: the old code takes
     # 9.80665 kN/m3 for the water in the unit weight, the new 9.81, so a unit
     # weight from the equation is higher in the new by 9.81 / 9.80665
-    # (0.034 %), and one at the floor of 14 kN/m3 is 14 in both. Measured: 29
-    # readings at the floor in both, 2 at the floor in the old alone; the
-    # others the ratio to 4.4e-16. The total stress sums them: measured new
-    # / old from 1.00018 to 1.00034. The pore pressure is equal, so the
-    # effective stresses differ by what the total stresses do: measured
-    # 1.7e-13 kPa at most; new / old from 1.00018 to 1.000747. All within
-    # the brief's 0.15 %.
+    # (0.034 %), and one at the floor of 14 kN/m3 is 14 in both, or between
+    # where the old alone is at the floor. The total stress sums them: new /
+    # old from 1 to 9.81 / 9.80665. The pore pressure is equal, so the
+    # effective stresses differ by what the total stresses do: new / old at
+    # most 1 + 0.034 % of total / effective stress. All within the brief's
+    # 0.15 % for the unit weight and the total stress.
     unit_weight = cone_readings["unit_weight_new"] / cone_readings["unit_weight_old"]
     from_the_equation = cone_readings["unit_weight_old"] > 14
     assert unit_weight[from_the_equation].to_numpy() == pytest.approx(
         UNIT_WEIGHT_RATIO, rel=1e-12
     )
     assert (unit_weight[cone_readings["unit_weight_new"] == 14] == 1).all()
-    assert unit_weight.between(1, UNIT_WEIGHT_RATIO * (1 + 1e-12)).all()
+    assert unit_weight.between(1 - 1e-12, UNIT_WEIGHT_RATIO * (1 + 1e-12)).all()
     total = cone_readings["total_new"] / cone_readings["total_old"]
-    assert total.between(1, UNIT_WEIGHT_RATIO * (1 + 1e-12)).all()
+    # Sums of the same unit weights can round apart by 1e-16.
+    assert total.between(1 - 1e-12, UNIT_WEIGHT_RATIO * (1 + 1e-12)).all()
     assert (cone_readings["pore_new"] - cone_readings["pore_old"]).abs().max() <= 1e-9
+    effective_change = cone_readings["effective_new"] - cone_readings["effective_old"]
+    total_change = cone_readings["total_new"] - cone_readings["total_old"]
+    assert (effective_change - total_change).abs().max() <= 1e-9
     effective = cone_readings["effective_new"] / cone_readings["effective_old"]
-    assert effective.between(1, 1.00075).all()
+    most = 1 + (UNIT_WEIGHT_RATIO - 1) * (
+        cone_readings["total_old"] / cone_readings["effective_old"]
+    )
+    assert (effective >= 1 - 1e-12).all()
+    assert (effective <= most * (1 + 1e-12)).all()
 
 
 def test_the_first_reading_has_its_pore_pressure_only_in_the_new(
@@ -1203,7 +1338,7 @@ def test_the_first_reading_has_its_pore_pressure_only_in_the_new(
         0.0,
         0.8,
     )
-    both = readings_of_both(old, sounding)
+    both = readings_of_both(old, sounding, AUDIT)
     first, second = both.iloc[0], both.iloc[1]
     assert first["effective_old"] == first["total_old"]
     assert first["effective_new"] == pytest.approx(
@@ -1215,79 +1350,185 @@ def test_the_first_reading_has_its_pore_pressure_only_in_the_new(
     assert second["pore_old"] == pytest.approx(second["pore_new"], rel=1e-12)
 
 
+# Andrus et al. (2007), Holocene, new / old by band of effective stress and by
+# the step of the stepped normalisation from qt the reading ends at
+# (``stepped_step``). Pleistocene's is Holocene's to the power 0.912 / 0.989
+# (test_andrus_differs_only_by_the_index), a little nearer 1.
+# Measured on the five seeds, all readings pooled: least, median, greatest
+# (readings); and the range over the seeds of each seed's median and share
+# within 1 %. Asserted for each seed with at least LEAST_GROUP readings in the
+# group: the median within 0.01 beyond the seeds' range, the share within
+# 0.08, rounded outward. The seeds 11 to 15 fall inside every bound.
+ANDRUS_BY_GROUP = [
+    # band, step, median from, to, share within 1 % from, to
+    # 0.76606, 0.96020, 1.0000 (12,634); medians 0.9534 to 0.9674, shares
+    # 0.132 to 0.205: the old limit of 1.7 no longer applied at the first
+    # step, and Robertson's own n of about 0.9 there, not 1.
+    (SHALLOW, 1, 0.943, 0.978, 0.05, 0.29),
+    # 0.93743, 0.99964, 1.0251 (32,256); 0.9995 to 0.9997; 0.675 to 0.753
+    (SHALLOW, 2, 0.989, 1.010, 0.59, 0.84),
+    # 0.97184, 0.99805, 1.0057 (7,649); 0.9976 to 0.9983; 0.922 to 0.998
+    (SHALLOW, 3, 0.987, 1.009, 0.84, 1.00),
+    # 0.99047, 1.0001, 1.0056 (49,781); 1.0001; 1.000: clay-like, unchanged
+    (MIDDLE, 1, 0.990, 1.011, 0.92, 1.00),
+    # 0.94007, 0.99579, 1.0200 (63,551); 0.9951 to 0.9968; 0.583 to 0.661
+    (MIDDLE, 2, 0.985, 1.007, 0.50, 0.75),
+    # 0.98036, 0.99889, 1.0044 (1,017); 0.9969 to 1.0004; 0.894 to 1.000
+    (MIDDLE, 3, 0.986, 1.011, 0.81, 1.00),
+    # 1.0001, 1.0001, 1.0077 (40,222); 1.0001; 1.000: clay-like, unchanged
+    (DEEP, 1, 0.990, 1.011, 0.92, 1.00),
+    # 0.88711, 0.96755, 1.0136 (44,662); 0.9595 to 0.9711; 0.064 to 0.184:
+    # the stepped n of 0.5 where Robertson's is 0.89 to 0.985 in the worst
+    # readings, and the gross qt of the later steps.
+    (DEEP, 2, 0.949, 0.982, 0.00, 0.27),
+]
+
+
+@pytest.mark.parametrize(
+    ("band", "step", "median_from", "median_to", "share_from", "share_to"),
+    ANDRUS_BY_GROUP,
+)
+def test_andrus_by_band_and_step(
+    cone_readings: pd.DataFrame,
+    band: str,
+    step: int,
+    median_from: float,
+    median_to: float,
+    share_from: float,
+    share_to: float,
+) -> None:
+    # Andrus et al. (2007) eq. 5 with Robertson and Wride's (1998) Ic in the
+    # new code, Robertson's (2009) in the old: the index alone differs. Two
+    # groups move, the new lower:
+    # - clay-like readings near the surface (step 1 under 58.8 kPa): the new
+    #   first step, n = 1 of the net qt without a limit, gives a large
+    #   normalised resistance and a low Ic; the old code's limit of 1.7 on
+    #   (pa/s'v)^n a small one and a high Ic. In the worst reading of seed
+    #   20261203 (0.776), Ic 3.365 old, 2.701 by Robertson's own procedure
+    #   without the limit, 2.604 stepped: 86 % of the change is the limit,
+    #   the rest that Robertson's n there is 0.88, not 1. Median 4 % lower,
+    #   the worst 23 %.
+    # - readings that end at the second step above 150 kPa: n = 0.5 where
+    #   Robertson's n grows with the stress (0.89 to 0.985 in the 50 worst
+    #   of seed 20261203), and the second and third steps normalise the
+    #   gross qt without taking the total stress off (Hegazy and Mayne eq. 3
+    #   and 4): in that seed's worst reading (0.901), Ic 2.592 old, 2.386
+    #   stepped on the net qt, 2.333 as built, about a fifth of the change.
+    #   Median 3 % lower, the worst 11 %.
+    # Clay-like readings at 58.8 kPa and more are unchanged (median 1.0001);
+    # the other groups move by under 1 % in median.
+    for seed, readings in by_seed(cone_readings):
+        group = readings[(readings["band"] == band) & (readings["andrus_step"] == step)]
+        if len(group) < LEAST_GROUP:
+            continue
+        found = ratio(group, "andrus_2007_holocene")
+        assert median_from <= found.median() <= median_to, seed
+        assert share_from <= share_within(found, 0.01) <= share_to, seed
+
+
+def test_no_reading_above_100_kpa_ends_at_the_third_step(
+    cone_readings: pd.DataFrame,
+) -> None:
+    # Above pa, q1N at n = 0.5, (q/pa) (pa/s'v)^0.5, is above Q = (q - sv)/s'v;
+    # both being under 10^3.47 (as at every reading here), the second Ic is
+    # below the first, and a reading that is not clay-like at the first step
+    # is not at the second either. So the groups above have no third step
+    # above 150 kPa.
+    deep = cone_readings["effective_new"] > 100
+    assert not (deep & (cone_readings["hegazy_step"] == 3)).any()
+    assert not (deep & (cone_readings["andrus_step"] == 3)).any()
+
+
 def test_robertson_2009_differs_where_the_old_limit_binds(
     cone_readings: pd.DataFrame,
 ) -> None:
     # Robertson (2009) eq. [6] to [9] and [11] (the audit, sections 6 and
     # 11): the old code limits (pa/s'v)^n at 1.7 and stops its iteration at
-    # |dn| < 0.01; the new has no limit and iterates to 1e-10.
-    found = ratio(cone_readings, "robertson_2009")
-    binds = cone_readings["old_cn"] > 1.7
-    # Where the old limit does not bind (46,204 readings): the loose
-    # iteration and the unit weight of water alone. Measured: |new / old -
-    # 1| at most 0.00386, median 1.1e-4, 99th percentile 0.0023.
-    assert (found[~binds] - 1).abs().max() <= 0.0039
-    # Where it binds (8,634 readings, all under 58.8 kPa): the new is higher
-    # in every one. Measured new / old: least 1.00005, median 1.126, 95th
-    # percentile 1.652, greatest 2.956 (2 cm below the surface).
-    found_least, found_greatest = least_and_greatest(found[binds])
-    assert found_least > 1
-    assert found_greatest <= 2.957
-    assert set(cone_readings.loc[binds, "band"]) == {BANDS[0]}
+    # |dn| < 0.01; the new has no limit and iterates to 1e-10. The readings
+    # are told apart by the old code's own (pa/s'v)^n, its stress and its
+    # final n (``old_cn``), so the band of the new stress plays no part.
+    # Measured on the five seeds (the seeds 11 to 15 in brackets):
+    # - old factor at most 1.7, the limit not binding (39,994 to 46,209
+    #   readings a seed): the loose iteration and the unit weight of water.
+    #   |new / old - 1| at most 0.00386 to 0.00443 a seed (0.00375 to
+    #   0.00419), its 99th percentile 0.00231 to 0.00270 (0.00203 to
+    #   0.00253), its median 7e-5 to 1.2e-4. Asserted: at most 0.0055 and
+    #   0.0035, for each seed.
+    # - old factor above 1.8, well into the limit (7,119 to 8,000 a seed):
+    #   new / old at least 1.0125 to 1.0137 (1.0124 to 1.0133), median 1.129
+    #   to 1.142 (1.110 to 1.143), greatest 2.80 to 2.96. Asserted: every
+    #   reading above 1.01, the median at least 1.08, for each seed. With the
+    #   old limit put back into the new code, new / old is at most 1.0026
+    #   there.
+    # - between 1.7 and 1.8 (667 to 875 a seed): the old code limited with
+    #   the n of the round before its last, so a reading can be either side
+    #   of the limit (the least new / old 0.99997); not asserted.
+    for seed, readings in by_seed(cone_readings):
+        found = ratio(readings, "robertson_2009")
+        not_binding = readings["old_cn"] <= 1.7
+        well_into = readings["old_cn"] > 1.8
+        assert well_into.sum() > 1000, seed
+        difference = (found[not_binding] - 1).abs()
+        assert difference.max() <= 0.0055, seed
+        assert difference.quantile(0.99) <= 0.0035, seed
+        assert found[well_into].min() > 1.01, seed
+        assert found[well_into].median() >= 1.08, seed
+
+
+# Hegazy and Mayne (2006), new / old by band of effective stress and by the
+# step of the stepped normalisation from qc the reading ends at. Measured and
+# asserted as for Andrus et al. above, with the share of readings where the
+# new is higher in place of the share within 1 %.
+HEGAZY_BY_GROUP = [
+    # band, step, median from, to, share new higher from, to
+    # 0.99994, 1.1613, 3.1729 (12,715); medians 1.127 to 1.197; shares
+    # 0.9995 to 1: clay-like near the surface, the unlimited first step.
+    (SHALLOW, 1, 1.116, 1.207, 0.91, 1.00),
+    # 0.91268, 1.0009, 1.1005 (32,187); 1.0008 to 1.0011; 0.630 to 0.714
+    (SHALLOW, 2, 0.990, 1.012, 0.54, 0.80),
+    # 0.97778, 1.0062, 1.0558 (7,637); 1.0056 to 1.0074; 0.932 to 0.979
+    (SHALLOW, 3, 0.995, 1.018, 0.85, 1.00),
+    # 0.98449, 1.0028, 1.0294 (50,265); 1.0020 to 1.0032; 0.732 to 0.848
+    (MIDDLE, 1, 0.991, 1.014, 0.65, 0.93),
+    # 0.93014, 1.0086, 1.1045 (63,093); 1.0067 to 1.0100; 0.719 to 0.792
+    (MIDDLE, 2, 0.996, 1.021, 0.63, 0.88),
+    # 0.98326, 1.0040, 1.0443 (991); 1.0000 to 1.0067; 0.500 to 0.892
+    (MIDDLE, 3, 0.990, 1.017, 0.42, 0.98),
+    # 0.97933, 1.0016, 1.0210 (40,578); 1.0010 to 1.0023; 0.725 to 0.805
+    (DEEP, 1, 0.990, 1.013, 0.64, 0.89),
+    # 0.98313, 1.0746, 1.3431 (44,306); 1.060 to 1.097; 0.959 to 0.998: n =
+    # 0.5 where Robertson's n grows towards 1 (the audit's example D: old /
+    # new 0.900).
+    (DEEP, 2, 1.050, 1.108, 0.87, 1.00),
+]
 
 
 @pytest.mark.parametrize(
-    ("band", "step", "least", "greatest"),
-    [
-        # Measured new / old: least, median, greatest (readings).
-        (BANDS[0], 1, 0.9999, 3.071),  # 0.99995, 1.1948, 3.0708 (3,029)
-        (BANDS[0], 2, 0.917, 1.092),  # 0.91710, 1.0009, 1.0912 (5,797)
-        (BANDS[0], 3, 0.979, 1.036),  # 0.97940, 1.0058, 1.0351 (1,725)
-        (BANDS[1], 1, 0.985, 1.030),  # 0.98581, 1.0019, 1.0294 (11,362)
-        (BANDS[1], 2, 0.930, 1.098),  # 0.93014, 1.0081, 1.0974 (11,461)
-        (BANDS[1], 3, 0.985, 1.031),  # 0.98525, 1.0004, 1.0309 (269)
-        (BANDS[2], 1, 0.978, 1.019),  # 0.97828, 1.0011, 1.0187 (10,836)
-        (BANDS[2], 2, 0.984, 1.276),  # 0.98436, 1.0699, 1.2757 (10,359)
-    ],
+    ("band", "step", "median_from", "median_to", "share_from", "share_to"),
+    HEGAZY_BY_GROUP,
 )
 def test_hegazy_mayne_2006_by_band_and_step(
-    cone_readings: pd.DataFrame, band: str, step: int, least: float, greatest: float
+    cone_readings: pd.DataFrame,
+    band: str,
+    step: int,
+    median_from: float,
+    median_to: float,
+    share_from: float,
+    share_to: float,
 ) -> None:
     # Hegazy and Mayne (2006) eq. 2a to 6 (the audit, section 7): the old
     # code feeds the correlation Robertson's (2009) Qtn and Ic (from qt, a
     # continuous n, limited at 1.7); the new the paper's stepped
     # normalisation from qc, without a limit at the first step (n = 1,
     # clay-like) and with the limit of 1.7 at the second (n = 0.5) and the
-    # third (n = 0.75). No reading above 150 kPa ends in the third step.
-    readings = cone_readings[
-        (cone_readings["band"] == band) & (cone_readings["hegazy_step"] == step)
-    ]
-    found_least, found_greatest = least_and_greatest(
-        ratio(readings, "hegazy_mayne_2006")
-    )
-    assert least <= found_least
-    assert found_greatest <= greatest
-
-
-def test_hegazy_mayne_2006_is_higher_in_the_new_where_its_steps_say_so(
-    cone_readings: pd.DataFrame,
-) -> None:
-    found = ratio(cone_readings, "hegazy_mayne_2006")
-    steps = cone_readings.groupby(["band", "hegazy_step"], observed=True).size()
-    assert (BANDS[2], 3) not in steps.index
-    # Clay-like readings under 58.8 kPa (step 1): the unlimited first step
-    # gives much more. Measured: new higher in 3,028 of 3,029 (99.97 %), the
-    # one lower by 5e-5; median 1.195.
-    clay_like_shallow = (cone_readings["band"] == BANDS[0]) & (
-        cone_readings["hegazy_step"] == 1
-    )
-    assert (found[clay_like_shallow] > 1).mean() >= 0.999
-    # Intermediate and sandy readings above 150 kPa (step 2): n = 0.5 where
-    # Robertson's n grows with the stress towards 1, so more in the new (the
-    # audit's example D: old / new 0.900). Measured: new higher in 96.2 %,
-    # median 1.070, greatest 1.276.
-    sandy_deep = (cone_readings["band"] == BANDS[2]) & (
-        cone_readings["hegazy_step"] == 2
-    )
-    assert (found[sandy_deep] > 1).mean() >= 0.96
-    assert found[sandy_deep].median() >= 1.06
+    # third (n = 0.75). Two groups move, the new higher: clay-like readings
+    # near the surface (median 16 % higher, the worst more than 3 times),
+    # and readings ending at the second step above 150 kPa (median 7 %, the
+    # worst 34 %); the others by under 1 % in median.
+    for seed, readings in by_seed(cone_readings):
+        group = readings[(readings["band"] == band) & (readings["hegazy_step"] == step)]
+        if len(group) < LEAST_GROUP:
+            continue
+        found = ratio(group, "hegazy_mayne_2006")
+        assert median_from <= found.median() <= median_to, seed
+        assert share_from <= float((found > 1).mean()) <= share_to, seed
