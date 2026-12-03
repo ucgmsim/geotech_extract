@@ -444,13 +444,10 @@ def build(
                 found += findings.load_borehole(
                     connection,
                     inputs.groundwater_readings,
-                    (
-                        result
-                        for kind in results.KINDS
-                        for result in results.read(inputs.borehole_results, kind)
-                    ),
+                    holes.results,
                     refs,
                     holes.ids,
+                    holes.efficiency_held,
                 )
                 # Last, so that a finding of a sounding or of a borehole has
                 # the number it had before there were dilatometer tests.

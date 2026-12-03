@@ -15,6 +15,7 @@ from typing import Any
 import pandas as pd
 
 from geotech_extract.borehole import counts, results
+from geotech_extract.borehole.results import BoreholeResult
 from geotech_extract.db import shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
@@ -35,11 +36,19 @@ class Loaded:
     layers_without_a_top : int
         The soil layers that were left out because their log gives them
         no top.
+    results : tuple[BoreholeResult, ...]
+        The results of the stage, of both kinds of file, in the order they
+        were read: for the findings of the boreholes.
+    efficiency_held : dict[tuple[int, str], float or None]
+        The hammer efficiency each reading's row holds (the one figure of
+        :func:`_one_figure`), by the record's number and the kind of file.
     """
 
     ids: dict[tuple[int, str], int]
     tests_without_a_depth: int
     layers_without_a_top: int
+    results: tuple[BoreholeResult, ...]
+    efficiency_held: dict[tuple[int, str], float | None]
 
 
 def _one_figure(result: results.BoreholeResult) -> float | None:
@@ -180,7 +189,10 @@ def load(
         build_id,
     )
     without_a_depth = without_a_top = 0
+    efficiency_held: dict[tuple[int, str], float | None] = {}
     for borehole_id, result in zip(ids, found, strict=True):
+        efficiency = _one_figure(result)
+        efficiency_held[result.record, result.kind] = efficiency
         tests, left_out = _tests(result)
         without_a_depth += left_out
         layers = [
@@ -201,7 +213,7 @@ def load(
                 result.kind,
                 result.source_file if tests else None,
                 result.source_file if layers else None,
-                _one_figure(result),
+                efficiency,
                 result.measured_gwl_m,
                 result.borehole_diameter_mm,
                 result.casing_diameter_mm,
@@ -258,4 +270,6 @@ def load(
         },
         without_a_depth,
         without_a_top,
+        tuple(found),
+        efficiency_held,
     )

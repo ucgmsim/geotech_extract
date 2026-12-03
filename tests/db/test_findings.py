@@ -70,6 +70,18 @@ CPT_IDS = {(54605, FILE, "Description"): 20_000_001}
 BOREHOLE_IDS = {(2307, "AGS"): 30_000_001, (2307, "PDF"): 30_000_002}
 
 
+def _efficiency_held(
+    connection: sqlite3.Connection,
+) -> dict[tuple[int, str], float | None]:
+    """The hammer efficiency each borehole reading's row holds, as its load gives it."""
+    return {
+        (2307, kind): efficiency
+        for kind, efficiency in connection.execute(
+            "select source_file_kind, hammer_efficiency_percent from borehole"
+        )
+    }
+
+
 def _findings_file(tmp_path: Path, rows: list[tuple]) -> Path:
     path = tmp_path / "all the findings.csv"
     pd.DataFrame(rows, columns=pd.Index(FINDING_COLUMNS)).to_csv(path, index=False)
@@ -320,6 +332,7 @@ def test_an_efficiency_that_the_borehole_does_not_hold_is_a_finding_without_a_li
         [_result("AGS", 85.0), _result("PDF", 72.0)],
         RECORDS,
         BOREHOLE_IDS,
+        _efficiency_held(connection),
     )
 
     assert connection.execute(
@@ -347,7 +360,9 @@ def test_a_water_reading_of_a_borehole_is_a_finding(
         ],
     )  # fmt: skip
 
-    written = findings.load_borehole(connection, water, [], RECORDS, BOREHOLE_IDS)
+    written = findings.load_borehole(
+        connection, water, [], RECORDS, BOREHOLE_IDS, _efficiency_held(connection)
+    )
 
     assert written == 2
     assert connection.execute(
@@ -381,6 +396,7 @@ def test_the_hammer_efficiency_a_file_states_is_a_finding_of_its_reading(
         [_result("AGS", 72.0), _result("PDF", None)],
         RECORDS,
         BOREHOLE_IDS,
+        _efficiency_held(connection),
     )
 
     assert written == 1
@@ -402,6 +418,7 @@ def test_findings_of_both_kinds_are_numbered_on(
         [_result("AGS", 72.0)],
         RECORDS,
         BOREHOLE_IDS,
+        _efficiency_held(connection),
     )
 
     assert connection.execute(

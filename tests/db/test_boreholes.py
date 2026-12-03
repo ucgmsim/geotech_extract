@@ -117,6 +117,13 @@ def test_each_result_is_one_borehole_reading(workspace: Workspace) -> None:
         (30_000_002, 10_000_001, "Borehole_7_Rep01.pdf; Borehole_7_Rep02.pdf", "PDF", "Borehole_7_Rep01.pdf; Borehole_7_Rep02.pdf", None, None, 2.3, 100.0, 150.0),
     ]  # fmt: skip
     assert schema.type_faults(connection) == []
+    # What the findings of the boreholes are written from: the results as
+    # read, and the figure each row holds.
+    assert [(result.record, result.kind) for result in loaded.results] == [
+        (RECORD, "AGS"),
+        (RECORD, "PDF"),
+    ]
+    assert loaded.efficiency_held == {(RECORD, "AGS"): 72.0, (RECORD, "PDF"): None}
 
 
 def test_the_tests_carry_the_reconciled_count_and_the_files_own_words(

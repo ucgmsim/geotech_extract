@@ -449,6 +449,7 @@ def load_borehole(
     results: Iterable[BoreholeResult],
     records: RecordRefs,
     borehole_ids: Mapping[tuple[int, str], int],
+    efficiency_held: Mapping[tuple[int, str], float | None],
 ) -> int:
     """Write the findings of the borehole stage.
 
@@ -472,6 +473,9 @@ def load_borehole(
     borehole_ids : Mapping[tuple[int, str], int]
         The ``borehole_id`` of each reading, by the record's number and the
         kind of file.
+    efficiency_held : Mapping[tuple[int, str], float or None]
+        The hammer efficiency that the row of each reading holds, by the
+        record's number and the kind of file.
 
     Returns
     -------
@@ -542,14 +546,10 @@ def load_borehole(
         borehole_id = borehole_ids.get((result.record, result.kind))
         # The reading holds another figure, or none, where its tests give
         # their own: the figure of the file then gave it nothing.
-        held = connection.execute(
-            "SELECT hammer_efficiency_percent FROM borehole WHERE borehole_id = ?",
-            (borehole_id,),
-        ).fetchone()
+        held = efficiency_held.get((result.record, result.kind))
         if (
             held is not None
-            and held[0] is not None
-            and abs(held[0] - float(result.hammer_efficiency_percent)) <= _SAME
+            and abs(held - float(result.hammer_efficiency_percent)) <= _SAME
         ):
             connection.execute(
                 _LINK,
