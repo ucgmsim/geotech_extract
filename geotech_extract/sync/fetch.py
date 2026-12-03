@@ -68,6 +68,7 @@ source's folder.
 """
 
 import contextlib
+import dataclasses
 import logging
 import os
 import stat
@@ -600,7 +601,7 @@ class _Phase:
             self.run.run_id,
             record_id,
             file_id,
-            Fetched(got.bytes, got.sha256, got.etag, got.md5_checked, self.now()),
+            Fetched(**dataclasses.asdict(got), at=self.now()),
         )
         move_new(part, path)
         self.note(EVENT_FETCHED, f"{got.bytes} bytes", record_id, file_id)

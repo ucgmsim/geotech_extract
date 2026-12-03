@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import hashlib
 import logging
 import os
@@ -21,6 +22,7 @@ from geotech_extract.sync.client import NotFound, NzgdApi
 from geotech_extract.sync.errors import FailuresInARow, SyncStop
 from geotech_extract.sync.limiter import Limiter
 from geotech_extract.sync.links import LinkedFile, SignedLink
+from geotech_extract.sync.model import Fetched
 from geotech_extract.sync.store import Store
 from geotech_extract.sync.transport import KEY_HEADER, Response, Transport, Unsendable
 from tests.sync.fake_api import (
@@ -1693,3 +1695,15 @@ def test_a_206_of_a_content_range_of_5000_digits_is_another_range(part: Path) ->
 
     with pytest.raises(BlobError, match="206 of another range than asked for"):
         make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+
+def test_a_download_is_noted_as_fetched_by_its_own_fields_and_a_time() -> None:
+    # Phase FETCH notes a download as Fetched(**asdict(downloaded), at=...).
+    got = Downloaded(7, "ab" * 32, '"etag"', True)
+
+    assert Fetched(**dataclasses.asdict(got), at="2026-12-04T00:00:00Z") == Fetched(
+        7, "ab" * 32, '"etag"', True, "2026-12-04T00:00:00Z"
+    )
+    assert [field.name for field in dataclasses.fields(Downloaded)] == [
+        field.name for field in dataclasses.fields(Fetched)
+    ][:-1]
