@@ -167,6 +167,26 @@ def _depth_key(cell: str) -> float | str:
     return cell if number is None else number
 
 
+def _not_the_listed(group: str, units: Mapping[str, str]) -> HeadingsError:
+    """Make the refusal of a group whose headings are not the listed ones.
+
+    Parameters
+    ----------
+    group : str
+        The group.
+    units : Mapping[str, str]
+        Its headings, each with its unit.
+
+    Returns
+    -------
+    HeadingsError
+        The error, which names the group and its headings.
+    """
+    return HeadingsError(
+        f"the headings of the group {group} are not the listed ones: {', '.join(units)}"
+    )
+
+
 def read_tests(path: Path) -> list[AgsTest]:
     """Read the dilatometer tests of an AGS file.
 
@@ -204,10 +224,7 @@ def read_tests(path: Path) -> list[AgsTest]:
     keys = next((keys for keys in _KEYS if set(keys) <= units.keys()), None)
     lacking = [heading for heading in (*READINGS, *PRESSURES) if heading not in units]
     if keys is None or lacking:
-        raise HeadingsError(
-            f"the headings of the group {READINGS_GROUP} are not the listed ones: "
-            f"{', '.join(units)}"
-        )
+        raise _not_the_listed(READINGS_GROUP, units)
     location_heading, test_heading, depth_heading = keys
     stated = {
         heading: units[heading]
@@ -221,10 +238,7 @@ def read_tests(path: Path) -> list[AgsTest]:
             tables[TESTS_GROUP], TESTS_GROUP, of_ags_3
         )
         if not {location_heading, test_heading} <= units_of_a_test.keys():
-            raise HeadingsError(
-                f"the headings of the group {TESTS_GROUP} are not the listed ones: "
-                f"{', '.join(units_of_a_test)}"
-            )
+            raise _not_the_listed(TESTS_GROUP, units_of_a_test)
         of_a_test = [heading for heading in _OF_A_TEST if heading in units_of_a_test]
         stated |= {heading: units_of_a_test[heading] for heading in of_a_test}
         for row in rows:
@@ -239,10 +253,7 @@ def read_tests(path: Path) -> list[AgsTest]:
             tables[REPORTED_GROUP], REPORTED_GROUP, of_ags_3
         )
         if not set(keys) <= units_worked_out.keys():
-            raise HeadingsError(
-                f"the headings of the group {REPORTED_GROUP} are not the listed ones: "
-                f"{', '.join(units_worked_out)}"
-            )
+            raise _not_the_listed(REPORTED_GROUP, units_worked_out)
         of_a_row = [heading for heading in _WORKED_OUT if heading in units_worked_out]
         stated |= {heading: units_worked_out[heading] for heading in of_a_row}
         for row in rows:

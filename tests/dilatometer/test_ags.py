@@ -320,3 +320,42 @@ def test_a_reading_left_with_nothing_is_left_out_and_counted(tmp_path: Path) -> 
 
     assert [reading.depth_m for reading in table.readings] == [0.4, 0.6]
     assert "1 reading with A, B or C alone left out" in table.notes
+
+
+def _without(
+    groups: synthetic.AgsGroups, group: str, heading: str
+) -> synthetic.AgsGroups:
+    """Take a heading, with its unit and its cells, out of a group."""
+    headings, units, rows = groups[group]
+    keep = [place for place, name in enumerate(headings) if name != heading]
+    return {
+        **groups,
+        group: (
+            tuple(headings[place] for place in keep),
+            tuple(units[place] for place in keep),
+            [tuple(row[place] for place in keep) for row in rows],
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("group", "heading", "listed"),
+    [
+        ("DMTT", "DMTT_PTA", synthetic.AGS_READING_HEADINGS),
+        ("DMTG", "DMTG_TESN", synthetic.AGS_TEST_HEADINGS),
+    ],
+)
+def test_a_group_without_its_listed_headings_is_refused_with_its_headings(
+    tmp_path: Path, group: str, heading: str, listed: tuple[str, ...]
+) -> None:
+    groups = _without(synthetic.ags_groups("SDMT-01"), group, heading)
+    path = tmp_path / "SDMT_5_AGS01.ags"
+    path.write_text(synthetic.ags4(groups))
+    headings = ", ".join(name for name in listed if name != heading)
+
+    with pytest.raises(ags.HeadingsError) as refused:
+        ags.read_tests(path)
+
+    assert str(refused.value) == (
+        f"the headings of the group {group} are not the listed ones: {headings}"
+    )
