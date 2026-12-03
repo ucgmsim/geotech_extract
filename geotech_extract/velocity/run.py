@@ -16,9 +16,9 @@ import pandas as pd
 
 from geotech_extract.dilatometer import ags
 from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
-from geotech_extract.dilatometer.run import RECORD_TYPE as DILATOMETER_RECORD
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files import sheets
+from geotech_extract.files.records import DILATOMETER
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
@@ -383,7 +383,7 @@ def record_profiles(
     has_a_shear_wave_profile = any(
         line["decision"] == "accepted" and line["wave_type"] == "S" for line in report
     )
-    if record_type == DILATOMETER_RECORD and not has_a_shear_wave_profile:
+    if record_type == DILATOMETER and not has_a_shear_wave_profile:
         for path in sorted(record_dir.iterdir()):
             if path.is_file() and path.suffix.lower() == _AGS_SUFFIX:
                 of_the_file = _ags_profiles(path, investigation_id, parameters)

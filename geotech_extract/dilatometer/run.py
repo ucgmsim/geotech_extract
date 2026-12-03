@@ -35,11 +35,9 @@ from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files import sheets
+from geotech_extract.files.records import DILATOMETER
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
-
-RECORD_TYPE = "DMT"
-"""The type the source gives a record of a flat dilatometer test."""
 
 FILE_OF_THE_INVESTIGATION = "file of the investigation"
 AGS_FILE = "AGS file"
@@ -778,7 +776,7 @@ def extract_dilatometer_tests(
         The number of worker processes. None means one per CPU.
     """
     index = pd.read_csv(index_path, low_memory=False)
-    records = index.loc[index["Type"] == RECORD_TYPE].sort_values("nzgd_id")
+    records = index.loc[index["Type"] == DILATOMETER].sort_values("nzgd_id")
     names = records.get("InvestigationId", pd.Series(pd.NA, index=records.index))
     tasks = [
         (source_dir / str(record_id), None if pd.isna(name) else str(name))
