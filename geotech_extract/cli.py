@@ -23,7 +23,7 @@ from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
 from geotech_extract.parameters import vs30_parameters
-from geotech_extract.sync import adopt, reading
+from geotech_extract.sync import reading
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
@@ -552,9 +552,8 @@ sync_app = typer.Typer(
     "and carries the plan out: it fetches what is listed and not held, takes to "
     "the archive what left or changed, renames what was renamed, and writes the "
     "catalog and a report; with --plan-only it stops at the plan. gex sync "
-    "baseline adopts, once, a folder of files held before the sync as the mirror "
-    "(a dry run, then --apply). gex sync verify checks held files never checked "
-    "against NZGD's file store, and marks those that differ for the next run.",
+    "verify checks held files never checked against NZGD's file store, and "
+    "marks those that differ for the next run.",
     pretty_exceptions_enable=False,
 )
 app.add_typer(sync_app, name="sync")
@@ -654,142 +653,6 @@ def sync_run_command(
 
 
 @sync_app.command(
-    "baseline",
-    short_help="Adopt a folder of files held before the sync: plan, then --apply.",
-    help="Adopt, once, a folder of files held before the sync as the mirror. "
-    "Without --apply, a dry run: list every record of NZGD with its files (or "
-    "take up the listing a dry run made before), match each file of the folder "
-    "to a listed file, and write a plan and a report into state/runs/ under the "
-    "source's root. The plan renames each kept file to the name NZGD lists, "
-    "takes every other file to the archive, and names the files to fetch; the "
-    "dry run changes nothing in the folder or the mirror. With --apply, carry "
-    "out the plan the dry run made: the folder becomes the source's mirror by "
-    "one rename, the plan's renames and archives are made, every file held is "
-    "recorded and hashed in the store, and the catalog of records is written "
-    "into state/. An apply that stops is taken up by the next. Only for a sync "
-    "store that knows no record yet. The API key is read from NZGD_API_KEY, and "
-    "only when a request must be made: --apply makes none. With --abandon, end "
-    "the baseline unapplied while its folder has not moved.",
-)
-def sync_baseline_command(
-    ctx: typer.Context,
-    workspace: WorkspaceArgument,
-    mirror: Annotated[
-        Path | None,
-        typer.Option(
-            "--mirror",
-            help="The folder of files held before the sync: a folder for each "
-            "record, named by its id. It must be outside the source's folder "
-            "and on its filesystem. Needed, but with --abandon.",
-        ),
-    ] = None,
-    other_names: Annotated[
-        Path | None,
-        typer.Option(
-            "--other-names",
-            help="A file of other names the files were held under: UTF-8, "
-            "tab-separated, its header record, file_id, name, then a line a "
-            "name.",
-        ),
-    ] = None,
-    earlier_catalog: Annotated[
-        Path | None,
-        typer.Option(
-            "--earlier-catalog",
-            help="An earlier catalog of records, as gex sync baseline --apply "
-            "writes one to state/investigation_catalog.csv.gz: gzipped CSV, its "
-            "header the 26 fields of the catalog, Id first, one row a record. It "
-            "gives the records NZGD no longer lists. Those Published there that "
-            "the listing lacks are asked for one by one.",
-        ),
-    ] = None,
-    apply: Annotated[
-        bool,
-        typer.Option(
-            "--apply",
-            help="Carry out the plan the last dry run made, given the same "
-            "--mirror, --other-names and --earlier-catalog; or go on with an "
-            "apply that stopped. The plan is made again from them first, and "
-            "an apply whose plan comes out other is refused before anything "
-            "moves. It makes no request.",
-        ),
-    ] = False,
-    abandon: Annotated[
-        bool,
-        typer.Option(
-            "--abandon",
-            help="End the baseline that has not ended, unapplied: one whose dry "
-            "run has stopped or made its plan, or whose apply stopped before "
-            "the folder moved, the mirror still empty. It is ended as stopped; "
-            "nothing is moved, no key "
-            "is read and no request made. A dry run then begins a new baseline, "
-            "which lists again, and gex sync run is no longer held back by it. "
-            "Once the folder has moved, --apply takes the baseline up instead.",
-        ),
-    ] = False,
-) -> None:
-    """Plan the adoption of a folder of files held before the sync, or carry it out.
-
-    Parameters
-    ----------
-    ctx : typer.Context
-        The command's context, which refuses options that do not go together.
-    workspace : Path
-        The workspace directory; its configuration names the source.
-    mirror : Path or None
-        The folder of files held before the sync; needed but with
-        ``abandon``.
-    other_names : Path or None
-        A file of other names the files were held under, if any.
-    earlier_catalog : Path or None
-        An earlier catalog of records, if any.
-    apply : bool
-        Carry out the plan the dry run made, or go on with it.
-    abandon : bool
-        End the baseline that has not ended, unapplied
-        (:func:`~geotech_extract.sync.adopt.abandon`); the folder and the
-        files, if given, are not read.
-
-    Raises
-    ------
-    click.UsageError
-        With status 2, before anything is read, if ``--mirror`` is not given
-        without ``--abandon``, or ``--abandon`` is given with ``--apply``.
-    typer.Exit
-        With status 1, after printing a one-line message, if the
-        configuration is missing or cannot be used, the folder or a file
-        cannot be used, the source is held by another, the key is needed and
-        not set, the baseline stops or is not abandoned, or the store, the
-        network or the filesystem fails (see :func:`_sync_errors`).
-    """
-    target = Workspace(workspace)
-    if abandon:
-        if apply:
-            ctx.fail(
-                "--abandon and --apply cannot be given together: --abandon ends"
-                " the baseline unapplied, and --apply carries out its plan"
-            )
-        with _sync_errors(), made_private():
-            adopt.abandon(target, load_config(target.config_path))
-        return
-    if mirror is None:
-        ctx.fail(
-            "Missing option '--mirror': the folder to adopt is needed, but with"
-            " --abandon"
-        )
-    with _sync_errors(), made_private():
-        config = load_config(target.config_path)
-        adopt.baseline(
-            target,
-            config,
-            mirror=mirror,
-            other_names=other_names,
-            earlier_catalog=earlier_catalog,
-            apply=apply,
-        )
-
-
-@sync_app.command(
     "verify",
     short_help="Check held files never checked against NZGD's file store.",
     help="Check each held file never checked against its blob in NZGD's file "
@@ -805,7 +668,8 @@ def sync_baseline_command(
     "checked; but not under other types than its own: from a workspace of "
     "others it is refused, and --abandon ends it. A record whose requests fail "
     "for good stops a verify once: the next call passes it by. It is refused "
-    "while a gex sync run or baseline has not ended; a run does not wait for it. "
+    "while a gex sync run, or an adoption begun by an earlier version, has not "
+    "ended; a run does not wait for it. "
     "The API key is read from NZGD_API_KEY.",
 )
 def sync_verify_command(

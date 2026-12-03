@@ -1114,6 +1114,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Removed
 
+- `gex sync baseline`, by the decision of the package's owner, with its
+  modules `geotech_extract.sync.adopt` and `geotech_extract.sync.baseline`.
+  It adopted, once, a folder of files held before the sync as the mirror;
+  that adoption has been carried out, and a new mirror is made by
+  `gex sync run`, which fetches every file. The last commit that had the
+  command is `adf6a18`. A sync store whose run of kind `baseline` has
+  ended is read and used as before.
 - The old database shape and everything that wrote it: the ORM tables, the
   loaders, `geotech_extract.dedup`, the reference tooling under `tools/`,
   and the dependency on `peewee` (and `pyyaml`).

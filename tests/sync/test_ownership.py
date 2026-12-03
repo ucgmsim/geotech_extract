@@ -22,7 +22,7 @@ from geotech_extract import times
 from geotech_extract.cli import app
 from geotech_extract.config import RunConfig
 from geotech_extract.locks import hold
-from geotech_extract.sync import adopt, common, model
+from geotech_extract.sync import common, model
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
@@ -69,9 +69,7 @@ def _source(tmp_path: Path) -> tuple[Workspace, RunConfig, SourceLayout]:
     return workspace, config, layout
 
 
-def _commands(
-    workspace: Workspace, config: RunConfig, held: Path
-) -> dict[str, Callable[[], Any]]:
+def _commands(workspace: Workspace, config: RunConfig) -> dict[str, Callable[[], Any]]:
     """Each ``gex sync`` command, as the library gives it, asking nothing."""
     fake = FakeNzgd([])
     time = FakeTime()
@@ -94,27 +92,6 @@ def _commands(
         "verify --abandon": lambda: sync_verify.abandon(
             workspace, config, others=False
         ),
-        "baseline": lambda: adopt.baseline(
-            workspace,
-            config,
-            mirror=held,
-            other_names=None,
-            earlier_catalog=None,
-            apply=False,
-            transport=fake,
-            clock=time.clock,
-            sleep=time.sleep,
-        ),
-        "baseline --apply": lambda: adopt.baseline(
-            workspace,
-            config,
-            mirror=held,
-            other_names=None,
-            earlier_catalog=None,
-            apply=True,
-            transport=fake,
-        ),
-        "baseline --abandon": lambda: adopt.abandon(workspace, config),
     }
 
 
@@ -123,9 +100,6 @@ COMMANDS = [
     "run --abandon",
     "verify",
     "verify --abandon",
-    "baseline",
-    "baseline --apply",
-    "baseline --abandon",
 ]
 
 
@@ -149,14 +123,12 @@ def test_a_folder_others_can_write_refuses_every_command_before_its_lock(
     tmp_path: Path, command: str, which: str, bits: int
 ) -> None:
     workspace, config, layout = _source(tmp_path)
-    held = tmp_path / "held"
-    held.mkdir()
     folder = _folder(layout, which)
     folder.chmod(stat.S_IMODE(folder.stat().st_mode) | bits)
     before = sorted(path.name for path in layout.state.iterdir())
 
     with pytest.raises(SyncStop) as raised:
-        _commands(workspace, config, held)[command]()
+        _commands(workspace, config)[command]()
 
     words = str(raised.value)
     assert "\n" not in words

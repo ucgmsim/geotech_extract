@@ -19,7 +19,7 @@ from geotech_extract.config import ConfigError, load_config
 from geotech_extract.credentials import MissingSecretError, get_secret
 from geotech_extract.db.registry import Registry
 from geotech_extract.pipeline import Layout
-from geotech_extract.sync import adopt, common
+from geotech_extract.sync import common
 from geotech_extract.sync import model as sync_model
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import verify as sync_verify
@@ -1170,7 +1170,7 @@ def test_the_help_of_gex_sync_says_what_a_run_does() -> None:
     assert "gex sync run lists the source" in words
     assert "fetches what is listed and not held" in words
     assert "takes to the archive what left" in words
-    assert "gex sync baseline" in words
+    assert "baseline" not in words
     assert "This version" not in words
 
 
@@ -1201,359 +1201,20 @@ def test_gex_sync_run_with_the_flag_and_no_run_waiting_is_refused_in_one_line(
     assert not (ws.root / "data" / "nzgd").exists()
 
 
-# gex sync baseline.
+# gex sync baseline, removed.
 
 
-def test_gex_sync_help_lists_baseline() -> None:
-    result = runner.invoke(app, ["sync", "--help"])
-
-    assert result.exit_code == 0, result.output
-    assert any(line.split()[1:2] == ["baseline"] for line in result.output.splitlines())
-
-
-def test_the_help_of_gex_sync_baseline_says_what_the_dry_run_and_the_apply_do() -> None:
-    words = _help("sync", "baseline")
-
-    assert "dry run" in words
-    assert "changes nothing" in words
-    assert "--mirror" in words
-    assert "--other-names" in words
-    assert "--earlier-catalog" in words
-    assert "With --apply, carry out the plan the dry run made" in words
-    assert "--apply makes none" in words
-
-
-def test_gex_sync_baseline_needs_mirror(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_gex_sync_baseline_is_no_longer_a_command(tmp_path: Path) -> None:
     ws = _sync_workspace(tmp_path)
-    called: list[object] = []
-    monkeypatch.setattr(adopt, "baseline", lambda *a, **k: called.append(k))
 
     result = runner.invoke(app, ["sync", "baseline", str(ws.root)])
 
     assert result.exit_code == 2
-    assert "--mirror" in result.output
-    assert called == []
-
-
-def test_gex_sync_baseline_passes_its_options_on(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    calls = []
-
-    def recording(workspace: Workspace, config: object, **given: object) -> None:
-        calls.append((workspace, config, given))
-
-    monkeypatch.setattr(adopt, "baseline", recording)
-    held, names, catalog = (
-        tmp_path / "held",
-        tmp_path / "names.tsv",
-        tmp_path / "catalog.csv.gz",
+    assert "No such command" in result.output
+    assert not any(
+        line.split()[1:2] == ["baseline"]
+        for line in runner.invoke(app, ["sync", "--help"]).output.splitlines()
     )
-
-    first = runner.invoke(
-        app, ["sync", "baseline", str(ws.root), "--mirror", str(held)]
-    )
-    second = runner.invoke(
-        app,
-        [
-            "sync",
-            "baseline",
-            str(ws.root),
-            "--mirror",
-            str(held),
-            "--other-names",
-            str(names),
-            "--earlier-catalog",
-            str(catalog),
-            "--apply",
-        ],
-    )
-
-    assert first.exit_code == 0, first.output
-    assert second.exit_code == 0, second.output
-    config = load_config(ws.config_path)
-    assert calls == [
-        (
-            ws,
-            config,
-            {
-                "mirror": held,
-                "other_names": None,
-                "earlier_catalog": None,
-                "apply": False,
-            },
-        ),
-        (
-            ws,
-            config,
-            {
-                "mirror": held,
-                "other_names": names,
-                "earlier_catalog": catalog,
-                "apply": True,
-            },
-        ),
-    ]
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        ConfigError,
-        locks.LockHeldError,
-        MissingSecretError,
-        SyncStop,
-        StoreError,
-        UnstorableName,
-        TransportError,
-        OSError,
-        PermissionError,
-        sqlite3.OperationalError,
-    ],
-)
-def test_gex_sync_baseline_ends_a_stop_with_one_redacted_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    monkeypatch.setenv("GEX_TEST_SECRET", SECRET)
-    secret = get_secret("GEX_TEST_SECRET")
-
-    def stopping(*args: object, **kwargs: object) -> None:
-        raise error(f"made up, with {secret} in it")
-
-    monkeypatch.setattr(adopt, "baseline", stopping)
-
-    result = runner.invoke(
-        app, ["sync", "baseline", str(ws.root), "--mirror", str(tmp_path)]
-    )
-
-    assert result.exit_code == 1
-    assert result.output == "Error: made up, with *** in it\n"
-
-
-def _held_folder(tmp_path: Path) -> tuple[Path, Path]:
-    """A folder holding record 1's file under an old name, and the file of
-    other names that gives that name."""
-    held = tmp_path / "held"
-    (held / "1").mkdir(parents=True)
-    (held / "1" / "old name.pdf").write_bytes(b"made up")
-    names = tmp_path / "names.tsv"
-    names.write_text(
-        f"record\tfile_id\tname\n1\t{file_id(1)}\told name.pdf\n", encoding="utf-8"
-    )
-    return held, names
-
-
-def test_gex_sync_baseline_makes_a_dry_run_and_names_its_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
-    monkeypatch.setattr(common, "default_transport", lambda: fake)
-    monkeypatch.setenv("NZGD_API_KEY", KEY)
-    held, names = _held_folder(tmp_path)
-
-    result = runner.invoke(
-        app,
-        [
-            "sync",
-            "baseline",
-            str(ws.root),
-            "--mirror",
-            str(held),
-            "--other-names",
-            str(names),
-        ],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert len(result.stdout.splitlines()) == 1
-    assert "a plan of 1 move" in result.stdout
-    assert "plan.tsv" in result.stdout
-    assert "report.txt" in result.stdout
-    assert fake.requests
-    assert (held / "1" / "old name.pdf").read_bytes() == b"made up"
-    assert not any((ws.root / "data" / "nzgd" / "mirror").iterdir())
-
-
-def test_gex_sync_baseline_apply_without_a_dry_run_exits_with_one_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    fake = FakeNzgd([])
-    monkeypatch.setattr(common, "default_transport", lambda: fake)
-    monkeypatch.setenv("NZGD_API_KEY", KEY)
-    held, _ = _held_folder(tmp_path)
-
-    result = runner.invoke(
-        app, ["sync", "baseline", str(ws.root), "--mirror", str(held), "--apply"]
-    )
-
-    _assert_one_line(result)
-    assert "no baseline waits to be applied" in result.output
-    assert fake.requests == []
-    assert not (ws.root / "data" / "nzgd").exists()
-
-
-def test_gex_sync_baseline_apply_after_a_dry_run_adopts_the_folder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
-    monkeypatch.setattr(common, "default_transport", lambda: fake)
-    monkeypatch.setenv("NZGD_API_KEY", KEY)
-    held, names = _held_folder(tmp_path)
-    given = ["--mirror", str(held), "--other-names", str(names)]
-    dry = runner.invoke(app, ["sync", "baseline", str(ws.root), *given])
-    assert dry.exit_code == 0, dry.output
-    asked = len(fake.requests)
-    monkeypatch.delenv("NZGD_API_KEY")
-
-    result = runner.invoke(app, ["sync", "baseline", str(ws.root), *given, "--apply"])
-
-    assert result.exit_code == 0, result.output
-    assert len(result.stdout.splitlines()) == 1
-    assert "applied: 1 file moved (1 renamed, 0 to the archive)" in result.stdout
-    assert "1 file hashed" in result.stdout
-    assert "the catalog of 1 record" in result.stdout
-    assert fake.requests[asked:] == []
-    mirror = ws.root / "data" / "nzgd" / "mirror"
-    assert (mirror / "1" / "made-up.pdf").read_bytes() == b"made up"
-    assert not held.exists()
-    assert (
-        ws.root / "data" / "nzgd" / "state" / "investigation_catalog.csv.gz"
-    ).exists()
-
-
-def test_gex_sync_baseline_after_the_apply_says_it_was_applied(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
-    monkeypatch.setattr(common, "default_transport", lambda: fake)
-    monkeypatch.setenv("NZGD_API_KEY", KEY)
-    held, names = _held_folder(tmp_path)
-    given = ["sync", "baseline", str(ws.root), "--mirror", str(held)]
-    given += ["--other-names", str(names)]
-    assert runner.invoke(app, given).exit_code == 0
-    assert runner.invoke(app, [*given, "--apply"]).exit_code == 0
-    asked = len(fake.requests)
-
-    for line in (given, [*given, "--apply"]):
-        result = runner.invoke(app, line)
-
-        _assert_one_line(result)
-        assert "already applied" in result.output
-        assert "not a folder" not in result.output
-    assert fake.requests[asked:] == []
-
-
-def test_gex_sync_baseline_abandon_needs_no_mirror(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    abandoned: list[tuple[object, ...]] = []
-    baselines: list[object] = []
-    monkeypatch.setattr(adopt, "abandon", lambda *a, **k: abandoned.append((*a, k)))
-    monkeypatch.setattr(adopt, "baseline", lambda *a, **k: baselines.append(k))
-
-    result = runner.invoke(app, ["sync", "baseline", str(ws.root), "--abandon"])
-
-    assert result.exit_code == 0, result.output
-    assert abandoned == [(ws, load_config(ws.config_path), {})]
-    assert baselines == []
-
-
-def test_gex_sync_baseline_abandon_with_apply_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    called: list[object] = []
-    monkeypatch.setattr(adopt, "abandon", lambda *a, **k: called.append(k))
-    monkeypatch.setattr(adopt, "baseline", lambda *a, **k: called.append(k))
-
-    result = runner.invoke(
-        app,
-        ["sync", "baseline", str(ws.root), "--mirror", str(tmp_path), "--abandon"]
-        + ["--apply"],
-    )
-
-    assert result.exit_code == 2
-    words = " ".join(result.output.replace("│", " ").split())
-    assert "--abandon and --apply" in words
-    assert called == []
-
-
-def test_gex_sync_baseline_abandon_ends_a_stop_with_one_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-
-    result = runner.invoke(app, ["sync", "baseline", str(ws.root), "--abandon"])
-
-    _assert_one_line(result)
-    assert "no baseline is unfinished" in result.output
-    assert not (ws.root / "data" / "nzgd").exists()
-
-
-def test_the_help_of_gex_sync_baseline_names_abandon() -> None:
-    words = _help("sync", "baseline")
-
-    assert "--abandon" in words
-    assert "End the baseline that has not ended" in words
-
-
-def test_gex_sync_baseline_abandon_after_a_dry_run_lets_a_run_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    fake = FakeNzgd([record(1, "CPT", files=[file_entry(file_id(1), "made-up.pdf")])])
-    monkeypatch.setattr(common, "default_transport", lambda: fake)
-    monkeypatch.setenv("NZGD_API_KEY", KEY)
-    held, names = _held_folder(tmp_path)
-    given = ["--mirror", str(held), "--other-names", str(names)]
-    assert runner.invoke(app, ["sync", "baseline", str(ws.root), *given]).exit_code == 0
-    refused = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
-    _assert_one_line(refused)
-    assert "gex sync baseline --abandon" in refused.output
-    asked = len(fake.requests)
-    monkeypatch.delenv("NZGD_API_KEY")
-
-    result = runner.invoke(app, ["sync", "baseline", str(ws.root), "--abandon"])
-
-    assert result.exit_code == 0, result.output
-    assert len(result.stdout.splitlines()) == 1
-    assert "abandoned at phase plan" in result.stdout
-    assert fake.requests[asked:] == []
-    assert (held / "1" / "old name.pdf").read_bytes() == b"made up"
-    monkeypatch.setenv("NZGD_API_KEY", KEY)
-    run = runner.invoke(app, ["sync", "run", str(ws.root), "--plan-only"])
-    assert run.exit_code == 0, run.output
-    dry = runner.invoke(app, ["sync", "baseline", str(ws.root), *given])
-    assert dry.exit_code == 0, dry.output
-    assert "baseline " in dry.stdout
-
-
-def test_gex_sync_baseline_with_a_mirror_in_the_sources_folder_exits_with_one_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _sync_workspace(tmp_path)
-    fake = FakeNzgd([])
-    monkeypatch.setattr(common, "default_transport", lambda: fake)
-    monkeypatch.setenv("NZGD_API_KEY", KEY)
-    inside = ws.root / "data" / "nzgd" / "old"
-    inside.mkdir(parents=True)
-
-    result = runner.invoke(
-        app, ["sync", "baseline", str(ws.root), "--mirror", str(inside)]
-    )
-
-    _assert_one_line(result)
-    assert "source's folder" in result.output
-    assert fake.requests == []
 
 
 # gex sync verify.
@@ -1574,7 +1235,10 @@ def test_the_help_of_gex_sync_verify_says_what_it_does() -> None:
     assert "Nothing in the mirror, the archive or staging/ is changed" in words
     assert "goes on after the last record checked" in words
     assert "stops a verify once: the next call passes it by" in words
-    assert "It is refused while a gex sync run or baseline has not ended" in words
+    assert (
+        "It is refused while a gex sync run, or an adoption begun by an earlier"
+        " version, has not ended" in words
+    )
     assert "waits for" not in words
     assert "from where the pass stands" in words
     for flag in ("--records", "--replace-uploads"):
