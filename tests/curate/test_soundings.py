@@ -1,6 +1,9 @@
 """The copies of a sounding within one record become one sounding."""
 
+import math
 from collections.abc import Sequence
+
+import pytest
 
 from geotech_extract.curate import soundings
 from geotech_extract.curate.picture import Sheet
@@ -182,6 +185,56 @@ def test_two_traces_of_one_reading_that_are_the_same_are_one() -> None:
     )
 
     assert _standing(state) == [("a.csv", None)]
+
+
+@pytest.mark.parametrize(
+    ("extent", "other", "apart"),
+    [
+        ((0.1, 4.0), (5.0, 9.0), True),
+        ((5.0, 9.0), (0.1, 4.0), True),
+        # Touching at one depth: no range is shared to compare on.
+        ((0.1, 4.0), (4.0, 9.0), True),
+        ((0.1, 4.0), (3.9, 9.0), False),
+        ((0.1, 4.0), (1.0, 2.0), False),
+        ((2.0, 2.0), (2.0, 2.0), True),
+        ((math.nan, math.nan), (5.0, 9.0), False),
+    ],
+)
+def test_two_traces_are_apart_when_they_share_no_depth(
+    extent: tuple[float, float], other: tuple[float, float], apart: bool
+) -> None:
+    assert soundings._apart(extent, other) is apart
+
+
+def test_traces_that_share_no_depth_are_not_scored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Their score is infinite: they are copies only if their readings are the same."""
+
+    def no_score(*_: object) -> float:
+        raise AssertionError("two traces that share no depth were scored")
+
+    monkeypatch.setattr(soundings, "trace_score", no_score)
+    below = [round(depth + 10.0, 2) for depth in DEPTHS]
+
+    state, chosen = _run(
+        [
+            a_sheet(A, "a.csv", None, 1),
+            a_sheet(A, "b.csv", None, 2),
+            a_sheet(A, "c.csv", None, 3),
+            a_sheet(A, "d.csv", None, 4),
+        ],
+        {
+            1: trace(DEPTHS),
+            2: trace(below),
+            3: trace(DEPTHS[:1]),
+            4: trace(DEPTHS[:1]),
+        },
+    )
+
+    assert _standing(state) == [("a.csv", None), ("b.csv", None), ("c.csv", None)]
+    assert state.folded["cpt", 4].evidence == {"match": "identical"}
+    assert chosen == [(("c.csv", ""), [("c.csv", ""), ("d.csv", "")])]
 
 
 def test_the_sounding_that_stands_takes_the_values_of_its_cluster() -> None:

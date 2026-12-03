@@ -33,7 +33,12 @@ ChooseValues = Callable[[State, Sheet, Sequence[Sheet]], None]
 
 
 def match(
-    one: Sheet, other: Sheet, readings: Readings, score_max: float, step: float
+    one: Sheet,
+    other: Sheet,
+    readings: Readings,
+    score_max: float,
+    step: float,
+    apart: bool = False,
 ) -> str | None:
     """Say whether two soundings are copies of one, and how alike they are.
 
@@ -49,6 +54,10 @@ def match(
         The score below which two traces are near-identical.
     step : float
         The step of the grid of depths on which two traces are compared.
+    apart : bool, optional
+        Whether the two traces are known to share no depth
+        (:func:`_apart`), so that their score need not be worked out: it
+        is infinite.
 
     Returns
     -------
@@ -61,10 +70,36 @@ def match(
         return None
     if readings.fingerprint(one.cpt_id) == readings.fingerprint(other.cpt_id):
         return IDENTICAL
+    if apart:
+        return None
     score = trace_score(readings.trace(one.cpt_id), readings.trace(other.cpt_id), step)
     if not math.isnan(score) and score < score_max:
         return NEAR_IDENTICAL
     return None
+
+
+def _apart(extent: tuple[float, float], other_extent: tuple[float, float]) -> bool:
+    """Say whether two traces share no depth, as their score judges it.
+
+    Parameters
+    ----------
+    extent : tuple[float, float]
+        The least and the greatest depth of one trace
+        (:func:`geotech_extract.curate.traces.trace_depth_extent`).
+    other_extent : tuple[float, float]
+        Those of the other.
+
+    Returns
+    -------
+    bool
+        Whether both are known and the shallower of the two greatest
+        depths is no deeper than the deeper of the two least: then
+        :func:`geotech_extract.curate.traces.trace_score` is infinite.
+    """
+    (low, high), (other_low, other_high) = extent, other_extent
+    if not all(math.isfinite(depth) for depth in (low, high, other_low, other_high)):
+        return False
+    return min(high, other_high) <= max(low, other_low)
 
 
 def clusters(
@@ -113,9 +148,33 @@ def clusters(
             key = group[key]
         return key
 
+    extents: dict[tuple, tuple[float, float]] = {}
+
+    def extent(sheet: Sheet) -> tuple[float, float]:
+        """Give the least and the greatest depth of a sheet's trace.
+
+        Parameters
+        ----------
+        sheet : Sheet
+            A sheet with a trace.
+
+        Returns
+        -------
+        tuple[float, float]
+            The two depths, worked out once for each sheet.
+        """
+        if sheet.key not in extents:
+            extents[sheet.key] = _extent(sheet, readings)
+        return extents[sheet.key]
+
     for one, other in combinations(traced, 2):
         if top(one.key) != top(other.key) and match(
-            one, other, readings, score_max, step
+            one,
+            other,
+            readings,
+            score_max,
+            step,
+            apart=_apart(extent(one), extent(other)),
         ):
             group[top(other.key)] = top(one.key)
     first_of_file: dict[str, Sheet] = {}
