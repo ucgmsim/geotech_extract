@@ -9,6 +9,7 @@ shorter of the two.
 """
 
 import datetime as dt
+import functools
 import math
 import random
 from collections import defaultdict
@@ -40,6 +41,10 @@ _EARTH_RADIUS_M = 6371008.8
 _SHARE_OF_PAIRS_SAMPLED = 0.5
 """The share of the pairs that did not match that are kept for calibration,
 until there are as many as asked for."""
+
+_RECORDS_KEPT = 1000
+"""How many records keep their tests as arrays in memory while the pairs are
+compared."""
 
 
 def _days_apart(day: str | None, other: str | None) -> float | None:
@@ -281,8 +286,13 @@ def merge(
     evidence: dict[frozenset, Mapping[str, object]] = {}
     edges: list[tuple[int, int]] = []
     score_between: dict[frozenset, float] = {}
+    # Nothing a record holds changes while the pairs are compared, so the
+    # arrays of a record in several pairs are made once.
+    held_in_pairs = functools.lru_cache(maxsize=_RECORDS_KEPT)(traces_of)
     for one, other in _near_each_other(records, thresholds["spatial_radius_m"]):
-        likeness, best = features(one, other, traces_of(one), traces_of(other), step)
+        likeness, best = features(
+            one, other, held_in_pairs(one), held_in_pairs(other), step
+        )
         matched = best is not None and is_a_match(likeness, thresholds)
         if kind == BOREHOLE and sounding_relation(one.name, other.name) == "conflicts":
             matched = False
@@ -297,6 +307,8 @@ def merge(
             positive.append(likeness)
         elif len(negative) < wanted and sample.random() < _SHARE_OF_PAIRS_SAMPLED:
             negative.append(likeness)
+    # The merges below change what records hold.
+    held_in_pairs.cache_clear()
     if calibration is not None:
         calibration["positive"], calibration["negative"] = positive, negative
     group_of = connected_components_from_edges(edges)
