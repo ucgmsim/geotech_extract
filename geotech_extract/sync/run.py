@@ -359,20 +359,21 @@ def _abandon(
                 f" and is finished, not abandoned; {model.RUN_COMMAND} takes it"
                 " up. The run is left as it is"
             )
-        run_dir = common.existing_run_folder(layout, name)
-        now = times.utc_text(clock())
-        store.end_run(unfinished.run_id, model.STOPPED, now, note=ABANDONED_BY_HAND)
         words = (
             f"the run was abandoned by {ABANDON_COMMAND} at phase {phase}: it is"
             f" ended as stopped, and nothing was moved; the next"
             f" {model.RUN_COMMAND} begins a new run, which lists the source again"
             " and empties staging"
         )
-        store.add_event(unfinished.run_id, ABANDONED_BY_HAND, words, now=now)
-        if run_dir is not None:
-            with common.run_log(run_dir / common.LOG_FILE):
-                _log.info("run %s: %s", name, words)
-                report.write_stopped(store, unfinished, layout, stopped=words)
+        common.abandon_run(
+            store,
+            layout,
+            unfinished,
+            words,
+            clock,
+            log=_log,
+            write_stopped=report.write_stopped,
+        )
     say(
         f"run {name} abandoned at phase {phase}: it is ended as stopped, and"
         f" nothing was moved; the next {model.RUN_COMMAND} begins a new run,"

@@ -490,6 +490,60 @@ def note_stop(
         _log.warning("the stop could not be recorded: %s", failure)
 
 
+def abandon_run(
+    store: Store,
+    layout: SourceLayout,
+    unfinished: Run,
+    words: str,
+    clock: Callable[[], float],
+    *,
+    log: logging.Logger,
+    write_stopped: Callable[..., None],
+) -> None:
+    """End a run abandoned by hand: its end, its event, its log and its report.
+
+    The run's folder is found first; then the run is ended as
+    :data:`~geotech_extract.sync.model.STOPPED`, its note
+    :data:`ABANDONED_BY_HAND`, then the event of that kind is added; then, if
+    the run has a folder, a line of its log says so and its report, stopped,
+    takes the place of its report.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store, held under the source's lock.
+    layout : SourceLayout
+        The source's folders.
+    unfinished : Run
+        The run, not ended.
+    words : str
+        What was done, for its event, its log and its report.
+    clock : Callable[[], float]
+        The time, in seconds since the epoch.
+    log : logging.Logger
+        The command's logger: a run's log names it.
+    write_stopped : Callable[..., None]
+        Writes the report of the run stopped (``report.write_stopped`` or
+        ``verify_report.write_stopped``).
+
+    Raises
+    ------
+    SyncStop
+        If a symbolic link or a file is at the name of the run's folder:
+        nothing is changed.
+    StoreError
+        If the store refuses a write.
+    """
+    run_dir = existing_run_folder(layout, unfinished.name)
+    now = times.utc_text(clock())
+    store.end_run(unfinished.run_id, model.STOPPED, now, note=ABANDONED_BY_HAND)
+    store.add_event(unfinished.run_id, ABANDONED_BY_HAND, words, now=now)
+    if run_dir is not None:
+        with run_log(run_dir / LOG_FILE):
+            log.info("%s %s: %s", unfinished.kind, unfinished.name, words)
+            write_stopped(store, unfinished, layout, stopped=words)
+
+
 def begin_run(store: Store, kind: str, now: str, types: Collection[str]) -> Run:
     """Begin a run of a kind, saying so if the last of its kind ended as stopped.
 

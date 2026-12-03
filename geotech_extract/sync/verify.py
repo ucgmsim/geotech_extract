@@ -349,21 +349,20 @@ def abandon(
             raise SyncStop(_NOTHING_TO_ABANDON)
         name = unfinished.name
         checked = verify_report.counts(store, unfinished.run_id).records
-        run_dir = common.existing_run_folder(layout, name)
-        now = times.utc_text(clock())
-        store.end_run(
-            unfinished.run_id, model.STOPPED, now, note=common.ABANDONED_BY_HAND
-        )
         words = (
             f"the verify was abandoned by {ABANDON_COMMAND}: it is ended as"
             " stopped; what it marked to fetch stays marked, and the next"
             f" {model.VERIFY_COMMAND} begins a new pass"
         )
-        store.add_event(unfinished.run_id, common.ABANDONED_BY_HAND, words, now=now)
-        if run_dir is not None:
-            with common.run_log(run_dir / common.LOG_FILE):
-                _log.info("verify %s: %s", name, words)
-                verify_report.write_stopped(store, unfinished, layout, stopped=words)
+        common.abandon_run(
+            store,
+            layout,
+            unfinished,
+            words,
+            clock,
+            log=_log,
+            write_stopped=verify_report.write_stopped,
+        )
     say(
         f"verify {name} abandoned: it is ended as stopped, after"
         f" {common.counted(checked, 'record')} checked; what it marked to fetch"
