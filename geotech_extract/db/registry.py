@@ -54,6 +54,10 @@ _INSERT = schema.insert_sql("id_registry")
 of it in a database: the two tables have the same columns."""
 
 
+type Identity = tuple[str, tuple[str, str, str], tuple[str, ...]]
+"""What a reading or an entry is known by: its kind, its record and its key."""
+
+
 class RegistryError(RuntimeError):
     """Raised when the registry cannot number what a build holds."""
 
@@ -89,6 +93,17 @@ class Reading:
     key: tuple[str, ...]
     fingerprint: str = ""
 
+    @property
+    def identity(self) -> Identity:
+        """What the reading is known by.
+
+        Returns
+        -------
+        Identity
+            Its kind, its record and its key.
+        """
+        return (self.kind, self.record, self.key)
+
 
 @dataclass
 class _Entry:
@@ -121,6 +136,17 @@ class _Entry:
     fingerprint: str
     first_build_id: str
     last_build_id: str
+
+    @property
+    def identity(self) -> Identity:
+        """What the entry is known by.
+
+        Returns
+        -------
+        Identity
+            Its kind, its record and its key.
+        """
+        return (self.kind, self.record, self.key)
 
     def row(self) -> tuple:
         """Give the entry as a row of ``id_registry``.
@@ -169,6 +195,32 @@ def _entry(row: Sequence) -> _Entry:
     )
 
 
+def _entries_in(path: Path, *, read_only: bool) -> list[_Entry]:
+    """Read the entries of the table ``id_registry`` of a file.
+
+    Parameters
+    ----------
+    path : Path
+        The registry's own file, or a database that holds a copy of it.
+    read_only : bool
+        Whether the file is opened read-only, as a database is; the
+        registry's own file is opened as it is.
+
+    Returns
+    -------
+    list[_Entry]
+        The entries, in the order of the table.
+    """
+    connection = connect_read_only(path) if read_only else sqlite3.connect(path)
+    try:
+        return [
+            _entry(row)
+            for row in connection.execute(f"SELECT {_COLUMNS} FROM id_registry")
+        ]
+    finally:
+        connection.close()
+
+
 class Registry:
     """The ids given so far, read from a file and written back on commit.
 
@@ -188,20 +240,15 @@ class Registry:
             The file of the registry; it need not exist.
         """
         self._path = path
-        self._entries: dict[tuple[str, tuple[str, str, str], tuple[str, ...]], _Entry]
-        self._entries = {}
+        self._entries: dict[Identity, _Entry] = {}
         # The entries of each kind and record, and the highest id of each
         # kind: what a new reading is compared with, without a search of
         # the whole registry.
         self._of_record: dict[tuple[str, tuple[str, str, str]], list[_Entry]] = {}
         self._highest: dict[str, int] = {}
         if path.exists():
-            connection = sqlite3.connect(path)
-            try:
-                for row in connection.execute(f"SELECT {_COLUMNS} FROM id_registry"):
-                    self._keep(_entry(row))
-            finally:
-                connection.close()
+            for entry in _entries_in(path, read_only=False):
+                self._keep(entry)
         # The last build that each id was held by when the registry was
         # read: what a build is compared with to see what it lets go.
         self._held_before = {
@@ -217,7 +264,7 @@ class Registry:
         entry : _Entry
             The entry. One of the same kind, record and key is replaced.
         """
-        self._entries[(entry.kind, entry.record, entry.key)] = entry
+        self._entries[entry.identity] = entry
         of_record = self._of_record.setdefault((entry.kind, entry.record), [])
         if entry not in of_record:
             of_record.append(entry)
@@ -279,25 +326,24 @@ class Registry:
             If a reading is of no known kind, two readings have one kind,
             record and key, or a kind has no id left in its range.
         """
-        seen: set[tuple[str, tuple[str, str, str], tuple[str, ...]]] = set()
+        seen: set[Identity] = set()
         for reading in readings:
             if reading.kind not in shape.ID_RANGES:
                 raise RegistryError(
                     f"unknown kind {reading.kind!r} of a reading; expected one of "
                     f"{', '.join(shape.ID_RANGES)}"
                 )
-            identity = (reading.kind, reading.record, reading.key)
-            if identity in seen:
+            if reading.identity in seen:
                 raise RegistryError(
                     f"two readings of kind {reading.kind!r} of record "
                     f"{' '.join(reading.record[:2])} have one key: "
                     f"{' | '.join(reading.key)}"
                 )
-            seen.add(identity)
+            seen.add(reading.identity)
 
         ids: list[int | None] = []
         for reading in readings:
-            known = self._entries.get((reading.kind, reading.record, reading.key))
+            known = self._entries.get(reading.identity)
             if known is not None:
                 known.last_build_id = build_id
                 known.fingerprint = reading.fingerprint
@@ -308,11 +354,11 @@ class Registry:
                 continue
             renamed = self._renamed(reading, seen)
             if renamed is not None:
-                del self._entries[(renamed.kind, renamed.record, renamed.key)]
+                del self._entries[renamed.identity]
                 renamed.key = reading.key
                 renamed.last_build_id = build_id
                 self._keep(renamed)
-                seen.add((renamed.kind, renamed.record, renamed.key))
+                seen.add(renamed.identity)
                 ids[at] = renamed.id
                 continue
             entry = _Entry(
@@ -328,18 +374,14 @@ class Registry:
             ids[at] = entry.id
         return [number for number in ids if number is not None]
 
-    def _renamed(
-        self,
-        reading: Reading,
-        present: set[tuple[str, tuple[str, str, str], tuple[str, ...]]],
-    ) -> _Entry | None:
+    def _renamed(self, reading: Reading, present: set[Identity]) -> _Entry | None:
         """Find the entry of a reading whose file or sheet was renamed.
 
         Parameters
         ----------
         reading : Reading
             A reading that the registry does not know by its key.
-        present : set[tuple[str, tuple[str, str, str], tuple[str, ...]]]
+        present : set[Identity]
             The kind, record and key of every reading of this build.
 
         Returns
@@ -357,7 +399,7 @@ class Registry:
             entry
             for entry in self._of_record.get((reading.kind, reading.record), [])
             if entry.fingerprint == reading.fingerprint
-            and (entry.kind, entry.record, entry.key) not in present
+            and entry.identity not in present
         ]
         return min(gone, key=lambda entry: entry.id, default=None)
 
@@ -469,17 +511,9 @@ class Registry:
             earlier file of it was put back): a build with it would give
             ids of the database to other readings.
         """
-        connection = connect_read_only(database)
-        try:
-            copied = [
-                _entry(row)
-                for row in connection.execute(f"SELECT {_COLUMNS} FROM id_registry")
-            ]
-        finally:
-            connection.close()
         lacking = []
-        for entry in copied:
-            known = self._entries.get((entry.kind, entry.record, entry.key))
+        for entry in _entries_in(database, read_only=True):
+            known = self._entries.get(entry.identity)
             if known is None or known.id != entry.id:
                 lacking.append((entry.kind, entry.id))
         return sorted(lacking)
@@ -548,11 +582,7 @@ class Registry:
         if path.exists():
             raise FileExistsError(f"a registry is already at {path}")
         registry = cls(path)
-        connection = connect_read_only(database)
-        try:
-            for row in connection.execute(f"SELECT {_COLUMNS} FROM id_registry"):
-                registry._keep(_entry(row))
-        finally:
-            connection.close()
+        for entry in _entries_in(database, read_only=True):
+            registry._keep(entry)
         registry.commit()
         return registry
