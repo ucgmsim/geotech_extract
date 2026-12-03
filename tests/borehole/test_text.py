@@ -39,3 +39,12 @@ def test_of_equally_near_percentages_the_first_is_taken() -> None:
 def test_a_space_in_a_figure_of_a_pdf_is_left_out() -> None:
     # As "89. 9%" of NZGD ID 215925.
     assert _nearest("Hammer efficiency 89. 9%", miner.RATIO_RE) == (89.9, 11)
+
+
+def test_the_soil_types_of_a_text_are_a_set_of_their_names_as_written() -> None:
+    found = text.extract_soil_report("Loose silty SAND, with GRAVEL; sand (CLAY)")
+
+    # A set the miners may add to; frozenset is not a set to `isinstance`.
+    assert type(found) is set
+    assert found == {"SAND", "GRAVEL"}
+    assert text.extract_soil_report("") == set()

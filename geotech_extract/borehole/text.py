@@ -13,6 +13,8 @@ LABEL_RE = re.compile(r"\b(ratio|efficien(t|cy)|hammer\s+energy)\b", re.IGNORECA
 _HAMMER_RE = re.compile(r"energ|enery|hammer|efficien", re.IGNORECASE)
 # How far before and after the label, in characters, such a word may stand.
 _HAMMER_WORD_WITHIN = (40, 20)
+# The names of the soil types, as a log writes them.
+_SOIL_TYPES = frozenset(SOIL_TYPE_TO_ID)
 
 
 def hammer_label(text: str) -> re.Match[str] | None:
@@ -87,6 +89,4 @@ def extract_soil_report(description: str) -> set[str]:
         A set of identified soil types from the input.
 
     """
-    soil_types = set(SOIL_TYPE_TO_ID.keys())
-
-    return soil_types & {word.strip(",.;:") for word in description.split()}
+    return {word.strip(",.;:") for word in description.split()} & _SOIL_TYPES
