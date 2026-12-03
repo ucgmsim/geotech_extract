@@ -255,33 +255,9 @@ def _count_lines(found: Counts) -> list[str]:
     return lines
 
 
-def _text(store: Store, run: Run, stopped: str | None, found: Counts) -> str:
-    """Write the report of a verify from what it found.
-
-    Parameters
-    ----------
-    store : Store
-        The sync's store.
-    run : Run
-        The verify, at ``FETCH`` or ``DONE``.
-    stopped : str or None
-        Why it stopped; None for a verify done or unfinished.
-    found : Counts
-        What it found.
-
-    Returns
-    -------
-    str
-        The report, its parts in the module's order.
-    """
-    lines = _head(store, run, stopped)
-    lines += ["", *_count_lines(found)]
-    lines += common.event_lines(store, run.run_id, counted_only=_COUNTED_ONLY)
-    lines += ["", f"The verify's log is {common.LOG_FILE} beside this report."]
-    return "\n".join(lines) + "\n"
-
-
-def verify_report(store: Store, run: Run, *, stopped: str | None) -> str:
+def verify_report(
+    store: Store, run: Run, *, stopped: str | None, found: Counts | None = None
+) -> str:
     """Write the report of a verify: done, unfinished or stopped.
 
     Parameters
@@ -293,6 +269,9 @@ def verify_report(store: Store, run: Run, *, stopped: str | None) -> str:
     stopped : str or None
         Why it stopped (the error's kind and words); None for a verify done
         or unfinished.
+    found : Counts or None
+        What it found, if the caller has counted it (:func:`counts`); else
+        it is counted here.
 
     Returns
     -------
@@ -304,7 +283,13 @@ def verify_report(store: Store, run: Run, *, stopped: str | None) -> str:
     StoreError
         If the store cannot be read.
     """
-    return _text(store, run, stopped, counts(store, run.run_id))
+    if found is None:
+        found = counts(store, run.run_id)
+    lines = _head(store, run, stopped)
+    lines += ["", *_count_lines(found)]
+    lines += common.event_lines(store, run.run_id, counted_only=_COUNTED_ONLY)
+    lines += ["", f"The verify's log is {common.LOG_FILE} beside this report."]
+    return "\n".join(lines) + "\n"
 
 
 def write_end(store: Store, run: Run, layout: SourceLayout, *, asked: int) -> str:
@@ -339,7 +324,7 @@ def write_end(store: Store, run: Run, layout: SourceLayout, *, asked: int) -> st
     """
     found = counts(store, run.run_id)
     folder = layout.run_dir(run.name)
-    common.write_report(folder, _text(store, run, None, found))
+    common.write_report(folder, verify_report(store, run, stopped=None, found=found))
     if run.phase == model.DONE:
         line = (
             f"verify {run.name} ended as done:"
