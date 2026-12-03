@@ -304,8 +304,11 @@ def merge(
     for record in records:
         if record.record_id in group_of:
             groups[group_of[record.record_id]].append(record)
-    for group in groups.values():
-        among = {record.record_id for record in group}
+    # The two records of a pair are in one group: the pair joins them.
+    pairs_of: dict[int, list[tuple[Test, Test]]] = defaultdict(list)
+    for record_id, pair in pairs:
+        pairs_of[group_of[record_id]].append(pair)
+    for group_id, group in groups.items():
         completeness = {}
         for record in group:
             traces = traces_of(record)
@@ -324,7 +327,7 @@ def merge(
             readings,
             kind,
             group,
-            [pair for record_id, pair in pairs if record_id in among],
+            pairs_of[group_id],
             shape.NEAR_IDENTICAL_READINGS,
             evidence,
             completeness=completeness,

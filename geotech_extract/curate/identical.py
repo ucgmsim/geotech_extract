@@ -498,14 +498,17 @@ def merge(
     for record_id, record in state.picture.records.items():
         if record_id in group_of:
             groups[group_of[record_id]].append(record)
-    for group in groups.values():
-        among = {record.record_id for record in group}
+    # The two records of a pair are in one group: the pair joins them.
+    pairs_of: dict[int, list[Pair]] = defaultdict(list)
+    for one, test, _, other_test in pairs:
+        pairs_of[group_of[one]].append((test, other_test))
+    for group_id, group in groups.items():
         apply(
             state,
             readings,
             kind,
             group,
-            [(test, other_test) for one, test, _, other_test in pairs if one in among],
+            pairs_of[group_id],
             shape.IDENTICAL_READINGS,
             shared,
         )
