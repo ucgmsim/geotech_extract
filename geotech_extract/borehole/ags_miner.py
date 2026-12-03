@@ -24,7 +24,6 @@ from typing import Any
 import chardet
 import pandas as pd
 
-from geotech_extract import constants
 from geotech_extract.borehole import groundwater, increments
 from geotech_extract.borehole.report import SPTReport
 from geotech_extract.borehole.results import write as write_result
@@ -38,6 +37,79 @@ from geotech_extract.files.ags import location_column
 from geotech_extract.files.ags_parser import load_ags_tables
 from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
+
+# AGS ISPT column names used during extraction and output normalization.
+ISPT_COLUMNS = [
+    "ISPT_TOP",
+    "ISPT_MAIN",
+    "ISPT_NVAL",
+    "ISPT_REP",
+    "ISPT_WAT",
+    "ISPT_ERAT",
+]
+
+DESIRED_ISPT_COLUMNS = [
+    "Depth",
+    "ISPT_MAIN",
+    "ISPT_NVAL",
+    "ISPT_REP",
+    "ISPT_WAT",
+    "ISPT_ERAT",
+]
+
+# Density keyword modifiers (ordered from most specific to least specific)
+# Each is a regex pattern.
+# These modifiers can appear before density keywords to create compound phrases
+DENSITY_MODIFIERS = (
+    # Multi-word intensity modifiers (most specific)
+    r"very\s+high",
+    r"very\s+low",
+    r"very\s+well",
+    r"very\s+poorly",
+    r"medium\s+to\s+high",
+    r"medium\s+to\s+low",
+    r"medium\s+high",
+    r"loose\s+to\s+medium",
+    r"loose\s+to",
+    r"dense\s+to\s+very",
+    # Single-word intensity modifiers
+    r"very",
+    r"extremely",
+    r"highly",
+    r"moderately",
+    r"slightly",
+    r"somewhat",
+    r"quite",
+    r"rather",
+    r"fairly",
+    r"high",
+    r"medium",
+    r"low",
+    # Compaction/consolidation quality modifiers
+    r"well",
+    r"poorly",
+    r"strongly",
+    r"lightly",
+    r"heavily",
+    r"fully",
+    r"partially",
+    r"completely",
+    r"incompletely",
+    r"properly",
+    r"improperly",
+    r"over",
+    r"under",
+    # Packing/spacing modifiers
+    r"tightly",
+    r"loosely",
+    r"densely",
+    r"sparsely",
+    r"closely",
+    # Consistency/stiffness modifiers
+    r"firmly",
+    r"stiffly",
+    r"softly",
+)
 
 
 @dataclass
@@ -692,7 +764,7 @@ def _density_patterns(
 
     patterns = []
     # First, add patterns with modifiers + single-word keywords (most specific)
-    for modifier_pattern, _modifier_text in constants.DENSITY_MODIFIERS:
+    for modifier_pattern in DENSITY_MODIFIERS:
         for keyword in single_word_keywords:
             patterns.append(rf"{modifier_pattern}\s+{re.escape(keyword)}\b")
 
@@ -1128,7 +1200,7 @@ def _columns(
 
     # Build column lists, only including location ID column if it exists
     # Copy the constant list (using list()) so we can safely prepend the location ID column.
-    ispt_columns = [*constants.ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
+    ispt_columns = [*ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
     if ispt_location_id_col:
         ispt_columns.insert(0, ispt_location_id_col)
 
@@ -1141,7 +1213,7 @@ def _columns(
         geology_columns.insert(0, geol_location_id_col)
 
     # Copy the constant list (using list()) so we can safely prepend the location ID column.
-    desired_ispt_columns = [*constants.DESIRED_ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
+    desired_ispt_columns = [*DESIRED_ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
     if ispt_location_id_col:
         desired_ispt_columns.insert(0, ispt_location_id_col)
     return ispt_columns, desired_ispt_columns, geology_columns

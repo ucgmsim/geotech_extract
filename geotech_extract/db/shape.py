@@ -13,7 +13,6 @@ extracted``).
 
 from dataclasses import dataclass, replace
 
-from geotech_extract import constants
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.sounding_names import SOUNDING_MATCHES
 
@@ -192,7 +191,24 @@ GROUNDWATER_DEPTH_STDDEV = "standard deviation of the groundwater depth"
 VS30 = "Vs30"
 LN_VS30_STDDEV = "standard deviation of ln Vs30"
 
-SOIL_TYPES = tuple(name.lower() for name in constants.SOIL_TYPE_TO_ID)
+SOIL_TYPES = (
+    "ash",
+    "asphalt",
+    "basalt",
+    "boulders",
+    "clay",
+    "cobbles",
+    "concrete",
+    "gravel",
+    "peat",
+    "sand",
+    "sandstone",
+    "silt",
+    "siltstone",
+    "topsoil",
+)
+"""The soil types that the borehole miners read from a log's descriptions:
+the words of ``soil_layer_type.soil_type``."""
 
 
 @dataclass(frozen=True)

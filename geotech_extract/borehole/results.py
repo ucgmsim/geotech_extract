@@ -21,7 +21,7 @@ from typing import Any
 
 import pandas as pd
 
-from geotech_extract.constants import SOIL_TYPE_TO_ID
+from geotech_extract.borehole.text import SOIL_TYPES
 from geotech_extract.fileio import atomic_path
 from geotech_extract.inputs import InputError
 
@@ -229,7 +229,7 @@ def _soil_layers(report: Any, keep_layers_without_types: bool) -> list[dict[str,
             {
                 "top_depth_m": _number(layer.get("top_depth")),
                 "bottom_depth_m": _number(layer.get("bottom_depth")),
-                "soil_types": sorted(set(named) & SOIL_TYPE_TO_ID.keys()),
+                "soil_types": sorted(set(named) & SOIL_TYPES),
             }
         )
     return rows

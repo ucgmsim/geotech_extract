@@ -3,7 +3,7 @@
 import re
 from collections.abc import Sequence
 
-from geotech_extract.constants import SOIL_TYPE_TO_ID
+from geotech_extract.db import shape
 
 # What a log calls the efficiency of its SPT hammer.
 LABEL_RE = re.compile(r"\b(ratio|efficien(t|cy)|hammer\s+energy)\b", re.IGNORECASE)
@@ -13,8 +13,8 @@ LABEL_RE = re.compile(r"\b(ratio|efficien(t|cy)|hammer\s+energy)\b", re.IGNORECA
 _HAMMER_RE = re.compile(r"energ|enery|hammer|efficien", re.IGNORECASE)
 # How far before and after the label, in characters, such a word may stand.
 _HAMMER_WORD_WITHIN = (40, 20)
-# The names of the soil types, as a log writes them.
-_SOIL_TYPES = frozenset(SOIL_TYPE_TO_ID)
+SOIL_TYPES = frozenset(soil.upper() for soil in shape.SOIL_TYPES)
+"""The names of the soil types, as a log writes them."""
 
 
 def hammer_label(text: str) -> re.Match[str] | None:
@@ -89,4 +89,4 @@ def extract_soil_report(description: str) -> set[str]:
         A set of identified soil types from the input.
 
     """
-    return {word.strip(",.;:") for word in description.split()} & _SOIL_TYPES
+    return {word.strip(",.;:") for word in description.split()} & SOIL_TYPES
