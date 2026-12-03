@@ -1012,7 +1012,7 @@ def _collect_loca_ids_and_table_counts(
 
 
 def _build_loca_diagnostics(
-    tables: dict[str, pd.DataFrame],
+    loca_ids_with_counts: list[tuple[str, int]],
     investigation_id: str | None,
     nzgd_id: int,
     ags_file_name: str,
@@ -1026,8 +1026,9 @@ def _build_loca_diagnostics(
 
     Parameters
     ----------
-    tables : dict[str, pd.DataFrame]
-        Dictionary of table names to DataFrames loaded from an AGS file.
+    loca_ids_with_counts : list[tuple[str, int]]
+        The location IDs of the file, each with the number of tables it
+        appears in (see :func:`_collect_loca_ids_and_table_counts`).
     investigation_id : str | None
         The raw InvestigationId string from the index.
     nzgd_id : int
@@ -1046,8 +1047,6 @@ def _build_loca_diagnostics(
         investigation_raw=investigation_id,
     )
 
-    # Collect LOCA_IDs sorted by table count (descending)
-    loca_ids_with_counts = _collect_loca_ids_and_table_counts(tables)
     unique_ids = [loca_id for loca_id, _count in loca_ids_with_counts]
 
     diagnostics.has_multiple = len(unique_ids) > 1
@@ -1111,8 +1110,11 @@ def process_borehole(
         data = None
     tables = load_ags_tables(report, data)
 
+    # The boreholes the file's SPT and soil rows name, by the number of those
+    # tables each is in: read once, for the matching and for the water.
+    loca_ids_with_counts = _collect_loca_ids_and_table_counts(tables)
     diagnostics = _build_loca_diagnostics(
-        tables,
+        loca_ids_with_counts,
         investigation_id,
         borehole_id,
         report.name,
@@ -1313,9 +1315,7 @@ def process_borehole(
     # The water readings of the record's own borehole, and the one adopted as
     # its groundwater depth. The rows are picked without the matching
     # diagnostics, so reading a water group never changes the matching log.
-    named_loca_ids = [
-        loca_id for loca_id, _count in _collect_loca_ids_and_table_counts(tables)
-    ]
+    named_loca_ids = [loca_id for loca_id, _count in loca_ids_with_counts]
     try:
         groundwater_level = groundwater.groundwater_level(
             tables,
