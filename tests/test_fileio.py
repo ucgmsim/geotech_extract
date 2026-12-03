@@ -1,5 +1,6 @@
 import errno
 import hashlib
+import locale
 import os
 import stat
 from pathlib import Path
@@ -326,11 +327,15 @@ def test_a_text_file_whose_block_fails_leaves_what_was_there(tmp_path: Path) -> 
     assert list(tmp_path.iterdir()) == [path]
 
 
-def test_a_text_file_is_written_in_the_encoding_asked(tmp_path: Path) -> None:
+def test_a_text_file_is_written_in_utf_8_whatever_the_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(locale, "getpreferredencoding", lambda *_: "latin-1")
+    monkeypatch.setattr(locale, "getencoding", lambda: "latin-1")
     path = tmp_path / "report.csv"
-    with writing_text(path, encoding="latin-1") as stream:
+    with writing_text(path) as stream:
         stream.write("ü")
-    assert path.read_bytes() == b"\xfc"
+    assert path.read_bytes() == b"\xc3\xbc"
 
 
 def test_the_own_state_of_a_name_does_not_follow_a_link(tmp_path: Path) -> None:

@@ -1393,18 +1393,19 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
         "gex build-db",
     )
 
+    import geotech_extract
     from geotech_extract.curate import run
-    from geotech_extract.provenance import stamp
+    from geotech_extract.provenance import code_commit
 
-    made = stamp()
     try:
+        # Curation records when it ran itself: only the code is handed on.
         run.curate(
             layout.as_extracted_db,
             layout.curated_db,
             layout.curation_reports_dir,
             settings,
-            made.package_version,
-            made.git_commit,
+            geotech_extract.__version__,
+            code_commit(),
         )
     except run.CurationError as error:
         raise PipelineError(str(error)) from error

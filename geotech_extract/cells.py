@@ -8,7 +8,8 @@ The package reads two kinds of cell, each by rules of its own:
 - a cell of a file that the package wrote itself, or of the record index:
   :func:`given`, :func:`strict_number`, :func:`number_of_text` and
   :func:`whole_number_text`. A value there that is no number where one
-  should be is a fault, and these raise on it.
+  should be is a fault: the three that read a number raise on it, where
+  :func:`given` only says whether the cell is empty.
 
 The readers keep other rules where theirs differ from these at the margin
 (in what is empty, in which text is a number, in how a whole number is

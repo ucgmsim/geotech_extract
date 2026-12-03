@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+import geotech_extract
 from geotech_extract import locks, pipeline
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.db.registry import Registry
@@ -2131,6 +2132,31 @@ def test_curate_needs_the_as_extracted_database(workspace: Workspace) -> None:
     ):
         pipeline.curate(workspace, config())
     assert not layout.curated_db.exists()
+
+
+def test_curate_records_the_version_and_commit_and_reads_no_clock_of_its_own(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Curation records when it ran itself; the step only hands it the code."""
+    from geotech_extract import provenance
+    from geotech_extract.curate import run
+
+    layout = Layout(workspace)
+    layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    layout.as_extracted_db.write_bytes(b"")
+    handed: list[tuple] = []
+
+    def no_clock() -> str:
+        raise AssertionError("the step read the clock")
+
+    monkeypatch.setattr(provenance, "utc_now", no_clock)
+    monkeypatch.setattr(provenance, "code_commit", lambda: "abc1234")
+    monkeypatch.setattr(run, "curate", lambda *given: handed.append(given))
+
+    pipeline.curate(workspace, config())
+
+    [given] = handed
+    assert given[-2:] == (geotech_extract.__version__, "abc1234")
 
 
 def test_curate_checks_its_settings_first(workspace: Workspace) -> None:

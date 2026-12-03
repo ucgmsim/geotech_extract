@@ -81,9 +81,7 @@ def atomic_path(
 
 
 @contextmanager
-def writing_text(
-    final_path: Path, *, encoding: str | None = "utf-8"
-) -> Generator[TextIO, None, None]:
+def writing_text(final_path: Path) -> Generator[TextIO, None, None]:
     """Write a text file so that readers only ever see it complete.
 
     The file is written through :func:`atomic_path`: it takes its name only
@@ -94,19 +92,17 @@ def writing_text(
     ----------
     final_path : Path
         Where the finished file must end up; its folder exists.
-    encoding : str or None, default "utf-8"
-        The encoding of the text; None for the locale's.
 
     Yields
     ------
     TextIO
-        The temporary file, opened to write text with line ends as written
-        (``newline=""``, as the ``csv`` module wants), closed when the block
-        ends.
+        The temporary file, opened to write text in UTF-8 with line ends as
+        written (``newline=""``, as the ``csv`` module wants), closed when
+        the block ends.
     """
     with (
         atomic_path(final_path) as temporary,
-        temporary.open("w", newline="", encoding=encoding) as stream,
+        temporary.open("w", newline="", encoding="utf-8") as stream,
     ):
         yield stream
 
