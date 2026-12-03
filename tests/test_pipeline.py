@@ -434,6 +434,37 @@ def test_the_index_build_names_a_missing_setting(
         pipeline.build_index(workspace, config(source, context))
 
 
+@pytest.mark.parametrize("required", [True, False])
+def test_the_table_of_the_models_is_read_from_the_context(
+    workspace: Workspace, required: bool
+) -> None:
+    assert (
+        pipeline._models_table(
+            workspace, config(context={"models": MODELS}), required=required
+        )
+        == MODELS
+    )
+    for models in (3, "models", [MODELS]):
+        with pytest.raises(ConfigError) as raised:
+            pipeline._models_table(
+                workspace, config(context={"models": models}), required=required
+            )
+        assert str(raised.value) == (
+            f"context.models must be a table in {workspace.config_path}"
+        )
+
+
+def test_the_table_of_the_models_is_empty_where_none_is_needed(
+    workspace: Workspace,
+) -> None:
+    assert pipeline._models_table(workspace, config(), required=False) == {}
+    with pytest.raises(ConfigError) as raised:
+        pipeline._models_table(workspace, config(), required=True)
+    assert str(raised.value) == (
+        f"context.models must be a table in {workspace.config_path}"
+    )
+
+
 def test_extract_refuses_an_unknown_kind(workspace: Workspace) -> None:
     with pytest.raises(ValueError, match="unknown kind of extraction 'spc'"):
         pipeline.extract(workspace, config(), only=["spc"])

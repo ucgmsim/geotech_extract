@@ -449,6 +449,37 @@ def _path_setting(
     return workspace.root / value
 
 
+def _models_table(
+    workspace: Workspace, config: RunConfig, *, required: bool
+) -> Mapping[str, Any]:
+    """Read the table of the model rasters, ``context.models``.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace, whose configuration file the error names.
+    config : RunConfig
+        Its configuration.
+    required : bool
+        Whether the table must be there; if not, its absence is an empty
+        table.
+
+    Returns
+    -------
+    Mapping[str, Any]
+        The table.
+
+    Raises
+    ------
+    ConfigError
+        If the table is there and is not a table, or is required and absent.
+    """
+    models = config.context.get("models", None if required else {})
+    if not isinstance(models, Mapping):
+        raise ConfigError(f"context.models must be a table in {workspace.config_path}")
+    return models
+
+
 def _require_inputs(inputs: Mapping[str, Path]) -> None:
     """Refuse to continue if a file named in the configuration is absent.
 
@@ -930,9 +961,7 @@ def build_index(
         _path_setting(config.context, key, f"context.{key}", workspace)
         for key in ("district_boundaries", "suburb_boundaries")
     ]
-    models = config.context.get("models")
-    if not isinstance(models, Mapping):
-        raise ConfigError(f"context.models must be a table in {workspace.config_path}")
+    models = _models_table(workspace, config, required=True)
     rasters = {
         key: _path_setting(models, key, f"context.models.{key}", workspace)
         for key in _MODEL_KEYS
@@ -1258,9 +1287,7 @@ def build_databases(
     from geotech_extract.inputs import InputError
     from geotech_extract.provenance import stamp
 
-    models = config.context.get("models", {})
-    if not isinstance(models, Mapping):
-        raise ConfigError(f"context.models must be a table in {workspace.config_path}")
+    models = _models_table(workspace, config, required=False)
     rasters = {
         model.name: _path_setting(
             models, model.raster, f"context.models.{model.raster}", workspace
