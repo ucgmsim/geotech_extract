@@ -11,7 +11,8 @@ import pandas as pd
 from python_ags4 import AGS4
 from python_ags4.AGS4 import AGS4Error
 
-logger = logging.getLogger(__name__)
+# The name its log lines have always carried, from before the module moved.
+logger = logging.getLogger("geotech_extract.borehole.ags_parser")
 
 
 @dataclass
