@@ -1,5 +1,3 @@
-import hashlib
-import json
 import re
 from pathlib import Path
 
@@ -278,38 +276,14 @@ def test_missing_file_and_invalid_toml(tmp_path: Path) -> None:
         load_config(write(tmp_path, "[source\n"))
 
 
-def test_digest_ignores_key_order_and_tracks_values(tmp_path: Path) -> None:
-    one = load_config(
-        write(tmp_path, '[source]\nname = "local"\nroot = "a"\nfiles_dir = "b"\n')
+def test_canonical_json_has_sorted_keys_and_no_optional_whitespace() -> None:
+    assert config.canonical_json({"b": 1, "a": [2, {"d": 3, "c": 4}]}) == (
+        '{"a":[2,{"c":4,"d":3}],"b":1}'
     )
-    two = load_config(
-        write(tmp_path, '[source]\nfiles_dir = "b"\nroot = "a"\nname = "local"\n')
+    assert config.canonical_json({"b": 1, "a": 2}) == config.canonical_json(
+        {"a": 2, "b": 1}
     )
-    three = load_config(
-        write(tmp_path, '[source]\nname = "local"\nroot = "a"\nfiles_dir = "c"\n')
-    )
-    assert one.digest() == two.digest()
-    assert one.digest() != three.digest()
-    assert len(one.digest()) == 64
-
-
-def test_to_json_is_canonical(tmp_path: Path) -> None:
-    cfg = load_config(write(tmp_path, '[source]\nname = "local"\n'))
-    assert json.loads(cfg.to_json()) == {
-        "context": {},
-        "parameters": load_defaults()["parameters"],
-        "source": "local",
-        "source_options": {},
-    }
-    assert cfg.to_json() == json.dumps(
-        json.loads(cfg.to_json()), sort_keys=True, separators=(",", ":")
-    )
-
-
-def test_digest_of_a_value_is_the_sha256_of_its_canonical_json() -> None:
-    assert config.digest({"a": 1}) == hashlib.sha256(b'{"a":1}').hexdigest()
-    assert config.digest({"b": 1, "a": 2}) == config.digest({"a": 2, "b": 1})
-    assert config.digest({"a": 1}) != config.digest({"a": 2})
+    assert config.canonical_json({"a": 1}) != config.canonical_json({"a": 2})
 
 
 def test_deep_merge_does_not_mutate_inputs() -> None:

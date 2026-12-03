@@ -2,7 +2,6 @@
 
 import copy
 import datetime
-import hashlib
 import importlib.resources
 import json
 import math
@@ -81,22 +80,6 @@ def canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
-def digest(value: object) -> str:
-    """Fingerprint a JSON-serialisable value.
-
-    Parameters
-    ----------
-    value : object
-        Any JSON-serialisable value.
-
-    Returns
-    -------
-    str
-        The lowercase hexadecimal SHA-256 of ``canonical_json(value)``.
-    """
-    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
-
-
 def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
     """Merge one nested mapping over another without changing either.
 
@@ -157,33 +140,6 @@ class RunConfig:
     source_options: Mapping[str, Any]
     parameters: Mapping[str, Any]
     context: Mapping[str, Any]
-
-    def to_json(self) -> str:
-        """Serialise the configuration for recording alongside its outputs.
-
-        Returns
-        -------
-        str
-            The four fields as canonical JSON.
-        """
-        return canonical_json(
-            {
-                "source": self.source,
-                "source_options": self.source_options,
-                "parameters": self.parameters,
-                "context": self.context,
-            }
-        )
-
-    def digest(self) -> str:
-        """Fingerprint the configuration.
-
-        Returns
-        -------
-        str
-            The lowercase hexadecimal SHA-256 of ``to_json()``.
-        """
-        return hashlib.sha256(self.to_json().encode("utf-8")).hexdigest()
 
 
 def _is_secret_like(key: str) -> bool:
