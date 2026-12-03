@@ -30,6 +30,7 @@ from geotech_extract.db import (
 from geotech_extract.db.registry import Registry, RegistryError
 from geotech_extract.db.soundings import RecordRefs
 from geotech_extract.fileio import atomic_path
+from geotech_extract.files.records import read_index
 from geotech_extract.inputs import columns_of
 from geotech_extract.velocity.run import ACCEPTED
 
@@ -215,23 +216,6 @@ def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
         columns_of(path, needed, kind)
 
 
-def read_index(path: Path) -> pd.DataFrame:
-    """Read the record index as a build reads it.
-
-    Parameters
-    ----------
-    path : Path
-        The record index.
-
-    Returns
-    -------
-    pd.DataFrame
-        Its rows. Only an empty cell is nothing: an investigation may be
-        named "NA".
-    """
-    return pd.read_csv(path, low_memory=False, keep_default_na=False, na_values=[""])
-
-
 _REMEDY = (
     "Make the registry again from the database "
     "(geotech_extract.db.registry.Registry.restore)"
@@ -413,7 +397,7 @@ def build(
     """
     refuse_results_of_an_earlier_version(inputs)
     registry = _registry(database, registry_path, first_build)
-    index = read_index(inputs.record_index)
+    index = read_index(inputs.record_index, empty_only=True)
     database.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(database) as temporary:
         schema.create(temporary, shape.AS_EXTRACTED, build)

@@ -70,6 +70,7 @@ from geotech_extract.config import load_defaults
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.ags import location_column
 from geotech_extract.files.ags_parser import load_ags_tables
+from geotech_extract.files.records import read_index
 from geotech_extract.parameters import BoreholeParameters, borehole_parameters
 from geotech_extract.pools import imap_with_progress
 
@@ -704,7 +705,7 @@ def _load_index_data(index_path: Path) -> pd.DataFrame:
         ``InvestigationId`` if the file is missing or cannot be read.
     """
     try:
-        return pd.read_csv(index_path, low_memory=False)
+        return read_index(index_path, empty_only=False)
     except FileNotFoundError:
         warnings.warn(f"Index file not found at {index_path}")
     except Exception as exc:

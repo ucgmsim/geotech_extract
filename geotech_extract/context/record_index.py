@@ -17,6 +17,7 @@ from geotech_extract.context.rasters import (
     sample_model_columns,
 )
 from geotech_extract.fileio import atomic_path
+from geotech_extract.files.records import read_index
 from geotech_extract.logs import say
 
 
@@ -109,7 +110,7 @@ def build_record_index(
     added_ids: list = []
     changed: dict = {}
     if index_path.exists():
-        prev = pd.read_csv(index_path, low_memory=False)
+        prev = read_index(index_path, empty_only=False)
         build.check_id_superset(prev["nzgd_id"], index_df["nzgd_id"])
         added_ids = sorted(set(index_df["nzgd_id"]) - set(prev["nzgd_id"]))
         changed = build.diff_raw_columns(prev, index_df)

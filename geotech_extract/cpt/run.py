@@ -5,11 +5,11 @@ import functools
 import os
 from pathlib import Path
 
-import pandas as pd
 from natsort import natsorted
 
 from geotech_extract.cpt import record
 from geotech_extract.fileio import writing_text
+from geotech_extract.files.records import read_index
 from geotech_extract.parameters import CptParameters
 from geotech_extract.pools import imap_with_progress
 
@@ -32,7 +32,7 @@ def cpt_record_dirs(index_path: Path, source_dir: Path) -> list[Path]:
         The folder of each CPT record that has one, in natural order of
         their names.
     """
-    index = pd.read_csv(index_path)
+    index = read_index(index_path, empty_only=False, in_chunks=True)
     cpt_ids = {
         str(record_id) for record_id in index.loc[index["Type"] == "SCP", "nzgd_id"]
     }

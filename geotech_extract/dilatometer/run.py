@@ -36,7 +36,7 @@ from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files import sheets, suffixes
-from geotech_extract.files.records import DILATOMETER
+from geotech_extract.files.records import DILATOMETER, read_index
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
 
@@ -771,7 +771,7 @@ def extract_dilatometer_tests(
     workers : int or None, optional
         The number of worker processes. None means one per CPU.
     """
-    index = pd.read_csv(index_path, low_memory=False)
+    index = read_index(index_path, empty_only=False)
     records = index.loc[index["Type"] == DILATOMETER].sort_values("nzgd_id")
     names = records.get("InvestigationId", pd.Series(pd.NA, index=records.index))
     tasks = [

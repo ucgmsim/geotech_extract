@@ -16,9 +16,10 @@ import pandas as pd
 from geotech_extract import read
 from geotech_extract.curate import picture, values
 from geotech_extract.curate.picture import VALUE_COLUMNS, Sheet, natural
-from geotech_extract.db import assemble, schema, shape
 from geotech_extract.db import records as index_records
+from geotech_extract.db import schema, shape
 from geotech_extract.fileio import atomic_path
+from geotech_extract.files.records import read_index
 
 HAS_DATA = "has data"
 MERGED = "merged"
@@ -252,7 +253,7 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
             "summary is of the index of one source"
         )
     by_number = {str(record["source_record_id"]): record for record in records}
-    listed = assemble.read_index(index)
+    listed = read_index(index, empty_only=True)
     missing = sorted(
         set(by_number) - {str(int(number)) for number in listed["nzgd_id"]}, key=natural
     )

@@ -19,7 +19,7 @@ from geotech_extract.dilatometer import ags
 from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files import sheets, suffixes
-from geotech_extract.files.records import DILATOMETER
+from geotech_extract.files.records import DILATOMETER, read_index
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.sounding_names import sheet_relation
@@ -454,7 +454,7 @@ def extract_velocity_profiles(
     workers : int or None, optional
         The number of worker processes. None means one per CPU.
     """
-    index = pd.read_csv(index_path, low_memory=False)
+    index = read_index(index_path, empty_only=False)
     records = index.sort_values("nzgd_id")
     nothing = pd.Series(pd.NA, index=records.index)
     names = records.get("InvestigationId", nothing)

@@ -839,9 +839,9 @@ def _require_source_files(index_path: Path, source_dir: Path) -> None:
     PipelineError
         If no record of the index has a sub-folder in ``source_dir``.
     """
-    import pandas as pd
+    from geotech_extract.files.records import read_index
 
-    record_ids = pd.read_csv(index_path, low_memory=False)["nzgd_id"]
+    record_ids = read_index(index_path, empty_only=False)["nzgd_id"]
     folders = {entry.name for entry in source_dir.iterdir()}
     if not any(str(record_id) in folders for record_id in record_ids):
         raise PipelineError(
@@ -1254,6 +1254,7 @@ def build_databases(
     from geotech_extract.db import assemble, schema, shape, site_context
     from geotech_extract.db.registry import RegistryError
     from geotech_extract.fileio import sha256_file
+    from geotech_extract.files.records import read_index
     from geotech_extract.inputs import InputError
     from geotech_extract.provenance import stamp
 
@@ -1353,7 +1354,7 @@ def build_databases(
     say(f"{layout.as_extracted_db.name}: {summary}")
     rows = site_context.build(
         layout.site_context_db,
-        assemble.read_index(layout.record_index),
+        read_index(layout.record_index, empty_only=True),
         summary.refs,
         rasters,
         info,

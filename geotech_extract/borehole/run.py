@@ -8,6 +8,7 @@ import pandas as pd
 
 from geotech_extract.borehole import ags_miner, miner
 from geotech_extract.files import suffixes
+from geotech_extract.files.records import read_index
 from geotech_extract.parameters import BoreholeParameters
 
 
@@ -146,9 +147,7 @@ def mine_boreholes(
         The record types to mine, the density keywords to look for and the
         bounds of an accepted groundwater level.
     """
-    nzgd_index_df = pd.read_csv(
-        record_index, low_memory=False
-    )  # low_memory=False prevents warnings about columns of mixed data types
+    nzgd_index_df = read_index(record_index, empty_only=False)
 
     nzgd_index_df = nzgd_index_df[
         nzgd_index_df["TypeDisplay"].isin(list(parameters.record_types))
