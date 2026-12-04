@@ -1412,6 +1412,22 @@ def test_a_build_of_a_sync_moved_between_index_and_extraction_is_refused(
     )
 
 
+def test_an_index_made_again_of_the_same_inputs_is_the_same_file_and_owes_nothing(
+    tmp_path: Path,
+) -> None:
+    """A gex index again (or one that was stopped) does not cost an extraction."""
+    workspace, layout = _extracted(tmp_path)
+    made = layout.record_index.read_bytes()
+
+    _gex("index", workspace.root)
+
+    assert layout.record_index.read_bytes() == made
+    _built(workspace)
+    _gex("curate", workspace.root)
+    _gex("index", workspace.root)
+    _gex("summary", workspace.root)
+
+
 def test_a_build_of_results_without_statements_is_told_what_to_run(
     tmp_path: Path,
 ) -> None:

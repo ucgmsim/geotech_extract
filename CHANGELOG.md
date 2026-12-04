@@ -590,6 +590,12 @@ Changes that alter what the package produces or how it is used.
   before, and `build_info.git_commit` follows the build's commit with
   `(results not made by this commit)`, or `(uncommitted changes; results
   not made by this commit)`. It named the build's commit alone.
+- `gex index` writes the record index, and the location assignments, with no
+  time and no name in the gzip header, as the sync writes its catalog: the
+  same content is the same file. Each `gex index` wrote another file of the
+  same content (the time, and the random name of its temporary file), so an
+  index made again of the same inputs owed a whole extraction to
+  `gex build-db` and was refused by `gex summary`. The content is as before.
 - `gex summary` refuses a record index that is not, by its SHA-256, the one
   that `build_info.catalog` of the curated database names. It refused only
   an index that lacked a record of the database, so an index made again

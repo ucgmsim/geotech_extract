@@ -729,7 +729,10 @@ boundary file with the files of its name beside it (a shapefile's `.dbf`,
 SHA-256 of the index it wrote; the times, and the version and commit of the
 package. It removes the statement once nothing more is refused, before the
 index is made, so an index whose making stopped, or was refused for its
-catalog, has none.
+catalog, has none. The index (and `location_assignments.csv.gz`) is gzipped
+with no time and no name in its header: the same content is the same file,
+so an index made again of the same inputs is the one the stages read, and
+owes no extraction.
 
 `gex build-db` reads the statements and refuses, before anything is begun
 or written, results that were not made together, and names the command

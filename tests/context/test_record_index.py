@@ -281,6 +281,26 @@ def test_a_gzipped_csv_reads_back_equal_to_the_frame(tmp_path: Path) -> None:
     assert out.read_bytes()[:2] == b"\x1f\x8b"
 
 
+def test_one_content_is_one_file_whenever_and_wherever_it_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gzip header holds no time and no name: the hash of an index is its content's.
+
+    A statement names the index it was made from by its SHA-256.
+    """
+    frame = pd.DataFrame({"nzgd_id": [1, 2], "region": ["Canterbury", "unclassified"]})
+    write_csv_gz(frame, tmp_path / "a.csv.gz")
+    monkeypatch.setattr("time.time", lambda: 2_000_000_000.0)
+    write_csv_gz(frame, tmp_path / "b.csv.gz")
+
+    written = (tmp_path / "a.csv.gz").read_bytes()
+    assert (tmp_path / "b.csv.gz").read_bytes() == written
+    # No flag (no name), and a time of 0.
+    assert written[3] == 0
+    assert written[4:8] == bytes(4)
+    assert pd.read_csv(tmp_path / "a.csv.gz").equals(frame)
+
+
 def test_a_gzipped_csv_written_over_replaces_it_and_leaves_nothing_else(
     tmp_path: Path,
 ) -> None:

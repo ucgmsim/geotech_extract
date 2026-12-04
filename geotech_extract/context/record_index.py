@@ -4,6 +4,7 @@ Inputs are all local: the catalog, the location assignments, LINZ shapefiles,
 and the model GeoTIFFs. No NZGD API calls are made.
 """
 
+import gzip
 from pathlib import Path
 
 import geopandas as gpd
@@ -24,6 +25,11 @@ from geotech_extract.logs import say
 def write_csv_gz(frame: pd.DataFrame, path: Path) -> None:
     """Write a frame to a gzipped CSV file, which takes its name only when whole.
 
+    The gzip header holds no time and no name (as the sync writes its
+    catalog), so the same content gives the same bytes: a statement names
+    the record index by its SHA-256, and an index made again of the same
+    inputs is the same file.
+
     Parameters
     ----------
     frame : pd.DataFrame
@@ -31,9 +37,12 @@ def write_csv_gz(frame: pd.DataFrame, path: Path) -> None:
     path : Path
         The file, its name ending in ``.csv.gz``. Its folder exists.
     """
-    # The compression is named: the temporary file's name does not say it.
-    with atomic_path(path) as temporary:
-        frame.to_csv(temporary, index=False, compression="gzip")
+    with (
+        atomic_path(path) as temporary,
+        temporary.open("wb") as raw,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as zipped,
+    ):
+        frame.to_csv(zipped, index=False, mode="wb")
 
 
 def build_record_index(
