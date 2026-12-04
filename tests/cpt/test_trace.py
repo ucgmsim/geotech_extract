@@ -609,3 +609,62 @@ def test_a_sleeve_friction_in_kilopascals_that_is_small_in_soft_ground_and_large
 
     assert made.judged == "fs was converted from kPa to MPa"
     assert made.data["fs"].max() == pytest.approx(0.12)
+
+
+def _above_the_water(fs_scale: float) -> list[list[Any]]:
+    """A sounding above the water table, its pore pressure a fraction of a kPa.
+
+    The pore pressure is written in kPa; the sleeve friction is multiplied by
+    ``fs_scale`` (1000 for kPa).
+    """
+    return [
+        [
+            round(0.02 * row, 2),
+            round(1.0 + 0.03 * row, 3),
+            round(fs_scale * (0.01 + 0.0002 * row), 6),
+            round(-0.5 + 0.02 * row, 3),
+        ]
+        for row in range(1, 61)
+    ]
+
+
+PORE_PRESSURE_AS_THE_FRICTION = (
+    "the header gives the pore pressure no unit and the sleeve friction is in "
+    "kilopascals: the pore pressure is taken to be in kilopascals too"
+)
+
+
+@pytest.mark.parametrize("fs_header", ["fs", "fs (kPa)"])
+def test_a_pore_pressure_without_a_unit_beside_a_friction_in_kilopascals_is_in_kilopascals(
+    fs_header: str,
+) -> None:
+    # A few tenths of a kPa pass the test of size as megapascals; the
+    # sleeve friction of the same table, judged or stated, says kPa.
+    rows = _above_the_water(1000.0)
+
+    made = _trace([["Depth (m)", "qc (MPa)", fs_header, "U2"], *rows])
+
+    assert made.data["u"].tolist() == pytest.approx([row[3] / 1000 for row in rows])
+    assert made.data["fs"].tolist() == pytest.approx([row[2] / 1000 for row in rows])
+    assert made.judged.endswith("u was converted from kPa to MPa")
+    assert made.factors["u"] == 0.001
+    assert PORE_PRESSURE_AS_THE_FRICTION in made.notes
+
+
+@pytest.mark.parametrize(
+    ("headers", "fs_scale"),
+    [
+        (["Depth (m)", "qc (MPa)", "fs", "U2"], 1.0),
+        (["Depth (m)", "qc (MPa)", "fs (kPa)", "u2 (MPa)"], 1000.0),
+    ],
+)
+def test_a_pore_pressure_beside_a_friction_in_megapascals_or_with_a_unit_stays(
+    headers: list[str], fs_scale: float
+) -> None:
+    rows = _above_the_water(fs_scale)
+
+    made = _trace([headers, *rows])
+
+    assert made.data["u"].tolist() == [row[3] for row in rows]
+    assert "u was converted" not in made.judged
+    assert PORE_PRESSURE_AS_THE_FRICTION not in made.notes

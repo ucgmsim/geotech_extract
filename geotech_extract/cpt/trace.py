@@ -25,6 +25,10 @@ COLUMN_OF = {"depth": "Depth", "qc": "qc", "fs": "fs", "u": "u"}
 NEGATIVE_DEPTHS = "depths were written negative"
 STARTS_AGAIN = "the depths start again and again: the table holds several soundings"
 NO_READINGS = "no row holds a cone resistance or a sleeve friction"
+PORE_PRESSURE_AS_THE_FRICTION = (
+    "the header gives the pore pressure no unit and the sleeve friction is in "
+    "kilopascals: the pore pressure is taken to be in kilopascals too"
+)
 
 # A depth this little below zero is the surface.
 _A_HAIR = 0.005
@@ -153,7 +157,10 @@ def _too_large_for_megapascals(
 
 
 def _in_megapascals(
-    data: pd.DataFrame, table: Table, rules: Mapping[str, Any]
+    data: pd.DataFrame,
+    table: Table,
+    rules: Mapping[str, Any],
+    of_an_ags_file: bool = False,
 ) -> tuple[pd.DataFrame, list[str], list[str], dict[str, float]]:
     """Bring the pressures that are in kilopascals to megapascals.
 
@@ -166,6 +173,10 @@ def _in_megapascals(
         The table, for the columns it has and the units they state.
     rules : Mapping[str, Any]
         The thresholds (``parameters.cpt.unit_judgement``).
+    of_an_ags_file : bool, optional
+        Whether the table is of an AGS file: such a file states the unit of
+        each column in a row of its own, and a pore pressure whose unit it
+        leaves blank is not given the unit of the sleeve friction.
 
     Returns
     -------
@@ -190,6 +201,13 @@ def _in_megapascals(
         data[name] = data[name] / 1000.0
         factors[quantity] = 0.001
         judged.append(f"{name} {names.conversion_note('kpa', 'MPa')}")
+
+    def in_kilopascals(quantity: str) -> bool:
+        column = table.columns[quantity]
+        stated = 1.0
+        if column.unit is not None and column.factor is not None:
+            stated = column.factor
+        return math.isclose(stated * factors.get(quantity, 1.0), 0.001)
 
     # Cone resistance: by its size.
     held = data["qc"].dropna().to_numpy()
@@ -235,6 +253,18 @@ def _in_megapascals(
         share = _too_large_for_megapascals("u", data, rules)
         if share is not None and share > rules["max_share_above_pore_pressure_bound"]:
             convert("u")
+            share = _too_large_for_megapascals("u", data, rules)
+        elif (
+            not of_an_ags_file
+            and table.columns["u"].unit is None
+            and in_kilopascals("fs")
+        ):
+            # A pore pressure of a few kPa, above the water table, passes the
+            # test of size as megapascals. Where its header states no unit,
+            # the sleeve friction of the same table, in kPa by its header or
+            # by its values, gives it its unit.
+            convert("u")
+            notes.append(PORE_PRESSURE_AS_THE_FRICTION)
             share = _too_large_for_megapascals("u", data, rules)
         if (
             share is not None
@@ -404,7 +434,12 @@ def _too_little(data: pd.DataFrame, fewest: int) -> str | None:
     return None
 
 
-def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | str:
+def read_trace(
+    grid: Grid,
+    table: Table,
+    parameters: CptParameters,
+    of_an_ags_file: bool = False,
+) -> Trace | str:
     """Make the trace of a table.
 
     Parameters
@@ -421,6 +456,9 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         the unit its header states is applied; in a column whose header
         states a unit other than MPa, the placeholders that are so only as
         numbers of MPa are not matched as written.
+    of_an_ags_file : bool, optional
+        Whether the table is of an AGS file, whose rows of units alone say
+        the units of its columns (see :func:`_in_megapascals`).
 
     Returns
     -------
@@ -525,7 +563,7 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         return too_little
 
     data, converted, doubts, by = _in_megapascals(
-        data, table, parameters.unit_judgement
+        data, table, parameters.unit_judgement, of_an_ags_file
     )
     judged.extend(converted)
     notes.extend(doubts)

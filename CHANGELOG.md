@@ -533,6 +533,21 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A pore pressure of a CPT trace whose header states no unit is taken to
+  be in kPa where the sleeve friction of the same table is in kPa, by its
+  header or by its values, and the sheets report says so (`the header gives
+  the pore pressure no unit and the sleeve friction is in kilopascals: the
+  pore pressure is taken to be in kilopascals too`). It was taken to be in
+  MPa unless its size said otherwise, and a pore pressure of a few kPa,
+  above the water table, passed for MPa. On the mirror 20 soundings, each
+  of its own record, stored a pore pressure a thousand times too large
+  (records 24174, 159364, 159772, 159874, 161975, 170414, 170746, 175119,
+  175239, 175240, 175241, 187550, 200245, 200246, 216807, 225772, 236737,
+  237052, 249367 and 249368); they store a thousandth of it, and the 14 of
+  them that have a copy in another sheet of their workbook agree with it. A
+  table of an AGS file is not judged so: its row of units alone gives its
+  units. A pore pressure whose size says kPa, and one whose header states a
+  unit, are stored as before.
 - A soil description that names no soil type outside brackets takes the
   types of a bracket after words that give the layer only by reference to
   the layer above or by its kind: `as above`, `as per above`, `similar to

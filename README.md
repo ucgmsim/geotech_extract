@@ -141,8 +141,10 @@ records every centimetre or two); a cone resistance that is mostly above
 100 is in kPa; a sleeve friction whose usual ratio to the cone resistance is
 above a quarter, or that is beyond what a sleeve can measure, is in kPa; a
 pore pressure that is above the water column
-and the cone resistance in more than a quarter of its readings is in kPa. A
-single wild value decides nothing. Each trace says what was converted
+and the cone resistance in more than a quarter of its readings is in kPa,
+and so is one whose header states no unit beside a sleeve friction in kPa,
+by its header or by its values (not in an AGS file, whose row of units
+alone gives its units). A single wild value decides nothing. Each trace says what was converted
 (`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
 says where a header's unit was overruled or a pore pressure's unit is in
 doubt. A value that a file uses to mean "no measurement"

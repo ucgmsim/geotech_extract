@@ -210,7 +210,9 @@ def _read_sheet(
             record_name, file_name, sheet.name, "no_table", table.reason, table.header
         )
     header = tables.written(sheet.grid[table.names_row])
-    made = trace.read_trace(sheet.grid, table, parameters)
+    made = trace.read_trace(
+        sheet.grid, table, parameters, of_an_ags_file=bool(sheet.source)
+    )
     if isinstance(made, str):
         return _failure(record_name, file_name, sheet.name, "no_trace", made, header)
     # The rows of an AGS file's table (a sheet with a source) are not rows of

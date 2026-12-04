@@ -269,6 +269,59 @@ def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_trace
     ]
 
 
+def _above_the_water_csv() -> str:
+    """A sounding above the water table: fs in kPa, its unit judged; u2 a few
+    tenths of a kPa, no unit stated."""
+    lines = ["Depth (m),qc (MPa),fs,U2"]
+    lines += [
+        f"{0.02 * row:.2f},{1.0 + 0.03 * row:.3f},{10 + 0.2 * row:.1f},"
+        f"{-0.5 + 0.02 * row:.3f}"
+        for row in range(1, 61)
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def test_a_pore_pressure_without_a_unit_of_a_text_file_follows_the_friction(
+    tmp_path: Path,
+) -> None:
+    folder = synthetic.write_record(tmp_path / "source", 7, _above_the_water_csv())
+
+    (row,) = _process(folder, tmp_path)
+
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert traces["u"].tolist()[:2] == pytest.approx([-0.00048, -0.00046])
+    assert row["u_factor"] == 0.001
+    assert "the pore pressure is taken to be in kilopascals too" in row["notes"]
+
+
+def test_a_pore_pressure_without_a_unit_of_an_ags_file_stays_as_it_is(
+    tmp_path: Path,
+) -> None:
+    # An AGS file states each unit in a row of its own; where it leaves those
+    # of the sleeve friction and the pore pressure blank, nothing tells them.
+    lines = [
+        '"GROUP","SCPT"',
+        '"HEADING","LOCA_ID","SCPT_DPTH","SCPT_RES","SCPT_FRES","SCPT_PWP2"',
+        '"UNIT","","m","MPa","",""',
+        '"TYPE","ID","2DP","3DP","1DP","3DP"',
+    ]
+    lines += [
+        f'"DATA","CPT01","{0.02 * row:.2f}","{1.0 + 0.03 * row:.3f}",'
+        f'"{10 + 0.2 * row:.1f}","{-0.5 + 0.02 * row:.3f}"'
+        for row in range(1, 61)
+    ]
+    folder = synthetic.write_record(
+        tmp_path / "source", 7, "\r\n".join([*lines, ""]), ".ags"
+    )
+
+    (row,) = _process(folder, tmp_path)
+
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert traces["u"].tolist()[:2] == pytest.approx([-0.48, -0.46])
+    assert traces["fs"].tolist()[0] == pytest.approx(0.0102)
+    assert row["u_factor"] == 1.0
+
+
 def test_the_report_says_how_a_sheet_was_read(tmp_path: Path) -> None:
     text = synthetic.trace_csv(
         "qc (kPa)", synthetic.cone_resistances(1000.0), preamble=["Site,A road", ""]
