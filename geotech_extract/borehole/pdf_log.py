@@ -785,16 +785,26 @@ def blow_count(text: str) -> int | None:
         and no total, the blows of the main drive that they give, read as
         those of an AGS file are (see
         :func:`geotech_extract.borehole.increments.read_drive`: the last
-        four, each of 75 mm).
+        four, each of 75 mm); and None where six such figures cannot be the
+        increments of one test, which the ground stops at 50 blows (a
+        seating drive of 50 blows or more, a main drive of more than 50):
+        the line does not let the count be known.
     """
     match = _COUNT.search(text)
     if match is None:
         return None
     listed = _INCREMENTS.match(text, match.start("blows"))
     if match["sign"] == "=" and listed is not None:
-        drive = read_drive(re.findall(r"\d+", listed.group()), ())
-        if drive is not None and drive.n_value is not None:
-            return drive.n_value
+        figures = [int(figure) for figure in re.findall(r"\d+", listed.group())]
+        drive = read_drive(figures, ())
+        if (
+            drive is None
+            or drive.n_value is None
+            or sum(figures[:2]) >= BLOWS_OF_A_REFUSAL
+            or drive.n_value > BLOWS_OF_A_REFUSAL
+        ):
+            return None
+        return drive.n_value
     return int(match["blows"])
 
 

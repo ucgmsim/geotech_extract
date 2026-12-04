@@ -412,8 +412,10 @@ An SPT result is a blow count: `N = 14`, `N>50`, `N>=50`, `N*=8`, `n = 6`,
 and the same with `Nc`, `S` or `Sc`. The blows of six increments after
 `N =` with no total (`N = 1,3/4,5,5,5`) give the blows of the main drive,
 the last four, as the increments of an AGS file without their
-penetrations do (19). A result that the log says was
-refused is stored with no `n_value`, with `refusal` `reported`, and with
+penetrations do (19); six figures that cannot be one test's (a seating
+drive of 50 blows or more, a main drive of more than 50) give no count. A
+result that the log says was refused is stored with no `n_value`, with
+`refusal` `reported`, and with
 its count as the log writes it in `main_as_written` (`>50`, `50+`,
 `50/75mm`). The line of the count says so with the words that tell a
 refusal in an AGS file: a `>` or `≥` before a figure that is no

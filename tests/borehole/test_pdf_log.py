@@ -1117,10 +1117,15 @@ def test_a_count_that_the_log_marks_as_refused(
         ("N=19, 1,3/4,5,5,5", 19),
         # A count, then the length of its drive.
         ("N=50/75", 50),
+        # Six figures that cannot be the increments of one test, which is
+        # stopped at 50 blows: a main drive of 63 blows, a seating drive of
+        # 50. The line does not let the count be known.
+        ("N=10, 12, 14, 15, 16, 18", None),
+        ("N = 25,25/50,50,50,50", None),
     ],
 )
 def test_the_increments_of_a_test_after_its_sign_give_its_count(
-    text: str, blows: int
+    text: str, blows: int | None
 ) -> None:
     assert pdf_log.blow_count(text) == blows
 
