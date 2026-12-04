@@ -1110,7 +1110,9 @@ databases of two builds.
   borehole (`merged_test`, rule `AGS and PDF of one borehole`). The borehole
   takes its tests, its soil layers and each of its other parts from the
   first reading that has them, the AGS file before the PDF;
-  `spt_source_file` and `soil_source_file` say which.
+  `spt_source_file` and `soil_source_file` say which. Its terms of density
+  (`density_layer`) can so come from another reading than its soil layers,
+  and then pair with none of them by depth.
   `reports/curation/borehole_readings_apart.csv` lists the boreholes whose
   two readings give tests more than 0.5 m apart.
 - Two records that hold the same test are one investigation: one of them

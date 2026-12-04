@@ -533,6 +533,21 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The layers of a borehole (`soil_layer`) are numbered from 1 downward by
+  depth, as the data dictionary says: by top, then by bottom (a layer
+  without one after those of its top that have one), then in the order of
+  the log; and so are its rows of `density_layer`, each table for itself.
+  They were numbered in the order of the file's rows, which in 1,406
+  readings of the build of 3 December (1,153 AGS, 253 PDF) and in 1,077 of
+  `density_layer` was not that of depth (depths sorted as text, two logs
+  in one file, a log written from the bottom up). No layer, type, term or
+  depth changes; only the numbers. The numbers of the two tables do not
+  correspond, and never did: a term pairs with its soil layer by the
+  borehole, the top and the bottom (`bottom_depth_m IS bottom_depth_m`),
+  which pairs 66,335 of the build's 72,360 rows of `density_layer` with one
+  layer, 120 with two (a stretch described twice) and 5,905 with none (no
+  soil type read for the stretch). The data dictionary and the README say
+  so; the soil the Vs30 step takes at a test is the same for every test.
 - An SPT of an AGS file whose blows stand in four increments under the same
   penetration of 75 mm in all six columns, read as a main drive stopped at
   150 mm, is complete where its file says so and nothing in it says

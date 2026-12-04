@@ -136,7 +136,7 @@ CREATE TABLE soil_layer_type (
     FOREIGN KEY (borehole_id, layer_number) REFERENCES soil_layer (borehole_id, layer_number)
 ) WITHOUT ROWID;
 
--- A stretch of a borehole's log for which it gives a term of density or consistency.
+-- A term of density or consistency that a borehole's log gives for a stretch; a stretch with several terms has a row for each. A term pairs with the soil layer of the same borehole_id, top_depth_m and bottom_depth_m (bottom_depth_m IS bottom_depth_m, as both may be empty), with both where the log describes the stretch twice; a stretch for which no soil type was read has none.
 CREATE TABLE density_layer (
     borehole_id INTEGER NOT NULL CHECK (typeof(borehole_id) = 'integer'),
     layer_number INTEGER NOT NULL CHECK (typeof(layer_number) = 'integer'),

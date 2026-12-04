@@ -754,8 +754,11 @@ _SOIL_LAYER = Table(
         _integer("borehole_id", "The borehole.", nullable=False),
         _integer(
             "layer_number",
-            "The place of the layer in the log, from 1 downward; not kept "
-            "from one build to the next.",
+            "The place of the layer in the log, from 1 downward by depth: by "
+            "top, then by bottom (a layer without one after those of its top "
+            "that have one), then in the order of the log; not kept from one "
+            "build to the next. It does not correspond to "
+            "density_layer.layer_number.",
             nullable=False,
         ),
         _real("top_depth_m", "The depth of the top of the layer.", "m", nullable=False),
@@ -788,14 +791,20 @@ _SOIL_LAYER_TYPE = Table(
 
 _DENSITY_LAYER = Table(
     "density_layer",
-    "A stretch of a borehole's log for which it gives a term of density or "
-    "consistency.",
+    "A term of density or consistency that a borehole's log gives for a "
+    "stretch; a stretch with several terms has a row for each. A term pairs "
+    "with the soil layer of the same borehole_id, top_depth_m and "
+    "bottom_depth_m (bottom_depth_m IS bottom_depth_m, as both may be "
+    "empty), with both where the log describes the stretch twice; a "
+    "stretch for which no soil type was read has none.",
     (
         _integer("borehole_id", "The borehole.", nullable=False),
         _integer(
             "layer_number",
-            "The place of the stretch in the log, from 1 downward; not kept "
-            "from one build to the next.",
+            "The place of the row in the log, from 1 downward by depth as "
+            "soil_layer's are, the terms of one stretch in the order of the "
+            "log; not kept from one build to the next. Its own numbers: they "
+            "do not correspond to soil_layer.layer_number.",
             nullable=False,
         ),
         _real(

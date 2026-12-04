@@ -134,6 +134,44 @@ def _tests(result: results.BoreholeResult) -> tuple[list[tuple[Any, ...]], int]:
     return rows, without_a_depth
 
 
+def _by_depth(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Put a reading's layers, or its stretches of density, in order of depth.
+
+    Parameters
+    ----------
+    rows : list[dict[str, Any]]
+        The rows of a result, each with a ``top_depth_m`` and a
+        ``bottom_depth_m``, in the order of the result file.
+
+    Returns
+    -------
+    list[dict[str, Any]]
+        The rows by their top, then by their bottom, a row without one after
+        those of its top that have one; rows of one top and bottom (two
+        descriptions of one stretch, or the terms of one) in the order of the
+        file. Their places in this order are their numbers.
+    """
+
+    def depth(row: dict[str, Any]) -> tuple[float, bool, float]:
+        """Give the key of a row's place: its top, then its bottom, none last.
+
+        Parameters
+        ----------
+        row : dict[str, Any]
+            A layer or a stretch.
+
+        Returns
+        -------
+        tuple[float, bool, float]
+            The top, whether the row lacks a bottom, and the bottom (0 where
+            it lacks one).
+        """
+        bottom = _number(row["bottom_depth_m"])
+        return float(row["top_depth_m"]), bottom is None, bottom or 0.0
+
+    return sorted(rows, key=depth)
+
+
 def _number(value: object) -> float | None:
     """Give a cell as a number.
 
@@ -203,11 +241,13 @@ def load(
         efficiency_held[result.record, result.kind] = efficiency
         tests, left_out = _tests(result)
         without_a_depth += left_out
-        layers = [
-            layer
-            for layer in result.soil_layers.to_dict("records")
-            if layer["top_depth_m"] is not None
-        ]
+        layers = _by_depth(
+            [
+                layer
+                for layer in result.soil_layers.to_dict("records")
+                if layer["top_depth_m"] is not None
+            ]
+        )
         without_a_top += len(result.soil_layers) - len(layers)
         connection.execute(
             _INSERT_BOREHOLE,
@@ -258,7 +298,7 @@ def load(
                     stretch["density_term"],
                 )
                 for place, stretch in enumerate(
-                    result.density_layers.to_dict("records"), start=1
+                    _by_depth(result.density_layers.to_dict("records")), start=1
                 )
             ],
         )

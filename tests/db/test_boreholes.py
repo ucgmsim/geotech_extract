@@ -430,6 +430,79 @@ def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) ->
     assert loaded.tests_without_a_depth == 1
 
 
+@pytest.mark.parametrize(
+    ("tops", "bottoms"),
+    [
+        # Two rising runs, the later starting part way down (depths sorted as
+        # text by the file's writer).
+        (["0.35", "0.72", "10.0", "11.52", "2.3", "3.73", "8.75"],
+         ["0.72", "2.3", "11.52", "12.0", "3.73", "8.75", "10.0"]),
+        # A restart at the top: two logs written into one file.
+        (["0.0", "1.5", "3.0", "0.0", "2.0"], ["1.5", "3.0", "4.0", "2.0", "4.0"]),
+        # Written from the bottom up.
+        (["4.0", "2.5", "1.0", "0.0"], ["5.0", "4.0", "2.5", "1.0"]),
+        # Two layers of one top and bottom with other words, and a layer of
+        # one top with no bottom, which comes after one with a bottom.
+        (["2.0", "0.0", "2.0", "2.0", "1.0"], ["", "1.0", "3.0", "3.0", "2.0"]),
+    ],
+    ids=["two rising runs", "restart at the top", "bottom up", "one top"],
+)  # fmt: skip
+def test_the_layers_of_a_borehole_are_numbered_from_1_downward_by_depth(
+    workspace: Workspace, tops: list[str], bottoms: list[str]
+) -> None:
+    # Each layer has its own soil type, so that its types show which layer
+    # each number is; each layer its own term, and the third layer two.
+    soil_types = ["SAND", "SILT", "CLAY", "GRAVEL", "PEAT", "ASH", "TOPSOIL"]
+    terms = ["loose", "soft", "firm", "stiff", "dense", "hard", "open"]
+    soil = pd.DataFrame(
+        {
+            "top_depth": tops,
+            "bottom_depth": bottoms,
+            "soil_types": [[name] for name in soil_types[: len(tops)]],
+        }
+    )
+    density_rows = [
+        (float(top), float(bottom) if bottom else None, term)
+        for top, bottom, term in zip(tops, bottoms, terms, strict=False)
+    ]
+    density_rows.insert(3, (*density_rows[2][:2], "very stiff"))
+    density = pd.DataFrame(
+        density_rows,
+        columns=pd.Index(["top_depth_m", "bottom_depth_m", "density_description"]),
+    )
+    results.write(
+        _report(_ags_tests(Depth=[]), soil=soil, density=density),
+        "AGS",
+        workspace.results,
+    )
+
+    connection, _ = workspace.load()
+
+    def by_depth(rows: list[tuple]) -> list[tuple]:
+        """The rows in order of top, then bottom (none last), then as given."""
+        return sorted(
+            rows, key=lambda row: (row[0], row[1] is None, row[1] or 0.0)
+        )  # Python's sort keeps the order of rows that are equal.
+
+    layers = [
+        (float(top), float(bottom) if bottom else None, name.lower())
+        for top, bottom, name in zip(tops, bottoms, soil_types, strict=False)
+    ]
+    assert connection.execute(
+        "select l.layer_number, l.top_depth_m, l.bottom_depth_m, t.soil_type"
+        " from soil_layer l join soil_layer_type t using (borehole_id, layer_number)"
+        " order by 1"
+    ).fetchall() == [
+        (number, *layer) for number, layer in enumerate(by_depth(layers), start=1)
+    ]
+    assert connection.execute(
+        "select layer_number, top_depth_m, bottom_depth_m, density_term"
+        " from density_layer order by 1"
+    ).fetchall() == [
+        (number, *row) for number, row in enumerate(by_depth(density_rows), start=1)
+    ]
+
+
 def test_a_layer_with_two_soil_types_has_two_rows_of_types(
     workspace: Workspace,
 ) -> None:

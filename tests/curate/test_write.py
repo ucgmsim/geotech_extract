@@ -198,6 +198,34 @@ def test_a_rejected_record_has_no_row(case: Case) -> None:
     assert case.query("select count(*) from finding") == [(0,)]
 
 
+def test_a_borehole_keeps_the_numbers_of_the_layers_of_the_reading_it_takes_them_from(
+    case: Case,
+) -> None:
+    # The loader numbers each table of a reading by depth; curation copies the
+    # rows with their numbers, so each table of the borehole stays in order of
+    # depth. Two terms of one stretch are two rows.
+    record = case.extracted.record(8, source_type="RC")
+    ags = case.extracted.borehole(
+        record, "AGS",
+        layers=[(0.0, 1.0, ["silt"]), (1.0, 2.5, ["sand"]), (2.5, None, ["gravel"])],
+        density=[(0.0, 1.0, "soft"), (1.0, 2.5, "loose"), (1.0, 2.5, "dense")],
+    )  # fmt: skip
+    case.state.parts[ags] = Parts(
+        tests_from=None, layers_from=ags, density_from=ags, level_from=None,
+        efficiency_from=None, diameter_from=None, casing_from=None,
+    )  # fmt: skip
+
+    case.write()
+
+    assert case.query(
+        "select layer_number, top_depth_m, soil_type from soil_layer"
+        " join soil_layer_type using (borehole_id, layer_number) order by 1"
+    ) == [(1, 0.0, "silt"), (2, 1.0, "sand"), (3, 2.5, "gravel")]
+    assert case.query(
+        "select layer_number, top_depth_m, density_term from density_layer order by 1"
+    ) == [(1, 0.0, "soft"), (2, 1.0, "loose"), (3, 1.0, "dense")]
+
+
 def test_a_borehole_takes_each_part_from_the_reading_that_has_it(case: Case) -> None:
     record = case.extracted.record(8, source_type="RC")
     ags = case.extracted.borehole(

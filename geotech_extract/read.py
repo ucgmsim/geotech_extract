@@ -875,9 +875,10 @@ def soil_layers(
     Returns
     -------
     pd.DataFrame
-        One row for each layer: the columns of ``soil_layer`` and
-        ``soil_types``, the soil types of the layer in alphabetical order,
-        joined by ``", "``.
+        One row for each layer, by borehole and down the hole (in order of
+        ``layer_number``, which is that of depth): the columns of
+        ``soil_layer`` and ``soil_types``, the soil types of the layer in
+        alphabetical order, joined by ``", "``.
 
     Raises
     ------
@@ -924,7 +925,10 @@ def density_layers(
     Returns
     -------
     pd.DataFrame
-        The columns of ``density_layer``, by borehole and down the hole.
+        The columns of ``density_layer``, by borehole and down the hole (in
+        order of ``layer_number``, which is that of depth). A term pairs with
+        its soil layer (see :func:`soil_layers`) by the borehole and both
+        depths, not by ``layer_number``.
 
     Raises
     ------
