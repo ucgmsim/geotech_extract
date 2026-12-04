@@ -902,13 +902,15 @@ def _the_other_lines_tell_a_refusal(
         gives two. Blows for a length in millimetres, on a line that is not
         the seating drive's (one that ends ``//`` says nothing of the main
         drive): the test's blows by increment (see :func:`_drive_of`) are
-        read as those of an AGS file are, and the test was refused unless
-        they make a whole main drive whose blows are its count, if its
-        count, or the blows of a drive they show stopped short, reach the
-        50 blows that stop a test. A refusal named: if its count reaches
-        50, or the line of its count gives a short length. A test whose
-        blows go their whole way, or stop short of 50 blows, was not
-        refused by the ground.
+        read as those of an AGS file are. Its count is kept where they make
+        a whole main drive whose blows are the count, where the count and
+        the blows are 0 (a test with no blows was not stopped by the
+        ground), and where they cannot be read as one drive and the count
+        is below the 50 blows that stop a test; a drive they show stopped
+        short, or stopped before its main drive, is no complete N value,
+        whatever its blows, and the test is told refused (the result of a
+        PDF log has no other way to say it). A refusal named: if its count
+        reaches 50, or the line of its count gives a short length.
     """
     said = [line for line in others if says_refused(line)]
     lengths = [
@@ -922,14 +924,13 @@ def _the_other_lines_tell_a_refusal(
             drive is not None
             and drive.outcome == COMPLETE
             and drive.main_blows == count
-        ):
+        ) or (blows == count == 0):
             return False
+        if blows > 0 and drive is not None and drive.outcome in (SHORT, NO_MAIN_DRIVE):
+            return True
+        # Increments that cannot be read as one drive.
         if count >= BLOWS_OF_A_REFUSAL:
             return True
-        if drive is not None and drive.outcome in (SHORT, NO_MAIN_DRIVE):
-            stopped_at = drive.main_blows if drive.main_blows is not None else blows
-            if stopped_at >= BLOWS_OF_A_REFUSAL:
-                return True
     named = any(_A_REFUSAL_NAMED.search(line) for line in said)
     return named and (count >= BLOWS_OF_A_REFUSAL or short_on_its_line)
 
@@ -950,9 +951,12 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
         :func:`geotech_extract.borehole.increments.read_drive`), and the
         blows of all of them. Each figure is an increment of 75 mm, or of
         the length written after it (``6 for 20mm``, ``25/15mm``); a single
-        figure before ``//`` is the whole seating drive of 150 mm, and three
-        figures in all are increments of 150 mm. None and 0 for lines
-        without a figure of blows.
+        figure before ``//`` is the whole seating drive of 150 mm; two or
+        more figures before ``//`` share the 150 mm of the seating drive,
+        and each figure of the main drive is an increment of the same
+        length (six figures, 25 mm each); without ``//``, three figures in
+        all are increments of 150 mm. None and 0 for lines without a
+        figure of blows.
     """
     # A length on a line of its own is that of the last figure above it.
     of_blows = " ".join(line for line in lines if _BLOWS.fullmatch(line.strip()))
@@ -963,13 +967,19 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
     if not found:
         return None, 0
     seated_at = next((place for place, (*_, ended) in enumerate(found) if ended), None)
-    by_150_mm = seated_at is None and len(found) == 3
+    step = (
+        _SEATING_DRIVE_MM / (seated_at + 1)
+        if seated_at is not None and seated_at > 0
+        else _SEATING_DRIVE_MM
+        if seated_at is None and len(found) == 3
+        else _INCREMENT_MM
+    )
     lengths = [
         length
         if length is not None
         else _SEATING_DRIVE_MM
-        if by_150_mm or (seated_at == 0 and place == 0)
-        else _INCREMENT_MM
+        if seated_at == 0 and place == 0
+        else step
         for place, (_, length, _) in enumerate(found)
     ]
     blows = [count for count, _, _ in found]

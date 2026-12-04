@@ -1741,8 +1741,8 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             IN_THE_MAIN_DRIVE: "The ground stopped the sampler in the main "
             "drive, short of 300 mm.",
             REPORTED: "The file says the test was refused, in words or by its "
-            "totals (ISPT_MAIN 0 beside an ISPT_NVAL of 50 or more), and not "
-            "where.",
+            "totals (ISPT_MAIN 0 beside an ISPT_NVAL of 50 or more), or a PDF "
+            "log's lines show its main drive stopped short, and not where.",
         },
         ("soil_layer_type", "soil_type"): _SOIL_TYPE,
         ("velocity_profile", "wave_type"): {

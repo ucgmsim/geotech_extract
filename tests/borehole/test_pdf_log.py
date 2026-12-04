@@ -1164,8 +1164,17 @@ def test_a_refusal_on_another_line_of_its_test_is_read() -> None:
         (("5/15/35", "for 150mm", "N=50"), None),
         # A main drive stopped at 50 blows, 10 mm into its last increment.
         (("27//", "20/25/5", "for 10mm", "N=50"), "50"),
-        # A main drive stopped short at fewer than 50 blows: no refusal.
-        (("N=44 (9,12/", "13,14,11,6", "for 20mm)"), None),
+        # A main drive stopped short, at fewer than 50 blows too: no
+        # complete N value.
+        (("N=44 (9,12/", "13,14,11,6", "for 20mm)"), "44"),
+        (("12, 15/ 21, 21 for 30mm", "N=42"), "42"),
+        (("N=20", "20 for 75mm"), "20"),
+        # A seating drive written by six increments of 25 mm, and a main
+        # drive by the same steps that stopped at 150 mm.
+        (("2/2/2/2/3/4//", "6/6/7/7/6/3/", "for 25mm", "N=35"), "35"),
+        # Increments that cannot be read as one drive, under a count below
+        # 50: nothing is known against the count.
+        (("13/8/29", "for 400mm", "N=37"), None),
         # The seating drive: it says nothing of the main drive.
         (("N = 15", "7 for 150mm//", "2,3,4,6"), None),
         # The line of the next test, whose count is a word.

@@ -377,7 +377,8 @@ driven after (`25/25//0/0/0/0`, `2/3//25/25/0/0`). `n_value` is empty where
 the file says or shows that the test was refused, and `refusal` then says
 where (`in the seating drive`, `in the main drive`, or `reported` where the
 file's words say so, or its totals, a 0 for the main drive beside an N
-value of 50 or more, and not where). A total of 50 or more that comes with
+value of 50 or more, or a PDF log's lines that show the main drive stopped
+short, and not where). A total of 50 or more that comes with
 no word of refusal is kept as it is written. What the file wrote
 is beside them (`main_as_written`, `nval_as_written`, `reported_as_written`),
 with the blows and the penetration of the main drive where the increments
@@ -439,11 +440,19 @@ stand directly above a count given last or directly under a count given
 first, up to the line of another test (`N = Refusal`), and only for two of
 those words. Blows for a length, on a line that is not the seating drive's
 (`7 for 150mm//`): the blows the lines give by increment are read as an AGS
-file's are (each increment of 75 mm unless a length follows it), and the
-test was refused unless they make a whole main drive whose blows are the
-count, if the count, or the blows of a drive they show stopped short,
-reach 50. A refusal named: if the count reaches 50, or its own line gives
-a short length (`N=25/15`). A count of 50 or more with none of these is
+file's are, each figure an increment of 75 mm or of the length written
+after it, a single figure before `//` the whole seating drive of 150 mm,
+two or more figures before `//` sharing those 150 mm and the main drive's
+figures taking the same step (six figures, 25 mm each), and three figures
+in all, without `//`, 150 mm each. The count is kept where they make a
+whole main drive whose blows are the count, where the count and the blows
+are 0, and where they cannot be read as one drive and the count is below
+50. A drive they show stopped short, or stopped before its main drive, is
+no complete N value, whatever its blows: the test is stored refused,
+`reported`, even below 50 blows where no word says the ground stopped it,
+since a PDF result can say no more (an AGS file's short drive below 50
+blows has no N value and no refusal). A refusal named: if the count
+reaches 50, or its own line gives a short length (`N=25/15`). A count of 50 or more with none of these is
 kept as it is written. Its depth is the top of the test,
 found in this order:
 
