@@ -268,17 +268,25 @@ def test_a_continuation_line_of_version_3_that_continues_no_reading_is_not_read(
         ags.read_tests(written(tmp_path, "\r\n".join(lines)))
 
 
-def test_a_row_of_units_of_version_3_longer_than_its_headings_is_cut_as_every_row_is(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(',"m/s"', ""), ('"<UNITS>","","m"', '"<UNITS>","","m","m"')],
+    ids=["a unit left out", "a unit too many"],
+)
+def test_a_row_of_units_of_version_3_that_is_not_as_long_as_its_headings_is_not_read(
+    tmp_path: Path, old: str, new: str
 ) -> None:
+    # A unit left out in the middle would put every later unit under the
+    # heading on its left.
     text = synthetic.ags3(synthetic.ags_groups("SDMT9001"))
-    plain = ags.read_tests(written(tmp_path, text))
     lines = [
-        line + ',"m"' if line.startswith('"<UNITS>","","m"') else line
+        line.replace(old, new, 1) if line.startswith('"<UNITS>","","m"') else line
         for line in text.split("\r\n")
     ]
+    assert lines != text.split("\r\n")
 
-    assert ags.read_tests(written(tmp_path, "\r\n".join(lines))) == plain
+    with pytest.raises(ags.AgsError, match="row of units of the group DMTT"):
+        ags.read_tests(written(tmp_path, "\r\n".join(lines)))
 
 
 def test_two_rows_of_one_depth_of_what_was_worked_out_are_joined_to_no_reading(

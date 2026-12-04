@@ -70,6 +70,37 @@ def test_a_group_with_rows_of_another_kind_is_an_error() -> None:
         ags.rows_and_units(frame, "LOCA")
 
 
+@pytest.mark.parametrize(
+    "units", ['"<UNITS>",""', '"<UNITS>","","m",""'], ids=["shorter", "longer"]
+)
+def test_a_row_of_units_of_version_3_of_another_length_is_an_error(
+    tmp_path: Path, units: str
+) -> None:
+    # As the file writes it: its cells could not be told to their headings.
+    path = tmp_path / "file.ags"
+    path.write_text(AGS_3.replace('"<UNITS>","","m"', units))
+    tables = load_ags_tables(path)
+
+    with pytest.raises(
+        ags.AgsError,
+        match="^the row of units of the group HOLE is not as long as its headings$",
+    ):
+        ags.rows_and_units(tables["HOLE"], "HOLE")
+
+
+def test_a_row_of_units_of_version_3_as_long_as_its_headings_ends_as_it_may(
+    tmp_path: Path,
+) -> None:
+    # Its last cells empty, as most such rows of the source are.
+    path = tmp_path / "file.ags"
+    path.write_text(AGS_3.replace('"<UNITS>","","m"', '"<UNITS>","",""'))
+    tables = load_ags_tables(path)
+
+    _rows, units = ags.rows_and_units(tables["HOLE"], "HOLE")
+
+    assert units == {"HOLE_ID": "", "HOLE_TYPE": "", "HOLE_FDEP": ""}
+
+
 def test_a_group_without_a_row_of_units_has_no_units() -> None:
     frame = pd.DataFrame({"HEADING": ["DATA"], "HOLE_ID": ["BH1"]})
 

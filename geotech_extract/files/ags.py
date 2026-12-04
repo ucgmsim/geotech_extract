@@ -8,6 +8,8 @@ is, and each unit under its own heading (an AGS file of version 3 writes
 
 import pandas as pd
 
+from geotech_extract.files.ags_parser import UNITS_AS_WRITTEN
+
 _KINDS_OF_ROW = {"UNIT", "TYPE", "DATA"}
 # The heading of the location of a row: that of version 4, then that of
 # version 3.
@@ -42,8 +44,10 @@ def rows_and_units(
     AgsError
         If the group has a row that is neither of units, of types nor of
         data (a continuation line of version 3 that continues no row of
-        data, which the reader keeps as it is): the cells of such a group
-        cannot be told to their headings.
+        data, which the reader keeps as it is), or a row of units of version
+        3 that the file writes with more or fewer cells than the group has
+        headings: the cells of such a group cannot be told to their
+        headings.
     """
     headings = [str(name) for name in frame.columns[1:]]
     kinds = {str(kind) for kind in frame["HEADING"]}
@@ -51,6 +55,10 @@ def rows_and_units(
         raise AgsError(
             f"the group {group} has rows that are not read: "
             f"{', '.join(sorted(kinds - _KINDS_OF_ROW))}"
+        )
+    if frame.attrs.get(UNITS_AS_WRITTEN, len(headings)) != len(headings):
+        raise AgsError(
+            f"the row of units of the group {group} is not as long as its headings"
         )
     stated = frame.loc[frame["HEADING"] == "UNIT", headings]
     written = stated.iloc[0].tolist() if len(stated) else [""] * len(headings)

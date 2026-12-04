@@ -564,11 +564,11 @@ Changes that alter what the package produces or how it is used.
   of the unit of the first heading) is read with each unit under its own
   heading; the reader of AGS files gave each to the heading on its left.
   The dilatometer stage, the only one that reads units, read them from the
-  file itself; it now takes them from the reader. So a row of units longer
-  or shorter than its headings is fitted to them as every row is, where the
-  stage refused the file, and an AGS 4 file with a field longer than 131,072
-  characters is read, where the stage's second reading of it refused it. No
-  file of the mirror is read otherwise.
+  file itself; it now takes them from the reader, which says how many cells
+  the file writes in the row, so the stage still refuses a file whose row of
+  units has more or fewer cells than its headings. An AGS 4 file with a field
+  longer than 131,072 characters is read, where the stage's second reading
+  of it refused it. No file of the mirror is read otherwise.
 - The rows of data of a group of an AGS file are told from its rows of
   units and of types by what each row is, not by where it stands. A group
   without a row of types (or, in an AGS 3 file, without a row of units)

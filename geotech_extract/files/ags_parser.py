@@ -14,6 +14,12 @@ from python_ags4.AGS4 import AGS4Error
 # The name its log lines have always carried, from before the module moved.
 logger = logging.getLogger("geotech_extract.borehole.ags_parser")
 
+UNITS_AS_WRITTEN = "units_as_written"
+"""The key, in the ``attrs`` of a group of version 3 that has a row of units,
+of the number of cells of that row as the file writes it, its mark and its
+empty cells at the end included: the reader fits the row to the headings,
+and only this number tells whether its cells were as many."""
+
 
 def load_ags_tables(
     filepath: Path, data: bytes | None = None
@@ -91,10 +97,12 @@ def _parse_nonstandard_ags(
     # or a mark such as ``<CONT>`` in its place; in a group of version 4 it
     # says what the row is.
     marks_in_place = False
+    # The cells of the group's row of units as the file writes it.
+    units_as_written: int | None = None
 
     def flush_group() -> None:
         nonlocal current_group, current_headings, current_rows, collecting_headings
-        nonlocal marks_in_place
+        nonlocal marks_in_place, units_as_written
         # A group is kept if it has a name, headings and rows.
         if current_group and current_headings and any(row for row in current_rows):
             # Insert placeholder TYPE row if it is missing so downstream logic
@@ -105,12 +113,15 @@ def _parse_nonstandard_ags(
             columns = ["HEADING"] + current_headings
             normalized_rows = [_fit(row, len(columns)) for row in current_rows]
             tables[current_group] = pd.DataFrame(normalized_rows, columns=columns)
+            if units_as_written is not None:
+                tables[current_group].attrs[UNITS_AS_WRITTEN] = units_as_written
 
         current_group = None
         current_headings = []
         current_rows = []
         collecting_headings = False
         marks_in_place = False
+        units_as_written = None
 
     def start(group: str) -> None:
         nonlocal current_group, collecting_headings
@@ -182,6 +193,13 @@ def _parse_nonstandard_ags(
                     for kept, more in zip(continued[1:], values, strict=True)
                 ]
                 continue
+            if (
+                heading == "UNIT"
+                and marks_in_place
+                and not any(kept[0] == "UNIT" for kept in current_rows)
+            ):
+                # Counted before the empty cells at its end are dropped.
+                units_as_written = len(raw_row)
             current_rows.append([heading] + values)
 
     flush_group()
