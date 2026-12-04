@@ -564,6 +564,36 @@ def test_the_supplemental_values_replace_what_an_earlier_run_left(
     ]
 
 
+def test_a_cpt_trace_run_that_stops_leaves_no_report_of_an_earlier_run(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report is written when the stage ends: one of an earlier run must not
+    stand beside the traces of the records this run reached."""
+    layout = _one_cpt_record(workspace)
+    layout.cpt_sheets.write_text(
+        "nzgd_id,file_name,sheet_name,outcome\n1,CPT_1_Raw01.csv,0,trace\n"
+    )
+
+    def stop(index: Path, source: Path, trace_dir: Path, *arguments: object) -> None:
+        trace_dir.mkdir(parents=True)
+        (trace_dir / "1.parquet").write_bytes(b"a trace of the records reached")
+        raise RuntimeError("the stage stopped")
+
+    monkeypatch.setattr("geotech_extract.cpt.run.extract_traces", stop)
+
+    with pytest.raises(RuntimeError, match="the stage stopped"):
+        pipeline.extract(workspace, config(), only=["cpt-traces"])
+
+    assert not layout.cpt_sheets.exists()
+    # A build is refused, and so are the supplemental values.
+    with pytest.raises(
+        PipelineError, match="the report of the CPT sheets not found.*`gex extract`"
+    ):
+        pipeline.build_databases(workspace, config())
+    with pytest.raises(PipelineError, match="the report of the CPT sheets not found"):
+        pipeline.extract(workspace, config(), only=["cpt-supplemental"])
+
+
 @pytest.mark.parametrize(
     ("given", "handed"), [({"workers": 2}, {"workers": 2}), ({}, {})]
 )

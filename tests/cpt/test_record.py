@@ -571,6 +571,31 @@ def test_a_record_without_a_data_file(tmp_path: Path) -> None:
     )
 
 
+def test_a_trace_whose_writing_fails_leaves_no_file_of_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk or a stop part way through the writing leaves no trace cut short.
+
+    A build would take such a file as the record's trace and fail on it.
+    """
+    folder = synthetic.write_record(
+        tmp_path / "source", 7, synthetic.trace_csv("qc (MPa)", QC)
+    )
+    writes = pd.DataFrame.to_parquet
+
+    def cut_short(frame: pd.DataFrame, path: Path) -> None:
+        writes(frame, path)
+        path.write_bytes(path.read_bytes()[:20])
+        raise OSError(28, "made up: no space left on the device")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", cut_short)
+
+    with pytest.raises(OSError, match="no space left"):
+        _process(folder, tmp_path)
+
+    assert list((tmp_path / "trace").iterdir()) == []
+
+
 def test_a_file_that_cannot_be_read_does_not_stop_the_others(tmp_path: Path) -> None:
     folder = synthetic.write_record(
         tmp_path / "source", 7, synthetic.trace_csv("qc (MPa)", QC)

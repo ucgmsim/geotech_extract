@@ -65,10 +65,13 @@ class _Stage:
 
 _STAGES = (
     # A record gets a file in each folder only if it has something to put
-    # there, so what an earlier run wrote must not stay.
+    # there, so what an earlier run wrote must not stay. The report is
+    # written when the stage ends, so that of an earlier run must not
+    # outlive a run that stops before then.
     _Stage(
         "cpt-traces",
         emptied=("cpt_trace_dir", "failed_cpt_trace_dir"),
+        removed=("cpt_sheets",),
         needed=(
             ("cpt_trace_dir", "the CPT traces"),
             ("cpt_sheets", "the report of the CPT sheets"),

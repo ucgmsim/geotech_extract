@@ -533,6 +533,18 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The CPT trace stage of `gex extract` removes the report of the sheets,
+  `results/cpt_sheets.csv`, when it starts, as it empties its folders of
+  traces; it writes the report when it ends, as before. A stage that stopped
+  part way (an interrupt, a closed terminal, a full disk) left the report of
+  the run before, which names every record of that run, beside the traces of
+  the records it had reached: `gex build-db` took them as whole and built
+  without the soundings of every record not reached, and
+  `gex extract --only cpt-supplemental` read the old report. Both are now
+  refused for want of the report. Each trace is written under a temporary
+  name and takes its record's name only when whole: a trace cut short by a
+  full disk or a stop was a file under the record's name, on which
+  `gex build-db` stopped with a traceback.
 - `gex sync run` takes a file id that a record lists in two entries or
   more as one file that is there while any of its entries is not flagged
   deleted, its name, time and size from the first such entry. It took the

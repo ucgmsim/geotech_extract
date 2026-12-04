@@ -20,6 +20,7 @@ from natsort import natsorted
 
 from geotech_extract.cpt import grids, tables, trace
 from geotech_extract.cpt.names import QUANTITIES
+from geotech_extract.fileio import atomic_path
 from geotech_extract.files import suffixes
 from geotech_extract.parameters import CptParameters
 from geotech_extract.result_files import NO_TRACE, NOT_USED, TRACE
@@ -401,7 +402,7 @@ def process_one_record(
         The folder for the record's traces: one file named after the record,
         if it has a trace, with the rows of every trace, the file and the
         sheet each is from and, for a trace of an AGS file, a note of where
-        that file is from.
+        that file is from. It takes its name only when it is whole.
     failed_dir : Path
         The folder for what gave no trace: one file named after the record,
         if any of its sheets gave none. An AGS file that was not needed is
@@ -448,9 +449,10 @@ def process_one_record(
     trace_dir.mkdir(exist_ok=True, parents=True)
     failed_dir.mkdir(exist_ok=True, parents=True)
     if traces:
-        pd.concat(traces, ignore_index=True).to_parquet(
-            trace_dir / f"{record_dir.name}.parquet"
-        )
+        # A build reads every file of the folder as a whole trace: one cut
+        # short by a full disk or a stop must not take the record's name.
+        with atomic_path(trace_dir / f"{record_dir.name}.parquet") as temporary:
+            pd.concat(traces, ignore_index=True).to_parquet(temporary)
     if failures:
         pd.DataFrame(failures).to_parquet(failed_dir / f"{record_dir.name}.parquet")
     return [result.report for result in results]

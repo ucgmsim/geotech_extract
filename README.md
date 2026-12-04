@@ -131,7 +131,12 @@ that was not read, because another file of the record gave a trace, has a
 row that says so (`not used`). A sheet is named in the report and the
 database with each hyphen of its name as an underscore; worksheets of a
 workbook whose names are one when so written (`CPT-01` and `CPT_01`) give no
-trace, and the report has one row for that name that says why.
+trace, and the report has one row for that name that says why. The report
+is written when the stage ends, and the stage removes the one of an earlier
+run when it starts, with the traces: a stage that stops part way leaves
+none, and `gex build-db` is refused for want of it. Each trace, a file
+of `results/cpt_trace/` named after its record, takes that name only when
+it is whole.
 
 CPT traces are stored in metres and MPa, in order of depth. A unit that the
 header states (m, cm, mm, ft; MPa, kPa, bar, kg/cm2 and others) is applied.
