@@ -627,17 +627,21 @@ Changes that alter what the package produces or how it is used.
   another log, so the file held two, and of them the reader kept the one
   that fits the depth of the borehole (the upper or the lower part alone)
   or, where neither does, none. A page now goes on with the log of the
-  page before where its labels are those of that page, the log came down
-  to that page from a page above it, no test of the page is one of that
-  page's (its count within half a metre) and the two do not name the same
-  soils in the same order. The depths at which a log begins, shown again,
-  still begin another log (another borehole, or a copy), as does a copy of
-  the last page. On the text of the mirror's PDF logs, 102 boreholes gain
-  the rest of their log, 905 tests and 1,276 soil layers in all, 13 of
-  them where the file gave nothing; in 37 of them the depths of 110 tests
-  are settled again together with the tests gained, none by more than
-  0.15 m. Of the tests gained in boreholes that have an AGS file, 746 of 881
-  stand within 0.15 m of an AGS test of the same count.
+  page before where it is the next page of the file, its labels are those
+  of that page, the log came down to that page from a page above it, its
+  tests stand below that page's and its descriptions begin no more than
+  0.3 m above that page's last, no test of the page is one of that page's
+  (its count within half a metre) and the two do not name the same soils
+  in the same order. The depths at which a log begins, shown again, still
+  begin another log (another borehole, or a copy), as do a copy of the
+  last page and the second sheet of another log after that log's first
+  page. Counted on the November cache of the PDF logs and 1,422 records
+  read from the mirror (38,691 records): 101 boreholes gain the rest of
+  their log, 885 tests and 1,258 soil layers in all, 12 of them where the
+  file gave nothing; in 37 of them the depths of 110 tests are settled
+  again together with the tests gained, none by more than 0.15 m. Of the
+  776 tests gained in boreholes that have an AGS file, 702 stand within
+  0.15 m of an AGS test of the same count.
 - A line of a PDF log that gives the blows of the six increments of a
   test after `N =` and no total (`N = 1,3/4,5,5,5`) gives the test the
   blows of the main drive that its increments make, read as the
@@ -672,8 +676,8 @@ Changes that alter what the package produces or how it is used.
   its own (a remark, the line of the next test). A test that a log prints
   twice at one depth with one count is refused if one of its printings
   says so. Counted on the November cache of the PDF logs and 1,422 records
-  read from the mirror (38,691 records): 23,205 tests of 6,622 boreholes
-  are now stored so (38 of them in parts of logs that a page repeating its
+  read from the mirror (38,691 records): 23,204 tests of 6,621 boreholes
+  are now stored so (37 of them in parts of logs that a page repeating its
   depths no longer leaves out); no test, depth or layer appears, moves or
   goes.
 - Of the worksheets of a CPT workbook whose names are one once their

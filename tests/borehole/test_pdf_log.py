@@ -544,6 +544,48 @@ def test_a_page_of_the_depths_of_a_log_of_one_page_is_another_log() -> None:
     assert [page.log for page in read.pages] == [1, 2]
 
 
+@pytest.mark.parametrize(
+    "between",
+    [
+        # The first page of another log, with its scale and no row read.
+        [log_page(1, 5)],
+        # A page without a scale.
+        [[text_at(2.0, "Notes", block=900)]],
+    ],
+)
+def test_only_the_next_page_shows_the_depths_of_a_page_again(
+    between: list[list[TextLine]],
+) -> None:
+    # Borehole A on pages 1 and 2; after another page, a page of the depths
+    # of page 2 again: the second sheet of another log.
+    pages = [
+        log_page(1, 5, soil(2.0), count(1.5, 11), count(3.0, 12), count(4.5, 13)),
+        log_page(6, 10, soil(6.5, "Dense GRAVEL"), count(6.0, 14), count(7.5, 15)),
+        *between,
+        log_page(6, 10, soil(7.2, "Stiff CLAY"), count(6.5, 31), count(8.0, 32)),
+    ]
+
+    read = pdf_log.read_log(pages, final_depth=10.0)
+
+    assert [page.log for page in read.pages if page.log is not None] == [1, 1, 2]
+
+
+def test_a_page_of_the_same_depths_whose_rows_stand_among_the_last_pages_is_another_log() -> (
+    None
+):
+    # The next page shows the depths of page 2 again, and its tests stand
+    # among page 2's: another series, not the rest of the stretch.
+    pages = [
+        log_page(1, 5, soil(2.0), count(1.5, 11), count(3.0, 12), count(4.5, 13)),
+        log_page(6, 10, soil(6.5, "Dense GRAVEL"), count(6.0, 14), count(7.5, 15)),
+        log_page(6, 10, soil(9.2, "Stiff CLAY"), count(6.5, 31), count(9.0, 32)),
+    ]
+
+    read = pdf_log.read_log(pages, final_depth=10.0)
+
+    assert [page.log for page in read.pages] == [1, 1, 2]
+
+
 def test_of_several_logs_the_one_that_names_the_record_is_taken() -> None:
     name = text_at(-2.0, "BH No: EXA-MPL02-BH002", block=900)
     other = text_at(-2.0, "BH No: EXA-MPL02-BH0021", block=900)

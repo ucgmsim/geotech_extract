@@ -1638,6 +1638,12 @@ def _goes_on(scale: DepthScale, of_the_last_page: DepthScale) -> bool:
     return scale.shallowest > half_way and scale.deepest > of_the_last_page.deepest
 
 
+# The first description of the second sheet of a stretch of depths may
+# begin a little above the last description of the first: of the mirror's
+# second sheets, by 0.29 m at most (the one other log so joined, by 0.95 m).
+_SHEETS_CROSS_BY_M = 0.3
+
+
 def _shows_its_depths_again(page: Page, log: list[Page]) -> bool:
     """Say whether a page goes on with a log on another sheet of its last depths.
 
@@ -1654,16 +1660,26 @@ def _shows_its_depths_again(page: Page, log: list[Page]) -> bool:
     Returns
     -------
     bool
-        True if the labels of the page begin and end where those of the
-        last page of the log do, the log came down to that page from a page
-        above it, no test of the page is a test of the last page (with its
-        blow count, within half a metre) and the two pages do not name the
-        same soils in the same order. The depths at which a log begins,
-        shown again, begin another log (another borehole, or a copy), and
-        so does a page whose rows are those of the last page.
+        True if the page is the next page of the file after the last page
+        of the log, its labels begin and end where those of that page do,
+        the log came down to that page from a page above it, its rows lie
+        below that page's (its tests below the deepest test there, its
+        descriptions from no more than ``_SHEETS_CROSS_BY_M`` above the
+        last description there), no test of the page is a test of that
+        page (with its blow count, within half a metre) and the two pages
+        do not name the same soils in the same order. The depths at which a
+        log begins, shown again, begin another log (another borehole, or a
+        copy), and so does a page whose rows are those of the last page or
+        stand among them, and a page after another page (the first page of
+        another log, with its scale and no row read).
     """
     last = log[-1]
-    if page.scale is None or last.scale is None or len(log) < 2:
+    if (
+        page.scale is None
+        or last.scale is None
+        or len(log) < 2
+        or page.number != last.number + 1
+    ):
         return False
     shared_test = any(
         other.blows == test.blows
@@ -1671,10 +1687,20 @@ def _shows_its_depths_again(page: Page, log: list[Page]) -> bool:
         for test in page.tests
         for other in last.tests
     )
+    tests_below = not (page.tests and last.tests) or min(
+        test.depth for test in page.tests
+    ) > max(test.depth for test in last.tests)
+    layers_below = (
+        not (page.layers and last.layers)
+        or min(layer.top for layer in page.layers)
+        >= max(layer.top for layer in last.layers) - _SHEETS_CROSS_BY_M
+    )
     soils = [layer.soil_types for layer in page.layers]
     return (
         page.scale.shallowest == last.scale.shallowest
         and page.scale.deepest == last.scale.deepest
+        and tests_below
+        and layers_below
         and not shared_test
         and not (soils and soils == [layer.soil_types for layer in last.layers])
     )
