@@ -14,13 +14,13 @@ import contextlib
 import glob
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from geotech_extract import provenance
-from geotech_extract.config import RunConfig
+from geotech_extract.config import RunConfig, canonical_json
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import sha256_file, writing_text
 from geotech_extract.source_places import reads_the_mirror, source_files_dir
@@ -370,6 +370,69 @@ def end_the_index(begun: Mapping[str, Any], index: Path, place: Path) -> None:
             "git_commit": made.git_commit,
         },
     )
+
+
+OF_THE_INDEX = ("record_index_sha256", "source", "rasters", "git_commit")
+"""What a build reads of the statement of the index."""
+OF_A_STAGE = ("record_index_sha256", "source", "parameters", "git_commit")
+"""What a build reads of the statement of a stage of the extraction."""
+
+
+def read(place: Path, needed: Collection[str]) -> dict[str, Any] | None:
+    """Read a statement.
+
+    Parameters
+    ----------
+    place : Path
+        Where it is.
+    needed : Collection[str]
+        What it must say.
+
+    Returns
+    -------
+    dict[str, Any] or None
+        What it says; None where there is none, or none that can be read as
+        JSON, or it does not say all that is needed.
+    """
+    try:
+        stated = json.loads(place.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    if not isinstance(stated, dict) or any(key not in stated for key in needed):
+        return None
+    return stated
+
+
+def changed_settings(stated: object, now: object, dotted: str) -> list[str]:
+    """Name the settings whose value now is not the one stated.
+
+    Parameters
+    ----------
+    stated : object
+        The value stated, as read from a statement.
+    now : object
+        The value of the configuration now.
+    dotted : str
+        The dotted name of the value.
+
+    Returns
+    -------
+    list[str]
+        The dotted name of each setting that differs, or that is in one of
+        the two and not the other, in order of name; a table is looked into,
+        and any other value is compared whole. No value is given.
+    """
+    if isinstance(stated, Mapping) and isinstance(now, Mapping):
+        return [
+            changed
+            for key in sorted(set(stated) | set(now))
+            for changed in (
+                changed_settings(stated[key], now[key], f"{dotted}.{key}")
+                if key in stated and key in now
+                else [f"{dotted}.{key}"]
+            )
+        ]
+    return [] if canonical_json(stated) == canonical_json(now) else [dotted]
 
 
 def write(place: Path, statement: Mapping[str, Any]) -> None:

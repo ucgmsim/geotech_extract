@@ -731,6 +731,27 @@ package. It removes the statement once nothing more is refused, before the
 index is made, so an index whose making stopped, or was refused for its
 catalog, has none.
 
+`gex build-db` reads the statements and refuses, before anything is begun
+or written, results that were not made together, and names the command
+that is owed: an index without its statement (made by an earlier version,
+or a `gex index` that did not end: `gex index`, then `gex extract`); a
+raster of `[context.models]` that is not the file, by its SHA-256, that
+`gex index` sampled (one raster gives both Foster models; a file moved is
+the same file: `gex index`, then `gex extract`); a stage without its
+statement (it stopped, or an earlier version ran it: the stages named,
+`gex extract --only ...`); a stage that read another record index than the
+one there (`gex extract`); a stage that read the mirror at another run of
+the sync than the one whose catalog the index was made from (`gex index`,
+then `gex extract`), or stages that read different states of the source;
+supplemental values made from another `cpt_sheets.csv` than the one there
+(`gex extract --only cpt-supplemental`); and a stage run with other
+settings than the configuration's now, which are named by their keys,
+never their values (extract those stages again, or set the settings back).
+The CPT traces are owed with the supplemental values. So `build_info.settings`
+are the settings the results were made with, `build_info.catalog` names the
+index they were made from, and the site context's `model.raster_file` and
+`raster_sha256` the rasters the index sampled.
+
 ## Keeping a mirror of NZGD
 
 `gex sync run` lists every record of NZGD, with its files, through NZGD's
@@ -1396,7 +1417,9 @@ summary. The reports of curation are in `reports/curation/`.
 
 Running a step again replaces what its earlier run left in the workspace.
 What an earlier version wrote is refused with a message that says what to
-run: `gex build-db` stops on a `cpt_supplemental_values.csv` that lacks a
+run: `gex build-db` stops on a workspace indexed or extracted by a version
+that left no statements of what its results were made from (run
+`gex index`, then `gex extract`), on a `cpt_supplemental_values.csv` that lacks a
 column it reads (run `gex extract --only cpt-supplemental` again), and
 `gex curate`, `gex combine` and `gex summary` stop on a database of another
 version of the shape. A `config.toml` that still has a `parameters.dedup`

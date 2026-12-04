@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from geotech_extract import parameters, statements
-from geotech_extract.config import ConfigError, RunConfig
+from geotech_extract.config import ConfigError, RunConfig, canonical_json
 from geotech_extract.errors import PipelineError
 from geotech_extract.logs import say
 from geotech_extract.registry_place import (
@@ -1024,6 +1024,178 @@ def _stating(
     )
 
 
+def _stages_named(kinds: Collection[str]) -> str:
+    """Name kinds of extraction in a message.
+
+    Parameters
+    ----------
+    kinds : Collection[str]
+        The kinds, in their order.
+
+    Returns
+    -------
+    str
+        ``the stage <kind>``, or ``the stages <kind>, <kind>, ...``.
+    """
+    return f"the stage{'s' if len(kinds) > 1 else ''} {', '.join(kinds)}"
+
+
+def _extract_command(kinds: Collection[str]) -> str:
+    """Give the command that extracts kinds of extraction again.
+
+    Parameters
+    ----------
+    kinds : Collection[str]
+        The kinds owed. The supplemental values are owed with the CPT
+        traces: they are made from the report of the traces.
+
+    Returns
+    -------
+    str
+        ``gex extract`` where every kind is owed, else ``gex extract`` with
+        an ``--only`` for each, in the order the kinds run.
+    """
+    owed = {*kinds, *(("cpt-supplemental",) if "cpt-traces" in kinds else ())}
+    if owed >= set(EXTRACT_KINDS):
+        return "gex extract"
+    return " ".join(
+        ["gex extract", *(f"--only {kind}" for kind in EXTRACT_KINDS if kind in owed)]
+    )
+
+
+def _made_together(
+    workspace: Workspace, config: RunConfig, rasters: Mapping[str, Path]
+) -> None:
+    """Refuse results that were not made together, as their statements say.
+
+    Nothing is written. Each refusal names what is owed: the index and the
+    stages are refused in this order, and each by the first of these that
+    holds. The index has no statement of itself (made by an earlier version,
+    a ``gex index`` that did not end, or a statement of another index); a
+    raster named now is not the file, by its SHA-256, that the index
+    sampled. A stage has no statement (it did not end, or an earlier version
+    ran it); it read another record index than the one there; it read the
+    files of another run of a sync than the one whose catalog the index
+    was made from, or of another state of the source than another stage;
+    the supplemental values read another report of the CPT sheets than the
+    one there; a stage was run with other settings than the configuration's
+    now (named by their keys, never their values).
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration now.
+    rasters : Mapping[str, Path]
+        The raster of each model named now, by its setting under
+        ``[context.models]``.
+
+    Raises
+    ------
+    PipelineError
+        If the results were not made together.
+    """
+    from geotech_extract.fileio import sha256_file
+
+    layout = Layout(workspace)
+    index_sha256 = sha256_file(layout.record_index)
+    of_the_index = statements.read(
+        layout.statement(statements.INDEX), statements.OF_THE_INDEX
+    )
+    if of_the_index is None or of_the_index["record_index_sha256"] != index_sha256:
+        raise PipelineError(
+            f"there is no statement of what the record index at {layout.record_index}"
+            f" was made from, in {layout.statement(statements.INDEX)}: it was made by"
+            " an earlier version of gex, or `gex index` did not end; run `gex index`,"
+            " then `gex extract`"
+        )
+    for key, path in rasters.items():
+        sampled = of_the_index["rasters"].get(key)
+        if sampled is None or sampled.get("sha256") != sha256_file(path):
+            raise PipelineError(
+                f"the raster of context.models.{key} is not the file that `gex index`"
+                " sampled for the record index (their SHA-256 differ): run"
+                " `gex index`, then `gex extract`"
+            )
+
+    stated = {
+        kind: statements.read(layout.statement(kind), statements.OF_A_STAGE)
+        for kind in EXTRACT_KINDS
+    }
+    missing = [kind for kind, each in stated.items() if each is None]
+    if missing:
+        raise PipelineError(
+            f"there is no statement of what the results of {_stages_named(missing)}"
+            f" were made from, in {layout.statement(missing[0]).parent}: the stage"
+            " stopped before it ended, or was run by an earlier version of gex; run"
+            f" `{_extract_command(missing)}`"
+        )
+    of_the_stages = {kind: each for kind, each in stated.items() if each is not None}
+    of_another_index = [
+        kind
+        for kind, each in of_the_stages.items()
+        if each["record_index_sha256"] != index_sha256
+    ]
+    if of_another_index:
+        raise PipelineError(
+            f"the results of {_stages_named(of_another_index)} were extracted from"
+            f" another record index than the one at {layout.record_index} (it was"
+            f" made again since): run `{_extract_command(of_another_index)}`"
+        )
+    catalog_of = {each["sync"]: each["last_run"] for each in of_the_index["source"]}
+    of_another_run = [
+        kind
+        for kind, each in of_the_stages.items()
+        if any(
+            sync["sync"] in catalog_of and sync["last_run"] != catalog_of[sync["sync"]]
+            for sync in each["source"]
+        )
+    ]
+    if of_another_run:
+        raise PipelineError(
+            "the record index was made from the catalog of another run of the sync"
+            f" than the one whose mirror {_stages_named(of_another_run)} read: run"
+            " `gex index`, then `gex extract`"
+        )
+    if len({canonical_json(each["source"]) for each in of_the_stages.values()}) > 1:
+        raise PipelineError(
+            f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from"
+            " different states of the source files (a run of the sync ended between"
+            " them): run `gex extract`"
+        )
+    # The supplemental values read where each trace ends, and which files
+    # gave one: of another report, they may hold a value the rules refuse.
+    supplemental = of_the_stages["cpt-supplemental"]
+    if supplemental.get("cpt_sheets_sha256") != sha256_file(layout.cpt_sheets):
+        raise PipelineError(
+            "the CPT supplemental values were made from another report of the CPT"
+            f" sheets than the one at {layout.cpt_sheets} (the CPT traces were"
+            " extracted again since): run"
+            f" `{_extract_command(['cpt-supplemental'])}`"
+        )
+    changed = {
+        kind: statements.changed_settings(
+            each["parameters"],
+            {
+                section: config.parameters.get(section)
+                for section in _STAGE[kind].settings
+            },
+            "parameters",
+        )
+        for kind, each in of_the_stages.items()
+    }
+    run_with_others = [kind for kind, names in changed.items() if names]
+    if run_with_others:
+        names = sorted({name for each in changed.values() for name in each})
+        raise PipelineError(
+            f"{_stages_named(run_with_others)} {'were' if len(run_with_others) > 1 else 'was'}"
+            " run with other settings than those of the configuration now"
+            f" ({', '.join(names)}): run `{_extract_command(run_with_others)}` to"
+            " extract with these, or set them back"
+        )
+
+
 def build_databases(
     workspace: Workspace,
     config: RunConfig,
@@ -1032,6 +1204,11 @@ def build_databases(
     allow_mass_retirement: bool = False,
 ) -> None:
     """Assemble the as-extracted database and the site context from the results.
+
+    The results must have been made together: of the record index that is
+    there, of one state of the source, with the settings of the
+    configuration and from the rasters it names, as the statements of the
+    index and of the stages say (:func:`_made_together`).
 
     The as-extracted database holds every reading of every file, before
     curation. It is built under a temporary name and takes its place only
@@ -1047,10 +1224,11 @@ def build_databases(
         The workspace.
     config : RunConfig
         Its configuration: the name of the source, the parameters that the
-        databases record as the settings of their build, under
-        ``context.models`` the rasters that the record index was sampled from
-        (a model whose raster is not named there is not in the site context),
-        and the place of the registry of ids
+        databases record as the settings of their build (those each stage
+        was run with, or the build is refused), under ``context.models`` the
+        rasters that the record index was sampled from (by their SHA-256, or
+        the build is refused; a model whose raster is not named there is not
+        in the site context), and the place of the registry of ids
         (:func:`~geotech_extract.source_places.id_registry`). The registry is
         held alone, by its lock
         (:func:`~geotech_extract.registry_place.registry_lock`), from before
@@ -1078,7 +1256,10 @@ def build_databases(
         If an extraction result the database needs is missing (for the
         results of the dilatometer stage, which an earlier version of the
         extraction did not write, the error names the kind to extract), or
-        the borehole stage did not end (no database is begun); if the build
+        the borehole stage did not end; if the results were not made
+        together, as their statements say (:func:`_made_together`: the
+        words name what is owed); in either case no database is begun and
+        nothing is written. If the build
         cannot number its readings as the builds before it did (there is
         no registry of ids and this is not said to be the first build, a
         registry is there and it is, the workspace's own is there and
@@ -1104,7 +1285,6 @@ def build_databases(
         for name, what in stage.needed:
             _require(getattr(layout, name), what, stage.owed)
 
-    from geotech_extract.config import canonical_json
     from geotech_extract.db import assemble, schema, shape, site_context
     from geotech_extract.db.registry import RegistryError
     from geotech_extract.fileio import sha256_file
@@ -1126,6 +1306,15 @@ def build_databases(
             for model in shape.MODELS
             if model.name in rasters
         }
+    )
+    _made_together(
+        workspace,
+        config,
+        {
+            model.raster: rasters[model.name]
+            for model in shape.MODELS
+            if model.name in rasters
+        },
     )
     # Before the index's hash and the build's record are made: a refused
     # build makes nothing.

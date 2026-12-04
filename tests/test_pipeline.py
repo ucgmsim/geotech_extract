@@ -1169,7 +1169,11 @@ def test_build_databases_names_a_raster_that_is_not_there(
 
 
 def _with_the_results_in_place(workspace: Workspace) -> Layout:
-    """Put an empty file where each result that a build needs is looked for."""
+    """Put an empty file where each result that a build needs is looked for.
+
+    Each is stated as made together (:func:`_state`), with the packaged
+    settings.
+    """
     layout = Layout(workspace)
     for output in (
         layout.record_index,
@@ -1188,7 +1192,36 @@ def _with_the_results_in_place(workspace: Workspace) -> Layout:
     layout.cpt_trace_dir.mkdir(parents=True)
     layout.spt_results_dir.mkdir(parents=True)
     layout.spt_results_complete.write_bytes(b"")
+    _state(layout)
     return layout
+
+
+def _state(layout: Layout, settings: RunConfig | None = None) -> None:
+    """State what the index and each stage's results were made from, as each does.
+
+    The index of the workspace stands for its own catalog; it read no
+    raster, and no source is a sync's.
+    """
+    from geotech_extract import statements
+
+    given = settings or config()
+    statements.end_the_index(
+        statements.begin_the_index(layout.record_index, [], {}, {}),
+        layout.record_index,
+        layout.statement("index"),
+    )
+    for stage in pipeline._STAGES:
+        statements.end(
+            statements.begin(
+                layout.record_index,
+                [],
+                {name: getattr(layout, name) for name in stage.read},
+            ),
+            layout.record_index,
+            layout.statement(stage.kind),
+            stage.kind,
+            {section: given.parameters[section] for section in stage.settings},
+        )
 
 
 def test_what_a_build_refuses_of_its_inputs_is_one_line(
@@ -1226,6 +1259,242 @@ def test_a_fault_of_the_code_is_not_made_into_one_line(
         pipeline.build_databases(workspace, config(), first_build=True)
 
     assert raised.value is fault
+
+
+# A build is of results made together: of one record index, of one state of
+# the source, with the settings of the configuration, and of the rasters the
+# index sampled.
+
+
+def _extracted(tmp_path: Path) -> tuple[Workspace, Layout]:
+    """Index and extract the synthetic workspace with the gex commands."""
+    from tests import synthetic_workspace
+
+    workspace = synthetic_workspace.make(tmp_path)
+    for arguments in (
+        ["index", "--new-location-assignments"],
+        ["extract", "--workers", "1"],
+    ):
+        _gex(*arguments[:1], workspace.root, *arguments[1:])
+    return workspace, Layout(workspace)
+
+
+def _gex(*arguments: object) -> None:
+    """Run one gex command, which must succeed."""
+    from typer.testing import CliRunner
+
+    from geotech_extract.cli import app
+
+    result = CliRunner().invoke(app, [str(argument) for argument in arguments])
+    assert result.exit_code == 0, result.output
+
+
+def _refused(workspace: Workspace) -> str:
+    """Build, which must be refused with nothing made or written; give its words."""
+    before = _under(workspace.root)
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(
+            workspace, load_config(workspace.config_path), first_build=True
+        )
+    assert _under(workspace.root) == before
+    return str(raised.value)
+
+
+def _built(workspace: Workspace) -> None:
+    """Build, which must go through."""
+    pipeline.build_databases(
+        workspace, load_config(workspace.config_path), first_build=True
+    )
+    assert Layout(workspace).as_extracted_db.is_file()
+
+
+def test_a_build_of_results_without_statements_is_told_what_to_run(
+    tmp_path: Path,
+) -> None:
+    """As a workspace extracted by a version before statements is left."""
+    workspace, layout = _extracted(tmp_path)
+    folder = layout.statement("index").parent
+    kept = {path.name: path.read_bytes() for path in folder.iterdir()}
+
+    shutil.rmtree(folder)
+    assert _refused(workspace) == (
+        f"there is no statement of what the record index at {layout.record_index} "
+        f"was made from, in {layout.statement('index')}: it was made by an earlier "
+        "version of gex, or `gex index` did not end; run `gex index`, then "
+        "`gex extract`"
+    )
+
+    folder.mkdir()
+    (folder / "index.json").write_bytes(kept["index.json"])
+    assert _refused(workspace) == (
+        "there is no statement of what the results of the stages cpt-traces, "
+        "cpt-supplemental, spt, velocity, dilatometer were made from, in "
+        f"{folder}: the stage stopped before it ended, or was run by an earlier "
+        "version of gex; run `gex extract`"
+    )
+
+    for name in ("cpt-supplemental.json", "velocity.json", "dilatometer.json"):
+        (folder / name).write_bytes(kept[name])
+    assert _refused(workspace) == (
+        "there is no statement of what the results of the stages cpt-traces, spt "
+        f"were made from, in {folder}: the stage stopped before it ended, or was "
+        "run by an earlier version of gex; run `gex extract --only cpt-traces "
+        "--only cpt-supplemental --only spt`"
+    )
+
+    for name in ("cpt-traces.json", "spt.json"):
+        (folder / name).write_bytes(kept[name])
+    _built(workspace)
+
+
+def test_a_build_after_the_cpt_traces_alone_were_extracted_again_is_refused(
+    tmp_path: Path,
+) -> None:
+    """The supplemental values take where each trace ends, and which files gave one."""
+    workspace, layout = _extracted(tmp_path)
+    with workspace.config_path.open("a", encoding="utf-8") as config_file:
+        config_file.write(
+            '\n[parameters.cpt.known_special_cases]\nCPT_2 = "corrupt_file - unusable"\n'
+        )
+    _gex("extract", workspace.root, "--only", "cpt-traces", "--workers", "1")
+
+    assert _refused(workspace) == (
+        "the CPT supplemental values were made from another report of the CPT "
+        f"sheets than the one at {layout.cpt_sheets} (the CPT traces were extracted "
+        "again since): run `gex extract --only cpt-supplemental`"
+    )
+
+    _gex("extract", workspace.root, "--only", "cpt-supplemental", "--workers", "1")
+    _built(workspace)
+
+
+def test_a_build_of_results_of_another_record_index_is_refused(
+    tmp_path: Path,
+) -> None:
+    """The index was made again, of a catalog that changed, and nothing extracted."""
+    workspace, layout = _extracted(tmp_path)
+    catalog = workspace.root.parent / "inputs" / "catalog.csv.gz"
+    rows = pd.read_csv(catalog)
+    rows.loc[rows["Id"] == 5, "InvestigationId"] = "CPT 5, renamed"
+    rows.to_csv(catalog, index=False)
+    _gex("index", workspace.root)
+
+    assert _refused(workspace) == (
+        "the results of the stages cpt-traces, cpt-supplemental, spt, velocity, "
+        "dilatometer were extracted from another record index than the one at "
+        f"{layout.record_index} (it was made again since): run `gex extract`"
+    )
+
+    _gex("extract", workspace.root, "--only", "velocity", "--workers", "1")
+    assert "the stages cpt-traces, cpt-supplemental, spt, dilatometer were" in (
+        _refused(workspace)
+    )
+    _gex("extract", workspace.root, "--workers", "1")
+    _built(workspace)
+
+
+def test_a_build_with_settings_changed_since_the_extraction_names_them_not_their_values(
+    tmp_path: Path,
+) -> None:
+    """build_info.settings would state settings that the readings were not made with."""
+    workspace, _ = _extracted(tmp_path)
+    kept = workspace.config_path.read_text(encoding="utf-8")
+    workspace.config_path.write_text(
+        kept
+        + "\n[parameters.velocity]\nmin_reading_spacing_m = 0.5\n"
+        + "\n[parameters.cpt]\ntake_unlisted_column_name_combinations = true\n",
+        encoding="utf-8",
+    )
+
+    words = _refused(workspace)
+
+    assert words == (
+        "the stages cpt-traces, velocity were run with other settings than those of "
+        "the configuration now (parameters.cpt.take_unlisted_column_name_combinations"
+        ", parameters.velocity.min_reading_spacing_m): run `gex extract --only "
+        "cpt-traces --only cpt-supplemental --only velocity` to extract with these, "
+        "or set them back"
+    )
+    assert "0.5" not in words
+    assert "true" not in words.lower()
+
+    workspace.config_path.write_text(kept, encoding="utf-8")
+    _built(workspace)
+
+
+def test_a_build_with_a_raster_other_than_the_one_the_index_sampled_is_refused(
+    tmp_path: Path,
+) -> None:
+    """The site context would name a file whose values it does not hold."""
+    from tests.context.synthetic import write_raster
+
+    workspace, _ = _extracted(tmp_path)
+    inputs = workspace.root.parent / "inputs"
+    kept = (inputs / "vs30.tif").read_bytes()
+    write_raster(inputs / "vs30.tif", (999.0, 0.5))
+
+    # The raster gives two models, and is named once.
+    assert _refused(workspace) == (
+        "the raster of context.models.foster_2019_vs30 is not the file that "
+        "`gex index` sampled for the record index (their SHA-256 differ): run "
+        "`gex index`, then `gex extract`"
+    )
+
+    # The file sampled, moved: it is the one by its hash.
+    (inputs / "vs30.tif").unlink()
+    (inputs / "moved.tif").write_bytes(kept)
+    workspace.config_path.write_text(
+        workspace.config_path.read_text(encoding="utf-8").replace(
+            "vs30.tif", "moved.tif"
+        ),
+        encoding="utf-8",
+    )
+    _built(workspace)
+
+
+def test_stages_that_read_different_states_of_the_source_are_refused(
+    workspace: Workspace,
+) -> None:
+    """A run of the sync ended between them, or between the index and them."""
+    from geotech_extract import statements
+
+    layout = _with_the_results_in_place(workspace)
+    run = {
+        "run_id": 2,
+        "kind": "run",
+        "started_at": "2026-12-03T00:00:00Z",
+        "ended_at": "2026-12-03T01:00:00Z",
+    }
+    for kind in ("spt", "velocity"):
+        stated = json.loads(layout.statement(kind).read_text())
+        stated["source"] = [{"sync": "/a sync", "last_run": run}]
+        statements.write(layout.statement(kind), stated)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+    assert str(raised.value) == (
+        "the results of the stages cpt-traces, cpt-supplemental, spt, velocity, "
+        "dilatometer were extracted from different states of the source files (a "
+        "run of the sync ended between them): run `gex extract`"
+    )
+
+    for kind in pipeline.EXTRACT_KINDS:
+        stated = json.loads(layout.statement(kind).read_text())
+        stated["source"] = [{"sync": "/a sync", "last_run": run}]
+        statements.write(layout.statement(kind), stated)
+    stated = json.loads(layout.statement("index").read_text())
+    stated["source"] = [{"sync": "/a sync", "last_run": {**run, "run_id": 1}}]
+    statements.write(layout.statement("index"), stated)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+    assert str(raised.value) == (
+        "the record index was made from the catalog of another run of the sync "
+        "than the one whose mirror the stages cpt-traces, cpt-supplemental, spt, "
+        "velocity, dilatometer read: run `gex index`, then `gex extract`"
+    )
+    assert not layout.as_extracted_db.exists()
+    assert not (workspace.root / "state").exists()
 
 
 # The registry of ids under the root is the source's, shared by every build:

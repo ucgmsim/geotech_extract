@@ -562,6 +562,27 @@ Changes that alter what the package produces or how it is used.
   is a sync's when it is the one under `source.root`, or the file named is
   `state/investigation_catalog.csv.gz` with a `state/lock` beside it; any
   other is read as before, and the index needs no mirror.
+- `gex build-db` refuses, before anything is begun or written, results that
+  were not made together, as the statements of the index and of the stages
+  say, and names the command that is owed: an index without its statement,
+  or a raster of `[context.models]` that is not the file, by its SHA-256,
+  that `gex index` sampled (`gex index`, then `gex extract`); a stage
+  without its statement (`gex extract`, with `--only` for the stages
+  named); results of another record index than the one there; a stage that
+  read the mirror at another run of the sync than the index's catalog, or
+  stages that read different states of the source; supplemental values
+  made from another `results/cpt_sheets.csv` than the one there
+  (`gex extract --only cpt-supplemental`); and a stage run with other
+  settings than the configuration's now, named by their keys and never
+  their values. It took whatever results were there as fresh and whole:
+  results of an earlier index beside a new one, with `build_info.catalog`
+  naming the new; supplemental values of an earlier run of the CPT traces,
+  which could store a water level that the rules refuse; and
+  `build_info.settings` and the site context's `model.raster_file` and
+  `raster_sha256` named the settings and the rasters of the configuration
+  at the build, not those the results were made with. A workspace indexed
+  or extracted by an earlier version is refused: run `gex index`, then
+  `gex extract`.
 - `gex sync run` takes a file id that a record lists in two entries or
   more as one file that is there while any of its entries is not flagged
   deleted, its name, time and size from the first such entry. It took the
