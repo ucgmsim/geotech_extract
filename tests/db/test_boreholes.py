@@ -350,41 +350,27 @@ def test_a_zero_that_the_miner_takes_for_a_refusal_leaves_no_n_value(
     ]
 
 
-def test_a_main_drive_in_two_figures_that_the_file_gives_as_complete_is_its_n_value(
-    workspace: Workspace, tmp_path: Path
-) -> None:
-    # Blows in four increments with penetrations of 75 in all six columns:
-    # read as a main drive stopped at 150 mm. The file gives its seating as
-    # the first two, a main drive of 300 mm and two totals that agree, below
-    # 50, and are the blows of the third and fourth: the main drive in two
-    # figures, complete. Each other test lacks one of these and stays short.
-    columns = (
-        "ISPT_TOP", "ISPT_SEAT", "ISPT_MAIN", "ISPT_NVAL", "ISPT_NPEN", "ISPT_REP",
-        *(f"ISPT_INC{place}" for place in range(1, 7)),
-        *(f"ISPT_PEN{place}" for place in range(1, 7)),
-    )  # fmt: skip
-    template = ("75",) * 6
-    tests = (
-        ("1.50", "5", "16", "16", "300", "", "2", "3", "7", "9", "", "", *template),
-        # Totals of 50: a refusal whose penetration is a template value.
-        ("3.00", "9", "50", "50", "300", "", "4", "5", "25", "25", "", "", *template),
-        # Totals that do not agree.
-        ("4.50", "5", "16", "18", "300", "", "2", "3", "7", "9", "", "", *template),
-        # The file's own lengths: the first increment went 0 mm.
-        ("6.00", "5", "16", "16", "300", "", "2", "3", "4", "5", "3", "4",
-         "0", "75", "75", "75", "75", "75"),
-        # A main drive the file says stopped at 150 mm.
-        ("7.50", "5", "16", "16", "150", "", "2", "3", "7", "9", "", "", *template),
-        # Words of refusal.
-        ("9.00", "5", "16", "16", "300", "16 for 150mm", "2", "3", "7", "9", "", "",
-         *template),
-    )  # fmt: skip
+_SPT_COLUMNS = (
+    "ISPT_TOP", "ISPT_SEAT", "ISPT_MAIN", "ISPT_NVAL", "ISPT_NPEN", "ISPT_REP",
+    *(f"ISPT_INC{place}" for place in range(1, 7)),
+    *(f"ISPT_PEN{place}" for place in range(1, 7)),
+)  # fmt: skip
+
+
+def _stored_spt_tests(
+    workspace: Workspace, tmp_path: Path, tests: tuple[tuple[str, ...], ...]
+) -> list[tuple]:
+    """Mine an AGS file of one borehole with these rows of ISPT, load it, and
+    give each test's depth, N value, refusal and main drive."""
     lines = (
         '"GROUP","ISPT"',
-        ",".join(f'"{cell}"' for cell in ("HEADING", "LOCA_ID", *columns)),
-        ",".join(f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * (len(columns) - 1))),
+        ",".join(f'"{cell}"' for cell in ("HEADING", "LOCA_ID", *_SPT_COLUMNS)),
         ",".join(
-            f'"{cell}"' for cell in ("TYPE", "ID", "2DP", *["X"] * (len(columns) - 1))
+            f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * (len(_SPT_COLUMNS) - 1))
+        ),
+        ",".join(
+            f'"{cell}"'
+            for cell in ("TYPE", "ID", "2DP", *["X"] * (len(_SPT_COLUMNS) - 1))
         ),
         *(",".join(f'"{cell}"' for cell in ("DATA", "BH01", *test)) for test in tests),
         "",
@@ -399,20 +385,103 @@ def test_a_main_drive_in_two_figures_that_the_file_gives_as_complete_is_its_n_va
         tmp_path / "logs" / "ags_groundwater_readings.csv",
         borehole_parameters(load_defaults()["parameters"]),
     )
-
     connection, _ = workspace.load()
-
-    assert connection.execute(
+    return connection.execute(
         "select depth_m, n_value, refusal, main_drive_blows, main_drive_penetration_mm"
         " from spt_test order by test_number"
-    ).fetchall() == [
+    ).fetchall()
+
+
+def test_a_main_drive_that_the_file_gives_as_complete_is_its_n_value(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # Files that write the lengths of the increments in the columns of the
+    # blows (ISPT_INC) and the blows in those of the lengths (ISPT_PEN), in
+    # two forms. Blows in four increments under 75 mm in all six columns:
+    # read as a main drive stopped at 150 mm, the third and fourth being its
+    # two figures of 150 mm. A first increment of 0 blows given 0 mm, then
+    # five of 75 mm: read with the seating as the first 150 mm, a main drive
+    # of 225 mm, where the file's own split puts increments 3 to 6, 300 mm,
+    # in the main drive. The file gives the seating as the first two
+    # increments' blows, a main drive of 300 mm, two totals that agree, below
+    # 50, the blows of its main drive, and reports that count or nothing: the
+    # main drive is complete. Each other test lacks one of these and stays.
+    lengths = ("75",) * 6
+    tests = (
+        ("1.50", "5", "16", "16", "300", "16", *lengths, "2", "3", "7", "9", "", ""),
+        ("2.00", "5", "16", "16", "300", "", *lengths, "2", "3", "7", "9", "", ""),
+        # Totals of 50: a refusal whose penetration is a template value.
+        ("3.00", "9", "50", "50", "300", "50", *lengths, "4", "5", "25", "25", "", ""),
+        # Totals that do not agree.
+        ("4.50", "5", "16", "18", "300", "16", *lengths, "2", "3", "7", "9", "", ""),
+        # The first increment 0 blows given 0 mm.
+        ("6.00", "1", "12", "12", "300", "12", "0", "75", "75", "75", "75", "75",
+         "0", "1", "3", "3", "3", "3"),
+        # A main drive the file says stopped at 150 mm.
+        ("7.50", "5", "16", "16", "150", "16", *lengths, "2", "3", "7", "9", "", ""),
+        # Words of refusal.
+        ("9.00", "5", "16", "16", "300", "16 for 150mm", *lengths, "2", "3", "7", "9",
+         "", ""),
+    )  # fmt: skip
+
+    assert _stored_spt_tests(workspace, tmp_path, tests) == [
         (1.5, 16, None, 16, 300.0),
+        (2.0, 16, None, 16, 300.0),
         (3.0, None, "in the main drive", 50, 150.0),
         (4.5, None, None, 16, 150.0),
-        (6.0, None, None, 12, 225.0),
+        (6.0, 12, None, 12, 300.0),
         (7.5, None, None, 16, 150.0),
         (9.0, None, "in the main drive", 16, 150.0),
     ]
+
+
+_NOT_THE_FORMS_OF_A_COMPLETE_MAIN_DRIVE = (
+    # One figure of main drive.
+    (("2.0", "5", "7", "7", "300", ""), ("2", "3", "7", "", "", ""),
+     (2.0, None, None, 7, 75.0)),
+    # Three figures of main drive.
+    (("3.0", "5", "20", "20", "300", ""), ("2", "3", "7", "9", "4", ""),
+     (3.0, None, None, 20, 225.0)),
+    # A reported result of other words than the count.
+    (("5.0", "5", "16", "16", "300", "stopped on a cobble"),
+     ("2", "3", "7", "9", "", ""), (5.0, None, None, 16, 150.0)),
+)  # fmt: skip
+"""Rows of ISPT (depth, totals and the reported result; the blows of the six
+increments) that are not the forms of :func:`test_a_main_drive_that_the_file_gives_as_complete_is_its_n_value`,
+and what each stores: a main drive stopped short."""
+
+
+@pytest.mark.parametrize(
+    "blows_in_the_columns_of_the_blows",
+    [True, False],
+    ids=["blows in ISPT_INC", "blows in ISPT_PEN"],
+)
+def test_a_main_drive_of_another_form_stays_short(
+    workspace: Workspace, tmp_path: Path, blows_in_the_columns_of_the_blows: bool
+) -> None:
+    # Under 75 mm in all six columns, written where the lengths stand in
+    # either set of columns. Blows of 49 in 150 mm and 0 after 25 blows of
+    # seating are read so only where the file writes the lengths in the
+    # columns of the blows, as the files of the two forms do.
+    lengths = ("75",) * 6
+    forms = list(_NOT_THE_FORMS_OF_A_COMPLETE_MAIN_DRIVE)
+    if blows_in_the_columns_of_the_blows:
+        forms += [
+            (("4.0", "25", "49", "49", "300", ""), ("10", "15", "24", "25", "", ""),
+             (4.0, None, None, 49, 150.0)),
+            (("7.0", "25", "0", "0", "300", ""), ("10", "15", "0", "0", "", ""),
+             (7.0, None, None, 0, 150.0)),
+        ]  # fmt: skip
+    tests = tuple(
+        (*row, *blows, *lengths)
+        if blows_in_the_columns_of_the_blows
+        else (*row, *lengths, *blows)
+        for row, blows, _stored in forms
+    )
+
+    assert _stored_spt_tests(workspace, tmp_path, tests) == sorted(
+        stored for _row, _blows, stored in forms
+    )
 
 
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:

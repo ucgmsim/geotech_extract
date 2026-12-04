@@ -327,13 +327,17 @@ short are a count over less than that, and a test stopped in the seating
 drive gets no number. `results/spt/ags_spt_increments.csv` lists each such
 test with its increments and what it was given.
 Blows given by 150 mm in the first, third and fifth of those columns, with
-the others empty, are read too. Blows in four increments under the same
-penetration of 75 mm in all six columns (a template) read as a main drive
-stopped at 150 mm; where the file gives that test a main drive of 300 mm
+the others empty, are read too. In files that write the
+lengths in the columns of the blows, two forms of a test read as a main
+drive stopped short are read as the file gives them: blows in four
+increments under 75 mm in all six columns (a template; the third and fourth
+are the main drive in two figures of 150 mm), and a first increment of 0
+blows given 0 mm before five of 75 mm (the main drive is the last four,
+300 mm). Where the file gives that test a main drive of 300 mm
 (`ISPT_NPEN`), its seating blows as those of the first two increments
-(`ISPT_SEAT`), and two totals that agree, are the blows of the third and
-fourth and are fewer than 50, with no word of refusal, the main drive was
-complete in two figures, and its blows are the N value.
+(`ISPT_SEAT`), two totals that agree, are the blows of that main drive and
+are fewer than 50, and reports that count or nothing (`ISPT_REP`), the main
+drive was complete, and its blows are the N value.
 Some AGS files give totals that are not blows, as their own increments
 show, and `ISPT_MAIN` is then taken from the increments instead:
 

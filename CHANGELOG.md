@@ -575,18 +575,23 @@ Changes that alter what the package produces or how it is used.
   layer, 120 with two (a stretch described twice) and 5,905 with none (no
   soil type read for the stretch). The data dictionary and the README say
   so; the soil the Vs30 step takes at a test is the same for every test.
-- An SPT of an AGS file whose blows stand in four increments under the same
-  penetration of 75 mm in all six columns, read as a main drive stopped at
-  150 mm, is complete where its file says so and nothing in it says
-  otherwise: a main drive of 300 mm (`ISPT_NPEN`), seating blows that are
-  those of the first two increments (`ISPT_SEAT`), and two totals that
-  agree, are the blows of the third and fourth (the main drive in two
-  figures of 150 mm) and are fewer than 50, with no word of refusal. Its
-  `n_value` is those blows; it had none. A test stopped at 50 blows, whose
-  300 mm may be a template too, stays as it is, as does one whose own
-  penetrations differ. On the mirror's AGS files the 11 tests of 28344
-  gain their N value (1 to 44); 25440 and 28242, whose first increment is
-  given 0 mm, stay short; nothing else changes.
+- An SPT of an AGS file that writes the lengths of the increments in the
+  columns of the blows, read as a main drive stopped short, is complete
+  where it is of one of two forms and its file says so. The forms: blows in
+  four increments under 75 mm in all six columns (a template; the third and
+  fourth the main drive in two figures of 150 mm, the fifth and sixth
+  empty), and a first increment of 0 blows given 0 mm before five of 75 mm
+  (the main drive the last four, 300 mm, which the reading by the first
+  150 mm of penetration made 225 mm). The file says so by a main drive of
+  300 mm (`ISPT_NPEN`), seating blows that are those of the first two
+  increments (`ISPT_SEAT`), two totals that agree, are the blows of that
+  main drive and are fewer than 50, and a reported result (`ISPT_REP`) that
+  is that count or nothing. Its `n_value` is those blows; it had none. A
+  test stopped at 50 blows, whose 300 mm may be a template too, stays as it
+  is, as does a test of other figures, other lengths or other words. On the
+  mirror's AGS files the 11 tests of 28344 gain their N value (1 to 44),
+  and 25440 at 1.0 m and 28242 at 8.0 m theirs (12 and 5, the N their PDF
+  logs print), each over 300 mm; nothing else changes.
 - In an AGS file that logs several boreholes, a group (the SPTs, the
   geology, the diameters of the hole or of its casing) that names one
   borehole gives the record its rows only if that borehole is the

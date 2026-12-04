@@ -24,7 +24,7 @@ from typing import Any
 import chardet
 import pandas as pd
 
-from geotech_extract.borehole import counts, groundwater, increments
+from geotech_extract.borehole import groundwater, increments
 from geotech_extract.borehole.report import SPTReport
 from geotech_extract.borehole.results import REFUSED
 from geotech_extract.borehole.results import write as write_result
@@ -1728,8 +1728,9 @@ def _with_counts_from_increments(
         in a test whose total is the first half of its main drive (see
         :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
         A main drive read as stopped short whose file gives it as complete
-        (see :func:`geotech_extract.borehole.increments.is_complete_as_the_file_states`,
-        with no word of refusal) is read as complete.
+        in one of two forms (see
+        :func:`geotech_extract.borehole.increments.complete_as_the_file_states`)
+        is read as complete.
         An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
         :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`),
         and the test's ``ISPT_REP`` is then
@@ -1744,40 +1745,36 @@ def _with_counts_from_increments(
     tests = [test for _label, test in ispt_df.iterrows()]
     # A file that gives its blows in the columns of the penetrations, and
     # the penetrations in those of the blows, is read with each in its place.
-    cells = [
+    placed = [
         increments.in_their_places(
             [test.get(f"ISPT_INC{place}", "") for place in range(1, 7)],
             [test.get(f"ISPT_PEN{place}", "") for place in range(1, 7)],
-        )[:2]
+        )
         for test in tests
     ]
+    cells = [(blows, penetrations) for blows, penetrations, _exchanged in placed]
     # What the increments of each test say, read once for every rule below.
     drives = [
         increments.read_drive(blows, penetrations) for blows, penetrations in cells
     ]
-    # A main drive in two figures over template penetrations, which the file
-    # gives as complete, is read as the file states it.
-    for at, (test, (blows, penetrations)) in enumerate(zip(tests, cells, strict=True)):
-        drive = drives[at]
-        if (
-            drive is not None
-            and increments.is_complete_as_the_file_states(
-                test.get("ISPT_SEAT", ""),
-                test.get("ISPT_MAIN", ""),
-                test.get("ISPT_NVAL", ""),
-                test.get("ISPT_NPEN", ""),
-                blows,
-                penetrations,
-                drive,
-            )
-            and not counts.says_refused(_cell_as_written(test.get("ISPT_REP")) or "")
-        ):
-            drives[at] = increments.Drive(
-                drive.main_blows,
-                increments.MAIN_DRIVE_MM,
-                drive.main_blows,
-                increments.COMPLETE,
-            )
+    # A main drive read as stopped short, which the file gives as complete in
+    # one of two forms, is read as the file states it.
+    for at, (test, (blows, penetrations, exchanged)) in enumerate(
+        zip(tests, placed, strict=True)
+    ):
+        as_stated = increments.complete_as_the_file_states(
+            test.get("ISPT_SEAT", ""),
+            test.get("ISPT_MAIN", ""),
+            test.get("ISPT_NVAL", ""),
+            test.get("ISPT_NPEN", ""),
+            test.get("ISPT_REP", ""),
+            blows,
+            penetrations,
+            exchanged,
+            drives[at],
+        )
+        if as_stated is not None:
+            drives[at] = as_stated
     as_the_file_writes_them = _as_the_file_writes_them(tests, cells, drives)
     of_the_borehole = None
     if increments.counts_increments(

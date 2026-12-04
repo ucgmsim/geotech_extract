@@ -59,7 +59,6 @@ REPORT_COLUMNS = (
 
 _SEATING_DRIVE_MM = 150.0
 _MAIN_DRIVE_MM = 300.0
-MAIN_DRIVE_MM = _MAIN_DRIVE_MM
 """The length of a whole main drive, in millimetres."""
 # The penetration of an increment where a test of six increments gives none.
 _USUAL_INCREMENT_MM = 75.0
@@ -439,61 +438,89 @@ def is_half_of_the_main_drive(main: object, blows: Sequence[object]) -> bool:
     return total == counts[2] and bool(counts[4])
 
 
-def is_complete_as_the_file_states(
+def complete_as_the_file_states(
     seat: object,
     main: object,
     n_value: object,
     main_penetration: object,
+    reported: object,
     blows: Sequence[object],
     penetrations: Sequence[object],
+    exchanged: bool,
     drive: Drive | None,
-) -> bool:
-    """Tell a main drive read as stopped short that its file gives as complete.
+) -> Drive | None:
+    """Read a main drive read as stopped short that its file gives as complete.
 
-    Some files give the main drive's blows in two figures, one for each
-    150 mm, in the third and fourth columns of the increments, with the
-    same penetration of 75 mm in all six columns: a template that tells no
-    increment's own length. Read by those penetrations, the main drive
-    stopped at 150 mm. The file's own cells say otherwise.
+    Some files that write the lengths of the increments in the columns of
+    the blows (see :func:`in_their_places`) give a whole test in one of two
+    forms that the reading by the first 150 mm of penetration takes as a
+    main drive stopped short:
+
+    - The blows of the main drive in two figures, one for each 150 mm, in
+      the third and fourth increments, the fifth and sixth empty, under
+      75 mm in all six columns of the lengths: a template that tells no
+      increment's own length. Read by it, the main drive stopped at 150 mm.
+    - A first increment of 0 blows given 0 mm, then five increments of
+      75 mm. The file's seating drive is the first two increments and its
+      main drive the last four, 300 mm; read by the first 150 mm of
+      penetration, the third increment is seating and the main drive went
+      225 mm.
+
+    In both, the file's own cells say the main drive was complete: a main
+    drive of 300 mm (``ISPT_NPEN``), seating blows that are those of the
+    first two increments (``ISPT_SEAT``), two totals (``ISPT_MAIN`` and
+    ``ISPT_NVAL``) that agree, are the blows of the form's main drive and
+    are fewer than a refusal's 50, and a reported result (``ISPT_REP``)
+    that is that count alone or nothing.
 
     Parameters
     ----------
-    seat, main, n_value, main_penetration : object
-        The test's ``ISPT_SEAT``, ``ISPT_MAIN``, ``ISPT_NVAL`` and
-        ``ISPT_NPEN``, as the file gives them.
+    seat, main, n_value, main_penetration, reported : object
+        The test's ``ISPT_SEAT``, ``ISPT_MAIN``, ``ISPT_NVAL``,
+        ``ISPT_NPEN`` and ``ISPT_REP``, as the file gives them.
     blows, penetrations : Sequence[object]
         The cells of the test's increments, each in its place.
+    exchanged : bool
+        Whether the file writes the two in each other's columns.
     drive : Drive or None
         What the increments say (see :func:`read_drive`).
 
     Returns
     -------
-    bool
-        Whether the increments are read as stopped short, every one of the
-        six penetrations is the same figure, the file gives a main drive of
-        300 mm (``ISPT_NPEN``), the seating blows of the first two
-        increments (``ISPT_SEAT``), and two totals that agree, are those of
-        the main drive as read and are fewer than a refusal's 50. A test
-        stopped at 50 blows, whose 300 mm may be a template too, is not so
-        told; nor is one whose words say it was refused (the caller looks at
-        those).
+    Drive or None
+        The complete main drive of 300 mm, its blows the N value, where the
+        test is of one of the two forms and its file says all of the above;
+        else None. Any other form is not so read: a test stopped at 50
+        blows, whose 300 mm may be a template too, nor one of other figures
+        or other words.
     """
-    if drive is None or drive.outcome != SHORT or drive.main_blows is None:
-        return False
+    if not exchanged or drive is None or drive.outcome != SHORT:
+        return None
     lengths, counts = _numbers(penetrations), _numbers(blows)
-    if lengths is None or counts is None or len(lengths) != 6:
-        return False
-    if None in lengths or len(set(lengths)) != 1:
-        return False
+    if lengths is None or counts is None or len(lengths) != 6 or len(counts) != 6:
+        return None
+    usual = _USUAL_INCREMENT_MM
+    if lengths == [usual] * 6 and None not in counts[:4] and counts[4:] == [None] * 2:
+        main_drive = counts[2:4]
+    elif lengths == [0.0] + [usual] * 5 and None not in counts and counts[0] == 0:
+        main_drive = counts[2:]
+    else:
+        return None
+    total = _number(main)
+    if (
+        total is None
+        or total != _number(n_value)
+        or total != sum(count or 0 for count in main_drive)
+        or total >= BLOWS_OF_A_REFUSAL
+    ):
+        return None
     if _number(main_penetration) != _MAIN_DRIVE_MM:
-        return False
-    total, given_n = _number(main), _number(n_value)
-    if total is None or total != given_n or total != drive.main_blows:
-        return False
-    if total >= BLOWS_OF_A_REFUSAL:
-        return False
-    seating = [count or 0 for count in counts[:2]]
-    return _number(seat) == sum(seating)
+        return None
+    if _number(seat) != sum(count or 0 for count in counts[:2]):
+        return None
+    if _numbers([reported]) not in ([None], [total]):
+        return None
+    return Drive(round(total), _MAIN_DRIVE_MM, round(total), COMPLETE)
 
 
 def _says_a_refusal(cell: object) -> bool:
