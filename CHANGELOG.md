@@ -722,9 +722,10 @@ Changes that alter what the package produces or how it is used.
   `TS=TOPSOIL`, a quote), nor, as before, in brackets unless it is a word
   between spaces with nothing at its ends but a comma, stop, colon or
   semicolon (`(TOPSOIL)`, `(dense SAND)` and `(fine SAND,grey)` stay
-  unread where the description names another type: a bracket holds a
-  note of the log, such as the unit or origin of a layer or the soil a
-  weathered rock is recovered as). An AGS layer whose only types were so
+  unread, wherever they stand, unless the words before the bracket are a
+  reference to the layer above or a kind of layer (see the entry on
+  brackets above): a bracket holds a note of the log, such as the unit or
+  origin of a layer or the soil a weathered rock is recovered as). An AGS layer whose only types were so
   joined was not stored at all. The AGS and the PDF reading share the rule.
   On the mirror's AGS files 242 layers of 139 boreholes are now stored and
   136 more gain a type (205 boreholes); 1,094 layers whose types stand only
