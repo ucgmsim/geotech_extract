@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 from python_ags4 import AGS4
 
+from geotech_extract.cpt import names
 from geotech_extract.cpt.tables import number
 from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.ags import data_rows, location_column
@@ -61,6 +62,19 @@ _LONGEST_NAME_OF_A_PAIR = 3
 # in its files, and a small pore pressure in kilopascals cannot be told
 # from one in megapascals.
 _UNITS_OF_THE_PAIRS = {"D": "m", "QC": "MPa", "FS": "kPa", "U": "kPa"}
+# Where a header of the file's own gives the sleeve friction of the pairs
+# another unit, the values decide: a unit is borne out if the median ratio of
+# the friction to the cone resistance, over the rows whose cone resistance is
+# above this many MPa, lies in this band. It holds the friction ratio of any
+# soil, and is 150 times wide: it never holds both of two units 1,000 times
+# apart.
+_LEAST_QC_FOR_A_RATIO = 0.2
+_FRICTION_RATIOS_OF_A_SOIL = (0.001, 0.15)
+HEADER_BORNE_OUT = (
+    "the workbook's own header gives the units of the logger's pairs, and the "
+    "friction ratio of their values bears them out: the pairs are read in those "
+    "units"
+)
 # Decimal commas are read as such if the numbers written with one are this
 # many times those written with a decimal point: a file writes its numbers
 # one way, but a preamble may hold a coordinate written the other.
@@ -131,6 +145,9 @@ class Sheet:
         Why the sheet is not read, its grid then empty: two or more
         worksheets of its workbook have its name once their hyphens are
         underscores. Empty for a sheet that is read.
+    pairs : Pairs or None
+        For a table made of rows that hold the names, where its values
+        stand in the file; None for any other sheet.
     """
 
     name: str
@@ -138,6 +155,26 @@ class Sheet:
     notes: tuple[str, ...] = ()
     source: str = ""
     refusal: str = ""
+    pairs: "Pairs | None" = None
+
+
+@dataclass(frozen=True)
+class Pairs:
+    """Where the values of a table made of rows that hold the names stand.
+
+    Attributes
+    ----------
+    header_row : int
+        The row of the sheet's grid that holds the names put in above the
+        values, each with the unit that logger writes it in.
+    value_columns : tuple[int, ...]
+        For each name, from the left, the column of the file that holds its
+        values: that of the cell after the name, or of the cell that holds
+        both. The rows of the grid above the header row are the file's.
+    """
+
+    header_row: int
+    value_columns: tuple[int, ...]
 
 
 def read_sheets(path: Path) -> list[Sheet]:
@@ -240,13 +277,153 @@ def _sheet(name: str, grid: list[list[Any]]) -> Sheet:
         value, or each value with its name, the sheet has a row of the names
         and the values under them.
     """
-    table = _table_of_pairs(grid)
-    if table is not None:
-        return Sheet(name, table, (PAIRS,))
-    table = _table_of_pairs(grid, [_names_apart(row) for row in grid])
-    if table is not None:
-        return Sheet(name, table, (NAMED_VALUES,))
+    made = _table_of_pairs(grid)
+    if made is not None:
+        table, header_row, count = made
+        columns = tuple(2 * place + 1 for place in range(count))
+        return Sheet(name, table, (PAIRS,), pairs=Pairs(header_row, columns))
+    made = _table_of_pairs(grid, [_names_apart(row) for row in grid])
+    if made is not None:
+        table, header_row, count = made
+        columns = tuple(range(count))
+        return Sheet(name, table, (NAMED_VALUES,), pairs=Pairs(header_row, columns))
     return Sheet(name, grid)
+
+
+def in_the_units_its_values_bear_out(
+    sheet: Sheet, lexicon: names.Lexicon, placeholders: set[float]
+) -> tuple[list[list[Any]], str | None, str | None]:
+    """Give the grid of a sheet of pairs in the units its values bear out.
+
+    The names put in above the values of a logger's pairs carry the units
+    that logger writes them in. Where a header of the file's own, anywhere
+    above the pairs, names the quantity of each pair over the cell of its
+    value and gives the sleeve friction another unit, the values decide
+    between the two: the pairs are read in the units of the file's header if
+    the friction ratio bears them out, and in the logger's if it bears out
+    those. A header of the file's own that names another quantity over a
+    pair is left to the reader of tables, which refuses it.
+
+    Parameters
+    ----------
+    sheet : Sheet
+        A sheet.
+    lexicon : names.Lexicon
+        The names of the quantities.
+    placeholders : set[float]
+        The values that stand for no reading, which give no ratio.
+
+    Returns
+    -------
+    tuple[list[list[Any]], str | None, str | None]
+        The grid to read: the sheet's, or, where a header of the file's own
+        stands over the pairs and the values decide, one without that header
+        and, where they bear it out, with its names and units over the
+        values; a note for the report where the pairs are read in the
+        file's units; why the sheet is not read, where the values bear out
+        both units or neither.
+    """
+    pairs = sheet.pairs
+    if pairs is None:
+        return sheet.grid, None, None
+    grid = sheet.grid
+    built = grid[pairs.header_row]
+    logger = {
+        place: cell
+        for place in range(min(len(built), len(pairs.value_columns)))
+        if (cell := names.read_cell(built[place], lexicon)).quantity
+    }
+    found = _own_header(grid, pairs, logger, lexicon)
+    if found is None:
+        return grid, None, None
+    row, own = found
+    if any(cell.quantity != logger[place].quantity for place, cell in own.items()):
+        return grid, None, None
+    place_of = {cell.quantity: place for place, cell in logger.items()}
+    if "qc" not in place_of or "fs" not in place_of:
+        return grid, None, None
+    qc, fs = place_of["qc"], place_of["fs"]
+    stated = own.get(fs)
+    if stated is None or stated.unit is None or stated.factor == logger[fs].factor:
+        return grid, None, None
+
+    def factor(place: int, of_the_header: bool) -> float:
+        cell = own.get(place) if of_the_header else None
+        if cell is not None and cell.unit is not None:
+            return cell.factor or 1.0
+        return logger[place].factor or 1.0
+
+    def borne_out(qc_factor: float, fs_factor: float) -> bool:
+        ratios = []
+        for cells in grid[pairs.header_row + 1 :]:
+            read = [number(cells[p]) if p < len(cells) else None for p in (qc, fs)]
+            if None in read or any(value in placeholders for value in read):
+                continue
+            cone, friction = read[0] * qc_factor, read[1] * fs_factor
+            if cone > _LEAST_QC_FOR_A_RATIO:
+                ratios.append(friction / cone)
+        least, most = _FRICTION_RATIOS_OF_A_SOIL
+        return bool(ratios) and least <= float(np.median(ratios)) <= most
+
+    by_the_header = borne_out(factor(qc, True), factor(fs, True))
+    by_the_logger = borne_out(factor(qc, False), factor(fs, False))
+    if by_the_header == by_the_logger:
+        refusal = (
+            "the workbook's own header gives the sleeve friction of the logger's "
+            f"pairs in {stated.unit}, where the logger writes it in "
+            f"{logger[fs].unit}, and the friction ratio of its values bears out "
+            f"{'both' if by_the_header else 'neither'}"
+        )
+        return grid, None, refusal
+    grid = [*grid[:row], [], *grid[row + 1 :]]
+    if by_the_logger:
+        return grid, None, None
+    header = list(built)
+    for place, cell in own.items():
+        if cell.unit is not None:
+            header[place] = cell.text
+    grid[pairs.header_row] = header
+    return grid, HEADER_BORNE_OUT, None
+
+
+def _own_header(
+    grid: list[list[Any]],
+    pairs: Pairs,
+    logger: dict[int, names.HeaderCell],
+    lexicon: names.Lexicon,
+) -> tuple[int, dict[int, names.HeaderCell]] | None:
+    """Find a header of the file's own over the values of a table of pairs.
+
+    Parameters
+    ----------
+    grid : list[list[Any]]
+        The cells of the sheet.
+    pairs : Pairs
+        Where the values of the pairs stand.
+    logger : dict[int, names.HeaderCell]
+        The names put in above the values that name a quantity, by place.
+    lexicon : names.Lexicon
+        The names of the quantities.
+
+    Returns
+    -------
+    tuple[int, dict[int, names.HeaderCell]] or None
+        The nearest row above the pairs whose cells over the values of two
+        or more of those names each name a quantity, with what those cells
+        say, by place; None if there is none.
+    """
+    for row in range(pairs.header_row - 1, -1, -1):
+        cells = grid[row]
+        own = {}
+        for place in logger:
+            column = pairs.value_columns[place]
+            if column < len(cells) and isinstance(cells[column], str):
+                read = names.read_cell(cells[column], lexicon)
+                if read.quantity:
+                    own[place] = read
+        if len(own) >= 2:
+            return row, own
+    return None
 
 
 def _names_apart(row: list[Any]) -> list[Any]:
@@ -275,7 +452,7 @@ def _names_apart(row: list[Any]) -> list[Any]:
 
 def _table_of_pairs(
     grid: list[list[Any]], apart: list[list[Any]] | None = None
-) -> list[list[Any]] | None:
+) -> tuple[list[list[Any]], int, int] | None:
     """Make a table of rows that hold each name beside its value.
 
     One make of logger writes a row as ``D, 0.01, QC, 5.8, FS, 1, U, -2.1``:
@@ -292,11 +469,11 @@ def _table_of_pairs(
 
     Returns
     -------
-    list[list[Any]] or None
+    tuple[list[list[Any]], int, int] or None
         The grid with a row of the names put in above the first such row,
         each with the unit that logger writes it in, and each such row made
-        the row of its values; None if the grid has too few such rows of
-        the same names.
+        the row of its values; the row of the names; and how many names it
+        holds. None if the grid has too few such rows of the same names.
     """
 
     def names_of(row: list[Any]) -> tuple[str, ...]:
@@ -324,17 +501,19 @@ def _table_of_pairs(
         for name in names
     ]
     table: list[list[Any]] = []
-    headed = False
+    header_row = None
     for row, of_pairs, found in zip(grid, pairs, names_by_row, strict=True):
         # A row with more pairs than the others is a row of the table too.
         if found[: len(names)] != names:
             table.append(row)
             continue
-        if not headed:
+        if header_row is None:
+            header_row = len(table)
             table.append(header)
-            headed = True
         table.append([of_pairs[2 * place + 1] for place in range(len(names))])
-    return table
+    if header_row is None:
+        return None
+    return table, header_row, len(names)
 
 
 def _rows_and_numbers_of_a_table(grid: list[list[Any]]) -> tuple[int, int]:

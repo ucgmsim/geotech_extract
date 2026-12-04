@@ -187,14 +187,13 @@ def test_the_own_file_of_a_logger_gives_its_trace(tmp_path: Path) -> None:
     ) == (1, 2, 3, 4)
 
 
-def test_a_logger_s_pairs_under_a_header_of_the_workbook_give_no_trace(
-    tmp_path: Path,
-) -> None:
-    # A workbook of a logger's rows of pairs (D, 0.01, QC, 0.5, ...) with a
-    # header of its own over the values, in the workbook's columns, and units
-    # other than those the logger's own files are read in. The header the
-    # stage builds for the pairs stands under it, over the values moved
-    # together: which header is right for which column is not known.
+def _logger_workbook(
+    tmp_path: Path, friction: list[float], rows_between: int = 0
+) -> Path:
+    """A workbook of a logger's rows of pairs (D, 0.01, QC, 1.0, ...) with a
+    header of its own over the values, in the workbook's columns, that gives
+    the sleeve friction and the pore pressure in MPa where the logger's own
+    files are read in kPa. Rows of the logger's preamble may stand between."""
     workbook = openpyxl.Workbook()
     sheet = workbook.active
     assert sheet is not None
@@ -204,26 +203,82 @@ def test_a_logger_s_pairs_under_a_header_of_the_workbook_give_no_trace(
         ["#", "H [m]", None, "qc [MPa]", None, "fs [MPa]", None, "u2 [MPa]"]
         + [None, "Incl. [°]", None, "Temp [°C]"]
     )
-    for row in range(30):
+    for _ in range(rows_between):
+        sheet.append(["CA", 0, "CB", 0])
+    for row, fs in enumerate(friction):
         sheet.append(
-            ["D", round(0.01 * row, 2), "QC", round(0.5 + 0.1 * row, 4)]
-            + ["FS", round(0.002 + 0.0001 * row, 4), "U", round(0.001 * row, 4)]
+            ["D", round(0.01 * row, 2), "QC", round(1.0 + 0.1 * row, 4)]
+            + ["FS", fs, "U", round(0.001 * row, 4)]
             + ["TA", 0.5, "O", 12.0 + 0.1 * row]
         )
     folder = tmp_path / "source" / "7"
     folder.mkdir(parents=True)
     workbook.save(folder / "CPT_7_Raw01.xlsx")
+    return folder
+
+
+# Friction ratios of about 1 % as the header states MPa (and 0.001 % as the
+# logger's kPa); of about 1 % as the logger's kPa (and 1,000 % as MPa); and of
+# 50 % as MPa and 0.05 % as kPa, which no soil gives.
+_IN_MEGAPASCALS = [round(0.01 + 0.001 * row, 4) for row in range(30)]
+_IN_KILOPASCALS = [round(10.0 + 1.0 * row, 2) for row in range(30)]
+_IN_NEITHER = [round(0.5 * (1.0 + 0.1 * row), 4) for row in range(30)]
+HEADER_BORNE_OUT = (
+    "the workbook's own header gives the units of the logger's pairs, and the "
+    "friction ratio of their values bears them out: the pairs are read in those "
+    "units"
+)
+
+
+@pytest.mark.parametrize("rows_between", [0, 2])
+def test_a_logger_s_pairs_are_read_in_the_units_of_a_header_the_values_bear_out(
+    tmp_path: Path, rows_between: int
+) -> None:
+    folder = _logger_workbook(tmp_path, _IN_MEGAPASCALS, rows_between)
 
     (row,) = _process(folder, tmp_path)
 
-    assert (row["sheet_name"], row["outcome"], row["reason"]) == (
-        "CPT01",
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert (row["sheet_name"], row["outcome"]) == ("CPT01", "trace")
+    # The depth is the pairs' D, the sleeve friction and the pore pressure in
+    # the header's MPa.
+    assert traces["Depth"].tolist()[:3] == [0.0, 0.01, 0.02]
+    assert traces["fs"].tolist() == pytest.approx(_IN_MEGAPASCALS)
+    assert traces["u"].tolist()[:3] == pytest.approx([0.0, 0.001, 0.002])
+    assert (row["fs_unit_stated"], row["u_unit_stated"]) == ("mpa", "mpa")
+    assert HEADER_BORNE_OUT in row["notes"]
+
+
+def test_a_logger_s_pairs_are_read_in_the_logger_s_units_where_the_values_bear_them_out(
+    tmp_path: Path,
+) -> None:
+    folder = _logger_workbook(tmp_path, _IN_KILOPASCALS)
+
+    (row,) = _process(folder, tmp_path)
+
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert traces["fs"].tolist() == pytest.approx([fs / 1000 for fs in _IN_KILOPASCALS])
+    assert traces["u"].tolist()[:3] == pytest.approx([0.0, 0.000001, 0.000002])
+    assert (row["fs_unit_stated"], row["u_unit_stated"]) == ("kpa", "kpa")
+    assert HEADER_BORNE_OUT not in row["notes"]
+
+
+def test_a_logger_s_pairs_whose_values_bear_out_neither_unit_give_no_trace(
+    tmp_path: Path,
+) -> None:
+    folder = _logger_workbook(tmp_path, _IN_NEITHER)
+
+    (row,) = _process(folder, tmp_path)
+
+    assert (row["outcome"], row["reason"]) == (
         "no trace",
-        "two rows of names over the table give the depth different columns",
+        (
+            "the workbook's own header gives the sleeve friction of the logger's "
+            "pairs in mpa, where the logger writes it in kpa, and the friction "
+            "ratio of its values bears out neither"
+        ),
     )
     assert not (tmp_path / "trace" / "7.parquet").exists()
-    failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
-    assert failed["category"].tolist() == ["no_table"]
 
 
 def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_trace(

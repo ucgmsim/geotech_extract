@@ -144,7 +144,13 @@ pore pressure that is above the water column
 and the cone resistance in more than a quarter of its readings is in kPa,
 and so is one whose header states no unit beside a sleeve friction in kPa,
 by its header or by its values (not in an AGS file, whose row of units
-alone gives its units). A single wild value decides nothing. Each trace says what was converted
+alone gives its units). A logger's rows of pairs (`D, 0.01, QC, 1.5, ...`
+or `D=0.01,QC=1.5,...`) are read in the units that logger writes, kPa for
+the sleeve friction and the pore pressure; where a header of the file's
+own above them names each pair's quantity over its values and gives the
+sleeve friction another unit, the friction ratio of the values decides
+between the header's units and the logger's, and the sheet gives no trace
+where it bears out neither. A single wild value decides nothing. Each trace says what was converted
 (`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
 says where a header's unit was overruled or a pore pressure's unit is in
 doubt. A value that a file uses to mean "no measurement"

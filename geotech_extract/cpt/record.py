@@ -204,15 +204,21 @@ def _read_sheet(
         return _failure(
             record_name, file_name, sheet.name, SAME_SHEET_NAME, sheet.refusal
         )
-    table = tables.find_table(sheet.grid, rules)
+    placeholders = {
+        float(value) for value in parameters.known_missing_value_placeholders
+    }
+    grid, units_note, refusal = grids.in_the_units_its_values_bear_out(
+        sheet, rules.names, placeholders
+    )
+    if refusal is not None:
+        return _failure(record_name, file_name, sheet.name, "no_trace", refusal)
+    table = tables.find_table(grid, rules)
     if isinstance(table, tables.NoTable):
         return _failure(
             record_name, file_name, sheet.name, "no_table", table.reason, table.header
         )
-    header = tables.written(sheet.grid[table.names_row])
-    made = trace.read_trace(
-        sheet.grid, table, parameters, of_an_ags_file=bool(sheet.source)
-    )
+    header = tables.written(grid[table.names_row])
+    made = trace.read_trace(grid, table, parameters, of_an_ags_file=bool(sheet.source))
     if isinstance(made, str):
         return _failure(record_name, file_name, sheet.name, "no_trace", made, header)
     # The rows of an AGS file's table (a sheet with a source) are not rows of
@@ -238,7 +244,10 @@ def _read_sheet(
         depth_to_m=float(made.data["Depth"].max()),
         stated_conversions=made.stated,
         judged_conversions=made.judged,
-        notes="; ".join((*sheet.notes, *table.notes, *made.notes)),
+        notes="; ".join(
+            (*sheet.notes, *([units_note] if units_note else []), *table.notes)
+            + made.notes
+        ),
         source_note=source_note,
         header=_cells(header),
     )

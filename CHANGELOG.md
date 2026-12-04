@@ -533,6 +533,22 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A CPT sheet of a logger's rows of pairs under a header of the file's own
+  that names each pair's quantity over its values and gives the sleeve
+  friction a unit other than the logger's (kPa) is read in the units its
+  values bear out: the header's where the median ratio of the friction to
+  the cone resistance lies between 0.1 % and 15 % in them, the logger's
+  where it does in those, and the sheet gives no trace where the values
+  bear out neither or both. The trace's notes say where the header's units
+  are read. Such a sheet was refused (two rows of names over one table),
+  or read in the logger's units where the header stood apart. On the
+  mirror the six TT workbooks of the refusal above (records 242072,
+  244362, 244363, 244364, 244365 and 244366, sheets CPT01 to CPT06) give
+  their soundings, each column the pair's (D, QC, FS, U) in the header's
+  units, m and MPa (friction ratios 2.6 % to 4.6 %); the five files of
+  named values whose header gives the friction in MPa over values in kPa
+  (records 30078, 30080, 30105, 31621 and 31622) are read in the logger's
+  units, as before.
 - A value of `known_missing_value_placeholders` is matched also in its
   single-precision form, the 32-bit number nearest it, which a workbook that
   keeps its numbers in 32 bits writes (-9.999 as -9.99899959564209); the
