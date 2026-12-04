@@ -11,14 +11,17 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from geotech_extract import locks, pipeline, provenance, read, times
+from geotech_extract import locks, parameters, pipeline, provenance, read, times
 from geotech_extract.borehole import results as borehole_results
 from geotech_extract.cli import app
-from geotech_extract.config import load_config
+from geotech_extract.config import load_config, load_defaults
 from geotech_extract.db import schema
 from geotech_extract.dilatometer import setup as dilatometer_setup
 from geotech_extract.errors import PipelineError
 from geotech_extract.pipeline import Layout
+from geotech_extract.vs30 import inputs as vs30_inputs
+from geotech_extract.vs30 import run as vs30_run
+from geotech_extract.vs30.inputs import SptTest
 from geotech_extract.workspace import Workspace
 from tests import synthetic_workspace
 from tests.cpt import synthetic as cpt_files
@@ -775,6 +778,42 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     _gex("restore-registry", workspace.root)
     _gex("build-db", workspace.root)
     assert sorted(_column(layout.as_extracted_db, "select cpt_id from cpt")) == ids
+
+
+def test_an_n_of_0_of_a_borehole_log_reaches_the_inputs_of_the_vs30_step(
+    workspace: Workspace,
+) -> None:
+    """The sampler sank in sand with no blow: an N of 0 all the way, not no N."""
+    layout = Layout(workspace)
+    log = workspace.files_dir / str(AGS_BOREHOLE) / "Borehole_3.ags"
+    first = b'"BH01","1.50","12","2,3/3,3,3,3","12"'
+    assert log.read_bytes().count(first) == 1
+    log.write_bytes(
+        log.read_bytes().replace(first, b'"BH01","1.50","0","0/0,0,0,0","0"')
+    )
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+    _gex("build-db", workspace.root, "--first-build")
+    _gex("curate", workspace.root)
+
+    (result,) = borehole_results.read(layout.spt_results_dir, "AGS")
+    assert result.tests[["depth_m", "main", "nval"]].iloc[0].tolist() == [1.5, "0", "0"]
+    with contextlib.closing(sqlite3.connect(layout.curated_db)) as curated:
+        (borehole_id,) = [
+            row[0]
+            for row in curated.execute(
+                "SELECT borehole_id FROM borehole JOIN record USING (record_id)"
+                " WHERE source_record_id = ?",
+                (str(AGS_BOREHOLE),),
+            )
+        ]
+        (borehole,) = vs30_run.boreholes_of(curated, None, [borehole_id])
+    assert borehole.tests == (SptTest(1.5, 0.0, None), SptTest(3.0, 25.0, None))
+    chosen = vs30_inputs.tests_chosen(
+        borehole.tests, parameters.vs30_parameters(load_defaults()["parameters"])
+    )
+    assert chosen.n_value == (0.0, 25.0)
+    assert chosen.n_zero == 1
 
 
 def _under(folder: Path) -> dict[Path, bytes | None]:
