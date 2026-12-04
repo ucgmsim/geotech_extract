@@ -560,6 +560,15 @@ Changes that alter what the package produces or how it is used.
   files alike and as a cell that holds no number is (`ValueError`). It was
   read as the whole number below it, which could be another record's. `7`
   and `7.0` are read as record 7, as before. No stage writes such a number.
+- The row of units of an AGS 3 file (`<UNITS>`, which stands in the place
+  of the unit of the first heading) is read with each unit under its own
+  heading; the reader of AGS files gave each to the heading on its left.
+  The dilatometer stage, the only one that reads units, read them from the
+  file itself; it now takes them from the reader. So a row of units longer
+  or shorter than its headings is fitted to them as every row is, where the
+  stage refused the file, and an AGS 4 file with a field longer than 131,072
+  characters is read, where the stage's second reading of it refused it. No
+  file of the mirror is read otherwise.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get

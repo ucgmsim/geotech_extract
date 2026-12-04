@@ -199,14 +199,26 @@ def test_a_file_that_cannot_be_opened_is_an_error_of_its_own(tmp_path: Path) -> 
 
 
 def test_a_field_too_long_to_read_is_an_error_of_the_file(tmp_path: Path) -> None:
-    # The reader of rows refuses a field of more than 131,072 characters.
+    # The reader of rows of a file of version 3 refuses a field of more than
+    # 131,072 characters.
+    text = synthetic.ags3(synthetic.ags_groups("SDMT-01"))
+    text += '"**FILE"\r\n"*FILE_FSET"\r\n"' + "x" * 140_000 + '"\r\n'
+
+    with pytest.raises(ags.AgsError, match="Error: field larger than field limit"):
+        ags.read_tests(written(tmp_path, text))
+
+
+def test_a_long_field_of_a_file_of_version_4_does_not_keep_its_tests_from_being_read(
+    tmp_path: Path,
+) -> None:
+    # The reader of files of version 4 takes a field of any length.
     text = synthetic.ags4(synthetic.ags_groups("SDMT-01"))
+    plain = ags.read_tests(written(tmp_path, text))
     text += (
         '"GROUP","FILE"\r\n"HEADING","FILE_FSET"\r\n"DATA","' + "x" * 140_000 + '"\r\n'
     )
 
-    with pytest.raises(ags.AgsError):
-        ags.read_tests(written(tmp_path, text))
+    assert ags.read_tests(written(tmp_path, text)) == plain
 
 
 @pytest.mark.parametrize("group", ["DMTG", "DMTP"])
@@ -256,17 +268,17 @@ def test_a_continuation_line_of_version_3_that_continues_no_reading_is_not_read(
         ags.read_tests(written(tmp_path, "\r\n".join(lines)))
 
 
-def test_a_row_of_units_of_version_3_that_is_not_as_long_as_its_headings_is_not_read(
+def test_a_row_of_units_of_version_3_longer_than_its_headings_is_cut_as_every_row_is(
     tmp_path: Path,
 ) -> None:
     text = synthetic.ags3(synthetic.ags_groups("SDMT9001"))
+    plain = ags.read_tests(written(tmp_path, text))
     lines = [
         line + ',"m"' if line.startswith('"<UNITS>","","m"') else line
         for line in text.split("\r\n")
     ]
 
-    with pytest.raises(ags.AgsError, match="row of units of the group DMTT"):
-        ags.read_tests(written(tmp_path, "\r\n".join(lines)))
+    assert ags.read_tests(written(tmp_path, "\r\n".join(lines))) == plain
 
 
 def test_two_rows_of_one_depth_of_what_was_worked_out_are_joined_to_no_reading(

@@ -1,5 +1,6 @@
 """The rows, the units and the location column of the groups of an AGS file."""
 
+import csv
 from pathlib import Path
 
 import pandas as pd
@@ -30,8 +31,7 @@ def test_the_rows_and_units_of_a_group_of_version_4(tmp_path: Path) -> None:
     path.write_text(AGS_4)
     tables = load_ags_tables(path)
 
-    assert ags.units_of_ags_3(path) is None
-    rows, units = ags.rows_and_units(tables["LOCA"], "LOCA", None)
+    rows, units = ags.rows_and_units(tables["LOCA"], "LOCA")
 
     assert rows == [
         {"LOCA_ID": "BH1", "LOCA_FDEP": "12.50"},
@@ -40,17 +40,25 @@ def test_the_rows_and_units_of_a_group_of_version_4(tmp_path: Path) -> None:
     assert units == {"LOCA_ID": "", "LOCA_FDEP": "m"}
 
 
-def test_the_units_of_a_file_of_version_3_are_read_from_the_file(
+def test_the_units_of_a_group_of_version_3_stand_under_their_own_headings(
     tmp_path: Path,
 ) -> None:
+    # The mark <UNITS> stands in the place of the unit of the first heading.
+    path = tmp_path / "file.ags"
+    path.write_text(AGS_3)
+
+    group = load_ags_tables(path)["HOLE"]
+
+    assert group.iloc[0].tolist() == ["UNIT", "", "", "m"]
+
+
+def test_the_rows_and_units_of_a_group_of_version_3(tmp_path: Path) -> None:
     path = tmp_path / "file.ags"
     path.write_text(AGS_3)
     tables = load_ags_tables(path)
 
-    of_ags_3 = ags.units_of_ags_3(path)
-    rows, units = ags.rows_and_units(tables["HOLE"], "HOLE", of_ags_3)
+    rows, units = ags.rows_and_units(tables["HOLE"], "HOLE")
 
-    assert of_ags_3 == {"HOLE": ["<UNITS>", "", "m"]}
     assert rows == [{"HOLE_ID": "BH1", "HOLE_TYPE": "CP", "HOLE_FDEP": "12.50"}]
     assert units == {"HOLE_ID": "", "HOLE_TYPE": "", "HOLE_FDEP": "m"}
 
@@ -59,22 +67,23 @@ def test_a_group_with_rows_of_another_kind_is_an_error() -> None:
     frame = pd.DataFrame({"HEADING": ["UNIT", "CONT"], "LOCA_ID": ["", "x"]})
 
     with pytest.raises(ags.AgsError, match="rows that are not read: CONT"):
-        ags.rows_and_units(frame, "LOCA", None)
+        ags.rows_and_units(frame, "LOCA")
 
 
-def test_a_row_of_units_of_version_3_of_another_length_is_an_error() -> None:
+def test_a_group_without_a_row_of_units_has_no_units() -> None:
     frame = pd.DataFrame({"HEADING": ["DATA"], "HOLE_ID": ["BH1"]})
 
-    with pytest.raises(ags.AgsError, match="row of units of the group HOLE"):
-        ags.rows_and_units(frame, "HOLE", {"HOLE": ["<UNITS>", "", "m"]})
+    assert ags.rows_and_units(frame, "HOLE") == ([{"HOLE_ID": "BH1"}], {"HOLE_ID": ""})
 
 
-def test_a_field_too_long_for_the_reader_of_rows_is_an_error(tmp_path: Path) -> None:
+def test_a_field_too_long_for_the_reader_of_rows_makes_a_file_of_version_3_unreadable(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "file.ags"
     path.write_text('"**HOLE"\r\n"' + "9" * 200_000 + '"\r\n')
 
-    with pytest.raises(ags.AgsError, match="Error: field"):
-        ags.units_of_ags_3(path)
+    with pytest.raises(csv.Error, match="field larger than field limit"):
+        load_ags_tables(path)
 
 
 @pytest.mark.parametrize(
@@ -123,7 +132,7 @@ def test_a_group_of_version_3_without_a_row_of_types_is_given_an_empty_one(
 
     assert list(tables) == ["HOLE"]
     assert tables["HOLE"].to_numpy().tolist() == [
-        ["UNIT", "", "m", ""],
+        ["UNIT", "", "", "m"],
         ["TYPE", "", "", ""],
         ["DATA", "BH1", "CP", ""],
         ["DATA", "BH2", "CP", "9.0"],

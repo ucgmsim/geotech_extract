@@ -14,10 +14,7 @@ membrane calibrations. The other headings of a test name the crew and hold
 remarks, and are not read.
 
 The units decide what is stored, so each is kept with its heading, as the
-file states it. An AGS file of version 3 writes ``<UNITS>`` in the place of
-the unit of its first heading; the reader of the package gives its row of
-units one place to the left, so the units of such a file are read from the
-file itself (:mod:`geotech_extract.files.ags`).
+file states it (:mod:`geotech_extract.files.ags`).
 """
 
 import dataclasses
@@ -39,7 +36,7 @@ from geotech_extract.dilatometer.layouts import (
     number_of,
     under_what_they_are,
 )
-from geotech_extract.files.ags import AgsError, rows_and_units, units_of_ags_3
+from geotech_extract.files.ags import AgsError, rows_and_units
 from geotech_extract.files.ags_parser import load_ags_tables
 
 TESTS_GROUP = "DMTG"
@@ -219,8 +216,7 @@ def read_tests(path: Path) -> list[AgsTest]:
         raise AgsError(f"{type(error).__name__}: {error}") from error
     if READINGS_GROUP not in tables:
         return []
-    of_ags_3 = units_of_ags_3(path)
-    readings, units = rows_and_units(tables[READINGS_GROUP], READINGS_GROUP, of_ags_3)
+    readings, units = rows_and_units(tables[READINGS_GROUP], READINGS_GROUP)
     keys = next((keys for keys in _KEYS if set(keys) <= units.keys()), None)
     lacking = [heading for heading in (*READINGS, *PRESSURES) if heading not in units]
     if keys is None or lacking:
@@ -234,9 +230,7 @@ def read_tests(path: Path) -> list[AgsTest]:
 
     setups: dict[tuple[str, str], dict[str, str]] = {}
     if TESTS_GROUP in tables:
-        rows, units_of_a_test = rows_and_units(
-            tables[TESTS_GROUP], TESTS_GROUP, of_ags_3
-        )
+        rows, units_of_a_test = rows_and_units(tables[TESTS_GROUP], TESTS_GROUP)
         if not {location_heading, test_heading} <= units_of_a_test.keys():
             raise _not_the_listed(TESTS_GROUP, units_of_a_test)
         of_a_test = [heading for heading in _OF_A_TEST if heading in units_of_a_test]
@@ -249,9 +243,7 @@ def read_tests(path: Path) -> list[AgsTest]:
 
     worked_out: dict[tuple[str, str, float | str], dict[str, str] | None] = {}
     if REPORTED_GROUP in tables:
-        rows, units_worked_out = rows_and_units(
-            tables[REPORTED_GROUP], REPORTED_GROUP, of_ags_3
-        )
+        rows, units_worked_out = rows_and_units(tables[REPORTED_GROUP], REPORTED_GROUP)
         if not set(keys) <= units_worked_out.keys():
             raise _not_the_listed(REPORTED_GROUP, units_worked_out)
         of_a_row = [heading for heading in _WORKED_OUT if heading in units_worked_out]

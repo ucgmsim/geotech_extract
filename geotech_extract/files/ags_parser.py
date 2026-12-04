@@ -169,22 +169,19 @@ def _parse_nonstandard_ags(
                 )
                 continue
 
-            heading, values = _extract_row_heading_and_values(row)
+            heading, values = _extract_row_heading_and_values(row, marks_in_place)
+            values = _fit(values, len(current_headings))
             if heading == "CONT" and current_rows and current_rows[-1][0] == "DATA":
                 # A continuation line of version 3 goes on with the cells of
                 # the row above, each of its cells under the heading whose
                 # cell it continues; the text is joined as it is written,
                 # since a line may break inside a word.
-                cells = [""] + row[1:] if marks_in_place else row[1:]
                 continued = current_rows[-1]
                 continued[1:] = [
                     kept + more
-                    for kept, more in zip(
-                        continued[1:], _fit(cells, len(current_headings)), strict=True
-                    )
+                    for kept, more in zip(continued[1:], values, strict=True)
                 ]
                 continue
-            values = _fit(values, len(current_headings))
             current_rows.append([heading] + values)
 
     flush_group()
@@ -192,13 +189,17 @@ def _parse_nonstandard_ags(
     return tables
 
 
-def _extract_row_heading_and_values(row: list[str]) -> tuple[str, list[str]]:
+def _extract_row_heading_and_values(
+    row: list[str], marks_in_place: bool
+) -> tuple[str, list[str]]:
     first_cell = row[0].strip()
     if first_cell.startswith("<") and first_cell.endswith(">"):
         tag = first_cell.strip("<>").strip().upper()
         tag = tag.removesuffix("S")
         tag = {"UNIT": "UNIT", "TYPE": "TYPE", "DATA": "DATA"}.get(tag, tag)
-        return tag, row[1:]
+        # In a group of version 3 a mark such as <UNITS> stands in the place
+        # of the cell of the first heading, which it leaves empty.
+        return tag, [""] + row[1:] if marks_in_place else row[1:]
 
     # Handle standard AGS format where first cell is HEADING/UNIT/TYPE/DATA
     if first_cell in ("HEADING", "UNIT", "TYPE", "DATA"):
