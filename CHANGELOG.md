@@ -636,7 +636,9 @@ Changes that alter what the package produces or how it is used.
   (records 24174, 159364, 159772, 159874, 161975, 170414, 170746, 175119,
   175239, 175240, 175241, 187550, 200245, 200246, 216807, 225772, 236737,
   237052, 249367 and 249368); they store a thousandth of it, and the 14 of
-  them that have a copy in another sheet of their workbook agree with it. A
+  them that have a copy in another sheet of their workbook agree with it
+  in every row they share, so curation takes each pair for copies of one
+  sounding and the curated database holds each such sounding once. A
   table of an AGS file is not judged so: its row of units alone gives its
   units. A pore pressure whose size says kPa, and one whose header states a
   unit, are stored as before.
