@@ -533,6 +533,12 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A term of density of an AGS layer is read only from words of their own:
+  its qualifier no longer from the end of another word (`low loose` from
+  `yellow loose`, `over dense` from `clover dense`, `very solid` from
+  `recovery solid`), nor a term of several words from inside others. On
+  the mirror's AGS files 2 rows change, each from `very solid` to `solid`
+  (records 209471 at 7.5 m and 220236 at 15.1 m); nothing else does.
 - The words that tell that a test was refused, in an AGS file's reported
   result and on the lines of a PDF log's test, no longer take a refusal
   that `no`, `not` or `non` denies (`N=22, no refusal`) for one, nor a `>`

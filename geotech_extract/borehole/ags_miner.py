@@ -763,23 +763,30 @@ def _density_patterns(
         kw for kw in density_related_keywords if " " in kw or "-" in kw
     ]
 
+    # Each pattern twice: as it is ordered, and as it is matched, a word of
+    # its own at both ends ("low loose" is not read from "yellow loose").
     patterns = []
     # First, add patterns with modifiers + single-word keywords (most specific)
     for modifier_pattern in DENSITY_MODIFIERS:
         for keyword in single_word_keywords:
-            patterns.append(rf"{modifier_pattern}\s+{re.escape(keyword)}\b")
+            pattern = rf"{modifier_pattern}\s+{re.escape(keyword)}\b"
+            patterns.append((pattern, rf"\b{pattern}"))
 
     # Then add multi-word keywords (they may already contain modifiers)
     for keyword in multi_word_keywords:
-        patterns.append(re.escape(keyword))
+        pattern = re.escape(keyword)
+        patterns.append((pattern, rf"\b{pattern}\b"))
 
     # Finally, add standalone single-word keywords (least specific)
     for keyword in single_word_keywords:
-        patterns.append(rf"\b{re.escape(keyword)}\b")
+        pattern = rf"\b{re.escape(keyword)}\b"
+        patterns.append((pattern, pattern))
 
-    # Sort patterns by length (longest first) to prioritize more specific matches
-    patterns.sort(key=len, reverse=True)
-    return tuple(re.compile(pattern, re.IGNORECASE) for pattern in patterns)
+    # Sort patterns by length (longest first) to prioritize more specific
+    # matches; the length is that of the pattern without the bounds of a
+    # word added above, so that the order is as it always was.
+    patterns.sort(key=lambda pair: len(pair[0]), reverse=True)
+    return tuple(re.compile(matched, re.IGNORECASE) for _, matched in patterns)
 
 
 def _extract_density_from_description(

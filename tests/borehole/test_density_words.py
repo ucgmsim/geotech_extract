@@ -44,6 +44,28 @@ def test_the_density_words_of_a_soil_description_are_found(
     )
 
 
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        # A qualifier is a word of its own, not the end of another word.
+        ("Light yellow loose SAND", ["loose"]),
+        ("Clover dense root mat", ["dense"]),
+        ("Core recovery solid", ["solid"]),
+        # Nor is a phrase of several words.
+        ("Swell compacted FILL", ["compacted"]),
+    ],
+)
+def test_a_density_word_is_not_read_from_inside_another_word(
+    description: str, expected: list[str], default_parameters: BoreholeParameters
+) -> None:
+    assert (
+        ags_miner._extract_density_from_description(
+            description, default_parameters.density_related_keywords
+        )
+        == expected
+    )
+
+
 def test_only_the_words_given_are_looked_for() -> None:
     assert ags_miner._extract_density_from_description(
         "very dense SAND, firm", ["firm"]
