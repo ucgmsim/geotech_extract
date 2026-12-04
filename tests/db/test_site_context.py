@@ -251,3 +251,9 @@ def test_the_word_for_no_name_is_the_one_the_index_writes() -> None:
 
     assert site_context.NOT_NAMED == location.UNCLASSIFIED
     assert list(shape.PLACE_COLUMNS) == location.LOCATION_COLUMNS
+
+
+@pytest.mark.parametrize("cell", ["", "  "])
+def test_a_blank_model_value_is_no_value_as_a_blank_name_is_no_name(cell: str) -> None:
+    assert site_context._value(cell) is None
+    assert site_context._name(cell) is None

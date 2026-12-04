@@ -206,3 +206,9 @@ def test_a_second_result_of_a_record_takes_the_place_of_the_first(
     results.write(again, "AGS", tmp_path)
 
     assert len(_only(tmp_path, "AGS").tests) == 1
+
+
+@pytest.mark.parametrize("cell", [float("inf"), float("-inf")])
+def test_an_infinite_cell_is_no_text_as_it_is_no_number(cell: float) -> None:
+    assert results._text(cell) is None
+    assert results._number(cell) is None

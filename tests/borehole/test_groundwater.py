@@ -495,3 +495,14 @@ def test_a_standpipe_reading_in_another_unit_is_not_a_depth_in_metres() -> None:
     readings = groundwater.read_readings(tables, ["BH01"], None)
 
     assert [reading.raw_value for reading in readings] == ["1.980", "2.050", "2.100"]
+
+
+@pytest.mark.parametrize(
+    ("cell", "number"),
+    [(None, None), (float("nan"), None), (pd.NA, None), (2.5, 2.5), (" 2.50 ", 2.5)],
+)
+def test_a_cell_that_is_not_text_is_read_as_its_text_is(
+    cell: object, number: float | None
+) -> None:
+    # A cell that is not there is no number, as _cell makes it empty text.
+    assert groundwater._number(cell) == number

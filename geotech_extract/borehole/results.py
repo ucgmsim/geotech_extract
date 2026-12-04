@@ -161,9 +161,12 @@ def _text(cell: object) -> str | None:
     -------
     str or None
         The text without the spaces around it, a whole number without a
-        fraction (``12`` for 12.0); None for an empty cell.
+        fraction (``12`` for 12.0); None for an empty cell, and for a float
+        that is no finite number, as :func:`_number` gives none for it.
     """
     if not _given(cell):
+        return None
+    if isinstance(cell, float) and not math.isfinite(cell):
         return None
     if isinstance(cell, float) and cell == int(cell):
         return str(int(cell))

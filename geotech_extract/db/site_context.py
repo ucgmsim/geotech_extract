@@ -56,9 +56,12 @@ def _value(cell: object) -> float | None:
     Returns
     -------
     float or None
-        The value if it is a finite number.
+        The value if it is a finite number; None for an empty cell, text
+        of white space alone included, as :func:`_name` gives none.
     """
     if cell is None or cell is pd.NA:
+        return None
+    if isinstance(cell, str) and not cell.strip():
         return None
     number = float(cell)  # ty: ignore[invalid-argument-type]
     return number if math.isfinite(number) else None

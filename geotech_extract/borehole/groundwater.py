@@ -189,9 +189,14 @@ def _cell(value: Any) -> str:
     return "" if pd.isna(value) else str(value).strip()
 
 
-def _number(text: str) -> float | None:
-    """Return the number a text holds in plain decimal form, or None."""
-    return float(text) if _NUMBER.fullmatch(text.strip()) else None
+def _number(cell: Any) -> float | None:
+    """Return the number a cell holds in plain decimal form, or None.
+
+    The cell is read as :func:`_cell` gives its text: a missing cell holds
+    no number.
+    """
+    text = _cell(cell)
+    return float(text) if _NUMBER.fullmatch(text) else None
 
 
 def own_rows(
