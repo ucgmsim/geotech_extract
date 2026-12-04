@@ -65,6 +65,7 @@ def test_the_soil_types_of_a_text_are_a_set_of_their_names_as_written() -> None:
         ("TOPSOIL(organic silt) with rootlets", {"TOPSOIL"}),
         ("Soft dark PEAT &CLAY", {"PEAT", "CLAY"}),
         ("BASALT- dark grey", {"BASALT"}),
+        ("TOPSOIL- SILT with rootlets", {"TOPSOIL", "SILT"}),
         ("1.5 to 2.0 m \u2013GRAVEL", {"GRAVEL"}),
         ("1.2m\x00-\x00GRAVEL,\x00SILT\x00and\x00CLAY", {"GRAVEL", "SILT", "CLAY"}),
     ],
@@ -121,6 +122,10 @@ def test_a_bracket_that_gives_the_material_of_a_layer_named_by_no_type_is_read(
         # A word that a soil type only qualifies; a doubt; the key of a log;
         # a quoted remark; a type run into a word in lower case.
         ("Gravel in a fine to coarse SAND-sized matrix", set()),
+        # Half of a type broken at the end of a line by a hyphen.
+        ("Weathered SAND- STONE, weak", set()),
+        ("Weathered SAND-\nSTONE, weak", set()),
+        ("SILT-  STONE", set()),
         ("Weathered BASALT? fragments", set()),
         ("TS=TOPSOIL, F=FILL", set()),
         ('Core recovered as "fine to coarse GRAVEL"', set()),

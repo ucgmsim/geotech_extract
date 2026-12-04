@@ -639,7 +639,9 @@ Changes that alter what the package produces or how it is used.
   ellipsis, markup (`<br>SAND`), a bracket that opens after it
   (`TOPSOIL(organic silt)`) or the character some PDFs put for a space. It
   is not read where a hyphen joins it to a word after it that is no soil
-  type (`SAND-sized`), nor beside any other sign (`BASALT?`,
+  type (`SAND-sized`), nor where it is the first half of a type broken at
+  the end of a line after a hyphen (`SAND- STONE`; none on the mirror's
+  text), nor beside any other sign (`BASALT?`,
   `TS=TOPSOIL`, a quote), nor, as before, in brackets unless spaces part it
   from them (`(TOPSOIL)` and `(dense SAND)` stay unread: a bracket holds a
   note of the log, such as the unit or origin of a layer or the soil a

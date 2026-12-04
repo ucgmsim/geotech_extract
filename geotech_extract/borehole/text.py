@@ -31,6 +31,9 @@ _HYPHENS = frozenset("-\u2010\u2011\u2013\u2014")
 _OPENING, _CLOSING = "([{", ")]}"
 # The word that a hyphen joins to a type after it.
 _WORD_AFTER_A_HYPHEN = re.compile(rf"({_LETTER}+)")
+# The rest of a word broken at the end of a line after a hyphen ("SAND-"
+# then "STONE"), the space or the end of the line between.
+_REST_OF_A_BROKEN_WORD = re.compile(rf"\s+([A-Z]+)(?!{_LETTER})")
 # Words before a bracket that give a layer only by reference to the layer
 # above or by its kind, so that the bracket gives its material: "As above
 # (sandy SILT)", "FILL (silty SAND): ...", "Organic topsoil (clayey SILT)".
@@ -226,16 +229,17 @@ def extract_soil_report(description: str) -> set[str]:
     the words of a description ("SILT/CLAY", "CLAY-SILT", "CLAY,with",
     "<br>SAND", "TOPSOIL(organic silt)"). It is not read where a hyphen
     joins it to a word after it that is no soil type ("SAND-sized": a size,
-    not the soil of the layer), nor beside any other sign ("BASALT?",
-    "TS=TOPSOIL", a quote). In brackets, which hold a note of the log (the
-    unit or origin of a layer, the soil a weathered rock is recovered as),
-    a name is read only where spaces or a comma, stop, colon or semicolon
-    part it from the brackets and from the words beside it; but where the
-    description names no soil type outside brackets, a bracket that gives
-    the layer's own material is read: a label of capitals alone, or a
-    bracket after words that give the layer by reference or by its kind
-    ("As above (sandy SILT)"), unless the text speaks of doubt or recovery
-    (see :func:`_named_in_brackets`).
+    not the soil of the layer), nor where it is the first half of a type
+    broken at the end of a line ("SAND- STONE"), nor beside any other sign
+    ("BASALT?", "TS=TOPSOIL", a quote). In brackets, which hold a note of
+    the log (the unit or origin of a layer, the soil a weathered rock is
+    recovered as), a name is read only where spaces or a comma, stop, colon
+    or semicolon part it from the brackets and from the words beside it;
+    but where the description names no soil type outside brackets, a
+    bracket that gives the layer's own material is read: a label of
+    capitals alone, or a bracket after words that give the layer by
+    reference or by its kind ("As above (sandy SILT)"), unless the text
+    speaks of doubt or recovery (see :func:`_named_in_brackets`).
 
     Parameters
     ----------
@@ -266,6 +270,10 @@ def extract_soil_report(description: str) -> set[str]:
         if after in _HYPHENS:
             joined = _WORD_AFTER_A_HYPHEN.match(description, end + 1)
             if joined is not None and joined.group() not in SOIL_TYPES:
+                continue
+            rest = _REST_OF_A_BROKEN_WORD.match(description, end + 1)
+            if rest is not None and soil + rest.group(1) in SOIL_TYPES:
+                # The first half of a type broken at the end of a line.
                 continue
         found.add(soil)
     return found or _named_in_brackets(description)
