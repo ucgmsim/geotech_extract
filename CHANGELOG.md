@@ -533,15 +533,19 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
-- The SPT tests of an AGS file that give no total, no blows by increment
-  and no reported result are not stored, whatever columns the file has.
-  Where the file left out the column `ISPT_MAIN` or `ISPT_NVAL`, rather
-  than leaving it empty, each such row was stored as a test with nothing
-  in it. On the mirror, 520 such tests of 17 boreholes are no longer
-  stored (records 26695 to 26698, 38370 to 38378, 127861, 127862, 127924
-  and 143906): those boreholes keep their soil layers, density terms,
-  water readings and hammer efficiency. A file without a column of totals
-  keeps the tests that report their result, as before.
+- Where no SPT test of a borehole's table in an AGS file gives a total,
+  neither in its columns nor by its blows by increment, the table's tests
+  are not stored also where the file lacks the column `ISPT_MAIN` or
+  `ISPT_NVAL`, as they already were not where it has both columns and
+  leaves them empty. Where a column was missing, every row of such a table
+  was stored as a test with nothing in it. On the mirror, 520 such tests of
+  17 boreholes are no longer stored (records 26695 to 26698, 38370 to
+  38378, 127861, 127862, 127924 and 143906): those boreholes keep their
+  soil layers, density terms, water readings and hammer efficiency. As
+  before, a table whose file lacks a column of totals is kept whole where
+  one of its tests reports its result (`ISPT_REP`), and so is a table one
+  of whose tests has a total in the file that was not taken (such as the 0
+  of a refused test).
 - A continuation line of an AGS 3 file (`<CONT>`) is joined to the row of
   data it continues: each of its cells is added, as written, to the end of
   the cell of the same heading in that row (the files break a line where
