@@ -577,7 +577,9 @@ Changes that alter what the package produces or how it is used.
   made from another `results/cpt_sheets.csv` than the one there
   (`gex extract --only cpt-supplemental`); and a stage run with other
   settings than the configuration's now, named by their keys and never
-  their values. It took whatever results were there as fresh and whole:
+  their values; where several of the last four hold at once, it names
+  each, and one command that cures them all. It took whatever results were
+  there as fresh and whole:
   results of an earlier index beside a new one, with `build_info.catalog`
   naming the new; supplemental values of an earlier run of the CPT traces,
   which could store a water level that the rules refuse; and

@@ -1833,6 +1833,51 @@ def test_stages_that_read_the_files_of_different_syncs_are_refused_for_that(
     )
 
 
+def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
+    workspace: Workspace,
+) -> None:
+    """The first command named leads to a build, not to a second refusal."""
+    import copy
+
+    layout = _with_the_results_in_place(workspace)
+    # The index made again, of another content, and one stage's statement gone.
+    layout.record_index.write_bytes(b"nzgd_id\n1\n")
+    _index_stated(layout)
+    layout.statement("cpt-supplemental").unlink()
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert str(raised.value) == (
+        "there is no statement of what the results of the stage cpt-supplemental "
+        f"were made from, in {layout.statement('index').parent}: the stage stopped "
+        "before it ended, or was run by an earlier version of gex; run "
+        "`gex extract`. The same command extracts again the stages cpt-traces, "
+        "spt, velocity, dilatometer, extracted from another record index than the "
+        f"one at {layout.record_index}"
+    )
+
+    # The CPT traces' statement gone, and a setting of the velocity changed.
+    _state(layout)
+    layout.statement("cpt-traces").unlink()
+    changed = copy.deepcopy(load_defaults()["parameters"])
+    changed["velocity"]["min_reading_spacing_m"] = 0.5
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(
+            workspace, RunConfig("local", {}, changed, {}), first_build=True
+        )
+
+    assert str(raised.value) == (
+        "there is no statement of what the results of the stage cpt-traces were "
+        f"made from, in {layout.statement('index').parent}: the stage stopped before "
+        "it ended, or was run by an earlier version of gex; run `gex extract --only "
+        "cpt-traces --only cpt-supplemental --only velocity`. The same command "
+        "extracts again the stage velocity, run with other settings than those of "
+        "the configuration now (parameters.velocity.min_reading_spacing_m)"
+    )
+    assert "0.5" not in str(raised.value)
+
+
 @pytest.mark.parametrize(
     ("index", "stages", "building", "stamped"),
     [

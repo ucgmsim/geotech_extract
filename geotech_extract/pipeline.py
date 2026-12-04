@@ -1172,20 +1172,21 @@ def _made_together(
 ) -> list[str]:
     """Refuse results that were not made together, as their statements say.
 
-    Nothing is written. Each refusal names what is owed: the index and the
-    stages are refused in this order, and each by the first of these that
-    holds. The index has no statement of itself (made by an earlier version,
-    a ``gex index`` that did not end, or a statement of another index); a
+    Nothing is written. Each refusal names what is owed, in this order. The
+    index has no statement of itself (made by an earlier version, a
+    ``gex index`` that did not end, or a statement of another index); a
     raster named now is not the file, by its SHA-256, that the index
-    sampled. A stage has no statement (it did not end, or an earlier version
-    ran it); it read another record index than the one there; it read the
-    files of another sync than the one whose catalog the index was made
-    from, or of a sync moved since, or of another run of it
-    (:func:`_refuse_a_source_the_index_is_not_of`); it read the files of
-    another sync than another stage, or of another state of the source;
-    the supplemental values read another report of the CPT sheets than the
-    one there; a stage was run with other settings than the configuration's
-    now (named by their keys, never their values).
+    sampled. A stage read the files of another sync than the one whose
+    catalog the index was made from, or of a sync moved since, or of
+    another run of it (:func:`_refuse_a_source_the_index_is_not_of`), or
+    the files of another sync than another stage, or of another state of
+    the source: these owe ``gex index`` or ``gex extract``. Then, together,
+    every stage-level cause, the first in words and the others after it,
+    with one command that cures them all: a stage has no statement (it did
+    not end, or an earlier version ran it); it read another record index
+    than the one there; the supplemental values read another report of the
+    CPT sheets than the one there; a stage was run with other settings than
+    the configuration's now (named by their keys, never their values).
 
     Parameters
     ----------
@@ -1224,26 +1225,8 @@ def _made_together(
         kind: statements.read(layout.statement(kind), statements.OF_A_STAGE)
         for kind in EXTRACT_KINDS
     }
-    missing = [kind for kind, each in stated.items() if each is None]
-    if missing:
-        raise PipelineError(
-            f"there is no statement of what the results of {_stages_named(missing)}"
-            f" were made from, in {layout.statement(missing[0]).parent}: the stage"
-            " stopped before it ended, or was run by an earlier version of gex; run"
-            f" `{_extract_command(missing)}`"
-        )
     of_the_stages = {kind: each for kind, each in stated.items() if each is not None}
-    of_another_index = [
-        kind
-        for kind, each in of_the_stages.items()
-        if each["record_index_sha256"] != index_sha256
-    ]
-    if of_another_index:
-        raise PipelineError(
-            f"the results of {_stages_named(of_another_index)} were extracted from"
-            f" another record index than the one at {layout.record_index} (it was"
-            f" made again since): run `{_extract_command(of_another_index)}`"
-        )
+    # What only indexing and extracting again cures comes first.
     _refuse_a_source_the_index_is_not_of(
         of_the_index, {kind: each["source"] for kind, each in of_the_stages.items()}
     )
@@ -1267,15 +1250,67 @@ def _made_together(
             " different states of the source files (a run of the sync ended between"
             " them): run `gex extract`"
         )
+    # Then what extracting some stages again cures: every cause is named, and
+    # one command that cures them all, so that it leads to a build.
+    # Each cause: the kinds it owes; the words before the command and after
+    # it, where it is the first; the words that name it after the first.
+    owed: list[tuple[list[str], str, str, str]] = []
+    missing = [kind for kind, each in stated.items() if each is None]
+    if missing:
+        named = _stages_named(missing)
+        folder = layout.statement(missing[0]).parent
+        owed.append(
+            (
+                missing,
+                (
+                    f"there is no statement of what the results of {named} were"
+                    f" made from, in {folder}: the stage stopped before it ended, or"
+                    " was run by an earlier version of gex; run `"
+                ),
+                "`",
+                f"{named}, which have no statement",
+            )
+        )
+    of_another_index = [
+        kind
+        for kind, each in of_the_stages.items()
+        if each["record_index_sha256"] != index_sha256
+    ]
+    if of_another_index:
+        named = _stages_named(of_another_index)
+        index = layout.record_index
+        owed.append(
+            (
+                of_another_index,
+                (
+                    f"the results of {named} were extracted from another record"
+                    f" index than the one at {index} (it was made again since): run `"
+                ),
+                "`",
+                f"{named}, extracted from another record index than the one at {index}",
+            )
+        )
     # The supplemental values read where each trace ends, and which files
     # gave one: of another report, they may hold a value the rules refuse.
-    supplemental = of_the_stages["cpt-supplemental"]
-    if supplemental.get("cpt_sheets_sha256") != sha256_file(layout.cpt_sheets):
-        raise PipelineError(
-            "the CPT supplemental values were made from another report of the CPT"
-            f" sheets than the one at {layout.cpt_sheets} (the CPT traces were"
-            " extracted again since): run"
-            f" `{_extract_command(['cpt-supplemental'])}`"
+    supplemental = of_the_stages.get("cpt-supplemental")
+    report = layout.cpt_sheets
+    if supplemental is not None and supplemental.get(
+        "cpt_sheets_sha256"
+    ) != sha256_file(report):
+        owed.append(
+            (
+                ["cpt-supplemental"],
+                (
+                    "the CPT supplemental values were made from another report of"
+                    f" the CPT sheets than the one at {report} (the CPT traces were"
+                    " extracted again since): run `"
+                ),
+                "`",
+                (
+                    "the CPT supplemental values, made from another report of the"
+                    f" CPT sheets than the one at {report}"
+                ),
+            )
         )
     changed = {
         kind: statements.changed_settings(
@@ -1290,12 +1325,36 @@ def _made_together(
     }
     run_with_others = [kind for kind, names in changed.items() if names]
     if run_with_others:
-        names = sorted({name for each in changed.values() for name in each})
+        named = _stages_named(run_with_others)
+        were = "were" if len(run_with_others) > 1 else "was"
+        settings = ", ".join(
+            sorted({name for each in changed.values() for name in each})
+        )
+        owed.append(
+            (
+                run_with_others,
+                (
+                    f"{named} {were} run with other settings than those of the"
+                    f" configuration now ({settings}): run `"
+                ),
+                "` to extract with these, or set them back",
+                (
+                    f"{named}, run with other settings than those of the"
+                    f" configuration now ({settings})"
+                ),
+            )
+        )
+    if owed:
+        command = _extract_command([kind for kinds, *_ in owed for kind in kinds])
+        (_, before, after, _), *others = owed
         raise PipelineError(
-            f"{_stages_named(run_with_others)} {'were' if len(run_with_others) > 1 else 'was'}"
-            " run with other settings than those of the configuration now"
-            f" ({', '.join(names)}): run `{_extract_command(run_with_others)}` to"
-            " extract with these, or set them back"
+            f"{before}{command}{after}"
+            + (
+                ". The same command extracts again "
+                + "; and ".join(clause for *_, clause in others)
+                if others
+                else ""
+            )
         )
     return [
         of_the_index["git_commit"],
