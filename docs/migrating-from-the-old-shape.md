@@ -287,7 +287,8 @@ read.resolve_record(con, 2)
 
 `reports/record_summary.csv` has one row for each record of the source's
 catalog, with or without data: `availability` (`has data`, `merged`,
-`rejected`, `no data`), `source_status` (`listed`, `no longer listed`),
+`rejected`, `no data`), `source_status` (`listed`, `no longer listed`;
+empty for a record without data in a state of the catalog that is not known),
 what the record holds, the values chosen for it, its place names and model
 values, and the columns of the catalog. It replaces `metadata_summary.csv`;
 its columns have the names of the new database.

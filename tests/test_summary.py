@@ -474,6 +474,26 @@ def test_the_files_of_a_borehole_are_those_of_its_reading_tests_and_layers(
     }
 
 
+def test_a_record_whose_borehole_holds_only_a_hammer_efficiency_has_data(
+    made: Made,
+) -> None:
+    """A figure its file states is data of the record, as a CPT sheet's is."""
+    seven = made.record(7, source_type="BH")
+    made.extracted.borehole(seven, "PDF", efficiency=78.0, file="7_log.pdf")
+
+    table = made.summary()
+
+    assert _given(table.loc[7]) | {"record_id": None} == _given(table.loc[7]) | {
+        "record_id": None,
+        "availability": "has data",
+        "borehole_count": 1,
+        "sounding_count": 0,
+        "hammer_efficiency_percent": 78.0,
+        "source_files": "7_log.pdf",
+    }
+    assert "min_depth_m" not in _given(table.loc[7])
+
+
 DILATOMETER_READINGS = [
     (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
     (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
