@@ -533,6 +533,12 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `source_files` of `reports/record_summary.csv` names, for a borehole, the
+  files its SPT tests and its soil layers were taken from
+  (`borehole.spt_source_file`, `borehole.soil_source_file`) besides the
+  file of its reading, each file once. Where a borehole standing on its AGS
+  file took its tests or its layers from its PDF log, or from a file of a
+  record merged into it, the summary named only the AGS file.
 - `gex summary` gives a row to a record without data whatever its catalog
   says of it, as the build, which never reads such a record, did not refuse
   it: a state the package does not know gives an empty `source_status`, and

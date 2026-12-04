@@ -1473,8 +1473,11 @@ source lists the record still (empty for a record without data that the
 catalog gives a state the package does not know: the build reads no such
 record, and the summary is made all the same). The row also has what the record holds
 (`sounding_count`, `borehole_count`, `vs_profile_count`, `vp_profile_count`,
-`dilatometer_test_count`), the values chosen for its soundings, its place
-names and model values, and the columns of the catalog. A record that holds
+`dilatometer_test_count`), the values chosen for its soundings, the files
+its tests and those values were read from (`source_files`, each once; for a
+borehole also the files its SPT tests and its soil layers were taken from,
+which may be another file of the record or one of a record merged into it),
+its place names and model values, and the columns of the catalog. A record that holds
 nothing but a dilatometer test `has data`; the water level and the predrill
 depth of a dilatometer test are on its row of `dilatometer`, not in the
 summary. The reports of curation are in `reports/curation/`. The summary is

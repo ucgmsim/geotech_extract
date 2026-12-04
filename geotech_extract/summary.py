@@ -186,7 +186,9 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         The values beside a sounding are chosen among the sheets of the
         record (its soundings, and the sheets that state values and gave
         no trace) as the extraction chooses among the files of a record;
-        the files are those of its tests and of those sheets. What the
+        the files are those of its tests (for a borehole, also those its
+        tests and its layers were taken from) and of those sheets, each
+        once. What the
         sheet of a sounding states that curation left out is not among
         them.
 
@@ -339,14 +341,23 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
                         for column, of in _OF_THE_BOREHOLE.items()
                     }
                 )
+            # A borehole names, besides the file of its reading, the files
+            # its tests and its layers were taken from: another of the
+            # record's, or one of a record merged into it.
             files = [
-                str(test["source_file"])
+                str(file)
                 for test in (
                     *of_the_soundings,
                     *of_the_boreholes,
                     *of_the_profiles,
                     *of_the_dilatometers,
                 )
+                for file in (
+                    test["source_file"],
+                    test.get("spt_source_file"),
+                    test.get("soil_source_file"),
+                )
+                if file is not None
             ]
             if into is None:
                 files.extend(sheet.source_file for sheet in sheets.get(record_id, []))

@@ -435,6 +435,45 @@ def test_a_record_the_build_never_read_has_a_row_whatever_the_index_says_of_it(
         assert _given(table.loc[number])["latitude"] == -43.5
 
 
+def test_the_files_of_a_borehole_are_those_of_its_reading_tests_and_layers(
+    made: Made,
+) -> None:
+    """Record 7's AGS file has layers and no test, its PDF log the tests.
+
+    Record 8's AGS file has tests and no layer; record 9's has the same
+    tests and the layers, and is merged into 8: the layers of 8's borehole
+    are those of 9's file, which is named with the record that holds them.
+    """
+    seven = made.record(7, source_type="BH")
+    made.extracted.borehole(seven, "AGS", layers=[(0.0, 2.0, ["sand"])], file="7.ags")
+    made.extracted.borehole(
+        seven, "PDF", tests=[(1.5, "12"), (3.0, "20")], file="7_log.pdf"
+    )
+    eight = made.record(8, source_type="BH")
+    made.extracted.borehole(eight, "AGS", tests=[(1.5, "9"), (3.0, "11")], file="8.ags")
+    nine = made.record(9, source_type="BH")
+    made.extracted.borehole(
+        nine,
+        "AGS",
+        tests=[(1.5, "9"), (3.0, "11")],
+        layers=[(0.0, 2.0, ["sand"])],
+        file="9.ags",
+    )
+
+    table = made.summary()
+
+    assert table["availability"].to_dict() == {
+        7: "has data",
+        8: "has data",
+        9: "merged",
+    }
+    assert table["source_files"].fillna("").to_dict() == {
+        7: "7.ags; 7_log.pdf",
+        8: "8.ags; 9.ags",
+        9: "",
+    }
+
+
 DILATOMETER_READINGS = [
     (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
     (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),
