@@ -1346,6 +1346,16 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- Each stage of `gex extract` states, when it ends, what its results were
+  made from, in `results/statements/<stage>.json`: when it began and ended,
+  the SHA-256 of the record index it read, the sync's last run that ended
+  done where the files are a sync's mirror, the settings it was run with
+  (its sections of `[parameters]`), the version and commit of the package,
+  and, for `cpt-supplemental`, the SHA-256 of the `results/cpt_sheets.csv`
+  it read. A stage removes its statement when it begins and writes it last,
+  so a stage that stops leaves none. A stage whose record index changed
+  while it ran fails and states nothing. Nothing else that a stage writes
+  changes.
 - `gex vs30 <workspace>`, an optional step, estimates Vs30 for every
   sounding of `curated.db` and every borehole with SPT tests: by seven
   published correlations of CPT to Vs and two of SPT to Vs (those of

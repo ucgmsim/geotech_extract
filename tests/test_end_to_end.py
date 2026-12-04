@@ -18,6 +18,7 @@ from geotech_extract.config import load_config, load_defaults
 from geotech_extract.db import schema
 from geotech_extract.dilatometer import setup as dilatometer_setup
 from geotech_extract.errors import PipelineError
+from geotech_extract.fileio import sha256_file
 from geotech_extract.pipeline import Layout
 from geotech_extract.vs30 import inputs as vs30_inputs
 from geotech_extract.vs30 import run as vs30_run
@@ -151,6 +152,21 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stag
         "records",
     ]
     assert _names(layout.spt_results_dir) == ["ags", "complete", "pdf"]
+    # Each stage ended, and states what its results were made from.
+    stated = {
+        kind: json.loads(layout.statement(kind).read_text(encoding="utf-8"))
+        for kind in pipeline.EXTRACT_KINDS
+    }
+    assert _names(layout.statement("spt").parent) == sorted(
+        f"{kind}.json" for kind in pipeline.EXTRACT_KINDS
+    )
+    assert {each["record_index_sha256"] for each in stated.values()} == {
+        sha256_file(layout.record_index)
+    }
+    assert stated["cpt-supplemental"]["cpt_sheets_sha256"] == sha256_file(
+        layout.cpt_sheets
+    )
+    assert [each["source"] for each in stated.values()] == [[]] * 5
 
 
 @pytest.mark.parametrize("fault", ["a record listed twice", "a record gone"])

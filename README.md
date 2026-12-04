@@ -709,6 +709,20 @@ one, and among equals the first). What the tables report beside a reading is in 
 database. `gex curate` keeps each test once under the record that stands
 (see "What curation decides").
 
+Each stage of `gex extract` states, when it ends, what its results were
+made from, in `results/statements/<stage>.json` (`cpt-traces.json`,
+`cpt-supplemental.json`, `spt.json`, `velocity.json`, `dilatometer.json`):
+when it began and ended (UTC); the SHA-256 of the record index it read;
+`source`, the state of the files where they are the mirror of a sync (the
+sync's folder and its last run that ended done; empty for a plain folder);
+`parameters`, the settings it was run with (its sections of
+`[parameters]`: `cpt`, `borehole` or `velocity`; none for the other
+three); the version and commit of the package; and, for
+`cpt-supplemental`, the SHA-256 of the `results/cpt_sheets.csv` it read. A
+stage removes its statement when it begins, so a stage that stops leaves
+none. A stage whose record index is another file when it ends than when it
+began fails, and states nothing.
+
 ## Keeping a mirror of NZGD
 
 `gex sync run` lists every record of NZGD, with its files, through NZGD's

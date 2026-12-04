@@ -1,4 +1,5 @@
 import contextlib
+import itertools
 import json
 import os
 import shutil
@@ -87,6 +88,9 @@ def test_layout_keeps_everything_inside_the_workspace(workspace: Workspace) -> N
         dilatometer / "dilatometer_as_reported.csv"
     )
     assert layout.dilatometer_sheets == dilatometer / "dilatometer_sheets.csv"
+    statements = root / "results" / "statements"
+    for kind in pipeline.EXTRACT_KINDS:
+        assert layout.statement(kind) == statements / f"{kind}.json"
     # Nothing of the old shape has a place, nor the stores of the borehole
     # stage that fed it.
     for gone in (
@@ -719,6 +723,11 @@ def test_a_kind_of_extraction_clears_what_it_declares_and_nothing_else(
         for name in (*stage.emptied, *stage.removed)
     }
     for kind in pipeline.EXTRACT_KINDS:
+        # Its statement first: whatever else of it is there, a stage that
+        # has begun has not ended.
+        for each in pipeline.EXTRACT_KINDS:
+            layout.statement(each).parent.mkdir(parents=True, exist_ok=True)
+            layout.statement(each).write_text("{}")
         for name, place in places.items():
             if name in ("cpt_trace_dir", "failed_cpt_trace_dir", "supplemental_dir"):
                 place.mkdir(parents=True, exist_ok=True)
@@ -742,6 +751,9 @@ def test_a_kind_of_extraction_clears_what_it_declares_and_nothing_else(
                 assert place.exists(), (kind, name)
                 if place.is_dir():
                     assert list(place.iterdir()), (kind, name)
+        assert [
+            each for each in pipeline.EXTRACT_KINDS if layout.statement(each).exists()
+        ] == [each for each in pipeline.EXTRACT_KINDS if each != kind]
 
 
 def test_the_dilatometer_tests_are_extracted_into_their_own_folder(
@@ -807,6 +819,201 @@ def test_extract_checks_its_parameters_before_doing_any_work(
         ConfigError, match=r"parameters\.cpt\.min_num_data_points_per_column is missing"
     ):
         pipeline.extract(workspace, broken)
+
+
+# What each stage's results were made from.
+
+_DONE_BY = {
+    "cpt-traces": "geotech_extract.cpt.run.extract_traces",
+    "cpt-supplemental": (
+        "geotech_extract.cpt.supplemental_run.extract_supplemental_values"
+    ),
+    "spt": "geotech_extract.borehole.run.mine_boreholes",
+    "velocity": "geotech_extract.velocity.run.extract_velocity_profiles",
+    "dilatometer": "geotech_extract.dilatometer.run.extract_dilatometer_tests",
+}
+"""The function that does the work of each stage."""
+
+_SETTINGS_OF = {
+    "cpt-traces": ("cpt",),
+    "cpt-supplemental": (),
+    "spt": ("borehole",),
+    "velocity": ("velocity",),
+    "dilatometer": (),
+}
+"""The sections of the parameters that each stage is run with."""
+
+
+def _ready_for_every_stage(workspace: Workspace) -> Layout:
+    """Give a workspace an index of one record, its file and a CPT report."""
+    layout = _one_cpt_record(workspace)
+    layout.cpt_sheets.write_text("nzgd_id,file_name,sheet_name,outcome\n")
+    return layout
+
+
+def _a_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the clock tick a second at each reading, from 2026-12-05T00:00:00Z."""
+    from geotech_extract import provenance, times
+
+    seconds = itertools.count(times.utc_seconds("2026-12-05T00:00:00Z"))
+    monkeypatch.setattr(provenance, "utc_now", lambda: times.utc_text(next(seconds)))
+
+
+@pytest.mark.parametrize("kind", pipeline.EXTRACT_KINDS)
+def test_a_stage_that_ends_states_what_its_results_were_made_from(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from geotech_extract import provenance
+    from geotech_extract.fileio import sha256_file
+
+    layout = _ready_for_every_stage(workspace)
+    monkeypatch.setattr(_DONE_BY[kind], lambda *arguments, **options: None)
+    monkeypatch.setattr(provenance, "code_commit", lambda: "c" * 40)
+    _a_clock(monkeypatch)
+
+    pipeline.extract(workspace, config(), only=[kind])
+
+    stated = json.loads(layout.statement(kind).read_text(encoding="utf-8"))
+    read = (
+        {"cpt_sheets_sha256": sha256_file(layout.cpt_sheets)}
+        if kind == "cpt-supplemental"
+        else {}
+    )
+    assert stated == {
+        "stage": kind,
+        "started_at": "2026-12-05T00:00:00Z",
+        "ended_at": "2026-12-05T00:00:01Z",
+        "record_index_sha256": sha256_file(layout.record_index),
+        # The files are a plain folder, not a sync's mirror.
+        "source": [],
+        "parameters": {
+            section: load_defaults()["parameters"][section]
+            for section in _SETTINGS_OF[kind]
+        },
+        "package_version": geotech_extract.__version__,
+        "git_commit": "c" * 40,
+        **read,
+    }
+    assert [each.name for each in layout.statement(kind).parent.iterdir()] == [
+        f"{kind}.json"
+    ]
+
+
+@pytest.mark.parametrize("kind", pipeline.EXTRACT_KINDS)
+def test_a_stage_that_stops_leaves_no_statement(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """Not that of the run before either: a statement says that its stage ended."""
+    layout = _ready_for_every_stage(workspace)
+    layout.statement(kind).parent.mkdir(parents=True)
+    layout.statement(kind).write_text("{}")
+
+    def stop(*arguments: object, **options: object) -> None:
+        raise RuntimeError("the stage stopped")
+
+    monkeypatch.setattr(_DONE_BY[kind], stop)
+
+    with pytest.raises(RuntimeError, match="the stage stopped"):
+        pipeline.extract(workspace, config(), only=[kind])
+
+    assert list(layout.statement(kind).parent.iterdir()) == []
+
+
+def test_a_stage_whose_record_index_changes_while_it_runs_fails_and_says_so(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = _ready_for_every_stage(workspace)
+
+    def index_again(index: Path, *arguments: object, **options: object) -> None:
+        pd.DataFrame({"nzgd_id": [1, 2], "Type": ["SCP", "SCP"]}).to_csv(
+            index, index=False
+        )
+
+    monkeypatch.setattr(_DONE_BY["velocity"], index_again)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.extract(workspace, config(), only=["velocity"])
+
+    assert str(raised.value) == (
+        f"the record index at {layout.record_index} changed while the stage "
+        "velocity ran, so its results are of no one index: run `gex extract` again"
+    )
+    assert not layout.statement("velocity").exists()
+
+
+def _a_mirror_under_a_root(workspace: Workspace) -> tuple[RunConfig, Path]:
+    """Give a workspace a source under a root: a mirror of one CPT record.
+
+    Returns
+    -------
+    tuple of RunConfig and Path
+        The configuration, and the sync's folder under the root.
+    """
+    (workspace.root / "data").mkdir()
+    with_root = config(source={"root": "data"})
+    sync = source_layout(workspace, with_root)
+    sync.create()
+    (sync.mirror / "1").mkdir()
+    (sync.mirror / "1" / "CPT_1_Raw01.csv").write_text("Predrill,0.5\n")
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"nzgd_id": [1], "Type": ["SCP"]}).to_csv(
+        layout.record_index, index=False
+    )
+    return with_root, sync.root
+
+
+def test_a_stage_that_reads_a_sync_s_mirror_states_the_sync_s_last_run_done(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mirror is as that run left it: a run planned only, a verify or a run
+    not yet at its apply move no file of it."""
+    from geotech_extract.sync import model as sync_model
+    from geotech_extract.sync.layout import SourceLayout
+    from geotech_extract.sync.store import Store
+
+    with_root, root = _a_mirror_under_a_root(workspace)
+    sync = SourceLayout(root)
+    monkeypatch.setattr(_DONE_BY["velocity"], lambda *arguments, **options: None)
+
+    pipeline.extract(workspace, with_root, only=["velocity"])
+    stated = json.loads(Layout(workspace).statement("velocity").read_text())
+    # A mirror with no store has no run.
+    assert stated["source"] == [{"sync": str(root.resolve()), "last_run": None}]
+
+    with Store(sync.store) as store:
+        done = store.begin_run(
+            sync_model.KIND_RUN, "1.2.3", "2026-12-01T00:00:00Z", types=("CPT",)
+        )
+        store.end_run(done.run_id, sync_model.DONE, "2026-12-01T01:00:00Z")
+        planned = store.begin_run(
+            sync_model.KIND_RUN, "1.2.3", "2026-12-02T00:00:00Z", types=("CPT",)
+        )
+        store.end_run(planned.run_id, sync_model.PLANNED, "2026-12-02T01:00:00Z")
+        verify = store.begin_run(
+            sync_model.KIND_VERIFY, "1.2.3", "2026-12-03T00:00:00Z", types=("CPT",)
+        )
+        store.end_run(verify.run_id, sync_model.DONE, "2026-12-03T01:00:00Z")
+        fetching = store.begin_run(
+            sync_model.KIND_RUN, "1.2.3", "2026-12-04T00:00:00Z", types=("CPT",)
+        )
+        for phase in (sync_model.COMPARE, sync_model.PLAN, sync_model.FETCH):
+            store.set_phase(fetching.run_id, phase)
+
+    pipeline.extract(workspace, with_root, only=["velocity"])
+
+    stated = json.loads(Layout(workspace).statement("velocity").read_text())
+    assert stated["source"] == [
+        {
+            "sync": str(root.resolve()),
+            "last_run": {
+                "run_id": done.run_id,
+                "kind": "run",
+                "started_at": "2026-12-01T00:00:00Z",
+                "ended_at": "2026-12-01T01:00:00Z",
+            },
+        }
+    ]
 
 
 def test_a_borehole_run_empties_the_results_of_an_earlier_run(

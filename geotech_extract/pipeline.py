@@ -6,14 +6,16 @@ each step: it pulls in large libraries, and the record index needs the
 optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
+import contextlib
+import functools
 import math
 import shutil
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from geotech_extract import parameters
+from geotech_extract import parameters, statements
 from geotech_extract.config import ConfigError, RunConfig
 from geotech_extract.errors import PipelineError
 from geotech_extract.logs import say
@@ -28,6 +30,7 @@ from geotech_extract.source_places import (
     source_files_dir,
 )
 from geotech_extract.sql import connect_read_only
+from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.workspace import Workspace
 
 
@@ -53,6 +56,12 @@ class _Stage:
         without it names it by, in the order a build looks for them.
     owed : str
         The command that a build refused without them is told to run.
+    settings : tuple[str, ...]
+        The sections of ``config.parameters`` it is run with, which its
+        statement states.
+    read : tuple[str, ...]
+        The results of an earlier stage that it reads, which its statement
+        states by their SHA-256.
     """
 
     kind: str
@@ -61,6 +70,8 @@ class _Stage:
     removed: tuple[str, ...] = ()
     needed: tuple[tuple[str, str], ...] = ()
     owed: str = "gex extract"
+    settings: tuple[str, ...] = ()
+    read: tuple[str, ...] = ()
 
 
 _STAGES = (
@@ -76,6 +87,7 @@ _STAGES = (
             ("cpt_trace_dir", "the CPT traces"),
             ("cpt_sheets", "the report of the CPT sheets"),
         ),
+        settings=("cpt",),
     ),
     _Stage(
         "cpt-supplemental",
@@ -84,6 +96,9 @@ _STAGES = (
             ("supplemental_values", "the CPT supplemental values"),
             ("supplemental_findings", "the findings of the CPT supplemental values"),
         ),
+        # The choice among the files of a record takes the files its trace
+        # was read from, and where each trace ends.
+        read=("cpt_sheets",),
     ),
     # A record gets a result only if a file of it gives a report, so what an
     # earlier run wrote must not stay; the folder is there also where no file
@@ -110,6 +125,7 @@ _STAGES = (
             ),
             ("spt_ags_groundwater", "the report of water readings"),
         ),
+        settings=("borehole",),
     ),
     # Both files are written when the search ends, so those of an earlier run
     # must not outlive a run that stops before then.
@@ -120,6 +136,7 @@ _STAGES = (
             ("velocity_columns", "the report of velocity columns"),
             ("velocity_measurements", "the velocity readings"),
         ),
+        settings=("velocity",),
     ),
     # The files are written when the search ends, so those of an earlier run
     # must not outlive a run that stops before then. A workspace extracted
@@ -446,6 +463,22 @@ class Layout:
         """
         return self.workspace.results_dir / "dilatometer" / "dilatometer_sheets.csv"
 
+    def statement(self, stage: str) -> Path:
+        """Where a step states what its results were made from, when it ends.
+
+        Parameters
+        ----------
+        stage : str
+            The kind of extraction, as ``gex extract --only`` names it.
+
+        Returns
+        -------
+        Path
+            ``results/statements/<stage>.json``: there only if the step
+            ended (:mod:`geotech_extract.statements`).
+        """
+        return self.workspace.results_dir / "statements" / f"{stage}.json"
+
     @property
     def as_extracted_db(self) -> Path:
         """The database of the new shape that holds every reading of every file.
@@ -636,10 +669,13 @@ def _clear(layout: Layout, kind: str) -> None:
     layout : Layout
         The places of the workspace's files.
     kind : str
-        The kind of extraction: its folders are emptied (:func:`_empty_folder`)
-        and made anew, and its files removed, as :data:`_STAGES` declares.
+        The kind of extraction: its statement is removed first, then its
+        folders are emptied (:func:`_empty_folder`) and made anew, and its
+        files removed, as :data:`_STAGES` declares.
     """
     stage = _STAGE[kind]
+    # A stage that has begun has not ended, whatever of it is there.
+    layout.statement(kind).unlink(missing_ok=True)
     for name in stage.emptied:
         _empty_folder(getattr(layout, name))
     for name in stage.made:
@@ -781,7 +817,11 @@ def extract(
     """Extract data from the source files of every record in the index.
 
     Each kind of extraction replaces whatever an earlier run of that kind
-    left in the workspace.
+    left in the workspace. When it ends it states what its results were
+    made from (:meth:`Layout.statement`, :mod:`geotech_extract.statements`):
+    the record index, the state of the source where it is a sync's mirror,
+    its settings, the code, and the results of an earlier kind it read. A
+    kind that stops leaves no statement.
 
     Parameters
     ----------
@@ -806,7 +846,9 @@ def extract(
     PipelineError
         If there is no record index, no record of the index has a folder of
         source files, or the supplemental values are asked for and the CPT
-        traces of the workspace have not been extracted.
+        traces of the workspace have not been extracted; or if the record
+        index changed while a kind ran (it then states nothing), or the store
+        of the sync whose mirror the files are cannot be read.
     """
     wanted = set(only or EXTRACT_KINDS)
     unknown = sorted(wanted - set(EXTRACT_KINDS))
@@ -823,20 +865,24 @@ def extract(
     _require(layout.record_index, "the record index", "gex index")
     _require_source_files(layout.record_index, source_dir)
     worker_option = {} if workers is None else {"workers": workers}
+    stating = functools.partial(
+        _stating, layout, config, statements.syncs_of_the_files(workspace, config)
+    )
 
     if "cpt-traces" in wanted:
         from geotech_extract.cpt.run import extract_traces
 
         _clear(layout, "cpt-traces")
-        extract_traces(
-            layout.record_index,
-            source_dir,
-            layout.cpt_trace_dir,
-            layout.failed_cpt_trace_dir,
-            layout.cpt_sheets,
-            cpt,
-            **worker_option,
-        )
+        with stating("cpt-traces"):
+            extract_traces(
+                layout.record_index,
+                source_dir,
+                layout.cpt_trace_dir,
+                layout.failed_cpt_trace_dir,
+                layout.cpt_sheets,
+                cpt,
+                **worker_option,
+            )
 
     if "cpt-supplemental" in wanted:
         from geotech_extract.cpt.supplemental_run import extract_supplemental_values
@@ -849,62 +895,113 @@ def extract(
             "gex extract --only cpt-traces",
         )
         _clear(layout, "cpt-supplemental")
-        extract_supplemental_values(
-            layout.record_index,
-            source_dir,
-            layout.cpt_sheets,
-            layout.supplemental_values,
-            layout.supplemental_findings,
-            layout.supplemental_record_values,
-            layout.supplemental_unread,
-            **worker_option,
-        )
+        with stating("cpt-supplemental"):
+            extract_supplemental_values(
+                layout.record_index,
+                source_dir,
+                layout.cpt_sheets,
+                layout.supplemental_values,
+                layout.supplemental_findings,
+                layout.supplemental_record_values,
+                layout.supplemental_unread,
+                **worker_option,
+            )
 
     if "spt" in wanted:
         from geotech_extract.borehole.run import mine_boreholes
 
         _clear(layout, "spt")
-        mine_boreholes(
-            layout.record_index,
-            source_dir,
-            layout.spt_results_dir,
-            layout.spt_ags_log,
-            layout.spt_ags_warnings_dir,
-            layout.spt_ags_groundwater,
-            layout.spt_ags_increments,
-            layout.spt_pdf_pages,
-            borehole,
-            **worker_option,
-        )
-        layout.spt_results_complete.write_text("the borehole stage ended\n")
+        with stating("spt"):
+            mine_boreholes(
+                layout.record_index,
+                source_dir,
+                layout.spt_results_dir,
+                layout.spt_ags_log,
+                layout.spt_ags_warnings_dir,
+                layout.spt_ags_groundwater,
+                layout.spt_ags_increments,
+                layout.spt_pdf_pages,
+                borehole,
+                **worker_option,
+            )
+            layout.spt_results_complete.write_text("the borehole stage ended\n")
 
     if "velocity" in wanted:
         from geotech_extract.velocity.run import extract_velocity_profiles
 
         _clear(layout, "velocity")
-        extract_velocity_profiles(
-            layout.record_index,
-            source_dir,
-            layout.velocity_columns,
-            layout.velocity_measurements,
-            velocity,
-            **worker_option,
-        )
+        with stating("velocity"):
+            extract_velocity_profiles(
+                layout.record_index,
+                source_dir,
+                layout.velocity_columns,
+                layout.velocity_measurements,
+                velocity,
+                **worker_option,
+            )
 
     if "dilatometer" in wanted:
         from geotech_extract.dilatometer import run as dilatometer
 
         _clear(layout, "dilatometer")
-        dilatometer.extract_dilatometer_tests(
-            layout.record_index,
-            source_dir,
-            layout.dilatometer_tests,
-            layout.dilatometer_readings,
-            layout.dilatometer_findings,
-            layout.dilatometer_as_reported,
-            layout.dilatometer_sheets,
-            **worker_option,
-        )
+        with stating("dilatometer"):
+            dilatometer.extract_dilatometer_tests(
+                layout.record_index,
+                source_dir,
+                layout.dilatometer_tests,
+                layout.dilatometer_readings,
+                layout.dilatometer_findings,
+                layout.dilatometer_as_reported,
+                layout.dilatometer_sheets,
+                **worker_option,
+            )
+
+
+@contextlib.contextmanager
+def _stating(
+    layout: Layout, config: RunConfig, syncs: Sequence[SourceLayout], kind: str
+) -> Generator[None]:
+    """Run a kind of extraction, and state what its results were made from if it ends.
+
+    Parameters
+    ----------
+    layout : Layout
+        The places of the workspace's files.
+    config : RunConfig
+        The configuration it is run with.
+    syncs : Sequence[SourceLayout]
+        The syncs whose mirror the source files are
+        (:func:`~geotech_extract.statements.syncs_of_the_files`).
+    kind : str
+        The kind of extraction; its statement was removed when it was
+        cleared (:func:`_clear`).
+
+    Yields
+    ------
+    None
+        Control, for the work of the kind. Where it raises, nothing is
+        stated.
+
+    Raises
+    ------
+    PipelineError
+        If the record index is another file when the kind ends than when it
+        began, or the store of a sync cannot be read.
+    """
+    stage = _STAGE[kind]
+    begun = statements.begin(
+        layout.record_index,
+        syncs,
+        {name: getattr(layout, name) for name in stage.read},
+    )
+    yield
+    statements.end(
+        begun,
+        layout.record_index,
+        layout.statement(kind),
+        kind,
+        {section: config.parameters[section] for section in stage.settings},
+    )
 
 
 def build_databases(
