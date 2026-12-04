@@ -533,6 +533,17 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- In an AGS file that logs several boreholes, a group (the SPTs, the
+  geology, the diameters of the hole or of its casing) that names one
+  borehole gives the record its rows only if that borehole is the
+  record's: a group that names only another borehole, or any one where the
+  record's borehole was not found, gives nothing, with the warning a group
+  of several boreholes gives (`warning_no_match` in the log). It was taken
+  whole. A file that names one borehole in all is read as before. On the
+  mirror's AGS files one record is reached, 127862, whose SPT group names
+  only the file's other borehole; its tests, which have no count, were
+  already left out, so nothing stored changes: its log row and its
+  warnings say so now.
 - A layer that an AGS file writes twice, in two GEOL rows of the borehole
   with the same top, the same bottom and the same words, is one layer: it
   is stored once, with its soil types and its terms of density once. It

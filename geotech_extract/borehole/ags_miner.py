@@ -661,7 +661,9 @@ def _filter_by_investigation(
         Returns empty DataFrame if:
         - No match found in InvestigationId, OR
         - Matched location ID doesn't exist in this table
-        Returns original DataFrame if only one location ID exists (no filtering needed).
+        Returns the original DataFrame where the table names one location
+        ID and the file names only one, or the table's one ID is the
+        matched one; a table that names one other ID gives an empty one.
     """
     location_id_col = location_column(df)
     if not location_id_col:
@@ -675,9 +677,17 @@ def _filter_by_investigation(
         }
     )
 
-    # If only one location ID exists, no filtering needed
+    # A group that names one borehole, in a file that names only one, needs
+    # no filtering. Where the file names several, a group that names one is
+    # taken whole only if that one is the record's borehole; one that names
+    # another borehole, or a file whose borehole was not found, gives
+    # nothing, as a group of several boreholes does.
     if len(unique_loca_ids) <= 1:
-        return df
+        if not unique_loca_ids or diagnostics is None or not diagnostics.has_multiple:
+            return df
+        matched = diagnostics.matched_loca_id
+        if matched and unique_loca_ids[0].upper() == matched.strip().upper():
+            return df
 
     # Use the matched location ID from diagnostics if available
     matched_loca_id = diagnostics.matched_loca_id if diagnostics else None

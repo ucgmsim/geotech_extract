@@ -316,6 +316,63 @@ def test_another_boreholes_readings_are_not_used_and_do_not_change_the_log(
     ]
 
 
+def _two_holes_file(path: Path, spt_hole: str, diameter_hole: str) -> Path:
+    """Write a file that logs BH1 and HA1; its SPTs and diameter name one hole."""
+    lines = (
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+        '"UNIT","","m","m",""',
+        '"TYPE","ID","2DP","2DP","X"',
+        '"DATA","BH1","0.00","3.00","Firm SILT"',
+        '"DATA","HA1","0.00","1.00","Loose SAND"',
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_MAIN","ISPT_NVAL"',
+        '"UNIT","","m","",""',
+        '"TYPE","ID","2DP","X","X"',
+        f'"DATA","{spt_hole}","1.50","12","12"',
+        f'"DATA","{spt_hole}","3.00","18","18"',
+        '"GROUP","HDIA"',
+        '"HEADING","LOCA_ID","HDIA_DPTH","HDIA_DIAM"',
+        '"UNIT","","m","mm"',
+        '"TYPE","ID","2DP","0DP"',
+        f'"DATA","{diameter_hole}","3.00","100"',
+        "",
+    )
+    path.write_bytes("\r\n".join(lines).encode("ascii"))
+    return path
+
+
+def test_a_group_that_names_only_another_borehole_gives_the_record_nothing(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The record is HA1, a hand auger beside BH1. The SPTs and the diameter
+    # of the file are BH1's alone.
+    ags_file = _two_holes_file(tmp_path / "Borehole_7.ags", "BH1", "BH1")
+
+    with pytest.warns(UserWarning, match="not found in this table"):
+        result = ags_miner.process_borehole(
+            RECORD, ags_file, _naming("HA1"), default_parameters
+        )
+
+    assert result.log_row["matched_LOCA_ID"] == "HA1"
+    assert result.report.spt_measurements.empty
+    assert result.report.extracted_diameter is None
+    assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
+
+
+def test_a_group_that_names_only_the_records_borehole_is_taken_whole(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    ags_file = _two_holes_file(tmp_path / "Borehole_7.ags", "HA1", "HA1")
+
+    result = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("HA1"), default_parameters
+    )
+
+    assert result.report.spt_measurements["Depth"].tolist() == ["1.50", "3.00"]
+    assert result.report.extracted_diameter == 100.0
+
+
 def test_mining_writes_every_reading_to_the_groundwater_report(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
