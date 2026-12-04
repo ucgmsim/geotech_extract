@@ -909,8 +909,9 @@ as the run got: how the run ended (done, or stopped, where and why) and
 what the next run does; the counts of records NZGD gave (and of each
 configured type); a summary of the plan, with how much of it was carried
 out; the safeguards let through; **What left NZGD** (records no longer
-listed, first missed, that answer but are not listed, that left the
-configured types, listed again; each file archived as no longer listed or
+listed, first missed, that answer but are not listed, refused but not
+listed while the key is accepted, that left the configured types, listed
+again; each file archived as no longer listed or
 flagged deleted, with its place in the archive; the archive's manifest);
 the files fetched, those not fetched and why, and what the checks against
 the file store found; the catalog; and every event of the run (a file
@@ -928,11 +929,12 @@ listing lacks is asked for directly: if NZGD does not give it, it is
 first missed, and when a run before missed it too, it is no longer
 listed. One that NZGD still gives is kept as known (its files as they
 are), and the plan's safeguards name it, since the listing may then be
-wrong. So is one that NZGD refuses (401, 403) when asked for directly
-while it answers the count: that record is refused, not the key. Such a
-record costs two requests a run, and stops each run at its plan, its
-files kept, until `--allow-large-plan` lets it through, for as long as it
-is refused; a key refused for the count too stops the run. If more known
+wrong. One that NZGD refuses (401, 403) when asked for directly while
+it answers the count is refused itself, not the key: it is kept as known
+too, its files as they are, and the reports name it under a heading of its
+own, but it puts the listing in no doubt and trips no safeguard; it costs
+two requests a run (the record and the count) for as long as NZGD refuses
+it. A key refused for the count too stops the run. If more known
 records are missing from the listing than `max_records_gone`, the run is
 ended before it asks for any (the listing is in doubt): if that many
 records have truly left NZGD, raise

@@ -702,7 +702,9 @@ def test_a_missing_record_refused_while_the_count_answers_is_kept_and_named(
     tmp_path: Path, status: int
 ) -> None:
     # The review's sync-data 4: one record missing from the listing that the
-    # API refuses when asked for directly, while the key lists and counts.
+    # API refuses when asked for directly, while the key lists and counts;
+    # beside it one that answers. Each is named apart, and only the one that
+    # answers trips the safeguard of records that answer (fix round 1, R1).
     site = _site(tmp_path, [record(n, "BH") for n in range(1, 3)])
     for n, body in LISTING_OF_NOTHING.items():
         site.fake.answer(n, 200, body=body)
@@ -722,17 +724,25 @@ def test_a_missing_record_refused_while_the_count_answers_is_kept_and_named(
         events = [
             (kind, record_id, words)
             for _, kind, record_id, _, words in store.events(1)
-            if kind == common.EVENT_ANSWERS_UNLISTED
+            if kind in (common.EVENT_ANSWERS_UNLISTED, common.EVENT_REFUSED_UNLISTED)
         ]
-    assert [record_id for _, record_id, _ in events] == [1, 2]
-    assert f"it is refused ({status}) while the key is accepted" in events[0][2]
+    assert [(kind, record_id) for kind, record_id, _ in events] == [
+        (common.EVENT_REFUSED_UNLISTED, 1),
+        (common.EVENT_ANSWERS_UNLISTED, 2),
+    ]
+    assert (
+        f"asked for directly it is refused ({status}) while the key is accepted"
+        " (the count answers)" in events[0][2]
+    )
     assert "refused" not in events[1][2]
     assert site.plan() == []
+    report = site.report()
     assert (
         "this plan would be stopped: known records missing from the listing that"
-        " answer when asked for directly: 2 (1, 2); the listing may be wrong"
-        in _flat(site.report())
+        " answer when asked for directly: 1 (2); the listing may be wrong"
+        in _flat(report)
     )
+    assert "Records refused but not listed, the key accepted (1):\n  1\n" in report
 
 
 def _times_aside(text: str) -> str:

@@ -777,6 +777,22 @@ def test_a_miss_is_noted_and_read(tmp_path: Path) -> None:
         assert store.misses(run.run_id) == {3: False, 5: True}
 
 
+def test_a_miss_and_its_event_are_noted_together_or_not_at_all(tmp_path: Path) -> None:
+    # Fix round 1 (R1): a record refused is told from one that answers by its
+    # event, so the two must never be kept apart (a stop between them).
+    with Store(tmp_path / "sync.sqlite") as store:
+        run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
+
+        store.note_miss(run.run_id, 5, True, event=("refused", "made up", NOW))
+        with pytest.raises(StoreError, match="cannot note that run 1 missed record 6"):
+            store.note_miss(run.run_id, 6, True, event=("refused", "made up", "noon"))
+
+        assert store.misses(run.run_id) == {5: True}
+        assert [
+            (kind, record_id, words) for _, kind, record_id, _, words in store.events(1)
+        ] == [("refused", 5, "made up")]
+
+
 def test_a_miss_of_a_record_the_store_does_not_know_is_noted(tmp_path: Path) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("run", "1.2.3", NOW, types=TYPES)

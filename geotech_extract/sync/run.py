@@ -31,10 +31,12 @@ nothing. Without ``--plan-only``, once the run is known, staging is swept
    directly and the answer noted, unless the run noted it before. If more
    are missing than ``source.sync.max_records_gone``, none is asked: the
    listing is in doubt, and the run is ended (see below). One that still
-   answers is kept as known, with the event ``common.EVENT_ANSWERS_UNLISTED``;
-   so is one the API refuses (401, 403) while it answers the count
-   (``NzgdApi.record_exists``: the record refused, not the key), the event's
-   words saying so.
+   answers is kept as known, with the event ``common.EVENT_ANSWERS_UNLISTED``,
+   and the plan's safeguards name it. One the API refuses (401, 403) while it
+   answers the count (``NzgdApi.record_exists``: the record refused, not the
+   key) is kept as known too, with the event
+   ``common.EVENT_REFUSED_UNLISTED``, and trips no safeguard: the reports name
+   it apart. Each event is noted with the record's miss, in one transaction.
    Then the listing is compared with the store and the mirror
    (:func:`~geotech_extract.sync.compare.compare`).
 3. ``PLAN``: the plan is stored, and written to ``plan.tsv`` beside
@@ -549,8 +551,10 @@ class _Running:
         """Ask for each known record the listing lacks, unless the run did.
 
         One that answers is noted, and kept as known: the plan's safeguards
-        name it. So is one the API refuses while the key is accepted
-        (``client.RecordRefused``), its event saying it was refused.
+        name it. One the API refuses while the key is accepted
+        (``client.RecordRefused``) is noted, and kept as known, with an event
+        of its own kind (``common.EVENT_REFUSED_UNLISTED``), noted with its
+        miss: it trips no safeguard.
 
         Raises
         ------
@@ -585,29 +589,28 @@ class _Running:
                 answered = self.client().record_exists(record_id)
             except RecordRefused as refusal:
                 answered, refused = True, refusal.status
-            self.store.note_miss(run_id, record_id, answered)
+            event = None
             said = "answered" if answered else "did not answer"
             if refused is not None:
                 said = f"was refused ({refused}) while the key is accepted"
+                words = (
+                    "known as listed, it is not in the listing, and asked for"
+                    f" directly it is refused ({refused}) while the key is accepted"
+                    " (the count answers): it is kept as known, its files as they"
+                    " are, and the reports name it; it trips no safeguard"
+                )
+                event = (common.EVENT_REFUSED_UNLISTED, words, self.now())
+            elif answered:
+                words = (
+                    "known as listed, it is not in the listing, yet answers when"
+                    " asked for directly: it is kept as known, its files as they"
+                    " are, and the plan's safeguards name it"
+                )
+                event = (common.EVENT_ANSWERS_UNLISTED, words, self.now())
+            self.store.note_miss(run_id, record_id, answered, event=event)
             _log.info(
                 "record %d is not in the listing; asked for, it %s", record_id, said
             )
-            if answered:
-                how = "yet answers when asked for directly"
-                if refused is not None:
-                    how = (
-                        f"and asked for directly it is refused ({refused}) while the"
-                        " key is accepted (the count answers)"
-                    )
-                self.store.add_event(
-                    run_id,
-                    common.EVENT_ANSWERS_UNLISTED,
-                    f"known as listed, it is not in the listing, {how}: it is kept"
-                    " as known, its files as they are, and the plan's safeguards"
-                    " name it",
-                    record_id=record_id,
-                    now=self.now(),
-                )
 
     def _plan(self, actions: Sequence[Action]) -> list[str]:
         """Store the plan, and write it and its report to the run's folder.
@@ -621,12 +624,13 @@ class _Running:
         -------
         list[str]
             The safeguards it trips: the known records missing from the
-            listing that answer, if any, then ``plan.findings``.
+            listing that answer (not those refused while the key is
+            accepted: ``common.unlisted``), if any, then ``plan.findings``.
         """
         run_id = self.run.run_id
         self.store.set_actions(run_id, actions)
         listed_of_type = common.listed_of_type(self.store, run_id, self.types)
-        answering = sorted(r for r, said in self.store.misses(run_id).items() if said)
+        answering, _ = common.unlisted(self.store, run_id)
         found = [_answering(answering)] if answering else []
         found += plan.findings(
             actions,

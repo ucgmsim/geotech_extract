@@ -59,8 +59,14 @@ EVENT_NEW_LISTING = "new listing"
 """The kind of the event of a run begun after the run before was ended as stopped."""
 EVENT_ANSWERS_UNLISTED = "answers but is not listed"
 """The kind of the event of a known record that the listing lacks and that answers
-when asked for directly, or is refused (401, 403) while the key is accepted: it
-is kept as known, its files as they are, and the plan's safeguards name it."""
+when asked for directly: it is kept as known, its files as they are, and the
+plan's safeguards name it."""
+EVENT_REFUSED_UNLISTED = "refused but is not listed"
+"""The kind of the event of a known record that the listing lacks and that the
+source refuses (401, 403) when asked for directly while it accepts the key (the
+count answers): it is kept as known, its files as they are, and the reports name
+it apart; it trips no safeguard. Noted with the record's miss, in one transaction
+(``Store.note_miss``): it is what tells it from a record that answers."""
 EVENT_LET_THROUGH = "safeguards let through"
 """The kind of the event of a safeguard a plan trips, let through by
 ``--allow-large-plan``: one a safeguard, its words the finding."""
@@ -613,6 +619,38 @@ def refuse_while_another_waits(store: Store, kind: str) -> None:
                 " while its folder has not moved"
             )
         raise SyncStop(f"{unfinished.kind} {unfinished.name} has not ended; {waits}")
+
+
+def unlisted(store: Store, run_id: int) -> tuple[list[int], list[int]]:
+    """Give the known records a run's listing lacked that answer, and those refused.
+
+    Each is a miss the run noted as answered (``Store.misses``): one with an
+    event :data:`EVENT_REFUSED_UNLISTED` about it in the run is refused while
+    the key is accepted, any other answers. The event is noted with the miss,
+    so a run taken up tells them apart as it did.
+
+    Parameters
+    ----------
+    store : Store
+        The sync's store.
+    run_id : int
+        The run.
+
+    Returns
+    -------
+    tuple[list[int], list[int]]
+        The ids of those that answer, and of those refused, each ascending.
+    """
+    answering: list[int] = []
+    refused: list[int] = []
+    for record_id, answered in sorted(store.misses(run_id).items()):
+        if not answered:
+            continue
+        if store.has_event(run_id, EVENT_REFUSED_UNLISTED, record_id=record_id):
+            refused.append(record_id)
+        else:
+            answering.append(record_id)
+    return answering, refused
 
 
 def listed_of_type(store: Store, run_id: int, types: Collection[str]) -> dict[str, int]:

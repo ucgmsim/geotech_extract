@@ -629,13 +629,14 @@ Changes that alter what the package produces or how it is used.
 - `gex sync run` asks for the count when NZGD refuses (401, 403) a known
   record missing from the listing that it asks for directly, as it does for
   a record's links: if the count answers, the key is accepted and that
-  record alone is refused, and it is kept as known, its files as they are,
-  as a record that answers is, its event (`answers but is not listed`)
-  saying it was refused; the plan's safeguards name it, so each run stops
-  at its plan until `--allow-large-plan` lets it through, for as long as
-  the record is refused (two requests a run). Only if the count is refused
-  too does the run stop, as the key refused. Such a record stopped every
-  run before its plan, its words blaming the key.
+  record alone is refused. It is kept as known, its files as they are, with
+  an event of its own kind (`refused but is not listed`, noted with its
+  miss), and the reports name it under a heading of its own (`Records
+  refused but not listed, the key accepted`); it trips no safeguard, as it
+  puts the listing in no doubt, and costs two requests a run (the record
+  and the count) for as long as NZGD refuses it. Only if the count is
+  refused too does the run stop, as the key refused. Such a record stopped
+  every run before its plan, its words blaming the key.
 - The report and the line of `gex sync verify` count each held file once,
   for what was last found of it: a file not had (its blob given up in an
   outage of the file store, say) and then checked by a later call of the

@@ -22,7 +22,8 @@ that far:
 4. the safeguards: none tripped, or those ``--allow-large-plan`` let
    through (past ``PLAN``: a run they stopped says them in its head);
 5. ``What left NZGD``: the records no longer listed, first missed, that
-   answer but are not listed, that left the configured types, and that
+   answer but are not listed, refused but not listed while the key is
+   accepted (``common.unlisted``), that left the configured types, and that
    are listed again; each file archived as no longer listed, flagged
    deleted, or of a record no longer listed, with its record, its id and
    its place in the archive (or where it still is); the archive's manifest;
@@ -72,6 +73,9 @@ _WHY_NOT_FETCHED = (fetch.EVENT_NOT_FETCHED, apply_run.EVENT_FETCH_LOST)
 """The kinds of event that say why one file was not fetched."""
 _WHY_RECORD = (fetch.EVENT_NO_LINKS, apply_run.EVENT_RECORD_LEFT)
 """The kinds of event that say why no file of a record was fetched."""
+_REFUSED = "Records refused but not listed, the key accepted"
+"""The heading of the known records the listing lacked that NZGD refuses when
+asked for directly while it accepts the key."""
 
 
 def plan_report(
@@ -114,8 +118,9 @@ def plan_report(
     -------
     str
         The report: the run, the counts (of each configured type too), the
-        plan's summary, the safeguards, the records no longer listed and
-        first missed, and the run's events.
+        plan's summary, the safeguards, the records no longer listed, first
+        missed, and refused but not listed while the key is accepted, and the
+        run's events.
     """
     run_id = current.run_id
     begun = f"run {current.name} of {common.SOURCE}, begun {current.started_at}"
@@ -173,6 +178,12 @@ def plan_report(
                 if action.kind == model.MARK and action.reason == reason
             ],
         )
+    lines += common.wrapped(
+        "Known records that the listing lacked and that NZGD refused when asked"
+        " for, while it answers the count (the key accepted): they are kept as"
+        " known, their files as they are, and trip no safeguard."
+    )
+    lines += common.id_lines(_REFUSED, common.unlisted(store, run_id)[1])
     lines += common.event_lines(store, run_id)
     lines += ["", f"The run's log is {common.LOG_FILE} beside this report."]
     return "\n".join(lines) + "\n"
@@ -523,11 +534,7 @@ class _Report:
         for action in self.actions:
             if action.kind == model.MARK:
                 marked.setdefault(action.reason, []).append(action.record_id)
-        answering = [
-            r
-            for r, answered in sorted(self.store.misses(self.run.run_id).items())
-            if answered
-        ]
+        answering, refused = common.unlisted(self.store, self.run.run_id)
         left_types = sorted(
             {a.record_id for a in self.actions if a.reason == compare.RECORD_LEFT_TYPES}
         )
@@ -539,6 +546,7 @@ class _Report:
             ),
             ("Records first missed", marked.get(compare.RECORD_FIRST_MISSED, [])),
             ("Records that answer but are not listed", answering),
+            (_REFUSED, refused),
             ("Records that left the configured types", left_types),
             ("Records listed again", marked.get(compare.RECORD_LISTED_AGAIN, [])),
         ):

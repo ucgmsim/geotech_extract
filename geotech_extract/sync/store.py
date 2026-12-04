@@ -1853,7 +1853,14 @@ class Store:
                     f"{refusal}: there is no file {file_id} of record {record_id}"
                 )
 
-    def note_miss(self, run_id: int, record_id: int, answered: bool) -> None:
+    def note_miss(
+        self,
+        run_id: int,
+        record_id: int,
+        answered: bool,
+        *,
+        event: tuple[str, str, str] | None = None,
+    ) -> None:
         """Note that a run's listing lacked a record, and how it was asked.
 
         Parameters
@@ -1865,12 +1872,17 @@ class Store:
         answered : bool
             Whether the source still answered when the record was asked for
             directly.
+        event : tuple[str, str, str] or None
+            An event about the record, its kind, words and time (in UTC), to
+            add in the same transaction: the miss and the event are kept
+            together or not at all.
 
         Raises
         ------
         StoreError
             If there is no such run, or it has ended, or the run has already
-            noted the record.
+            noted the record, or the event's time is not written in UTC.
+            Nothing is kept.
         """
         refusal = f"cannot note that run {run_id} missed record {record_id}"
         with self._transaction(refusal) as connection:
@@ -1879,6 +1891,13 @@ class Store:
                 "INSERT INTO miss (run_id, record_id, answered) VALUES (?, ?, ?)",
                 (run_id, record_id, answered),
             )
+            if event is not None:
+                kind, words, now = event
+                connection.execute(
+                    "INSERT INTO event (run_id, at, kind, record_id, file_id, words)"
+                    " VALUES (?, ?, ?, ?, NULL, ?)",
+                    (run_id, now, redact(kind), record_id, redact(words)),
+                )
 
     def misses(self, run_id: int) -> dict[int, bool]:
         """Read the records that a run's listing lacked and the run noted.

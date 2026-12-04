@@ -1318,11 +1318,20 @@ def test_a_missing_record_that_answers_stops_at_the_plan_and_the_flag_keeps_it(
     assert "Safeguards: 1 tripped, let through by --allow-large-plan" in _flat(report)
 
 
-def test_a_missing_record_refused_while_the_key_is_accepted_costs_a_stop_at_the_plan(
+def _refused_events(site: Site, run_id: int) -> list[tuple[int | None, str]]:
+    return [
+        (record_id, words)
+        for kind, record_id, _, words in site.events(run_id)
+        if kind == common.EVENT_REFUSED_UNLISTED
+    ]
+
+
+def test_a_missing_record_refused_while_the_key_is_accepted_is_kept_and_stops_no_run(
     tmp_path: Path,
 ) -> None:
-    # The review's sync-data 4: record 2 leaves the listing and answers 403
-    # when asked for directly, while the key lists and counts.
+    # The review's sync-data 4 and fix round 1 (R1): record 2 leaves the
+    # listing and answers 403 when asked for directly, while the key lists and
+    # counts. It is its own kind: kept, named, and no stop.
     site = _site(tmp_path)
     _first_listing(site)
     site.run()
@@ -1332,33 +1341,60 @@ def test_a_missing_record_refused_while_the_key_is_accepted_costs_a_stop_at_the_
         site.time.now += 3600
         asked = len(site.nzgd.requests)
 
-        with pytest.raises(SyncStop) as raised:
-            site.run()
+        site.run()
 
-        words = _flat(str(raised.value))
-        assert "refuses the key" not in words
-        assert (
-            "known records missing from the listing that answer when asked for"
-            " directly: 1 (2)" in words
-        )
+        assert site.runs()[-1] == (run_id, model.DONE, "")
         assert site.api_paths(asked)[-2:] == [
             "/Investigation/2",
             "/Investigation/$count",
         ]
-        assert site.runs()[-1] == (run_id, model.PLAN, "")
-        refused = [
-            words
-            for kind, record_id, _, words in site.events(run_id)
-            if kind == common.EVENT_ANSWERS_UNLISTED and record_id == 2
-        ]
-        assert len(refused) == 1
-        assert "it is refused (403) while the key is accepted" in refused[0]
-
-        site.run(allow_large_plan=True)
-
-        assert site.runs()[-1] == (run_id, model.DONE, "")
+        assert site.actions() == []
+        (refused,) = _refused_events(site, run_id)
+        assert refused[0] == 2
+        assert "it is refused (403) while the key is accepted" in refused[1]
+        assert common.EVENT_ANSWERS_UNLISTED not in site.kinds(run_id)
+        report = site.report()
+        assert "Records refused but not listed, the key accepted (1):\n  2\n" in report
+        assert "Records that answer but are not listed: none." in report
+        assert "Safeguards: none was tripped." in report
         assert site.known(2, 21).status == model.HELD
         assert (site.layout.mirror / "2" / "d.pdf").exists()
+
+
+def test_a_refused_and_an_answering_record_are_named_apart_and_one_alone_stops(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.nzgd.hidden.update({2, 3})
+    site.nzgd.refused.add(2)
+    site.time.now += 3600
+
+    with pytest.raises(SyncStop) as raised:
+        site.run()
+
+    words = _flat(str(raised.value))
+    assert (
+        "known records missing from the listing that answer when asked for"
+        " directly: 1 (3)" in words
+    )
+    assert "while the key is accepted" not in words
+    assert site.runs()[-1] == (2, model.PLAN, "")
+    assert [record_id for record_id, _ in _refused_events(site, 2)] == [2]
+    plan = site.plan()
+
+    # Taken up again at its plan: the same plan from the same listing.
+    site.run(allow_large_plan=True)
+
+    assert site.runs()[-1] == (2, model.DONE, "")
+    assert site.plan() == plan
+    report = site.report()
+    assert "Records refused but not listed, the key accepted (1):\n  2\n" in report
+    assert "Records that answer but are not listed (1):\n  3\n" in report
+    assert "Safeguards: 1 tripped, let through by --allow-large-plan" in _flat(report)
+    for record_id, number in ((2, 21), (3, 31)):
+        assert site.known(record_id, number).status == model.HELD
 
 
 def test_a_plan_the_engine_refuses_stops_before_any_request_to_the_file_store(
