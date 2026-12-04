@@ -720,7 +720,8 @@ _SPT_TEST = Table(
         _text(
             "main_as_written",
             "The blows of the main drive as the file writes them (ISPT_MAIN of "
-            "an AGS file; the count read from a PDF).",
+            "an AGS file; the count read from a PDF, and where the PDF says that "
+            "the test was refused, the count as it writes it: >50, 50+, 50/75mm).",
         ),
         _text(
             "nval_as_written",

@@ -11,6 +11,8 @@ import re
 import statistics
 from collections.abc import Iterator, Sequence
 
+from geotech_extract.borehole.counts import says_refused
+from geotech_extract.borehole.increments import BLOWS_OF_A_REFUSAL
 from geotech_extract.borehole.text import extract_soil_report
 
 
@@ -480,6 +482,10 @@ class SptReading:
     stated_depth: float | None
     """The depth, in metres, that the text of the test itself gives, if any."""
 
+    refusal_as_written: str | None = None
+    """The count as the log writes it, if the log says that the test was
+    refused (see :func:`_refusal_as_written`); None if it does not."""
+
 
 @dataclasses.dataclass(frozen=True)
 class SoilLayer:
@@ -569,7 +575,7 @@ def _read_against(
     left_out = 0
     for block in blocks.values():
         from_the_top = sorted(block, key=lambda line: -line.y1)
-        for first, blows, stated_depth in _tests_of(from_the_top):
+        for first, blows, stated_depth, refusal_as_written in _tests_of(from_the_top):
             # The blows of a test may stand up the page beside its drive,
             # with the count under them: the test begins where they begin.
             above = _directly_above(first, blows_up_the_page)
@@ -584,6 +590,7 @@ def _read_against(
                         scale.depth(top_of_block),
                         scale.depth((top_of_block + from_the_top[-1].y0) / 2),
                         stated_depth,
+                        refusal_as_written,
                     )
                 )
             else:
@@ -693,7 +700,20 @@ def _end_of_the_borehole(lines: Sequence[TextLine], scale: DepthScale) -> float 
 # with "Nc", "S" or "Sc" (a test with a solid cone). No letter may stand
 # before the letter of the count, so that "Northing=42" and "min = 5" are
 # not counts; a figure may ("1/0//3/6/6/6/7N=22").
-_COUNT = re.compile(r"(?<![A-Za-z])(?:[Nn]c?|Sc?)\*?\s*(?:>=|=>|=|>)\s*(\d+)")
+_COUNT = re.compile(
+    r"(?<![A-Za-z])(?:[Nn]c?|Sc?)\*?\s*(?P<sign>>=|=>|=|>)\s*(?P<blows>\d+)"
+)
+# What a log may write right after the figure of a count to say that the
+# drive stopped short: a plus, "or more" ("50+"; a plus before another
+# figure adds increments up), or the length the blows were given for
+# ("50/75mm", "50 for 75 mm", and "50/75" without its unit).
+_OR_MORE = re.compile(r"\s*\+(?!\s*\d)")
+_FOR_A_LENGTH = re.compile(r"\s*(?:/|for)\s*\d+\s*mm", re.IGNORECASE)
+_LENGTH_WITHOUT_A_UNIT = re.compile(r"\s*/\s*(\d+)(?![\d.]|\s*(?:mm|cm|m)\b)")
+# "N=50/75" gives the blows for 75 mm where the count is that of a refusal,
+# 50 or more; after a smaller count the figure after the slash can be
+# another thing. A length of the whole main drive is no refusal.
+_MAIN_DRIVE_MM = 300
 # A line that holds blows and nothing else: "2/3//3/3/4/4", "(20,30 for
 # 50mm)", "450mm".
 _BLOWS = re.compile(r"(?=.*\d)(?:[\d\s/,()+.\-]|for|mm)+")
@@ -737,7 +757,62 @@ def blow_count(text: str) -> int | None:
         ``Nc``, ``S``, ``Sc``), or None if the line has no such count.
     """
     match = _COUNT.search(text)
-    return int(match.group(1)) if match else None
+    return int(match["blows"]) if match else None
+
+
+def _refusal_as_written(count_line: str, others: Sequence[str]) -> str | None:
+    """Read whether the lines of a test say that the test was refused.
+
+    Parameters
+    ----------
+    count_line : str
+        The line of the test's count.
+    others : Sequence[str]
+        The other lines of the test that the reader ties to it: the lines of
+        blows, of its depth or of words of a test that stand directly above
+        a count given last, or directly under a count given first.
+
+    Returns
+    -------
+    str or None
+        The count as the line writes it, from a ``>`` before its figure to
+        what follows the figure (``>50``, ``50+``, ``50/75mm``, ``50 for 75
+        mm``, ``50/75``), if the test was refused: the line of its count or
+        another of its lines says so in the words that tell a refusal in an
+        AGS file (see :func:`geotech_extract.borehole.counts.says_refused`),
+        or the count is 50 or more and the figure after a slash, without a
+        unit, is less than the 300 mm of a main drive. None otherwise: a
+        count of 50 or more without such words is kept as written.
+    """
+    match = _COUNT.search(count_line)
+    if match is None:
+        return None
+    after = count_line[match.end() :]
+    mark = next(
+        (
+            found
+            for found in (
+                pattern.match(after)
+                for pattern in (_OR_MORE, _FOR_A_LENGTH, _LENGTH_WITHOUT_A_UNIT)
+            )
+            if found is not None
+        ),
+        None,
+    )
+    stopped_short = (
+        mark is not None
+        and mark.re is _LENGTH_WITHOUT_A_UNIT
+        and int(match["blows"]) >= BLOWS_OF_A_REFUSAL
+        and int(mark[1]) < _MAIN_DRIVE_MM
+    )
+    if not (
+        stopped_short
+        or says_refused(count_line)
+        or any(says_refused(line) for line in others)
+    ):
+        return None
+    start = match.start("sign") if ">" in match["sign"] else match.start("blows")
+    return count_line[start : match.end() + (0 if mark is None else mark.end())]
 
 
 def _depth_on_another_line(text: str) -> float | None:
@@ -761,7 +836,7 @@ def _depth_on_another_line(text: str) -> float | None:
 
 def _tests_of(
     from_the_top: list[TextLine],
-) -> Iterator[tuple[TextLine, int, float | None]]:
+) -> Iterator[tuple[TextLine, int, float | None, str | None]]:
     """Find the SPT results in one block of text.
 
     Parameters
@@ -771,15 +846,20 @@ def _tests_of(
 
     Yields
     ------
-    tuple[TextLine, int, float | None]
+    tuple[TextLine, int, float | None, str | None]
         For each line with a blow count: the first of the lines of its
-        test, the count, and the depth that the lines of
-        the test give, if they give one. Where the first line of the block
+        test, the count, the depth that the lines of
+        the test give, if they give one, and the count as the line writes
+        it if the test was refused (see :func:`_refusal_as_written`). Where
+        the first line of the block
         that belongs to a test is a count, the lines of each test are those
         from its count down to the next count. Otherwise the block gives
         each count last, and the lines of a test are its count and the
         lines directly above it that hold blows, a depth of the test or
-        words of a test.
+        words of a test. Whether the test was refused is read from the line
+        of its count and from those of its other lines that hold blows, a
+        depth of the test or words of a test and stand directly above or
+        under the count.
     """
     texts = [line.text.strip() for line in from_the_top]
     counts = [blow_count(text) for text in texts]
@@ -820,7 +900,17 @@ def _tests_of(
         )
         count = counts[place]
         assert count is not None
-        yield from_the_top[first], count, stated
+        under = place + 1
+        while under < end and of_a_test[under]:
+            under += 1
+        yield (
+            from_the_top[first],
+            count,
+            stated,
+            _refusal_as_written(
+                texts[place], [*texts[first:place], *texts[place + 1 : under]]
+            ),
+        )
 
 
 # A description that begins with the depths of its layer: "0.65m - 0.90m
@@ -1207,6 +1297,11 @@ class LogReading:
     note: str
     """Which log was taken where the file holds several, and how the depths of the tests were settled."""
 
+    refusals_as_written: list[str | None] = dataclasses.field(default_factory=list)
+    """For each test, in the order of ``tests``: the count as the log writes
+    it if the log says that the test was refused, else None (see
+    :attr:`SptReading.refusal_as_written`)."""
+
 
 # A log may show rows this far, in metres, below the depth at which the
 # record says its borehole ends: final depths are rounded, and a depth is
@@ -1261,7 +1356,8 @@ def read_log(
         largest may be the log of another borehole. The depths of the tests
         are settled together (see :func:`depths_of_tests`); the top of a
         description read from its place on the page is given to the nearest
-        0.05 m.
+        0.05 m. A test that the log says was refused comes with its count
+        as the log writes it (see :func:`_refusal_as_written`).
     """
     may_be = [depth_scales(lines) for lines in pages]
     headed = [any(_DEPTH_HEADING.match(line.text) for line in lines) for lines in pages]
@@ -1313,11 +1409,13 @@ def read_log(
     of_the_log = logs[taken] if logs and taken is not None else []
     tests = [test for page in of_the_log for test in page.tests]
     depths, how = depths_of_tests(tests)
+    in_order = sorted(zip(depths, tests), key=lambda pair: (pair[0], pair[1].blows))
     log_of_page = {
         page.number: number for number, log in enumerate(logs, start=1) for page in log
     }
     return LogReading(
-        tests=sorted(zip(depths, (test.blows for test in tests))),
+        tests=[(depth, test.blows) for depth, test in in_order],
+        refusals_as_written=[test.refusal_as_written for _depth, test in in_order],
         layers=[
             layer
             if layer.bottom is not None

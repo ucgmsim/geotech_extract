@@ -33,7 +33,9 @@ class SPTReport:
     """The path to the report."""
 
     spt_measurements: pd.DataFrame
-    """The SPT record. A data frame with columns Depth, and N."""
+    """The SPT record. A data frame with columns Depth, and N; of a PDF log
+    also refusal_as_written, the count as the log writes it where the log
+    says that the test was refused."""
 
     soil_measurements: pd.DataFrame
     """The SPT soil measurements. A dataframe with columns 'top_depth', 'bottom_depth' (optional), and 'soil_types'"""

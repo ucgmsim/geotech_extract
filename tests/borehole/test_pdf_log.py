@@ -975,6 +975,57 @@ def test_more_forms_of_a_blow_count(text: str, blows: int | None) -> None:
     assert pdf_log.blow_count(text) == blows
 
 
+@pytest.mark.parametrize(
+    ("text", "as_written"),
+    [
+        ("N>50", ">50"),
+        ("N >= 50", ">= 50"),
+        ("N=>50", "=>50"),
+        ("N = 50+", "50+"),
+        ("N = 25 +", "25 +"),
+        ("N=50/75mm", "50/75mm"),
+        ("N = 50 for 75 mm", "50 for 75 mm"),
+        ("N=50/75", "50/75"),
+        ("N=50 Refusal", "50"),
+        ("17/33 for 40mm N=50", "50"),
+        # A count of 50 or more that comes with no word of refusal is kept.
+        ("N=50", None),
+        ("N = 14", None),
+        # A plus between figures adds increments up.
+        ("N = 12 (3+4+5)", None),
+        # Blows for 300 mm are a whole main drive, for 450 mm a whole test.
+        ("N=50 for 300mm", None),
+        ("N = 50 for 450 mm", None),
+        ("N=50/300", None),
+        # After a count below 50 a figure after a slash can be another thing.
+        ("N=20/75", None),
+    ],
+)
+def test_a_count_that_the_log_marks_as_refused(
+    text: str, as_written: str | None
+) -> None:
+    page = page_of(text_at(1.6, text))
+
+    assert [test.refusal_as_written for test in page.tests] == [as_written]
+
+
+def test_a_refusal_on_another_line_of_its_test_is_read() -> None:
+    page = page_of(
+        # The count first, then the blows of its test.
+        *block_of(1.6, "N=50", "(20,30 for 50mm)", block=1),
+        # The blows of the test above its count.
+        *block_of(3.1, "20,30 for 50mm", "N=50", block=2),
+        # A count, and under it a line that is not of its test.
+        *block_of(4.6, "N=12", "Sandy GRAVEL, >50% gravel", block=3),
+    )
+
+    assert [(test.blows, test.refusal_as_written) for test in page.tests] == [
+        (50, "50"),
+        (50, "50"),
+        (12, None),
+    ]
+
+
 def blows_up_the_page(top: float, bottom: float, text: str = "010000") -> TextLine:
     """The blows of a test set up the page, from the top of the test down."""
     return TextLine(

@@ -79,6 +79,25 @@ def _whole(value: object) -> int | None:
     return int(number)
 
 
+def says_refused(text: str) -> bool:
+    """Say whether words tell that the ground stopped a test.
+
+    Parameters
+    ----------
+    text : str
+        Words of a file about a test.
+
+    Returns
+    -------
+    bool
+        Whether they name a refusal, give a count "or more", or give blows
+        for a length in millimetres that is not the 300 mm of a whole main
+        drive nor the 450 mm of a whole test: the words :func:`reconcile`
+        takes for a refusal.
+    """
+    return _SAYS_REFUSED.search(text) is not None
+
+
 def _says_refused(*written: object) -> bool:
     """Say whether the words of a file tell a refusal.
 

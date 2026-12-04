@@ -533,6 +533,24 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A test that a PDF log says was refused is stored with no `n_value`,
+  with `refusal` `reported`, and with its count as the log writes it in
+  `main_as_written` (`>50`, `50+`, `50/75mm`), as a test whose AGS file
+  says so is. Its figure was stored as a complete N value with no
+  refusal: `N>50` and `N=50+` as 50, `N=25+` as 25. The log says so where
+  the line of the count, or a line of the test's blows, depth or words
+  directly above or under it, has the words that tell a refusal in an AGS
+  file (a `>` or `≥`, a plus after a figure but not between two, blows for
+  a length in millimetres other than the 300 mm of a main drive and the
+  450 mm of a whole test, a word such as `refusal` or `bouncing`), or where
+  a count of 50 or more is followed by a slash and a figure below 300
+  without a unit (`N=50/75`). A count of 50 or more with none of these is
+  kept as it is written, as before, and so is a count whose words of
+  refusal stand on a line of its block that is not one of its own (a
+  remark, the line of the next test). A test that a log prints twice at
+  one depth with one count is refused if one of its printings says so. On
+  the text of the mirror's PDF logs, 23,237 tests of 6,637 boreholes are
+  now stored so; no test, depth or layer appears, moves or goes.
 - Of the worksheets of a CPT workbook whose names are one once their
   hyphens are underscores (`CPT-01` and `CPT_01`), none is read: the sheets
   report has one row for that name, with no trace and the reason, and the

@@ -447,7 +447,14 @@ def _report_of(
         extracted_diameter=None,
         extracted_casing_diameter=None,
         source_file=report,
-        spt_measurements=pd.DataFrame(read.tests, columns=["Depth", "N"]),
+        spt_measurements=pd.DataFrame(
+            {
+                "Depth": [depth for depth, _blows in read.tests],
+                "N": [blows for _depth, blows in read.tests],
+                "refusal_as_written": read.refusals_as_written
+                or [None] * len(read.tests),
+            }
+        ),
         soil_measurements=pd.DataFrame(
             {
                 "top_depth": [layer.top for layer in read.layers],
@@ -538,8 +545,9 @@ def _without_repeated_rows(report: SPTReport) -> SPTReport:
     """Drop the rows of a report that repeat an earlier row of it.
 
     A log may print a reading twice, in its column and again in a summary.
-    An SPT at one depth with one blow count is one test, and a soil layer at
-    one depth with one description is one layer.
+    An SPT at one depth with one blow count is one test, refused if one of
+    its rows says so, and a soil layer at one depth with one description is
+    one layer.
 
     Parameters
     ----------
@@ -564,9 +572,18 @@ def _without_repeated_rows(report: SPTReport) -> SPTReport:
             )
         )
         soil = soil[~hashable.duplicated()].reset_index(drop=True)
+    spt = report.spt_measurements
+    test = ["Depth", "N"] if {"Depth", "N"} <= set(spt.columns) else None
+    if test is not None and "refusal_as_written" in spt and not spt.empty:
+        # A test printed twice was refused if one of its printings says so.
+        spt = spt.assign(
+            refusal_as_written=spt.groupby(test, sort=False)[
+                "refusal_as_written"
+            ].transform("first")
+        )
     return dataclasses.replace(
         report,
-        spt_measurements=report.spt_measurements.drop_duplicates(ignore_index=True),
+        spt_measurements=spt.drop_duplicates(subset=test, ignore_index=True),
         soil_measurements=soil,
     )
 

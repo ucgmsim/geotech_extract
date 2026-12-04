@@ -6,12 +6,15 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from geotech_extract.borehole import increments, results
+from geotech_extract.borehole import increments, miner, results
 from geotech_extract.borehole.report import SPTReport
+from geotech_extract.config import load_defaults
 from geotech_extract.db import boreholes, schema, shape
 from geotech_extract.db.records import RecordRef
 from geotech_extract.db.registry import Registry
 from geotech_extract.inputs import InputError
+from geotech_extract.parameters import borehole_parameters
+from tests.borehole import synthetic
 
 BUILD = schema.BuildInfo(
     "b1", "0.9.0", "abc1234", "2026-11-26T01:02:03Z", "c sha256:0", "{}"
@@ -204,6 +207,43 @@ def test_the_count_of_a_pdf_is_its_n_value_and_what_it_writes(
     assert connection.execute(
         "select n_value, refusal, main_as_written, nval_as_written from spt_test"
     ).fetchall() == [(23, None, "23", None)]
+
+
+def test_a_refusal_that_a_pdf_log_prints_is_no_n_value(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # A made-up log drawn at 100 points to the metre: a complete count, then
+    # counts that the log marks as refused, each in a form logs print.
+    labels = tuple((72, 700 - 100 * depth, f"{depth}.0") for depth in range(1, 7))
+    counts = tuple(
+        (300, 694 - 100 * depth, text)
+        for depth, text in enumerate(
+            ("N = 14", "N>50", "N = 50+", "N=50/75mm", "N = 25+", "N=60/40"), start=1
+        )
+    )
+    log = synthetic.write_pdf_log(tmp_path / "log.pdf", only=(*labels, *counts))
+    miner.mine_borehole_log(
+        [(RECORD, log)],
+        workspace.results,
+        borehole_parameters(load_defaults()["parameters"]),
+        workers=1,
+    )
+
+    connection, _ = workspace.load()
+
+    # The test the log marks as refused has no N value, is refused where
+    # the log does not say, and keeps its count as the log writes it.
+    assert connection.execute(
+        "select depth_m, n_value, refusal, main_as_written from spt_test"
+        " order by test_number"
+    ).fetchall() == [
+        (1.0, 14, None, "14"),
+        (2.0, None, "reported", ">50"),
+        (3.0, None, "reported", "50+"),
+        (4.0, None, "reported", "50/75mm"),
+        (5.0, None, "reported", "25+"),
+        (6.0, None, "reported", "60/40"),
+    ]
 
 
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:

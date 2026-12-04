@@ -149,6 +149,27 @@ def test_a_reading_printed_twice_in_a_log_is_stored_once(
     assert spt_rows(results_dir) == [(1.0, 12), (2.0, 25)]
 
 
+def test_a_reading_printed_twice_is_refused_if_one_of_its_printings_says_so(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # The count at 1.0 m printed again beside the log, with the length its
+    # blows were given for.
+    pdf_file = synthetic.write_pdf_log(
+        tmp_path / "log.pdf", ((380, 594, "N = 12 for 50mm"),)
+    )
+    results_dir = tmp_path / "records"
+
+    miner.mine_borehole_log(
+        [(RECORD, pdf_file)], results_dir, default_parameters, workers=1
+    )
+
+    assert synthetic.spt_tests(results_dir, "PDF") == [
+        (RECORD, 1.0, "12 for 50mm", None, "refused"),
+        (RECORD, 2.0, 25, None, None),
+    ]
+
+
 def test_a_log_split_over_two_files_is_put_together(
     tmp_path: Path,
     default_parameters: BoreholeParameters,

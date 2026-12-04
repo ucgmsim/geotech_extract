@@ -46,8 +46,16 @@ TEST_COLUMNS = (
 """The columns of the tests of a result. ``main``, ``nval`` and ``reported``
 are the totals and the words as the miner holds them (``ISPT_MAIN``,
 ``ISPT_NVAL``, ``ISPT_REP`` after its corrections; for a PDF the count read
-is ``main``), as text; the rest are the columns the AGS miner keeps of a
-test as its file writes it, empty for a PDF."""
+is ``main``, and where the log says that the test was refused, ``main`` is
+the count as the log writes it and ``reported`` is ``REFUSED``), as text;
+the rest are the columns the AGS miner keeps of a test as its file writes
+it, empty for a PDF."""
+
+REFUSED = "refused"
+"""What a result of a PDF log reports of a test that the log says was
+refused (see :func:`geotech_extract.borehole.pdf_log.read_log`): the word
+that tells a refusal where the count of the log may not (``N=50/75``, or a
+count whose refusal another line of its test tells)."""
 
 SOIL_LAYER_COLUMNS = ("top_depth_m", "bottom_depth_m", "soil_types")
 DENSITY_LAYER_COLUMNS = ("top_depth_m", "bottom_depth_m", "density_term")
@@ -180,8 +188,9 @@ def _tests(report: Any) -> list[dict[str, Any]]:
     ----------
     report : SPTReport
         A report of either miner. The PDF miner gives each test a count
-        (``N``); the AGS miner the totals of the file and what it keeps of
-        the test as written.
+        (``N``), and the count as the log writes it where the log says that
+        the test was refused (``refusal_as_written``); the AGS miner the
+        totals of the file and what it keeps of the test as written.
 
     Returns
     -------
@@ -195,6 +204,10 @@ def _tests(report: Any) -> list[dict[str, Any]]:
         row["main"] = _text(test.get("N") if "N" in test else test.get("ISPT_MAIN"))
         row["nval"] = _text(test.get("ISPT_NVAL"))
         row["reported"] = _text(test.get("ISPT_REP"))
+        refused = _text(test.get("refusal_as_written"))
+        if "N" in test and refused is not None:
+            # A test that a PDF log says was refused.
+            row["main"], row["reported"] = refused, REFUSED
         for column in _TEXT_COLUMNS:
             row[column] = _text(test.get(column))
         for column in _NUMBER_COLUMNS:

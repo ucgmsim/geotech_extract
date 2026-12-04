@@ -384,7 +384,18 @@ the depths of its layer (`0.65m - 0.90m Sandy GRAVEL`) is placed by them,
 and the bottom of its layer is stored too.
 
 An SPT result is a blow count: `N = 14`, `N>50`, `N>=50`, `N*=8`, `n = 6`,
-and the same with `Nc`, `S` or `Sc`. Its depth is the top of the test,
+and the same with `Nc`, `S` or `Sc`. A result that the log says was
+refused is stored with no `n_value`, with `refusal` `reported`, and with
+its count as the log writes it in `main_as_written` (`>50`, `50+`,
+`50/75mm`). The log says so where the line of the count, or a line of the
+test's blows, depth or words that stands directly above or under it, has
+the words that tell a refusal in an AGS file: a `>` or `≥`, a plus after a
+figure (not between two, which adds increments up), blows for a length in
+millimetres that is not the 300 mm of a main drive nor the 450 mm of a
+whole test (`50/75mm`, `50 for 75 mm`), or a word such as `refusal` or
+`bouncing`; or where a count of 50 or more is followed by a slash and a
+figure below 300 without a unit (`N=50/75`). A count of 50 or more with
+none of these is kept as it is written. Its depth is the top of the test,
 found in this order:
 
 1. the depth the log prints with the result (`N = 13 (S) 1.40m`,
