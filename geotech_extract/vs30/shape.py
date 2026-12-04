@@ -67,7 +67,9 @@ _VS30_RUN = Table(
         Column(
             "git_commit",
             "TEXT",
-            "The commit of the package that made them.",
+            "The commit of the package that made them. (uncommitted changes) after "
+            "it: the checkout they were made from had changes not committed, so the "
+            "code that ran is not that commit's.",
             nullable=False,
         ),
         Column(

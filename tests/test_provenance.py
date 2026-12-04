@@ -9,7 +9,9 @@ import pytest
 
 import geotech_extract
 from geotech_extract import provenance
+from geotech_extract.db import shape
 from geotech_extract.times import utc_seconds
+from geotech_extract.vs30 import shape as vs30_shape
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -66,8 +68,74 @@ def test_a_checkout_gives_the_commit_it_is_at(tmp_path: Path) -> None:
     assert provenance.code_commit(tmp_path) == commit
 
 
+def test_a_checkout_with_a_change_not_committed_says_so(tmp_path: Path) -> None:
+    """What ran is not that commit's code: a database must not claim it is."""
+    commit = _repository(tmp_path)
+    (tmp_path / "a file").write_text("y")
+
+    assert provenance.code_commit(tmp_path) == f"{commit} (uncommitted changes)"
+
+
+def test_a_change_staged_and_not_committed_is_a_change_too(tmp_path: Path) -> None:
+    commit = _repository(tmp_path)
+    (tmp_path / "a file").write_text("y")
+    _git("add", "a file", cwd=tmp_path)
+
+    assert provenance.code_commit(tmp_path) == f"{commit} (uncommitted changes)"
+
+
+def test_a_file_that_git_does_not_track_is_no_change(tmp_path: Path) -> None:
+    """No code of the package is run from a file that is not committed beside it."""
+    commit = _repository(tmp_path)
+    (tmp_path / "notes").write_text("x")
+
+    assert provenance.code_commit(tmp_path) == commit
+
+
+def test_a_checkout_whose_changes_cannot_be_asked_for_is_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its commit is found, but not whether the code that ran is that commit's."""
+    commit = _repository(tmp_path)
+    runs = provenance.subprocess.run
+
+    def no_status(command: list[str], **options: object) -> object:
+        if "status" in command:
+            return subprocess.CompletedProcess(command, 128, stdout="", stderr="no")
+        return runs(command, **options)  # ty: ignore[no-matching-overload]
+
+    monkeypatch.setattr(provenance.subprocess, "run", no_status)
+
+    assert provenance.code_commit(tmp_path) == "unknown"
+    assert commit != "unknown"
+
+
 def test_this_checkout_gives_its_own_commit() -> None:
-    assert provenance.code_commit() == _git("rev-parse", "HEAD", cwd=ROOT)
+    commit = _git("rev-parse", "HEAD", cwd=ROOT)
+    changed = _git("status", "--porcelain", "--untracked-files=no", cwd=ROOT)
+
+    assert provenance.code_commit() == (
+        f"{commit} (uncommitted changes)" if changed else commit
+    )
+
+
+def test_the_data_dictionary_says_what_the_mark_of_a_checkout_with_changes_means() -> (
+    None
+):
+    descriptions = [
+        column.description
+        for table in (
+            shape.table("build_info"),
+            shape.table("curation_run"),
+            *(table for table in vs30_shape.OWN_TABLES if table.name == "vs30_run"),
+        )
+        for column in table.columns
+        if column.name == "git_commit"
+    ]
+
+    assert len(descriptions) == 3
+    for description in descriptions:
+        assert "(uncommitted changes)" in description
 
 
 def test_a_folder_inside_a_repository_of_something_else_is_unknown(

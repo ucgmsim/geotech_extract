@@ -545,6 +545,14 @@ Changes that alter what the package produces or how it is used.
   name and takes its record's name only when whole: a trace cut short by a
   full disk or a stop was a file under the record's name, on which
   `gex build-db` stopped with a traceback.
+- A database, a curation run and a Vs30 run made from a checkout of the
+  package that had changes not committed say so: `(uncommitted changes)`
+  follows the commit in `build_info.git_commit`, `curation_run.git_commit`
+  and `vs30_run.git_commit`. A change is one to a file that git tracks,
+  staged or not; a file that git does not track is none. They named the
+  commit alone, as if its code had made them. Where git cannot be asked
+  whether the checkout has changes, the commit is `unknown`, as where it
+  cannot be found. The data dictionary says what the mark means.
 - `gex sync run` takes a file id that a record lists in two entries or
   more as one file that is there while any of its entries is not flagged
   deleted, its name, time and size from the first such entry. It took the

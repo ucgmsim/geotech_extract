@@ -16,6 +16,9 @@ from geotech_extract.times import utc_of
 
 UNKNOWN = "unknown"
 """What is recorded where the commit cannot be found."""
+UNCOMMITTED = "uncommitted changes"
+"""The mark of a commit whose checkout had changes not committed, in brackets
+after it: the code that ran is not that commit's."""
 
 _ARCHIVE_FILE = ".git_archival.txt"
 _NOT_FILLED_IN = "$Format"
@@ -60,30 +63,59 @@ def code_commit(root: Path | None = None) -> str:
     -------
     str
         The full hash of the commit: the one ``git archive`` wrote into
-        the folder, else the one the folder is checked out at.
-        ``"unknown"`` where neither is to be had, and where the folder is
-        not the top of its repository (an installed package inside a
-        repository of something else must not be given that one's commit).
+        the folder, else the one the folder is checked out at, followed by
+        `` (uncommitted changes)`` where a file that git tracks differs from
+        that commit's, staged or not (a file it does not track is no
+        change). ``"unknown"`` where neither is to be had, where whether the
+        checkout has changes cannot be asked, and where the folder is not
+        the top of its repository (an installed package inside a repository
+        of something else must not be given that one's commit).
     """
     root = (Path(__file__).parents[1] if root is None else root).resolve()
     archived = _archived(root)
     if archived is not None:
         return archived
+    top_and_commit = _git(root, "rev-parse", "--show-toplevel", "HEAD")
+    if top_and_commit is None or len(top_and_commit.splitlines()) != 2:
+        return UNKNOWN
+    top, commit = top_and_commit.splitlines()
+    if Path(top).resolve() != root:
+        return UNKNOWN
+    # Asked without the optional locks: the checkout's index is not written.
+    changes = _git(
+        root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no"
+    )
+    if changes is None:
+        return UNKNOWN
+    return f"{commit.strip()} ({UNCOMMITTED})" if changes.strip() else commit.strip()
+
+
+def _git(root: Path, *arguments: str) -> str | None:
+    """Ask git a question about the checkout a folder is in.
+
+    Parameters
+    ----------
+    root : Path
+        The folder to ask in.
+    *arguments : str
+        The arguments of ``git``.
+
+    Returns
+    -------
+    str or None
+        What git wrote, or None where git is not to be had or failed.
+    """
     try:
         asked = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel", "HEAD"],
+            ["git", *arguments],
             capture_output=True,
             text=True,
             check=False,
             cwd=root,
         )
     except OSError:
-        return UNKNOWN
-    answer = asked.stdout.splitlines()
-    if asked.returncode != 0 or len(answer) != 2:
-        return UNKNOWN
-    top, commit = answer
-    return commit.strip() if Path(top).resolve() == root else UNKNOWN
+        return None
+    return asked.stdout if asked.returncode == 0 else None
 
 
 def utc_now() -> str:

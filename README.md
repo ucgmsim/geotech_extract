@@ -1102,6 +1102,12 @@ FROM data_dictionary
 WHERE table_name = 'spt_test';
 ```
 
+`build_info.git_commit` is the commit of the package that built the file.
+Where the checkout it was built from had changes not committed (to a file
+that git tracks, staged or not), `(uncommitted changes)` follows it: the
+code that ran is not that commit's. `curation_run.git_commit` and the
+`vs30_run.git_commit` of the Vs30 estimates are marked so too.
+
 A missing value is an empty cell; no number or word stands for it. Depths
 are metres below the ground. A record is known by its `source` and its
 number there (`source_record_id`, as text).

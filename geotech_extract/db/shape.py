@@ -1114,7 +1114,13 @@ _CURATION_RUN = Table(
         _text(
             "package_version", "The version of the package that ran.", nullable=False
         ),
-        _text("git_commit", "The commit of the package that ran.", nullable=False),
+        _text(
+            "git_commit",
+            "The commit of the package that ran. (uncommitted changes) after it: "
+            "the checkout it ran from had changes not committed, so the code that "
+            "ran is not that commit's.",
+            nullable=False,
+        ),
         _text("settings", "The settings of the run, as JSON.", nullable=False),
     ),
     key=("run_id",),
@@ -1477,7 +1483,13 @@ _BUILD_INFO = Table(
             "The version of the package that built it.",
             nullable=False,
         ),
-        _text("git_commit", "The commit of the package that built it.", nullable=False),
+        _text(
+            "git_commit",
+            "The commit of the package that built it. (uncommitted changes) after "
+            "it: the checkout it was built from had changes not committed, so the "
+            "code that ran is not that commit's.",
+            nullable=False,
+        ),
         _text("built_at", "When it was built (UTC).", nullable=False),
         _text(
             "catalog",
