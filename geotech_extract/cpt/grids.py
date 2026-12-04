@@ -20,7 +20,7 @@ import numpy as np
 from python_ags4 import AGS4
 
 from geotech_extract.cpt import names
-from geotech_extract.cpt.tables import number
+from geotech_extract.cpt.tables import number, other_columns
 from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.ags import data_rows, location_column
 from geotech_extract.sounding_names import stored_sheet_name
@@ -292,17 +292,19 @@ def _sheet(name: str, grid: list[list[Any]]) -> Sheet:
 
 def in_the_units_its_values_bear_out(
     sheet: Sheet, lexicon: names.Lexicon, placeholders: set[float]
-) -> tuple[list[list[Any]], str | None, str | None]:
+) -> tuple[list[list[Any]], str | None, tuple[str, str] | None]:
     """Give the grid of a sheet of pairs in the units its values bear out.
 
     The names put in above the values of a logger's pairs carry the units
-    that logger writes them in. Where a header of the file's own, anywhere
-    above the pairs, names the quantity of each pair over the cell of its
-    value and gives the sleeve friction another unit, the values decide
-    between the two: the pairs are read in the units of the file's header if
-    the friction ratio bears them out, and in the logger's if it bears out
-    those. A header of the file's own that names another quantity over a
-    pair is left to the reader of tables, which refuses it.
+    that logger writes them in. A header of the file's own, anywhere above
+    the pairs, over the cells of their values: where it names another
+    quantity over a pair than the pair's name, the sheet is refused, as two
+    rows of names that give a quantity different columns; where it names
+    the pairs' quantities and gives the sleeve friction the logger's unit
+    or none, the pairs are read in the logger's units, as without it; where
+    it gives the friction another unit, the values decide between the two:
+    the pairs are read in the units of the file's header if the friction
+    ratio bears them out, and in the logger's if it bears out those.
 
     Parameters
     ----------
@@ -315,13 +317,12 @@ def in_the_units_its_values_bear_out(
 
     Returns
     -------
-    tuple[list[list[Any]], str | None, str | None]
+    tuple[list[list[Any]], str | None, tuple[str, str] | None]
         The grid to read: the sheet's, or, where a header of the file's own
-        stands over the pairs and the values decide, one without that header
-        and, where they bear it out, with its names and units over the
-        values; a note for the report where the pairs are read in the
-        file's units; why the sheet is not read, where the values bear out
-        both units or neither.
+        stands over the pairs, one without that header and, where the values
+        bear it out, with its names and units over the values; a note for
+        the report where the pairs are read in the file's units; and, where
+        the sheet is not read, the kind of failure and why.
     """
     pairs = sheet.pairs
     if pairs is None:
@@ -337,15 +338,17 @@ def in_the_units_its_values_bear_out(
     if found is None:
         return grid, None, None
     row, own = found
-    if any(cell.quantity != logger[place].quantity for place, cell in own.items()):
-        return grid, None, None
+    moved = _another_quantity(own, logger)
+    if moved is not None:
+        return grid, None, ("no_table", other_columns(moved))
+    without_it = [*grid[:row], [], *grid[row + 1 :]]
     place_of = {cell.quantity: place for place, cell in logger.items()}
     if "qc" not in place_of or "fs" not in place_of:
-        return grid, None, None
+        return without_it, None, None
     qc, fs = place_of["qc"], place_of["fs"]
     stated = own.get(fs)
     if stated is None or stated.unit is None or stated.factor == logger[fs].factor:
-        return grid, None, None
+        return without_it, None, None
 
     def factor(place: int, of_the_header: bool) -> float:
         cell = own.get(place) if of_the_header else None
@@ -374,8 +377,8 @@ def in_the_units_its_values_bear_out(
             f"{logger[fs].unit}, and the friction ratio of its values bears out "
             f"{'both' if by_the_header else 'neither'}"
         )
-        return grid, None, refusal
-    grid = [*grid[:row], [], *grid[row + 1 :]]
+        return grid, None, ("no_trace", refusal)
+    grid = without_it
     if by_the_logger:
         return grid, None, None
     header = list(built)
@@ -384,6 +387,41 @@ def in_the_units_its_values_bear_out(
             header[place] = cell.text
     grid[pairs.header_row] = header
     return grid, HEADER_BORNE_OUT, None
+
+
+def _another_quantity(
+    own: dict[int, names.HeaderCell], logger: dict[int, names.HeaderCell]
+) -> str | None:
+    """Say which quantity a header of the file's own puts over another pair.
+
+    Parameters
+    ----------
+    own : dict[int, names.HeaderCell]
+        What the header of the file's own names over the values, by place.
+    logger : dict[int, names.HeaderCell]
+        What the names put in above the values name, by place.
+
+    Returns
+    -------
+    str or None
+        None where the header names over each value the quantity of its
+        pair; else the first quantity, of the depth, the cone resistance,
+        the sleeve friction and the pore pressure, that the two put over
+        different values, or, if none, the first that the header names
+        over the value of a pair of another.
+    """
+    if all(cell.quantity == logger[place].quantity for place, cell in own.items()):
+        return None
+    own_place = {cell.quantity: place for place, cell in own.items()}
+    logger_place = {cell.quantity: place for place, cell in logger.items()}
+    for quantity in names.QUANTITIES:
+        if quantity in own_place and own_place[quantity] != logger_place.get(quantity):
+            return quantity
+    return next(
+        str(cell.quantity)
+        for place, cell in own.items()
+        if cell.quantity != logger[place].quantity
+    )
 
 
 def _own_header(

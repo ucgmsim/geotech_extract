@@ -146,11 +146,14 @@ and so is one whose header states no unit beside a sleeve friction in kPa,
 by its header or by its values (not in an AGS file, whose row of units
 alone gives its units). A logger's rows of pairs (`D, 0.01, QC, 1.5, ...`
 or `D=0.01,QC=1.5,...`) are read in the units that logger writes, kPa for
-the sleeve friction and the pore pressure; where a header of the file's
-own above them names each pair's quantity over its values and gives the
-sleeve friction another unit, the friction ratio of the values decides
-between the header's units and the logger's, and the sheet gives no trace
-where it bears out neither. A single wild value decides nothing. Each trace says what was converted
+the sleeve friction and the pore pressure. A header of the file's own above
+them, wherever it stands, that names another quantity over a pair's values
+than the pair's name makes the sheet give no trace (two rows of names that
+give a quantity different columns); one that names the pairs' quantities
+and gives the sleeve friction another unit lets the friction ratio of the
+values decide between the header's units and the logger's, and the sheet
+gives no trace where it bears out neither. A single wild value decides
+nothing. Each trace says what was converted
 (`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
 says where a header's unit was overruled or a pore pressure's unit is in
 doubt. A value that a file uses to mean "no measurement"

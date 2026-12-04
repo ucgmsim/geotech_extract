@@ -303,6 +303,41 @@ def test_a_logger_s_frictions_kept_as_a_placeholder_in_32_bits_give_no_ratio(
     assert HEADER_BORNE_OUT in row["notes"]
 
 
+@pytest.mark.parametrize("rows_between", [0, 2])
+def test_a_logger_s_pairs_under_a_header_that_names_other_quantities_give_no_trace(
+    tmp_path: Path, rows_between: int
+) -> None:
+    # The workbook's own header names the sleeve friction over the cone
+    # resistance's values, and the cone resistance over the friction's.
+    swapped = ["#", "H [m]", None, "fs [MPa]", None, "qc [MPa]", None, "u2 [MPa]"]
+    folder = _logger_workbook(tmp_path, _IN_MEGAPASCALS, rows_between, swapped)
+
+    (row,) = _process(folder, tmp_path)
+
+    assert (row["outcome"], row["reason"]) == (
+        "no trace",
+        "two rows of names over the table give the cone resistance different columns",
+    )
+    assert not (tmp_path / "trace" / "7.parquet").exists()
+    failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
+    assert failed["category"].tolist() == ["no_table"]
+
+
+@pytest.mark.parametrize("rows_between", [0, 2])
+def test_a_logger_s_pairs_under_a_header_of_the_logger_s_units_are_read_in_them(
+    tmp_path: Path, rows_between: int
+) -> None:
+    agreeing = ["#", "H [m]", None, "qc [MPa]", None, "fs [kPa]", None, "u2 [kPa]"]
+    folder = _logger_workbook(tmp_path, _IN_KILOPASCALS, rows_between, agreeing)
+
+    (row,) = _process(folder, tmp_path)
+
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert traces["fs"].tolist() == pytest.approx([fs / 1000 for fs in _IN_KILOPASCALS])
+    assert (row["fs_unit_stated"], row["u_unit_stated"]) == ("kpa", "kpa")
+    assert HEADER_BORNE_OUT not in row["notes"]
+
+
 def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_trace(
     tmp_path: Path,
 ) -> None:

@@ -211,7 +211,7 @@ def _read_sheet(
         sheet, rules.names, placeholders
     )
     if refusal is not None:
-        return _failure(record_name, file_name, sheet.name, "no_trace", refusal)
+        return _failure(record_name, file_name, sheet.name, *refusal)
     table = tables.find_table(grid, rules)
     if isinstance(table, tables.NoTable):
         return _failure(

@@ -540,7 +540,11 @@ Changes that alter what the package produces or how it is used.
   the cone resistance lies between 0.1 % and 15 % in them, the logger's
   where it does in those, and the sheet gives no trace where the values
   bear out neither or both. The trace's notes say where the header's units
-  are read. Such a sheet was refused (two rows of names over one table),
+  are read. A header of the file's own that names another quantity over a
+  pair's values than the pair's name gives no trace wherever it stands
+  (`two rows of names over the table give the ... different columns`), and
+  one that gives the friction the logger's unit, or none, is read as if it
+  were not there. Such a sheet was refused (two rows of names over one table),
   or read in the logger's units where the header stood apart. On the
   mirror the six TT workbooks of the refusal above (records 242072,
   244362, 244363, 244364, 244365 and 244366, sheets CPT01 to CPT06) give

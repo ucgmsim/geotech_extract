@@ -303,7 +303,7 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
             moved = _moved_quantity(best, found_tables)
             if moved is not None:
                 return NoTable(
-                    OTHER_COLUMNS.format(_WORDS[moved]),
+                    other_columns(moved),
                     best.names_row,
                     written(grid[best.names_row]),
                 )
@@ -317,6 +317,22 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
     )
     header = () if nearest is None else written(grid[nearest])
     return NoTable(NO_NAMES, nearest, header)
+
+
+def other_columns(quantity: str) -> str:
+    """Say that two rows of names over a table give a quantity different columns.
+
+    Parameters
+    ----------
+    quantity : str
+        ``depth``, ``qc``, ``fs`` or ``u``.
+
+    Returns
+    -------
+    str
+        The reason a sheet gives no table.
+    """
+    return OTHER_COLUMNS.format(_WORDS[quantity])
 
 
 def _moved_quantity(best: Table, found: Sequence[Table]) -> str | None:
