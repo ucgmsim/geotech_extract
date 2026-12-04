@@ -533,6 +533,24 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A CPT sheet where two rows of names that stand together over one table
+  put a quantity over different columns gives no trace, with the reason
+  `two rows of names over the table give the depth different columns` (the
+  first such quantity; failure `no_table`). Of two such rows over as long a
+  table the upper was read, in the columns of its names. A workbook of a
+  logger's rows of pairs (`D`, 0.01, `QC`, 0.5, ...) with a header of its
+  own is such a sheet: its header stands over the cells as the workbook has
+  them, and the header the stage builds for the pairs, under it, over their
+  values moved together. On the mirror the five soundings read so (records
+  242072, 244362, 244364, 244365 and 244366, each its record's only one)
+  had every column wrong: the stored depth was the cone resistance, the
+  cone resistance the pore pressure, the sleeve friction a temperature
+  divided by 1000. They are no longer stored, and those records have no
+  sounding: their workbook's header gives the sleeve friction and the pore
+  pressure in MPa, which their values bear out, where the header built for
+  a logger's pairs gives them in kPa. A sixth such sheet (record 244363)
+  gave no trace before and gives this reason now. The 394 other traces read
+  from a logger's pairs are as they were.
 - Where no SPT test of a borehole's table in an AGS file gives a total,
   neither in its columns nor by its blows by increment, the table's tests
   are not stored also where the file lacks the column `ISPT_MAIN` or

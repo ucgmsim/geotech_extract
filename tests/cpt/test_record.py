@@ -187,6 +187,45 @@ def test_the_own_file_of_a_logger_gives_its_trace(tmp_path: Path) -> None:
     ) == (1, 2, 3, 4)
 
 
+def test_a_logger_s_pairs_under_a_header_of_the_workbook_give_no_trace(
+    tmp_path: Path,
+) -> None:
+    # A workbook of a logger's rows of pairs (D, 0.01, QC, 0.5, ...) with a
+    # header of its own over the values, in the workbook's columns, and units
+    # other than those the logger's own files are read in. The header the
+    # stage builds for the pairs stands under it, over the values moved
+    # together: which header is right for which column is not known.
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = "CPT01"
+    sheet.append(["HA", 1, "HB", 2, "HC", "-"])
+    sheet.append(
+        ["#", "H [m]", None, "qc [MPa]", None, "fs [MPa]", None, "u2 [MPa]"]
+        + [None, "Incl. [°]", None, "Temp [°C]"]
+    )
+    for row in range(30):
+        sheet.append(
+            ["D", round(0.01 * row, 2), "QC", round(0.5 + 0.1 * row, 4)]
+            + ["FS", round(0.002 + 0.0001 * row, 4), "U", round(0.001 * row, 4)]
+            + ["TA", 0.5, "O", 12.0 + 0.1 * row]
+        )
+    folder = tmp_path / "source" / "7"
+    folder.mkdir(parents=True)
+    workbook.save(folder / "CPT_7_Raw01.xlsx")
+
+    (row,) = _process(folder, tmp_path)
+
+    assert (row["sheet_name"], row["outcome"], row["reason"]) == (
+        "CPT01",
+        "no trace",
+        "two rows of names over the table give the depth different columns",
+    )
+    assert not (tmp_path / "trace" / "7.parquet").exists()
+    failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
+    assert failed["category"].tolist() == ["no_table"]
+
+
 def test_the_report_says_how_a_sheet_was_read(tmp_path: Path) -> None:
     text = synthetic.trace_csv(
         "qc (kPa)", synthetic.cone_resistances(1000.0), preamble=["Site,A road", ""]

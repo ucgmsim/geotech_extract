@@ -28,6 +28,7 @@ NO_NAMES = "no row names two of the depth, the cone resistance and the sleeve fr
 NO_DATA = "no rows of numbers under the header"
 UNLISTED = "this combination of names has not been seen before"
 SAME_DEPTH = "the depths do not change from row to row"
+OTHER_COLUMNS = "two rows of names over the table give the {} different columns"
 
 _REQUIRED = ("depth", "qc", "fs")
 _WORDS = {
@@ -232,7 +233,10 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
     The header is a row that names two or more of the depth, the cone
     resistance and the sleeve friction, with the rows that stand directly
     above and below it. Each such row of the sheet is tried from the top, and
-    the first that has a table under it is taken.
+    the first that has a table under it is taken. Of such rows that stand
+    together, the one with the longest table; but where another gives as long
+    a table and one of its quantities another column, which column holds
+    that quantity is not known, and the sheet gives no table.
 
     Parameters
     ----------
@@ -277,19 +281,32 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
         # row. The one with the longest table under it is the header: a
         # sheet may hold part of its table again beside it, under a header
         # of its own. Of headers with as long a table, the one that names
-        # the most, and the upper one if they name as many.
+        # the most, and the upper one if they name as many, if they give each
+        # quantity the same column: a header that stands over the cells of a
+        # file and the one built for its values moved together (a logger's
+        # rows of pairs) both name the quantities over one table.
         in_order = sorted(
             range(index, last + 1),
             key=lambda row: (-len(_quantities(parsed[row])), row),
         )
         best: Table | None = None
+        found_tables: list[Table] = []
         for names_row in in_order:
             found = _table_under(grid, parsed, names_row, last, headers, rules)
             if isinstance(found, NoTable):
                 first_failure = first_failure or found
-            elif best is None or len(found.data_rows) > len(best.data_rows):
+                continue
+            found_tables.append(found)
+            if best is None or len(found.data_rows) > len(best.data_rows):
                 best = found
         if best is not None:
+            moved = _moved_quantity(best, found_tables)
+            if moved is not None:
+                return NoTable(
+                    OTHER_COLUMNS.format(_WORDS[moved]),
+                    best.names_row,
+                    written(grid[best.names_row]),
+                )
             return best
     if first_failure is not None:
         return first_failure
@@ -300,6 +317,35 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
     )
     header = () if nearest is None else written(grid[nearest])
     return NoTable(NO_NAMES, nearest, header)
+
+
+def _moved_quantity(best: Table, found: Sequence[Table]) -> str | None:
+    """Say which quantity another header over as long a table gives another column.
+
+    Parameters
+    ----------
+    best : Table
+        The table chosen of those under rows of names that stand together.
+    found : Sequence[Table]
+        The tables under each of those rows.
+
+    Returns
+    -------
+    str or None
+        The first quantity, in the order of the chosen table's columns, that
+        a table as long as the chosen one reads from another column; None if
+        every such table reads each of its quantities from the same column.
+    """
+    for other in found:
+        if len(other.data_rows) != len(best.data_rows):
+            continue
+        for quantity, column in best.columns.items():
+            if (
+                quantity in other.columns
+                and other.columns[quantity].index != column.index
+            ):
+                return quantity
+    return None
 
 
 def _quantities(cells: Sequence[HeaderCell]) -> set[str]:

@@ -696,6 +696,39 @@ def test_of_two_headers_that_stand_together_the_one_with_the_longer_table_is_tak
     assert len(table.data_rows) == 40
 
 
+def test_two_headers_over_one_table_that_name_other_columns_give_no_table() -> None:
+    # A header that stands over the cells as a file has them, and under it
+    # the header built for the same rows with their values moved together:
+    # both name the four quantities over a table as long.
+    grid = [
+        ["#", "H [m]", None, "qc [MPa]", None, "fs [MPa]", None, "u2 [MPa]"],
+        ["D (m)", "QC (MPa)", "FS (kPa)", "U (kPa)", "TA", "O", "B", "A"],
+        *_data(8),
+    ]
+
+    no_table = _no_table(grid)
+
+    assert no_table.reason == (
+        "two rows of names over the table give the depth different columns"
+    )
+    assert no_table.names_row == 0
+
+
+def test_two_headers_over_one_table_that_name_its_columns_alike_give_the_upper() -> (
+    None
+):
+    grid = [
+        ["Depth", "Cone resistance", "Sleeve friction", "Pore pressure"],
+        ["z (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"],
+        *_data(4),
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 0
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+
+
 def test_a_column_that_does_not_change_is_not_the_depth() -> None:
     # A column named like a depth between the depth and the readings.
     grid = [
