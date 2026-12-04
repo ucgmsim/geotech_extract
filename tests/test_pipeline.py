@@ -1,4 +1,5 @@
 import contextlib
+import gzip
 import itertools
 import json
 import os
@@ -7,7 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1308,6 +1309,109 @@ def _built(workspace: Workspace) -> None:
     assert Layout(workspace).as_extracted_db.is_file()
 
 
+def _a_sync_of_the_synthetic_workspace(tmp_path: Path) -> tuple[Workspace, Path]:
+    """Make the synthetic workspace, its files and catalog kept by a made-up sync.
+
+    The sync is under ``tmp_path / "root"`` and named by ``source.root``; one
+    run of it, which fetched a file, ended.
+
+    Returns
+    -------
+    tuple of Workspace and Path
+        The workspace, and the sync's folder.
+    """
+    from geotech_extract.sync.layout import SourceLayout
+    from tests import synthetic_workspace
+
+    workspace = synthetic_workspace.make(tmp_path)
+    sync = SourceLayout(tmp_path / "root" / "local")
+    sync.create()
+    sync.lock.touch()
+    for folder in workspace.files_dir.iterdir():
+        shutil.move(folder, sync.mirror / folder.name)
+    catalog = tmp_path / "inputs" / "catalog.csv.gz"
+    shutil.move(catalog, sync.catalog)
+    _a_run(sync.root, "2026-12-01", "fetch")
+    text = workspace.config_path.read_text(encoding="utf-8")
+    named = f"investigation_catalog = {json.dumps(str(catalog))}"
+    assert named in text
+    workspace.config_path.write_text(
+        text.replace(named, f"root = {json.dumps(str(sync.root.parent))}"),
+        encoding="utf-8",
+    )
+    return workspace, sync.root
+
+
+def _a_run(sync: Path, day: str, carried_out: str | None) -> None:
+    """Record a run of a made-up sync that ended done, its plan carried out.
+
+    Parameters
+    ----------
+    sync : Path
+        The sync's folder.
+    day : str
+        The day it ran.
+    carried_out : str or None
+        The kind of the one action of its plan (``fetch``, ``archive``,
+        ``rename``, ``mark``); None for a run that planned nothing.
+    """
+    from geotech_extract.sync import model
+    from geotech_extract.sync.layout import SourceLayout
+    from geotech_extract.sync.store import Store
+
+    with Store(SourceLayout(sync).store) as store:
+        run = store.begin_run(model.KIND_RUN, "1.2.3", f"{day}T00:00:00Z", types=())
+        if carried_out is not None:
+            store.set_actions(
+                run.run_id,
+                [model.Action(carried_out, 9, "file 9", None, None, "made up")],
+            )
+        for phase in model.WORKING_PHASES[1:]:
+            store.set_phase(run.run_id, phase)
+            if phase == model.APPLY and carried_out is not None:
+                store.mark_actions_done(run.run_id, [1], f"{day}T00:30:00Z")
+        store.end_run(run.run_id, model.DONE, f"{day}T01:00:00Z")
+
+
+def _a_record_more(sync: Path, day: str) -> None:
+    """A run of the sync that fetches record 9, a copy of CPT record 1, and lists it."""
+    from geotech_extract.sync.layout import SourceLayout
+
+    layout = SourceLayout(sync)
+    (layout.mirror / "9").mkdir()
+    (first,) = (layout.mirror / "1").glob("*.xlsx")
+    shutil.copy(first, layout.mirror / "9" / "CPT_9_Raw01.xlsx")
+    catalog = pd.read_csv(layout.catalog)
+    row = catalog[catalog["Id"] == 1].assign(Id=9, InvestigationId="CPT 9")
+    with gzip.GzipFile(layout.catalog, "wb", mtime=0) as zipped:
+        zipped.write(pd.concat([catalog, row]).to_csv(index=False).encode())
+    _a_run(sync, day, "fetch")
+
+
+def test_a_build_of_a_sync_moved_between_index_and_extraction_is_refused(
+    tmp_path: Path,
+) -> None:
+    """The review's case: a run between them adds a record that the index lacks."""
+    workspace, sync = _a_sync_of_the_synthetic_workspace(tmp_path)
+    _gex("index", workspace.root, "--new-location-assignments")
+    moved = sync.parent.rename(tmp_path / "root moved") / "local"
+    workspace.config_path.write_text(
+        workspace.config_path.read_text(encoding="utf-8").replace(
+            json.dumps(str(tmp_path / "root")), json.dumps(str(moved.parent))
+        ),
+        encoding="utf-8",
+    )
+    _a_record_more(moved, "2026-12-02")
+    _gex("extract", workspace.root, "--workers", "1")
+
+    assert _refused(workspace) == (
+        "the record index was made from the catalog of another sync than the one "
+        "whose mirror the stages cpt-traces, cpt-supplemental, spt, velocity, "
+        "dilatometer read, or the sync was moved since: run `gex index`, then "
+        "`gex extract`"
+    )
+
+
 def test_a_build_of_results_without_statements_is_told_what_to_run(
     tmp_path: Path,
 ) -> None:
@@ -1465,9 +1569,16 @@ def test_stages_that_read_different_states_of_the_source_are_refused(
         "started_at": "2026-12-03T00:00:00Z",
         "ended_at": "2026-12-03T01:00:00Z",
     }
-    for kind in ("spt", "velocity"):
+    for kind in pipeline.EXTRACT_KINDS:
         stated = json.loads(layout.statement(kind).read_text())
-        stated["source"] = [{"sync": "/a sync", "last_run": run}]
+        stated["source"] = [
+            {
+                "sync": "/a sync",
+                "last_run": run
+                if kind in ("spt", "velocity")
+                else {**run, "run_id": 1},
+            }
+        ]
         statements.write(layout.statement(kind), stated)
 
     with pytest.raises(PipelineError) as raised:
@@ -1495,6 +1606,98 @@ def test_stages_that_read_different_states_of_the_source_are_refused(
     )
     assert not layout.as_extracted_db.exists()
     assert not (workspace.root / "state").exists()
+
+
+def _restate(layout: Layout, sources: Mapping[str, list]) -> None:
+    """Make the statements of steps say that they read these sources."""
+    from geotech_extract import statements
+
+    for stage, source in sources.items():
+        stated = json.loads(layout.statement(stage).read_text(encoding="utf-8"))
+        stated["source"] = source
+        statements.write(layout.statement(stage), stated)
+
+
+_RUN = {
+    "run_id": 1,
+    "kind": "run",
+    "started_at": "2026-12-01T00:00:00Z",
+    "ended_at": "2026-12-01T01:00:00Z",
+}
+"""A run of a made-up sync that moved files of its mirror."""
+
+
+@pytest.mark.parametrize(
+    "stages",
+    [
+        pytest.param({"sync": "/the sync, moved", "last_run": _RUN}, id="moved"),
+        pytest.param(
+            {"sync": "/the sync, moved", "last_run": {**_RUN, "run_id": 2}},
+            id="moved, and a run between",
+        ),
+        pytest.param({"sync": "/another sync", "last_run": _RUN}, id="another sync"),
+    ],
+)
+def test_stages_of_a_sync_that_the_index_does_not_name_are_refused(
+    workspace: Workspace, stages: dict
+) -> None:
+    """The sync was moved, or source.root names another, since the index was made.
+
+    Its catalog is not known to be the one of the mirror the stages read.
+    """
+    layout = _with_the_results_in_place(workspace)
+    _restate(
+        layout,
+        {
+            "index": [{"sync": "/the sync", "last_run": _RUN}],
+            **{kind: [stages] for kind in pipeline.EXTRACT_KINDS},
+        },
+    )
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert str(raised.value) == (
+        "the record index was made from the catalog of another sync than the one "
+        "whose mirror the stages cpt-traces, cpt-supplemental, spt, velocity, "
+        "dilatometer read, or the sync was moved since: run `gex index`, then "
+        "`gex extract`"
+    )
+    assert not layout.as_extracted_db.exists()
+    assert not (workspace.root / "state").exists()
+
+
+@pytest.mark.parametrize(
+    "others",
+    [
+        pytest.param([{"sync": "/the sync, moved", "last_run": _RUN}], id="moved"),
+        pytest.param([], id="a plain folder"),
+    ],
+)
+def test_stages_that_read_the_files_of_different_syncs_are_refused_for_that(
+    workspace: Workspace, others: list
+) -> None:
+    """No run ended between them: the words do not say one did."""
+    layout = _with_the_results_in_place(workspace)
+    _restate(
+        layout,
+        {
+            "cpt-traces": [{"sync": "/the sync", "last_run": _RUN}],
+            "cpt-supplemental": [{"sync": "/the sync", "last_run": _RUN}],
+            "spt": others,
+            "velocity": others,
+            "dilatometer": others,
+        },
+    )
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert str(raised.value) == (
+        "the results of the stages cpt-traces, cpt-supplemental, spt, velocity, "
+        "dilatometer were extracted from the files of different syncs, or of a "
+        "sync that was moved between them: run `gex extract`"
+    )
 
 
 @pytest.mark.parametrize(

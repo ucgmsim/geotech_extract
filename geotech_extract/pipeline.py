@@ -1063,6 +1063,59 @@ def _extract_command(kinds: Collection[str]) -> str:
     )
 
 
+def _refuse_a_source_the_index_is_not_of(
+    of_the_index: Mapping[str, Any], sources: Mapping[str, list[dict[str, Any]]]
+) -> None:
+    """Refuse stages that read the files of another source than the index's catalog.
+
+    Where the index was made from a sync's catalog, every sync whose mirror
+    a stage read must be one the index names (by its folder, resolved), at
+    the same run: a sync moved, or another named, since the index was made
+    is refused whether or not a run of it ended between, as the catalog is
+    not known to be the one of the mirror read. A stage of a plain folder
+    is not compared, nor is any stage where the catalog is no sync's.
+
+    Parameters
+    ----------
+    of_the_index : Mapping[str, Any]
+        The statement of the index.
+    sources : Mapping[str, list[dict[str, Any]]]
+        The state of the source each stage read (or will read), by its kind.
+
+    Raises
+    ------
+    PipelineError
+        If a stage read the mirror of another sync than the index names, or
+        of the same at another run; the words say to index and extract
+        again.
+    """
+    catalog_of = {each["sync"]: each["last_run"] for each in of_the_index["source"]}
+    if not catalog_of:
+        return
+    of_another_sync = [
+        kind
+        for kind, source in sources.items()
+        if any(sync["sync"] not in catalog_of for sync in source)
+    ]
+    if of_another_sync:
+        raise PipelineError(
+            "the record index was made from the catalog of another sync than the one"
+            f" whose mirror {_stages_named(of_another_sync)} read, or the sync was"
+            " moved since: run `gex index`, then `gex extract`"
+        )
+    of_another_run = [
+        kind
+        for kind, source in sources.items()
+        if any(sync["last_run"] != catalog_of[sync["sync"]] for sync in source)
+    ]
+    if of_another_run:
+        raise PipelineError(
+            "the record index was made from the catalog of another run of the sync"
+            f" than the one whose mirror {_stages_named(of_another_run)} read: run"
+            " `gex index`, then `gex extract`"
+        )
+
+
 def _made_together(
     workspace: Workspace, config: RunConfig, rasters: Mapping[str, Path]
 ) -> list[str]:
@@ -1075,8 +1128,10 @@ def _made_together(
     raster named now is not the file, by its SHA-256, that the index
     sampled. A stage has no statement (it did not end, or an earlier version
     ran it); it read another record index than the one there; it read the
-    files of another run of a sync than the one whose catalog the index
-    was made from, or of another state of the source than another stage;
+    files of another sync than the one whose catalog the index was made
+    from, or of a sync moved since, or of another run of it
+    (:func:`_refuse_a_source_the_index_is_not_of`); it read the files of
+    another sync than another stage, or of another state of the source;
     the supplemental values read another report of the CPT sheets than the
     one there; a stage was run with other settings than the configuration's
     now (named by their keys, never their values).
@@ -1148,20 +1203,22 @@ def _made_together(
             f" another record index than the one at {layout.record_index} (it was"
             f" made again since): run `{_extract_command(of_another_index)}`"
         )
-    catalog_of = {each["sync"]: each["last_run"] for each in of_the_index["source"]}
-    of_another_run = [
-        kind
-        for kind, each in of_the_stages.items()
-        if any(
-            sync["sync"] in catalog_of and sync["last_run"] != catalog_of[sync["sync"]]
-            for sync in each["source"]
+    _refuse_a_source_the_index_is_not_of(
+        of_the_index, {kind: each["source"] for kind, each in of_the_stages.items()}
+    )
+    if (
+        len(
+            {
+                canonical_json(sorted(sync["sync"] for sync in each["source"]))
+                for each in of_the_stages.values()
+            }
         )
-    ]
-    if of_another_run:
+        > 1
+    ):
         raise PipelineError(
-            "the record index was made from the catalog of another run of the sync"
-            f" than the one whose mirror {_stages_named(of_another_run)} read: run"
-            " `gex index`, then `gex extract`"
+            f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from the"
+            " files of different syncs, or of a sync that was moved between them:"
+            " run `gex extract`"
         )
     if len({canonical_json(each["source"]) for each in of_the_stages.values()}) > 1:
         raise PipelineError(

@@ -568,9 +568,11 @@ Changes that alter what the package produces or how it is used.
   or a raster of `[context.models]` that is not the file, by its SHA-256,
   that `gex index` sampled (`gex index`, then `gex extract`); a stage
   without its statement (`gex extract`, with `--only` for the stages
-  named); results of another record index than the one there; a stage that
-  read the mirror at another run of the sync than the index's catalog, or
-  stages that read different states of the source; supplemental values
+  named); results of another record index than the one there; where the
+  index was made from a sync's catalog, a stage that read the mirror of
+  another sync, or of that sync moved since, or at another run of it
+  (`gex index`, then `gex extract`); stages that read the files of
+  different syncs, or different states of the source; supplemental values
   made from another `results/cpt_sheets.csv` than the one there
   (`gex extract --only cpt-supplemental`); and a stage run with other
   settings than the configuration's now, named by their keys and never

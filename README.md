@@ -740,10 +740,13 @@ raster of `[context.models]` that is not the file, by its SHA-256, that
 the same file: `gex index`, then `gex extract`); a stage without its
 statement (it stopped, or an earlier version ran it: the stages named,
 `gex extract --only ...`); a stage that read another record index than the
-one there (`gex extract`); a stage that read the mirror at another run of
-the sync than the one whose catalog the index was made from (`gex index`,
-then `gex extract`), or stages that read different states of the source;
-supplemental values made from another `cpt_sheets.csv` than the one there
+one there (`gex extract`); where the index was made from a sync's
+catalog, a stage that read the mirror of another sync, or of that sync
+moved since (by its folder), whether or not a run of it ended between, or
+at another run of it (`gex index`, then `gex extract`); stages that read
+the files of different syncs (a sync moved between two `--only` runs, a
+plain folder beside a mirror) or different states of the source
+(`gex extract`); supplemental values made from another `cpt_sheets.csv` than the one there
 (`gex extract --only cpt-supplemental`); and a stage run with other
 settings than the configuration's now, which are named by their keys,
 never their values (extract those stages again, or set the settings back).
