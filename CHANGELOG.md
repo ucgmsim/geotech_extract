@@ -533,6 +533,16 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- On a row of a CPT trace whose cone resistance is a placeholder, a sleeve
+  friction or a pore pressure of the size of a value of
+  `known_missing_value_placeholders` or of its thousandth, either sign, in
+  64 or 32 bits, is stored as empty: the logger's "no reading" in that
+  channel's own scale. Beside a cone resistance that is a reading it stays
+  a reading (9.999 MPa is a cone resistance of many soundings). On the
+  mirror records 153902 and 153903 (sheets CPT01 and CPT02) write a cone
+  resistance of -9999 and a sleeve friction and a pore pressure of 9.999
+  MPa on every row of their top: those 71 and 100 rows then hold nothing
+  and are no longer stored, and the soundings start at 0.71 and 1.00 m.
 - A CPT sheet of a logger's rows of pairs under a header of the file's own
   that names each pair's quantity over its values and gives the sleeve
   friction a unit other than the logger's (kPa) is read in the units its

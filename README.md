@@ -168,7 +168,10 @@ psi, ...) they are readings, so -7.752 kPa is a pore pressure, also where a
 user lists one of them again. Any other value added to the list is a
 placeholder as written in every column. Each is matched also in its
 single-precision form, as a workbook that keeps its numbers in 32 bits
-writes it (-9.999 as -9.99899959564209). A row is stored if it has a cone resistance or a
+writes it (-9.999 as -9.99899959564209). On a row whose cone resistance is
+a placeholder, a sleeve friction or a pore pressure of the size of a
+placeholder or of its thousandth, either sign, is one too (a logger's
+-9999 beside 9.999 MPa). A row is stored if it has a cone resistance or a
 sleeve friction; a row that repeats another, rows of zeros under a table and
 rows at negative depths among positive ones are left out. Where a table
 holds a few soundings at the same depths, one under the other, the longest

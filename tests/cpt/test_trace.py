@@ -727,3 +727,58 @@ def test_a_placeholder_kept_in_single_precision_is_the_placeholder(
     assert made.data[name][1:].tolist() == pytest.approx(
         [row[column] for row in _rows()[1:]]
     )
+
+
+_TOP = 5
+
+
+def _with_a_cone_placeholder_at_the_top(
+    fs: list[float], u: list[float]
+) -> list[list[Any]]:
+    """Rows of a sounding whose top rows write the cone's -9999, with these
+    frictions and pore pressures."""
+    rows = _rows()
+    for row in range(_TOP):
+        rows[row][1:] = [-9999, fs[row], u[row]]
+    return rows
+
+
+def test_on_a_cone_placeholder_s_row_a_placeholder_s_size_is_a_placeholder() -> None:
+    # The logger's "no reading" in each channel's own scale: qc -9999, fs and
+    # u2 9.999 MPa. Those rows then hold nothing and are not stored.
+    rows = _with_a_cone_placeholder_at_the_top([9.999] * _TOP, [9.999] * _TOP)
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.data.to_numpy().tolist() == _rows()[_TOP:]
+
+
+@pytest.mark.parametrize(
+    ("fs", "u"),
+    [
+        # A friction that varies like the sleeve's readings.
+        ([0.011, 0.012, 0.0125, 0.013, 0.0128], [0.001] * _TOP),
+        # Zeros written where the cone wrote its placeholder.
+        ([0.0] * _TOP, [0.0] * _TOP),
+    ],
+)
+def test_on_a_cone_placeholder_s_row_other_values_are_kept(
+    fs: list[float], u: list[float]
+) -> None:
+    rows = _with_a_cone_placeholder_at_the_top(fs, u)
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.data["fs"].tolist()[:_TOP] == fs
+    assert made.data["qc"][:_TOP].isna().all()
+
+
+def test_a_placeholder_s_size_beside_a_cone_resistance_is_a_reading() -> None:
+    # 9.999 MPa is a cone resistance of many soundings, and can be a pore
+    # pressure.
+    rows = _rows()
+    rows[0][1:] = [9.999, 0.05, 9.999]
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.data.iloc[0].tolist() == [rows[0][0], 9.999, 0.05, 9.999]

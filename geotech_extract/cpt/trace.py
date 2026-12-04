@@ -477,7 +477,9 @@ def read_trace(
         states a unit other than MPa, the placeholders that are so only as
         numbers of MPa are not matched as written. Each placeholder is
         matched also in its single-precision form, as a workbook that keeps
-        its numbers in 32 bits writes it.
+        its numbers in 32 bits writes it. On a row whose cone resistance is
+        a placeholder, a sleeve friction or a pore pressure of the size of a
+        placeholder or of its thousandth is one too.
     of_an_ags_file : bool, optional
         Whether the table is of an AGS file, whose rows of units alone say
         the units of its columns (see :func:`_in_megapascals`).
@@ -514,11 +516,42 @@ def read_trace(
             return math.nan
         return read
 
+    # On a row whose cone resistance is a placeholder, a sleeve friction or a
+    # pore pressure of the size of a placeholder or of its thousandth, either
+    # sign, is the logger's "no reading" in that channel's own scale (-9999
+    # beside 9.999 MPa). Beside a reading of the cone it may be a reading.
+    listed = parameters.known_missing_value_placeholders
+    sizes = {
+        abs(form)
+        for form in with_single_precision([*listed, *(v / 1000 for v in listed)])
+    }
+
+    def a_placeholder_of_the_cone(row: int) -> bool:
+        column = table.columns.get("qc")
+        if column is None or column.index >= len(grid[row]):
+            return False
+        read = number(grid[row][column.index])
+        if read is None:
+            return False
+        if read in written_placeholders["qc"]:
+            return True
+        if column.unit is None or column.factor in (None, 1.0):
+            return False
+        inverse = 1.0 / column.factor
+        if inverse > 1.0 and math.isclose(inverse, round(inverse), rel_tol=1e-12):
+            return read / round(inverse) in placeholders
+        return read * column.factor in placeholders
+
     rows = []
     for row in table.data_rows:
         values = [value(row, quantity) for quantity in COLUMN_OF]
-        if not math.isnan(values[0]):
-            rows.append(values)
+        if math.isnan(values[0]):
+            continue
+        if a_placeholder_of_the_cone(row):
+            values[2:] = [
+                math.nan if abs(read) in sizes else read for read in values[2:]
+            ]
+        rows.append(values)
     data = pd.DataFrame(rows, columns=list(COLUMN_OF.values()), dtype=float)
     notes: list[str] = []
     factors = {quantity: 1.0 for quantity in table.columns}
