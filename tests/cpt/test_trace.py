@@ -151,6 +151,33 @@ def test_a_placeholder_written_in_the_unit_of_its_column_is_stored_as_empty() ->
     assert made.judged == ""
 
 
+def test_a_value_in_kilopascals_written_as_a_placeholder_in_megapascals_is_kept() -> (
+    None
+):
+    # -7.752 is a placeholder of megapascals; in a column of kilopascals it is
+    # a pore pressure of -0.007752 MPa.
+    rows = _rows(fs=10.0, u=10.0)
+    rows[4][3] = -7.752
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (kPa)", "u2 (kPa)"], *rows])
+
+    assert made.data["u"][4] == pytest.approx(-0.007752)
+    assert made.data["u"].notna().all()
+
+
+def test_a_logger_s_placeholder_written_as_it_is_in_a_column_of_kilopascals() -> None:
+    # -9999, -8888 and -7777 kPa are -9.999, -8.888 and -7.777 MPa: placeholders
+    # too, so the logger's placeholders written as they are stay empty.
+    rows = _rows(fs=10.0, u=10.0)
+    for row, placeholder in enumerate((-9999, -8888, -7777)):
+        rows[row][2] = rows[row][3] = placeholder
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (kPa)", "u2 (kPa)"], *rows])
+
+    assert made.data[["fs", "u"]][:3].isna().all().all()
+    assert made.data[["fs", "u"]][3:].notna().all().all()
+
+
 def test_rows_sorted_as_text_are_put_in_order_of_depth() -> None:
     # A file written from a database that sorted the depths as text:
     # 0.2 ... 1.8, 10, 12, 2, 2.2, ...

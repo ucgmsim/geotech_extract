@@ -533,6 +533,18 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A cone resistance, a sleeve friction or a pore pressure of a CPT trace
+  is matched with `known_missing_value_placeholders` once the unit its
+  header states is applied, and no longer also as written. The
+  placeholders are values in MPa: matched as written, a value in a column
+  of kPa that equals one was made empty, so a cone resistance of 9999 kPa
+  or a pore pressure of -7.752 kPa was lost. On the mirror one value is
+  stored that was not: the pore pressure of -7.752 kPa (-0.007752 MPa) at
+  4.71 m of record 178584. A logger's -9999, -8888 or -7777 written as it
+  is in a column that states kPa is -9.999, -8.888 or -7.777 MPa,
+  placeholders too, and stays empty, as does a placeholder in a column
+  that states no unit, whatever unit its values are then judged to be in.
+  A depth is matched as written, as before.
 - A CPT sheet where two rows of names that stand together over one table
   put a quantity over different columns gives no trace, with the reason
   `two rows of names over the table give the depth different columns` (the

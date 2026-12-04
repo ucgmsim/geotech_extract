@@ -411,7 +411,9 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     parameters : CptParameters
         The parameters; their placeholders for a missing value, their fewest
         numbers a column must hold and their thresholds for judging the
-        depth scale and the units of the pressures are used.
+        depth scale and the units of the pressures are used. A depth is
+        matched with the placeholders as written, a pressure once the unit
+        its header states is applied.
 
     Returns
     -------
@@ -429,7 +431,12 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         if column is None or column.index >= len(grid[row]):
             return math.nan
         read = number(grid[row][column.index])
-        return math.nan if read is None or read in placeholders else read
+        if read is None or (quantity == "depth" and read in placeholders):
+            return math.nan
+        # A pressure is matched with the placeholders once its unit is
+        # applied, below: -7.752 is a placeholder of megapascals, but in a
+        # column of kilopascals a pore pressure.
+        return read
 
     rows = []
     for row in table.data_rows:
@@ -464,7 +471,8 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         stated.append(f"{column.header} {names.conversion_note(column.unit, 'MPa')}")
 
     # A placeholder may be written in the unit of its column: -9999 MPa as
-    # -9999000 in a column of kilopascals.
+    # -9999000 in a column of kilopascals. A logger's -9999 written as it is
+    # in such a column is -9.999 MPa, which is a placeholder too.
     measured = [COLUMN_OF[quantity] for quantity in _MEASURED]
     data[measured] = data[measured].where(~data[measured].isin(placeholders))
     # A row is a reading of the ground if it has a cone resistance or a

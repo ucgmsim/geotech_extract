@@ -140,7 +140,9 @@ single wild value decides nothing. Each trace says what was converted
 (`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
 says where a header's unit was overruled or a pore pressure's unit is in
 doubt. A value that a file uses to mean "no measurement" (such as -9999) is
-stored as an empty value. A row is stored if it has a cone resistance or a
+stored as an empty value: the placeholders are values in MPa, and a pressure
+is matched with them once the unit its header states is applied, so -7.752
+kPa is a pore pressure where -7.752 MPa is no measurement. A row is stored if it has a cone resistance or a
 sleeve friction; a row that repeats another, rows of zeros under a table and
 rows at negative depths among positive ones are left out. Where a table
 holds a few soundings at the same depths, one under the other, the longest
