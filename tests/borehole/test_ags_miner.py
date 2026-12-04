@@ -1242,6 +1242,46 @@ def test_tests_with_only_their_reported_result_are_still_stored(
     ]
 
 
+@pytest.mark.parametrize(
+    "totals",
+    [(), ("ISPT_MAIN",), ("ISPT_NVAL",)],
+    ids=["neither column", "an empty ISPT_MAIN alone", "an empty ISPT_NVAL alone"],
+)
+def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_file_has(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    totals: tuple[str, ...],
+) -> None:
+    # The SPT rows give no total, in a column the file leaves empty or in
+    # one it lacks, and no reported result: the table holds no SPT, as one
+    # with both columns empty does. The soil layer is still the file's.
+    lines = (
+        '"GROUP","ISPT"',
+        ",".join(f'"{c}"' for c in ("HEADING", "LOCA_ID", "ISPT_TOP", *totals)),
+        ",".join(f'"{c}"' for c in ("UNIT", "", "m", *[""] * len(totals))),
+        ",".join(f'"{c}"' for c in ("TYPE", "ID", "2DP", *["X"] * len(totals))),
+        ",".join(f'"{c}"' for c in ("DATA", "BH01", "1.50", *[""] * len(totals))),
+        ",".join(f'"{c}"' for c in ("DATA", "BH01", "3.00", *[""] * len(totals))),
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+        '"UNIT","","m","m",""',
+        '"TYPE","ID","2DP","2DP","X"',
+        '"DATA","BH01","0.00","4.00","Loose SAND"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    with pytest.warns(UserWarning, match="No SPT ISPT_MAIN or ISPT_NVAL values found"):
+        result = ags_miner.process_borehole(
+            RECORD, ags_file, _naming("BH01"), default_parameters
+        )
+
+    assert result.report.spt_measurements.empty
+    assert result.status["extracted_spt_measurements"] == 0
+    assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
+
+
 def _tests_of(
     tmp_path: Path,
     parameters: BoreholeParameters,

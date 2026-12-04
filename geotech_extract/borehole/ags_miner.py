@@ -1262,16 +1262,22 @@ def _spt_table(
         spt_table = ispt_df.rename(columns={"ISPT_TOP": "Depth"}).reindex(
             columns=desired_ispt_columns, fill_value=pd.NA
         )
-        # A table whose tests give no totals holds no SPT results. Tests
-        # whose totals were not taken (the 0 of a test that was refused) are
-        # still tests of the borehole, and are stored without a number.
+        # A table whose tests give no totals holds no SPT results: a column
+        # of totals the file lacks gives none, as one it leaves empty does.
+        # Tests whose totals were not taken (the 0 of a test that was
+        # refused) are still tests of the borehole, and are stored without a
+        # number; so are the tests that report their result in a file that
+        # lacks a column of totals.
         totals_not_taken = any(
             row["ISPT_MAIN_in_file"] is not None for row in increment_rows
         )
+        lacks_a_column = spt_table[["ISPT_MAIN", "ISPT_NVAL"]].isna().all().any()
+        reports_a_result = spt_table["ISPT_REP"].map(_cell_as_written).notna().any()
         if (
-            spt_table["ISPT_MAIN"].eq("").all()
-            and spt_table["ISPT_NVAL"].eq("").all()
+            spt_table["ISPT_MAIN"].fillna("").eq("").all()
+            and spt_table["ISPT_NVAL"].fillna("").eq("").all()
             and not totals_not_taken
+            and not (lacks_a_column and reports_a_result)
         ):
             spt_table = pd.DataFrame(columns=desired_ispt_columns)
             warnings.warn(

@@ -533,6 +533,15 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The SPT tests of an AGS file that give no total, no blows by increment
+  and no reported result are not stored, whatever columns the file has.
+  Where the file left out the column `ISPT_MAIN` or `ISPT_NVAL`, rather
+  than leaving it empty, each such row was stored as a test with nothing
+  in it. On the mirror, 520 such tests of 17 boreholes are no longer
+  stored (records 26695 to 26698, 38370 to 38378, 127861, 127862, 127924
+  and 143906): those boreholes keep their soil layers, density terms,
+  water readings and hammer efficiency. A file without a column of totals
+  keeps the tests that report their result, as before.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get
