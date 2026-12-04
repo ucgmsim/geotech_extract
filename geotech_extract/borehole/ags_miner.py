@@ -810,7 +810,9 @@ def _extract_density_from_description(
     -------
     list[str]
         List of density keywords found with modifiers (e.g., ['very dense', 'loose', 'well compacted']).
-        Compound phrases are prioritized over standalone terms.
+        Compound phrases are prioritized over standalone terms. A term that
+        the description names more than once is given once: a layer has it
+        once.
     """
     if pd.isna(description) or not description:
         return []
@@ -838,7 +840,7 @@ def _extract_density_from_description(
                 found_phrases.append(matched_text)
                 matched_positions.add((start_pos, end_pos))
 
-    return found_phrases
+    return list(dict.fromkeys(found_phrases))
 
 
 def _first_numeric_value(
@@ -1414,7 +1416,9 @@ def _density_layers(
     list[dict[str, Any]]
         A row for each term of each layer whose top is a number, with its
         top and bottom (None where that is not a number) and the term, read
-        from ``GEOL_DESC`` or, where that is empty, from ``GEOL_NAME``.
+        from ``GEOL_DESC`` or, where that is empty, from ``GEOL_NAME``; a
+        term once for each row of the file, however often its description
+        names it.
     """
     # Extract density measurements from GEOL descriptions
     # Use GEOL_DESC if available, otherwise try GEOL_NAME

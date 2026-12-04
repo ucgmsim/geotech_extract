@@ -66,6 +66,15 @@ def test_a_density_word_is_not_read_from_inside_another_word(
     )
 
 
+def test_a_density_word_named_twice_in_a_description_is_found_once(
+    default_parameters: BoreholeParameters,
+) -> None:
+    assert ags_miner._extract_density_from_description(
+        "Stiff CLAY with sand; stiff, moist; becoming very stiff below",
+        default_parameters.density_related_keywords,
+    ) == ["very stiff", "stiff"]
+
+
 def test_only_the_words_given_are_looked_for() -> None:
     assert ags_miner._extract_density_from_description(
         "very dense SAND, firm", ["firm"]

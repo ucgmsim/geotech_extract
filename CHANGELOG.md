@@ -533,6 +533,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A term of density is stored once for a layer of an AGS file whose
+  description names it more than once (`Stiff CLAY; stiff, moist`): it was
+  stored once for each time. On the mirror's AGS files 338 rows of
+  `density_layer` go, in 334 stretches of 170 boreholes. A layer that the
+  file writes twice (two rows of the same top, bottom and description, in
+  8 boreholes) still gives two soil layers and the term twice, once for
+  each.
 - A term of density of an AGS layer is read only from words of their own:
   its qualifier no longer from the end of another word (`low loose` from
   `yellow loose`, `over dense` from `clover dense`, `very solid` from
