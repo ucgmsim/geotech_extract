@@ -590,9 +590,9 @@ Changes that alter what the package produces or how it is used.
   `reported_as_written`. On the mirror's AGS files, the 42 files whose
   tables were left out give 307 tests in 35 boreholes: 217 with an
   `n_value` from their reported result (169 within 0.2 m of a test of the
-  record's PDF log, all with the same N value), 48 refused by the words of
+  record's PDF log, all with the same N value), 47 refused by the words of
   their reported result, 32 refused in the seating drive by their
-  increments, 10 with no `n_value`. Two more boreholes (35585, 35590),
+  increments, 11 with no `n_value`. Two more boreholes (35585, 35590),
   whose one test has no depth, now have an AGS reading with nothing the
   database can place. Elsewhere, 96 rows that give nothing, in 41
   boreholes, are no longer stored as tests, and 17 tests in 7 boreholes
