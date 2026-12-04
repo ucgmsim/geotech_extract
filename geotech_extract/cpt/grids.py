@@ -21,7 +21,7 @@ from python_ags4 import AGS4
 
 from geotech_extract.cpt.tables import number
 from geotech_extract.files import sheets, suffixes
-from geotech_extract.files.ags import location_column
+from geotech_extract.files.ags import data_rows, location_column
 from geotech_extract.sounding_names import stored_sheet_name
 
 # The files read as sheets: a logger's own file (".cpt") is text too.
@@ -86,7 +86,6 @@ _AGS_COLUMNS = (
     ("SCPT_PWP2", "u2"),
 )
 _AGS_REQUIRED = ("SCPT_DPTH", "SCPT_RES", "SCPT_FRES")
-_AGS_ROWS_BEFORE_THE_DATA = 2
 _AGS_TEST_COLUMN = "SCPG_TESN"
 
 
@@ -508,7 +507,8 @@ def _ags_grid(data: bytes) -> list[list[Any]]:
     list[list[Any]]
         A row of names (``Depth``, ``qc``, ``fs`` and, if the file has the
         pore pressure at the shoulder, ``u2``), a row of the units the file
-        states, and the rows of the SCPT table.
+        states (empty where it states none), and the rows of data of the
+        SCPT table.
 
     Raises
     ------
@@ -541,11 +541,12 @@ def _ags_grid(data: bytes) -> list[list[Any]]:
         if required not in table.columns:
             details = f"AGS file is missing {required}"
             raise NotReadError("ags_missing_columns", details)
-    # The first two rows of a table are its units and its types.
-    if len(table) < _AGS_ROWS_BEFORE_THE_DATA:
+    # The rows are told by what each is, a row of units, of types or of data.
+    rows = data_rows(table)
+    if rows.empty:
         details = "the SCPT table of the AGS file has no rows"
         raise NotReadError("ags_without_rows", details)
-    rows = table.iloc[_AGS_ROWS_BEFORE_THE_DATA:]
+    stated = table[table["HEADING"] == "UNIT"]
     column = location_column(table)
     if column is not None:
         locations = sorted({str(location) for location in rows[column]})
@@ -570,6 +571,6 @@ def _ags_grid(data: bytes) -> list[list[Any]]:
     taken = [ags for ags, _ in columns]
     return [
         [name for _, name in columns],
-        [str(table[ags].iloc[0]) for ags in taken],
+        [str(stated[ags].iloc[0]) if len(stated) else "" for ags in taken],
         *rows[taken].to_numpy(dtype=object).tolist(),
     ]

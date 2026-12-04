@@ -348,6 +348,27 @@ def test_the_tests_of_an_ags_file_stand_one_after_the_other(tmp_path: Path) -> N
     ]
 
 
+@pytest.mark.parametrize("units", [True, False])
+def test_the_first_row_of_data_of_an_ags_table_without_a_row_of_types_is_read(
+    tmp_path: Path, units: bool
+) -> None:
+    lines = [
+        '"GROUP","SCPT"',
+        '"HEADING","LOCA_ID","SCPT_DPTH","SCPT_RES","SCPT_FRES"',
+        *(['"UNIT","","m","MPa","MPa"'] if units else []),
+    ]
+    lines += [
+        f'"DATA","CPT01","{0.02 * row:.2f}","{row}.5","0.01"' for row in range(1, 13)
+    ]
+
+    (sheet,) = grids.read_sheets(
+        _write(tmp_path / "CPT_1_AGS01.ags", "\r\n".join([*lines, ""]))
+    )
+
+    assert sheet.grid[1] == (["m", "MPa", "MPa"] if units else ["", "", ""])
+    assert [row[1] for row in sheet.grid[2:]] == [f"{row}.5" for row in range(1, 13)]
+
+
 def test_a_header_with_a_word_for_every_column_is_read_in_order(tmp_path: Path) -> None:
     # A compact header over wide columns: its words do not stand over them.
     lines = ["Depth qc fs u2"]

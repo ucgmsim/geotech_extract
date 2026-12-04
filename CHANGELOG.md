@@ -569,6 +569,14 @@ Changes that alter what the package produces or how it is used.
   stage refused the file, and an AGS 4 file with a field longer than 131,072
   characters is read, where the stage's second reading of it refused it. No
   file of the mirror is read otherwise.
+- The rows of data of a group of an AGS file are told from its rows of
+  units and of types by what each row is, not by where it stands. A group
+  without a row of types (or, in an AGS 3 file, without a row of units)
+  lost its first row of data: the first SPT test, soil layer, diameter or
+  water reading of a borehole, and the first reading of a CPT, whose units
+  were then read from that reading. An SCPT table is refused as
+  `ags_without_rows` when it has no row of data, where it was when it had
+  fewer than two rows. No file of the mirror has such a group.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get

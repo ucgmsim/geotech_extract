@@ -1316,6 +1316,73 @@ def test_a_description_continued_on_a_continuation_line_is_read_whole(
     ]
 
 
+@pytest.mark.parametrize("version", [3, 4])
+def test_the_first_row_of_data_of_a_group_without_a_row_of_types_is_read(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    version: int,
+) -> None:
+    # Groups of version 4 without a row of types, and of version 3 without
+    # a row of units: the first SPT, layer, diameter and water reading are
+    # read with the others.
+    if version == 4:
+        lines = (
+            '"GROUP","ISPT"',
+            '"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL"',
+            '"UNIT","","m",""',
+            '"DATA","BH01","1.50","12"',
+            '"DATA","BH01","3.00","20"',
+            '"GROUP","GEOL"',
+            '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+            '"UNIT","","m","m",""',
+            '"DATA","BH01","0.00","2.00","Loose SAND"',
+            '"DATA","BH01","2.00","4.00","Soft CLAY"',
+            '"GROUP","HDIA"',
+            '"HEADING","LOCA_ID","HDIA_DIAM"',
+            '"UNIT","","mm"',
+            '"DATA","BH01","100"',
+            '"DATA","BH01","150"',
+            '"GROUP","WSTG"',
+            '"HEADING","LOCA_ID","WSTG_DPTH"',
+            '"UNIT","","m"',
+            '"DATA","BH01","2.50"',
+            '"DATA","BH01","3.50"',
+            "",
+        )
+    else:
+        lines = (
+            '"**ISPT"',
+            '"*HOLE_ID","*ISPT_TOP","*ISPT_NVAL"',
+            '"BH01","1.50","12"',
+            '"BH01","3.00","20"',
+            '"**GEOL"',
+            '"*HOLE_ID","*GEOL_TOP","*GEOL_BASE","*GEOL_DESC"',
+            '"BH01","0.00","2.00","Loose SAND"',
+            '"BH01","2.00","4.00","Soft CLAY"',
+            '"**HDIA"',
+            '"*HOLE_ID","*HDIA_DIAM"',
+            '"BH01","100"',
+            '"BH01","150"',
+            '"**WSTG"',
+            '"*HOLE_ID","*WSTG_DPTH"',
+            '"BH01","2.50"',
+            '"BH01","3.50"',
+            "",
+        )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    result = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("BH01"), default_parameters
+    )
+
+    report = result.report
+    assert list(report.spt_measurements["Depth"]) == ["1.50", "3.00"]
+    assert list(report.soil_measurements["top_depth"]) == ["0.00", "2.00"]
+    assert report.extracted_diameter == 100.0
+    assert [row["depth_m"] for row in result.groundwater_rows] == [2.5, 3.5]
+
+
 def _tests_of(
     tmp_path: Path,
     parameters: BoreholeParameters,

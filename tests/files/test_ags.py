@@ -87,6 +87,30 @@ def test_a_field_too_long_for_the_reader_of_rows_makes_a_file_of_version_3_unrea
 
 
 @pytest.mark.parametrize(
+    "kinds",
+    [
+        ["UNIT", "TYPE", "DATA", "DATA"],
+        ["UNIT", "DATA", "DATA"],
+        ["DATA", "TYPE", "DATA"],
+        ["DATA", "DATA"],
+        ["UNIT", "TYPE", "DATA", "CONT", "DATA"],
+    ],
+)
+def test_the_rows_of_data_of_a_group_are_told_by_what_they_are(
+    kinds: list[str],
+) -> None:
+    cells = [f"cell {place}" for place in range(len(kinds))]
+    group = pd.DataFrame({"HEADING": kinds, "LOCA_ID": cells})
+
+    rows = ags.data_rows(group)
+
+    assert rows["LOCA_ID"].tolist() == [
+        cell for cell, kind in zip(cells, kinds, strict=True) if kind == "DATA"
+    ]
+    assert list(rows.columns) == ["HEADING", "LOCA_ID"]
+
+
+@pytest.mark.parametrize(
     ("columns", "expected"),
     [
         (["HEADING", "LOCA_ID", "HOLE_ID"], "LOCA_ID"),

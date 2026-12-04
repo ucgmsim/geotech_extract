@@ -21,7 +21,7 @@ from typing import Any
 
 import pandas as pd
 
-from geotech_extract.files.ags import location_column
+from geotech_extract.files.ags import data_rows, location_column
 
 REPORT_COLUMNS = (
     "nzgd_id",
@@ -208,8 +208,7 @@ def own_rows(
     Parameters
     ----------
     table : pd.DataFrame
-        A group of an AGS file as parsed, its first two rows being the units
-        and the types.
+        A group of an AGS file as parsed, with its column ``HEADING``.
     named_ids : Sequence[str]
         The boreholes that the file's SPT and soil rows name.
     matched_id : str or None
@@ -225,7 +224,7 @@ def own_rows(
         of a group that holds a single location, and no row of a group that
         holds several.
     """
-    rows = table.iloc[2:]
+    rows = data_rows(table)
     column = location_column(rows)
     if column is None:
         return rows

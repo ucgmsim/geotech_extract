@@ -69,6 +69,25 @@ def rows_and_units(
     return rows, units
 
 
+def data_rows(group: pd.DataFrame) -> pd.DataFrame:
+    """Give the rows of data of a group.
+
+    Parameters
+    ----------
+    group : pd.DataFrame
+        A group of an AGS file, as read: its column ``HEADING`` says what
+        each row is.
+
+    Returns
+    -------
+    pd.DataFrame
+        The rows whose ``HEADING`` is ``DATA``, with every column: those of
+        the units and the types are left out by what they are, whether a
+        group has both, one or neither.
+    """
+    return group[group["HEADING"] == "DATA"]
+
+
 def location_column(group: pd.DataFrame) -> str | None:
     """Name the column of a group that holds the location of each row.
 

@@ -33,7 +33,7 @@ from geotech_extract.borehole.text import (
     nearest_percentage,
 )
 from geotech_extract.fileio import atomic_path
-from geotech_extract.files.ags import location_column
+from geotech_extract.files.ags import data_rows, location_column
 from geotech_extract.files.ags_parser import load_ags_tables
 from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
@@ -891,10 +891,8 @@ def _collect_loca_ids_and_table_counts(
 
     # Process each table
     for table_name, (table, location_id_col) in tables_with_loca_id.items():
-        series = table[location_id_col]
-        # Skip the first 2 rows if HEADING column exists (UNIT and TYPE rows)
-        if "HEADING" in table.columns and len(series) > 2:
-            series = series.iloc[2:]
+        # The rows of data alone: not those of the units and the types.
+        series = data_rows(table)[location_id_col]
         for value in series.dropna():
             value_str = str(value).strip()
             if value_str:
@@ -1154,7 +1152,7 @@ def _data_rows(
     Parameters
     ----------
     table : pd.DataFrame
-        A group of the file as read, its first two rows its units and types.
+        A group of the file as read, with its column ``HEADING``.
     investigation_id : str or None
         The borehole's InvestigationId.
     diagnostics : LocaDiagnostics
@@ -1163,11 +1161,12 @@ def _data_rows(
     Returns
     -------
     pd.DataFrame
-        A copy of the group without its first two rows, filtered by
+        A copy of the group's rows of data (see
+        :func:`geotech_extract.files.ags.data_rows`), filtered by
         :func:`_filter_by_investigation`.
     """
     return _filter_by_investigation(
-        table.iloc[2:].copy(), investigation_id, diagnostics
+        data_rows(table).copy(), investigation_id, diagnostics
     )
 
 
@@ -1331,8 +1330,8 @@ def _geology(
     # Try to extract geology data if GEOL table exists
     if tables.get("GEOL") is not None:
         geol_df = _data_rows(
-            tables["GEOL"][geology_columns], investigation_id, diagnostics
-        )
+            tables["GEOL"][["HEADING", *geology_columns]], investigation_id, diagnostics
+        ).drop(columns="HEADING")
 
         # Rename columns, including GEOL_BASE if it exists
         rename_dict = {"GEOL_TOP": "top_depth", "GEOL_DESC": "soil_types"}
