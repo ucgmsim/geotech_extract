@@ -3,6 +3,7 @@
 import dataclasses
 from pathlib import Path
 
+import numpy as np
 import openpyxl
 import pandas as pd
 import pytest
@@ -187,8 +188,15 @@ def test_the_own_file_of_a_logger_gives_its_trace(tmp_path: Path) -> None:
     ) == (1, 2, 3, 4)
 
 
+_OWN_HEADER = ["#", "H [m]", None, "qc [MPa]", None, "fs [MPa]", None, "u2 [MPa]"]
+
+
 def _logger_workbook(
-    tmp_path: Path, friction: list[float], rows_between: int = 0
+    tmp_path: Path,
+    friction: list[float],
+    rows_between: int = 0,
+    header: list[str | None] = _OWN_HEADER,
+    cone: list[float] | None = None,
 ) -> Path:
     """A workbook of a logger's rows of pairs (D, 0.01, QC, 1.0, ...) with a
     header of its own over the values, in the workbook's columns, that gives
@@ -199,15 +207,13 @@ def _logger_workbook(
     assert sheet is not None
     sheet.title = "CPT01"
     sheet.append(["HA", 1, "HB", 2, "HC", "-"])
-    sheet.append(
-        ["#", "H [m]", None, "qc [MPa]", None, "fs [MPa]", None, "u2 [MPa]"]
-        + [None, "Incl. [°]", None, "Temp [°C]"]
-    )
+    sheet.append([*header, None, "Incl. [°]", None, "Temp [°C]"])
     for _ in range(rows_between):
         sheet.append(["CA", 0, "CB", 0])
     for row, fs in enumerate(friction):
+        qc = round(1.0 + 0.1 * row, 4) if cone is None else cone[row]
         sheet.append(
-            ["D", round(0.01 * row, 2), "QC", round(1.0 + 0.1 * row, 4)]
+            ["D", round(0.01 * row, 2), "QC", qc]
             + ["FS", fs, "U", round(0.001 * row, 4)]
             + ["TA", 0.5, "O", 12.0 + 0.1 * row]
         )
@@ -279,6 +285,22 @@ def test_a_logger_s_pairs_whose_values_bear_out_neither_unit_give_no_trace(
         ),
     )
     assert not (tmp_path / "trace" / "7.parquet").exists()
+
+
+def test_a_logger_s_frictions_kept_as_a_placeholder_in_32_bits_give_no_ratio(
+    tmp_path: Path,
+) -> None:
+    # Three in five of the frictions are the listed -9.999 kept in 32 bits.
+    single = float(np.float32(-9.999))
+    friction = [
+        single if row % 5 < 3 else fs for row, fs in enumerate(_IN_MEGAPASCALS * 2)
+    ]
+    folder = _logger_workbook(tmp_path, friction)
+
+    (row,) = _process(folder, tmp_path)
+
+    assert (row["outcome"], row["fs_unit_stated"]) == ("trace", "mpa")
+    assert HEADER_BORNE_OUT in row["notes"]
 
 
 def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_trace(

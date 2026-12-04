@@ -204,9 +204,9 @@ def _read_sheet(
         return _failure(
             record_name, file_name, sheet.name, SAME_SHEET_NAME, sheet.refusal
         )
-    placeholders = {
-        float(value) for value in parameters.known_missing_value_placeholders
-    }
+    placeholders = trace.with_single_precision(
+        parameters.known_missing_value_placeholders
+    )
     grid, units_note, refusal = grids.in_the_units_its_values_bear_out(
         sheet, rules.names, placeholders
     )

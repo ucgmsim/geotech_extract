@@ -84,7 +84,7 @@ class Trace:
     notes: tuple[str, ...]
 
 
-def _with_single_precision(values: Iterable[float]) -> set[float]:
+def with_single_precision(values: Iterable[float]) -> set[float]:
     """Give values with the single-precision form of each.
 
     Parameters
@@ -489,8 +489,8 @@ def read_trace(
         once the placeholders are taken out, or its depths do not change or
         are met by too many rows each.
     """
-    placeholders = _with_single_precision(parameters.known_missing_value_placeholders)
-    of_megapascals = _with_single_precision(_PLACEHOLDERS_OF_MEGAPASCALS)
+    placeholders = with_single_precision(parameters.known_missing_value_placeholders)
+    of_megapascals = with_single_precision(_PLACEHOLDERS_OF_MEGAPASCALS)
 
     def as_written(quantity: str) -> set[float]:
         column = table.columns.get(quantity)
