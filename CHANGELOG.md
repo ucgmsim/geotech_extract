@@ -601,8 +601,10 @@ Changes that alter what the package produces or how it is used.
   columns of totals empty or lacks them. A table none of whose tests gave
   a total was left out whole where its columns were there and empty, with
   the reported results and the increments in it, and kept whole, empty
-  rows and all, where a column was missing. And where a test gives no
-  total, its `n_value` is now read from a reported result that is wholly
+  rows and all, where a column was missing. And where the miner holds no
+  total for a test (the file gives none, or gives one the miner does not
+  take, such as a length), its `n_value` is now read from a reported
+  result that is wholly
   the blows of its increments, in the forms the files use: six figures
   parted by slashes and commas with two slashes after the second
   (`2/3//4/5/6/7,`), five with two slashes after the first (a seating drive
@@ -625,25 +627,37 @@ Changes that alter what the package produces or how it is used.
   tests with one, for the database to leave out and count, but is no SPT
   data of the file by itself: a file whose only rows have no depth gives
   no result where it gives nothing else (35585 and 35590, as before).
-  Elsewhere, 96 rows that give nothing, in 41
-  boreholes, are no longer stored as tests, and 17 tests in 7 boreholes
+  Elsewhere, 96 rows that give nothing, in 41 boreholes, are no longer
+  stored as tests, and 17 tests in 7 boreholes
   that give no total gain an `n_value` from their reported result (14 of
   them beside a test of the PDF log with the same N value). Every test
   that has a total keeps its count. As the curation takes a borehole's
   tests from its AGS reading where that has any, 34 of those 35 boreholes,
-  which have a PDF log with tests, now take their tests from the AGS file.
+  which have a PDF log with tests, now take their tests from the AGS file,
+  whole; 4 of them lose a test the curated database held, which the AGS
+  file does not give or does not let be counted: 2390 the refusal at 19.95
+  m and 2391 the N value of 37 at 9.6 m (no AGS row there), 55380 the N
+  value of 40 at 25.9 m (its reported result has a seating increment of
+  119 blows, which is not read) and 55382 the N value of 4 at 19.8 m (its
+  reported result states an N value that is not its increments'). And
+  18472, whose AGS file now gives no test with a depth (23 empty rows
+  went), takes the 7 tests of its PDF log. The rule of curation that takes
+  the tests whole from one reading is left as it is.
 - A soil type in capitals that is joined to the word beside it by a sign is
   read, as one between spaces is: by a slash (`SILT/CLAY`), a hyphen or
   dash (`CLAY-SILT`, `TOPSOIL- `), a comma, stop, colon or semicolon with
   no space after it (`CLAY,with`, `grey.SILT`), an ampersand or a plus, an
-  ellipsis, markup (`<br>SAND`), a bracket that opens after it
-  (`TOPSOIL(organic silt)`) or the character some PDFs put for a space. It
+  ellipsis, a `<` or `>` (as of markup: `<br>SAND`), a bracket that opens
+  after it or closes before it (`TOPSOIL(organic silt)`, `(soft)SAND`) or
+  the character some PDFs put for a space. It
   is not read where a hyphen joins it to a word after it that is no soil
   type (`SAND-sized`), nor where it is the first half of a type broken at
   the end of a line after a hyphen (`SAND- STONE`; none on the mirror's
   text), nor beside any other sign (`BASALT?`,
-  `TS=TOPSOIL`, a quote), nor, as before, in brackets unless spaces part it
-  from them (`(TOPSOIL)` and `(dense SAND)` stay unread: a bracket holds a
+  `TS=TOPSOIL`, a quote), nor, as before, in brackets unless it is a word
+  between spaces with nothing at its ends but a comma, stop, colon or
+  semicolon (`(TOPSOIL)`, `(dense SAND)` and `(fine SAND,grey)` stay
+  unread where the description names another type: a bracket holds a
   note of the log, such as the unit or origin of a layer or the soil a
   weathered rock is recovered as). An AGS layer whose only types were so
   joined was not stored at all. The AGS and the PDF reading share the rule.
@@ -654,7 +668,14 @@ Changes that alter what the package produces or how it is used.
   logs 1,036 layers appear and 407 gain a type (760 boreholes): a page
   whose only descriptions are so written joins its log, and 3 boreholes
   whose PDF gave nothing get a reading of layers alone. No test, depth or
-  other layer changes.
+  other layer changes. The gained PDF layers stand at the depths the PDF
+  reader gives every layer, where its text begins on the page unless it
+  begins with the depths of its layer: of the 653 gained layers whose text
+  prints a depth just before its type, 81 lie more than 0.25 m from that
+  depth; 7 lie more than 0.3 m below the depth at which the index says the
+  borehole ends (71174, 71619, 144871, 253320); 144871, one of the 3, holds
+  layers below the end of its hole, and 79991 holds one layer from a page
+  of a well log 101.8 m deep.
 - A PDF log that prints one stretch of depths over two sheets, each with
   the labels of that stretch, is read as one log. The second sheet began
   another log, so the file held two, and of them the reader kept the one

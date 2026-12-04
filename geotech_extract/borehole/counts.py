@@ -281,8 +281,9 @@ def reconcile(
         - Without increments that can be read: a refusal that the words
           tell (those of the report, or a total that is words), and not
           where; otherwise the blows of the main drive, or the N value
-          where the file gives no blows. Where the file gives neither,
-          the N value of a reported result that is wholly the blows of the
+          where the file gives no blows. Where the miner holds neither
+          (the file gives none, or one the miner does not take), the N
+          value of a reported result that is wholly the blows of the
           test's increments (see :func:`_reported_n_value`); none for a
           result of any other form.
 

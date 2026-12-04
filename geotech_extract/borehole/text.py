@@ -22,8 +22,8 @@ _IN_CAPITALS = re.compile(rf"(?<!{_LETTER})[A-Z]+(?!{_LETTER})")
 # Signs that join a soil type to the word beside it as a space does: a comma,
 # stop, colon or semicolon with no space after it ("CLAY,with"), a slash
 # ("SILT/CLAY"), a hyphen or dash ("CLAY-SILT", "TOPSOIL- "), an ampersand
-# or a plus, an ellipsis, markup ("<br>SAND") and the character some PDFs put
-# for a space. Any other sign beside a type leaves it unread: a question mark
+# or a plus, an ellipsis, a "<" or ">" (as of markup: "<br>SAND") and the
+# character some PDFs put for a space. Any other sign beside a type leaves it unread: a question mark
 # (a doubt), an equals sign (the key of a log: "TS=TOPSOIL"), a quote (a
 # remark: recovered as "GRAVEL"), a figure.
 _JOINING = frozenset(",.;:/&+<>\u2026\x00")
@@ -227,17 +227,19 @@ def extract_soil_report(description: str) -> set[str]:
     name is read where it stands as a word of its own: between spaces or the
     ends of the text, or joined to the word beside it by a sign that joins
     the words of a description ("SILT/CLAY", "CLAY-SILT", "CLAY,with",
-    "<br>SAND", "TOPSOIL(organic silt)"). It is not read where a hyphen
+    "<br>SAND", "TOPSOIL(organic silt)", "(soft)SAND"): see ``_JOINING``,
+    ``_HYPHENS`` and :func:`_joins`. It is not read where a hyphen
     joins it to a word after it that is no soil type ("SAND-sized": a size,
     not the soil of the layer), nor where it is the first half of a type
     broken at the end of a line ("SAND- STONE"), nor beside any other sign
     ("BASALT?", "TS=TOPSOIL", a quote). In brackets, which hold a note of
     the log (the unit or origin of a layer, the soil a weathered rock is
-    recovered as), a name is read only where spaces or a comma, stop, colon
-    or semicolon part it from the brackets and from the words beside it;
-    but where the description names no soil type outside brackets, a
-    bracket that gives the layer's own material is read: a label of
-    capitals alone, or a bracket after words that give the layer by
+    recovered as), a name is read only as a word between spaces with
+    nothing at its ends but a comma, stop, colon or semicolon ("( SAND )",
+    "(dense SAND with silt)"; not "(fine SAND,grey)"). Where the
+    description names no soil type outside brackets, a bracket that gives
+    the layer's own material is read as well: a label of capitals alone
+    ("(TOPSOIL)"), or a bracket after words that give the layer by
     reference or by its kind ("As above (sandy SILT)"), unless the text
     speaks of doubt or recovery (see :func:`_named_in_brackets`).
 
