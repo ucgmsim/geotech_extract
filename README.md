@@ -929,7 +929,8 @@ asks, and the third stops the run, as does one that asks for more than
 an hour. That wait is kept in the store too, so a run begun right after
 a stop waits it out (an hour at most) before it asks. A server error or
 no answer is asked again after 2, 4, 8, ... seconds, up to 300, and the
-tenth in a row stops the run. An answer the
+tenth in a row stops the run (a 429 between them neither counts in the row
+nor ends it). An answer the
 sync was not built for (a redirect, whatever it points to; a number of more
 than 20 digits in a header) stops it too; and a listing with fewer records
 than NZGD counted both before and after it ends it (below). A listed text

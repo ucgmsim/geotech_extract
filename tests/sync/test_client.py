@@ -680,6 +680,21 @@ def test_a_404_ends_the_row_of_failures(store: Store) -> None:
     assert api.record_exists(5) is False
 
 
+def test_a_429_neither_counts_in_the_row_of_failures_nor_ends_it(
+    store: Store,
+) -> None:
+    # The review's sync-data 8: five 503s, a 429, then 503s: the tenth 503
+    # stops, the 429 between them not counted and the row not ended by it.
+    fake = FakeNzgd(_records(3))
+    for n in range(1, 21):
+        fake.answer(n, 429 if n == 6 else 503)
+
+    with pytest.raises(FailuresInARow, match="10 failures in a row"):
+        make_api(fake, store, FakeTime()).count()
+
+    assert len(fake.requests) == 11
+
+
 # Answers of another shape.
 
 

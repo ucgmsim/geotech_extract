@@ -38,7 +38,9 @@ What an answer means:
   (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8, ...
   seconds (at most 300) and asks again; the tenth such failure in a row is
   :class:`~geotech_extract.sync.errors.FailuresInARow`, the one stop a record
-  stops a run once for (``sync/stops.py``). Any answer ends the row.
+  stops a run once for (``sync/stops.py``). A 200 or a 404 ends the row; a
+  429 neither counts in it nor ends it, so failures on both sides of a 429
+  are one row (every other answer stops the client).
 - Any other status (a redirect among them) is :class:`UnexpectedAnswer`.
 - A request the transport cannot send at all (its
   :class:`~geotech_extract.sync.transport.Unsendable`: an address of a proxy in the environment that cannot be read, say) is
