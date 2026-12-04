@@ -694,3 +694,36 @@ def test_a_placeholder_of_a_logger_s_own_is_stored_as_empty(
     name = ["Depth", "qc", "fs", "u"][column]
     assert math.isnan(made.data[name][0])
     assert made.data[name][1:].tolist() == [row[column] for row in _rows()[1:]]
+
+
+@pytest.mark.parametrize(
+    ("header", "column", "scale", "written", "stored"),
+    [
+        # -9.999 as a 32-bit number: the placeholder in a column of MPa.
+        ("fs (MPa)", 2, 1.0, float(np.float32(-9.999)), None),
+        ("u2 (MPa)", 3, 1.0, float(np.float32(-8.888)), None),
+        ("u2 (kPa)", 3, 1000.0, float(np.float32(-9999.0027)), None),
+        # One of the five of MPa, in a column of kPa: a reading, as -9.999 is.
+        ("u2 (kPa)", 3, 1000.0, float(np.float32(-9.999)), -0.00999899959564209),
+    ],
+)
+def test_a_placeholder_kept_in_single_precision_is_the_placeholder(
+    header: str, column: int, scale: float, written: float, stored: float | None
+) -> None:
+    # A workbook that keeps its numbers in 32 bits writes -9.999 as
+    # -9.99899959564209.
+    headers = ["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"]
+    headers[column] = header
+    rows = [[*row[:column], row[column] * scale, *row[column + 1 :]] for row in _rows()]
+    rows[0][column] = written
+
+    made = _trace([headers, *rows])
+
+    name = ["Depth", "qc", "fs", "u"][column]
+    if stored is None:
+        assert math.isnan(made.data[name][0])
+    else:
+        assert made.data[name][0] == pytest.approx(stored)
+    assert made.data[name][1:].tolist() == pytest.approx(
+        [row[column] for row in _rows()[1:]]
+    )

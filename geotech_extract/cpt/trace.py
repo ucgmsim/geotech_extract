@@ -8,7 +8,7 @@ and the pore pressure a water column can give.
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -82,6 +82,25 @@ class Trace:
     judged: str
     factors: Mapping[str, float]
     notes: tuple[str, ...]
+
+
+def _with_single_precision(values: Iterable[float]) -> set[float]:
+    """Give values with the single-precision form of each.
+
+    Parameters
+    ----------
+    values : Iterable[float]
+        The values.
+
+    Returns
+    -------
+    set[float]
+        Each value and the 32-bit number nearest it: a workbook that keeps
+        its numbers in 32 bits writes -9.999 as -9.99899959564209.
+    """
+    return {
+        form for value in values for form in (float(value), float(np.float32(value)))
+    }
 
 
 def _scaled(values: pd.Series, factor: float) -> pd.Series:
@@ -456,7 +475,9 @@ def read_trace(
         matched with the placeholders as written, and a pressure again once
         the unit its header states is applied; in a column whose header
         states a unit other than MPa, the placeholders that are so only as
-        numbers of MPa are not matched as written.
+        numbers of MPa are not matched as written. Each placeholder is
+        matched also in its single-precision form, as a workbook that keeps
+        its numbers in 32 bits writes it.
     of_an_ags_file : bool, optional
         Whether the table is of an AGS file, whose rows of units alone say
         the units of its columns (see :func:`_in_megapascals`).
@@ -468,9 +489,8 @@ def read_trace(
         once the placeholders are taken out, or its depths do not change or
         are met by too many rows each.
     """
-    placeholders = {
-        float(value) for value in parameters.known_missing_value_placeholders
-    }
+    placeholders = _with_single_precision(parameters.known_missing_value_placeholders)
+    of_megapascals = _with_single_precision(_PLACEHOLDERS_OF_MEGAPASCALS)
 
     def as_written(quantity: str) -> set[float]:
         column = table.columns.get(quantity)
@@ -480,7 +500,7 @@ def read_trace(
             and column.unit is not None
             and column.factor not in (None, 1.0)
         ):
-            return placeholders - _PLACEHOLDERS_OF_MEGAPASCALS
+            return placeholders - of_megapascals
         return placeholders
 
     written_placeholders = {quantity: as_written(quantity) for quantity in COLUMN_OF}

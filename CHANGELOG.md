@@ -533,6 +533,17 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A value of `known_missing_value_placeholders` is matched also in its
+  single-precision form, the 32-bit number nearest it, which a workbook that
+  keeps its numbers in 32 bits writes (-9.999 as -9.99899959564209); the
+  five placeholders of MPa are readings in that form too under a header that
+  states another unit. On the mirror 538 sleeve frictions of
+  -9.99899959564209 MPa in 12 soundings (records 88834, 88835, 93571, 93587,
+  93689, 93981, 93997, 94104, 102767, 102768, 103151 and 103206, sheet
+  `CPT_Data`) are now empty, where they were stored as readings. None of
+  their rows holds a cone resistance, so each then holds a pore pressure
+  alone and is no longer stored: the soundings start 0.26 to 1.83 m lower
+  (in 9 of them), or lose one row (102767, 102768, 103151).
 - The layers of a borehole (`soil_layer`) are numbered from 1 downward by
   depth, as the data dictionary says: by top, then by bottom (a layer
   without one after those of its top that have one), then in the order of
