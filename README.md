@@ -114,9 +114,12 @@ combination that is right can be added to the list
 them in the report). A table must name its
 depth, cone resistance and sleeve friction; one without a pore pressure is
 stored with the pore pressure empty. The pore pressure stored is the one
-measured at the cone's shoulder (u2). Where two rows of names stand together
-over one table and put a quantity over different columns, the sheet gives no
-trace: which column holds it is not known.
+measured at the cone's shoulder (u2). Of rows of names that stand together,
+the one with the longest table under it is read (of tables as long, the row
+that names the most, then the upper); where another row of the group gives
+a table as long and puts a quantity of that one over another column, the
+sheet gives no trace, whichever row would have been read: which column holds
+the quantity is not known.
 
 `results/cpt_sheets.csv` has a row for every sheet read: the trace's rows
 and depth range, the header rows, the column and the header taken for each

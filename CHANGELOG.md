@@ -685,11 +685,13 @@ Changes that alter what the package produces or how it is used.
   that states MPa or no unit; so does a pressure that equals a placeholder
   once its stated unit is applied (-9999000 in a column of kPa), and a
   depth is matched as before.
-- A CPT sheet where two rows of names that stand together over one table
-  put a quantity over different columns gives no trace, with the reason
-  `two rows of names over the table give the depth different columns` (the
-  first such quantity; failure `no_table`). Of two such rows over as long a
-  table the upper was read, in the columns of its names. A workbook of a
+- A CPT sheet gives no trace where, of rows of names that stand together,
+  another row gives a table as long as the one that would be read and puts
+  a quantity of it over another column, whichever row that is, with the
+  reason `two rows of names over the table give the depth different
+  columns` (the first such quantity; failure `no_table`). Of tables as long,
+  the one under the row that names the most, then the upper, was read, in
+  the columns of its own names. A workbook of a
   logger's rows of pairs (`D`, 0.01, `QC`, 0.5, ...) with a header of its
   own is such a sheet: its header stands over the cells as the workbook has
   them, and the header the stage builds for the pairs, under it, over their
