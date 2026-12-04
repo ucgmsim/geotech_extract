@@ -574,9 +574,8 @@ Changes that alter what the package produces or how it is used.
   without a row of types (or, in an AGS 3 file, without a row of units)
   lost its first row of data: the first SPT test, soil layer, diameter or
   water reading of a borehole, and the first reading of a CPT, whose units
-  were then read from that reading. An SCPT table is refused as
-  `ags_without_rows` when it has no row of data, where it was when it had
-  fewer than two rows. No file of the mirror has such a group.
+  were then read from that reading. No file of the mirror has such a
+  group.
 - `gex extract --workers N` reaches the borehole stage: its miners of AGS
   and of PDF files took one worker process for each processor whatever the
   option said. Without the option each keeps its own number, as before.

@@ -348,6 +348,25 @@ def test_the_tests_of_an_ags_file_stand_one_after_the_other(tmp_path: Path) -> N
     ]
 
 
+def test_an_ags_table_of_units_and_types_alone_gives_a_grid_without_readings(
+    tmp_path: Path,
+) -> None:
+    # It is not refused as a table without rows: what has no reading is
+    # refused where a grid is read, as it always was.
+    lines = [
+        '"GROUP","SCPT"',
+        '"HEADING","LOCA_ID","SCPT_DPTH","SCPT_RES","SCPT_FRES"',
+        '"UNIT","","m","MPa","MPa"',
+        '"TYPE","ID","2DP","3DP","4DP"',
+    ]
+
+    (sheet,) = grids.read_sheets(
+        _write(tmp_path / "CPT_1_AGS01.ags", "\r\n".join([*lines, ""]))
+    )
+
+    assert sheet.grid == [["Depth", "qc", "fs"], ["m", "MPa", "MPa"]]
+
+
 @pytest.mark.parametrize("units", [True, False])
 def test_the_first_row_of_data_of_an_ags_table_without_a_row_of_types_is_read(
     tmp_path: Path, units: bool

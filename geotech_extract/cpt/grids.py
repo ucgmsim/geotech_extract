@@ -86,6 +86,7 @@ _AGS_COLUMNS = (
     ("SCPT_PWP2", "u2"),
 )
 _AGS_REQUIRED = ("SCPT_DPTH", "SCPT_RES", "SCPT_FRES")
+_AGS_ROWS_BEFORE_THE_DATA = 2
 _AGS_TEST_COLUMN = "SCPG_TESN"
 
 
@@ -541,11 +542,13 @@ def _ags_grid(data: bytes) -> list[list[Any]]:
         if required not in table.columns:
             details = f"AGS file is missing {required}"
             raise NotReadError("ags_missing_columns", details)
-    # The rows are told by what each is, a row of units, of types or of data.
-    rows = data_rows(table)
-    if rows.empty:
+    # A table shorter than a row of units and one of types has no rows; the
+    # rows of a longer one are told by what each is, of units, of types or
+    # of data.
+    if len(table) < _AGS_ROWS_BEFORE_THE_DATA:
         details = "the SCPT table of the AGS file has no rows"
         raise NotReadError("ags_without_rows", details)
+    rows = data_rows(table)
     stated = table[table["HEADING"] == "UNIT"]
     column = location_column(table)
     if column is not None:
