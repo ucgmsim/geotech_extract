@@ -183,6 +183,52 @@ def _place(
     return latitude, longitude, origin, discrepancy
 
 
+def status_of(row: Mapping[str, Any] | pd.Series) -> str | None:
+    """Give whether the source lists a record still, by the state the index gives.
+
+    Parameters
+    ----------
+    row : Mapping[str, Any] or pd.Series
+        A row of the index.
+
+    Returns
+    -------
+    str or None
+        ``record.source_status`` of the record; None for a state that is not
+        known. A record whose catalog gives it no state is listed: the
+        catalog, by holding it, says that it lists it.
+    """
+    return _STATUS_OF.get(given(row.get("State")) or "Published")
+
+
+def listed(row: Mapping[str, Any] | pd.Series) -> dict[str, object]:
+    """Give what the index says of a record, but its times and whether it is listed.
+
+    Parameters
+    ----------
+    row : Mapping[str, Any] or pd.Series
+        A row of the index.
+
+    Returns
+    -------
+    dict[str, object]
+        The type of the record, its name, its place and where the place
+        came from, and its day, by the names of the columns of ``record``.
+        None where the index gives nothing.
+    """
+    source_type = given(row.get("Type"))
+    latitude, longitude, origin, discrepancy = _place(row)
+    return {
+        "source_type": None if source_type is None else str(source_type),
+        "investigation_name": given(row.get("InvestigationId")),
+        "latitude": latitude,
+        "longitude": longitude,
+        "position_origin": origin,
+        "position_discrepancy_m": discrepancy,
+        "investigation_date": day(row.get("EndDate")),
+    }
+
+
 def described(row: Mapping[str, Any] | pd.Series) -> dict[str, object]:
     """Give what the index says of a record, as a database holds it.
 
@@ -207,27 +253,17 @@ def described(row: Mapping[str, Any] | pd.Series) -> dict[str, object]:
         say its offset from UTC. A record whose catalog gives it no state
         is listed.
     """
-    # A catalog that gives no state says, by holding the record, that it
-    # lists it.
-    state = given(row.get("State")) or "Published"
-    if state not in _STATUS_OF:
+    status = status_of(row)
+    if status is None:
         raise InputError(
             f"record {given(row.get('nzgd_id'))} is in a state that is not known: "
-            f"{state!r}"
+            f"{given(row.get('State'))!r}"
         )
-    source_type = given(row.get("Type"))
-    latitude, longitude, origin, discrepancy = _place(row)
     return {
-        "source_type": None if source_type is None else str(source_type),
-        "investigation_name": given(row.get("InvestigationId")),
-        "latitude": latitude,
-        "longitude": longitude,
-        "position_origin": origin,
-        "position_discrepancy_m": discrepancy,
-        "investigation_date": day(row.get("EndDate")),
+        **listed(row),
         "source_created_at": utc(row.get("CreatedOn")),
         "source_modified_at": utc(row.get("LastModifiedOn")),
-        "source_status": _STATUS_OF[state],
+        "source_status": status,
     }
 
 

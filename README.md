@@ -1469,7 +1469,9 @@ of the source's catalog, with or without data. `availability` says whether
 the database holds data of the record (`has data`), holds it under another
 record (`merged`, with that record's number), left out every test of it
 (`rejected`) or has none (`no data`); `source_status` says whether the
-source lists the record still. The row also has what the record holds
+source lists the record still (empty for a record without data that the
+catalog gives a state the package does not know: the build reads no such
+record, and the summary is made all the same). The row also has what the record holds
 (`sounding_count`, `borehole_count`, `vs_profile_count`, `vp_profile_count`,
 `dilatometer_test_count`), the values chosen for its soundings, its place
 names and model values, and the columns of the catalog. A record that holds

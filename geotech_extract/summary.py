@@ -179,7 +179,9 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         a dilatometer test, or a value stated in its files), holds it
         under another record that is the same investigation (``merged``,
         with that record's number), left out every test of it
-        (``rejected``), or has none (``no data``). The counts are of the
+        (``rejected``), or has none (``no data``). ``source_status`` is
+        empty for a record the database holds nothing of that the index
+        gives a state that is not known. The counts are of the
         tests the record holds now, and the depths of its soundings.
         The values beside a sounding are chosen among the sheets of the
         record (its soundings, and the sheets that state values and gave
@@ -196,8 +198,6 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         more than one source, or the index lacks a record that the
         database holds or is not, by its SHA-256, the index that
         ``build_info.catalog`` of the database names. Nothing is written.
-    ValueError
-        If the index has a record in a state that is not known.
     """
     schema.require(
         curated,
@@ -274,11 +274,15 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
     rows = []
     for _, of_the_index in listed.iterrows():
         number = str(int(of_the_index["nzgd_id"]))
-        described = index_records.described(of_the_index)
+        # What the index says, of a record the database may hold nothing of:
+        # the build never read it, and nothing of it is refused here. The
+        # summary shows no time of a record, and a state that is not known
+        # gives no status.
+        described = index_records.listed(of_the_index)
         row: dict[str, object] = dict.fromkeys(COLUMNS)
         row["source_record_id"] = number
         row["availability"] = NO_DATA
-        row["source_status"] = described["source_status"]
+        row["source_status"] = index_records.status_of(of_the_index)
         row.update({column: described[column] for column in _OF_THE_RECORD})
         row.update(dict.fromkeys(_COUNTS, 0))
         row.update({column: of_the_index[column] for column in carried})

@@ -403,6 +403,38 @@ def test_a_rejected_record_says_so(made: Made) -> None:
     assert pd.isna(table.loc[12, "record_id"])
 
 
+def test_a_record_the_build_never_read_has_a_row_whatever_the_index_says_of_it(
+    made: Made,
+) -> None:
+    """Record 12 is in a state not known, 13 has times without an offset."""
+    seven = made.record(7)
+    made.extracted.sounding(seven, "CPT_7.csv", None, trace(DEPTHS))
+    made.listed(12, state="Draft")
+    made.listed(13)
+    made.index_rows[-1].update(
+        CreatedOn="2020-01-03T04:05:06.789", LastModifiedOn="2020-01-03T04:05:06.789"
+    )
+
+    table = made.summary()
+
+    assert table["availability"].to_dict() == {
+        7: "has data",
+        12: "no data",
+        13: "no data",
+    }
+    # The summary shows no time of a record; a state not known gives no
+    # status, and the rest of what the index says.
+    assert table["source_status"].fillna("").to_dict() == {
+        7: "listed",
+        12: "",
+        13: "listed",
+    }
+    for number in (12, 13):
+        assert _given(table.loc[number])["source_type"] == "SCP"
+        assert _given(table.loc[number])["investigation_date"] == "2017-04-28"
+        assert _given(table.loc[number])["latitude"] == -43.5
+
+
 DILATOMETER_READINGS = [
     (0.2, 120.0, 310.0, None, 125.0, 270.0, None),
     (0.4, 150.0, 420.0, 30.0, 152.0, 380.0, 45.0),

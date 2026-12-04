@@ -533,6 +533,12 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `gex summary` gives a row to a record without data whatever its catalog
+  says of it, as the build, which never reads such a record, did not refuse
+  it: a state the package does not know gives an empty `source_status`, and
+  a time without its offset from UTC is not read (the summary shows no
+  time). The summary ended with a traceback on either, after the build had
+  passed.
 - `gex index` takes a record's place into the coordinate system of each
   boundary file and each raster before it places the record in a boundary
   or samples the raster, where the file's system is another than that of the
