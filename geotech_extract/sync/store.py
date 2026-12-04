@@ -1218,6 +1218,47 @@ class Store:
             )
         }
 
+    def last_kinds_of_files(
+        self, run_id: int, kinds: Collection[str]
+    ) -> dict[str, int]:
+        """Count the files a run's events of some kinds are about, each by its last.
+
+        One statement. A file is a record and a file id; the events of those
+        kinds about one file, by the order they were added, give it the kind
+        of the last of them, and it counts once, for that kind alone (an
+        event without a file id counts so for its record, and events about
+        neither, as one).
+
+        Parameters
+        ----------
+        run_id : int
+            The run.
+        kinds : Collection[str]
+            The kinds of event, as they were added.
+
+        Returns
+        -------
+        dict[str, int]
+            For each of those kinds that some file's last event is of, how
+            many files.
+
+        Raises
+        ------
+        StoreError
+            If the store cannot be read.
+        """
+        return {
+            kind: files
+            for kind, files in self._rows(
+                f"the events of run {run_id}",
+                "SELECT kind, count(*) FROM (SELECT kind, row_number() OVER"
+                " (PARTITION BY record_id, file_id ORDER BY event_id DESC) AS latest"
+                " FROM event WHERE run_id = ? AND kind IN (SELECT value FROM"
+                " json_each(?))) WHERE latest = 1 GROUP BY kind",
+                (run_id, json.dumps(list(kinds), ensure_ascii=False)),
+            )
+        }
+
     def records_of_events(self, run_id: int, kinds: Collection[str]) -> int:
         """Count the records a run's events of some kinds are about, each once.
 

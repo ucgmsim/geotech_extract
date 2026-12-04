@@ -2446,6 +2446,36 @@ def test_records_of_events_count_each_record_once_over_kinds(tmp_path: Path) -> 
         assert store.records_of_events(other_id, ["record checked"]) == 1
 
 
+def test_last_kinds_of_files_count_each_file_once_by_its_last_event(
+    tmp_path: Path,
+) -> None:
+    with Store(tmp_path / "sync.sqlite") as store:
+        run_id, other_id = _events_to_count(store)
+        for record_id, file_id, kind in [
+            (1, "a", "the same as its blob"),
+            (2, "c", "the same as its blob"),
+            (2, "c", "blob not had"),
+            (3, "a", "the same as its blob"),
+        ]:
+            store.add_event(
+                run_id, kind, "", record_id=record_id, file_id=file_id, now=NOW
+            )
+        store.add_event(other_id, "blob not had", "", record_id=1, file_id="a", now=NOW)
+
+        kinds = ["blob not had", "the same as its blob"]
+        # 1/a: not had twice, then the same; 1/b, 2/a and 2 (no file): not
+        # had; 2/c: the same, then not had; 3/a: the same.
+        assert store.last_kinds_of_files(run_id, kinds) == {
+            "blob not had": 4,
+            "the same as its blob": 2,
+        }
+        assert store.last_kinds_of_files(run_id, ["the same as its blob"]) == {
+            "the same as its blob": 3
+        }
+        assert store.last_kinds_of_files(run_id, []) == {}
+        assert store.last_kinds_of_files(other_id, kinds) == {"blob not had": 1}
+
+
 def test_stream_events_yields_all_but_some_kinds_in_order(tmp_path: Path) -> None:
     with Store(tmp_path / "sync.sqlite") as store:
         run_id, _ = _events_to_count(store)

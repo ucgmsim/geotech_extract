@@ -1637,6 +1637,56 @@ def test_a_file_not_had_twice_is_counted_once(tmp_path: Path) -> None:
     assert "not had: 1 (no link 0, no blob 0, our copy missing 1)" in flat
 
 
+def test_a_file_given_up_in_an_outage_then_found_the_same_is_counted_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The review's sync-data 6: the file store does not answer ten times in a
+    # row. The first file is given up after five (no blob), the second meets
+    # the tenth (the stop); the next call finds both the same.
+    site = _site(tmp_path)
+    site.holds(1, (11, "a.xls"), (12, "b.xls"))
+    for n in range(1, 11):
+        site.files.fail(n)
+    with pytest.raises(SyncStop):
+        site.verify()
+    assert site.kinds(1)[check.EVENT_NO_BLOB] == 1
+    capsys.readouterr()
+
+    site.verify()
+
+    assert site.kinds(1)[check.EVENT_SAME] == 2
+    flat = _flat(site.report(1))
+    assert "Held files gone through: 2," in flat
+    assert "the same as their blobs: 2" in flat
+    assert "not had: 0 (no link 0, no blob 0, our copy missing 0)" in flat
+    (line,) = capsys.readouterr().out.splitlines()
+    assert "1 record checked, 2 held files: 2 the same," in line
+    assert "left unchecked: 0 held files not had" in line
+
+
+def test_a_file_checked_then_asked_again_is_counted_by_its_last_event(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    site.holds(1, (11, "a.xls"))
+    site.holds(2, (21, "b.xls"))
+    site.verify()
+    with Store(site.layout.store) as store:
+        # As a pass would note them: a file not had, then found to differ.
+        for kind in (check.EVENT_NO_LINK, check.EVENT_DIFFERS):
+            store.add_event(
+                1,
+                kind,
+                "made up",
+                record_id=1,
+                file_id=file_id(11),
+                now=utc_text(START),
+            )
+        counted = verify_report.counts(store, 1)
+    assert (counted.same, counted.differs, counted.no_link) == (1, 1, 0)
+    assert counted.files == 2
+
+
 def test_a_record_cut_after_its_files_is_counted_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

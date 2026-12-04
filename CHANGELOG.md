@@ -575,6 +575,12 @@ Changes that alter what the package produces or how it is used.
   the record is refused (two requests a run). Only if the count is refused
   too does the run stop, as the key refused. Such a record stopped every
   run before its plan, its words blaming the key.
+- The report and the line of `gex sync verify` count each held file once,
+  for what was last found of it: a file not had (its blob given up in an
+  outage of the file store, say) and then checked by a later call of the
+  same verify counts as checked alone. It counted once for each kind, so
+  that it was counted twice, and was said to be left unchecked though it
+  was checked.
 - On a row of a CPT trace whose cone resistance is a placeholder, a sleeve
   friction or a pore pressure of the size of a value of
   `known_missing_value_placeholders` or of its thousandth, either sign, in

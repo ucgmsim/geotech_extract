@@ -1048,7 +1048,8 @@ not had), the types of its records, and its report,
 stands and what the next does; the records checked and those whose links
 were not had; the files gone through, the same, the uploads passed by,
 those marked to fetch and those not had, each counted once however often a
-stop had it asked again; and every event (the records checked, the files
+stop had it asked again, a file for what was last found of it (one not had,
+then checked by a later call, is checked); and every event (the records checked, the files
 found the same and the uploads passed by are counted, not listed). Its log
 is `run.log` beside it.
 

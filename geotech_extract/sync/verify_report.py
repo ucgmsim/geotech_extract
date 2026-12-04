@@ -10,7 +10,8 @@ stop. In this order:
    ``gex sync verify`` does with it (takes it up, or, once it is ended,
    begins a new pass);
 2. the counts of the whole pass, over all its calls, from its events,
-   counted by the store, each record and each file once (:func:`counts`):
+   counted by the store, each record and each file once, a file by what was
+   last found of it (:func:`counts`):
    the records checked and those whose links the API did not give
    (``fetch.EVENT_NO_LINKS``); the held files gone through, by what was
    found (the events of :mod:`~geotech_extract.sync.check`): the same as
@@ -56,6 +57,9 @@ _OF_RECORDS = (EVENT_RECORD_CHECKED, fetch.EVENT_NO_LINKS, *_OF_FILES)
 @dataclass(frozen=True)
 class Counts:
     """What a verify found, counted from its events: each record, each file once.
+
+    A file counts for what was last found of it: one not had, then checked
+    by a later call, counts as checked alone.
 
     Attributes
     ----------
@@ -136,9 +140,13 @@ class Counts:
 def counts(store: Store, run_id: int) -> Counts:
     """Count what a verify found, from its events, counted by the store.
 
-    Each record, and each file of a record, is counted once of each kind: a
-    record asked for again after a stop is one record, a file not had twice
-    is one file. Nothing is held but the counts.
+    Each record is counted once of each kind: a record asked for again after
+    a stop is one record. Each file of a record is counted once, for the
+    kind of its last event of a held file gone through
+    (``Store.last_kinds_of_files``): a file not had twice is one file not
+    had, and one not had and then checked (a stop for an outage of the file
+    store, then the record asked for again) is checked alone. Nothing is
+    held but the counts.
 
     Parameters
     ----------
@@ -158,15 +166,16 @@ def counts(store: Store, run_id: int) -> Counts:
         If the store cannot be read.
     """
     tally = {kind: once for kind, (_, once) in store.event_counts(run_id).items()}
+    files = store.last_kinds_of_files(run_id, _OF_FILES)
     return Counts(
         records=store.records_of_events(run_id, _OF_RECORDS),
         no_links=tally.get(fetch.EVENT_NO_LINKS, 0),
-        same=tally.get(check.EVENT_SAME, 0),
-        uploads=tally.get(check.EVENT_UPLOAD, 0),
-        differs=tally.get(check.EVENT_DIFFERS, 0),
-        no_link=tally.get(check.EVENT_NO_LINK, 0),
-        no_blob=tally.get(check.EVENT_NO_BLOB, 0),
-        missing=tally.get(check.EVENT_COPY_MISSING, 0),
+        same=files.get(check.EVENT_SAME, 0),
+        uploads=files.get(check.EVENT_UPLOAD, 0),
+        differs=files.get(check.EVENT_DIFFERS, 0),
+        no_link=files.get(check.EVENT_NO_LINK, 0),
+        no_blob=files.get(check.EVENT_NO_BLOB, 0),
+        missing=files.get(check.EVENT_COPY_MISSING, 0),
     )
 
 
