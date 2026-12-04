@@ -1419,7 +1419,10 @@ source lists the record still. The row also has what the record holds
 names and model values, and the columns of the catalog. A record that holds
 nothing but a dilatometer test `has data`; the water level and the predrill
 depth of a dilatometer test are on its row of `dilatometer`, not in the
-summary. The reports of curation are in `reports/curation/`.
+summary. The reports of curation are in `reports/curation/`. The summary is
+of the record index the databases were built from: an index made again
+since, whatever records it lists, is refused, as `build_info.catalog` names
+the index of the build by its SHA-256.
 
 ### Earlier versions
 

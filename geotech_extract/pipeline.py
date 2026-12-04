@@ -1718,8 +1718,9 @@ def summarise(workspace: Workspace, config: RunConfig) -> None:
     PipelineError
         If the record index, the curated database or the site context is
         missing, or the databases are not what the summary is made of
-        (another role, another build, another version of the shape). No
-        summary is written.
+        (another role, another build, another version of the shape), or the
+        index is not the one the databases were built from
+        (``build_info.catalog``). No summary is written.
     """
     layout = Layout(workspace)
     _require(layout.record_index, "the record index", "gex index")

@@ -18,7 +18,7 @@ from geotech_extract.curate import picture, values
 from geotech_extract.curate.picture import VALUE_COLUMNS, Sheet, natural
 from geotech_extract.db import records as index_records
 from geotech_extract.db import schema, shape
-from geotech_extract.fileio import atomic_path
+from geotech_extract.fileio import atomic_path, sha256_file
 from geotech_extract.files.records import read_index
 
 HAS_DATA = "has data"
@@ -164,7 +164,8 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
     site_context : Path
         The site context of the same build.
     index : Path
-        The record index the databases were built from.
+        The record index the databases were built from: it is refused if it
+        is another.
     summary : Path
         The CSV file to write. One that is there is replaced when the new
         one is complete.
@@ -193,7 +194,8 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         If ``curated`` is not the curated database of a build, the site
         context is not of the same build, the database holds records of
         more than one source, or the index lacks a record that the
-        database holds. Nothing is written.
+        database holds or is not, by its SHA-256, the index that
+        ``build_info.catalog`` of the database names. Nothing is written.
     ValueError
         If the index has a record in a state that is not known.
     """
@@ -257,6 +259,16 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         raise SummaryError(
             f"{index} lacks records that {curated} holds, so it is not the index "
             f"the database was built from: {', '.join(missing[:20])}"
+        )
+    # One made again since lists the records of the database and more, or
+    # the same records otherwise: each row would mix the two catalogs.
+    _, _, built_from = schema.read_build_info(curated).catalog.rpartition(" sha256:")
+    if sha256_file(index) != built_from:
+        raise SummaryError(
+            f"{index} is not the record index that {curated} was built from (its"
+            " build_info.catalog names that one by its SHA-256): build the"
+            " databases again from this index (gex extract, gex build-db, gex"
+            " curate)"
         )
     carried = [column for column in CARRIED if column in listed.columns]
     rows = []

@@ -12,6 +12,7 @@ from geotech_extract.config import load_defaults
 from geotech_extract.curate import run
 from geotech_extract.db import shape, site_context
 from geotech_extract.db.records import RecordRef
+from geotech_extract.fileio import sha256_file
 from geotech_extract.parameters import curation_parameters
 from tests.curate.making import BUILD, DEPTHS, Extracted, trace
 from tests.synthetic_workspace import (
@@ -323,13 +324,23 @@ class Made:
         )
 
     def summary(self) -> pd.DataFrame:
-        """Curate, write the site context and the summary, and read it."""
+        """Curate, write the site context and the summary, and read it.
+
+        The database is said to be built from the index written.
+        """
+        index = pd.DataFrame(self.index_rows)
+        index_path = self.folder / "index.csv"
+        index.to_csv(index_path, index=False)
         connection = self.extracted.connection
         connection.executemany(
             "insert into id_registry (kind, id, source, source_record_id,"
             " reading_key, first_build_id, last_build_id)"
             " values ('record', ?, 'nzgd', ?, '[]', 'b1', 'b1')",
             [(record_id, str(number)) for number, record_id in self.records.items()],
+        )
+        connection.execute(
+            "update build_info set catalog = ?",
+            (f"index.csv sha256:{sha256_file(index_path)}",),
         )
         connection.commit()
         connection.close()
@@ -342,9 +353,6 @@ class Made:
             "0.9.0",
             "a",
         )
-        index = pd.DataFrame(self.index_rows)
-        index_path = self.folder / "index.csv"
-        index.to_csv(index_path, index=False)
         context = self.folder / "site_context.db"
         site_context.build(
             context,
@@ -568,6 +576,36 @@ def test_a_summary_is_not_made_of_another_database(
         summary.write_summary(built.curated, built.curated, built.record_index, path)
 
     assert not path.exists()
+
+
+@pytest.mark.parametrize("other", ["a record more", "a record moved"])
+def test_an_index_other_than_the_one_the_database_was_built_from_is_refused(
+    built: SimpleNamespace, tmp_path: Path, other: str
+) -> None:
+    """One made again since: a row would mix the database with another catalog.
+
+    An index that lists every record the database holds, and more, or the
+    same records otherwise, is not the one ``build_info.catalog`` names.
+    """
+    index = pd.read_csv(built.record_index)
+    if other == "a record more":
+        index = pd.concat([index, index.iloc[:1].assign(nzgd_id=99)])
+    else:
+        index.loc[index["nzgd_id"] == CPT, "Latitude"] += 0.5
+    path = tmp_path / built.record_index.name
+    index.to_csv(path, index=False)
+
+    with pytest.raises(summary.SummaryError) as raised:
+        summary.write_summary(
+            built.curated, built.site_context, path, tmp_path / "summary.csv"
+        )
+
+    assert str(raised.value) == (
+        f"{path} is not the record index that {built.curated} was built from (its"
+        " build_info.catalog names that one by its SHA-256): build the databases"
+        " again from this index (gex extract, gex build-db, gex curate)"
+    )
+    assert not (tmp_path / "summary.csv").exists()
 
 
 def test_a_record_of_the_database_that_the_index_lacks_is_refused(
