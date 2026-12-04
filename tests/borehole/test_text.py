@@ -2,6 +2,8 @@
 
 import re
 
+import pytest
+
 from geotech_extract.borehole import ags_miner, miner, text
 
 
@@ -48,3 +50,57 @@ def test_the_soil_types_of_a_text_are_a_set_of_their_names_as_written() -> None:
     assert type(found) is set
     assert found == {"SAND", "GRAVEL"}
     assert text.extract_soil_report("") == set()
+
+
+@pytest.mark.parametrize(
+    ("description", "types"),
+    [
+        ("SILT/CLAY, firm, grey", {"SILT", "CLAY"}),
+        ("Soft brown CLAY-SILT; wet", {"CLAY", "SILT"}),
+        ("Interbedded SANDSTONE/mudstone", {"SANDSTONE"}),
+        ("Firm CLAY,with some sand", {"CLAY"}),
+        ("Grey,SILTSTONE.Very weak", {"SILTSTONE"}),
+        ("1.20m to 2.40m:...SILT with clay", {"SILT"}),
+        ("Weak.<br>SAND, grey", {"SAND"}),
+        ("TOPSOIL(organic silt) with rootlets", {"TOPSOIL"}),
+        ("Soft dark PEAT &CLAY", {"PEAT", "CLAY"}),
+        ("BASALT- dark grey", {"BASALT"}),
+        ("1.5 to 2.0 m \u2013GRAVEL", {"GRAVEL"}),
+        ("1.2m\x00-\x00GRAVEL,\x00SILT\x00and\x00CLAY", {"GRAVEL", "SILT", "CLAY"}),
+    ],
+)
+def test_a_soil_type_joined_to_its_neighbour_by_a_sign_is_read(
+    description: str, types: set[str]
+) -> None:
+    # A slash, a hyphen or dash, a comma or stop with no space after it,
+    # markup, an ampersand, a bracket after the type, or a character a PDF
+    # puts for a space join the words of a description as a space does.
+    assert text.extract_soil_report(description) == types
+
+
+@pytest.mark.parametrize(
+    ("description", "types"),
+    [
+        # A bracket holds a note of the log: the unit or origin of the
+        # layer, the soil that a weathered rock is recovered as.
+        ("Organic SILT; dark brown (TOPSOIL)", {"SILT"}),
+        ("Firm CLAY-SILT; highly plastic [PEAT]", {"CLAY", "SILT"}),
+        ("Weathered SANDSTONE (SAND. Very dense, moist)", {"SANDSTONE"}),
+        ("As above (Sandy GRAVEL)", set()),
+        # Where spaces part it from the brackets it is read, as before.
+        ("FILL (dense SAND with some silt)", {"SAND"}),
+        ("FILL ( SAND )", {"SAND"}),
+        # A word that a soil type only qualifies; a doubt; the key of a log;
+        # a quoted remark; a type run into a word in lower case.
+        ("Gravel in a fine to coarse SAND-sized matrix", set()),
+        ("Weathered BASALT? fragments", set()),
+        ("TS=TOPSOIL, F=FILL", set()),
+        ('Core recovered as "fine to coarse GRAVEL"', set()),
+        ("SANDy silt", set()),
+        ("Silty Sand", set()),
+    ],
+)
+def test_a_soil_type_that_is_no_name_of_the_layer_is_not_read(
+    description: str, types: set[str]
+) -> None:
+    assert text.extract_soil_report(description) == types

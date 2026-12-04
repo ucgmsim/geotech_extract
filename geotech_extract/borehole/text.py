@@ -16,6 +16,22 @@ _HAMMER_WORD_WITHIN = (40, 20)
 SOIL_TYPES = frozenset(soil.upper() for soil in shape.SOIL_TYPES)
 """The names of the soil types, as a log writes them."""
 
+# A run of capitals that no letter touches.
+_LETTER = r"[^\W\d_]"
+_IN_CAPITALS = re.compile(rf"(?<!{_LETTER})[A-Z]+(?!{_LETTER})")
+# Signs that join a soil type to the word beside it as a space does: a comma,
+# stop, colon or semicolon with no space after it ("CLAY,with"), a slash
+# ("SILT/CLAY"), a hyphen or dash ("CLAY-SILT", "TOPSOIL- "), an ampersand
+# or a plus, an ellipsis, markup ("<br>SAND") and the character some PDFs put
+# for a space. Any other sign beside a type leaves it unread: a question mark
+# (a doubt), an equals sign (the key of a log: "TS=TOPSOIL"), a quote (a
+# remark: recovered as "GRAVEL"), a figure.
+_JOINING = frozenset(",.;:/&+<>\u2026\x00")
+_HYPHENS = frozenset("-\u2010\u2011\u2013\u2014")
+_OPENING, _CLOSING = "([{", ")]}"
+# The word that a hyphen joins to a type after it.
+_WORD_AFTER_A_HYPHEN = re.compile(rf"({_LETTER}+)")
+
 
 def hammer_label(text: str) -> re.Match[str] | None:
     """Find where a text names the efficiency of an SPT hammer.
@@ -75,8 +91,94 @@ def nearest_percentage(
     return float(nearest.group(1).replace(" ", "")), distance(nearest)
 
 
+def _in_brackets(description: str) -> list[bool]:
+    """Tell, for each character of a text, whether it stands in brackets.
+
+    Parameters
+    ----------
+    description : str
+        A text.
+
+    Returns
+    -------
+    list[bool]
+        For each character, whether a bracket opens before it that does not
+        close before it; one that never closes holds the rest of the text.
+    """
+    level, inside = 0, []
+    for character in description:
+        if character in _CLOSING:
+            level = max(0, level - 1)
+        inside.append(level > 0)
+        if character in _OPENING:
+            level += 1
+    return inside
+
+
+def _word_around(description: str, start: int, end: int) -> str:
+    """Give the word, between spaces, that a stretch of a text stands in.
+
+    Parameters
+    ----------
+    description : str
+        A text.
+    start, end : int
+        Where the stretch begins and ends.
+
+    Returns
+    -------
+    str
+        The stretch with the characters before and after it up to a space
+        or an end of the text.
+    """
+    while start > 0 and not description[start - 1].isspace():
+        start -= 1
+    while end < len(description) and not description[end].isspace():
+        end += 1
+    return description[start:end]
+
+
+def _joins(sign: str, *, after: bool) -> bool:
+    """Tell a character beside a soil type that leaves it a word of its own.
+
+    Parameters
+    ----------
+    sign : str
+        The character before or after the type; empty at an end of the text.
+    after : bool
+        Whether it stands after the type.
+
+    Returns
+    -------
+    bool
+        Whether it is a space, an end of the text, a sign that joins words
+        (see ``_JOINING`` and ``_HYPHENS``), or a bracket that opens after the
+        type or closes before it.
+    """
+    return (
+        not sign
+        or sign.isspace()
+        or sign in _JOINING
+        or sign in _HYPHENS
+        or sign in (_OPENING if after else _CLOSING)
+    )
+
+
 def extract_soil_report(description: str) -> set[str]:
     """Extract soil types mentioned in a description.
+
+    A log writes the names of its soils in capitals ("Silty SAND"); a name
+    in lower case or with only its first letter in capitals is not read. A
+    name is read where it stands as a word of its own: between spaces or the
+    ends of the text, or joined to the word beside it by a sign that joins
+    the words of a description ("SILT/CLAY", "CLAY-SILT", "CLAY,with",
+    "<br>SAND", "TOPSOIL(organic silt)"). It is not read where a hyphen
+    joins it to a word after it that is no soil type ("SAND-sized": a size,
+    not the soil of the layer), nor beside any other sign ("BASALT?",
+    "TS=TOPSOIL", a quote). In brackets, which hold a note of the log (the
+    unit or origin of a layer, the soil a weathered rock is recovered as),
+    a name is read only where spaces or a comma, stop, colon or semicolon
+    part it from the brackets and from the words beside it.
 
     Parameters
     ----------
@@ -89,4 +191,24 @@ def extract_soil_report(description: str) -> set[str]:
         A set of identified soil types from the input.
 
     """
-    return {word.strip(",.;:") for word in description.split()} & SOIL_TYPES
+    inside = _in_brackets(description)
+    found = set()
+    for name in _IN_CAPITALS.finditer(description):
+        soil = name.group()
+        if soil not in SOIL_TYPES:
+            continue
+        start, end = name.span()
+        if inside[start]:
+            if _word_around(description, start, end).strip(",.;:") == soil:
+                found.add(soil)
+            continue
+        before = description[start - 1] if start else ""
+        after = description[end] if end < len(description) else ""
+        if not (_joins(before, after=False) and _joins(after, after=True)):
+            continue
+        if after in _HYPHENS:
+            joined = _WORD_AFTER_A_HYPHEN.match(description, end + 1)
+            if joined is not None and joined.group() not in SOIL_TYPES:
+                continue
+        found.add(soil)
+    return found

@@ -533,6 +533,27 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A soil type in capitals that is joined to the word beside it by a sign is
+  read, as one between spaces is: by a slash (`SILT/CLAY`), a hyphen or
+  dash (`CLAY-SILT`, `TOPSOIL- `), a comma, stop, colon or semicolon with
+  no space after it (`CLAY,with`, `grey.SILT`), an ampersand or a plus, an
+  ellipsis, markup (`<br>SAND`), a bracket that opens after it
+  (`TOPSOIL(organic silt)`) or the character some PDFs put for a space. It
+  is not read where a hyphen joins it to a word after it that is no soil
+  type (`SAND-sized`), nor beside any other sign (`BASALT?`,
+  `TS=TOPSOIL`, a quote), nor, as before, in brackets unless spaces part it
+  from them (`(TOPSOIL)` and `(dense SAND)` stay unread: a bracket holds a
+  note of the log, such as the unit or origin of a layer or the soil a
+  weathered rock is recovered as). An AGS layer whose only types were so
+  joined was not stored at all. The AGS and the PDF reading share the rule.
+  On the mirror's AGS files 242 layers of 139 boreholes are now stored and
+  136 more gain a type (205 boreholes); 1,094 layers whose types stand only
+  in brackets, beside a quote or before a hyphen and a word keep what they
+  had, 39 of them no type and so no row. On the text of the mirror's PDF
+  logs 1,036 layers appear and 407 gain a type (760 boreholes): a page
+  whose only descriptions are so written joins its log, and 3 boreholes
+  whose PDF gave nothing get a reading of layers alone. No test, depth or
+  other layer changes.
 - A PDF log that prints one stretch of depths over two sheets, each with
   the labels of that stretch, is read as one log. The second sheet began
   another log, so the file held two, and of them the reader kept the one

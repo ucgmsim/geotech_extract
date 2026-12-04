@@ -1347,6 +1347,44 @@ def test_a_description_continued_on_a_continuation_line_is_read_whole(
     ]
 
 
+def test_a_layer_named_by_soil_types_joined_by_a_sign_is_stored(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # A layer whose only soil types are joined by a slash, and one whose
+    # type is joined to the next word by a comma with no space: both are
+    # layers with types. A type in brackets is a note of the log and is not
+    # read, so the third layer has no type and is not stored.
+    lines = (
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+        '"UNIT","","m","m",""',
+        '"TYPE","ID","2DP","2DP","X"',
+        '"DATA","BH01","0.00","1.20","SILT/CLAY; firm, grey"',
+        '"DATA","BH01","1.20","2.50","Dense GRAVEL,some sand"',
+        '"DATA","BH01","2.50","3.00","As above (Sandy GRAVEL)"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+    results_dir = tmp_path / "records"
+
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file, _naming("BH01"))],
+        results_dir,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        default_parameters,
+    )
+
+    assert synthetic.soil_layers(results_dir, "AGS") == [
+        (RECORD, 0.0, 1.2, "CLAY"),
+        (RECORD, 0.0, 1.2, "SILT"),
+        (RECORD, 1.2, 2.5, "GRAVEL"),
+    ]
+
+
 @pytest.mark.parametrize("version", [3, 4])
 def test_the_first_row_of_data_of_a_group_without_a_row_of_types_is_read(
     tmp_path: Path,
