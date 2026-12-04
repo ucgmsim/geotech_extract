@@ -338,6 +338,25 @@ def test_a_logger_s_pairs_under_a_header_of_the_logger_s_units_are_read_in_them(
     assert HEADER_BORNE_OUT not in row["notes"]
 
 
+def test_a_logger_s_pairs_with_too_few_rows_for_a_ratio_give_no_trace(
+    tmp_path: Path,
+) -> None:
+    # Only 8 rows have a cone resistance above 0.2 MPa.
+    cone = [0.15] * 22 + [1.0 + 0.1 * row for row in range(8)]
+    folder = _logger_workbook(tmp_path, _IN_MEGAPASCALS, cone=cone)
+
+    (row,) = _process(folder, tmp_path)
+
+    assert (row["outcome"], row["reason"]) == (
+        "no trace",
+        (
+            "the workbook's own header gives the sleeve friction of the logger's "
+            "pairs in mpa, where the logger writes it in kpa, and fewer than 10 of "
+            "its rows give a friction ratio (a cone resistance above 0.2 MPa)"
+        ),
+    )
+
+
 def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_trace(
     tmp_path: Path,
 ) -> None:

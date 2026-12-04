@@ -537,9 +537,10 @@ Changes that alter what the package produces or how it is used.
   that names each pair's quantity over its values and gives the sleeve
   friction a unit other than the logger's (kPa) is read in the units its
   values bear out: the header's where the median ratio of the friction to
-  the cone resistance lies between 0.1 % and 15 % in them, the logger's
-  where it does in those, and the sheet gives no trace where the values
-  bear out neither or both. The trace's notes say where the header's units
+  the cone resistance, over at least 10 rows whose cone resistance is above
+  0.2 MPa, lies between 0.1 % and 15 % in them, the logger's where it does
+  in those, and the sheet gives no trace where the values bear out neither
+  or both, or where fewer rows give a ratio. The trace's notes say where the header's units
   are read. A header of the file's own that names another quantity over a
   pair's values than the pair's name gives no trace wherever it stands
   (`two rows of names over the table give the ... different columns`), and

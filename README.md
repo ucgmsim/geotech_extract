@@ -151,9 +151,10 @@ them, wherever it stands, that names another quantity over a pair's values
 than the pair's name makes the sheet give no trace (two rows of names that
 give a quantity different columns); one that names the pairs' quantities
 and gives the sleeve friction another unit lets the friction ratio of the
-values decide between the header's units and the logger's, and the sheet
-gives no trace where it bears out neither. A single wild value decides
-nothing. Each trace says what was converted
+values decide between the header's units and the logger's, on at least 10
+rows whose cone resistance is above 0.2 MPa, and the sheet gives no trace
+where it bears out neither or both, or where fewer rows give a ratio. A
+single wild value decides nothing. Each trace says what was converted
 (`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
 says where a header's unit was overruled or a pore pressure's unit is in
 doubt. A value that a file uses to mean "no measurement"

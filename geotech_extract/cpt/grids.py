@@ -70,6 +70,9 @@ _UNITS_OF_THE_PAIRS = {"D": "m", "QC": "MPa", "FS": "kPa", "U": "kPa"}
 # apart.
 _LEAST_QC_FOR_A_RATIO = 0.2
 _FRICTION_RATIOS_OF_A_SOIL = (0.001, 0.15)
+# A unit is borne out only by the median of at least this many such rows: a
+# few rows say nothing of a sounding.
+_FEWEST_ROWS_FOR_A_RATIO = 10
 HEADER_BORNE_OUT = (
     "the workbook's own header gives the units of the logger's pairs, and the "
     "friction ratio of their values bears them out: the pairs are read in those "
@@ -304,7 +307,8 @@ def in_the_units_its_values_bear_out(
     or none, the pairs are read in the logger's units, as without it; where
     it gives the friction another unit, the values decide between the two:
     the pairs are read in the units of the file's header if the friction
-    ratio bears them out, and in the logger's if it bears out those.
+    ratio bears them out, and in the logger's if it bears out those, on
+    enough rows.
 
     Parameters
     ----------
@@ -356,7 +360,7 @@ def in_the_units_its_values_bear_out(
             return cell.factor or 1.0
         return logger[place].factor or 1.0
 
-    def borne_out(qc_factor: float, fs_factor: float) -> bool:
+    def borne_out(qc_factor: float, fs_factor: float) -> tuple[bool, int]:
         ratios = []
         for cells in grid[pairs.header_row + 1 :]:
             read = [number(cells[p]) if p < len(cells) else None for p in (qc, fs)]
@@ -366,18 +370,28 @@ def in_the_units_its_values_bear_out(
             if cone > _LEAST_QC_FOR_A_RATIO:
                 ratios.append(friction / cone)
         least, most = _FRICTION_RATIOS_OF_A_SOIL
-        return bool(ratios) and least <= float(np.median(ratios)) <= most
+        if len(ratios) < _FEWEST_ROWS_FOR_A_RATIO:
+            return False, len(ratios)
+        return least <= float(np.median(ratios)) <= most, len(ratios)
 
-    by_the_header = borne_out(factor(qc, True), factor(fs, True))
-    by_the_logger = borne_out(factor(qc, False), factor(fs, False))
+    by_the_header, rows_of_the_header = borne_out(factor(qc, True), factor(fs, True))
+    by_the_logger, rows_of_the_logger = borne_out(factor(qc, False), factor(fs, False))
     if by_the_header == by_the_logger:
-        refusal = (
+        stand = (
             "the workbook's own header gives the sleeve friction of the logger's "
             f"pairs in {stated.unit}, where the logger writes it in "
-            f"{logger[fs].unit}, and the friction ratio of its values bears out "
-            f"{'both' if by_the_header else 'neither'}"
+            f"{logger[fs].unit}, and "
         )
-        return grid, None, ("no_trace", refusal)
+        if by_the_header:
+            why = "the friction ratio of its values bears out both"
+        elif min(rows_of_the_header, rows_of_the_logger) < _FEWEST_ROWS_FOR_A_RATIO:
+            why = (
+                f"fewer than {_FEWEST_ROWS_FOR_A_RATIO} of its rows give a friction "
+                f"ratio (a cone resistance above {_LEAST_QC_FOR_A_RATIO} MPa)"
+            )
+        else:
+            why = "the friction ratio of its values bears out neither"
+        return grid, None, ("no_trace", stand + why)
     grid = without_it
     if by_the_logger:
         return grid, None, None
