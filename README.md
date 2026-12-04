@@ -355,17 +355,21 @@ refusal is kept as it is written. What the file wrote is beside them
 (`main_as_written`, `nval_as_written`, `reported_as_written`), with the
 blows and the penetration of the main drive where the increments give them.
 
-Boreholes that have only PDF files get no depth. For the PDF logs, only the
-files with the record's current NZGD name (`Borehole_<ID>_Raw01.pdf`,
-`Borehole_<ID>_Rep01.pdf`) are mined, or all its PDF files if none has that
-name, and the one with the most SPT readings supplies the record's report.
-A file whose depths lie above or below those already taken is a further part
-of the same log and is added to the report, unless it starts below the depth
-at which the index says the borehole ends (`FinalDepth`); the report's
-`source_file` then names every file it is made of, separated by `; `. A
-file that is left out although it holds readings or soil layers the report
-does not is named in a warning. The record's PDF files under earlier names
-are not mined.
+Boreholes that have only PDF files get no groundwater depth. Every PDF file
+of a record is mined: the form of a file's name tells nothing of what it
+holds (NZGD names some files as the old site gave them,
+`Borehole_<ID>_Rep01.pdf`, and others as they were uploaded, and the parts
+of one log can stand under names of both forms). Each file gives at most
+one log (see below), and of the reports of a record's files the one with
+the most SPT readings, then the most soil layers, then the first by name
+with the numbers in the names read as numbers, supplies the record's
+report. A file whose depths lie above or below those already taken is a
+further part of the same log and is added to the report, unless it starts
+below the depth at which the index says the borehole ends (`FinalDepth`);
+the report's `source_file` then names every file it is made of, separated
+by `; `. A copy of the log, another version of it or another log over the
+same depths is left out, and a file that is left out although it holds
+readings or soil layers the report does not is named in a warning.
 
 A PDF log is a drawing: the depth of a test or of a layer is where it stands
 on its page. Each page is read against its own depth scale: the numbers
