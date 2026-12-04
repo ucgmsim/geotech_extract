@@ -647,13 +647,14 @@ Changes that alter what the package produces or how it is used.
   blows of the main drive that its increments make, read as the
   increments of an AGS file without their penetrations are: the last four,
   each of 75 mm (19). Its first increment was stored as the N value. On
-  the mirror, five tests change: four of record 141630 (2, 0, 0 and 3
+  the November cache of the PDF logs and 1,422 records read from the
+  mirror, five tests change: four of record 141630 (2, 0, 0 and 3
   become 5, 1, 2 and 15) and one of record 37349 (1 becomes 19). A count
   followed by its increments (`N=19, 1,3/4,5,5,5`) is read as before. Six
   figures that cannot be the increments of one test, which the ground
   stops at 50 blows (a seating drive of 50 blows or more, a main drive of
   more than 50), do not let the count be known: the line gives no count,
-  and so no test. No line of the mirror is such.
+  and so no test. No line of those records is such.
 - A test that a PDF log says was refused is stored with no `n_value`,
   with `refusal` `reported`, and with its count as the log writes it in
   `main_as_written` (`>50`, `50+`, `50/75mm`), as a test whose AGS file
