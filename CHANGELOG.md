@@ -611,10 +611,11 @@ Changes that alter what the package produces or how it is used.
   compared the two as text, and planned such a file as changed at the
   source: archived and fetched again. Both forms stand in the listing of 3
   December (`Z` with 3 to 7 fraction digits in 115,586 entries, `+12:00`
-  with 0 to 3 in 95,340), each file's in the same text in both listings the
-  store holds. Any other text, a time without an offset among them, and a
-  time missing, are compared as text, as before. The store keeps the time
-  as listed.
+  with 0 to 3 in 95,340), each file's in the same text in the listings of
+  both runs so far (the store keeps only the last; the baseline's was read
+  from a copy of the store made before the second run dropped it). Any
+  other text, a time without an offset among them, and a time missing, are
+  compared as text, as before. The store keeps the time as listed.
 - `gex sync run` stops in its fetch, before the first file of each call is
   fetched and again before its apply begins, unless `mirror/`, `archive/`
   and `staging/` (and the run's folder in the archive, if it is there) are
