@@ -51,7 +51,9 @@ nothing. Without ``--plan-only``, once the run is known, staging is swept
    downloaded. A run taken up here makes its plan again.
 4. ``FETCH``: the files to fetch are put into staging
    (:func:`~geotech_extract.sync.fetch.fetch_all`), and the look before the
-   apply is made (:func:`~geotech_extract.sync.apply_run.look`).
+   apply is made (:func:`~geotech_extract.sync.apply_run.look`), which first
+   stops the run, nothing moved, unless the mirror, the archive and staging
+   are on one filesystem and the caller can write in each.
 5. ``APPLY``: the plan is carried out
    (:func:`~geotech_extract.sync.apply_run.apply_run`).
 6. ``CATALOG``: the catalog of the records the store knows is written

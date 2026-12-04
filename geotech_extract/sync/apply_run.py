@@ -3,6 +3,12 @@
 :func:`look` moves no file. It is made before a run's phase becomes
 ``APPLY``, and again at the start of every :func:`apply_run`:
 
+0. **The folders must take the moves**, before ``APPLY`` only (the look
+   that ends ``FETCH``, while the run can still be abandoned): every move
+   is a hard link and an unlink, so ``mirror``, ``archive`` and
+   ``staging``, and ``archive/<run>`` if it is there, must be on one
+   filesystem (one ``st_dev``), and the caller must be able to write in
+   each. Else the look stops, in words of no record, nothing moved.
 1. **A note must be backed by a file.** Of each pending ``FETCH`` the run
    noted, :func:`~geotech_extract.sync.backing.judge` says whether its staged
    copy has the noted SHA-256, or, with none, the file at its target is the
@@ -69,6 +75,7 @@ from geotech_extract.sync.compare import fields_digest
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action, Fetched, KnownFile, KnownRecord, Run
 from geotech_extract.sync.store import RowRefused, Store
+from geotech_extract.sync.take_up import ABANDON_COMMAND
 
 _log = logging.getLogger(__name__)
 
@@ -601,11 +608,64 @@ class _Call:
                 self.write(record_id, self.marks.get(record_id, []), set())
 
 
+def _refuse_unfit_folders(layout: SourceLayout, run: Run) -> None:
+    """Refuse the folders of the moves, unless they are on one filesystem and writable.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders.
+    run : Run
+        The run, before ``APPLY``.
+
+    Raises
+    ------
+    ApplyStop
+        Of no record, if ``mirror``, ``archive`` or ``staging``, or
+        ``archive/<run>`` if it is there, cannot be looked at, or the caller
+        cannot write in it (``os.access``, to write and to pass through), or
+        if they are not all on one device (``st_dev``); the words name the
+        folders, and say that nothing was moved and the ways on.
+    """
+    folders = {
+        "mirror": layout.mirror,
+        "archive": layout.archive,
+        "staging": layout.staging,
+    }
+    own = layout.archive_dir(run.name)
+    if own.exists():
+        folders[f"archive/{run.name}"] = own
+    devices: dict[str, int] = {}
+    found = None
+    for name, path in folders.items():
+        try:
+            devices[name] = os.stat(path).st_dev
+        except OSError as error:
+            found = f"{name} cannot be looked at ({error.strerror})"
+            break
+        if not os.access(path, os.W_OK | os.X_OK):
+            found = f"{name} cannot be written in by the caller"
+            break
+    if found is None and len(set(devices.values())) > 1:
+        on = ", ".join(f"{name} on device {device}" for name, device in devices.items())
+        found = f"they are not on one filesystem ({on})"
+    if found is not None:
+        raise ApplyStop(
+            f"the folders of run {run.name} cannot take its moves: {found}. Every"
+            " move of its apply is a link and an unlink within one filesystem, so"
+            " mirror, archive and staging must be on one filesystem and the caller"
+            f" must be able to write in each. Nothing was moved, and the run is"
+            f" left at phase {model.FETCH}: mend the folders and give"
+            f" {model.RUN_COMMAND} again, or end the run with {ABANDON_COMMAND}"
+        )
+
+
 def look(store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]) -> Look:
     """Look at a run's notes, rows and plan before anything moves.
 
     What it does is the module's docstring's: it moves no file; it may
     forget a note not backed and hold a record back, each with its event.
+    Before ``APPLY`` it first looks at the folders the moves need (step 0).
 
     Parameters
     ----------
@@ -627,14 +687,17 @@ def look(store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]) -
     Raises
     ------
     ApplyStop
-        If the engine's look refuses the plan (at ``APPLY``; before it, for
-        a reason of no record), or a record refused has begun.
+        Before ``APPLY``, if the folders cannot take the moves (step 0); if
+        the engine's look refuses the plan (at ``APPLY``; before it, for a
+        reason of no record), or a record refused has begun.
     SyncStop
         If a pending fetch is not one the sync makes.
     StoreError
         If the store cannot be read or written.
     """
     at_apply = store.current_phase(run) == model.APPLY
+    if not at_apply:
+        _refuse_unfit_folders(layout, run)
     return _Call(store, run, layout, now, at_apply=at_apply).look()
 
 

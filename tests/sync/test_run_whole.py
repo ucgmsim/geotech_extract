@@ -1516,6 +1516,35 @@ def test_abandon_ends_a_run_at_fetch_and_the_next_run_empties_staging(
     assert site.kinds(2)[0] == common.EVENT_NEW_LISTING
 
 
+@pytest.mark.skipif(
+    os.geteuid() == 0, reason="root writes whatever the permissions say"
+)
+def test_an_archive_the_caller_cannot_write_in_stops_the_run_at_fetch_not_at_apply(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.change(1, 11, content(111))
+    site.time.now += 3600
+    held = _tree(site.layout.mirror)
+    site.layout.archive.chmod(0o550)
+    try:
+        with pytest.raises(SyncStop, match="archive cannot be written in"):
+            site.run()
+        # The run stopped before its point of no return: nothing moved, no
+        # build is refused, and it can still be abandoned.
+        assert [phase for _, phase, _ in site.runs()] == [model.DONE, model.FETCH]
+        assert _tree(site.layout.mirror) == held
+        site.run(abandon=True)
+        assert site.runs()[-1][1:] == (model.STOPPED, common.ABANDONED_BY_HAND)
+    finally:
+        site.layout.archive.chmod(0o750)
+    site.run()
+    assert site.runs()[-1][1] == model.DONE
+    assert _tree(site.layout.mirror)["1/a.pdf"] == content(111)
+
+
 def _at_apply(site: Site) -> None:
     with pytest.MonkeyPatch.context() as patch:
         _stopped_by(patch, apply_run, "apply_run")

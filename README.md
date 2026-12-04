@@ -817,7 +817,12 @@ A run carries its plan out in three phases after the plan:
    count too), a request to slow down that stops the client (below), or a
    request that cannot be sent stops every call, at the same record, until
    it is mended or NZGD answers again.
-2. **Apply.** First, nothing moving, each file noted as fetched must be in
+2. **Apply.** Every move of the apply is a link and an unlink within one
+   filesystem: at the end of the fetch, before the apply begins, a run
+   stops (nothing moved; it can still be abandoned) unless `mirror/`,
+   `archive/` and `staging/`, and the run's folder in the archive if it is
+   there, are on one filesystem and the caller can write in each. Then,
+   nothing moving, each file noted as fetched must be in
    staging with the bytes noted, and the rows the store is to learn are put
    to its checks; a record whose rows it refuses, or whose moves the folder
    no longer allows (a file to archive taken away by hand), is held back

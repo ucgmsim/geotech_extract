@@ -1189,6 +1189,101 @@ def test_a_stop_of_no_record_before_apply_goes_up_as_it_is(source: Source) -> No
         source.apply()
 
 
+# The folders every move needs, looked at before APPLY (the review's sync-engine 2).
+
+needs_permissions = pytest.mark.skipif(
+    os.geteuid() == 0, reason="root writes whatever the permissions say"
+)
+
+
+def _on_another_device(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    """Make os.stat give a folder the device of another filesystem, as a mount."""
+    real = os.stat
+
+    def stat(name: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        got = real(name, *args, **kwargs)
+        if Path(name) != path:
+            return got
+        fields = list(got[:10])
+        fields[2] = got.st_dev + 1
+        return os.stat_result(fields)
+
+    monkeypatch.setattr(os, "stat", stat)
+
+
+@pytest.mark.parametrize("name", ["staging", "archive", "mirror"])
+def test_a_folder_on_another_filesystem_is_refused_at_the_look_before_apply(
+    source: Source, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    _two_new_files(source)
+    before = source.state()
+    device = os.stat(source.layout.root).st_dev
+    _on_another_device(monkeypatch, source.layout.root / name)
+
+    with pytest.raises(ApplyStop, match="not on one filesystem") as stopped:
+        source.look()
+
+    monkeypatch.undo()
+    assert stopped.value.record_id is None
+    words = str(stopped.value)
+    assert f"{name} on device {device + 1}" in words
+    assert "record" not in words
+    assert "Nothing was moved" in words
+    assert "gex sync run --abandon" in words
+    assert source.state() == before
+    assert source.store.current_phase(source.run) == model.FETCH
+
+
+@needs_permissions
+@pytest.mark.parametrize("name", ["staging", "archive", "mirror"])
+def test_a_folder_the_caller_cannot_write_in_is_refused_at_the_look_before_apply(
+    source: Source, name: str
+) -> None:
+    _two_new_files(source)
+    before = source.state()
+    path = source.layout.root / name
+    path.chmod(0o550)
+    try:
+        with pytest.raises(ApplyStop) as stopped:
+            source.look()
+    finally:
+        path.chmod(0o750)
+
+    assert stopped.value.record_id is None
+    assert f"{name} cannot be written in by the caller" in str(stopped.value)
+    assert source.state() == before
+
+
+@needs_permissions
+def test_the_runs_folder_in_the_archive_is_looked_at_if_it_is_there(
+    source: Source,
+) -> None:
+    _two_new_files(source)
+    own = source.layout.archive_dir(source.run.name)
+    own.mkdir()
+    own.chmod(0o550)
+    try:
+        with pytest.raises(ApplyStop) as stopped:
+            source.look()
+    finally:
+        own.chmod(0o750)
+
+    words = str(stopped.value)
+    assert f"archive/{source.run.name} cannot be written in by the caller" in words
+    own.rmdir()
+    fetches = {source.seq(model.FETCH, 71, T), source.seq(model.FETCH, 72, U)}
+    assert source.look() == Look(frozenset(fetches), frozenset(), 2)
+
+
+def test_folders_of_one_filesystem_the_caller_can_write_in_pass_the_look(
+    source: Source,
+) -> None:
+    _two_new_files(source)
+    assert not source.layout.archive_dir(source.run.name).exists()
+    fetches = {source.seq(model.FETCH, 71, T), source.seq(model.FETCH, 72, U)}
+    assert source.look() == Look(frozenset(fetches), frozenset(), 2)
+
+
 def test_a_record_held_back_earlier_whose_moves_have_begun_since_stops_the_call(
     source: Source, monkeypatch: pytest.MonkeyPatch
 ) -> None:

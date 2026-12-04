@@ -554,6 +554,17 @@ Changes that alter what the package produces or how it is used.
   store holds. Any other text, a time without an offset among them, and a
   time missing, are compared as text, as before. The store keeps the time
   as listed.
+- `gex sync run` stops at the end of its fetch, before its apply begins,
+  unless `mirror/`, `archive/` and `staging/` (and the run's folder in the
+  archive, if it is there) are on one filesystem and the caller can write
+  in each, as every move of the apply is a link and an unlink within one
+  filesystem; whatever its plan, one that moves nothing too. Its words name
+  the folder (or each folder's device) and no record; nothing is moved,
+  the run can still be abandoned, and builds are not refused. Such folders
+  were first met by the apply's moves, after the point of no return: the
+  run stopped in its apply at every call, half applied, could not be
+  abandoned, and every `gex extract` was refused until the folders were
+  mended.
 - On a row of a CPT trace whose cone resistance is a placeholder, a sleeve
   friction or a pore pressure of the size of a value of
   `known_missing_value_placeholders` or of its thousandth, either sign, in
