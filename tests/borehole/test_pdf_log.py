@@ -1172,6 +1172,11 @@ def test_a_refusal_on_another_line_of_its_test_is_read() -> None:
         # A seating drive written by six increments of 25 mm, and a main
         # drive by the same steps that stopped at 150 mm.
         (("2/2/2/2/3/4//", "6/6/7/7/6/3/", "for 25mm", "N=35"), "35"),
+        # A seating drive of three, four or five figures is no form the logs
+        # have: its drive cannot be read, and a count below 50 is kept.
+        (("1/2/3//4/5/6/7", "for 75mm", "N=22"), None),
+        (("1/1/2/2//4/5/6/7", "for 75mm", "N=22"), None),
+        (("1/1/1/2/2//4/5/6/7", "for 75mm", "N=22"), None),
         # Increments that cannot be read as one drive, under a count below
         # 50: nothing is known against the count.
         (("13/8/29", "for 400mm", "N=37"), None),

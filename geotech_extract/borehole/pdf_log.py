@@ -750,6 +750,9 @@ _PART_OF_A_DRIVE = re.compile(
 )
 _INCREMENT_MM = 75
 _SEATING_DRIVE_MM = 150
+# The logs write a seating drive before "//" as one figure (its whole 150
+# mm), two (75 mm each) or six (25 mm each).
+_FIGURES_OF_A_SEATING_DRIVE = (1, 2, 6)
 # A line of words that belong to a test: "SOLID", "SPT", "450mm penetration",
 # "Self Pen." (a test that sank under the weight of the rods).
 # The code of another sample ("FC@1.4m", "PSD4.3") is not such a line.
@@ -1007,11 +1010,12 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
         and one that comes after another or with no figure before it is not
         read. A single
         figure before ``//`` is the whole seating drive of 150 mm; two or
-        more figures before ``//`` share the 150 mm of the seating drive,
+        six figures before ``//`` share the 150 mm of the seating drive,
         and each figure of the main drive is an increment of the same
         length (six figures, 25 mm each); without ``//``, three figures in
         all are increments of 150 mm. None and 0 for lines without a
-        figure of blows.
+        figure of blows; None and their blows for another number of
+        figures before ``//``, a form the logs do not have.
     """
     of_blows = " ".join(line for line in lines if _BLOWS.fullmatch(line.strip()))
     found: list[tuple[int, int | None, bool]] = []
@@ -1030,6 +1034,9 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
     if not found:
         return None, 0
     seated_at = next((place for place, (*_, ended) in enumerate(found) if ended), None)
+    blows = [count for count, _, _ in found]
+    if seated_at is not None and seated_at + 1 not in _FIGURES_OF_A_SEATING_DRIVE:
+        return None, sum(blows)
     step = (
         _SEATING_DRIVE_MM / (seated_at + 1)
         if seated_at is not None and seated_at > 0
@@ -1045,7 +1052,6 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
         else step
         for place, (_, length, _) in enumerate(found)
     ]
-    blows = [count for count, _, _ in found]
     return read_drive(blows, lengths), sum(blows)
 
 
