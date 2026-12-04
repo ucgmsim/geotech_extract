@@ -1,12 +1,14 @@
 """Mining every borehole record of an index."""
 
 import dataclasses
+import os
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
 
-from geotech_extract.borehole import results, run
+from geotech_extract.borehole import ags_miner, miner, results, run
 from geotech_extract.parameters import BoreholeParameters
 from tests.borehole import synthetic
 
@@ -53,7 +55,9 @@ def workspace(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _mine(workspace: Path, parameters: BoreholeParameters) -> None:
+def _mine(
+    workspace: Path, parameters: BoreholeParameters, **workers: int | None
+) -> None:
     run.mine_boreholes(
         record_index=workspace / "index.csv",
         source_dir=workspace / "source",
@@ -64,7 +68,47 @@ def _mine(workspace: Path, parameters: BoreholeParameters) -> None:
         increments=workspace / "spt" / "ags_spt_increments.csv",
         pdf_pages=workspace / "spt" / "pdf_pages.csv",
         parameters=parameters,
+        **workers,
     )
+
+
+@pytest.mark.parametrize(
+    ("given", "ags", "pdf"),
+    [({"workers": 3}, 3, 3), ({}, None, os.cpu_count())],
+    ids=["three", "not given"],
+)
+def test_both_miners_use_the_number_of_workers_given(
+    workspace: Path,
+    default_parameters: BoreholeParameters,
+    monkeypatch: pytest.MonkeyPatch,
+    given: dict[str, int],
+    ags: int | None,
+    pdf: int | None,
+) -> None:
+    # Not given, each miner keeps its own: the pool's default for the AGS
+    # files, one worker for each processor for the PDF files.
+    taken: dict[str, int | None] = {}
+
+    def recorded(kind: str, real: Any) -> Any:
+        def imap(
+            function: Any, items: Any, *, processes: Any = None, **rest: Any
+        ) -> Any:
+            taken[kind] = processes
+            return real(function, items, processes=processes, **rest)
+
+        return imap
+
+    monkeypatch.setattr(
+        ags_miner, "imap_with_progress", recorded("ags", ags_miner.imap_with_progress)
+    )
+    monkeypatch.setattr(
+        miner, "imap_with_progress", recorded("pdf", miner.imap_with_progress)
+    )
+
+    _mine(workspace, default_parameters, **given)
+
+    assert taken == {"ags": ags, "pdf": pdf}
+    assert synthetic.spt_reports(workspace / "spt" / "records", "PDF")
 
 
 def test_the_borehole_records_of_the_index_are_mined(

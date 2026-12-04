@@ -871,6 +871,7 @@ def extract(
             layout.spt_ags_increments,
             layout.spt_pdf_pages,
             borehole,
+            **worker_option,
         )
         layout.spt_results_complete.write_text("the borehole stage ended\n")
 

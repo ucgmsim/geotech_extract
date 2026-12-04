@@ -959,6 +959,7 @@ def _mine_files(
     efficiency_bounds: tuple[float, float],
     names: Mapping[int, str],
     final_depths: Mapping[int, float],
+    workers: int | None = None,
 ) -> list[SPTReport]:
     """Mine PDF files in worker processes.
 
@@ -974,6 +975,8 @@ def _mine_files(
     final_depths : Mapping[int, float]
         The depth at which each borehole ends, in metres, by borehole ID,
         for those that have one.
+    workers : int or None, optional
+        The number of worker processes; None for one for each processor.
 
     Returns
     -------
@@ -992,7 +995,7 @@ def _mine_files(
             process_borehole_no_exceptions, efficiency_bounds=efficiency_bounds
         ),
         tasks,
-        processes=os.cpu_count(),
+        processes=os.cpu_count() if workers is None else workers,
     ) as mined:
         return list(mined)
 
@@ -1088,6 +1091,7 @@ def mine_borehole_log(
     final_depths: Mapping[int, float] | None = None,
     names: Mapping[int, str] | None = None,
     pages_report_path: Path | None = None,
+    workers: int | None = None,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -1114,10 +1118,14 @@ def mine_borehole_log(
     pages_report_path : Path or None
         Where to write what became of each page of each file (see
         :func:`write_pages_report`); None for no report.
+    workers : int or None
+        The number of worker processes; None for one for each processor.
 
     """
     bounds = parameters.hammer_efficiency_bounds_percent
-    mined = _mine_files(input_file_tuples, bounds, names or {}, final_depths or {})
+    mined = _mine_files(
+        input_file_tuples, bounds, names or {}, final_depths or {}, workers
+    )
     reports = reports_to_store(
         [report for report in mined if not gives_nothing(report)], final_depths
     )

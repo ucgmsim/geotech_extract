@@ -122,6 +122,7 @@ def mine_boreholes(
     increments: Path,
     pdf_pages: Path,
     parameters: BoreholeParameters,
+    workers: int | None = None,
 ) -> None:
     """Mine the AGS and PDF files of every borehole record in the index.
 
@@ -169,6 +170,10 @@ def mine_boreholes(
     parameters : BoreholeParameters
         The record types to mine, the density keywords to look for and the
         bounds of an accepted groundwater level.
+    workers : int or None, optional
+        The number of worker processes of each miner. None leaves each its
+        own: the pool's default for the AGS files, one for each processor
+        for the PDF files.
     """
     whole_index = read_index(record_index, empty_only=False)
 
@@ -208,6 +213,7 @@ def mine_boreholes(
         groundwater,
         parameters,
         increments,
+        workers=workers,
     )
     # The depth at which each borehole ends, where the index gives one: it
     # bounds the parts of a log that is split over several PDF files. A depth
@@ -247,4 +253,5 @@ def mine_boreholes(
         final_depths,
         names,
         pdf_pages,
+        workers=workers,
     )

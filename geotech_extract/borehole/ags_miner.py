@@ -1834,6 +1834,7 @@ def mine_borehole_log(
     groundwater_path: Path,
     parameters: BoreholeParameters,
     increments_path: Path | None = None,
+    workers: int | None = None,
 ) -> None:
     """Extract and consolidate borehole log data from a directory of reports.
 
@@ -1863,6 +1864,8 @@ def mine_borehole_log(
         Path of the CSV report of the SPTs that were read from their blows
         by increment: what each was given. Its parent folder is created.
         None writes no such report.
+    workers : int or None
+        The number of worker processes; None for the pool's default.
 
     """
     # Ensure warnings directory exists
@@ -1870,7 +1873,7 @@ def mine_borehole_log(
 
     # Each worker process receives the parameters with its task.
     worker = partial(process_borehole_no_exceptions, parameters=parameters)
-    with imap_with_progress(worker, input_file_tuples) as mined:
+    with imap_with_progress(worker, input_file_tuples, processes=workers) as mined:
         outcomes = list(mined)
     results = [result for result, _status in outcomes if result is not None]
 

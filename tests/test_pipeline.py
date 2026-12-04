@@ -564,6 +564,32 @@ def test_the_supplemental_values_replace_what_an_earlier_run_left(
     ]
 
 
+@pytest.mark.parametrize(
+    ("given", "handed"), [({"workers": 2}, {"workers": 2}), ({}, {})]
+)
+def test_extract_hands_the_borehole_stage_the_number_of_workers_it_is_given(
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+    given: dict[str, int],
+    handed: dict[str, int],
+) -> None:
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"nzgd_id": [1]}).to_csv(layout.record_index, index=False)
+    (workspace.files_dir / "1").mkdir()
+    options = []
+
+    def mine(*arguments: object, **given_options: object) -> None:
+        options.append(given_options)
+        layout.spt_results_dir.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr("geotech_extract.borehole.run.mine_boreholes", mine)
+
+    pipeline.extract(workspace, config(), only=["spt"], **given)
+
+    assert options == [handed]
+
+
 def test_a_borehole_run_that_stops_leaves_no_report_of_an_earlier_run(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:

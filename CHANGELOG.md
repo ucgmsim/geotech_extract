@@ -577,6 +577,9 @@ Changes that alter what the package produces or how it is used.
   were then read from that reading. An SCPT table is refused as
   `ags_without_rows` when it has no row of data, where it was when it had
   fewer than two rows. No file of the mirror has such a group.
+- `gex extract --workers N` reaches the borehole stage: its miners of AGS
+  and of PDF files took one worker process for each processor whatever the
+  option said. Without the option each keeps its own number, as before.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get
