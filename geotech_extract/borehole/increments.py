@@ -302,6 +302,67 @@ def in_their_places(
     return penetrations, blows, True
 
 
+def exchanged_by_the_totals(
+    seat: object,
+    main: object,
+    n_value: object,
+    blows: Sequence[object],
+    penetrations: Sequence[object],
+) -> bool:
+    """Tell blows and lengths in each other's place by the file's totals.
+
+    A file that writes the lengths of the increments where the blows should
+    stand may give a test whose lengths are not 75 or 150 in every
+    increment (60 and then five of 75; 0, 25 and then four of 75), which
+    :func:`in_their_places` does not tell from blows. Its totals do: the
+    seating blows (``ISPT_SEAT``) and the blows of the main drive
+    (``ISPT_MAIN``) are those of the first two and of the last four cells of
+    the columns of the penetrations.
+
+    Parameters
+    ----------
+    seat, main, n_value : object
+        The test's ``ISPT_SEAT``, ``ISPT_MAIN`` and ``ISPT_NVAL``, as the
+        file gives them.
+    blows : Sequence[object]
+        The cells of the columns of the blows (``ISPT_INC1`` and on).
+    penetrations : Sequence[object]
+        The cells of the columns of the penetrations (``ISPT_PEN1`` and on).
+
+    Returns
+    -------
+    bool
+        Whether ``ISPT_SEAT`` and ``ISPT_MAIN`` are given and are the sums
+        of the first two and of the last four cells of the columns of the
+        penetrations; none of ``ISPT_SEAT``, ``ISPT_MAIN`` and
+        ``ISPT_NVAL`` is the sum of the same cells of the columns of the
+        blows; and those cells, read as lengths, make no more than the
+        450 mm of a whole test. Whether the borehole's other tests are
+        written so is for the caller to ask.
+    """
+    lengths, counts = _numbers(blows), _numbers(penetrations)
+    if lengths is None or counts is None or len(lengths) != 6 or len(counts) != 6:
+        return False
+    if all(length is None for length in lengths) or all(c is None for c in counts):
+        return False
+    seating, total, n_count = _number(seat), _number(main), _number(n_value)
+    if seating is None or total is None:
+        return False
+
+    def split(cells: list[float | None]) -> tuple[float, float]:
+        return sum(cell or 0 for cell in cells[:2]), sum(
+            cell or 0 for cell in cells[2:]
+        )
+
+    if split(counts) != (seating, total):
+        return False
+    first_two, last_four = split(lengths)
+    if first_two == seating or last_four in (total, n_count):
+        return False
+    whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM + _TOLERANCE_MM
+    return first_two + last_four <= whole_test
+
+
 def _is_by_150_mm_in_every_other_column(counts: Sequence[float | None]) -> bool:
     """Tell blows given by 150 mm in the first, third and fifth columns.
 

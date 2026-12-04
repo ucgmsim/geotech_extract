@@ -1719,8 +1719,13 @@ def _with_counts_from_increments(
         ``ISPT_NVAL`` but has increments (``ISPT_INC1`` to ``ISPT_INC6``)
         has gained the blows of its main drive as ``ISPT_MAIN`` and, if the
         main drive went its whole 300 mm, as ``ISPT_NVAL`` (see
-        :func:`geotech_extract.borehole.increments.read_drive`). An
-        ``ISPT_MAIN`` that is not the blows of the main drive, as the
+        :func:`geotech_extract.borehole.increments.read_drive`), the blows
+        and the penetrations each in its place where the file writes them
+        in each other's columns (see
+        :func:`geotech_extract.borehole.increments.in_their_places`, and
+        :func:`geotech_extract.borehole.increments.exchanged_by_the_totals`
+        for a test of a borehole whose other tests are mostly written so).
+        An ``ISPT_MAIN`` that is not the blows of the main drive, as the
         increments show, is replaced by them, and emptied where they cannot
         be read: in a borehole whose totals count increments or are lengths
         (see :func:`geotech_extract.borehole.increments.counts_increments`
@@ -1744,7 +1749,8 @@ def _with_counts_from_increments(
     # The rows are gone through by their place: two rows can have one label.
     tests = [test for _label, test in ispt_df.iterrows()]
     # A file that gives its blows in the columns of the penetrations, and
-    # the penetrations in those of the blows, is read with each in its place.
+    # the penetrations in those of the blows, is read with each in its place
+    # (see :func:`geotech_extract.borehole.increments.in_their_places`).
     placed = [
         increments.in_their_places(
             [test.get(f"ISPT_INC{place}", "") for place in range(1, 7)],
@@ -1752,6 +1758,26 @@ def _with_counts_from_increments(
         )
         for test in tests
     ]
+    # A test whose lengths are not 75 or 150 in every increment is told by
+    # the file's totals, where most of the borehole's other tests are
+    # written so.
+    written_so = [exchanged for _blows, _penetrations, exchanged in placed]
+    for at, (test, (blows, penetrations, exchanged)) in enumerate(
+        zip(tests, placed, strict=True)
+    ):
+        others = written_so[:at] + written_so[at + 1 :]
+        if (
+            not exchanged
+            and 2 * sum(others) > len(others)
+            and increments.exchanged_by_the_totals(
+                test.get("ISPT_SEAT", ""),
+                test.get("ISPT_MAIN", ""),
+                test.get("ISPT_NVAL", ""),
+                blows,
+                penetrations,
+            )
+        ):
+            placed[at] = (penetrations, blows, True)
     cells = [(blows, penetrations) for blows, penetrations, _exchanged in placed]
     # What the increments of each test say, read once for every rule below.
     drives = [

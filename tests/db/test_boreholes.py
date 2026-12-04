@@ -484,6 +484,79 @@ def test_a_main_drive_of_another_form_stays_short(
     )
 
 
+_LENGTHS_IN_THE_COLUMNS_OF_THE_BLOWS = (
+    # Read in their places already: 75 in every increment where the blows
+    # should stand.
+    ("1.00", "4", "14", "14", "300", "14", *("75",) * 6, "2", "2", "3", "3", "4", "4"),
+    # Another first length: the file's totals are the blows of the columns
+    # of the lengths, and the lengths make no more than a whole test.
+    ("3.00", "1", "2", "2", "300", "2", "60", *("75",) * 5, "1", "0", "0", "0", "1", "1"),
+    ("4.00", "1", "4", "4", "300", "4", "0", "25", *("75",) * 4, "0", "1", "0", "2", "1", "1"),
+    ("5.00", "2", "3", "3", "282", "3", *("75",) * 4, "57", "75", "1", "1", "1", "1", "0", "1"),
+    ("6.00", "10", "67", "60", "150", "60", *("75",) * 4, "0", "0", "5", "5", "7", "60", "", ""),
+    # Lengths of more than a whole test.
+    ("7.00", "2", "1", "1", "600", "1", "75", "75", "600", "0", "0", "0", "1", "1", "1", "0", "0", "0"),
+    # Totals that are the blows of neither set.
+    ("8.00", "1", "3", "3", "300", "3", "60", *("75",) * 5, "1", "0", "0", "0", "1", "1"),
+)  # fmt: skip
+"""Tests of a file that writes the lengths of the increments in the columns
+of the blows (ISPT_INC) and the blows in those of the lengths (ISPT_PEN)."""
+
+
+@pytest.mark.parametrize(
+    ("tests_read_in_their_places", "stored"),
+    [
+        (
+            8,
+            [
+                (1.0, 14, None, 14, 300.0),
+                (3.0, 2, None, None, None),
+                (4.0, 4, None, None, None),
+                (5.0, None, None, 3, 282.0),
+                (6.0, None, "in the main drive", 67, 150.0),
+                (7.0, None, None, None, None),
+                (8.0, None, None, None, None),
+            ],
+        ),
+        (
+            1,
+            [
+                (1.0, 14, None, 14, 300.0),
+                (3.0, None, None, None, None),
+                (4.0, None, None, None, None),
+                (5.0, None, None, None, None),
+                (6.0, 67, None, None, None),
+                (7.0, None, None, None, None),
+                (8.0, None, None, None, None),
+            ],
+        ),
+    ],
+    ids=["most tests of the borehole so", "few tests of the borehole so"],
+)
+def test_lengths_in_the_columns_of_the_blows_are_read_as_lengths_where_the_totals_say_so(
+    workspace: Workspace,
+    tmp_path: Path,
+    tests_read_in_their_places: int,
+    stored: list[tuple],
+) -> None:
+    # A test whose first length is not 75 is not told by its lengths alone.
+    # Where the file's totals are the blows of the columns of the lengths and
+    # not of those of the blows, and most of the borehole's other tests are
+    # written so, its two sets of columns are in each other's place too.
+    first, *others = _LENGTHS_IN_THE_COLUMNS_OF_THE_BLOWS
+    more_of_the_first = tuple(
+        (f"{10 + more:.2f}", *first[1:])
+        for more in range(tests_read_in_their_places - 1)
+    )
+
+    assert _stored_spt_tests(
+        workspace, tmp_path, (first, *others, *more_of_the_first)
+    ) == stored + [
+        (10.0 + more, 14, None, 14, 300.0)
+        for more in range(tests_read_in_their_places - 1)
+    ]
+
+
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:
     results.write(
         _report(_ags_tests(Depth=["1.5", ""], ISPT_MAIN=["12", "9"])),

@@ -327,8 +327,16 @@ short are a count over less than that, and a test stopped in the seating
 drive gets no number. `results/spt/ags_spt_increments.csv` lists each such
 test with its increments and what it was given.
 Blows given by 150 mm in the first, third and fifth of those columns, with
-the others empty, are read too. In files that write the
-lengths in the columns of the blows, two forms of a test read as a main
+the others empty, are read too. Some files write the lengths of the
+increments in the columns of the blows and the blows in those of the
+lengths (`ISPT_PEN1` to `ISPT_PEN6`). A test is read so where 75 or 150 mm
+stand in every increment where the blows should (the last may be shorter),
+or lengths that make a whole test of 450 mm, and the other columns hold
+figures that blows can be; and, in a borehole whose other tests are mostly
+written so, where the file's totals (`ISPT_SEAT`, `ISPT_MAIN`) are the
+blows of the columns of the lengths and none of its totals those of the
+others, which make no more than a whole test. In such files, two forms of
+a test read as a main
 drive stopped short are read as the file gives them: blows in four
 increments under 75 mm in all six columns (a template; the third and fourth
 are the main drive in two figures of 150 mm), and a first increment of 0

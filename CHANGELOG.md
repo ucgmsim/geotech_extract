@@ -592,6 +592,24 @@ Changes that alter what the package produces or how it is used.
   mirror's AGS files the 11 tests of 28344 gain their N value (1 to 44),
   and 25440 at 1.0 m and 28242 at 8.0 m theirs (12 and 5, the N their PDF
   logs print), each over 300 mm; nothing else changes.
+- An SPT of an AGS file that writes the lengths of the increments in the
+  columns of the blows, whose lengths are not 75 or 150 mm in every
+  increment (a first of 60, or 0 and 25, then 75), is read with each in its
+  place where the file's totals say so and most of the borehole's other
+  tests are written so: `ISPT_SEAT` and `ISPT_MAIN` are the blows of the
+  first two and of the last four cells of the columns of the penetrations,
+  none of the totals is those of the columns of the blows, and these make
+  no more than the 450 mm of a whole test. Its lengths were read as blows.
+  On the mirror's AGS files 17 tests of 11 records are so read: 8 that
+  stored nothing have the N that their totals and PDF logs give (28242 at
+  1.0, 2.0, 4.0, 5.0, 6.0 and 9.0 m: 2, 4, 10, 5, 20 and 9; 28249 at 2.0
+  and 16.0 m: 3 and 16); 3 lose an N for a refusal (14306 at 14.0 m, 50,
+  in the seating drive; 27480 at 12.16 m, 67, and 28303 at 5.0 m, 150, in
+  the main drive, which their own lengths make 150 and 295 mm); 2 store a
+  main drive stopped short and no N (25378 at 2.5 m, 3 blows over 282 mm;
+  28261 at 1.0 m, 6 over 232 mm); 4 keep their N and gain a main drive of
+  300 mm (25383, 25403, 26474, 38083). The 8,778 tests read so before stay
+  as they were; nothing else changes.
 - In an AGS file that logs several boreholes, a group (the SPTs, the
   geology, the diameters of the hole or of its casing) that names one
   borehole gives the record its rows only if that borehole is the
