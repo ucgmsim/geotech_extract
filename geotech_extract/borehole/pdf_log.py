@@ -737,6 +737,10 @@ _SIGN_OF_A_COUNT = re.compile(r"(?<![A-Za-z])(?:[Nn]c?|Sc?)\*?\s*(?:>=|=>|=|>)")
 # named. A plus or a sign "more than" there is not of the test's count.
 _A_LENGTH = re.compile(r"(?:for|/)\s*(?!(?:300|450)\s*mm)\d+\s*mm", re.IGNORECASE)
 _A_REFUSAL_NAMED = re.compile(r"refus|\bref\b|bounc", re.IGNORECASE)
+# The total of a drive with its length: "50 blows for 160mm".
+_A_TOTAL = re.compile(
+    r"(?P<blows>\d+)\s*blows?\s*for\s*(?P<length>\d+)\s*mm", re.IGNORECASE
+)
 # Of the lines of a test's blows: a length in millimetres ("for 20mm",
 # "/15mm", "(for 25 mm)", "160mm"), never blows; the two slashes that end
 # the seating drive ("27//"); and a figure of blows.
@@ -913,7 +917,9 @@ def _the_other_lines_tell_a_refusal(
         short, or stopped before its main drive, is no complete N value,
         whatever its blows, and the test is told refused (the result of a
         PDF log has no other way to say it). A refusal named: if its count
-        reaches 50, or the line of its count gives a short length.
+        reaches 50, the line of its count gives a short length, or its lines
+        give the total of its main drive short of 300 mm (see
+        :func:`_the_total_of_the_main_drive_is_short`).
     """
     said = [line for line in others if says_refused(line)]
     lengths = [
@@ -935,7 +941,52 @@ def _the_other_lines_tell_a_refusal(
         if count >= BLOWS_OF_A_REFUSAL:
             return True
     named = any(_A_REFUSAL_NAMED.search(line) for line in said)
-    return named and (count >= BLOWS_OF_A_REFUSAL or short_on_its_line)
+    return named and (
+        count >= BLOWS_OF_A_REFUSAL
+        or short_on_its_line
+        or _the_total_of_the_main_drive_is_short(in_order)
+    )
+
+
+def _the_total_of_the_main_drive_is_short(in_order: Sequence[str]) -> bool:
+    """Say whether a test's lines give the total of its main drive, short of 300 mm.
+
+    Parameters
+    ----------
+    in_order : Sequence[str]
+        The lines of the test that the reader ties to it, in their order
+        down the page.
+
+    Returns
+    -------
+    bool
+        True if the lines give a total of blows with its length, ``50
+        blows for 160mm`` (on one line or over several), whose blows are
+        those of the main drive that the test's other figures give by
+        increment (see :func:`_drive_of`) and whose length is less than the
+        300 mm of a main drive: the main drive stopped short, whatever
+        figure the count gives.
+    """
+    spans = []
+    start = 0
+    for line in in_order:
+        spans.append((start, start + len(line)))
+        start += len(line) + 1
+    total = _A_TOTAL.search(" ".join(in_order))
+    if total is None or int(total["length"]) >= _MAIN_DRIVE_MM:
+        return False
+    drive, _blows = _drive_of(
+        [
+            line
+            for line, (begins, ends) in zip(in_order, spans, strict=True)
+            if not (total.start() <= begins and ends <= total.end())
+        ]
+    )
+    return (
+        drive is not None
+        and drive.main_blows is not None
+        and drive.main_blows == int(total["blows"]) > 0
+    )
 
 
 def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:

@@ -1200,6 +1200,27 @@ def test_the_other_lines_of_a_test_say_it_was_refused_only_as_its_drive_does(
 
 
 @pytest.mark.parametrize(
+    ("lines", "as_written"),
+    [
+        # The increments of a test, then the total of its main drive with
+        # its length over three lines: 50 blows for 160 mm, short of the
+        # main drive's 300 mm, whatever figure the count gives.
+        (("SS", "3,15,16,29,5", "Refusal,", "50 blows", "for", "160mm", "N=5"), "5"),
+        # A total that is not the blows of the main drive's increments.
+        (("SS", "3,15,16,29,5", "Refusal,", "40 blows", "for", "160mm", "N=5"), None),
+        # The total of a whole main drive.
+        (("SS", "3,15,16,29,5", "50 blows", "for", "300mm", "N=5"), None),
+    ],
+)
+def test_a_total_of_the_main_drive_with_its_length_tells_a_drive_stopped_short(
+    lines: tuple[str, ...], as_written: str | None
+) -> None:
+    page = page_of(*block_of(1.6, *lines, block=1))
+
+    assert [test.refusal_as_written for test in page.tests] == [as_written]
+
+
+@pytest.mark.parametrize(
     ("lines", "read"),
     [
         # A length after a slash is that of the figure before it.

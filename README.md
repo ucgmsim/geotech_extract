@@ -453,7 +453,9 @@ no complete N value, whatever its blows: the test is stored refused,
 `reported`, even below 50 blows where no word says the ground stopped it,
 since a PDF result can say no more (an AGS file's short drive below 50
 blows has no N value and no refusal). A refusal named: if the count
-reaches 50, or its own line gives a short length (`N=25/15`). A count of 50 or more with none of these is
+reaches 50, its own line gives a short length (`N=25/15`), or the test's
+lines give the total of its main drive short of 300 mm (`50 blows for
+160mm`, where the main drive of its increments has 50 blows). A count of 50 or more with none of these is
 kept as it is written. Its depth is the top of the test,
 found in this order:
 
