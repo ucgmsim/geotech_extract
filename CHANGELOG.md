@@ -623,6 +623,16 @@ Changes that alter what the package produces or how it is used.
   blows over 245 mm), 10328 at 19.5 m (115; 50 over 215 mm), 11833 at 12.0
   and 13.5 m (50 and 50; 50 over 275 and 265 mm) and 253645 at 15.0 m
   (100; 100 over 230 mm), each `in the main drive`; nothing else changes.
+- An SPT of an AGS file read as a complete main drive of exactly 50 blows
+  under no lengths of the file's own, whose reported result puts the count
+  above 50 with a `>` (`N > 50`), was stopped at 50 blows: no `n_value`,
+  and `refusal` `reported`, as its PDF log reads it. It had N 50. A `+`
+  (`N=50+`) or other words (`N=50`) say nothing of the kind, and such tests
+  keep their N. On the mirror's AGS files 12 tests: 112919 at 24.4 m,
+  112920 at 21.3 m, 120775 at 3.0 m, 187538 at 19.5 m, 187932 at 18.0 m,
+  187933 at 7.5 m, 187940 at 13.5 m, 187944 at 10.5 m, 187945 at 19.5 m,
+  187947 at 9.0 m, 187959 at 6.0 m and 187998 at 9.01 m; nothing else
+  changes.
 - In an AGS file that logs several boreholes, a group (the SPTs, the
   geology, the diameters of the hole or of its casing) that names one
   borehole gives the record its rows only if that borehole is the

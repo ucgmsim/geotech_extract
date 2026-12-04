@@ -592,6 +592,35 @@ def test_a_main_drive_whose_reported_result_gives_a_length_short_of_it_stopped_s
     ]
 
 
+def test_a_main_drive_of_50_blows_whose_reported_result_says_above_50_was_refused(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # Six increments under 75 mm in every column, read as a complete main
+    # drive of exactly 50 blows, beside a reported result that puts the count
+    # above 50 with a ">": stopped at 50 blows, short of 300 mm. Refused, and
+    # not where. A "+" or other words, or 51 blows, say nothing of the kind.
+    lengths = ("75",) * 6
+    tests = (
+        ("1.50", "", "", "50", "", "N > 50", "9", "14", "12", "13", "11", "14",
+         *lengths),
+        ("3.00", "", "", "", "", "N>50", "6", "11", "12", "11", "13", "14", *lengths),
+        ("4.50", "15", "50", "50", "", "N=50+ (14 for 75mm)",
+         "6", "9", "11", "11", "14", "14", *lengths),
+        ("6.00", "11", "50", "50", "", "N=50 (15 for 75mm)",
+         "5", "6", "8", "12", "15", "15", *lengths),
+        ("7.50", "10", "51", "50", "", "N > 50", "4", "6", "11", "13", "13", "14",
+         *lengths),
+    )  # fmt: skip
+
+    assert _stored_spt_tests(workspace, tmp_path, tests) == [
+        (1.5, None, "reported", None, None),
+        (3.0, None, "reported", None, None),
+        (4.5, 50, None, 50, 300.0),
+        (6.0, 50, None, 50, 300.0),
+        (7.5, 51, None, 51, 300.0),
+    ]
+
+
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:
     results.write(
         _report(_ags_tests(Depth=["1.5", ""], ISPT_MAIN=["12", "9"])),

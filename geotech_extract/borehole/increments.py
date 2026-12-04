@@ -28,6 +28,7 @@ COMPLETE = "complete main drive: its blows are the N value"
 SHORT = "main drive stopped short: its blows are not an N value"
 NO_MAIN_DRIVE = "stopped before the main drive: no blows of one"
 NO_INCREMENTS = "not read: the test has no increments"
+STOPPED_AT_50 = "not read: the words say the main drive was stopped at 50 blows"
 
 # Why a test was read from its increments.
 NO_TOTALS = "the file gives no totals"
@@ -646,6 +647,53 @@ def short_by_a_stated_length(
         went = short_of_a_test[0] - _SEATING_DRIVE_MM
         return Drive(drive.main_blows, went, None, SHORT)
     return None
+
+
+_ABOVE = re.compile(r">\s*=?\s*(\d+)(?!\d*(?:\.\d+)?\s*%)")
+"""A count "more than" a figure ("N > 50", "N>50"), not a percentage."""
+
+
+def stopped_at_50(
+    reported: object, penetrations: Sequence[object], drive: Drive | None
+) -> Drive | None:
+    """Read a main drive of 50 blows read as complete that its words say was stopped.
+
+    A test that gives no lengths of its own (none, or one figure in all six
+    columns) is read as a complete main drive. Where its blows are exactly
+    50 and its reported result puts the count above 50 with a ">" ("N >
+    50"), the test was stopped at 50 blows, short of 300 mm, and how far
+    the main drive went is not given. A "+" ("N=50+") or other words do not
+    say so.
+
+    Parameters
+    ----------
+    reported : object
+        The test's reported result (``ISPT_REP``), as the file gives it.
+    penetrations : Sequence[object]
+        The cells of the lengths of the test's increments, in their place.
+    drive : Drive or None
+        What the increments say (see :func:`read_drive`).
+
+    Returns
+    -------
+    Drive or None
+        ``STOPPED_AT_50``, a main drive not read, for such a test: no N
+        value, and the words tell the refusal; None for any other test.
+    """
+    if (
+        drive is None
+        or drive.outcome != COMPLETE
+        or drive.main_blows != BLOWS_OF_A_REFUSAL
+    ):
+        return None
+    lengths = _numbers(penetrations)
+    if lengths is None or len({length for length in lengths if length is not None}) > 1:
+        return None
+    if not any(
+        int(figure) >= BLOWS_OF_A_REFUSAL for figure in _ABOVE.findall(str(reported))
+    ):
+        return None
+    return Drive(None, None, None, STOPPED_AT_50)
 
 
 def _says_a_refusal(cell: object) -> bool:

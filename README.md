@@ -413,7 +413,9 @@ read as complete, stopped short where the reported result gives a length
 short of an increment (above 0 and below 75 mm: the last increment went
 that far), short of a whole test (above 300 and below 450 mm), or a length
 written also in the last cell of the blows (that cell is the length of the
-increment before it). A total of 50 or more that comes with
+increment before it); and it was refused (`reported`) where its blows are
+exactly 50 and the reported result puts the count above 50 with a `>`
+(`N > 50`). A total of 50 or more that comes with
 no word of refusal is kept as it is written. What the file wrote
 is beside them (`main_as_written`, `nval_as_written`, `reported_as_written`),
 with the blows and the penetration of the main drive where the increments
