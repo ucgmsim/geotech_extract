@@ -1188,6 +1188,8 @@ def test_a_refusal_on_another_line_of_its_test_is_read() -> None:
         (("N=5", "206+", "1, 1 / 1, 1, 1, 2"), None),
         # A test with no blows was not stopped by the ground.
         (("N=0", "0 for 60mm"), None),
+        # A count of 50 whose other line gives a length and no blows.
+        (("N=50", "for 0mm"), "50"),
         # A refusal named under a count below 50.
         (("N = 23", "Effective", "Refusal"), None),
         # ... and under a count whose own line gives its blows for 15 mm.

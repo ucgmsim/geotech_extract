@@ -378,7 +378,7 @@ the file says or shows that the test was refused, and `refusal` then says
 where (`in the seating drive`, `in the main drive`, or `reported` where the
 file's words say so, or its totals, a 0 for the main drive beside an N
 value of 50 or more, or a PDF log's lines that show the main drive stopped
-short, and not where). A total of 50 or more that comes with
+short or never begun, and not where). A total of 50 or more that comes with
 no word of refusal is kept as it is written. What the file wrote
 is beside them (`main_as_written`, `nval_as_written`, `reported_as_written`),
 with the blows and the penetration of the main drive where the increments
