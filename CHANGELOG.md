@@ -596,6 +596,11 @@ Changes that alter what the package produces or how it is used.
 - `gex summary` gives a record whose soundings have no depth (a trace
   without one) no depth, as it gives a record without a sounding: it
   stopped with a `ValueError`. No sounding of a build has no depth.
+- The hammer efficiency in the text of an AGS file is looked for where no
+  encoding of the file can be detected, in the text as the reader of its
+  tables then reads it (UTF-8, a byte that is not replaced): it was not
+  looked for, with a warning. An encoding is detected for every AGS file
+  of the mirror.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get

@@ -1499,8 +1499,15 @@ def _efficiency_in_text(report: Path, data: bytes | None) -> float | None:
     efficiency = None
     try:
         report_data = report.read_bytes() if data is None else data
-        encoding = chardet.detect(report_data)
-        report_text = report_data.decode(encoding["encoding"])
+        encoding = chardet.detect(report_data)["encoding"]
+        # Where no encoding is detected, the text is read as the reader of
+        # the tables reads it then: UTF-8, a replacement for each byte that
+        # is not.
+        report_text = (
+            report_data.decode(encoding)
+            if encoding
+            else report_data.decode("utf-8", errors="replace")
+        )
 
         if efficiencies := list(re.finditer(RATIO_RE, report_text)):
             efficiencies = [m for m in efficiencies if float(m.group(1)) != 0]

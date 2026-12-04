@@ -545,6 +545,37 @@ def test_an_ags_file_is_read_once_for_its_tables_and_its_efficiency(
     assert list(result.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
 
 
+def test_the_hammer_efficiency_is_read_where_no_encoding_of_the_file_is_detected(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The text is then read as the reader of the tables reads it: UTF-8, a
+    # replacement for each byte that is not, such as the one beside the label.
+    ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
+    ags_file.write_bytes(
+        ags_file.read_bytes()
+        .replace(b'"72"', b'""')
+        .replace(
+            b"Very dense sandy GRAVEL", b"GRAVEL\xb0. SPT hammer energy ratio 85%."
+        )
+    )
+    monkeypatch.setattr(
+        ags_miner.chardet,
+        "detect",
+        lambda data: {"encoding": None, "confidence": 0.0, "language": None},
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        warnings.filterwarnings("ignore", "No (casing )?diameter", UserWarning)
+        result = ags_miner.process_borehole(
+            RECORD, ags_file, _naming("BH01"), default_parameters
+        )
+
+    assert result.report.efficiency == 85.0
+
+
 def test_a_ratio_in_a_soil_description_of_an_ags_file_is_not_the_hammer_efficiency(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
