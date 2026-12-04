@@ -542,9 +542,10 @@ def _ags_grid(data: bytes) -> list[list[Any]]:
         if required not in table.columns:
             details = f"AGS file is missing {required}"
             raise NotReadError("ags_missing_columns", details)
-    # A table shorter than a row of units and one of types has no rows; the
-    # rows of a longer one are told by what each is, of units, of types or
-    # of data.
+    # A count of rows, not of kinds: a table of fewer rows than the two that
+    # stand above the readings (units and types) is refused as having no
+    # rows, whatever its one row is, a row of data included. The rows of a
+    # longer table are told by what each is, of units, of types or of data.
     if len(table) < _AGS_ROWS_BEFORE_THE_DATA:
         details = "the SCPT table of the AGS file has no rows"
         raise NotReadError("ags_without_rows", details)
