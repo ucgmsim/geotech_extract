@@ -1629,6 +1629,62 @@ def test_an_archive_the_caller_cannot_write_in_stops_the_run_at_fetch_not_at_app
     assert _tree(site.layout.mirror)["1/a.pdf"] == content(111)
 
 
+def _files_asked(site: Site) -> tuple[int, int]:
+    """The requests for files so far: of the file store, and of the API's links."""
+    links = [path for path in site.api_paths() if path.endswith("/Files")]
+    return len(site.files.requests), len(links)
+
+
+@pytest.mark.skipif(
+    os.geteuid() == 0, reason="root writes whatever the permissions say"
+)
+def test_a_staging_the_caller_cannot_write_in_stops_a_run_before_a_file_is_asked_for(
+    tmp_path: Path,
+) -> None:
+    # Fix round 1 (M-1): the folders are looked at before the first file of
+    # the plan is fetched, not only once the whole plan is downloaded.
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.layout.create()
+    site.layout.staging.chmod(0o550)
+    try:
+        with pytest.raises(SyncStop, match="staging cannot be written in"):
+            site.run()
+        assert site.runs() == [(1, model.FETCH, "")]
+        assert _files_asked(site) == (0, 0)
+    finally:
+        site.layout.staging.chmod(0o750)
+    site.run()
+    assert site.runs()[-1][1] == model.DONE
+    assert len(_tree(site.layout.mirror)) == 8
+
+
+@pytest.mark.skipif(
+    os.geteuid() == 0, reason="root writes whatever the permissions say"
+)
+def test_a_run_taken_up_in_its_fetch_looks_at_the_folders_before_it_fetches_on(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _first_listing(site)
+    with pytest.MonkeyPatch.context() as patch:
+        _stopped_by(patch, fetch, "fetch_all")
+        with pytest.raises(_Kill):
+            site.run()
+    assert site.runs() == [(1, model.FETCH, "")]
+    asked = _files_asked(site)
+    site.layout.staging.chmod(0o550)
+    try:
+        with pytest.raises(SyncStop, match="staging cannot be written in"):
+            site.run()
+        assert _files_asked(site) == asked
+        assert site.runs() == [(1, model.FETCH, "")]
+    finally:
+        site.layout.staging.chmod(0o750)
+    site.run()
+    assert site.runs()[-1][1] == model.DONE
+
+
 def _at_apply(site: Site) -> None:
     with pytest.MonkeyPatch.context() as patch:
         _stopped_by(patch, apply_run, "apply_run")

@@ -54,11 +54,14 @@ nothing. Without ``--plan-only``, once the run is known, staging is swept
    written in its place and stops the run again. Then a plan the engine would
    refuse (``apply.check_plan``) stops the run before anything is
    downloaded. A run taken up here makes its plan again.
-4. ``FETCH``: the files to fetch are put into staging
+4. ``FETCH``: at every call, before a file is fetched, the run stops,
+   nothing fetched or moved, unless the mirror, the archive and staging are
+   on one filesystem and the caller can write in each
+   (:func:`~geotech_extract.sync.apply_run.refuse_unfit_folders`); the files
+   to fetch are put into staging
    (:func:`~geotech_extract.sync.fetch.fetch_all`), and the look before the
-   apply is made (:func:`~geotech_extract.sync.apply_run.look`), which first
-   stops the run, nothing moved, unless the mirror, the archive and staging
-   are on one filesystem and the caller can write in each.
+   apply is made (:func:`~geotech_extract.sync.apply_run.look`), which looks
+   at the folders again first (they may change while a long fetch runs).
 5. ``APPLY``: the plan is carried out
    (:func:`~geotech_extract.sync.apply_run.apply_run`).
 6. ``CATALOG``: the catalog of the records the store knows is written
@@ -472,6 +475,7 @@ class _Running:
                 phase = model.FETCH
                 self._under_way(phase)
             if phase == model.FETCH:
+                apply_run.refuse_unfit_folders(self.layout, self.run)
                 fetch.fetch_all(
                     self.client(),
                     self.blobs,

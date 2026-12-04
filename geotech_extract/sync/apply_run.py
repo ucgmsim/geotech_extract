@@ -8,7 +8,9 @@
    is a hard link and an unlink, so ``mirror``, ``archive`` and
    ``staging``, and ``archive/<run>`` if it is there, must be on one
    filesystem (one ``st_dev``), and the caller must be able to write in
-   each. Else the look stops, in words of no record, nothing moved.
+   each (:func:`refuse_unfit_folders`, which a run also asks before it
+   fetches the first file of a call). Else the look stops, in words of no
+   record, nothing moved.
 1. **A note must be backed by a file.** Of each pending ``FETCH`` the run
    noted, :func:`~geotech_extract.sync.backing.judge` says whether its staged
    copy has the noted SHA-256, or, with none, the file at its target is the
@@ -608,8 +610,11 @@ class _Call:
                 self.write(record_id, self.marks.get(record_id, []), set())
 
 
-def _refuse_unfit_folders(layout: SourceLayout, run: Run) -> None:
+def refuse_unfit_folders(layout: SourceLayout, run: Run) -> None:
     """Refuse the folders of the moves, unless they are on one filesystem and writable.
+
+    A run asks it at phase ``FETCH`` before it fetches a file, at every call,
+    and :func:`look` again before ``APPLY``. It only reads.
 
     Parameters
     ----------
@@ -697,7 +702,7 @@ def look(store: Store, run: Run, layout: SourceLayout, now: Callable[[], str]) -
     """
     at_apply = store.current_phase(run) == model.APPLY
     if not at_apply:
-        _refuse_unfit_folders(layout, run)
+        refuse_unfit_folders(layout, run)
     return _Call(store, run, layout, now, at_apply=at_apply).look()
 
 
