@@ -407,7 +407,13 @@ the file says or shows that the test was refused, and `refusal` then says
 where (`in the seating drive`, `in the main drive`, or `reported` where the
 file's words say so, or its totals, a 0 for the main drive beside an N
 value of 50 or more, or a PDF log's lines that show the main drive stopped
-short or never begun, and not where). A total of 50 or more that comes with
+short or never begun, and not where). A main drive of six increments
+under no lengths of the file's own (none, or one figure in all six),
+read as complete, stopped short where the reported result gives a length
+short of an increment (above 0 and below 75 mm: the last increment went
+that far), short of a whole test (above 300 and below 450 mm), or a length
+written also in the last cell of the blows (that cell is the length of the
+increment before it). A total of 50 or more that comes with
 no word of refusal is kept as it is written. What the file wrote
 is beside them (`main_as_written`, `nval_as_written`, `reported_as_written`),
 with the blows and the penetration of the main drive where the increments

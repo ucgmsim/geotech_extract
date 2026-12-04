@@ -24,7 +24,7 @@ from typing import Any
 import chardet
 import pandas as pd
 
-from geotech_extract.borehole import groundwater, increments
+from geotech_extract.borehole import counts, groundwater, increments
 from geotech_extract.borehole.report import SPTReport
 from geotech_extract.borehole.results import REFUSED
 from geotech_extract.borehole.results import write as write_result
@@ -1735,7 +1735,10 @@ def _with_counts_from_increments(
         A main drive read as stopped short whose file gives it as complete
         in one of two forms (see
         :func:`geotech_extract.borehole.increments.complete_as_the_file_states`)
-        is read as complete.
+        is read as complete. A main drive read as complete beside words of
+        refusal (see :func:`geotech_extract.borehole.counts.says_refused`)
+        is read as stopped short where the words give a length short of it
+        (see :func:`geotech_extract.borehole.increments.short_by_a_stated_length`).
         An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
         :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`),
         and the test's ``ISPT_REP`` is then
@@ -1801,6 +1804,17 @@ def _with_counts_from_increments(
         )
         if as_stated is not None:
             drives[at] = as_stated
+    # A main drive read as complete beside words of refusal is read as the
+    # words say where they give a length that it stopped short.
+    for at, (test, (blows, penetrations)) in enumerate(zip(tests, cells, strict=True)):
+        words = _cell_as_written(test.get("ISPT_REP"))
+        if words is None or not counts.says_refused(words):
+            continue
+        as_the_words_say = increments.short_by_a_stated_length(
+            words, blows, penetrations, drives[at]
+        )
+        if as_the_words_say is not None:
+            drives[at] = as_the_words_say
     as_the_file_writes_them = _as_the_file_writes_them(tests, cells, drives)
     of_the_borehole = None
     if increments.counts_increments(

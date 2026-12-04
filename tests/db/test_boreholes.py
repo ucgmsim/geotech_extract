@@ -557,6 +557,41 @@ def test_lengths_in_the_columns_of_the_blows_are_read_as_lengths_where_the_total
     ]
 
 
+def test_a_main_drive_whose_reported_result_gives_a_length_short_of_it_stopped_short(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # Six increments under 75 mm in every column or none, read as a complete
+    # main drive, beside a reported result that gives a length: short of an
+    # increment, the last went that far; in the last cell of the blows, that
+    # cell is the length of the increment before it; short of a whole test,
+    # the main drive went that less the seating. Each stopped short.
+    lengths = ("75",) * 6
+    tests = (
+        ("1.50", "", "", "", "", "9,12//13,14,11,6 for 20mm",
+         "9", "12", "13", "14", "11", "6", *lengths),
+        ("3.00", "15", "115", "115", "", "12,17,21 for 65mm",
+         "6", "9", "12", "17", "21", "65", *lengths),
+        ("4.50", "22", "50", "", "", "N=50+ (10 for 50mm)",
+         "6", "16", "13", "13", "14", "10", *lengths),
+        ("6.00", "25", "100", "100", "", "100 for 380 mm",
+         "6", "19", "25", "25", "35", "15", *("",) * 6),
+        # A length of a whole increment, and one of 0 mm: no length short.
+        ("7.50", "15", "50", "50", "", "N=50+ (14 for 75mm)",
+         "6", "9", "11", "11", "14", "14", *lengths),
+        ("9.00", "0", "1", "1", "", "N=1 /0 mm",
+         "0", "0", "1", "0", "0", "0", *lengths),
+    )  # fmt: skip
+
+    assert _stored_spt_tests(workspace, tmp_path, tests) == [
+        (1.5, None, "in the main drive", 44, 245.0),
+        (3.0, None, "in the main drive", 50, 215.0),
+        (4.5, None, "in the main drive", 50, 275.0),
+        (6.0, None, "in the main drive", 100, 230.0),
+        (7.5, 50, None, 50, 300.0),
+        (9.0, 1, None, 1, 300.0),
+    ]
+
+
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:
     results.write(
         _report(_ags_tests(Depth=["1.5", ""], ISPT_MAIN=["12", "9"])),

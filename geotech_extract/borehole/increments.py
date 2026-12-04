@@ -584,6 +584,70 @@ def complete_as_the_file_states(
     return Drive(round(total), _MAIN_DRIVE_MM, round(total), COMPLETE)
 
 
+_STATED_LENGTH = re.compile(r"(?:for|/)\s*(\d+(?:\.\d+)?)\s*mm", re.IGNORECASE)
+"""A length in millimetres that a reported result gives blows for ("6 for
+20mm", "12,17,21 for 65mm", "100 for 380 mm")."""
+
+
+def short_by_a_stated_length(
+    reported: object,
+    blows: Sequence[object],
+    penetrations: Sequence[object],
+    drive: Drive | None,
+) -> Drive | None:
+    """Read a main drive read as complete that its reported result says stopped short.
+
+    A test of six increments that gives no lengths of its own (none, or one
+    figure in all six columns) is read as a complete main drive. Its
+    reported result may give a length that says otherwise:
+
+    - a length that the file also writes in the last cell of the blows
+      ("12,17,21 for 65mm" beside a sixth cell of 65): that cell is no
+      blows, and the increment before it went that length;
+    - a length short of an increment, above 0 and below 75 mm ("6 for
+      20mm"): the last increment went that length;
+    - a length short of a whole test, above 300 and below 450 mm ("100 for
+      380 mm"): the test went that length, and its main drive that less the
+      150 mm of the seating drive.
+
+    Parameters
+    ----------
+    reported : object
+        The test's reported result (``ISPT_REP``), as the file gives it.
+    blows, penetrations : Sequence[object]
+        The cells of the test's increments, each in its place.
+    drive : Drive or None
+        What the increments say (see :func:`read_drive`).
+
+    Returns
+    -------
+    Drive or None
+        The main drive stopped short, with its blows and its length as the
+        row gives them and no N value; None for any other test.
+    """
+    if drive is None or drive.outcome != COMPLETE or drive.main_blows is None:
+        return None
+    counts, lengths = _numbers(blows), _numbers(penetrations)
+    if counts is None or lengths is None or len(counts) != 6 or None in counts:
+        return None
+    if len({length for length in lengths if length is not None}) > 1:
+        return None
+    stated = [float(length) for length in _STATED_LENGTH.findall(str(reported))]
+    usual, last = _USUAL_INCREMENT_MM, counts[-1] or 0
+    if last > 0 and last in stated:
+        return Drive(round(drive.main_blows - last), 2 * usual + last, None, SHORT)
+    short_of_an_increment = [length for length in stated if 0 < length < usual]
+    if short_of_an_increment:
+        went = _MAIN_DRIVE_MM - usual + short_of_an_increment[0]
+        return Drive(drive.main_blows, went, None, SHORT)
+    whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM
+    short_of_a_test = [x for x in stated if _MAIN_DRIVE_MM < x < whole_test]
+    if short_of_a_test:
+        went = short_of_a_test[0] - _SEATING_DRIVE_MM
+        return Drive(drive.main_blows, went, None, SHORT)
+    return None
+
+
 def _says_a_refusal(cell: object) -> bool:
     """Tell a cell that gives the result of a test as 50 or more ("N=50+")."""
     return any(

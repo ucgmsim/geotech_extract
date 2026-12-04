@@ -610,6 +610,19 @@ Changes that alter what the package produces or how it is used.
   28261 at 1.0 m, 6 over 232 mm); 4 keep their N and gain a main drive of
   300 mm (25383, 25403, 26474, 38083). The 8,778 tests read so before stay
   as they were; nothing else changes.
+- An SPT of an AGS file read as a complete main drive from six increments
+  under no lengths of the file's own (none, or one figure in all six),
+  whose reported result gives a length short of it, stopped short: a length
+  short of an increment (above 0 and below 75 mm, the last increment's), of
+  a whole test (above 300 and below 450 mm), or one that the file also
+  writes in the last cell of the blows (the length of the increment before
+  it, the cell no blows). It has no `n_value`, the blows and the length of
+  its main drive as the row gives them, and its refusal by the rule of
+  every main drive stopped short; it had the blows of the increments as its
+  N value. On the mirror's AGS files 5 tests: 9405 at 1.5 m (N 44, now 44
+  blows over 245 mm), 10328 at 19.5 m (115; 50 over 215 mm), 11833 at 12.0
+  and 13.5 m (50 and 50; 50 over 275 and 265 mm) and 253645 at 15.0 m
+  (100; 100 over 230 mm), each `in the main drive`; nothing else changes.
 - In an AGS file that logs several boreholes, a group (the SPTs, the
   geology, the diameters of the hole or of its casing) that names one
   borehole gives the record its rows only if that borehole is the
