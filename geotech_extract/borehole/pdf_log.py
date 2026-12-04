@@ -841,9 +841,12 @@ def _refusal_as_written(
         says so in the words that tell a refusal in an AGS file (see
         :func:`geotech_extract.borehole.counts.says_refused`), or the count
         is 50 or more and the figure after a slash, without a unit, is less
-        than the 300 mm of a main drive, or the test's other lines say so
-        (see :func:`_the_other_lines_tell_a_refusal`). None otherwise: a
-        count of 50 or more without such words is kept as written.
+        than the 300 mm of a main drive, or the test's lines give the total
+        of its main drive short of 300 mm (see
+        :func:`_the_total_of_the_main_drive_is_short`), or the test's other
+        lines say so (see :func:`_the_other_lines_tell_a_refusal`). None
+        otherwise: a count of 50 or more without such words is kept as
+        written.
     """
     match = _COUNT.search(count_line)
     if match is None:
@@ -869,6 +872,7 @@ def _refusal_as_written(
     if not (
         stopped_short
         or says_refused(count_line)
+        or _the_total_of_the_main_drive_is_short([*above, after, *under])
         or _the_other_lines_tell_a_refusal(
             blow_count(count_line) or 0,
             mark is not None
@@ -917,9 +921,7 @@ def _the_other_lines_tell_a_refusal(
         short, or stopped before its main drive, is no complete N value,
         whatever its blows, and the test is told refused (the result of a
         PDF log has no other way to say it). A refusal named: if its count
-        reaches 50, the line of its count gives a short length, or its lines
-        give the total of its main drive short of 300 mm (see
-        :func:`_the_total_of_the_main_drive_is_short`).
+        reaches 50, or the line of its count gives a short length.
     """
     said = [line for line in others if says_refused(line)]
     lengths = [
@@ -941,11 +943,7 @@ def _the_other_lines_tell_a_refusal(
         if count >= BLOWS_OF_A_REFUSAL:
             return True
     named = any(_A_REFUSAL_NAMED.search(line) for line in said)
-    return named and (
-        count >= BLOWS_OF_A_REFUSAL
-        or short_on_its_line
-        or _the_total_of_the_main_drive_is_short(in_order)
-    )
+    return named and (count >= BLOWS_OF_A_REFUSAL or short_on_its_line)
 
 
 def _the_total_of_the_main_drive_is_short(in_order: Sequence[str]) -> bool:

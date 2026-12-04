@@ -1210,6 +1210,10 @@ def test_the_other_lines_of_a_test_say_it_was_refused_only_as_its_drive_does(
         (("SS", "3,15,16,29,5", "Refusal,", "40 blows", "for", "160mm", "N=5"), None),
         # The total of a whole main drive.
         (("SS", "3,15,16,29,5", "50 blows", "for", "300mm", "N=5"), None),
+        # Six increments and the total of their main drive short of 300 mm,
+        # with no refusal named, under a count of 50.
+        (("SS", "8,11,14,14,13,9", "50 blows", "for", "275mm", "N=50"), "50"),
+        (("SS", "4,10,11,", "21,18,0", "50 blows", "for", "225mm", "N=50"), "50"),
     ],
 )
 def test_a_total_of_the_main_drive_with_its_length_tells_a_drive_stopped_short(

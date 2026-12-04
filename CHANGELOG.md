@@ -732,9 +732,10 @@ Changes that alter what the package produces or how it is used.
   or stopped before its main drive, is stored refused whatever its blows
   (`reported`, the one form a PDF result has; an AGS file's short drive
   below 50 blows has no N value and no refusal). A refusal named counts
-  under a count of 50 or more, one whose own line gives a short length
-  (`N=25/15`), or one whose lines give the total of its main drive short
-  of 300 mm (`50 blows for 160mm`). So a test whose lines give its increments of a whole drive
+  under a count of 50 or more or one whose own line gives a short length
+  (`N=25/15`); and lines that give the total of the main drive short of
+  300 mm (`50 blows for 160mm`, the blows of the main drive of the test's
+  increments) say by themselves that it was refused. So a test whose lines give its increments of a whole drive
   (`1/75mm, 0/75mm, 2/75mm ...`), its seating drive (`7 for 150mm//`), a
   level with a plus or the next test is not refused. A count of 50 or more with
   none of these is kept as it is written, as before, and so is a count
@@ -742,7 +743,7 @@ Changes that alter what the package produces or how it is used.
   its own (a remark, the line of the next test). A test that a log prints
   twice at one depth with one count is refused if one of its printings
   says so. Counted on the November cache of the PDF logs and 1,422 records
-  read from the mirror (38,691 records): 23,214 tests of 6,627 boreholes
+  read from the mirror (38,691 records): 23,218 tests of 6,630 boreholes
   are now stored so (37 of them in parts of logs that a page repeating its
   depths no longer leaves out); no test, depth or layer appears, moves or
   goes.
