@@ -1143,7 +1143,7 @@ databases of two builds.
   first reading that has them, the AGS file before the PDF;
   `spt_source_file` and `soil_source_file` say which. Its terms of density
   (`density_layer`) can so come from another reading than its soil layers,
-  and then pair with none of them by depth.
+  and may then pair with none of them by depth.
   `reports/curation/borehole_readings_apart.csv` lists the boreholes whose
   two readings give tests more than 0.5 m apart.
 - Two records that hold the same test are one investigation: one of them

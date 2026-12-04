@@ -680,8 +680,11 @@ def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) ->
         # Two layers of one top and bottom with other words, and a layer of
         # one top with no bottom, which comes after one with a bottom.
         (["2.0", "0.0", "2.0", "2.0", "1.0"], ["", "1.0", "3.0", "3.0", "2.0"]),
+        # Two layers of one top with different bottoms, the deeper first.
+        (["0.0", "1.0", "1.0", "3.0"], ["1.0", "3.0", "2.0", "4.0"]),
     ],
-    ids=["two rising runs", "restart at the top", "bottom up", "one top"],
+    ids=["two rising runs", "restart at the top", "bottom up", "one top",
+         "one top, the deeper first"],
 )  # fmt: skip
 def test_the_layers_of_a_borehole_are_numbered_from_1_downward_by_depth(
     workspace: Workspace, tops: list[str], bottoms: list[str]

@@ -570,11 +570,13 @@ Changes that alter what the package produces or how it is used.
   in one file, a log written from the bottom up). No layer, type, term or
   depth changes; only the numbers. The numbers of the two tables do not
   correspond, and never did: a term pairs with its soil layer by the
-  borehole, the top and the bottom (`bottom_depth_m IS bottom_depth_m`),
-  which pairs 66,335 of the build's 72,360 rows of `density_layer` with one
-  layer, 120 with two (a stretch described twice) and 5,905 with none (no
-  soil type read for the stretch). The data dictionary and the README say
-  so; the soil the Vs30 step takes at a test is the same for every test.
+  borehole, the top and the bottom (`bottom_depth_m IS bottom_depth_m`).
+  In the results of the build of 3 December, made before the layers that
+  an AGS file lists twice were stored once (below), that pairs 66,335 of
+  72,360 rows of `density_layer` with one layer, 120 with two (those twins)
+  and 5,905 with none (no soil type read for the stretch). The data
+  dictionary and the README say so; the soil the Vs30 step takes at a test
+  is the same for every test.
 - An SPT of an AGS file that writes the lengths of the increments in the
   columns of the blows, read as a main drive stopped short, is complete
   where it is of one of two forms and its file says so. The forms: blows in
