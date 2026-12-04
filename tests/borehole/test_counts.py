@@ -226,6 +226,12 @@ def test_the_main_total_holds_where_the_two_totals_differ() -> None:
         ("2/3//4/5,/6/7, N = 22", 22),
         ("1//2/3/4/5 N-14", 14),
         ("0//1/1/2/2 N=6 (rod weight)", 6),
+        # Without the two slashes after the seating drive, an N value that
+        # the result states and that is that of the last four of six.
+        ("2/3/4/5/6/7 N=22", 22),
+        ("0/0/0,0/0/0,N=0", 0),  # a sampler that sank
+        # Blows of 50 that end in the last increment are a complete drive.
+        ("2/3//4/5/6/50", 65),
     ],
 )
 def test_without_a_total_a_reported_result_of_six_increments_is_the_n_value(
@@ -249,6 +255,22 @@ def test_without_a_total_a_reported_result_of_six_increments_is_the_n_value(
         "2/3//4/5/6/7 (driven twice)",
         "2/3//4/5/6/60",  # more blows in an increment than a refusal
         "see the remarks",
+        # Six or five figures that nothing tells are increments: pairs of
+        # blows and millimetres, figures without the mark of the seating
+        # drive or with it in the wrong place, and no N value stated.
+        "5/40,6/45,7/50",
+        "2/3/4/5/6/7",
+        "2//3/4/5/6/7",
+        "1,2,3,4,5",
+        "1,2,3,4,5 N=14",
+        # A test stopped at 50 blows: in its seating drive, or before its
+        # last increment with nothing driven after.
+        "25/25//0/0/0/0",
+        "50/0//0/0/0/0",
+        "50//0/0/0/0",
+        "2/3//25/25/0/0",
+        "2/3//50/0/0/0",
+        "20/20//10/0/0/0",
     ],
 )
 def test_without_a_total_a_reported_result_of_another_form_gives_no_n_value(

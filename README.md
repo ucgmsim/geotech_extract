@@ -363,11 +363,16 @@ In the database an SPT test (`spt_test`) has the count to use in `n_value`:
 the blows of a complete main drive of 300 mm where the file gives its blows
 by increment, else the total the file gives. Where an AGS file gives no
 total, it is the blows of the main drive of a reported result that is
-wholly the blows of the test's increments: six figures parted by slashes
-and commas (`2/3//4/5/6/7,`, `2,3,4,5,6,7,N=22`), or a seating drive in one
-figure and four (`1//2/3/4/5 N=14`), perhaps with the N value they come to,
-which must be theirs, and a note of the rods' weight; the last four are the
-main drive. A reported result written otherwise gives no number. `n_value`
+wholly the blows of the test's increments, in a form the files use: six
+figures parted by slashes and commas with two slashes after the second
+(`2/3//4/5/6/7,`), five with two slashes after the first (a seating drive in
+one figure: `1//2/3/4/5 N=14`), or six without two slashes that state the N
+value of the last four (`2,3,4,5,6,7,N=22`); perhaps with the N value they
+come to, which must be theirs, and a note of the rods' weight; the last four
+are the main drive. A reported result written otherwise gives no number,
+nor does one that shows a test the ground stopped at 50 blows, in its
+seating drive or before its last increment with nothing driven after
+(`25/25//0/0/0/0`, `2/3//25/25/0/0`). `n_value`
 is empty where the file says or shows that the test was refused, and
 `refusal` then says where (`in the seating drive`, `in the main drive`, or
 `reported` where only the file's words say so). A total of 50 or more that

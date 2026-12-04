@@ -15,6 +15,7 @@ and where the two totals differ without a sign of refusal the blows of the
 main drive hold.
 """
 
+import itertools
 import math
 import re
 from dataclasses import dataclass
@@ -45,9 +46,9 @@ _INCREMENTS_REPORTED = re.compile(
 nothing else: figures parted by slashes and commas (``2/3//4/5/6/7,``,
 ``2,3,4,5,6,7``), then perhaps the N value they come to (``N=22``,
 ``N-22``) and a note that the sampler went under the weight of the rods."""
-_SEATING_IN_ONE_FIGURE = re.compile(r"\s*\d+\s*//")
-"""A seating drive written as one figure, parted from the main drive by two
-slashes (``1//2/3/4/5``)."""
+_THE_END_OF_THE_SEATING_DRIVE = "//"
+"""What parts the seating drive from the main drive in a reported result
+(``2/3//4/5/6/7``, ``1//2/3/4/5``)."""
 
 
 @dataclass(frozen=True)
@@ -147,27 +148,58 @@ def _reported_n_value(reported: object) -> int | None:
     -------
     int or None
         The blows of the main drive, where the result is wholly the blows of
-        six increments (two of seating and four of the main drive, read as
-        six increments without penetrations are: see
-        :func:`geotech_extract.borehole.increments.read_drive`) or of a
-        seating drive in one figure and four increments, and, if it states
-        an N value, that is theirs. None for any other result.
+        the test's increments in a form the files are seen to use: six
+        figures with two slashes after the second (two of seating and four
+        of the main drive, each read as of 75 mm, as six increments without
+        penetrations are: see
+        :func:`geotech_extract.borehole.increments.read_drive`); five with
+        two slashes after the first (a seating drive of 150 mm in one figure
+        and four); or six without two slashes whose stated N value is that
+        of the last four. An N value it states must be theirs. None for any
+        other result, and for a test that the ground stopped at 50 blows
+        (``increments.BLOWS_OF_A_REFUSAL``): in its seating drive, or before
+        its last increment, nothing being driven after (``25/25//0/0/0/0``,
+        ``2/3//25/25/0/0``). Such a test has no N value; the text does not
+        show where the drive stopped, so it is no refusal either unless its
+        words tell one.
     """
     if not isinstance(reported, str):
         return None
     form = _INCREMENTS_REPORTED.fullmatch(reported)
     if form is None:
         return None
-    blows = re.findall(r"\d+", form["blows"])
-    if len(blows) == 6:
-        drive = increments.read_drive(blows, ())
-    elif len(blows) == 5 and _SEATING_IN_ONE_FIGURE.match(form["blows"]):
-        drive = increments.read_drive(blows, (150, 75, 75, 75, 75))
+    blows = [int(figure) for figure in re.findall(r"\d+", form["blows"])]
+    partings = re.split(r"\d+", form["blows"])[1:-1]
+    seating_ends = [
+        place
+        for place, parting in enumerate(partings, start=1)
+        if _THE_END_OF_THE_SEATING_DRIVE in parting
+    ]
+    stated = None if form["n_value"] is None else int(form["n_value"])
+    if len(blows) == 6 and (
+        seating_ends == [2] or (not seating_ends and stated is not None)
+    ):
+        seating, drive = 2, increments.read_drive(blows, ())
+    elif len(blows) == 5 and seating_ends == [1]:
+        seating, drive = 1, increments.read_drive(blows, (150, 75, 75, 75, 75))
     else:
         return None
     if drive is None or drive.n_value is None:
         return None
-    if form["n_value"] is not None and int(form["n_value"]) != drive.n_value:
+    if stated is not None and stated != drive.n_value:
+        return None
+    if sum(blows[:seating]) >= increments.BLOWS_OF_A_REFUSAL:
+        return None
+    so_far = list(itertools.accumulate(blows))
+    stopped = next(
+        (
+            place
+            for place, total in enumerate(so_far)
+            if total >= increments.BLOWS_OF_A_REFUSAL
+        ),
+        len(blows),
+    )
+    if stopped < len(blows) - 1 and not any(blows[stopped + 1 :]):
         return None
     return drive.n_value
 

@@ -580,15 +580,21 @@ Changes that alter what the package produces or how it is used.
   the reported results and the increments in it, and kept whole, empty
   rows and all, where a column was missing. And where a test gives no
   total, its `n_value` is now read from a reported result that is wholly
-  the blows of its increments: six figures parted by slashes and commas
-  (`2/3//4/5/6/7,`, `2,3,4,5,6,7,N=22`) or a seating drive in one figure
-  and four (`1//2/3/4/5 N=14`), perhaps with the N value they come to and
-  a note of the rods' weight, read as six increments of 75 mm are (the
-  last four are the main drive); where the result states an N value that
-  is not theirs, has an increment of more than 50 blows or is written
-  otherwise, the test has no `n_value` and keeps its words in
-  `reported_as_written`. On the mirror's AGS files, the 42 files whose
-  tables were left out give 307 tests in 35 boreholes: 217 with an
+  the blows of its increments, in the forms the files use: six figures
+  parted by slashes and commas with two slashes after the second
+  (`2/3//4/5/6/7,`), five with two slashes after the first (a seating drive
+  in one figure: `1//2/3/4/5 N=14`), or six without two slashes that state
+  the N value of the last four (`2,3,4,5,6,7,N=22`); perhaps with the N
+  value they come to, which must be theirs, and a note of the rods'
+  weight. They are read as six increments of 75 mm are (the last four are
+  the main drive). Where the result is written otherwise (pairs of blows
+  and millimetres, the two slashes elsewhere, an increment of more than
+  50 blows), states another N value, or shows a test that the ground
+  stopped at 50 blows (in its seating drive, or before its last increment
+  with nothing driven after: `25/25//0/0/0/0`, `2/3//25/25/0/0`), the test
+  has no `n_value`, no refusal unless its words tell one, and keeps its
+  words in `reported_as_written`. On the mirror's AGS files, the 42 files
+  whose tables were left out give 307 tests in 35 boreholes: 217 with an
   `n_value` from their reported result (169 within 0.2 m of a test of the
   record's PDF log, all with the same N value), 47 refused by the words of
   their reported result, 32 refused in the seating drive by their

@@ -266,7 +266,7 @@ def test_the_tests_of_a_file_without_totals_are_stored_one_by_one(
     blank = [""] * len(totals)
     tests = (
         ("1.50", *blank, "2/3//4/5/6/7,N=22", *[""] * 12),
-        ("3.00", *blank, "1,2,3,4,5,6", *[""] * 12),
+        ("3.00", *blank, "1,2,3,4,5,6,N=18", *[""] * 12),
         ("4.50", *blank, "0//1/1/2/2 N=6 (rod weight)", *[""] * 12),
         ("6.00", *blank, "", *[""] * 12),
         ("7.50", *blank, "12//25 for 40mm N=50+", *[""] * 12),
@@ -305,7 +305,7 @@ def test_the_tests_of_a_file_without_totals_are_stored_one_by_one(
         " order by test_number"
     ).fetchall() == [
         (1.5, 22, None, "2/3//4/5/6/7,N=22"),
-        (3.0, 18, None, "1,2,3,4,5,6"),
+        (3.0, 18, None, "1,2,3,4,5,6,N=18"),
         (4.5, 6, None, "0//1/1/2/2 N=6 (rod weight)"),
         (7.5, None, "reported", "12//25 for 40mm N=50+"),
         (9.0, None, "in the seating drive", None),
