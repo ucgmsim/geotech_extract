@@ -490,6 +490,60 @@ def test_pages_whose_depths_start_again_are_another_log() -> None:
     assert "2 logs" in read.note
 
 
+def test_a_page_that_shows_the_depths_of_the_page_before_again_goes_on_with_its_log() -> (
+    None
+):
+    # The second sheet of a stretch of depths: the third page shows the
+    # depths of the second again, with other tests and descriptions, and
+    # the log goes on below them.
+    pages = [
+        log_page(1, 5, soil(2.0), count(1.5, 11), count(3.0, 12), count(4.5, 13)),
+        log_page(6, 10, soil(6.5, "Dense GRAVEL"), count(6.0, 14), count(7.5, 15)),
+        log_page(6, 10, soil(9.2, "Stiff CLAY"), count(9.0, 16)),
+        log_page(11, 15, soil(11.0, "Soft SILT"), count(10.5, 17), count(12.0, 18)),
+    ]
+
+    read = pdf_log.read_log(pages, final_depth=15.0)
+
+    assert read.tests == [
+        (1.5, 11),
+        (3.0, 12),
+        (4.5, 13),
+        (6.0, 14),
+        (7.5, 15),
+        (9.0, 16),
+        (10.5, 17),
+        (12.0, 18),
+    ]
+    assert [(page.log, page.taken) for page in read.pages] == [(1, True)] * 4
+
+
+def test_a_copy_of_the_last_page_of_a_log_is_another_log() -> None:
+    # A copy of the second page after it: the same tests at its depths.
+    second = log_page(6, 10, soil(6.5, "Dense GRAVEL"), count(6.0, 14), count(7.5, 15))
+    pages = [
+        log_page(1, 5, soil(2.0), count(1.5, 11), count(3.0, 12), count(4.5, 13)),
+        second,
+        second,
+    ]
+
+    read = pdf_log.read_log(pages, final_depth=10.0)
+
+    assert [page.log for page in read.pages] == [1, 1, 2]
+
+
+def test_a_page_of_the_depths_of_a_log_of_one_page_is_another_log() -> None:
+    # Two boreholes of one page each, over the same depths.
+    pages = [
+        log_page(1, 5, soil(2.0), count(1.5, 11), count(3.0, 12)),
+        log_page(1, 5, soil(1.0, "Soft CLAY"), count(1.5, 21), count(4.5, 23)),
+    ]
+
+    read = pdf_log.read_log(pages, final_depth=5.0)
+
+    assert [page.log for page in read.pages] == [1, 2]
+
+
 def test_of_several_logs_the_one_that_names_the_record_is_taken() -> None:
     name = text_at(-2.0, "BH No: EXA-MPL02-BH002", block=900)
     other = text_at(-2.0, "BH No: EXA-MPL02-BH0021", block=900)

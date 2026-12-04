@@ -419,7 +419,13 @@ also where they are set up the page beside the drive.
 
 Pages are put into logs by their labels: a page goes on with the log of the
 page before it if its labels begin in the lower half of that page's or
-deeper, and begins another log if they start again. A file that holds
+deeper, and begins another log if they start again. A page whose labels
+are those of the page before goes on with its log as another sheet of the
+same depths, if the log came down to that page from a page above it, no
+test of the page is one of that page's (its count within half a metre) and
+the two do not name the same soils in the same order; otherwise it begins
+another log (another borehole over the depths at which a log begins, or a
+copy). A file that holds
 several logs gives one of them: the log with the name of the record's
 borehole (`InvestigationId`, also without the number of a job before it) on
 one of its pages, or else the only log that fits the depth of the borehole

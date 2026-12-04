@@ -1358,8 +1358,10 @@ def read_log(
         :func:`_scale_of_the_page`). The pages that give a test or a
         description are put into logs: a page goes on with the
         log of the page before it if its depth labels begin in the lower
-        half of that page's or deeper and end deeper than they do, and
-        begins another log if they start again.
+        half of that page's or deeper and end deeper than they do, or if it
+        is another sheet of the depths of that page (see
+        :func:`_shows_its_depths_again`), and begins another log if they
+        start again.
         Of several logs the one taken is the only one with soil
         descriptions (a plot or a table of counts has none; where some logs
         have descriptions, the others take no further part); or else the
@@ -1396,7 +1398,10 @@ def read_log(
         if page.scale is None or not (page.tests or page.layers):
             continue
         of_the_last_page = logs[-1][-1].scale if logs else None
-        if of_the_last_page is not None and _goes_on(page.scale, of_the_last_page):
+        if of_the_last_page is not None and (
+            _goes_on(page.scale, of_the_last_page)
+            or _shows_its_depths_again(page, logs[-1])
+        ):
             logs[-1].append(page)
         else:
             logs.append([page])
@@ -1488,6 +1493,48 @@ def _goes_on(scale: DepthScale, of_the_last_page: DepthScale) -> bool:
     """
     half_way = (of_the_last_page.shallowest + of_the_last_page.deepest) / 2
     return scale.shallowest > half_way and scale.deepest > of_the_last_page.deepest
+
+
+def _shows_its_depths_again(page: Page, log: list[Page]) -> bool:
+    """Say whether a page goes on with a log on another sheet of its last depths.
+
+    A log may print the tests and the descriptions of one stretch of depths
+    over two sheets, each with the labels of that stretch.
+
+    Parameters
+    ----------
+    page : Page
+        A page with a depth scale.
+    log : list[Page]
+        The pages of the log so far.
+
+    Returns
+    -------
+    bool
+        True if the labels of the page begin and end where those of the
+        last page of the log do, the log came down to that page from a page
+        above it, no test of the page is a test of the last page (with its
+        blow count, within half a metre) and the two pages do not name the
+        same soils in the same order. The depths at which a log begins,
+        shown again, begin another log (another borehole, or a copy), and
+        so does a page whose rows are those of the last page.
+    """
+    last = log[-1]
+    if page.scale is None or last.scale is None or len(log) < 2:
+        return False
+    shared_test = any(
+        other.blows == test.blows
+        and abs(other.depth - test.depth) <= _COPIES_STAND_WITHIN_M
+        for test in page.tests
+        for other in last.tests
+    )
+    soils = [layer.soil_types for layer in page.layers]
+    return (
+        page.scale.shallowest == last.scale.shallowest
+        and page.scale.deepest == last.scale.deepest
+        and not shared_test
+        and not (soils and soils == [layer.soil_types for layer in last.layers])
+    )
 
 
 def _end_of_the_name(name: str | None) -> str | None:

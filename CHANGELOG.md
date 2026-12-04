@@ -533,6 +533,22 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A PDF log that prints one stretch of depths over two sheets, each with
+  the labels of that stretch, is read as one log. The second sheet began
+  another log, so the file held two, and of them the reader kept the one
+  that fits the depth of the borehole (the upper or the lower part alone)
+  or, where neither does, none. A page now goes on with the log of the
+  page before where its labels are those of that page, the log came down
+  to that page from a page above it, no test of the page is one of that
+  page's (its count within half a metre) and the two do not name the same
+  soils in the same order. The depths at which a log begins, shown again,
+  still begin another log (another borehole, or a copy), as does a copy of
+  the last page. On the text of the mirror's PDF logs, 102 boreholes gain
+  the rest of their log, 905 tests and 1,276 soil layers in all, 13 of
+  them where the file gave nothing; in 37 of them the depths of 110 tests
+  are settled again together with the tests gained, none by more than
+  0.15 m. Of the tests gained in boreholes that have an AGS file, 746 of 881
+  stand within 0.15 m of an AGS test of the same count.
 - A line of a PDF log that gives the blows of the six increments of a
   test after `N =` and no total (`N = 1,3/4,5,5,5`) gives the test the
   blows of the main drive that its increments make, read as the
