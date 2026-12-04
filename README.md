@@ -430,11 +430,13 @@ refusal in an AGS file: a `>` or `≥` before a figure that is no
 percentage (a `>` before no figure is none), a plus after a figure (not
 between two, which adds increments up), blows for a length in millimetres
 that is not the 300 mm of a main drive nor the 450 mm of a whole test
-(`50/75mm`, `50 for 75 mm`), or a word of refusal (`refusal`, `ref`, `N =
-R`) or of bouncing, unless `no`, `not` or `non` stands directly before it
-with spaces, a hyphen or nothing between (`no refusal`, `not bouncing`,
-`non-refusal`); and so does a count of 50 or more followed by a slash and a
-figure below 300 without a unit (`N=50/75`). The test's other lines are
+(`50/75mm`, `50 for 75 mm`), a word of refusal (`refusal`, `ref`, `N =
+R`) or of bouncing; but `refus...`, `ref` and a word of bouncing are not
+taken where `no`, `not` or `non` stands directly before them, with spaces,
+a hyphen or nothing between (`no refusal`, `not bouncing`, `non-refusal`;
+`no N = R` is still a refusal); and so does a count of 50 or more
+followed by a slash and a figure below 300 without a unit (`N=50/75`). The
+test's other lines are
 read only where they hold its blows, its depth or words of a test and
 stand directly above a count given last or directly under a count given
 first, up to the line of another test (`N = Refusal`), and only for two of

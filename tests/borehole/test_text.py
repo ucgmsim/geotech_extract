@@ -88,10 +88,9 @@ def test_a_soil_type_joined_to_its_neighbour_by_a_sign_is_read(
         ("as above (sandy SILT)", {"SILT"}),
         ("FILL (sandy clayey SILT): brown, moist", {"SILT"}),
         ("Organic topsoil (clayey SILT); dark brown", {"SILT"}),
-        # A label of capitals alone, where the description names no other
-        # soil type.
-        ("Organic silt; dark brown, moist (TOPSOIL)", {"TOPSOIL"}),
-        ("Silt, orange brown, stiff [ASH]", {"ASH"}),
+        # Its words in capitals change nothing.
+        ("As above (SAND).", {"SAND"}),
+        ("TOPSOIL (TOPSOIL)", {"TOPSOIL"}),
     ],
 )
 def test_a_bracket_that_gives_the_material_of_a_layer_named_by_no_type_is_read(
@@ -116,6 +115,16 @@ def test_a_bracket_that_gives_the_material_of_a_layer_named_by_no_type_is_read(
         ("Possibly FILL (sandy SILT)", set()),
         ("As above (SAND?)", set()),
         ("As above, recovered as (fine GRAVEL)", set()),
+        # A label in brackets is not read, wherever it stands: it is as often
+        # the name of a unit beside the log, or a note, as the layer's type.
+        ("Organic silt; dark brown, moist (TOPSOIL)", set()),
+        ("Silt, orange brown, stiff [ASH]", set()),
+        ("[TOPSOIL]", set()),
+        ("Grey silt, firm (ZETA FORMATION GRAVEL)", set()),
+        ("WEATHERED MUDSTONE (SANDY GRAVEL)", set()),
+        ("Weathered mudstone (SILT)", set()),
+        ("Joint, 30 deg, rough, planar (SILT)", set()),
+        ("Legend: (SAND)", set()),
         # Where spaces part it from the brackets it is read, as before.
         ("FILL (dense SAND with some silt)", {"SAND"}),
         ("FILL ( SAND )", {"SAND"}),

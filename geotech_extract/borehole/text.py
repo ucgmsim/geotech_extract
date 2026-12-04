@@ -192,10 +192,13 @@ def _named_in_brackets(description: str) -> set[str]:
     -------
     set[str]
         The types of each bracket that gives the layer's own material: a
-        label of capitals alone ("Organic silt (TOPSOIL)"), or a bracket
-        after words that give the layer only by reference to the layer
-        above or by its kind (see ``_BY_REFERENCE_OR_KIND``). None where the
-        text speaks of doubt or of recovery (see ``_DOUBT_OR_RECOVERY``).
+        bracket after words that give the layer only by reference to the
+        layer above or by its kind (see ``_BY_REFERENCE_OR_KIND``). None
+        where the text speaks of doubt or of recovery (see
+        ``_DOUBT_OR_RECOVERY``). A label in brackets ("Organic silt
+        (TOPSOIL)", "[TOPSOIL]") is not read, whatever its case: it is as
+        often the name of a unit beside the log, or a note, as the layer's
+        type.
     """
     if _DOUBT_OR_RECOVERY.search(description):
         return set()
@@ -210,11 +213,8 @@ def _named_in_brackets(description: str) -> set[str]:
             (at for at in range(place + 1, len(description)) if not inside[at]),
             len(description),
         )
-        content = description[place + 1 : close]
-        words = re.findall(_LETTER + "+", content)
-        label = bool(words) and all(word.isupper() for word in words)
-        if label or _BY_REFERENCE_OR_KIND.fullmatch(description[:place]):
-            found |= extract_soil_report(content)
+        if _BY_REFERENCE_OR_KIND.fullmatch(description[:place]):
+            found |= extract_soil_report(description[place + 1 : close])
         place = close + 1
     return found
 
@@ -237,11 +237,11 @@ def extract_soil_report(description: str) -> set[str]:
     recovered as), a name is read only as a word between spaces with
     nothing at its ends but a comma, stop, colon or semicolon ("( SAND )",
     "(dense SAND with silt)"; not "(fine SAND,grey)"). Where the
-    description names no soil type outside brackets, a bracket that gives
-    the layer's own material is read as well: a label of capitals alone
-    ("(TOPSOIL)"), or a bracket after words that give the layer by
-    reference or by its kind ("As above (sandy SILT)"), unless the text
-    speaks of doubt or recovery (see :func:`_named_in_brackets`).
+    description names no soil type outside brackets, a bracket after words
+    that give the layer by reference or by its kind ("As above (sandy
+    SILT)") is read as well, unless the text speaks of doubt or recovery;
+    a label in brackets ("(TOPSOIL)") is not (see
+    :func:`_named_in_brackets`).
 
     Parameters
     ----------
