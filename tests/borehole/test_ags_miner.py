@@ -1412,8 +1412,10 @@ def test_a_layer_named_by_soil_types_joined_by_a_sign_is_stored(
 ) -> None:
     # A layer whose only soil types are joined by a slash, and one whose
     # type is joined to the next word by a comma with no space: both are
-    # layers with types. A type in brackets is a note of the log and is not
-    # read, so the third layer has no type and is not stored.
+    # layers with types. So is a layer "as above" whose material stands in
+    # brackets. A type in brackets after a weathered rock is the soil the
+    # rock is recovered as, a note of the log: that layer has no type and is
+    # not stored.
     lines = (
         '"GROUP","GEOL"',
         '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
@@ -1422,6 +1424,7 @@ def test_a_layer_named_by_soil_types_joined_by_a_sign_is_stored(
         '"DATA","BH01","0.00","1.20","SILT/CLAY; firm, grey"',
         '"DATA","BH01","1.20","2.50","Dense GRAVEL,some sand"',
         '"DATA","BH01","2.50","3.00","As above (Sandy GRAVEL)"',
+        '"DATA","BH01","3.00","4.00","Weathered mudstone (Sandy GRAVEL)"',
         "",
     )
     ags_file = tmp_path / "Borehole_7.ags"
@@ -1441,6 +1444,7 @@ def test_a_layer_named_by_soil_types_joined_by_a_sign_is_stored(
         (RECORD, 0.0, 1.2, "CLAY"),
         (RECORD, 0.0, 1.2, "SILT"),
         (RECORD, 1.2, 2.5, "GRAVEL"),
+        (RECORD, 2.5, 3.0, "GRAVEL"),
     ]
 
 

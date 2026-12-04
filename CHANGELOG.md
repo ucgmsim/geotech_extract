@@ -533,6 +533,25 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A soil description that names no soil type outside brackets takes the
+  types of a bracket that gives the layer's own material: a label of
+  capitals alone (`Organic silt; dark brown (TOPSOIL)`, `[TOPSOIL]`), or a
+  bracket after words that give the layer only by reference to the layer
+  above or by its kind (`As above (sandy SILT)`, `FILL (silty SAND): ...`,
+  `Organic topsoil (clayey SILT)`). Not where the text speaks of doubt or
+  of the recovery of a core (a question mark, `possibly`, `probably`,
+  `recovered`, `no recovery`, `core loss`), nor where the words before the
+  bracket are anything else (a weathered rock and the soil it is recovered
+  as). Where the description names another type, a type in brackets stays
+  unread unless spaces part it from them, as before. On the mirror's AGS
+  files 25 layers of 11 boreholes, which had no type and were not stored,
+  are stored: 15 after `As above`, `FILL` or `Organic topsoil` (among them
+  the 12 of 9902, 11359, 129198, 129982 and 129983) and 10 with a label
+  (`TOPSOIL`, `SAND`, `SANDSTONE`, `SILT`, `BASALT`). On the text of the
+  mirror's PDF logs 131 layers of 108 boreholes appear: 118 with a label,
+  7 after `As above` or `Organic topsoil`, 6 (153484) of both forms; two
+  pages that held only such descriptions join their log (11202, 150048).
+  No test, depth or other layer changes.
 - A term of density is stored once for a layer of an AGS file whose
   description names it more than once (`Stiff CLAY; stiff, moist`): it was
   stored once for each time. On the mirror's AGS files 338 rows of

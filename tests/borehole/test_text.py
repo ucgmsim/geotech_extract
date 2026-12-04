@@ -81,12 +81,40 @@ def test_a_soil_type_joined_to_its_neighbour_by_a_sign_is_read(
 @pytest.mark.parametrize(
     ("description", "types"),
     [
+        # The words before the bracket give the layer by reference or by its
+        # kind, and name no soil type: the bracket gives its material.
+        ("As above (Sandy GRAVEL)", {"GRAVEL"}),
+        ("as above (sandy SILT)", {"SILT"}),
+        ("FILL (sandy clayey SILT): brown, moist", {"SILT"}),
+        ("Organic topsoil (clayey SILT); dark brown", {"SILT"}),
+        # A label of capitals alone, where the description names no other
+        # soil type.
+        ("Organic silt; dark brown, moist (TOPSOIL)", {"TOPSOIL"}),
+        ("Silt, orange brown, stiff [ASH]", {"ASH"}),
+    ],
+)
+def test_a_bracket_that_gives_the_material_of_a_layer_named_by_no_type_is_read(
+    description: str, types: set[str]
+) -> None:
+    assert text.extract_soil_report(description) == types
+
+
+@pytest.mark.parametrize(
+    ("description", "types"),
+    [
         # A bracket holds a note of the log: the unit or origin of the
         # layer, the soil that a weathered rock is recovered as.
         ("Organic SILT; dark brown (TOPSOIL)", {"SILT"}),
         ("Firm CLAY-SILT; highly plastic [PEAT]", {"CLAY", "SILT"}),
         ("Weathered SANDSTONE (SAND. Very dense, moist)", {"SANDSTONE"}),
-        ("As above (Sandy GRAVEL)", set()),
+        # Words before the bracket that name no soil type but are no
+        # reference to the layer above nor its kind: a weathered rock, whose
+        # bracket is the soil it is recovered as; doubt or recovery.
+        ("Highly weathered mudstone; very weak (silty CLAY)", set()),
+        ("No recovery (Sandy GRAVEL)", set()),
+        ("Possibly FILL (sandy SILT)", set()),
+        ("As above (SAND?)", set()),
+        ("As above, recovered as (fine GRAVEL)", set()),
         # Where spaces part it from the brackets it is read, as before.
         ("FILL (dense SAND with some silt)", {"SAND"}),
         ("FILL ( SAND )", {"SAND"}),
