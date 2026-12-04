@@ -1099,8 +1099,12 @@ def process_borehole(
 
     # Check if any meaningful data was extracted
     # Rows that gave no SPT result were left out above: what is left holds
-    # the tests of the borehole, with or without a number.
-    has_spt_data = not spt_table.empty
+    # the tests of the borehole, with or without a number. A test without a
+    # depth cannot be stored, so it alone is no SPT data; beside tests with
+    # a depth it stays, for the database to leave out and count.
+    has_spt_data = bool(
+        pd.to_numeric(spt_table["Depth"], errors="coerce").notna().any()
+    )
 
     # Check if geology_table has any rows with non-empty soil_types
     has_soil_data = (

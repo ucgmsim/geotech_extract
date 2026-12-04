@@ -1283,6 +1283,55 @@ def test_tests_with_only_their_reported_result_are_still_stored(
     ]
 
 
+def test_a_file_whose_only_test_has_no_depth_gives_no_result(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # The one SPT row reports a result but gives no depth: no test can be
+    # stored, so the file gives nothing, as one with no SPT at all does.
+    lines = (
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_MAIN","ISPT_NVAL","ISPT_REP"',
+        '"UNIT","","m","","",""',
+        '"TYPE","ID","2DP","X","X","X"',
+        '"DATA","BH01","","","","N*=R"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    with pytest.raises(ValueError, match="No meaningful data"):
+        ags_miner.process_borehole(
+            RECORD, ags_file, _naming("BH01"), default_parameters
+        )
+
+
+def test_a_test_without_a_depth_stays_beside_tests_with_one(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Beside a test with a depth, the one without stays in the result, for
+    # the database to leave out and count, as before.
+    lines = (
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_MAIN","ISPT_NVAL","ISPT_REP"',
+        '"UNIT","","m","","",""',
+        '"TYPE","ID","2DP","X","X","X"',
+        '"DATA","BH01","","","","N*=R"',
+        '"DATA","BH01","1.50","12","12",""',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    result = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("BH01"), default_parameters
+    )
+
+    assert result.report.spt_measurements["Depth"].tolist() == ["", "1.50"]
+    assert result.status["extracted_spt_measurements"] == 1
+
+
 @pytest.mark.parametrize(
     "totals",
     [(), ("ISPT_MAIN",), ("ISPT_NVAL",)],

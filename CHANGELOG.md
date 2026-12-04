@@ -592,9 +592,11 @@ Changes that alter what the package produces or how it is used.
   `n_value` from their reported result (169 within 0.2 m of a test of the
   record's PDF log, all with the same N value), 47 refused by the words of
   their reported result, 32 refused in the seating drive by their
-  increments, 11 with no `n_value`. Two more boreholes (35585, 35590),
-  whose one test has no depth, now have an AGS reading with nothing the
-  database can place. Elsewhere, 96 rows that give nothing, in 41
+  increments, 11 with no `n_value`. A row without a depth stays beside
+  tests with one, for the database to leave out and count, but is no SPT
+  data of the file by itself: a file whose only rows have no depth gives
+  no result where it gives nothing else (35585 and 35590, as before).
+  Elsewhere, 96 rows that give nothing, in 41
   boreholes, are no longer stored as tests, and 17 tests in 7 boreholes
   that give no total gain an `n_value` from their reported result (14 of
   them beside a test of the PDF log with the same N value). Every test
