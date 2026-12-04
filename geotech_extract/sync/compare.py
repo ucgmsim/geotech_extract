@@ -51,7 +51,8 @@ own copy in its own record's folder):
   FETCH, :data:`LISTED_AGAIN`;
 - a held file, listed and not flagged deleted, not in the folder: a FETCH,
   :data:`HELD_FILE_MISSING`, under the name it is to have now; else, if its
-  ``LastModifiedOn`` or listed size changed: an ARCHIVE of the copy held
+  ``LastModifiedOn`` (:func:`same_time`) or listed size changed: an ARCHIVE
+  of the copy held
   and a FETCH under the name it is to have now, both
   :data:`CHANGED_AT_SOURCE`, whether or not the name stays (where it stays,
   the FETCH's target is the ARCHIVE's source: a plan is applied archives
@@ -114,8 +115,10 @@ A listed name the rule of names cannot store is stored under the file's id
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from geotech_extract.sync import folder, model
@@ -204,6 +207,71 @@ class _Known:
     status: str
     first_missed_run: int | None
     fields: bytes
+
+
+_LISTED_TIME = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
+    r"(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})"
+)
+"""A time as NZGD lists one: a date and a time to the second, a fraction of any
+number of digits or none, and ``Z`` or an offset."""
+
+
+def _instant(text: str | None) -> tuple[datetime, str] | None:
+    """Read a listed time as the instant it names, to every digit it gives.
+
+    Parameters
+    ----------
+    text : str or None
+        The time as listed.
+
+    Returns
+    -------
+    tuple[datetime, str] or None
+        The time to the whole second, with its offset, and the digits of
+        its fraction without their trailing zeros (``.2``, ``.200`` and
+        ``.2000000`` are one fraction; ``.2000001`` is another); None if the
+        text is None, or not a time so written (one without an offset, of
+        another form, or of a date or time that is none).
+    """
+    found = None if text is None else _LISTED_TIME.fullmatch(text)
+    if found is None:
+        return None
+    whole, fraction, offset = found.groups()
+    try:
+        when = datetime.fromisoformat(whole + offset)
+    except ValueError:
+        return None
+    return when, (fraction or "").rstrip("0")
+
+
+def same_time(listed: str | None, known: str | None) -> bool:
+    """Tell whether a file's ``LastModifiedOn`` as listed is the time known of it.
+
+    Two times written with ``Z`` or an offset are the same if they name one
+    instant, to every digit either gives:
+    ``2024-10-17T11:49:08.2+13:00`` and ``2024-10-16T22:49:08.2000000Z``
+    are, whichever of its forms NZGD writes. Any other text (a time without
+    an offset among them), and a time missing, is the same only as the same
+    text: what it names is not known, so it is not guessed at, and a text
+    that changes is a change, as it always was.
+
+    Parameters
+    ----------
+    listed : str or None
+        The time as the run's listing gives it.
+    known : str or None
+        The time the store has of the file, as an earlier listing gave it.
+
+    Returns
+    -------
+    bool
+        Whether they are the same.
+    """
+    listed_instant, known_instant = _instant(listed), _instant(known)
+    if listed_instant is None or known_instant is None:
+        return listed == known
+    return listed_instant == known_instant
 
 
 def fields_digest(fields: Mapping[str, object]) -> bytes:
@@ -321,7 +389,7 @@ def _file_actions(
     elif known.stored_name not in present:
         reason = HELD_FILE_MISSING
     elif (
-        listed.last_modified_on != known.last_modified_on
+        not same_time(listed.last_modified_on, known.last_modified_on)
         or listed.size != known.listed_size
     ):
         reason = CHANGED_AT_SOURCE

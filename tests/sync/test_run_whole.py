@@ -2245,6 +2245,54 @@ def test_the_forms_of_the_real_listing_are_fetched_once_and_then_plan_nothing(
     assert [phase for _, phase, _ in site.runs()] == [model.DONE] * 3
 
 
+_OTHER_FORM = {
+    "2024-10-19T04:56:31.1234567Z": "2024-10-19T17:56:31.1234567+13:00",
+    "2024-10-20T04:56:31.7654321Z": "2024-10-20T16:56:31.765432100+12:00",
+    "2011-06-01T12:00:00.123+12:00": "2011-06-01T00:00:00.1230000Z",
+    "2024-10-19T04:56:31.123456Z": "2024-10-19T16:56:31.123456+12:00",
+    "2024-10-19T04:56:31.12345Z": "2024-10-19T16:56:31.1234500+12:00",
+    "2024-10-19T04:56:31.1234Z": "2024-10-19T04:56:31.1234+00:00",
+    "2011-06-01T12:00:00.12+12:00": "2011-06-01T00:00:00.120Z",
+    "2011-06-01T12:00:00.1+12:00": "2011-06-01T00:00:00.1000000Z",
+    "2011-06-01T12:00:00+12:00": "2011-06-01T00:00:00.0000000Z",
+    "2024-10-19T04:56:31.123Z": "2024-10-19T16:56:31.123+12:00",
+}
+"""Each time of :data:`_FORMS`, the same instant written another way."""
+
+
+def test_times_written_another_way_plan_nothing_and_the_listed_text_is_kept(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _lists_forms(site)
+    site.run()
+    held = _tree(site.layout.mirror)
+    for row in site.nzgd.records:
+        for entry in row["Files"]:
+            entry["LastModifiedOn"] = _OTHER_FORM[entry["LastModifiedOn"]]
+    site.time.now += 3600
+
+    site.run()
+
+    assert site.actions() == []
+    assert _tree(site.layout.mirror) == held
+    assert _tree(site.layout.archive) == {}
+    # The store keeps each held file's time as the listing now writes it.
+    with Store(site.layout.store) as store:
+        stored = {
+            (known.record_id, known.file_id): known.last_modified_on
+            for known in store.known_files()
+        }
+    assert stored == {
+        (record_id, file_id(number)): _OTHER_FORM[time]
+        for record_id, entries in _FORMS.items()
+        for number, _, time in reversed(entries)
+    }
+    site.time.now += 3600
+    site.run()
+    assert site.actions() == []
+
+
 # What a run's report says while it lists and plans (the branch review's M-2).
 
 

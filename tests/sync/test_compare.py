@@ -521,6 +521,118 @@ def test_a_held_file_changed_at_the_source_is_archived_and_fetched(
     ]
 
 
+# The forms of LastModifiedOn in the real listing (the round's measurement of 4
+# December): a Z with 7, 6, 5, 4 or 3 fraction digits, +12:00 with 3, 2, 1 or
+# 0; and the reviewer's +13:00 and +00:00. Each family is one instant.
+_ONE_INSTANT = (
+    "2024-06-03T00:41:51.2000000Z",
+    "2024-06-03T00:41:51.200000Z",
+    "2024-06-03T00:41:51.20000Z",
+    "2024-06-03T00:41:51.2000Z",
+    "2024-06-03T00:41:51.200Z",
+    "2024-06-03T12:41:51.200+12:00",
+    "2024-06-03T12:41:51.20+12:00",
+    "2024-06-03T12:41:51.2+12:00",
+    "2024-06-03T13:41:51.2+13:00",
+    "2024-06-03T00:41:51.2+00:00",
+)
+_ONE_WHOLE_SECOND = (
+    "2011-06-01T00:00:00.0000000Z",
+    "2011-06-01T00:00:00.000000Z",
+    "2011-06-01T00:00:00.00000Z",
+    "2011-06-01T00:00:00.0000Z",
+    "2011-06-01T00:00:00.000Z",
+    "2011-06-01T12:00:00.000+12:00",
+    "2011-06-01T12:00:00.00+12:00",
+    "2011-06-01T12:00:00.0+12:00",
+    "2011-06-01T12:00:00+12:00",
+)
+_SAME_INSTANT = [
+    pair
+    for family in (_ONE_INSTANT, _ONE_WHOLE_SECOND)
+    for other in family[1:]
+    for pair in ((family[0], other), (other, family[0]))
+]
+
+
+@pytest.mark.parametrize(("held", "listed"), _SAME_INSTANT)
+def test_a_held_file_whose_time_is_the_same_instant_written_otherwise_is_in_step(
+    store: Store, mirror: Path, held: str, listed: str
+) -> None:
+    run_id = begin_run(store)
+    hold(
+        store,
+        listed_record(1, listed_file(A, "a.pdf", last_modified_on=held)),
+        mirror=mirror,
+    )
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(A, "a.pdf", last_modified_on=listed)),
+    )
+    assert _compare(store, run_id, mirror) == []
+
+
+@pytest.mark.parametrize(
+    ("held", "listed"),
+    [
+        ("2024-06-03T00:41:51.2Z", "2024-06-03T00:41:51.3Z"),
+        ("2024-06-03T00:41:51.2000000Z", "2024-06-03T00:41:51.2000001Z"),
+        ("2024-06-03T12:41:51.2+12:00", "2024-06-03T12:41:51.2+13:00"),
+        ("2024-06-03T00:41:51Z", "2024-06-03T00:41:51.2Z"),
+        ("2025-01-02T03:04:05.6", "2025-01-02T03:04:05.60"),
+        ("2025-01-02T03:04:05.6", "2025-01-02T03:04:05.6Z"),
+        ("not a time", "not a time either"),
+        ("2024-06-03T00:41:51.2Z", None),
+        (None, "2024-06-03T00:41:51.2Z"),
+        ("2024-13-03T00:41:51.2Z", "2024-13-03T00:41:51.20Z"),
+    ],
+    ids=[
+        "a tenth of a second",
+        "the seventh digit",
+        "another offset",
+        "a fraction added",
+        "no offset",
+        "an offset added",
+        "not a time",
+        "now null",
+        "was null",
+        "no date",
+    ],
+)
+def test_a_held_file_whose_time_is_another_instant_or_another_text_is_changed(
+    store: Store, mirror: Path, held: str | None, listed: str | None
+) -> None:
+    run_id = begin_run(store)
+    hold(
+        store,
+        listed_record(1, listed_file(A, "a.pdf", last_modified_on=held)),
+        mirror=mirror,
+    )
+    add_listing(
+        store,
+        run_id,
+        listed_record(1, listed_file(A, "a.pdf", last_modified_on=listed)),
+    )
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.CHANGED_AT_SOURCE),
+        _fetch(1, A, "a.pdf", c.CHANGED_AT_SOURCE),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text", ["not a time", "2025-01-02T03:04:05.6", "2024-13-03T00:41:51.2Z", None]
+)
+def test_a_held_file_whose_time_is_no_instant_and_the_same_text_is_in_step(
+    store: Store, mirror: Path, text: str | None
+) -> None:
+    run_id = begin_run(store)
+    listed = listed_record(1, listed_file(A, "a.pdf", last_modified_on=text))
+    hold(store, listed, mirror=mirror)
+    add_listing(store, run_id, listed)
+    assert _compare(store, run_id, mirror) == []
+
+
 def test_a_held_file_changed_at_the_source_counts_among_the_files_to_archive(
     store: Store, mirror: Path
 ) -> None:

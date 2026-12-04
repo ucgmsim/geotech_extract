@@ -863,7 +863,12 @@ found the same as its blob is counted, not listed). A plan-only run's
 report has the counts, the plan, the safeguards it would trip, and the
 records the listing lacked. A held file that NZGD changed (its time or its
 size) is taken to the archive, and its new copy fetched, whether or not
-its name changed too. A known record that the
+its name changed too. Two times written with `Z` or an offset are one if
+they name the same instant, to every digit either gives, however each is
+written (`2011-06-01T12:00:00.1+12:00` and `2011-06-01T00:00:00.1000000Z`
+are); any other text, a time without an offset among them, is a change if
+it changes at all. The store keeps the time as NZGD last wrote it. A known
+record that the
 listing lacks is asked for directly: if NZGD does not give it, it is
 first missed, and when a run before missed it too, it is no longer
 listed. One that NZGD still gives is kept as known (its files as they

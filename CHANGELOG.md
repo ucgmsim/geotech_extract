@@ -542,6 +542,18 @@ Changes that alter what the package produces or how it is used.
   the first stands, as before, and no held file is renamed; every entry is
   live in each of the 59 file ids that the listing of 3 December gives more
   than once within a record (56 of them under two names or more).
+- `gex sync run` compares a held file's `LastModifiedOn` with the one
+  listed as the instants they name, where both are written with `Z` or an
+  offset, to every digit either gives (`.2`, `.200` and `.2000000` are one
+  fraction, `.2000001` another): the same instant written another way, with
+  another offset or another number of fraction digits, is no change. It
+  compared the two as text, and planned such a file as changed at the
+  source: archived and fetched again. Both forms stand in the listing of 3
+  December (`Z` with 3 to 7 fraction digits in 115,586 entries, `+12:00`
+  with 0 to 3 in 95,340), each file's in the same text in both listings the
+  store holds. Any other text, a time without an offset among them, and a
+  time missing, are compared as text, as before. The store keeps the time
+  as listed.
 - On a row of a CPT trace whose cone resistance is a placeholder, a sleeve
   friction or a pore pressure of the size of a value of
   `known_missing_value_placeholders` or of its thousandth, either sign, in
