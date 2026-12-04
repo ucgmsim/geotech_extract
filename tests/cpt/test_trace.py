@@ -668,3 +668,29 @@ def test_a_pore_pressure_beside_a_friction_in_megapascals_or_with_a_unit_stays(
     assert made.data["u"].tolist() == [row[3] for row in rows]
     assert "u was converted" not in made.judged
     assert PORE_PRESSURE_AS_THE_FRICTION not in made.notes
+
+
+@pytest.mark.parametrize(
+    ("column", "written"),
+    [
+        (1, -9876),
+        (2, -9876),
+        (3, -9876),
+        (2, -77770),
+        (2, -7777.003),
+        (2, -7776.9996),
+    ],
+)
+def test_a_placeholder_of_a_logger_s_own_is_stored_as_empty(
+    column: int, written: float
+) -> None:
+    # -9876 is one logger's placeholder in every column; the others are those
+    # of the list written with noise in their last digits, or ten times over.
+    rows = _rows()
+    rows[0][column] = written
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    name = ["Depth", "qc", "fs", "u"][column]
+    assert math.isnan(made.data[name][0])
+    assert made.data[name][1:].tolist() == [row[column] for row in _rows()[1:]]

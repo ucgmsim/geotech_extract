@@ -26,7 +26,7 @@ def test_cpt_parameters_come_from_the_packaged_defaults(defaults: dict) -> None:
     assert ("depth", "qc", "fs", "") in cpt.column_name_combinations
     assert cpt.min_num_data_points_per_column == 3
     assert cpt.known_missing_value_placeholders[:2] == (9999, -8.888)
-    assert len(cpt.known_missing_value_placeholders) == 19
+    assert len(cpt.known_missing_value_placeholders) == 23
     assert cpt.known_special_cases["CPT_59414"].startswith("corrupt_file")
     assert cpt.depth_scale["max_depth_step_m"] == 0.3
     assert cpt.unit_judgement["max_friction_ratio"] == 0.25

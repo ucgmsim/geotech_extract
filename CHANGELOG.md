@@ -533,6 +533,17 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The packaged list `known_missing_value_placeholders` holds -9876, which
+  one logger writes for every quantity it has no reading of, and -7777.003,
+  -7776.9996 and -77770, the listed -7777 written with noise in its last
+  digits or ten times over. On the mirror they were stored as readings:
+  -9876 in the cone resistance, sleeve friction and pore pressure of 1,492
+  rows of three soundings (records 125523, 125556 and 125557: 629, 534 and
+  329 rows, the top 3.3 to 6.3 m of each) and in 9 rows of record 209293
+  (written -9876 in its columns of kPa too, stored -9.876 MPa), which rows
+  are no longer stored; and a sleeve friction of -7776.9996 in 9 rows of
+  record 170534, of -7777.003 in 8 of 230456 and of -77770 in 8 of 250093,
+  now empty. Nothing else of those soundings changes.
 - A unit of a CPT header whose raised 2 is written in a broken encoding
   (`kN/mÂ²`: the two bytes of `²` in UTF-8 read one a character) is read
   as the unit. On the mirror the row of units of the sheet `Raw Dileneated`
@@ -787,7 +798,7 @@ Changes that alter what the package produces or how it is used.
   empty: -7.752 kPa is a pore pressure of -0.007752 MPa. On the mirror one
   value is stored that was not: the pore pressure of -7.752 kPa at 4.71 m
   of record 178584. Every other listed value written as it is, and any
-  value a user adds to the list, stays a placeholder in a column of any
+  other value a user adds to the list, stays a placeholder in a column of any
   unit (-9999 under bar or psi, -777 under kPa), as do the five in a column
   that states MPa or no unit; so does a pressure that equals a placeholder
   once its stated unit is applied (-9999000 in a column of kPa), and a

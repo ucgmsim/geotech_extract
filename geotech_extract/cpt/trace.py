@@ -45,8 +45,9 @@ _MOST_ROWS_A_DEPTH = 6
 _MEASURED = ("qc", "fs", "u")
 # The placeholders of the packaged list that are placeholders only as numbers
 # of megapascals. Written as they are in a column whose header states another
-# unit, they are readings: -7.752 kPa is a pore pressure. Every other value of
-# the list, and any a user adds, is a placeholder as written in every column.
+# unit, they are readings: -7.752 kPa is a pore pressure, also where a user
+# lists one again. Every other value of the list, and any other a user adds, is
+# a placeholder as written in every column.
 _PLACEHOLDERS_OF_MEGAPASCALS = frozenset({-9.999, -8.888, -7.7777, -7.777, -7.752})
 _WORDS = {"qc": "cone resistance", "fs": "sleeve friction"}
 _ALL_WORDS = {**_WORDS, "u": "pore pressure"}
