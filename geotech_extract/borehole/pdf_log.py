@@ -12,7 +12,7 @@ import statistics
 from collections.abc import Iterator, Sequence
 
 from geotech_extract.borehole.counts import says_refused
-from geotech_extract.borehole.increments import BLOWS_OF_A_REFUSAL
+from geotech_extract.borehole.increments import BLOWS_OF_A_REFUSAL, read_drive
 from geotech_extract.borehole.text import extract_soil_report
 
 
@@ -703,6 +703,10 @@ def _end_of_the_borehole(lines: Sequence[TextLine], scale: DepthScale) -> float 
 _COUNT = re.compile(
     r"(?<![A-Za-z])(?:[Nn]c?|Sc?)\*?\s*(?P<sign>>=|=>|=|>)\s*(?P<blows>\d+)"
 )
+# The blows of the six increments of a test after the sign of its count,
+# with no total: "N = 1,3/4,5,5,5", two of the seating drive and four of
+# the main drive.
+_INCREMENTS = re.compile(r"\d+(?:\s*[,/]\s*\d+){5}(?![\d.]|\s*[,/=+]\s*\d)")
 # What a log may write right after the figure of a count to say that the
 # drive stopped short: a plus, "or more" ("50+"; a plus before another
 # figure adds increments up), or the length the blows were given for
@@ -755,9 +759,21 @@ def blow_count(text: str) -> int | None:
     int or None
         The number after ``N =``, ``N >`` or ``N >=`` (or ``n``, ``N*``,
         ``Nc``, ``S``, ``Sc``), or None if the line has no such count.
+        Where ``N =`` is followed by the blows of six increments
+        and no total, the blows of the main drive that they give, read as
+        those of an AGS file are (see
+        :func:`geotech_extract.borehole.increments.read_drive`: the last
+        four, each of 75 mm).
     """
     match = _COUNT.search(text)
-    return int(match["blows"]) if match else None
+    if match is None:
+        return None
+    listed = _INCREMENTS.match(text, match.start("blows"))
+    if match["sign"] == "=" and listed is not None:
+        drive = read_drive(re.findall(r"\d+", listed.group()), ())
+        if drive is not None and drive.n_value is not None:
+            return drive.n_value
+    return int(match["blows"])
 
 
 def _refusal_as_written(count_line: str, others: Sequence[str]) -> str | None:

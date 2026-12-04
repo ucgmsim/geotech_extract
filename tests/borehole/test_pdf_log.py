@@ -1009,6 +1009,26 @@ def test_a_count_that_the_log_marks_as_refused(
     assert [test.refusal_as_written for test in page.tests] == [as_written]
 
 
+@pytest.mark.parametrize(
+    ("text", "blows"),
+    [
+        # Two increments of the seating drive and four of the main drive,
+        # with no total: the blows of the main drive.
+        ("N = 1,3,4,5,5,5", 19),
+        ("SPT, N=2,1/1,1,1,2", 5),
+        ("N=0,0,0,0,1,1", 2),
+        # A count, then the increments it is made of.
+        ("N=19, 1,3/4,5,5,5", 19),
+        # A count, then the length of its drive.
+        ("N=50/75", 50),
+    ],
+)
+def test_the_increments_of_a_test_after_its_sign_give_its_count(
+    text: str, blows: int
+) -> None:
+    assert pdf_log.blow_count(text) == blows
+
+
 def test_a_refusal_on_another_line_of_its_test_is_read() -> None:
     page = page_of(
         # The count first, then the blows of its test.

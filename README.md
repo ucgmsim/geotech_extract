@@ -384,7 +384,10 @@ the depths of its layer (`0.65m - 0.90m Sandy GRAVEL`) is placed by them,
 and the bottom of its layer is stored too.
 
 An SPT result is a blow count: `N = 14`, `N>50`, `N>=50`, `N*=8`, `n = 6`,
-and the same with `Nc`, `S` or `Sc`. A result that the log says was
+and the same with `Nc`, `S` or `Sc`. The blows of six increments after
+`N =` with no total (`N = 1,3/4,5,5,5`) give the blows of the main drive,
+the last four, as the increments of an AGS file without their
+penetrations do (19). A result that the log says was
 refused is stored with no `n_value`, with `refusal` `reported`, and with
 its count as the log writes it in `main_as_written` (`>50`, `50+`,
 `50/75mm`). The log says so where the line of the count, or a line of the
