@@ -39,6 +39,11 @@ _MOST_SOUNDINGS_IN_A_TABLE = 5
 _MOST_ROWS_A_DEPTH = 6
 
 _MEASURED = ("qc", "fs", "u")
+# The placeholders of the packaged list that are placeholders only as numbers
+# of megapascals. Written as they are in a column whose header states another
+# unit, they are readings: -7.752 kPa is a pore pressure. Every other value of
+# the list, and any a user adds, is a placeholder as written in every column.
+_PLACEHOLDERS_OF_MEGAPASCALS = frozenset({-9.999, -8.888, -7.7777, -7.777, -7.752})
 _WORDS = {"qc": "cone resistance", "fs": "sleeve friction"}
 _ALL_WORDS = {**_WORDS, "u": "pore pressure"}
 
@@ -411,9 +416,11 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
     parameters : CptParameters
         The parameters; their placeholders for a missing value, their fewest
         numbers a column must hold and their thresholds for judging the
-        depth scale and the units of the pressures are used. A depth is
-        matched with the placeholders as written, a pressure once the unit
-        its header states is applied.
+        depth scale and the units of the pressures are used. A value is
+        matched with the placeholders as written, and a pressure again once
+        the unit its header states is applied; in a column whose header
+        states a unit other than MPa, the placeholders that are so only as
+        numbers of MPa are not matched as written.
 
     Returns
     -------
@@ -426,16 +433,26 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         float(value) for value in parameters.known_missing_value_placeholders
     }
 
+    def as_written(quantity: str) -> set[float]:
+        column = table.columns.get(quantity)
+        if (
+            quantity in _MEASURED
+            and column is not None
+            and column.unit is not None
+            and column.factor not in (None, 1.0)
+        ):
+            return placeholders - _PLACEHOLDERS_OF_MEGAPASCALS
+        return placeholders
+
+    written_placeholders = {quantity: as_written(quantity) for quantity in COLUMN_OF}
+
     def value(row: int, quantity: str) -> float:
         column = table.columns.get(quantity)
         if column is None or column.index >= len(grid[row]):
             return math.nan
         read = number(grid[row][column.index])
-        if read is None or (quantity == "depth" and read in placeholders):
+        if read is None or read in written_placeholders[quantity]:
             return math.nan
-        # A pressure is matched with the placeholders once its unit is
-        # applied, below: -7.752 is a placeholder of megapascals, but in a
-        # column of kilopascals a pore pressure.
         return read
 
     rows = []
@@ -471,8 +488,7 @@ def read_trace(grid: Grid, table: Table, parameters: CptParameters) -> Trace | s
         stated.append(f"{column.header} {names.conversion_note(column.unit, 'MPa')}")
 
     # A placeholder may be written in the unit of its column: -9999 MPa as
-    # -9999000 in a column of kilopascals. A logger's -9999 written as it is
-    # in such a column is -9.999 MPa, which is a placeholder too.
+    # -9999000 in a column of kilopascals.
     measured = [COLUMN_OF[quantity] for quantity in _MEASURED]
     data[measured] = data[measured].where(~data[measured].isin(placeholders))
     # A row is a reading of the ground if it has a cone resistance or a

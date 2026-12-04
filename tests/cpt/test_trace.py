@@ -166,8 +166,7 @@ def test_a_value_in_kilopascals_written_as_a_placeholder_in_megapascals_is_kept(
 
 
 def test_a_logger_s_placeholder_written_as_it_is_in_a_column_of_kilopascals() -> None:
-    # -9999, -8888 and -7777 kPa are -9.999, -8.888 and -7.777 MPa: placeholders
-    # too, so the logger's placeholders written as they are stay empty.
+    # A logger writes its placeholder as it is, whatever the unit of its column.
     rows = _rows(fs=10.0, u=10.0)
     for row, placeholder in enumerate((-9999, -8888, -7777)):
         rows[row][2] = rows[row][3] = placeholder
@@ -176,6 +175,49 @@ def test_a_logger_s_placeholder_written_as_it_is_in_a_column_of_kilopascals() ->
 
     assert made.data[["fs", "u"]][:3].isna().all().all()
     assert made.data[["fs", "u"]][3:].notna().all().all()
+
+
+@pytest.mark.parametrize(
+    ("header", "column", "scale", "written"),
+    [
+        ("qc (bar)", 1, 10.0, -9999),
+        ("qc (bar)", 1, 10.0, 9999),
+        ("u2 (psi)", 3, 1 / 0.006894757, -9999),
+        ("u2 (kPa)", 3, 1000.0, -777),
+        ("u2 (kPa)", 3, 1000.0, -9999.0027),
+        ("fs (kPa)", 2, 1000.0, -1944.2234),
+    ],
+)
+def test_a_placeholder_written_as_it_is_is_empty_whatever_unit_its_column_states(
+    header: str, column: int, scale: float, written: float
+) -> None:
+    headers = ["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"]
+    headers[column] = header
+    rows = [[*row[:column], row[column] * scale, *row[column + 1 :]] for row in _rows()]
+    rows[0][column] = written
+
+    made = _trace([headers, *rows])
+
+    name = ["Depth", "qc", "fs", "u"][column]
+    assert math.isnan(made.data[name][0])
+    assert made.data[name][1:].tolist() == pytest.approx(
+        [row[column] for row in _rows()[1:]]
+    )
+
+
+@pytest.mark.parametrize("header", ["u2 (MPa)", "u2"])
+def test_a_placeholder_of_megapascals_is_empty_where_the_column_is_of_megapascals(
+    header: str,
+) -> None:
+    # -7.752 is a placeholder as a number of megapascals: so in a column that
+    # states MPa, or no unit.
+    rows = _rows()
+    rows[4][3] = -7.752
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", header], *rows])
+
+    assert math.isnan(made.data["u"][4])
+    assert made.data["u"].isna().sum() == 1
 
 
 def test_rows_sorted_as_text_are_put_in_order_of_depth() -> None:

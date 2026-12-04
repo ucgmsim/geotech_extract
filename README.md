@@ -142,10 +142,15 @@ and the cone resistance in more than a quarter of its readings is in kPa. A
 single wild value decides nothing. Each trace says what was converted
 (`explicit_unit_conversions`, `inferred_unit_conversions`), and the report
 says where a header's unit was overruled or a pore pressure's unit is in
-doubt. A value that a file uses to mean "no measurement" (such as -9999) is
-stored as an empty value: the placeholders are values in MPa, and a pressure
-is matched with them once the unit its header states is applied, so -7.752
-kPa is a pore pressure where -7.752 MPa is no measurement. A row is stored if it has a cone resistance or a
+doubt. A value that a file uses to mean "no measurement"
+(`known_missing_value_placeholders`, such as -9999) is stored as an empty
+value where it is written as it is, whatever unit the column's header
+states, and where a pressure equals one once that unit is applied (-9999 MPa
+written as -9999000 in a column of kPa). Five values of the packaged list,
+-9.999, -8.888, -7.7777, -7.777 and -7.752, are placeholders only as numbers
+of MPa: written in a column whose header states another unit (kPa, bar,
+psi, ...) they are readings, so -7.752 kPa is a pore pressure. A value added
+to the list is a placeholder as written in every column. A row is stored if it has a cone resistance or a
 sleeve friction; a row that repeats another, rows of zeros under a table and
 rows at negative depths among positive ones are left out. Where a table
 holds a few soundings at the same depths, one under the other, the longest

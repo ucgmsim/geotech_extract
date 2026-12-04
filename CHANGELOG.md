@@ -673,17 +673,18 @@ Changes that alter what the package produces or how it is used.
   are read as before, and every sheet keeps the name it is stored by. No
   workbook of the mirror has two such names.
 - A cone resistance, a sleeve friction or a pore pressure of a CPT trace
-  is matched with `known_missing_value_placeholders` once the unit its
-  header states is applied, and no longer also as written. The
-  placeholders are values in MPa: matched as written, a value in a column
-  of kPa that equals one was made empty, so a cone resistance of 9999 kPa
-  or a pore pressure of -7.752 kPa was lost. On the mirror one value is
-  stored that was not: the pore pressure of -7.752 kPa (-0.007752 MPa) at
-  4.71 m of record 178584. A logger's -9999, -8888 or -7777 written as it
-  is in a column that states kPa is -9.999, -8.888 or -7.777 MPa,
-  placeholders too, and stays empty, as does a placeholder in a column
-  that states no unit, whatever unit its values are then judged to be in.
-  A depth is matched as written, as before.
+  written in a column whose header states a unit other than MPa is no
+  longer taken for a placeholder where it equals one of the five values of
+  `known_missing_value_placeholders` that are placeholders only as numbers
+  of MPa: -9.999, -8.888, -7.7777, -7.777 and -7.752. Such a value was made
+  empty: -7.752 kPa is a pore pressure of -0.007752 MPa. On the mirror one
+  value is stored that was not: the pore pressure of -7.752 kPa at 4.71 m
+  of record 178584. Every other listed value written as it is, and any
+  value a user adds to the list, stays a placeholder in a column of any
+  unit (-9999 under bar or psi, -777 under kPa), as do the five in a column
+  that states MPa or no unit; so does a pressure that equals a placeholder
+  once its stated unit is applied (-9999000 in a column of kPa), and a
+  depth is matched as before.
 - A CPT sheet where two rows of names that stand together over one table
   put a quantity over different columns gives no trace, with the reason
   `two rows of names over the table give the depth different columns` (the

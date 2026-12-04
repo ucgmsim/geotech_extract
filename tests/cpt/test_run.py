@@ -157,13 +157,12 @@ def test_worker_processes_use_the_parameters_they_are_given(
         usual[MPA_RECORD].drop(index=MPA_SPIKE_ROW),
     )
     assert set(usual[MPA_RECORD]["inferred_unit_conversions"]) == {""}
-    # In a column that states kilopascals the same number is a thousandth of
-    # it in megapascals, which is no placeholder: the placeholders are matched
-    # once the stated unit is applied.
+    # A value added to the list is a placeholder as written, whatever unit its
+    # column states: the same in a column that states kilopascals.
     assert usual[KPA_RECORD].loc[KPA_SPIKE_ROW, "qc"] == pytest.approx(
         synthetic.SPIKE / 1000
     )
-    pd.testing.assert_frame_equal(changed[KPA_RECORD], usual[KPA_RECORD])
+    assert pd.isna(changed[KPA_RECORD].loc[KPA_SPIKE_ROW, "qc"])
 
 
 def test_a_folder_that_is_not_of_a_record_is_passed_over(
