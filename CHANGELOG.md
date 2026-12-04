@@ -533,6 +533,19 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A list of entries given under `[parameters]` in a workspace's
+  `config.toml` is added to the packaged list: `column_name_combinations`
+  and `known_missing_value_placeholders` of `[parameters.cpt]`,
+  `record_types` and `density_related_keywords` of `[parameters.borehole]`.
+  Its entries follow the packaged ones, each once; no packaged entry can be
+  taken out. It replaced the packaged list whole, where the README said a
+  name could be added: one placeholder given dropped the packaged ones (a
+  -9999 was then stored as a reading), and one combination of column names
+  given dropped the others (no CPT then gave a trace). Every other list (a
+  pair of bounds, the two unit weights of a soil, the columns of the quality
+  filter of curation) is replaced whole, as before. `build_info.settings`
+  and the statements of the stages record the lists in force; a workspace
+  that gives no list records what it did.
 - The CPT trace stage of `gex extract` removes the report of the sheets,
   `results/cpt_sheets.csv`, when it starts, as it empties its folders of
   traces, and what a run killed while the report was open left of it

@@ -6,7 +6,7 @@ import importlib.resources
 import json
 import math
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,20 @@ _TOP_LEVEL_TABLES = ("source", "parameters", "context")
 # The tables of packaged parameters to which a workspace may add keys of its
 # own.
 _OPEN_PARAMETER_TABLES = ("parameters.cpt.known_special_cases",)
+LISTS_ADDED_TO = (
+    "cpt.column_name_combinations",
+    "cpt.known_missing_value_placeholders",
+    "borehole.record_types",
+    "borehole.density_related_keywords",
+)
+"""The lists of packaged parameters, by their places under ``[parameters]``,
+that a workspace adds to: lists of entries, which grow with what is seen in
+source files. The list a workspace gives follows the packaged one, without the
+entries already in it, and no packaged entry can be taken out. Every other list
+is replaced whole by the one a workspace gives: a pair of bounds (the smaller,
+then the larger), the two unit weights of a soil (unsaturated, then
+saturated), and the choice of the columns of a sounding's readings that the
+quality filter of curation judges."""
 # What a configuration written before curation is told: its table of
 # settings is gone, and this is where each of them went.
 _DEDUP_IS_NOW_CURATION = (
@@ -80,7 +94,11 @@ def canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
-def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
+def deep_merge(
+    base: Mapping[str, Any],
+    override: Mapping[str, Any],
+    added_to: Collection[str] = (),
+) -> dict[str, Any]:
     """Merge one nested mapping over another without changing either.
 
     Parameters
@@ -89,7 +107,12 @@ def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str
         The values to start from.
     override : Mapping[str, Any]
         The values that win. A mapping here is merged into the mapping at the
-        same key in ``base``; any other value replaces what was there.
+        same key in ``base``; a list at a place of ``added_to`` is added to
+        the list there; any other value replaces what was there.
+    added_to : Collection[str], optional
+        The dotted places, within ``base``, of the lists that ``override``
+        adds to: the entries of its list that the list of ``base`` does not
+        hold follow those of ``base``, in their order, each once.
 
     Returns
     -------
@@ -99,7 +122,17 @@ def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str
     merged = copy.deepcopy(dict(base))
     for key, value in override.items():
         if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = deep_merge(merged[key], value)
+            within = [
+                place.removeprefix(f"{key}.")
+                for place in added_to
+                if place.startswith(f"{key}.")
+            ]
+            merged[key] = deep_merge(merged[key], value, within)
+        elif key in added_to and isinstance(merged.get(key), list):
+            added = merged[key]
+            for entry in value:
+                if entry not in added:
+                    added.append(copy.deepcopy(entry))
         else:
             merged[key] = copy.deepcopy(value)
     return merged
@@ -131,7 +164,9 @@ class RunConfig:
         Settings for that data source.
     parameters : Mapping[str, Any]
         The packaged algorithm defaults with the workspace's overrides merged
-        in.
+        in: a list of ``LISTS_ADDED_TO`` holds the packaged entries and then
+        the workspace's, any other value is the workspace's where it gives
+        one.
     context : Mapping[str, Any]
         Settings for the site-context supplement; empty if there are none.
     """
@@ -376,7 +411,9 @@ def load_config(path: Path) -> RunConfig:
     -------
     RunConfig
         The configuration, with parameter overrides merged over the packaged
-        defaults.
+        defaults: a list of ``LISTS_ADDED_TO`` that the file gives adds its
+        entries to the packaged list, and any other value it gives replaces
+        the packaged one.
 
     Raises
     ------
@@ -436,6 +473,6 @@ def load_config(path: Path) -> RunConfig:
         source_options={
             key: value for key, value in source_table.items() if key != "name"
         },
-        parameters=deep_merge(defaults, overrides),
+        parameters=deep_merge(defaults, overrides, LISTS_ADDED_TO),
         context=raw.get("context", {}),
     )

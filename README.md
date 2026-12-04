@@ -66,6 +66,19 @@ Any algorithm parameter can be overridden under `[parameters]`; the defaults
 are in `geotech_extract/resources/defaults.toml`. An override must replace a
 parameter that exists, with a value of the same kind as the default (a whole
 number stays a whole number); anything else is reported before a step starts.
+A list of entries, which grows with what is seen in source files, is added
+to: `column_name_combinations` and `known_missing_value_placeholders` under
+`[parameters.cpt]`, `record_types` and `density_related_keywords` under
+`[parameters.borehole]`. The entries a workspace gives follow the packaged
+ones, each once, and no packaged entry can be taken out from a workspace.
+Every other list is replaced whole by the one given: a pair of bounds
+(`hammer_efficiency_bounds_percent`, `s_wave_bounds_m_per_s`,
+`p_wave_bounds_m_per_s`, `vs_bounds_m_per_s`), the two unit weights of a soil
+(`[parameters.vs30.soil_unit_weights_kn_per_m3]`), and the columns that the
+quality filter of curation judges (`constant_columns`,
+`emptied_if_constant`). The settings a database and a stage record
+(`build_info.settings`, the statements of `gex extract`) are the lists in
+force, the packaged entries with the workspace's.
 
 `gex index` also needs the boundary files and model rasters named under
 `[context]` (`district_boundaries`, `suburb_boundaries`, and the four rasters

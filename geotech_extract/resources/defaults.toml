@@ -1,5 +1,13 @@
 # Packaged algorithm defaults. A workspace's config.toml overrides any of these
 # in its own [parameters] table.
+#
+# A list of entries, which grows with what is seen in source files, is added
+# to: column_name_combinations and known_missing_value_placeholders below, and
+# record_types and density_related_keywords of [parameters.borehole]. The
+# entries a config.toml gives follow the ones here, each once; an entry of a
+# list here cannot be taken out by a workspace. Every other list is replaced
+# whole by the one a config.toml gives: a pair of bounds, the two unit weights
+# of a soil, and the columns the quality filter of curation judges.
 
 # ---------------------------------------------------------------------------
 # CPT trace extraction
@@ -26,6 +34,9 @@
 # A combination that is not listed is sometimes the mark of a sheet whose
 # columns are mislabelled.
 take_unlisted_column_name_combinations = false
+
+# A list of combinations in a config.toml adds to this one: its combinations
+# come after these, so that of two that a header holds one of these is taken.
 
 column_name_combinations = [
   # One make of logger writes each reading twice: as logged, and "clean",
@@ -94,7 +105,8 @@ column_name_combinations = [
 # A column of a table must hold more numbers than this to be taken, and a
 # table more depths.
 min_num_data_points_per_column = 3
-# Values that source files use to mean "no measurement".
+# Values that source files use to mean "no measurement". A list in a
+# config.toml adds to this one.
 known_missing_value_placeholders = [
   9999,
   -8.888,
@@ -192,7 +204,8 @@ share_above_pore_pressure_bound_in_doubt = 0.05
 
 [parameters.borehole]
 # The record types that are mined as boreholes. These belong to one data
-# source and will move to that source's profile.
+# source and will move to that source's profile. A list in a config.toml adds
+# to this one.
 record_types = [
   "Rotary Cored borehole",
   "borehole_definition_from_previous_nzgd",
@@ -206,9 +219,11 @@ max_allowed_gwl = 1000
 # accepted as a real value. A figure of a few per cent is another percentage
 # on the page read by mistake: in the source data the wrong values go up to
 # 8 and the real ones run from 33.5 to 110.4 (a calibrated automatic hammer
-# can deliver more than the nominal energy).
+# can deliver more than the nominal energy). A pair in a config.toml replaces
+# this one.
 hammer_efficiency_bounds_percent = [20.0, 150.0]
-# Words that mark a density description in a soil log (lowercase).
+# Words that mark a density description in a soil log (lowercase). A list in a
+# config.toml adds to this one.
 density_related_keywords = [
   "compact",
   "compacted",
@@ -264,7 +279,8 @@ density_related_keywords = [
 # 20 cm rows of a mechanical cone is told by the trace it sits beside.
 min_reading_spacing_m = 0.1
 # A reading outside these bounds, in metres per second, is not used. They
-# catch other units and placeholders such as zero.
+# catch other units and placeholders such as zero. A pair in a config.toml
+# replaces the one here.
 s_wave_bounds_m_per_s = [10.0, 5000.0]
 p_wave_bounds_m_per_s = [100.0, 10000.0]
 
@@ -298,7 +314,8 @@ profile_ln_stddev = 0.2
 # outside these bounds is not a velocity, and is left out of the profile:
 # the bounds of a measured S-wave velocity (velocity.s_wave_bounds_m_per_s).
 # The printed equations have no bound of their own near the surface: Hegazy
-# and Mayne's can give 1e5 m/s and more a centimetre below the ground.
+# and Mayne's can give 1e5 m/s and more a centimetre below the ground. A pair
+# in a config.toml replaces this one.
 vs_bounds_m_per_s = [10.0, 5000.0]
 # A sounding or a borehole needs at least this many readings to be estimated.
 min_readings = 2
@@ -335,7 +352,8 @@ max_profile_gap_m = 5.0
 #   siltstone  Rabata et al., a soft sedimentary rock that varies with saturation
 #   topsoil    a table of unit weights and densities of soil (mathalino.com)
 # Silt and gravel are as Brandenberg et al. (2010) Table 3.3 prints them (the
-# saturated weight is the smaller), and peat's figures are low.
+# saturated weight is the smaller), and peat's figures are low. A pair in a
+# config.toml replaces the one here.
 [parameters.vs30.soil_unit_weights_kn_per_m3]
 ash = [11.0, 14.0]
 asphalt = [23.0, 23.0]
@@ -358,6 +376,8 @@ topsoil = [15.0, 18.0]
 # ---------------------------------------------------------------------------
 
 [parameters.curation.quality_filter]
+# A list of columns in a config.toml replaces the one here: a column it does
+# not name is not judged.
 # A sounding with one value throughout one of these columns of its readings
 # is left out: a depth, a cone resistance or a sleeve friction that never
 # changes is a trace that was not read rightly.

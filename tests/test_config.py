@@ -255,9 +255,13 @@ def test_keyword_lists_are_not_mistaken_for_secrets(tmp_path: Path) -> None:
         '[source]\nname = "local"\n'
         '[parameters.borehole]\ndensity_related_keywords = ["dense"]\n'
     )
-    assert load_config(write(tmp_path, text)).parameters["borehole"][
-        "density_related_keywords"
-    ] == ["dense"]
+    # A word the packaged list holds is not added again.
+    assert (
+        load_config(write(tmp_path, text)).parameters["borehole"][
+            "density_related_keywords"
+        ]
+        == load_defaults()["parameters"]["borehole"]["density_related_keywords"]
+    )
 
 
 @pytest.mark.parametrize("table", ["source", "parameters", "context"])
@@ -456,14 +460,18 @@ constant_columns = ["depth_m"]
     parameters = load_config(write(tmp_path, text)).parameters
 
     assert parameters["cpt"]["min_num_data_points_per_column"] == 5
-    assert parameters["cpt"]["known_missing_value_placeholders"] == []
+    # A list of entries is added to: an empty one adds nothing.
+    assert (
+        parameters["cpt"]["known_missing_value_placeholders"]
+        == defaults["cpt"]["known_missing_value_placeholders"]
+    )
     assert parameters["cpt"]["known_special_cases"] == {
         **defaults["cpt"]["known_special_cases"],
         "CPT_1": "corrupt_file - unreadable",
     }
     assert parameters["cpt"]["unit_judgement"]["max_friction_ratio"] == 1
     # A table of curation keeps the settings that were not overridden, and
-    # a list is replaced whole.
+    # its choice of columns is replaced whole.
     assert parameters["curation"]["near_identical"] == {
         **defaults["curation"]["near_identical"],
         "spatial_radius_m": 25,
@@ -474,3 +482,135 @@ constant_columns = ["depth_m"]
     }
     assert parameters["curation"]["identical"] == defaults["curation"]["identical"]
     assert parameters["borehole"] == defaults["borehole"]
+
+
+# The lists of entries that a workspace adds to, each with an entry that the
+# packaged list does not hold, written as config.toml would write it.
+_ADDED = (
+    ("cpt", "column_name_combinations", '["depth", "qc made up", "fs", ""]'),
+    ("cpt", "known_missing_value_placeholders", "-1234.5"),
+    ("borehole", "record_types", '"Made up borehole"'),
+    ("borehole", "density_related_keywords", '"made up word"'),
+)
+
+
+@pytest.mark.parametrize(("table", "key", "entry"), _ADDED)
+def test_a_list_of_entries_given_in_the_workspace_adds_to_the_packaged_list(
+    tmp_path: Path, table: str, key: str, entry: str
+) -> None:
+    """The packaged entries stay, in their order, and the new one follows."""
+    packaged = load_defaults()["parameters"][table][key]
+    again = packaged[0]
+    text = (
+        f'[source]\nname = "local"\n[parameters.{table}]\n'
+        f"{key} = [{entry}, {_toml(again)}, {entry}]\n"
+    )
+
+    in_force = load_config(write(tmp_path, text)).parameters[table][key]
+
+    assert in_force[: len(packaged)] == packaged
+    # One entry each: the packaged entry given again and the new one given
+    # twice are not repeated.
+    assert len(in_force) == len(packaged) + 1
+    assert in_force[-1] not in packaged
+
+
+def _toml(value: object) -> str:
+    """Write a packaged entry as config.toml writes it."""
+    if isinstance(value, list):
+        return "[" + ", ".join(f'"{name}"' for name in value) + "]"
+    if isinstance(value, str):
+        return f'"{value}"'
+    return repr(value)
+
+
+def test_a_placeholder_added_in_the_workspace_leaves_the_packaged_ones_in_force(
+    tmp_path: Path,
+) -> None:
+    from geotech_extract.parameters import cpt_parameters
+
+    text = (
+        '[source]\nname = "local"\n'
+        "[parameters.cpt]\nknown_missing_value_placeholders = [-1234.5]\n"
+    )
+
+    placeholders = cpt_parameters(
+        load_config(write(tmp_path, text)).parameters
+    ).known_missing_value_placeholders
+
+    assert -9999 in placeholders
+    assert placeholders[-1] == -1234.5
+
+
+def test_a_list_that_is_a_pair_of_bounds_or_a_choice_of_columns_is_replaced_whole(
+    tmp_path: Path,
+) -> None:
+    text = """
+[source]
+name = "local"
+
+[parameters.borehole]
+hammer_efficiency_bounds_percent = [30.0, 120.0]
+
+[parameters.velocity]
+s_wave_bounds_m_per_s = [20.0, 4000.0]
+
+[parameters.vs30]
+vs_bounds_m_per_s = [20.0, 4000.0]
+
+[parameters.vs30.soil_unit_weights_kn_per_m3]
+sand = [17.0, 19.0]
+
+[parameters.curation.quality_filter]
+constant_columns = ["depth_m"]
+emptied_if_constant = ["u2_mpa", "fs_mpa"]
+"""
+    parameters = load_config(write(tmp_path, text)).parameters
+
+    assert parameters["borehole"]["hammer_efficiency_bounds_percent"] == [30.0, 120.0]
+    assert parameters["velocity"]["s_wave_bounds_m_per_s"] == [20.0, 4000.0]
+    assert parameters["vs30"]["vs_bounds_m_per_s"] == [20.0, 4000.0]
+    assert parameters["vs30"]["soil_unit_weights_kn_per_m3"]["sand"] == [17.0, 19.0]
+    assert parameters["curation"]["quality_filter"]["constant_columns"] == ["depth_m"]
+    assert parameters["curation"]["quality_filter"]["emptied_if_constant"] == [
+        "u2_mpa",
+        "fs_mpa",
+    ]
+
+
+def _lists(table: object, dotted: str) -> list[str]:
+    """Name every list among the packaged parameters, by its dotted place."""
+    if isinstance(table, dict):
+        return [
+            name
+            for key, value in table.items()
+            for name in _lists(value, f"{dotted}.{key}" if dotted else key)
+        ]
+    return [dotted] if isinstance(table, list) else []
+
+
+def test_every_list_of_the_packaged_parameters_is_said_to_add_or_to_replace() -> None:
+    """A list added to the packaged parameters has to be classed here."""
+    lists = _lists(load_defaults()["parameters"], "")
+    soils = [
+        name for name in lists if name.startswith("vs30.soil_unit_weights_kn_per_m3.")
+    ]
+
+    assert sorted(set(lists) - set(config.LISTS_ADDED_TO)) == sorted(
+        [
+            # A pair of bounds: the smaller then the larger.
+            "borehole.hammer_efficiency_bounds_percent",
+            "velocity.s_wave_bounds_m_per_s",
+            "velocity.p_wave_bounds_m_per_s",
+            "vs30.vs_bounds_m_per_s",
+            # Two weights of fixed meaning: unsaturated, then saturated.
+            *soils,
+            # A choice among the four columns of the readings of a sounding.
+            "curation.quality_filter.constant_columns",
+            "curation.quality_filter.emptied_if_constant",
+        ]
+    )
+    assert len(soils) == len(
+        load_defaults()["parameters"]["vs30"]["soil_unit_weights_kn_per_m3"]
+    )
+    assert set(config.LISTS_ADDED_TO) <= set(lists)
