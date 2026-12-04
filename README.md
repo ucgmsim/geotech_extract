@@ -932,7 +932,12 @@ no answer is asked again after 2, 4, 8, ... seconds, up to 300, and the
 tenth in a row stops the run. An answer the
 sync was not built for (a redirect, whatever it points to; a number of more
 than 20 digits in a header) stops it too; and a listing with fewer records
-than NZGD counted both before and after it ends it (below).
+than NZGD counted both before and after it ends it (below). A listed text
+that holds half of a character (a lone surrogate, which the store cannot
+hold: a text cut in the middle of an emoji, say) is kept with U+FFFD, the
+character that stands for one that cannot be read, in its place, and the
+run's log names the record and the field; a file id that holds one stops
+the run.
 
 A run that stops (a signal, a closed terminal, a full disk, a refusal) is
 left unfinished, its report saying where and why; one cut off without a

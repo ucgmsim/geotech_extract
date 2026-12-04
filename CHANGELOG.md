@@ -581,6 +581,14 @@ Changes that alter what the package produces or how it is used.
   same verify counts as checked alone. It counted once for each kind, so
   that it was counted twice, and was said to be left unchecked though it
   was checked.
+- `gex sync run` keeps a listed text that holds a lone surrogate (half of
+  a character, which JSON may carry as an escape and the store cannot
+  hold) with U+FFFD in its place, in a record's catalog fields and type and
+  a file's name, original name, times and entry id, with a warning in the
+  run's log naming the record, the entry and the field; a file id that
+  holds one is refused, in words that say so. The store refused such a
+  page, and the run stopped at that page of the listing at every call
+  until NZGD changed the record.
 - On a row of a CPT trace whose cone resistance is a placeholder, a sleeve
   friction or a pore pressure of the size of a value of
   `known_missing_value_placeholders` or of its thousandth, either sign, in

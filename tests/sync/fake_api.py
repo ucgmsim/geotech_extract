@@ -111,7 +111,7 @@ def file_entry(file_id: str, name: str, **changes: Any) -> dict[str, Any]:
     """
     entry: dict[str, Any] = {
         "FileId": file_id,
-        "Id": zlib.crc32(f"{file_id}/{name}".encode()),
+        "Id": zlib.crc32(f"{file_id}/{name}".encode("utf-8", "surrogatepass")),
         "FileName": name,
         "OriginalFileName": f"original {name}",
         "FileSize": 1234,

@@ -12,10 +12,19 @@ record whose files are kept, that lacks what the sync needs stops the run
 with :class:`~geotech_extract.sync.errors.UnexpectedAnswer`: the words say
 what was expected and where (the record, the entry, the field), and hold
 nothing else of the answer.
+
+JSON may carry half of a character, a lone surrogate (an escape such as
+``\\ud83d``: a text cut in the middle of an emoji, say), which ``json.loads``
+keeps and the store cannot hold. Every text :func:`parse_record` keeps but a
+file's id has each lone surrogate replaced by U+FFFD, the character that
+stands for one that cannot be read, with a warning in the log that names the
+record, the entry and the field (and nothing of the text); a file id that
+holds one is refused, as an id the store cannot hold.
 """
 
 import logging
 import math
+import re
 import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
@@ -35,6 +44,40 @@ EVENT_RESUMED = "listing resumed"
 """The kind of the event of a listing that goes on after a stop."""
 EVENT_LISTED = "listed"
 """The kind of the event of a listing that reached its end."""
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+"""Half of a character: a str holds a surrogate only alone."""
+_REPLACEMENT = "\ufffd"
+"""The character that stands for one that cannot be read: U+FFFD."""
+
+
+def _storable(place: str, name: str, value: str) -> str:
+    """Give a listed text the store can hold: its lone surrogates replaced.
+
+    Parameters
+    ----------
+    place : str
+        Where the text is, in the words of the warning.
+    name : str
+        Its field.
+    value : str
+        The text, as JSON gives it.
+
+    Returns
+    -------
+    str
+        The text; if it holds a lone surrogate, with each replaced by
+        U+FFFD, and a warning logged that names the place and the field.
+    """
+    if _LONE_SURROGATE.search(value) is None:
+        return value
+    _log.warning(
+        "%s: its %s holds a lone surrogate, half of a character, which cannot be"
+        " stored: it is kept as U+FFFD, the character that stands for one that"
+        " cannot be read",
+        place,
+        name,
+    )
+    return _LONE_SURROGATE.sub(_REPLACEMENT, value)
 
 
 def _is_scalar(value: object) -> bool:
@@ -73,6 +116,8 @@ def parse_record(row: Mapping[str, Any], types: Collection[str]) -> ListedRecord
         the order of :data:`CATALOG_FIELDS`), and, for a record of one of
         ``types``, its files in the order listed. The files of a record of
         another type are neither kept nor checked, but they must be a list.
+        A text with a lone surrogate is kept with U+FFFD in its place (see
+        the module).
 
     Raises
     ------
@@ -97,6 +142,7 @@ def parse_record(row: Mapping[str, Any], types: Collection[str]) -> ListedRecord
         raise UnexpectedAnswer(
             f"{place}: its Type is missing or is not a text of at least one character"
         )
+    record_type = _storable(place, "Type", record_type)
     fields: dict[str, object] = {}
     for name in CATALOG_FIELDS:
         if name not in row:
@@ -106,7 +152,10 @@ def parse_record(row: Mapping[str, Any], types: Collection[str]) -> ListedRecord
                 f"{place}: its field {name} is not a text, a finite number, a"
                 " boolean or null"
             )
-        fields[name] = row[name]
+        value = row[name]
+        fields[name] = (
+            _storable(place, name, value) if isinstance(value, str) else value
+        )
     entries = row.get("Files")
     if not isinstance(entries, list):
         raise UnexpectedAnswer(f"{place}: its Files is missing or is not a list")
@@ -135,7 +184,8 @@ def _parse_file(place: str, entry: object) -> ListedFile:
         The file as listed. An entry ``Id`` that is missing, null or empty
         gives no entry id; another is kept as text. ``IsDeleted`` missing or
         null is false; ``OriginalFileName``, ``FileSize``, ``CreatedOn`` and
-        ``LastModifiedOn`` missing are null.
+        ``LastModifiedOn`` missing are null. A text with a lone surrogate
+        is kept with U+FFFD in its place (see the module).
 
     Raises
     ------
@@ -144,7 +194,8 @@ def _parse_file(place: str, entry: object) -> ListedFile:
         at least one character or no ``FileName`` that is a text, or one of
         its other fields is of another kind than said above (a size must
         be a whole number of 0 or more); or if its ``FileId`` holds white
-        space or a control character, which a plan's line cannot hold.
+        space or a control character, which a plan's line cannot hold, or a
+        lone surrogate, which the store cannot hold.
     """
     if not isinstance(entry, Mapping):
         raise UnexpectedAnswer(f"{place} is not an object")
@@ -160,9 +211,15 @@ def _parse_file(place: str, entry: object) -> ListedFile:
         raise UnexpectedAnswer(
             f"{place} has a FileId that holds white space or a control character"
         )
+    if _LONE_SURROGATE.search(file_id) is not None:
+        raise UnexpectedAnswer(
+            f"{place} has a FileId that holds a lone surrogate, half of a"
+            " character, which the store cannot hold"
+        )
     name = entry.get("FileName")
     if not isinstance(name, str):
         raise UnexpectedAnswer(f"{place} has no FileName that is a text")
+    name = _storable(place, "FileName", name)
     size = entry.get("FileSize")
     if size is not None and (not is_whole(size) or size < 0):
         raise UnexpectedAnswer(
@@ -172,9 +229,11 @@ def _parse_file(place: str, entry: object) -> ListedFile:
     if is_deleted is not None and not isinstance(is_deleted, bool):
         raise UnexpectedAnswer(f"{place}: its IsDeleted is neither a boolean nor null")
     entry_id = entry.get("Id")
+    if entry_id is not None and entry_id != "":
+        entry_id = _storable(place, "Id", str(entry_id))
     return ListedFile(
         file_id=file_id,
-        entry_id=None if entry_id is None or entry_id == "" else str(entry_id),
+        entry_id=None if entry_id is None or entry_id == "" else entry_id,
         name=name,
         original_name=_text_or_null(place, entry, "OriginalFileName"),
         size=size,
@@ -199,7 +258,8 @@ def _text_or_null(place: str, entry: Mapping[str, Any], name: str) -> str | None
     Returns
     -------
     str or None
-        The text; None if the field is missing or null.
+        The text, a lone surrogate replaced (see the module); None if the
+        field is missing or null.
 
     Raises
     ------
@@ -209,7 +269,7 @@ def _text_or_null(place: str, entry: Mapping[str, Any], name: str) -> str | None
     value = entry.get(name)
     if value is not None and not isinstance(value, str):
         raise UnexpectedAnswer(f"{place}: its {name} is neither a text nor null")
-    return value
+    return None if value is None else _storable(place, name, value)
 
 
 def list_all(

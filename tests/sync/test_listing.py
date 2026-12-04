@@ -494,6 +494,96 @@ def test_a_file_id_a_plan_cannot_hold_is_refused(file_id_text: str) -> None:
     )
 
 
+# A lone surrogate (the review's sync-data 7): JSON may carry half of a
+# character as an escape (a text cut in the middle of an emoji, say), which
+# json.loads keeps and the store cannot hold. The made-up API writes its answers
+# with json.dumps, which escapes it so.
+
+LONE = "\ud83d"
+"""The first half of a character, alone."""
+
+
+def test_a_lone_surrogate_in_a_listed_text_is_kept_as_the_replacement_character(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    entry = file_entry(
+        file_id(1),
+        f"log {LONE}.pdf",
+        Id=f"ab{LONE}",
+        OriginalFileName="\udc00 log.pdf",
+        CreatedOn=f"2024-11-22T01:02:03.45{LONE}",
+        LastModifiedOn=LONE,
+    )
+    row = record(1, Remarks=f"cut {LONE}", files=[entry])
+
+    with caplog.at_level(logging.WARNING, logger="geotech_extract.sync.listing"):
+        listed = parse_record(json.loads(json.dumps(row)), TYPES)
+
+    assert listed.fields["Remarks"] == "cut �"
+    assert listed.files == (
+        ListedFile(
+            file_id=file_id(1),
+            entry_id="ab�",
+            name="log �.pdf",
+            original_name="� log.pdf",
+            size=1234,
+            created_on="2024-11-22T01:02:03.45�",
+            last_modified_on="�",
+            is_deleted=False,
+        ),
+    )
+    place = "record 1 of the listing"
+    entry_place = f"{place}: entry 0 of its Files"
+    assert [record.getMessage() for record in caplog.records] == [
+        f"{where}: its {name} holds a lone surrogate, half of a character, which"
+        " cannot be stored: it is kept as U+FFFD, the character that stands for"
+        " one that cannot be read"
+        for where, name in [
+            (place, "Remarks"),
+            (entry_place, "FileName"),
+            (entry_place, "Id"),
+            (entry_place, "OriginalFileName"),
+            (entry_place, "CreatedOn"),
+            (entry_place, "LastModifiedOn"),
+        ]
+    ]
+
+
+def test_a_type_with_a_lone_surrogate_is_kept_so_and_is_no_configured_type() -> None:
+    row = record(1, f"CPT{LONE}", files=[file_entry(file_id(1), "a.pdf")])
+
+    listed = parse_record(json.loads(json.dumps(row)), TYPES)
+
+    assert (listed.type, listed.files) == ("CPT�", ())
+
+
+def test_a_page_with_lone_surrogates_in_its_texts_is_stored(store: Store) -> None:
+    rows = [
+        record(1, Remarks=f"cut {LONE}", files=[file_entry(file_id(1), f"{LONE}.pdf")]),
+        record(2, files=[file_entry(file_id(2), "b.pdf")]),
+    ]
+    run_id = _run(store)
+
+    _list(FakeNzgd(rows), store, run_id)
+
+    first, second = store.listed_records(run_id)
+    assert first.fields["Remarks"] == "cut �"
+    assert [listed.name for listed in first.files] == ["�.pdf"]
+    assert second.record_id == 2
+
+
+def test_a_file_id_with_a_lone_surrogate_is_refused() -> None:
+    row = record(4, "CPT", files=[file_entry(f"{file_id(1)}{LONE}", "a.pdf")])
+
+    with pytest.raises(UnexpectedAnswer) as raised:
+        parse_record(json.loads(json.dumps(row)), TYPES)
+
+    assert str(raised.value) == (
+        "record 4 of the listing: entry 0 of its Files has a FileId that holds a"
+        " lone surrogate, half of a character, which the store cannot hold"
+    )
+
+
 # The listing at its ends.
 
 
