@@ -142,6 +142,17 @@ def test_words_that_only_look_like_a_refusal_are_none(reported: str) -> None:
         "N=22 (not refused)",
         "N=22 (ER > 80%)",
         "N=22, hammer energy >= 75 %",
+        # A denial directly before a word of refusal or of bouncing, with
+        # spaces, a hyphen or nothing between.
+        "N=22, no bouncing",
+        "N=22, not bouncing",
+        "N=22, no ref",
+        "N=22 (non-ref)",
+        "N=22, no  refusal",
+        "N=22, no-refusal",
+        "N=22, nonrefusal",
+        # A ">" before no figure.
+        "N=22 >>",
     ],
 )
 def test_words_that_deny_a_refusal_or_compare_a_percentage_are_none(
@@ -165,6 +176,8 @@ def test_words_that_deny_a_refusal_or_compare_a_percentage_are_none(
         "50 +",
         "refusal, N>50",
         "no recovery, refused",
+        "no recovery, bouncing",
+        "N=22 refusal not reached",  # the denial after the word is not read
     ],
 )
 def test_each_way_of_writing_a_refusal_is_one(reported: str) -> None:

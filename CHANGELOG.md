@@ -547,10 +547,14 @@ Changes that alter what the package produces or how it is used.
   the mirror's AGS files 2 rows change, each from `very solid` to `solid`
   (records 209471 at 7.5 m and 220236 at 15.1 m); nothing else does.
 - The words that tell that a test was refused, in an AGS file's reported
-  result and on the lines of a PDF log's test, no longer take a refusal
-  that `no`, `not` or `non` denies (`N=22, no refusal`) for one, nor a `>`
-  or `≥` before a percentage (`N=22 (ER > 80%)`): a `>` or `≥` tells a
-  refusal before a figure that is no percentage (`N>50`, `N = >50`, `> 50`).
+  result and on the lines of a PDF log's test, no longer take for one a
+  word of refusal or of bouncing (`refus...`, `ref`, `bounc...`) that `no`,
+  `not` or `non` stands directly before, with spaces, a hyphen or nothing
+  between (`N=22, no refusal`, `not bouncing`, `non-ref`); a denial after
+  the word (`refusal not reached`) or parted from it by another sign (`no.
+  refusal`) is not read. Nor do they take a `>` or `≥` before a percentage
+  (`N=22 (ER > 80%)`) or before no figure: a `>` or `≥` tells a refusal
+  before a figure that is no percentage (`N>50`, `N = >50`, `> 50`).
   Blows for 75 or 150 mm still tell one, as they may be those of a drive
   that stopped there, and so does `ref`. On the mirror's AGS files and the
   text of its PDF logs no stored test changes: the one AGS test that the

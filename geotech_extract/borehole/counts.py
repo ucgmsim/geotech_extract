@@ -24,17 +24,26 @@ from geotech_extract.borehole import increments
 from geotech_extract.db import shape
 
 _SAYS_REFUSED = re.compile(
-    r"(?<!\bno\s)(?<!\bnot\s)(?<!\bnon\s)(?<!\bnon-)refus|\bref\b|=\s*r\b|^\s*r\s*$"
+    r"refus|\bref\b|=\s*r\b|^\s*r\s*$"
     r"|bounc|\d\s*\+(?!\s*\d)|[>≥]\s*=?\s*\d(?!\d*(?:\.\d+)?\s*%)"
     r"|(?:for|/)\s*(?!(?:300|450)\s*mm)\d+\s*mm",
     re.IGNORECASE,
 )
-"""Words that tell a test the ground stopped: a refusal by name, unless
-"no", "not" or "non" denies it; a count "or more" (a plus after a figure,
-not one between two figures, which adds increments up; a sign "more than"
-before a figure that is no percentage, as of a hammer's energy); and blows
-given for a length in millimetres that is not the 300 mm of a whole main
-drive nor the 450 mm of a whole test."""
+"""Words that tell a test the ground stopped: a refusal by name (``refus``,
+``ref``, ``R`` after an equals sign or alone) or a word of bouncing; a count
+"or more" (a plus after a figure, not one between two figures, which adds
+increments up; a sign "more than" before a figure that is no percentage,
+as of a hammer's energy: a ">" before no figure is none); and blows given
+for a length in millimetres that is not the 300 mm of a whole main drive
+nor the 450 mm of a whole test."""
+_DENIED = re.compile(
+    r"\b(?:no|not|non)[\s-]*(?:refus\w*|ref\b|bounc\w*)", re.IGNORECASE
+)
+"""A word of refusal or of bouncing that "no", "not" or "non" denies,
+standing directly before it with spaces, a hyphen or nothing between ("no
+refusal", "not  bouncing", "non-refusal", "nonrefusal", "no ref"): it
+tells no refusal. A denial after the word ("refusal not reached") or
+parted from it by another sign ("no. refusal") is not read as one."""
 
 _INCREMENTS_REPORTED = re.compile(
     r"\s*(?P<blows>\d+(?:\s*[/,]+\s*\d+)*)\s*,?"
@@ -108,14 +117,15 @@ def says_refused(text: str) -> bool:
     Returns
     -------
     bool
-        Whether they name a refusal (one that "no", "not" or "non" denies
-        does not count), give a count "or more" (a plus after it, or a sign
+        Whether they name a refusal or a bouncing (one that "no", "not" or
+        "non" denies, standing directly before it, does not count: see
+        ``_DENIED``), give a count "or more" (a plus after it, or a sign
         "more than" before it, not before a percentage), or give blows for
         a length in millimetres that is not the 300 mm of a whole main
         drive nor the 450 mm of a whole test: the words :func:`reconcile`
         takes for a refusal.
     """
-    return _SAYS_REFUSED.search(text) is not None
+    return _SAYS_REFUSED.search(_DENIED.sub(" ", text)) is not None
 
 
 def _given(value: object) -> bool:
@@ -222,7 +232,7 @@ def _says_refused(*written: object) -> bool:
     for cell in written:
         if cell is None or isinstance(cell, int | float):
             continue
-        if _SAYS_REFUSED.search(str(cell)):
+        if _SAYS_REFUSED.search(_DENIED.sub(" ", str(cell))):
             return True
     return False
 

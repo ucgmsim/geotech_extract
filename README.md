@@ -424,11 +424,13 @@ result that the log says was refused is stored with no `n_value`, with
 its count as the log writes it in `main_as_written` (`>50`, `50+`,
 `50/75mm`). The line of the count says so with the words that tell a
 refusal in an AGS file: a `>` or `≥` before a figure that is no
-percentage, a plus after a figure (not between two, which adds increments
-up), blows for a length in millimetres that is not the 300 mm of a main
-drive nor the 450 mm of a whole test (`50/75mm`, `50 for 75 mm`), or a word
-such as `refusal` or `bouncing` (not one that `no`, `not` or `non` denies:
-`no refusal`); and so does a count of 50 or more followed by a slash and a
+percentage (a `>` before no figure is none), a plus after a figure (not
+between two, which adds increments up), blows for a length in millimetres
+that is not the 300 mm of a main drive nor the 450 mm of a whole test
+(`50/75mm`, `50 for 75 mm`), or a word of refusal (`refusal`, `ref`, `N =
+R`) or of bouncing, unless `no`, `not` or `non` stands directly before it
+with spaces, a hyphen or nothing between (`no refusal`, `not bouncing`,
+`non-refusal`); and so does a count of 50 or more followed by a slash and a
 figure below 300 without a unit (`N=50/75`). The test's other lines are
 read only where they hold its blows, its depth or words of a test and
 stand directly above a count given last or directly under a count given
