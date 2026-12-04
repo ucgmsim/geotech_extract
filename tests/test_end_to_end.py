@@ -149,6 +149,31 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stag
     assert _names(layout.spt_results_dir) == ["ags", "complete", "pdf"]
 
 
+@pytest.mark.parametrize("fault", ["a record listed twice", "a record gone"])
+def test_a_catalog_the_index_cannot_be_built_from_is_refused_in_one_line(
+    workspace: Workspace, fault: str
+) -> None:
+    catalog = workspace.root.parent / "inputs" / "catalog.csv.gz"
+    rows = pd.read_csv(catalog)
+    if fault == "a record gone":
+        _gex("index", workspace.root, "--new-location-assignments")
+        rows.iloc[1:].to_csv(catalog, index=False)
+        arguments = ["index", str(workspace.root)]
+        words = "Error: 1 previously indexed nzgd_id values would disappear"
+    else:
+        pd.concat([rows, rows.iloc[:1]]).to_csv(catalog, index=False)
+        arguments = ["index", str(workspace.root), "--new-location-assignments"]
+        words = "Error: catalog has duplicate nzgd_id values"
+
+    refused = runner.invoke(app, arguments)
+
+    # The build says what it is doing until it is refused, in one line.
+    assert refused.exit_code == 1
+    assert isinstance(refused.exception, SystemExit)
+    assert refused.output.splitlines()[-1].startswith(words)
+    assert sum(line.startswith("Error:") for line in refused.output.splitlines()) == 1
+
+
 def test_every_step_can_be_run_again_in_the_same_workspace(
     workspace: Workspace,
 ) -> None:

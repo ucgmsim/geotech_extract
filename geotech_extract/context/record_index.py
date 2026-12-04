@@ -71,11 +71,10 @@ def build_record_index(
     ------
     FileNotFoundError
         If the assignments file is missing.
-    ValueError
-        If the catalog lists a record more than once.
-    RuntimeError
-        If a record of the existing index is missing from the catalog, or an
-        existing location assignment would change.
+    PipelineError
+        If the catalog lists a record more than once, a record of the
+        existing index is missing from the catalog, or an existing location
+        assignment would change.
     """
     catalog = build.load_catalog(catalog_path)
     if not assignments_path.exists():

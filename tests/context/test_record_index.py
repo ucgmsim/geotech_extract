@@ -9,6 +9,7 @@ from geotech_extract.catalog_columns import RAW_CATALOG_COLUMNS
 from geotech_extract.context import build
 from geotech_extract.context.rasters import ModelRasters
 from geotech_extract.context.record_index import build_record_index, write_csv_gz
+from geotech_extract.errors import PipelineError
 from tests.context.synthetic import INSIDE, OUTSIDE, write_boundaries, write_raster
 
 
@@ -265,7 +266,7 @@ def test_a_record_may_not_disappear_from_an_existing_index(inputs: Inputs) -> No
     index_before = inputs.index.read_bytes()
 
     _write_catalog(inputs.catalog, {1: INSIDE})
-    with pytest.raises(RuntimeError, match="would disappear"):
+    with pytest.raises(PipelineError, match="would disappear"):
         inputs.build()
 
     assert inputs.index.read_bytes() == index_before

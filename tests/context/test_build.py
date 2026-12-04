@@ -7,6 +7,7 @@ from shapely.geometry import Polygon
 
 from geotech_extract.catalog_columns import RAW_CATALOG_COLUMNS
 from geotech_extract.context import build
+from geotech_extract.errors import PipelineError
 
 
 def _square(lon0: float, lat0: float, size: float = 1.0) -> Polygon:
@@ -52,7 +53,7 @@ def test_load_catalog_rejects_duplicate_ids(tmp_path):
     """Duplicate Id values in the catalog abort the build."""
     path = tmp_path / "cat.csv.gz"
     pd.DataFrame({"Id": [1, 1], "Type": ["SCP", "SCP"]}).to_csv(path, index=False)
-    with pytest.raises(ValueError, match="duplicate"):
+    with pytest.raises(PipelineError, match="^catalog has duplicate nzgd_id values"):
         build.load_catalog(path)
 
 
@@ -144,8 +145,39 @@ def test_a_record_with_no_place_either_way_is_named_and_left(northing_easting):
 def test_check_id_superset():
     """A disappearing ID raises; pure additions pass."""
     build.check_id_superset(pd.Series([1, 2]), pd.Series([1, 2, 3]))
-    with pytest.raises(RuntimeError, match="disappear"):
+    with pytest.raises(
+        PipelineError,
+        match=r"^1 previously indexed nzgd_id values would disappear \(preservation",
+    ):
         build.check_id_superset(pd.Series([1, 2]), pd.Series([1, 3]))
+
+
+def test_a_sidecar_row_that_would_change_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The classifier is made to give a located record another place."""
+    district_gdf, suburbs_gdf = _toy_gdfs()
+    sidecar = pd.DataFrame(
+        {
+            "nzgd_id": [1],
+            "region": ["ManualRegion"],
+            "district": ["ManualDistrict"],
+            "city": ["ManualCity"],
+            "suburb": ["ManualSuburb"],
+        }
+    )
+    classify = build.classify_locations
+
+    def also_the_located(
+        to_classify: pd.DataFrame, *boundaries: gpd.GeoDataFrame
+    ) -> pd.DataFrame:
+        located = _catalog([1])[["nzgd_id", "Latitude", "Longitude"]]
+        return classify(pd.concat([located, to_classify]), *boundaries)
+
+    monkeypatch.setattr(build, "classify_locations", also_the_located)
+
+    with pytest.raises(PipelineError, match="^append-only violation"):
+        build.update_sidecar(sidecar, _catalog([1, 2]), district_gdf, suburbs_gdf)
 
 
 def test_update_sidecar_appends_only_missing_ids():

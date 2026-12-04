@@ -14,6 +14,7 @@ from geotech_extract.context.location import (
     classify_locations,
 )
 from geotech_extract.context.rasters import MODEL_COLUMNS
+from geotech_extract.errors import PipelineError
 
 NZTM_COLUMNS = ["nztm_y", "nztm_x"]
 # Where the latitude and longitude of a record came from: the catalog's own, or
@@ -42,7 +43,7 @@ def load_catalog(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, low_memory=False).rename(columns={"Id": "nzgd_id"})
     duplicates = sorted(df.loc[df["nzgd_id"].duplicated(), "nzgd_id"].unique())
     if duplicates:
-        raise ValueError(f"catalog has duplicate nzgd_id values: {duplicates[:20]}")
+        raise PipelineError(f"catalog has duplicate nzgd_id values: {duplicates[:20]}")
     return df
 
 
@@ -166,7 +167,7 @@ def update_sidecar(
     before = located.sort_values("nzgd_id").reset_index(drop=True)
     after = combined[combined["nzgd_id"].isin(before["nzgd_id"])].reset_index(drop=True)
     if not after.equals(before):
-        raise RuntimeError("append-only violation: an existing sidecar row changed")
+        raise PipelineError("append-only violation: an existing sidecar row changed")
     return combined, new_rows
 
 
@@ -174,7 +175,7 @@ def check_id_superset(old_ids: pd.Series, new_ids: pd.Series) -> None:
     """Raise if any previously indexed ID would disappear from the new index."""
     missing = sorted(set(old_ids) - set(new_ids))
     if missing:
-        raise RuntimeError(
+        raise PipelineError(
             f"{len(missing)} previously indexed nzgd_id values would disappear "
             f"(preservation invariant violated): {missing[:20]}"
         )

@@ -580,6 +580,10 @@ Changes that alter what the package produces or how it is used.
 - `gex extract --workers N` reaches the borehole stage: its miners of AGS
   and of PDF files took one worker process for each processor whatever the
   option said. Without the option each keeps its own number, as before.
+- `gex index` refuses a catalog that lists a record twice, a catalog that
+  lacks a record of the index it would replace, and a location assignment
+  that would change, in one line that starts with `Error:`, as it refuses
+  everything else: it showed a traceback. The words are the same.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get
