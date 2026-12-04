@@ -345,15 +345,26 @@ from its increments (`reason`), the totals of the file (`ISPT_MAIN_in_file`,
 their increments in any other way are stored as the file gives them: there
 are files whose increments are wrong and whose totals are right.
 
+An SPT row of an AGS file is a test where it gives a total (`ISPT_MAIN` or
+`ISPT_NVAL`), the blows of its increments or a reported result
+(`ISPT_REP`); a row that gives none of these is not stored.
+
 In the database an SPT test (`spt_test`) has the count to use in `n_value`:
 the blows of a complete main drive of 300 mm where the file gives its blows
-by increment, else the total the file gives. It is empty where the file
-says or shows that the test was refused, and `refusal` then says where (`in
-the seating drive`, `in the main drive`, or `reported` where only the
-file's words say so). A total of 50 or more that comes with no word of
-refusal is kept as it is written. What the file wrote is beside them
-(`main_as_written`, `nval_as_written`, `reported_as_written`), with the
-blows and the penetration of the main drive where the increments give them.
+by increment, else the total the file gives. Where an AGS file gives no
+total, it is the blows of the main drive of a reported result that is
+wholly the blows of the test's increments: six figures parted by slashes
+and commas (`2/3//4/5/6/7,`, `2,3,4,5,6,7,N=22`), or a seating drive in one
+figure and four (`1//2/3/4/5 N=14`), perhaps with the N value they come to,
+which must be theirs, and a note of the rods' weight; the last four are the
+main drive. A reported result written otherwise gives no number. `n_value`
+is empty where the file says or shows that the test was refused, and
+`refusal` then says where (`in the seating drive`, `in the main drive`, or
+`reported` where only the file's words say so). A total of 50 or more that
+comes with no word of refusal is kept as it is written. What the file wrote
+is beside them (`main_as_written`, `nval_as_written`, `reported_as_written`),
+with the blows and the penetration of the main drive where the increments
+give them.
 
 Boreholes that have only PDF files get no groundwater depth. Every PDF file
 of a record is mined: the form of a file's name tells nothing of what it

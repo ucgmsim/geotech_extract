@@ -1088,7 +1088,7 @@ def process_borehole(
         spt_table["energy_ratio_percent"] = ratios.where(ratios.between(low, high))
 
     # Check if any meaningful data was extracted
-    # A table that gave no SPT results was emptied above: what is left holds
+    # Rows that gave no SPT result were left out above: what is left holds
     # the tests of the borehole, with or without a number.
     has_spt_data = not spt_table.empty
 
@@ -1245,9 +1245,10 @@ def _spt_table(
     -------
     tuple[pd.DataFrame, list[dict[str, Any]]]
         The SPTs with the kept columns, given their totals by their
-        increments (see :func:`_with_counts_from_increments`); empty, with a
-        warning, where no test gives a total. Then the rows of the report
-        of the tests read from their increments.
+        increments (see :func:`_with_counts_from_increments`): each test
+        that gives a total, the blows of its increments or a reported
+        result; empty, with a warning, where no test does. Then the rows of
+        the report of the tests read from their increments.
     """
     # Initialize SPT table with empty DataFrame
     spt_table = pd.DataFrame(columns=desired_ispt_columns)
@@ -1261,23 +1262,24 @@ def _spt_table(
         spt_table = ispt_df.rename(columns={"ISPT_TOP": "Depth"}).reindex(
             columns=desired_ispt_columns, fill_value=pd.NA
         )
-        # A table whose tests give no totals holds no SPT results: a column
-        # of totals the file lacks gives none, as one it leaves empty does.
-        # Tests whose totals were not taken (the 0 of a test that was
-        # refused) are still tests of the borehole, and are stored without a
-        # number; so are the tests that report their result in a file that
-        # lacks a column of totals.
-        totals_not_taken = any(
-            row["ISPT_MAIN_in_file"] is not None for row in increment_rows
+        # A test is a test of the borehole where the file gives it a total
+        # (ISPT_MAIN or ISPT_NVAL, taken or not), the blows of its increments
+        # or a reported result; a row that gives none of these holds no SPT
+        # result, whether the file leaves its columns empty or lacks them.
+        gives_something = (
+            spt_table[
+                [
+                    "main_as_written",
+                    "nval_as_written",
+                    "reported_as_written",
+                    "increment_blows",
+                ]
+            ]
+            .notna()
+            .any(axis="columns")
         )
-        lacks_a_column = spt_table[["ISPT_MAIN", "ISPT_NVAL"]].isna().all().any()
-        reports_a_result = spt_table["ISPT_REP"].map(_cell_as_written).notna().any()
-        if (
-            spt_table["ISPT_MAIN"].fillna("").eq("").all()
-            and spt_table["ISPT_NVAL"].fillna("").eq("").all()
-            and not totals_not_taken
-            and not (lacks_a_column and reports_a_result)
-        ):
+        spt_table = spt_table[gives_something].copy()
+        if spt_table.empty:
             spt_table = pd.DataFrame(columns=desired_ispt_columns)
             warnings.warn(
                 f"No SPT ISPT_MAIN or ISPT_NVAL values found in {report}, creating empty SPT measurements"

@@ -187,6 +187,52 @@ def test_the_main_total_holds_where_the_two_totals_differ() -> None:
     assert reconcile(30, 40, "40", None, None) == Count(30, None)
 
 
+@pytest.mark.parametrize(
+    ("reported", "n_value"),
+    [
+        ("2/3//4/5/6/7,", 22),
+        ("2/3//,4/5/6/7,", 22),
+        ("2/3/4,5/6/7,N=22", 22),
+        ("2,3,4,5,6,7 N=22", 22),
+        ("2/3//4/5,/6/7, N = 22", 22),
+        ("1//2/3/4/5 N-14", 14),
+        ("0//1/1/2/2 N=6 (rod weight)", 6),
+    ],
+)
+def test_without_a_total_a_reported_result_of_six_increments_is_the_n_value(
+    reported: str, n_value: int
+) -> None:
+    # The blows of two increments of seating (or of a seating drive in one
+    # figure) and of four of the main drive, each of 75 mm, as six
+    # increments without penetrations are read; an N value it states must
+    # be theirs.
+    assert reconcile(None, None, reported, None, None) == Count(n_value, None)
+    assert reconcile("", float("nan"), reported, None, None) == Count(n_value, None)
+
+
+@pytest.mark.parametrize(
+    "reported",
+    [
+        "2/3//4/5/6/7,N=21",  # the N value stated is not the increments'
+        "3/4/5/6/7",  # five increments, the seating drive not told
+        "2/3//4/5/6",
+        "N=22",  # no increments
+        "2/3//4/5/6/7 (driven twice)",
+        "2/3//4/5/6/60",  # more blows in an increment than a refusal
+        "see the remarks",
+    ],
+)
+def test_without_a_total_a_reported_result_of_another_form_gives_no_n_value(
+    reported: str,
+) -> None:
+    assert reconcile(None, None, reported, None, None) == Count(None, None)
+
+
+def test_a_reported_result_does_not_stand_against_a_total() -> None:
+    assert reconcile(None, 14, "2/3//4/5/6/7,", None, None) == Count(14, None)
+    assert reconcile("12.5", None, "2/3//4/5/6/7,", None, None) == Count(None, None)
+
+
 def test_a_count_from_a_pdf_is_the_n_value() -> None:
     assert reconcile(23, None, None, None, None) == Count(23, None)
 

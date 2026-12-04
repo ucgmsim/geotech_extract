@@ -533,6 +533,36 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The SPT rows of an AGS file are kept or left out one by one: a row is a
+  test where it gives a total (`ISPT_MAIN` or `ISPT_NVAL`, taken or not),
+  the blows of its increments or a reported result (`ISPT_REP`), and a row
+  that gives none of these is not stored, whether the file leaves its
+  columns of totals empty or lacks them. A table none of whose tests gave
+  a total was left out whole where its columns were there and empty, with
+  the reported results and the increments in it, and kept whole, empty
+  rows and all, where a column was missing. And where a test gives no
+  total, its `n_value` is now read from a reported result that is wholly
+  the blows of its increments: six figures parted by slashes and commas
+  (`2/3//4/5/6/7,`, `2,3,4,5,6,7,N=22`) or a seating drive in one figure
+  and four (`1//2/3/4/5 N=14`), perhaps with the N value they come to and
+  a note of the rods' weight, read as six increments of 75 mm are (the
+  last four are the main drive); where the result states an N value that
+  is not theirs, has an increment of more than 50 blows or is written
+  otherwise, the test has no `n_value` and keeps its words in
+  `reported_as_written`. On the mirror's AGS files, the 42 files whose
+  tables were left out give 307 tests in 35 boreholes: 217 with an
+  `n_value` from their reported result (169 within 0.2 m of a test of the
+  record's PDF log, all with the same N value), 48 refused by the words of
+  their reported result, 32 refused in the seating drive by their
+  increments, 10 with no `n_value`. Two more boreholes (35585, 35590),
+  whose one test has no depth, now have an AGS reading with nothing the
+  database can place. Elsewhere, 96 rows that give nothing, in 41
+  boreholes, are no longer stored as tests, and 17 tests in 7 boreholes
+  that give no total gain an `n_value` from their reported result (14 of
+  them beside a test of the PDF log with the same N value). Every test
+  that has a total keeps its count. As the curation takes a borehole's
+  tests from its AGS reading where that has any, 34 of those 35 boreholes,
+  which have a PDF log with tests, now take their tests from the AGS file.
 - A soil type in capitals that is joined to the word beside it by a sign is
   read, as one between spaces is: by a slash (`SILT/CLAY`), a hyphen or
   dash (`CLAY-SILT`, `TOPSOIL- `), a comma, stop, colon or semicolon with
@@ -642,11 +672,9 @@ Changes that alter what the package produces or how it is used.
   was stored as a test with nothing in it. On the mirror, 520 such tests of
   17 boreholes are no longer stored (records 26695 to 26698, 38370 to
   38378, 127861, 127862, 127924 and 143906): those boreholes keep their
-  soil layers, density terms, water readings and hammer efficiency. As
-  before, a table whose file lacks a column of totals is kept whole where
-  one of its tests reports its result (`ISPT_REP`), and so is a table one
-  of whose tests has a total in the file that was not taken (such as the 0
-  of a refused test).
+  soil layers, density terms, water readings and hammer efficiency. (The
+  rule is now one a test at a time: see the entry above on the tests of a
+  table that gives no total.)
 - A continuation line of an AGS 3 file (`<CONT>`) is joined to the row of
   data it continues: each of its cells is added, as written, to the end of
   the cell of the same heading in that row (the files break a line where

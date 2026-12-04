@@ -693,7 +693,10 @@ _SPT_TEST = Table(
             "n_value",
             "The N value: the blows of a complete main drive of 300 mm where the "
             "file gives its blows by increment; else the total the file gives "
-            "(ISPT_MAIN, else ISPT_NVAL, of an AGS file; the one count of a PDF). "
+            "(ISPT_MAIN, else ISPT_NVAL, of an AGS file; the one count of a PDF); "
+            "where an AGS file gives no total, the blows of the main drive of a "
+            "reported result (ISPT_REP) that is wholly the blows of the test's "
+            "increments (2/3//4/5/6/7, N=22). "
             "A total of 50 or more that comes with no word of refusal is kept as "
             "it is written: it may be the count of a drive that was stopped at 50 "
             "blows. Empty where the file says or shows that the test was refused, "

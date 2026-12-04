@@ -32,6 +32,20 @@ _SAYS_REFUSED = re.compile(
 increments up), and blows given for a length in millimetres that is not the
 300 mm of a whole main drive nor the 450 mm of a whole test."""
 
+_INCREMENTS_REPORTED = re.compile(
+    r"\s*(?P<blows>\d+(?:\s*[/,]+\s*\d+)*)\s*,?"
+    r"\s*(?:N\s*[=-]\s*(?P<n_value>\d+)\s*)?"
+    r"(?:\(\s*rods?\s+weight\s*\)\s*)?",
+    re.IGNORECASE,
+)
+"""A reported result that gives a test by the blows of its increments, and
+nothing else: figures parted by slashes and commas (``2/3//4/5/6/7,``,
+``2,3,4,5,6,7``), then perhaps the N value they come to (``N=22``,
+``N-22``) and a note that the sampler went under the weight of the rods."""
+_SEATING_IN_ONE_FIGURE = re.compile(r"\s*\d+\s*//")
+"""A seating drive written as one figure, parted from the main drive by two
+slashes (``1//2/3/4/5``)."""
+
 
 @dataclass(frozen=True)
 class Count:
@@ -96,6 +110,61 @@ def says_refused(text: str) -> bool:
         takes for a refusal.
     """
     return _SAYS_REFUSED.search(text) is not None
+
+
+def _given(value: object) -> bool:
+    """Say whether a cell holds anything.
+
+    Parameters
+    ----------
+    value : object
+        A total as the miner holds it.
+
+    Returns
+    -------
+    bool
+        False for nothing, a missing number and empty text.
+    """
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return False
+    return bool(str(value).strip())
+
+
+def _reported_n_value(reported: object) -> int | None:
+    """Read the N value from a reported result that gives the increments.
+
+    Parameters
+    ----------
+    reported : object
+        What the file reports in words.
+
+    Returns
+    -------
+    int or None
+        The blows of the main drive, where the result is wholly the blows of
+        six increments (two of seating and four of the main drive, read as
+        six increments without penetrations are: see
+        :func:`geotech_extract.borehole.increments.read_drive`) or of a
+        seating drive in one figure and four increments, and, if it states
+        an N value, that is theirs. None for any other result.
+    """
+    if not isinstance(reported, str):
+        return None
+    form = _INCREMENTS_REPORTED.fullmatch(reported)
+    if form is None:
+        return None
+    blows = re.findall(r"\d+", form["blows"])
+    if len(blows) == 6:
+        drive = increments.read_drive(blows, ())
+    elif len(blows) == 5 and _SEATING_IN_ONE_FIGURE.match(form["blows"]):
+        drive = increments.read_drive(blows, (150, 75, 75, 75, 75))
+    else:
+        return None
+    if drive is None or drive.n_value is None:
+        return None
+    if form["n_value"] is not None and int(form["n_value"]) != drive.n_value:
+        return None
+    return drive.n_value
 
 
 def _says_refused(*written: object) -> bool:
@@ -165,7 +234,10 @@ def reconcile(
         - Without increments that can be read: a refusal that the words
           tell (those of the report, or a total that is words), and not
           where; otherwise the blows of the main drive, or the N value
-          where the file gives no blows.
+          where the file gives no blows. Where the file gives neither,
+          the N value of a reported result that is wholly the blows of the
+          test's increments (see :func:`_reported_n_value`); none for a
+          result of any other form.
 
         Wherever a total is taken, blows of 0 beside a positive N value
         give way to the N value.
@@ -208,4 +280,6 @@ def reconcile(
         return Count(total, None)
     if words:
         return Count(None, shape.REPORTED)
+    if not (_given(main) or _given(nval)):
+        return Count(_reported_n_value(reported), None)
     return Count(total, None)

@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from geotech_extract.borehole import increments, miner, results
+from geotech_extract.borehole import ags_miner, increments, miner, results
 from geotech_extract.borehole.report import SPTReport
 from geotech_extract.config import load_defaults
 from geotech_extract.db import boreholes, schema, shape
@@ -243,6 +243,74 @@ def test_a_refusal_that_a_pdf_log_prints_is_no_n_value(
         (4.0, None, "reported", "50/75mm"),
         (5.0, None, "reported", "25+"),
         (6.0, None, "reported", "60/40"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "totals",
+    [("ISPT_MAIN", "ISPT_NVAL"), ()],
+    ids=["empty columns of totals", "no columns of totals"],
+)
+def test_the_tests_of_a_file_without_totals_are_stored_one_by_one(
+    workspace: Workspace, tmp_path: Path, totals: tuple[str, ...]
+) -> None:
+    # A file that gives no total for any test of the borehole, whether its
+    # columns of totals are there and empty or not there at all. Each test
+    # that reports its result, or gives the blows of its increments, is a
+    # test; one that gives nothing is not.
+    columns = (
+        "ISPT_TOP", *totals, "ISPT_REP",
+        *(f"ISPT_INC{place}" for place in range(1, 7)),
+        *(f"ISPT_PEN{place}" for place in range(1, 7)),
+    )  # fmt: skip
+    blank = [""] * len(totals)
+    tests = (
+        ("1.50", *blank, "2/3//4/5/6/7,N=22", *[""] * 12),
+        ("3.00", *blank, "1,2,3,4,5,6", *[""] * 12),
+        ("4.50", *blank, "0//1/1/2/2 N=6 (rod weight)", *[""] * 12),
+        ("6.00", *blank, "", *[""] * 12),
+        ("7.50", *blank, "12//25 for 40mm N=50+", *[""] * 12),
+        ("9.00", *blank, "", "20", "30", *[""] * 4, "75", "75", *[""] * 4),
+        ("10.50", *blank, "see the remarks", *[""] * 12),
+        ("12.00", *blank, "2/3//4/5/6/7,N=21", *[""] * 12),
+    )
+    lines = (
+        '"GROUP","ISPT"',
+        ",".join(f'"{cell}"' for cell in ("HEADING", "LOCA_ID", *columns)),
+        ",".join(f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * (len(columns) - 1))),
+        ",".join(
+            f'"{cell}"' for cell in ("TYPE", "ID", "2DP", *["X"] * (len(columns) - 1))
+        ),
+        *(",".join(f'"{cell}"' for cell in ("DATA", "BH01", *test)) for test in tests),
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file, "Site A [BH01]")],
+        workspace.results,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        borehole_parameters(load_defaults()["parameters"]),
+    )
+
+    connection, _ = workspace.load()
+
+    # The N value of a reported result that gives the test by its six
+    # increments (or a seating drive in one figure and four), and agrees
+    # with the N value it states; none where it disagrees or is not read.
+    assert connection.execute(
+        "select depth_m, n_value, refusal, reported_as_written from spt_test"
+        " order by test_number"
+    ).fetchall() == [
+        (1.5, 22, None, "2/3//4/5/6/7,N=22"),
+        (3.0, 18, None, "1,2,3,4,5,6"),
+        (4.5, 6, None, "0//1/1/2/2 N=6 (rod weight)"),
+        (7.5, None, "reported", "12//25 for 40mm N=50+"),
+        (9.0, None, "in the seating drive", None),
+        (10.5, None, None, "see the remarks"),
+        (12.0, None, None, "2/3//4/5/6/7,N=21"),
     ]
 
 
