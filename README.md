@@ -832,7 +832,11 @@ A run carries its plan out in three phases after the plan:
 
 A record's folder holds the files NZGD lists for that record, and the
 store knows each by its record and its file id: a file that NZGD lists
-under two records is held twice, a copy in each record's folder. A file is
+under two records is held twice, a copy in each record's folder. A file id
+that NZGD lists more than once for one record is one file, held while any
+of its entries is not flagged deleted; the first such entry gives its
+name, time and size (where every entry is live, its first entry, in the
+order NZGD gives them). A file is
 stored under the name NZGD lists, keeping its letters, digits, spaces,
 `-`, `_` and `.`; a second file of one name (letter case aside) gets the
 first eight characters of its id before its extension. A name that leaves

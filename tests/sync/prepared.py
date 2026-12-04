@@ -185,8 +185,9 @@ def hold(
     """Know records as listed, and their files as held under their stored names.
 
     Each record is known as ``LISTED`` with its type and fields; each of its
-    files (one entry an id, the first; none flagged deleted) as held, with
-    its listed name, size and time, under the name ``stored_names`` gives it.
+    files (one entry an id, the one that stands for it,
+    ``model.entries_by_id``; none flagged deleted) as held, with its listed
+    name, size and time, under the name ``stored_names`` gives it.
     With ``mirror``, each file is written at ``mirror/<record>/<stored
     name>``. ``run_id`` is the records' first and last run seen.
     """
@@ -198,9 +199,7 @@ def hold(
             fields=dict(listed.fields),
             seen_run=run_id,
         )
-        first: dict[str, ListedFile] = {}
-        for entry in listed.files:
-            first.setdefault(entry.file_id, entry)
+        first = model.entries_by_id(listed.files)
         kept = [entry for entry in first.values() if not entry.is_deleted]
         for file_id, name in stored_names(kept, {}).items():
             entry = first[file_id]

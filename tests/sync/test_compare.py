@@ -763,7 +763,7 @@ def test_a_held_file_lost_and_no_longer_wanted_is_marked(
     ]
 
 
-def test_the_first_entry_of_an_id_listed_twice_decides(
+def test_the_first_live_entry_of_an_id_listed_twice_decides(
     store: Store, mirror: Path
 ) -> None:
     run_id = begin_run(store)
@@ -776,12 +776,92 @@ def test_the_first_entry_of_an_id_listed_twice_decides(
             listed_file(B, "first.pdf"),
             listed_file(A, "a again.pdf"),
             listed_file(B, "second.pdf"),
+            listed_file(C, "c.pdf", is_deleted=True),
+            listed_file(C, "c again.pdf", is_deleted=True),
         ),
     )
+    # A is live by its second entry; C, flagged deleted in both, is not.
     assert _compare(store, run_id, mirror) == [
+        _fetch(1, A, "a again.pdf", c.NEW_FILE),
         _fetch(1, B, "first.pdf", c.NEW_FILE),
         _mark(1, c.NEW_RECORD),
     ]
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [("a.pdf", True), ("a.pdf", False)],
+        [("a.pdf", False), ("a.pdf", True)],
+        [("other.pdf", True), ("a.pdf", False), ("third.pdf", True)],
+    ],
+    ids=["deleted first", "deleted second", "between two deleted"],
+)
+def test_a_held_file_listed_live_by_any_entry_is_not_taken_out(
+    store: Store, mirror: Path, entries: list[tuple[str, bool]]
+) -> None:
+    run_id = begin_run(store)
+    hold(store, listed_record(1, listed_file(A, "a.pdf")), mirror=mirror)
+    listed = [listed_file(A, name, is_deleted=gone) for name, gone in entries]
+    add_listing(store, run_id, listed_record(1, *listed))
+    assert _compare(store, run_id, mirror) == []
+
+
+def test_a_held_file_flagged_deleted_by_every_entry_is_archived(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    hold(store, listed_record(1, listed_file(A, "a.pdf")), mirror=mirror)
+    add_listing(
+        store,
+        run_id,
+        listed_record(
+            1,
+            listed_file(A, "a.pdf", is_deleted=True),
+            listed_file(A, "b.pdf", is_deleted=True),
+        ),
+    )
+    assert _compare(store, run_id, mirror) == [
+        _archive(1, A, "1/a.pdf", c.FLAGGED_DELETED)
+    ]
+
+
+def test_a_held_file_takes_the_time_and_size_of_its_first_live_entry(
+    store: Store, mirror: Path
+) -> None:
+    run_id = begin_run(store)
+    hold(store, listed_record(1, listed_file(A, "a.pdf")), mirror=mirror)
+    add_listing(
+        store,
+        run_id,
+        listed_record(
+            1,
+            listed_file(A, "a.pdf", is_deleted=True, size=1, last_modified_on="x"),
+            listed_file(A, "a.pdf"),
+            listed_file(A, "a.pdf", size=2, last_modified_on="y"),
+        ),
+    )
+    assert _compare(store, run_id, mirror) == []
+
+
+@pytest.mark.parametrize("count", [2, 3, 6])
+def test_an_id_listed_live_under_several_names_keeps_the_name_it_is_held_under(
+    store: Store, mirror: Path, count: int
+) -> None:
+    # The form of the 56 file ids of the real listing listed under two names
+    # or more, every entry live, in the order the server gave twice.
+    names = [f"name {k}.pdf" for k in range(count)]
+    listed = listed_record(
+        1, listed_file(B, "b.pdf"), *(listed_file(A, name) for name in names)
+    )
+    hold(store, listed, mirror=mirror)
+    assert sorted(path.name for path in (mirror / "1").iterdir()) == [
+        "b.pdf",
+        "name 0.pdf",
+    ]
+    run_id = begin_run(store)
+    add_listing(store, run_id, listed)
+    assert _compare(store, run_id, mirror) == []
 
 
 def test_an_unknown_file_at_a_fetch_target_is_archived(

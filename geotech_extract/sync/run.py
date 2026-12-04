@@ -731,9 +731,10 @@ def _bytes_to_fetch(store: Store, run_id: int, actions: Sequence[Action]) -> int
     Returns
     -------
     int
-        The sum of the sizes, by each file's first entry in its record's
-        list (a file id that two records list is fetched for each, and
-        counts for each); a size the listing does not give counts 0.
+        The sum of the sizes, by the entry that stands for each file's id in
+        its record's list (``model.entries_by_id``; a file id that two
+        records list is fetched for each, and counts for each); a size the
+        listing does not give counts 0.
     """
     fetched = {
         (action.record_id, action.file_id)
@@ -742,8 +743,8 @@ def _bytes_to_fetch(store: Store, run_id: int, actions: Sequence[Action]) -> int
     }
     sizes: dict[tuple[int, str], int] = {}
     for listed in store.listed_records(run_id):
-        for entry in listed.files:
-            key = (listed.record_id, entry.file_id)
+        for file_id, entry in model.entries_by_id(listed.files).items():
+            key = (listed.record_id, file_id)
             if key in fetched:
-                sizes.setdefault(key, entry.size or 0)
+                sizes[key] = entry.size or 0
     return sum(sizes.values())

@@ -6,7 +6,7 @@ status, a kind of action, a kind of run or a phase can be are the constants
 below; the store's tables refuse any other.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 LISTED = "listed"
@@ -359,6 +359,34 @@ def adoption_left(version: str) -> str:
         f" geotech_extract {version}; that command has been removed (CHANGELOG.md,"
         " under Removed, says where to find the last version that had it)"
     )
+
+
+def entries_by_id(files: Iterable[ListedFile]) -> dict[str, ListedFile]:
+    """Give the entry that stands for each file id of a record's list.
+
+    A record may list one id in two entries or more. The id is live if any
+    of its entries is not flagged deleted: its first such entry stands for
+    it, and gives its name, size, times and flag. An id whose every entry is
+    flagged deleted is flagged deleted, and its first entry stands for it.
+    Where every entry of an id is live, its first stands, as it always did.
+
+    Parameters
+    ----------
+    files : Iterable[ListedFile]
+        A record's files, in the order listed.
+
+    Returns
+    -------
+    dict[str, ListedFile]
+        Each id's entry, by id, in the order those entries are listed.
+    """
+    standing: dict[str, tuple[int, ListedFile]] = {}
+    for position, entry in enumerate(files):
+        found = standing.get(entry.file_id)
+        if found is None or (found[1].is_deleted and not entry.is_deleted):
+            standing[entry.file_id] = (position, entry)
+    ordered = sorted(standing.items(), key=lambda item: item[1][0])
+    return {file_id: entry for file_id, (_, entry) in ordered}
 
 
 def action_key(action: Action) -> tuple[int, int, str, str, str]:

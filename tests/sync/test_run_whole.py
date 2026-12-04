@@ -2181,6 +2181,70 @@ def test_a_field_changed_only_as_json_is_written_once_and_planned_no_more(
         assert site.actions() == []
 
 
+# The forms of the real listing (the round's measurement of 4 December): 59 file
+# ids listed twice or more within a record, every entry live, 56 of them under
+# two names or more, 67 with two texts of time (two instants); and times
+# written with a Z and 3 to 7 fraction digits, or +12:00 and 0 to 3.
+
+_FORMS = {
+    1: [
+        (11, "one.pdf", "2024-10-19T04:56:31.1234567Z"),
+        (11, "two.pdf", "2024-10-20T04:56:31.7654321Z"),
+        (12, "lone.pdf", "2011-06-01T12:00:00.123+12:00"),
+    ],
+    2: [
+        (21, "a.pdf", "2024-10-19T04:56:31.123456Z"),
+        (21, "b.pdf", "2024-10-19T04:56:31.12345Z"),
+        (21, "c.pdf", "2024-10-19T04:56:31.1234Z"),
+        (22, "z.pdf", "2011-06-01T12:00:00.12+12:00"),
+    ],
+    3: [(31, f"part {k}.pdf", "2011-06-01T12:00:00.1+12:00") for k in range(6)]
+    + [(32, "x.pdf", "2011-06-01T12:00:00+12:00")],
+    4: [(41, "same.pdf", "2024-10-19T04:56:31.123Z")] * 2,
+}
+"""Records with their entries: file number, name, LastModifiedOn."""
+
+
+def _lists_forms(site: Site) -> None:
+    """List the records of :data:`_FORMS`, their blobs put."""
+    for record_id, entries in _FORMS.items():
+        rows = []
+        for number, name, time in entries:
+            data = content(number)
+            rows.append(
+                file_entry(
+                    file_id(number), name, FileSize=len(data), LastModifiedOn=time
+                )
+            )
+            site.files.put(record_id, file_id(number), data)
+        site.nzgd.records.append(record(record_id, "CPT", files=rows))
+
+
+def test_the_forms_of_the_real_listing_are_fetched_once_and_then_plan_nothing(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _lists_forms(site)
+    site.run()
+    held = _tree(site.layout.mirror)
+    assert sorted(held) == [
+        "1/lone.pdf",
+        "1/one.pdf",
+        "2/a.pdf",
+        "2/z.pdf",
+        "3/part 0.pdf",
+        "3/x.pdf",
+        "4/same.pdf",
+    ]
+
+    for _ in range(2):
+        site.time.now += 3600
+        site.run()
+        assert site.actions() == []
+        assert _tree(site.layout.mirror) == held
+    assert [phase for _, phase, _ in site.runs()] == [model.DONE] * 3
+
+
 # What a run's report says while it lists and plans (the branch review's M-2).
 
 

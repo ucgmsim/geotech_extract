@@ -28,8 +28,9 @@ copy that stays). *No copy* is ``stored_name``, ``place``, ``bytes``,
 ``sha256``, ``etag``, ``fetched_at``, ``origin``, ``held_modified_at`` and
 ``checked_at`` all None. A file's *listed columns* are ``listed_name``,
 ``original_name``, ``listed_size``, ``created_on``, ``last_modified_on`` and
-``is_deleted``, from the first entry of its id in its record's list, and
-``listed`` True.
+``is_deleted``, from the entry that stands for its id in its record's list
+(``model.entries_by_id``: its first entry not flagged deleted, else its
+first), and ``listed`` True.
 
 **The record.** Listed: ``LISTED``, its type and fields as listed,
 ``created_at`` its ``CreatedOn`` in UTC
@@ -47,8 +48,8 @@ every record of the run's listing.
 **The files of a record listed and of one of the run's types**: one row an
 id that is listed or has a row.
 
-- Listed, not flagged deleted (by its first entry): its listed columns, and
-  its copy by the first rule that holds:
+- Listed, not flagged deleted (by the entry that stands for it): its listed
+  columns, and its copy by the first rule that holds:
 
   1. a FETCH carried out: ``HELD`` at its target (``stored_name`` the
      target's last part), ``bytes``, ``sha256`` and ``etag`` those of the
@@ -346,7 +347,7 @@ def _as_listed(row: KnownFile, entry: ListedFile) -> KnownFile:
     row : KnownFile
         The row.
     entry : ListedFile
-        The first entry of its id in its record's list.
+        The entry that stands for its id in its record's list.
 
     Returns
     -------
@@ -373,7 +374,7 @@ def _new_row(record_id: int, entry: ListedFile) -> KnownFile:
     record_id : int
         Its record.
     entry : ListedFile
-        The first entry of its id in the record's list.
+        The entry that stands for its id in the record's list.
 
     Returns
     -------
@@ -418,7 +419,7 @@ def _listed_file(
     record_id : int
         Its record, listed and of one of the run's types.
     entry : ListedFile
-        The first entry of its id in the record's list.
+        The entry that stands for its id in the record's list.
     row : KnownFile or None
         Its row, if it has one.
     actions : _Actions
@@ -554,9 +555,7 @@ def _listed_files(
         One row an id that is listed (but flagged deleted without a row) or
         has a row.
     """
-    first: dict[str, ListedFile] = {}
-    for entry in listed.files:
-        first.setdefault(entry.file_id, entry)
+    first = model.entries_by_id(listed.files)
     taken: dict[str, str] = {}
     for file_id, actions in of_file.items():
         for kind in (model.RENAME, model.FETCH):

@@ -943,6 +943,22 @@ def test_a_file_id_listed_twice_is_one_row_of_its_first_entry() -> None:
     assert got == (_known(listed), [_fetched_at(_to_fetch(3, first), "first.pdf")])
 
 
+def test_an_id_listed_deleted_then_live_is_one_row_of_its_first_live_entry() -> None:
+    deleted = listed_file(A, "first.pdf", is_deleted=True, size=1)
+    live = listed_file(A, "second.pdf")
+    listed = listed_record(3, deleted, live, listed_file(A, "third.pdf", size=2))
+    actions = _done(_fetch(3, A, "second.pdf", c.NEW_FILE))
+    got = _settled(listed, _known(listed), [], actions, {A: FETCHED})
+    assert got == (_known(listed), [_fetched_at(_to_fetch(3, live), "second.pdf")])
+
+
+def test_a_held_file_listed_deleted_then_live_stays_held_with_its_live_entry() -> None:
+    entry = listed_file(A, "a.pdf")
+    held = _held(3, entry, "a.pdf")
+    listed = listed_record(3, listed_file(A, "a.pdf", is_deleted=True), entry)
+    assert _settled(listed, _known(listed), [held]) == (_known(listed), [held])
+
+
 def test_two_ids_with_one_name_are_two_rows_each_at_its_targets_name() -> None:
     first, second = listed_file(A, "log.pdf"), listed_file(B, "LOG.pdf")
     listed = listed_record(3, second, first)

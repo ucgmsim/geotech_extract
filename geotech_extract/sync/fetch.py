@@ -653,15 +653,15 @@ class _Phase:
         Returns
         -------
         int or None
-            The size of the first entry of its id in its record's list; None
-            if the listing gives none.
+            The size of the entry that stands for its id in its record's list
+            (``model.entries_by_id``); None if the listing gives none.
         """
         if self._sizes is None:
             sizes: dict[tuple[int, str], int | None] = {}
             for listed in self.store.listed_records(self.run.run_id):
                 if listed.record_id in self._records:
-                    for entry in listed.files:
-                        sizes.setdefault((listed.record_id, entry.file_id), entry.size)
+                    for an_id, entry in model.entries_by_id(listed.files).items():
+                        sizes[listed.record_id, an_id] = entry.size
             self._sizes = sizes
         return self._sizes.get((record_id, file_id))
 

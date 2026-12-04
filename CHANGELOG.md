@@ -533,6 +533,15 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `gex sync run` takes a file id that a record lists in two entries or
+  more as one file that is there while any of its entries is not flagged
+  deleted, its name, time and size from the first such entry. It took the
+  id's first entry alone: where that one was flagged deleted and a later
+  one was not, the held copy was archived as `flagged deleted`, or the file
+  never fetched, though NZGD still listed it. Where every entry is live,
+  the first stands, as before, and no held file is renamed; every entry is
+  live in each of the 59 file ids that the listing of 3 December gives more
+  than once within a record (56 of them under two names or more).
 - On a row of a CPT trace whose cone resistance is a placeholder, a sleeve
   friction or a pore pressure of the size of a value of
   `known_missing_value_placeholders` or of its thousandth, either sign, in

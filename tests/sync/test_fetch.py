@@ -639,6 +639,19 @@ def test_an_empty_blobs_listed_size_is_its_first_entrys_and_none_is_no_size(
     ]
 
 
+def test_an_empty_blobs_listed_size_is_its_first_live_entrys(site: Site) -> None:
+    a = site.to_fetch(3, 1, "a.xls", b"", listed_size=55)
+    site.listed[3].insert(0, listed_file(a, "gone.xls", size=0, is_deleted=True))
+    run = site.begin()
+
+    assert site.fetch(run) == 1
+
+    assert site.events() == [
+        (EVENT_FETCHED, 3, a, "0 bytes"),
+        (EVENT_EMPTY, 3, a, "listed as 55 bytes; its blob is empty"),
+    ]
+
+
 # The held files of a record whose links were asked for.
 
 

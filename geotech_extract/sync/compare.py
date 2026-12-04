@@ -33,10 +33,12 @@ For records:
   :data:`RECORD_NO_LONGER_LISTED`, and no MARK of the record, which is known
   as not listed already.
 
-For the files of a listed record of a configured type, one entry an id (the
-first; it also gives the deleted flag), each compared with what is known of
-that id under that record alone (a file id that two records list is two
-files, each with its own copy in its own record's folder):
+For the files of a listed record of a configured type, one entry an id
+(``model.entries_by_id``: its first entry not flagged deleted, which makes
+the id live, else its first, flagged deleted; it gives the name, the time
+and the size), each compared with what is known of that id under that
+record alone (a file id that two records list is two files, each with its
+own copy in its own record's folder):
 
 - an id not known, not flagged deleted: a FETCH, :data:`NEW_FILE`;
 - a copy that stands (below), listed and not flagged deleted: an ARCHIVE of
@@ -286,7 +288,7 @@ def _file_actions(
     record_id : int
         Its record, listed, of a configured type.
     listed : ListedFile
-        The file, its first entry in its record's list.
+        The file, the entry that stands for it in its record's list.
     known : KnownFile or None
         What the store knows of its id under the record, if anything.
     present : Collection[str]
@@ -688,9 +690,7 @@ class _Comparison:
         """
         record_id = listed.record_id
         present = self._present(record_id)
-        first: dict[str, ListedFile] = {}
-        for listed_file in listed.files:
-            first.setdefault(listed_file.file_id, listed_file)
+        first = model.entries_by_id(listed.files)
         copies = self._copies_of.get(record_id, [])
         taken = {
             known.file_id: known.stored_name

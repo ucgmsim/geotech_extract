@@ -279,6 +279,42 @@ def test_a_file_id_listed_by_two_records_is_fetched_and_counted_for_each(
     assert "twice the 1234 bytes it fetches" in _flat(site.report())
 
 
+def test_a_file_id_listed_deleted_then_live_is_fetched_and_counted_by_its_live_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = file_id(77)
+    rows = [
+        record(
+            1, "CPT", files=[file_entry(file_id(1), "made-up a.pdf", FileSize=1000)]
+        ),
+        record(
+            2,
+            "CPT",
+            files=[
+                file_entry(shared, "made-up b.pdf", FileSize=234, IsDeleted=True),
+                file_entry(shared, "made-up b again.pdf", FileSize=5000),
+            ],
+        ),
+    ]
+    site = _site(tmp_path, rows)
+    monkeypatch.setattr(
+        "geotech_extract.sync.run.shutil.disk_usage",
+        lambda _: SimpleNamespace(free=0),
+    )
+
+    site.run()
+
+    assert [
+        (action.kind, action.record_id, action.file_id, action.target)
+        for action in site.plan()
+        if action.kind == model.FETCH
+    ] == [
+        (model.FETCH, 1, file_id(1), "mirror/1/made-up a.pdf"),
+        (model.FETCH, 2, shared, "mirror/2/made-up b again.pdf"),
+    ]
+    assert "twice the 6000 bytes it fetches" in _flat(site.report())
+
+
 def test_a_run_stopped_in_the_listing_is_taken_up_where_it_stopped(
     tmp_path: Path,
 ) -> None:
