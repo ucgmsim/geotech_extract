@@ -616,7 +616,8 @@ _CPT_TRACE_SOURCE = Table(
         _text(
             "judged_conversions",
             "The conversions of unit that the reader judged from the values, "
-            "the file not stating the unit.",
+            "or from the unit of the sleeve friction of the same table, the file "
+            "not stating the unit.",
         ),
         _text(
             "reader_marks",
