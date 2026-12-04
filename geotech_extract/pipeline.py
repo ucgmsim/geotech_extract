@@ -1065,7 +1065,7 @@ def _extract_command(kinds: Collection[str]) -> str:
 
 def _made_together(
     workspace: Workspace, config: RunConfig, rasters: Mapping[str, Path]
-) -> None:
+) -> list[str]:
     """Refuse results that were not made together, as their statements say.
 
     Nothing is written. Each refusal names what is owed: the index and the
@@ -1090,6 +1090,11 @@ def _made_together(
     rasters : Mapping[str, Path]
         The raster of each model named now, by its setting under
         ``[context.models]``.
+
+    Returns
+    -------
+    list[str]
+        The commit each statement names, the index's first.
 
     Raises
     ------
@@ -1194,6 +1199,10 @@ def _made_together(
             f" ({', '.join(names)}): run `{_extract_command(run_with_others)}` to"
             " extract with these, or set them back"
         )
+    return [
+        of_the_index["git_commit"],
+        *(each["git_commit"] for each in of_the_stages.values()),
+    ]
 
 
 def build_databases(
@@ -1208,7 +1217,9 @@ def build_databases(
     The results must have been made together: of the record index that is
     there, of one state of the source, with the settings of the
     configuration and from the rasters it names, as the statements of the
-    index and of the stages say (:func:`_made_together`).
+    index and of the stages say (:func:`_made_together`). Results made by
+    other code than the build's commit are built, and ``build_info.git_commit``
+    says so (``(results not made by this commit)``).
 
     The as-extracted database holds every reading of every file, before
     curation. It is built under a temporary name and takes its place only
@@ -1285,6 +1296,7 @@ def build_databases(
         for name, what in stage.needed:
             _require(getattr(layout, name), what, stage.owed)
 
+    from geotech_extract import provenance
     from geotech_extract.db import assemble, schema, shape, site_context
     from geotech_extract.db.registry import RegistryError
     from geotech_extract.fileio import sha256_file
@@ -1307,7 +1319,7 @@ def build_databases(
             if model.name in rasters
         }
     )
-    _made_together(
+    stated = _made_together(
         workspace,
         config,
         {
@@ -1321,10 +1333,17 @@ def build_databases(
     registry = checked_registry(workspace, config)
 
     made = stamp()
+    # Results made by other code are built, as a rebuild after a fix to one
+    # stage is; but the build must not then claim to be the commit's alone.
+    git_commit = (
+        provenance.with_mark(made.git_commit, provenance.OTHER_RESULTS)
+        if any(provenance.of_other_code(each, made.git_commit) for each in stated)
+        else made.git_commit
+    )
     info = schema.BuildInfo(
         build_id=f"{made.made_at}-{made.git_commit[:7]}",
         package_version=made.package_version,
-        git_commit=made.git_commit,
+        git_commit=git_commit,
         built_at=made.made_at,
         catalog=(
             f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"

@@ -583,6 +583,11 @@ Changes that alter what the package produces or how it is used.
   at the build, not those the results were made with. A workspace indexed
   or extracted by an earlier version is refused: run `gex index`, then
   `gex extract`.
+- A build of results made by another commit than its own, or from a
+  checkout with changes (a stage extracted again after a fix), is built as
+  before, and `build_info.git_commit` follows the build's commit with
+  `(results not made by this commit)`, or `(uncommitted changes; results
+  not made by this commit)`. It named the build's commit alone.
 - `gex sync run` takes a file id that a record lists in two entries or
   more as one file that is there while any of its entries is not flagged
   deleted, its name, time and size from the first such entry. It took the

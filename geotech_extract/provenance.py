@@ -19,6 +19,53 @@ UNKNOWN = "unknown"
 UNCOMMITTED = "uncommitted changes"
 """The mark of a commit whose checkout had changes not committed, in brackets
 after it: the code that ran is not that commit's."""
+OTHER_RESULTS = "results not made by this commit"
+"""The mark of the commit of a build some of whose results (the record index,
+a result of the extraction) were made by another commit, or by a checkout
+with changes."""
+
+
+def of_other_code(stated: str, building: str) -> bool:
+    """Tell whether a step's results were made by other code than a build's commit.
+
+    Parameters
+    ----------
+    stated : str
+        The commit the step stated (:func:`code_commit`).
+    building : str
+        The commit of the build (:func:`code_commit`).
+
+    Returns
+    -------
+    bool
+        True if the step's commit is another than the build's, or its
+        checkout had changes: what ran then is not known to be any commit's.
+        The build's own changes are its own mark.
+    """
+    return stated.endswith(f"({UNCOMMITTED})") or (
+        stated.split(" ")[0] != building.split(" ")[0]
+    )
+
+
+def with_mark(commit: str, mark: str) -> str:
+    """Put a mark after a commit, in its brackets if it has some.
+
+    Parameters
+    ----------
+    commit : str
+        The commit, as :func:`code_commit` gives it.
+    mark : str
+        The mark.
+
+    Returns
+    -------
+    str
+        ``<commit> (<mark>)``, or ``<commit> (<its mark>; <mark>)``.
+    """
+    if commit.endswith(")"):
+        return f"{commit[:-1]}; {mark})"
+    return f"{commit} ({mark})"
+
 
 _ARCHIVE_FILE = ".git_archival.txt"
 _NOT_FILLED_IN = "$Format"

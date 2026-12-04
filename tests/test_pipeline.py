@@ -1497,6 +1497,86 @@ def test_stages_that_read_different_states_of_the_source_are_refused(
     assert not (workspace.root / "state").exists()
 
 
+@pytest.mark.parametrize(
+    ("index", "stages", "building", "stamped"),
+    [
+        ("a" * 40, "a" * 40, "a" * 40, "a" * 40),
+        ("a" * 40, "a" * 40, "b" * 40, f"{'b' * 40} (results not made by this commit)"),
+        ("c" * 40, "a" * 40, "a" * 40, f"{'a' * 40} (results not made by this commit)"),
+        (
+            "a" * 40,
+            "a" * 40,
+            f"{'a' * 40} (uncommitted changes)",
+            f"{'a' * 40} (uncommitted changes)",
+        ),
+        (
+            f"{'a' * 40} (uncommitted changes)",
+            f"{'a' * 40} (uncommitted changes)",
+            f"{'a' * 40} (uncommitted changes)",
+            f"{'a' * 40} (uncommitted changes; results not made by this commit)",
+        ),
+        ("unknown", "unknown", "unknown", "unknown"),
+    ],
+)
+def test_a_build_of_results_made_by_other_code_is_built_and_says_so(
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+    index: str,
+    stages: str,
+    building: str,
+    stamped: str,
+) -> None:
+    """A rebuild after a fix to one stage is so made: it must not claim a clean build."""
+    from geotech_extract import provenance, statements
+
+    layout = _with_the_results_in_place(workspace)
+    for stage, commit in (
+        ("index", index),
+        *((k, stages) for k in pipeline.EXTRACT_KINDS),
+    ):
+        stated = json.loads(layout.statement(stage).read_text())
+        stated["git_commit"] = commit
+        statements.write(layout.statement(stage), stated)
+    monkeypatch.setattr(provenance, "code_commit", lambda: building)
+    given = []
+
+    def assemble(
+        database: Path,
+        registry: Path,
+        inputs: object,
+        info: object,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        given.append(info)
+        raise InputError("stopped here")
+
+    monkeypatch.setattr("geotech_extract.db.assemble.build", assemble)
+
+    with pytest.raises(PipelineError, match="stopped here"):
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    (info,) = given
+    assert info.git_commit == stamped
+    assert info.build_id.endswith(f"-{building[:7]}")
+
+
+def test_the_data_dictionary_says_what_the_mark_of_results_of_other_code_means() -> (
+    None
+):
+    from geotech_extract.db import shape
+
+    (column,) = [
+        column
+        for column in shape.table("build_info").columns
+        if column.name == "git_commit"
+    ]
+    assert "(results not made by this commit)" in column.description
+    assert (
+        "(uncommitted changes; results not made by this commit)" in column.description
+    )
+
+
 # The registry of ids under the root is the source's, shared by every build:
 # one build at a time holds it.
 

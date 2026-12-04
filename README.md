@@ -750,7 +750,9 @@ never their values (extract those stages again, or set the settings back).
 The CPT traces are owed with the supplemental values. So `build_info.settings`
 are the settings the results were made with, `build_info.catalog` names the
 index they were made from, and the site context's `model.raster_file` and
-`raster_sha256` the rasters the index sampled.
+`raster_sha256` the rasters the index sampled. Results made by another
+commit than the build's (a stage extracted again after a fix) are built:
+`build_info.git_commit` then says so.
 
 ## Keeping a mirror of NZGD
 
@@ -1155,7 +1157,13 @@ WHERE table_name = 'spt_test';
 Where the checkout it was built from had changes not committed (to a file
 that git tracks, staged or not), `(uncommitted changes)` follows it: the
 code that ran is not that commit's. `curation_run.git_commit` and the
-`vs30_run.git_commit` of the Vs30 estimates are marked so too.
+`vs30_run.git_commit` of the Vs30 estimates are marked so too. Where the
+record index or a result of the extraction that the build took was made by
+another commit, or from a checkout with changes, as their statements say,
+`(results not made by this commit)` follows the commit of the build; both
+marks together are `(uncommitted changes; results not made by this
+commit)`. The statements in the workspace's `results/statements/` say which
+step was made by which.
 
 A missing value is an empty cell; no number or word stands for it. Depths
 are metres below the ground. A record is known by its `source` and its

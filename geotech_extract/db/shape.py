@@ -1487,7 +1487,11 @@ _BUILD_INFO = Table(
             "git_commit",
             "The commit of the package that built it. (uncommitted changes) after "
             "it: the checkout it was built from had changes not committed, so the "
-            "code that ran is not that commit's.",
+            "code that ran is not that commit's. (results not made by this commit) "
+            "after it: the record index or a result of the extraction that it was "
+            "built from was made by another commit, or from a checkout with "
+            "changes. Both: (uncommitted changes; results not made by this "
+            "commit).",
             nullable=False,
         ),
         _text("built_at", "When it was built (UTC).", nullable=False),
