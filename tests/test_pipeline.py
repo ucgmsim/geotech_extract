@@ -1879,6 +1879,42 @@ def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
 
 
 @pytest.mark.parametrize(
+    ("stage", "key", "value"),
+    [
+        ("spt", "source", "x"),
+        ("spt", "source", [{"sync": 1, "last_run": None}]),
+        ("spt", "source", [{"sync": "/a sync", "last_run": "x"}]),
+        ("spt", "source", ["x"]),
+        ("spt", "parameters", []),
+        ("spt", "record_index_sha256", 5),
+        ("spt", "git_commit", None),
+        ("index", "rasters", None),
+        ("index", "rasters", {"foster_2019_vs30": "x"}),
+        ("index", "source", {}),
+        ("index", "git_commit", 7),
+    ],
+)
+def test_a_statement_of_values_of_the_wrong_kind_is_no_statement(
+    workspace: Workspace, stage: str, key: str, value: object
+) -> None:
+    """A statement edited by hand is refused in words, not with a traceback."""
+    from geotech_extract import statements
+
+    layout = _with_the_results_in_place(workspace)
+    stated = json.loads(layout.statement(stage).read_text(encoding="utf-8"))
+    stated[key] = value
+    statements.write(layout.statement(stage), stated)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert str(raised.value).startswith("there is no statement of what the ")
+    assert f"{'record index' if stage == 'index' else 'stage ' + stage} " in str(
+        raised.value
+    )
+
+
+@pytest.mark.parametrize(
     ("index", "stages", "building", "stamped"),
     [
         ("a" * 40, "a" * 40, "a" * 40, "a" * 40),

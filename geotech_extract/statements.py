@@ -14,7 +14,7 @@ import contextlib
 import glob
 import json
 import sqlite3
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -394,33 +394,123 @@ def end_the_index(begun: Mapping[str, Any], index: Path, place: Path) -> None:
     )
 
 
-OF_THE_INDEX = ("record_index_sha256", "source", "rasters", "git_commit")
-"""What a build reads of the statement of the index."""
-OF_A_STAGE = ("record_index_sha256", "source", "parameters", "git_commit")
-"""What a build reads of the statement of a stage of the extraction."""
+def _a_text(value: object) -> bool:
+    """Tell whether a stated value is a text.
+
+    Parameters
+    ----------
+    value : object
+        The value, as read from a statement.
+
+    Returns
+    -------
+    bool
+        True if it is a text.
+    """
+    return isinstance(value, str)
 
 
-def read(place: Path, needed: Collection[str]) -> dict[str, Any] | None:
+def _a_table(value: object) -> bool:
+    """Tell whether a stated value is a table (a JSON object).
+
+    Parameters
+    ----------
+    value : object
+        The value, as read from a statement.
+
+    Returns
+    -------
+    bool
+        True if it is a table.
+    """
+    return isinstance(value, dict)
+
+
+def _a_source(value: object) -> bool:
+    """Tell whether a stated value is a state of the source (:func:`source_state`).
+
+    Parameters
+    ----------
+    value : object
+        The value, as read from a statement.
+
+    Returns
+    -------
+    bool
+        True if it is a list of tables, each with the text ``sync`` and, as
+        ``last_run``, a table or null.
+    """
+    return isinstance(value, list) and all(
+        isinstance(each, dict)
+        and isinstance(each.get("sync"), str)
+        and (each.get("last_run") is None or isinstance(each["last_run"], dict))
+        for each in value
+    )
+
+
+def _rasters(value: object) -> bool:
+    """Tell whether a stated value names rasters, each with a SHA-256.
+
+    Parameters
+    ----------
+    value : object
+        The value, as read from a statement.
+
+    Returns
+    -------
+    bool
+        True if it is a table of tables, each with the text ``sha256``.
+    """
+    return isinstance(value, dict) and all(
+        isinstance(each, dict) and isinstance(each.get("sha256"), str)
+        for each in value.values()
+    )
+
+
+OF_THE_INDEX: Mapping[str, Callable[[object], bool]] = {
+    "record_index_sha256": _a_text,
+    "source": _a_source,
+    "rasters": _rasters,
+    "git_commit": _a_text,
+}
+"""What a build reads of the statement of the index, each with its kind."""
+OF_A_STAGE: Mapping[str, Callable[[object], bool]] = {
+    "record_index_sha256": _a_text,
+    "source": _a_source,
+    "parameters": _a_table,
+    "git_commit": _a_text,
+}
+"""What a build reads of the statement of a stage of the extraction, each with
+its kind."""
+
+
+def read(
+    place: Path, needed: Mapping[str, Callable[[object], bool]]
+) -> dict[str, Any] | None:
     """Read a statement.
 
     Parameters
     ----------
     place : Path
         Where it is.
-    needed : Collection[str]
-        What it must say.
+    needed : Mapping[str, Callable[[object], bool]]
+        What it must say, each with what tells a value of its kind.
 
     Returns
     -------
     dict[str, Any] or None
         What it says; None where there is none, or none that can be read as
-        JSON, or it does not say all that is needed.
+        JSON, or it does not say all that is needed, each of its kind (one
+        edited by hand into another is no statement).
     """
     try:
         stated = json.loads(place.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
         return None
-    if not isinstance(stated, dict) or any(key not in stated for key in needed):
+    if not isinstance(stated, dict) or not all(
+        key in stated and of_its_kind(stated[key])
+        for key, of_its_kind in needed.items()
+    ):
         return None
     return stated
 

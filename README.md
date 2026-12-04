@@ -760,7 +760,8 @@ settings than the configuration's now, which are named by their keys,
 never their values (extract those stages again, or set the settings back).
 The CPT traces are owed with the supplemental values. Where several of the
 last four hold at once, the words name each, and one command that cures
-them all. So `build_info.settings`
+them all. A statement that cannot be read, or whose values are not of their
+kinds (one edited by hand), is no statement. So `build_info.settings`
 are the settings the results were made with, `build_info.catalog` names the
 index they were made from, and the site context's `model.raster_file` and
 `raster_sha256` the rasters the index sampled. Results made by another
