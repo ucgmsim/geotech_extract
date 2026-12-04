@@ -1,11 +1,16 @@
 """Classify NZGD record locations against local LINZ shapefiles.
 
 Port of an earlier per-row `find_region` implementation, vectorized with a single spatial join instead of a per-row pool.
-A name is kept as the boundary file writes it.
+A name is kept as the boundary file writes it. A point is joined to a boundary file
+in the file's own coordinate system, into which it is taken.
 """
+
+from pathlib import Path
 
 import geopandas as gpd
 import pandas as pd
+
+from geotech_extract.errors import PipelineError
 
 LOCATION_COLUMNS = ["region", "district", "city", "suburb"]
 UNCLASSIFIED = "unclassified"
@@ -26,6 +31,68 @@ def coords_outside_nz(df: pd.DataFrame) -> pd.Series:
         | (df["Longitude"] < NZ_LON_BOUNDS[0])
         | (df["Longitude"] > NZ_LON_BOUNDS[1])
     )
+
+
+def read_boundaries(path: Path) -> gpd.GeoDataFrame:
+    """Read a boundary file, which must state its coordinate system.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+
+    Returns
+    -------
+    gpd.GeoDataFrame
+        Its shapes, in the system the file states.
+
+    Raises
+    ------
+    PipelineError
+        If the file states no coordinate system: a point cannot be placed
+        in it.
+    """
+    frame = gpd.read_file(path)
+    if frame.crs is None:
+        raise PipelineError(
+            f"{path} states no coordinate system (a shapefile states it in its "
+            ".prj file): no record can be placed in it"
+        )
+    return frame
+
+
+def _in_the_system_of(
+    points: gpd.GeoDataFrame, boundaries: gpd.GeoDataFrame, what: str
+) -> gpd.GeoDataFrame:
+    """Take points into the coordinate system of boundaries.
+
+    Parameters
+    ----------
+    points : gpd.GeoDataFrame
+        The points, in the system they state.
+    boundaries : gpd.GeoDataFrame
+        The boundaries.
+    what : str
+        What the boundaries are, for the refusal.
+
+    Returns
+    -------
+    gpd.GeoDataFrame
+        The points as they are where the two systems are one, so that their
+        coordinates stay bit for bit; else the points transformed.
+
+    Raises
+    ------
+    PipelineError
+        If the boundaries state no coordinate system.
+    """
+    if boundaries.crs is None:
+        raise PipelineError(
+            f"the {what} states no coordinate system: no record can be placed in it"
+        )
+    if points.crs == boundaries.crs:
+        return points
+    return points.to_crs(boundaries.crs)
 
 
 def classify_locations(
@@ -50,7 +117,14 @@ def classify_locations(
     -------
     pd.DataFrame
         One row per input row: `nzgd_id` plus the four location columns,
-        each name as the boundary file writes it, in input order.
+        each name as the boundary file writes it, in input order. A point is
+        joined to each frame in the frame's own coordinate system, so that a
+        point near a boundary is decided where the boundary is drawn.
+
+    Raises
+    ------
+    PipelineError
+        If a frame states no coordinate system.
     """
     points = gpd.GeoDataFrame(
         points_df[["nzgd_id"]].copy(),
@@ -59,10 +133,13 @@ def classify_locations(
     )
 
     district_hits = gpd.sjoin(
-        points, district_gdf[["name", "geometry"]], how="left", predicate="within"
+        _in_the_system_of(points, district_gdf, "land districts"),
+        district_gdf[["name", "geometry"]],
+        how="left",
+        predicate="within",
     ).drop_duplicates(subset="nzgd_id")
     suburb_hits = gpd.sjoin(
-        points,
+        _in_the_system_of(points, suburbs_gdf, "suburbs and localities"),
         suburbs_gdf[["territoria", "major_na_2", "name_ascii", "geometry"]],
         how="left",
         predicate="within",

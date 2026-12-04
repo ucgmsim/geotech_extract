@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import rasterio
+import rasterio.warp
 from rasterio.transform import from_origin
 
 from geotech_extract.context.rasters import (
@@ -13,6 +14,7 @@ from geotech_extract.context.rasters import (
     sample_bands,
     sample_model_columns,
 )
+from geotech_extract.errors import PipelineError
 
 
 def _write_tif(path, nodata=-32767.0, values=(7.0,)):
@@ -244,3 +246,69 @@ def test_a_band_is_empty_outside_the_raster_whatever_the_flag_of_the_other(
         first,
         second,
     ]
+
+
+def _write_degrees_tif(path, crs="EPSG:4326"):
+    """A 10x10 raster of 0.1 degree cells over longitude 172-173, latitude -44 to -43.
+
+    The cell of row r and column c (from the top left) holds 10 r + c.
+    """
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=10,
+        width=10,
+        count=1,
+        dtype="float32",
+        crs=crs,
+        transform=from_origin(172.0, -43.0, 0.1, 0.1),
+        nodata=-32767.0,
+    ) as ds:
+        ds.write(np.arange(100, dtype="float32").reshape(10, 10), 1)
+
+
+def _nztm(latitude, longitude):
+    """The NZTM (easting, northing) of a latitude and longitude."""
+    import geopandas as gpd
+
+    (point,) = gpd.GeoSeries(
+        gpd.points_from_xy([longitude], [latitude]), crs="EPSG:4326"
+    ).to_crs("EPSG:2193")
+    return point.x, point.y
+
+
+def test_a_raster_in_another_system_is_sampled_where_the_point_is(tmp_path):
+    """The NZTM point is taken into the raster's system: row 5, column 5."""
+    tif = tmp_path / "degrees.tif"
+    _write_degrees_tif(tif)
+
+    (value,) = sample_band(tif, [_nztm(-43.55, 172.55)])
+
+    assert value == 55.0
+
+
+def test_a_raster_in_nztm_is_sampled_at_the_points_as_given(tmp_path, monkeypatch):
+    """No transform where the systems are one: the coordinates stay bit for bit."""
+    tif = tmp_path / "t.tif"
+    _write_tif(tif)
+
+    def refused(*arguments, **options):
+        raise AssertionError("the points were transformed")
+
+    monkeypatch.setattr(rasterio.warp, "transform", refused)
+
+    assert sample_band(tif, [(1550.0, 5550.0)]) == [7.0]
+
+
+def test_a_raster_that_states_no_system_is_refused(tmp_path):
+    tif = tmp_path / "nowhere.tif"
+    _write_degrees_tif(tif, crs=None)
+
+    with pytest.raises(PipelineError) as raised:
+        sample_band(tif, [_nztm(-43.55, 172.55)])
+
+    assert str(raised.value) == (
+        f"{tif} states no coordinate system: the value of a model at a record's "
+        "place cannot be found in it"
+    )

@@ -533,6 +533,18 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `gex index` takes a record's place into the coordinate system of each
+  boundary file and each raster before it places the record in a boundary
+  or samples the raster, where the file's system is another than that of the
+  place (a boundary file in degrees, EPSG:4326; a raster in New Zealand
+  Transverse Mercator, EPSG:2193); where they are one, the place is used as
+  it is. It joined the places to the boundaries and sampled the rasters as
+  if every file were in those systems: a boundary file in another system
+  left every record it classified without a name (with a warning only), and
+  a raster in another system gave the value of another place, or none. A
+  boundary file or a raster that states no coordinate system is refused.
+  The files of the builds so far are in those systems, and their names and
+  values are as they were.
 - The settings of CPT extraction, borehole mining, velocity profiles and
   curation are checked for their range and order before a step starts, as
   those of `[parameters.vs30]` were: a count must be a whole number of 0 or

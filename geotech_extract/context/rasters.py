@@ -2,7 +2,8 @@
 
 Replaces the duplicated sampling code formerly in put_nzgd_metadata.py. The
 legacy index baked nodata sentinels (e.g. -32767) into its model columns;
-this module never lets a sentinel through.
+this module never lets a sentinel through. The points are taken into each
+raster's own coordinate system before it is sampled.
 """
 
 from dataclasses import dataclass
@@ -11,6 +12,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import rasterio
+import rasterio.warp
+from rasterio.crs import CRS
+
+from geotech_extract.errors import PipelineError
 
 # Each model column, with the field of ModelRasters that names its raster and
 # the band of that raster it is sampled from, in the order of the columns.
@@ -22,13 +27,15 @@ _SOURCES = (
     ("model_vs30_stddev_foster_2019_ln", "foster_2019_vs30", 2),
 )
 MODEL_COLUMNS = [column for column, _, _ in _SOURCES]
+# The system of the points: New Zealand Transverse Mercator 2000.
+_NZTM = CRS.from_epsg(2193)
 
 
 @dataclass(frozen=True)
 class ModelRasters:
     """The model GeoTIFFs that are sampled at record locations.
 
-    Every raster is in NZTM (EPSG:2193).
+    Each raster is sampled in the coordinate system it states.
 
     Parameters
     ----------
@@ -56,9 +63,11 @@ def sample_band(raster_path: Path, xy_pairs: list, band: int = 1) -> list:
     Parameters
     ----------
     raster_path : Path
-        GeoTIFF path (CRS must match the point coordinates, EPSG:2193 here).
+        GeoTIFF path. It must state its coordinate system; the points are
+        taken into it.
     xy_pairs : list
-        Sequence of (x, y) = (easting, northing) tuples with finite values.
+        Sequence of (x, y) = (easting, northing) tuples with finite values,
+        in NZTM (EPSG:2193).
     band : int
         1-based band index.
 
@@ -66,6 +75,11 @@ def sample_band(raster_path: Path, xy_pairs: list, band: int = 1) -> list:
     -------
     list
         One float per point; NaN for nodata, masked, or out-of-bounds samples.
+
+    Raises
+    ------
+    PipelineError
+        If the raster states no coordinate system.
     """
     return sample_bands(raster_path, xy_pairs, [band])[0]
 
@@ -81,9 +95,11 @@ def sample_bands(raster_path: Path, xy_pairs: list, bands: list[int]) -> list[li
     Parameters
     ----------
     raster_path : Path
-        GeoTIFF path (CRS must match the point coordinates, EPSG:2193 here).
+        GeoTIFF path. It must state its coordinate system; the points are
+        taken into it.
     xy_pairs : list
-        Sequence of (x, y) = (easting, northing) tuples with finite values.
+        Sequence of (x, y) = (easting, northing) tuples with finite values,
+        in NZTM (EPSG:2193).
     bands : list[int]
         1-based band indexes.
 
@@ -92,9 +108,54 @@ def sample_bands(raster_path: Path, xy_pairs: list, bands: list[int]) -> list[li
     list[list]
         For each band, one float per point; NaN for nodata, masked, or
         out-of-bounds samples.
+
+    Raises
+    ------
+    PipelineError
+        If the raster states no coordinate system.
     """
     with rasterio.open(raster_path) as ds:
-        return [_sampled(ds, xy_pairs, band) for band in bands]
+        in_its_system = _in_the_system_of(ds, raster_path, xy_pairs)
+        return [_sampled(ds, in_its_system, band) for band in bands]
+
+
+def _in_the_system_of(
+    ds: rasterio.DatasetReader, raster_path: Path, xy_pairs: list
+) -> list:
+    """Take NZTM points into the coordinate system of a raster.
+
+    Parameters
+    ----------
+    ds : rasterio.DatasetReader
+        The raster, open.
+    raster_path : Path
+        Its path, for the refusal.
+    xy_pairs : list
+        Sequence of (x, y) = (easting, northing) tuples in NZTM.
+
+    Returns
+    -------
+    list
+        The points as they are where the raster is in NZTM, so that their
+        coordinates stay bit for bit; else the points in the raster's
+        system, as (x, y) in its order of axes.
+
+    Raises
+    ------
+    PipelineError
+        If the raster states no coordinate system.
+    """
+    if ds.crs is None:
+        raise PipelineError(
+            f"{raster_path} states no coordinate system: the value of a model at "
+            "a record's place cannot be found in it"
+        )
+    if ds.crs == _NZTM or not xy_pairs:
+        return xy_pairs
+    xs, ys = rasterio.warp.transform(
+        _NZTM, ds.crs, [x for x, _ in xy_pairs], [y for _, y in xy_pairs]
+    )
+    return list(zip(xs, ys, strict=True))
 
 
 def _sampled(ds: rasterio.DatasetReader, xy_pairs: list, band: int) -> list:

@@ -89,7 +89,11 @@ force, the packaged entries with the workspace's.
 `gex index` also needs the boundary files and model rasters named under
 `[context]` (`district_boundaries`, `suburb_boundaries`, and the four rasters
 of `[context.models]`), and the optional geospatial dependencies, installed
-with the `context` extra.
+with the `context` extra. Each file is read in the coordinate system it
+states, and a record's place is taken into that system before it is placed
+in a boundary or a raster is sampled at it (not where the two systems are
+one); a file that states no system (a shapefile without its `.prj`) is
+refused.
 
 The index build gives each record its region, district, city and suburb,
 each name as the boundary file writes it, and

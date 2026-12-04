@@ -7,11 +7,14 @@ and the model GeoTIFFs. No NZGD API calls are made.
 import gzip
 from pathlib import Path
 
-import geopandas as gpd
 import pandas as pd
 
 from geotech_extract.context import build
-from geotech_extract.context.location import LOCATION_COLUMNS, UNCLASSIFIED
+from geotech_extract.context.location import (
+    LOCATION_COLUMNS,
+    UNCLASSIFIED,
+    read_boundaries,
+)
 from geotech_extract.context.rasters import (
     MODEL_COLUMNS,
     ModelRasters,
@@ -82,8 +85,9 @@ def build_record_index(
         If the assignments file is missing.
     PipelineError
         If the catalog lists a record more than once, a record of the
-        existing index is missing from the catalog, or an existing location
-        assignment would change.
+        existing index is missing from the catalog, an existing location
+        assignment would change, or a boundary file or a raster states no
+        coordinate system.
     """
     catalog = build.load_catalog(catalog_path)
     if not assignments_path.exists():
@@ -103,8 +107,8 @@ def build_record_index(
         shown = nowhere if len(nowhere) <= 20 else [*nowhere[:20], "..."]
         say(f"Records with no place at all ({len(nowhere)}): {shown}")
     sidecar = pd.read_csv(assignments_path)
-    district_gdf = gpd.read_file(district_boundaries)
-    suburbs_gdf = gpd.read_file(suburb_boundaries)
+    district_gdf = read_boundaries(district_boundaries)
+    suburbs_gdf = read_boundaries(suburb_boundaries)
 
     known_before = set(sidecar["nzgd_id"])
     sidecar, new_rows = build.update_sidecar(
