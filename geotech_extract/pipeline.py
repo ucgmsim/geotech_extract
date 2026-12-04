@@ -722,7 +722,7 @@ def build_index(
 
     When it ends, it states beside the index what it was made from
     (:meth:`Layout.statement` of ``index``): the catalog by its SHA-256 and,
-    where it is a sync's, the sync's last run that ended done; each boundary
+    where it is a sync's, the sync's last run that moved a file; each boundary
     file, with the files of its name, and each raster, by its SHA-256; the
     SHA-256 of the index it wrote, and the code. The statement is removed
     once nothing more is refused, before the index is made.

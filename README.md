@@ -714,7 +714,11 @@ made from, in `results/statements/<stage>.json` (`cpt-traces.json`,
 `cpt-supplemental.json`, `spt.json`, `velocity.json`, `dilatometer.json`):
 when it began and ended (UTC); the SHA-256 of the record index it read;
 `source`, the state of the files where they are the mirror of a sync (the
-sync's folder and its last run that ended done; empty for a plain folder);
+sync's folder and its last run that moved a file of the mirror: a run that
+ended with a file archived, renamed or fetched in, or an adoption by an
+earlier version; a run that planned nothing or marked files only, one
+planned only, one stopped before its apply, and a verify move none; empty
+for a plain folder);
 `parameters`, the settings it was run with (its sections of
 `[parameters]`: `cpt`, `borehole` or `velocity`; none for the other
 three); the version and commit of the package; and, for
@@ -746,7 +750,8 @@ statement (it stopped, or an earlier version ran it: the stages named,
 one there (`gex extract`); where the index was made from a sync's
 catalog, a stage that read the mirror of another sync, or of that sync
 moved since (by its folder), whether or not a run of it ended between, or
-at another run of it (`gex index`, then `gex extract`); stages that read
+after another run of it that moved a file of the mirror (`gex index`, then
+`gex extract`); stages that read
 the files of different syncs (a sync moved between two `--only` runs, a
 plain folder beside a mirror) or different states of the source
 (`gex extract`); supplemental values made from another `cpt_sheets.csv` than the one there

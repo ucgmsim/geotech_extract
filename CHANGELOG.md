@@ -570,8 +570,9 @@ Changes that alter what the package produces or how it is used.
   without its statement (`gex extract`, with `--only` for the stages
   named); results of another record index than the one there; where the
   index was made from a sync's catalog, a stage that read the mirror of
-  another sync, or of that sync moved since, or at another run of it
-  (`gex index`, then `gex extract`); stages that read the files of
+  another sync, or of that sync moved since, or after another run of it
+  that moved a file of the mirror (a run that moved none is no other
+  state) (`gex index`, then `gex extract`); stages that read the files of
   different syncs, or different states of the source; supplemental values
   made from another `results/cpt_sheets.csv` than the one there
   (`gex extract --only cpt-supplemental`); and a stage run with other
@@ -1399,8 +1400,9 @@ Changes that alter what the package produces or how it is used.
 
 - Each stage of `gex extract` states, when it ends, what its results were
   made from, in `results/statements/<stage>.json`: when it began and ended,
-  the SHA-256 of the record index it read, the sync's last run that ended
-  done where the files are a sync's mirror, the settings it was run with
+  the SHA-256 of the record index it read, the sync's last run that moved a
+  file of its mirror (archived, renamed or fetched one in; or an adoption)
+  where the files are a sync's mirror, the settings it was run with
   (its sections of `[parameters]`), the version and commit of the package,
   and, for `cpt-supplemental`, the SHA-256 of the `results/cpt_sheets.csv`
   it read. A stage removes its statement when it begins and writes it last,
@@ -1409,7 +1411,8 @@ Changes that alter what the package produces or how it is used.
   changes.
 - `gex index` states beside the index, in `results/statements/index.json`,
   what the index was made from: the catalog's name and SHA-256, with the
-  sync's last run that ended done where it is a sync's catalog; each
+  sync's last run that moved a file of its mirror where it is a sync's
+  catalog; each
   boundary file, with the files of its name beside it, and each model's
   raster, by name and SHA-256; the SHA-256 of the index it wrote; when it
   began and ended, and the version and commit of the package. An index

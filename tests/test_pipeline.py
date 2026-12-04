@@ -964,11 +964,16 @@ def _a_mirror_under_a_root(workspace: Workspace) -> tuple[RunConfig, Path]:
     return with_root, sync.root
 
 
-def test_a_stage_that_reads_a_sync_s_mirror_states_the_sync_s_last_run_done(
-    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("moved", ["fetch", "archive", "rename"])
+def test_a_stage_that_reads_a_sync_s_mirror_states_its_last_run_that_moved_a_file(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, moved: str
 ) -> None:
-    """The mirror is as that run left it: a run planned only, a verify or a run
-    not yet at its apply move no file of it."""
+    """The mirror is as that run left it.
+
+    A run that planned nothing or marked files only, a run planned only, a
+    verify, and a run not yet at its apply move no file of it; a baseline
+    (an adoption of an earlier version) is taken to have moved files.
+    """
     from geotech_extract.sync import model as sync_model
     from geotech_extract.sync.layout import SourceLayout
     from geotech_extract.sync.store import Store
@@ -977,16 +982,15 @@ def test_a_stage_that_reads_a_sync_s_mirror_states_the_sync_s_last_run_done(
     sync = SourceLayout(root)
     monkeypatch.setattr(_DONE_BY["velocity"], lambda *arguments, **options: None)
 
-    pipeline.extract(workspace, with_root, only=["velocity"])
-    stated = json.loads(Layout(workspace).statement("velocity").read_text())
-    # A mirror with no store has no run.
-    assert stated["source"] == [{"sync": str(root.resolve()), "last_run": None}]
+    def stated() -> list:
+        pipeline.extract(workspace, with_root, only=["velocity"])
+        return json.loads(Layout(workspace).statement("velocity").read_text())["source"]
 
+    # A mirror with no store has no run.
+    assert stated() == [{"sync": str(root.resolve()), "last_run": None}]
+
+    first = _a_run(root, "2026-12-01", moved)
     with Store(sync.store) as store:
-        done = store.begin_run(
-            sync_model.KIND_RUN, "1.2.3", "2026-12-01T00:00:00Z", types=("CPT",)
-        )
-        store.end_run(done.run_id, sync_model.DONE, "2026-12-01T01:00:00Z")
         planned = store.begin_run(
             sync_model.KIND_RUN, "1.2.3", "2026-12-02T00:00:00Z", types=("CPT",)
         )
@@ -995,23 +999,36 @@ def test_a_stage_that_reads_a_sync_s_mirror_states_the_sync_s_last_run_done(
             sync_model.KIND_VERIFY, "1.2.3", "2026-12-03T00:00:00Z", types=("CPT",)
         )
         store.end_run(verify.run_id, sync_model.DONE, "2026-12-03T01:00:00Z")
+    _a_run(root, "2026-12-04", None)
+    _a_run(root, "2026-12-05", "mark")
+    with Store(sync.store) as store:
         fetching = store.begin_run(
-            sync_model.KIND_RUN, "1.2.3", "2026-12-04T00:00:00Z", types=("CPT",)
+            sync_model.KIND_RUN, "1.2.3", "2026-12-06T00:00:00Z", types=("CPT",)
         )
         for phase in (sync_model.COMPARE, sync_model.PLAN, sync_model.FETCH):
             store.set_phase(fetching.run_id, phase)
 
-    pipeline.extract(workspace, with_root, only=["velocity"])
-
-    stated = json.loads(Layout(workspace).statement("velocity").read_text())
-    assert stated["source"] == [
+    assert stated() == [
         {
             "sync": str(root.resolve()),
             "last_run": {
-                "run_id": done.run_id,
+                "run_id": first,
                 "kind": "run",
                 "started_at": "2026-12-01T00:00:00Z",
                 "ended_at": "2026-12-01T01:00:00Z",
+            },
+        }
+    ]
+
+    adopted = _a_run(root, "2026-12-07", None, kind=sync_model.KIND_BASELINE)
+    assert stated() == [
+        {
+            "sync": str(root.resolve()),
+            "last_run": {
+                "run_id": adopted,
+                "kind": "baseline",
+                "started_at": "2026-12-07T00:00:00Z",
+                "ended_at": "2026-12-07T01:00:00Z",
             },
         }
     ]
@@ -1342,7 +1359,7 @@ def _a_sync_of_the_synthetic_workspace(tmp_path: Path) -> tuple[Workspace, Path]
     return workspace, sync.root
 
 
-def _a_run(sync: Path, day: str, carried_out: str | None) -> None:
+def _a_run(sync: Path, day: str, carried_out: str | None, kind: str = "run") -> int:
     """Record a run of a made-up sync that ended done, its plan carried out.
 
     Parameters
@@ -1354,13 +1371,20 @@ def _a_run(sync: Path, day: str, carried_out: str | None) -> None:
     carried_out : str or None
         The kind of the one action of its plan (``fetch``, ``archive``,
         ``rename``, ``mark``); None for a run that planned nothing.
+    kind : str
+        The kind of the run: ``run``, or ``baseline``.
+
+    Returns
+    -------
+    int
+        The run's id.
     """
     from geotech_extract.sync import model
     from geotech_extract.sync.layout import SourceLayout
     from geotech_extract.sync.store import Store
 
     with Store(SourceLayout(sync).store) as store:
-        run = store.begin_run(model.KIND_RUN, "1.2.3", f"{day}T00:00:00Z", types=())
+        run = store.begin_run(kind, "1.2.3", f"{day}T00:00:00Z", types=())
         if carried_out is not None:
             store.set_actions(
                 run.run_id,
@@ -1371,6 +1395,7 @@ def _a_run(sync: Path, day: str, carried_out: str | None) -> None:
             if phase == model.APPLY and carried_out is not None:
                 store.mark_actions_done(run.run_id, [1], f"{day}T00:30:00Z")
         store.end_run(run.run_id, model.DONE, f"{day}T01:00:00Z")
+    return run.run_id
 
 
 def _a_record_more(sync: Path, day: str) -> None:
@@ -1426,6 +1451,35 @@ def test_an_index_made_again_of_the_same_inputs_is_the_same_file_and_owes_nothin
     _gex("curate", workspace.root)
     _gex("index", workspace.root)
     _gex("summary", workspace.root)
+
+
+@pytest.mark.parametrize("planned", [None, "mark"], ids=["nothing", "marks only"])
+def test_a_run_of_the_sync_that_moved_no_file_between_index_and_extraction_owes_nothing(
+    tmp_path: Path, planned: str | None
+) -> None:
+    """The mirror is as the index's catalog left it: the build is whole."""
+    workspace, sync = _a_sync_of_the_synthetic_workspace(tmp_path)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _a_run(sync, "2026-12-02", planned)
+    _gex("extract", workspace.root, "--workers", "1")
+
+    _built(workspace)
+
+
+def test_a_run_of_the_sync_that_fetched_a_file_between_index_and_extraction_is_refused(
+    tmp_path: Path,
+) -> None:
+    """The record it fetched has a folder, and no row of the index."""
+    workspace, sync = _a_sync_of_the_synthetic_workspace(tmp_path)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _a_record_more(sync, "2026-12-02")
+    _gex("extract", workspace.root, "--workers", "1")
+
+    assert _refused(workspace) == (
+        "the record index was made from the catalog of another run of the sync "
+        "than the one whose mirror the stages cpt-traces, cpt-supplemental, spt, "
+        "velocity, dilatometer read: run `gex index`, then `gex extract`"
+    )
 
 
 def test_a_build_of_results_without_statements_is_told_what_to_run(

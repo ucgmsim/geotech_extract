@@ -4,7 +4,7 @@
 small JSON file into ``results/statements/`` (``pipeline.Layout.statement``)
 that says what their results were made from: the record index (by its
 SHA-256), the state of the source where it is a sync's (the sync's last run
-that ended done), the settings, and the version and commit of the code. A
+that moved a file of its mirror), the settings, and the version and commit of the code. A
 stage removes its statement when it begins, so the file's being there means
 that the stage ended. ``gex build-db`` reads the statements and refuses
 results that were not made together.
@@ -106,13 +106,24 @@ def syncs_of_the_catalog(workspace: Workspace, config: RunConfig) -> list[Source
     return [sync for sync in found if sync.state.is_dir()]
 
 
-def _last_run_done(sync: SourceLayout) -> dict[str, Any] | None:
-    """Give the last run of a sync that moved files into its mirror and ended.
+_MOVING_ACTIONS = (model.ARCHIVE, model.RENAME, model.FETCH)
+"""The kinds of action that move a file of the mirror when carried out: a file
+taken to the archive, renamed, or moved in from staging. A ``mark`` changes
+only what the store knows."""
 
-    That is the last run of kind ``run`` or ``baseline`` that ended done. A
-    run planned only, one stopped before its apply, and a verify move no
-    file of the mirror; a run at its apply is refused before any step reads
-    the mirror. The store is only read.
+
+def _last_run_that_moved(sync: SourceLayout) -> dict[str, Any] | None:
+    """Give the last run of a sync that moved a file of its mirror.
+
+    That is the last run of kind ``run`` or ``baseline`` that ended with an
+    action of its plan of kind ``archive``, ``rename`` or ``fetch`` carried
+    out (``action.done_at`` set, which only its apply sets), or a
+    ``baseline`` that ended done, whatever its rows (an adoption made by an
+    earlier version, taken to have moved files). A run that planned nothing
+    or marks only, a run planned only, one stopped before its apply, and a
+    verify move no file of the mirror; a run at its apply or catalog is
+    refused before any step reads the mirror, and a run whose apply stopped
+    is taken up and finished as the same run. The store is only read.
 
     Parameters
     ----------
@@ -136,8 +147,18 @@ def _last_run_done(sync: SourceLayout) -> dict[str, Any] | None:
         with contextlib.closing(connect_read_only(sync.store, timeout=5)) as store:
             found = store.execute(
                 "SELECT run_id, kind, started_at, ended_at FROM run"
-                " WHERE kind IN (?, ?) AND phase = ? ORDER BY run_id DESC LIMIT 1",
-                (model.KIND_RUN, model.KIND_BASELINE, model.DONE),
+                " WHERE ended_at IS NOT NULL AND kind IN (?, ?)"
+                " AND ((kind = ? AND phase = ?) OR EXISTS ("
+                "SELECT 1 FROM action WHERE action.run_id = run.run_id"
+                " AND action.done_at IS NOT NULL AND action.kind IN (?, ?, ?)))"
+                " ORDER BY run_id DESC LIMIT 1",
+                (
+                    model.KIND_RUN,
+                    model.KIND_BASELINE,
+                    model.KIND_BASELINE,
+                    model.DONE,
+                    *_MOVING_ACTIONS,
+                ),
             ).fetchone()
     except sqlite3.Error as error:
         raise PipelineError(
@@ -166,11 +187,12 @@ def source_state(syncs: Sequence[SourceLayout]) -> list[dict[str, Any]]:
     Returns
     -------
     list[dict[str, Any]]
-        For each sync, its folder (resolved) and its last run that ended
-        done (:func:`_last_run_done`); an empty list for a plain folder.
+        For each sync, its folder (resolved) and its last run that moved a
+        file of its mirror (:func:`_last_run_that_moved`); an empty list for
+        a plain folder.
     """
     return [
-        {"sync": str(sync.root.resolve()), "last_run": _last_run_done(sync)}
+        {"sync": str(sync.root.resolve()), "last_run": _last_run_that_moved(sync)}
         for sync in syncs
     ]
 
