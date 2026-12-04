@@ -1,5 +1,6 @@
 """Reading the dilatometer groups of an AGS file."""
 
+import csv
 from pathlib import Path
 
 import pytest
@@ -243,17 +244,26 @@ def test_a_continuation_line_of_version_3_is_joined_to_the_reading_it_continues(
         for place, line in enumerate(lines)
         if line.startswith('"SDMT9001","1","0.20"')
     )
-    # The remark of the first reading, its last heading, goes on.
+    # The B reading of the first reading (300.00) breaks inside its number,
+    # and its remark, the last heading, goes on: each part under its own
+    # heading of the continuation line, the mark in the place of the first.
+    cells = next(csv.reader([lines[first_reading]]))
+    b_reading = synthetic.AGS_READING_HEADINGS.index("DMTT_PTB")
     remark = synthetic.AGS_READING_HEADINGS.index("DMTT_REM")
-    lines.insert(
-        first_reading + 1, ",".join(['"<CONT>"', *['""'] * (remark - 1), '"x"'])
-    )
+    assert cells[b_reading] == "300.00"
+    cells[b_reading] = "30"
+    continuation = ["<CONT>", *[""] * (len(cells) - 1)]
+    continuation[b_reading] = "0.00"
+    continuation[remark] = "x"
+    lines[first_reading] = ",".join(f'"{cell}"' for cell in cells)
+    lines.insert(first_reading + 1, ",".join(f'"{cell}"' for cell in continuation))
 
     plain = ags.read_tests(written(tmp_path, text))
     continued = ags.read_tests(written(tmp_path, "\r\n".join(lines)))
 
     assert continued == plain
     assert [len(test.rows) for test in continued] == [3]
+    assert continued[0].rows[0]["DMTT_PTB"] == "300.00"
 
 
 def test_a_continuation_line_of_version_3_that_continues_no_reading_is_not_read(
