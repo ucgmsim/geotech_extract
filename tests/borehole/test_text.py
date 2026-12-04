@@ -90,7 +90,8 @@ def test_a_soil_type_joined_to_its_neighbour_by_a_sign_is_read(
         ("Organic topsoil (clayey SILT); dark brown", {"SILT"}),
         # Its words in capitals change nothing.
         ("As above (SAND).", {"SAND"}),
-        ("TOPSOIL (TOPSOIL)", {"TOPSOIL"}),
+        ("Topsoil (TOPSOIL)", {"TOPSOIL"}),
+        ("Fill (SAND)", {"SAND"}),
     ],
 )
 def test_a_bracket_that_gives_the_material_of_a_layer_named_by_no_type_is_read(
