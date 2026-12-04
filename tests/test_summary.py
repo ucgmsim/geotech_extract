@@ -506,6 +506,29 @@ def test_a_record_without_a_sounding_gives_what_its_files_state(made: Made) -> N
     assert table.loc[7, "source_files"] == "CPT_7.csv; CPT_7.xls"
 
 
+def test_a_record_whose_soundings_have_no_depth_has_no_depth(made: Made) -> None:
+    """A sounding of a trace without a depth has none: the database allows it."""
+    seven = made.record(7)
+    made.extracted.sounding(seven, "CPT_7.csv", None, trace(DEPTHS))
+    made.summary()
+    curated = made.folder / "curated.db"
+    connection = sqlite3.connect(curated)
+    connection.execute("update cpt set min_depth_m = null, max_depth_m = null")
+    connection.commit()
+    connection.close()
+    path = made.folder / "summary.csv"
+
+    summary.write_summary(
+        curated, made.folder / "site_context.db", made.folder / "index.csv", path
+    )
+
+    row = pd.read_csv(path).set_index("source_record_id").loc[7]
+    assert row["availability"] == "has data"
+    assert row["sounding_count"] == 1
+    assert pd.isna(row["min_depth_m"])
+    assert pd.isna(row["max_depth_m"])
+
+
 def test_a_value_of_a_sounding_that_was_left_out_is_not_the_records(made: Made) -> None:
     """Curation let go of the flat sounding, and of what its sheet states."""
     seven = made.record(7)

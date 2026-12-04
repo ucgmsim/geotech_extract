@@ -296,15 +296,23 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
             )
             row["dilatometer_test_count"] = len(of_the_dilatometers)
             if of_the_soundings:
+                # Of the soundings that have a depth; where none has, the
+                # record has none, as a record without a sounding.
                 row["min_depth_m"] = min(
-                    sounding["min_depth_m"]  # ty: ignore[invalid-argument-type]
-                    for sounding in of_the_soundings
-                    if sounding["min_depth_m"] is not None
+                    (  # ty: ignore[invalid-argument-type]
+                        sounding["min_depth_m"]
+                        for sounding in of_the_soundings
+                        if sounding["min_depth_m"] is not None
+                    ),
+                    default=None,
                 )
                 row["max_depth_m"] = max(
-                    sounding["max_depth_m"]  # ty: ignore[invalid-argument-type]
-                    for sounding in of_the_soundings
-                    if sounding["max_depth_m"] is not None
+                    (  # ty: ignore[invalid-argument-type]
+                        sounding["max_depth_m"]
+                        for sounding in of_the_soundings
+                        if sounding["max_depth_m"] is not None
+                    ),
+                    default=None,
                 )
             if into is None:
                 row.update(_chosen(sheets.get(record_id, [])))

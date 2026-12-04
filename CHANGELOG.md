@@ -593,6 +593,9 @@ Changes that alter what the package produces or how it is used.
   year 9999 west of it: the placeholder of a time never set) is stored as no
   time, as the sync reads it: it stopped the build. No time of the catalog
   is such.
+- `gex summary` gives a record whose soundings have no depth (a trace
+  without one) no depth, as it gives a record without a sounding: it
+  stopped with a `ValueError`. No sounding of a build has no depth.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get
