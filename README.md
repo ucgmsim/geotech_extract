@@ -1269,6 +1269,16 @@ registry passed by) makes nothing, not the lock nor its folder.
   with `gex restore-registry`, which names the registry it made by its full
   path; it is refused, as every `gex build-db` is, while the workspace's
   own `state/id_registry.db` is there and another registry is in use.
+- A build beside a database first compares the registry with the copy in
+  the database. A registry ahead of the database (a later build, in this
+  workspace or in another that shares the registry, gave ids since or
+  renamed a reading) is the one to number with, and the build goes on. A
+  registry behind it (it lacks ids that the database holds: an earlier file
+  of it was put back) is refused, with the advice to make it again from the
+  as-extracted database of the last build made with it. A registry that
+  disagrees with the database (it gives an id of the database to another
+  reading), or is behind it and ahead of it at once, is refused with no
+  remedy, as none is safe: it has to be looked at by hand.
 - An id whose reading a build no longer has is retired (`retired_id`, with
   the reason) and never given again. A build that would retire more than
   one in twenty of the ids of a kind is refused, since so many readings gone

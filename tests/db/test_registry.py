@@ -1,5 +1,6 @@
 """Every reading gets an id once, and keeps it."""
 
+import shutil
 import sqlite3
 import time
 from pathlib import Path
@@ -455,3 +456,101 @@ def test_a_database_is_read_only_and_never_made_where_it_is_not(
         registry_module._entries_in(missing, read_only=True)
 
     assert not missing.exists()
+
+
+def _a_database_of(registry: Registry, path: Path) -> Path:
+    """Write a database that holds a copy of a registry as it stands."""
+    schema.create(path, shape.AS_EXTRACTED, BUILD)
+    connection = sqlite3.connect(path)
+    registry.copy_into(connection)
+    connection.commit()
+    connection.close()
+    return path
+
+
+def test_a_registry_that_a_later_build_renamed_a_reading_in_is_ahead_not_behind(
+    tmp_path: Path,
+) -> None:
+    """A build elsewhere with the shared registry, after this database's."""
+    path = tmp_path / "ids.db"
+    registry = Registry(path)
+    registry.number([_record()], "b1")
+    [first] = registry.number([_trace("a.csv")], "b1")
+    database = _a_database_of(registry, tmp_path / "as_extracted.db")
+    registry.commit()
+    registry = Registry(path)
+    registry.number([_record()], "b2")
+    assert registry.number([_trace("renamed.csv")], "b2") == [first]
+    registry.commit()
+
+    standing = Registry(path).standing(database)
+
+    assert standing == registry_module.Standing(
+        behind=[], ahead=[("cpt", first)], disagreeing=[]
+    )
+    assert Registry(path).lacking(database) == []
+
+
+def test_a_registry_that_holds_ids_the_database_does_not_is_ahead(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    registry = Registry(path)
+    registry.number([_record()], "b1")
+    registry.number([_trace("a.csv")], "b1")
+    database = _a_database_of(registry, tmp_path / "as_extracted.db")
+    registry.commit()
+    registry = Registry(path)
+    registry.number([_record()], "b2")
+    [_, new] = registry.number(
+        [_trace("a.csv"), _trace("b.csv", fingerprint="f2")], "b2"
+    )
+    registry.commit()
+
+    assert Registry(path).standing(database) == registry_module.Standing(
+        behind=[], ahead=[("cpt", new)], disagreeing=[]
+    )
+
+
+def test_a_registry_put_back_from_before_a_build_is_behind_the_database(
+    tmp_path: Path,
+) -> None:
+    """It lacks the id the build gave, and knows a renamed reading by its old name."""
+    path, older = tmp_path / "ids.db", tmp_path / "older.db"
+    registry = Registry(path)
+    registry.number([_record()], "b1")
+    [first] = registry.number([_trace("a.csv")], "b1")
+    registry.commit()
+    shutil.copy(path, older)
+    registry = Registry(path)
+    registry.number([_record()], "b2")
+    [_, new] = registry.number(
+        [_trace("renamed.csv"), _trace("b.csv", fingerprint="f2")], "b2"
+    )
+    database = _a_database_of(registry, tmp_path / "as_extracted.db")
+
+    assert Registry(older).standing(database) == registry_module.Standing(
+        behind=[("cpt", first), ("cpt", new)], ahead=[], disagreeing=[]
+    )
+
+
+def test_a_registry_that_gives_the_ids_of_a_database_to_other_readings_disagrees(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    registry = Registry(path)
+    registry.number([_record()], "b1")
+    registry.number([_trace("a.csv"), _trace("b.csv", fingerprint="f2")], "b1")
+    database = _a_database_of(registry, tmp_path / "as_extracted.db")
+    other = Registry(tmp_path / "other.db")
+    other.number([_record(OTHER_RECORD), _record()], "b0")
+    other.number([_trace("b.csv", fingerprint="f2"), _trace("a.csv")], "b0")
+
+    standing = other.standing(database)
+
+    assert standing.behind == []
+    assert standing.disagreeing == [
+        ("cpt", 20_000_001),
+        ("cpt", 20_000_002),
+        ("record", 10_000_001),
+    ]

@@ -16,8 +16,10 @@ which it keeps its id when the source renames its file.
 Nothing is written until :meth:`Registry.commit`, so a build that fails
 leaves the registry as it was. A build commits the registry before its
 database takes its place, so the registry is never behind a database; and
-a build beside a database first asks whether the registry holds what that
-database holds (:meth:`Registry.lacking`).
+a build beside a database first asks how the registry stands to what that
+database holds (:meth:`Registry.standing`). A registry that a later build
+numbered with is ahead of the database, which is what a registry shared by
+several workspaces is; one that lacks what the database holds is behind it.
 """
 
 import json
@@ -60,6 +62,36 @@ type Identity = tuple[str, tuple[str, str, str], tuple[str, ...]]
 
 class RegistryError(RuntimeError):
     """Raised when the registry cannot number what a build holds."""
+
+
+@dataclass(frozen=True)
+class Standing:
+    """How a registry stands to the copy of a registry that a database holds.
+
+    Each list holds the kind and id of the ids it names, in the order of
+    kind and id.
+
+    Attributes
+    ----------
+    behind : list[tuple[str, int]]
+        The ids of the database that the registry does not hold, and those
+        it holds under the name the reading had before the database's build
+        renamed it: an earlier file of the registry was put back.
+    ahead : list[tuple[str, int]]
+        The ids that the registry holds and the database does not, and those
+        it holds under the name a later build gave the reading: a build
+        numbered with the registry after the database's.
+    disagreeing : list[tuple[str, int]]
+        The ids of the database that the registry gives to another record,
+        or to another reading of the record that the registry knows by
+        another id, or under another name as of the same build: it is not
+        the registry the database was built with, or one that was put back
+        and numbered with since, and an id may already mean two things.
+    """
+
+    behind: list[tuple[str, int]]
+    ahead: list[tuple[str, int]]
+    disagreeing: list[tuple[str, int]]
 
 
 @dataclass(frozen=True)
@@ -493,6 +525,52 @@ class Registry:
                 gone[entry.kind] = gone.get(entry.kind, 0) + 1
         return {kind: (gone.get(kind, 0), count) for kind, count in held.items()}
 
+    def standing(self, database: Path) -> Standing:
+        """Say how the registry stands to what a database holds.
+
+        A renamed reading keeps its id under its new name, and the name of
+        the later build is the one that stands: of an id that the two hold
+        for one record under two names, the one whose last build is the
+        later is ahead. Build ids begin with the time of the build.
+
+        Parameters
+        ----------
+        database : Path
+            A database that holds a copy of the registry it was built
+            with.
+
+        Returns
+        -------
+        Standing
+            The ids by which the registry is behind the database, ahead of
+            it, or disagrees with it.
+        """
+        by_id = {(entry.kind, entry.id): entry for entry in self._entries.values()}
+        behind, ahead, disagreeing = [], [], []
+        held = set()
+        for entry in _entries_in(database, read_only=True):
+            number = (entry.kind, entry.id)
+            held.add(number)
+            known = self._entries.get(entry.identity)
+            if known is not None and known.id == entry.id:
+                continue
+            given = by_id.get(number)
+            if known is None and given is None:
+                behind.append(number)
+            elif (
+                known is not None
+                or given is None
+                or given.record != entry.record
+                or given.last_build_id == entry.last_build_id
+            ):
+                disagreeing.append(number)
+            elif given.last_build_id > entry.last_build_id:
+                ahead.append(number)
+            else:
+                behind.append(number)
+        ahead.extend(number for number in by_id if number not in held)
+        return Standing(sorted(behind), sorted(ahead), sorted(disagreeing))
+
     def lacking(self, database: Path) -> list[tuple[str, int]]:
         """List the ids of a database that the registry does not hold as it does.
 
@@ -505,18 +583,15 @@ class Registry:
         Returns
         -------
         list[tuple[str, int]]
-            The kind and id of each id of that copy that the registry
-            lacks, or has given to something else, in the order of kind
-            and id. Any means the registry is behind the database (an
-            earlier file of it was put back): a build with it would give
-            ids of the database to other readings.
+            The kind and id of each id of that copy by which the registry
+            is behind the database or disagrees with it
+            (:meth:`standing`), in the order of kind and id. A reading that
+            a later build renamed is not among them: the registry is ahead
+            there. Any means that a build with the registry would give ids
+            of the database to other readings.
         """
-        lacking = []
-        for entry in _entries_in(database, read_only=True):
-            known = self._entries.get(entry.identity)
-            if known is None or known.id != entry.id:
-                lacking.append((entry.kind, entry.id))
-        return sorted(lacking)
+        standing = self.standing(database)
+        return sorted([*standing.behind, *standing.disagreeing])
 
     def rows(self) -> list[tuple]:
         """Give every id ever given, with what it was given to.

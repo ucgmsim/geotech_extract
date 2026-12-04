@@ -1449,7 +1449,8 @@ def build_databases(
         cannot number its readings as the builds before it did (there is
         no registry of ids and this is not said to be the first build, a
         registry is there and it is, the workspace's own is there and
-        another is in use, or the registry is behind the database); if the
+        another is in use, or the registry is behind the database or
+        disagrees with it, which names no command); if the
         build would retire more ids than is allowed; or if the database
         that was built does not hold to its shape; or if a result is one
         that a build cannot use (written by an earlier version of the
@@ -1565,6 +1566,9 @@ def build_databases(
                     None if allow_mass_retirement else assemble.MOST_RETIRED_SHARE
                 ),
             )
+    except assemble.RegistryDisagreesError as error:
+        # No command mends it: none is named.
+        raise PipelineError(str(error)) from error
     except RegistryError as error:
         raise PipelineError(
             f"{error}. For the first build ever: `gex build-db --first-build`. To "

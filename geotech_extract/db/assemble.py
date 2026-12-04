@@ -133,6 +133,10 @@ class MassRetirementError(BuildError):
     """Raised when a build would retire a large share of the ids of a kind."""
 
 
+class RegistryDisagreesError(RegistryError):
+    """Raised when the registry and a database disagree, and no remedy is safe."""
+
+
 def _numbers(path: Path) -> set[int]:
     """Read the numbers of the records a result file has rows of.
 
@@ -221,6 +225,12 @@ _REMEDY = (
     "Make the registry again from the database "
     "(geotech_extract.db.registry.Registry.restore)"
 )
+_NOTHING_SAFE = (
+    "Nothing safe can be advised: a build with this registry could give ids of "
+    "the database to other readings, and a registry made again from this "
+    "database would lack the ids given since. The registry and the databases "
+    "built with it have to be looked at by hand."
+)
 
 
 def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> None:
@@ -290,19 +300,49 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
     RegistryError
         If there is no registry and this is not said to be the first
         build; if there is one and it is said to be; if a database is
-        there without a registry; if the registry does not hold what the
-        database that is there holds.
+        there without a registry; if the registry is behind the database
+        that is there (:meth:`Registry.standing`), and ahead of it in
+        nothing. A registry ahead of the database is the one to number
+        with: a later build, here or in another workspace, numbered with
+        it.
+    RegistryDisagreesError
+        If the registry disagrees with the database, or is behind it and
+        ahead of it at once: no remedy is safe.
     """
     refuse_to_number(database, registry_path, first_build)
     registry = Registry(registry_path)
     if database.exists():
-        lacking = registry.lacking(database)
-        if lacking:
+        standing = registry.standing(database)
+        if standing.disagreeing:
+            raise RegistryDisagreesError(
+                f"the registry of ids at {registry_path} disagrees with the database "
+                f"at {database}: it gives {len(standing.disagreeing)} of the "
+                "database's ids to other readings, or knows readings of the "
+                f"database by other ids (the first: {standing.disagreeing[:5]}). "
+                "It is not the registry the database was built with, or one that "
+                "was put back and numbered with since, and an id may already mean "
+                f"two things. {_NOTHING_SAFE}"
+            )
+        if standing.behind and standing.ahead:
+            raise RegistryDisagreesError(
+                f"the registry of ids at {registry_path} is behind the database at "
+                f"{database} in {len(standing.behind)} ids (the first: "
+                f"{standing.behind[:5]}) and ahead of it in {len(standing.ahead)} "
+                f"(the first: {standing.ahead[:5]}): it was put back from before "
+                "the database's build and numbered with since, or the two are of "
+                f"builds that the other does not know. {_NOTHING_SAFE}"
+            )
+        if standing.behind:
             raise RegistryError(
                 f"the registry of ids at {registry_path} is behind the database at "
-                f"{database}: it does not hold {len(lacking)} of the database's ids "
-                f"as the database does (the first: {lacking[:5]}), so a build would "
-                f"give them to other readings. {_REMEDY}"
+                f"{database}: it does not hold {len(standing.behind)} of the "
+                f"database's ids as the database does (the first: "
+                f"{standing.behind[:5]}), so a build would give them to other "
+                "readings: an earlier file of the registry was put back. Make the "
+                "registry again from the as-extracted database of the last build "
+                "made with it, which is this one unless a build in another "
+                "workspace came after it (geotech_extract.db.registry.Registry."
+                "restore)"
             )
     return registry
 

@@ -3178,6 +3178,39 @@ def test_combine_without_vs30_refuses_the_name_of_the_file_with_them(
     ]
 
 
+@pytest.mark.parametrize(
+    ("refusal", "named"),
+    [("RegistryError", True), ("RegistryDisagreesError", False)],
+)
+def test_only_a_registry_that_a_command_can_mend_is_refused_with_the_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: str, named: bool
+) -> None:
+    """No command is named where the registry and the database disagree."""
+    from geotech_extract.db import assemble
+    from geotech_extract.db.registry import RegistryError
+
+    workspace, _ = _extracted(tmp_path)
+    kind = {
+        "RegistryError": RegistryError,
+        "RegistryDisagreesError": assemble.RegistryDisagreesError,
+    }[refusal]
+
+    def refused(*arguments: object, **options: object) -> None:
+        raise kind("the words of the assembly")
+
+    monkeypatch.setattr(assemble, "build", refused)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(
+            workspace, load_config(workspace.config_path), first_build=True
+        )
+
+    words = str(raised.value)
+    assert words.startswith("the words of the assembly")
+    assert ("`gex restore-registry`" in words) is named
+    assert ("--first-build" in words) is named
+
+
 def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
     built: SimpleNamespace, workspace: Workspace
 ) -> None:

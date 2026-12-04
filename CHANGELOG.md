@@ -533,6 +533,18 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `gex build-db` tells a registry of ids that is ahead of the database
+  beside it from one that is behind it. A registry in which a later build
+  (another workspace that shares it, or a build here that ended after the
+  registry was written and before its database took its place) renamed a
+  reading was called behind, and the build was refused with the advice to
+  make the registry again from the older database, which would have lost
+  the ids given since and given them again: it now builds, as with a
+  registry ahead by new ids. A registry behind the database is refused as
+  before, now with the advice to make it again from the database of the last
+  build made with it; one that gives an id of the database to another
+  reading, or is behind and ahead of it at once, is refused with words that
+  say so and that no remedy is safe, and no command is named.
 - `source_files` of `reports/record_summary.csv` names, for a borehole, the
   files its SPT tests and its soil layers were taken from
   (`borehole.spt_source_file`, `borehole.soil_source_file`) besides the

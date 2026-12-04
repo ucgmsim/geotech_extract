@@ -11,7 +11,7 @@ import pytest
 from geotech_extract.borehole import results
 from geotech_extract.borehole.report import SPTReport
 from geotech_extract.db import assemble, boreholes, schema, shape
-from geotech_extract.db.registry import Registry, RegistryError
+from geotech_extract.db.registry import Reading, Registry, RegistryError
 from geotech_extract.dilatometer import run as dilatometer_stage
 from geotech_extract.inputs import InputError
 from geotech_extract.velocity import run as velocity_stage
@@ -528,8 +528,10 @@ def test_a_registry_that_is_behind_its_database_stops_the_build(
     shutil.copy(earlier, workspace.registry)
     workspace.add_sounding("CPT_04")
 
-    with pytest.raises(RegistryError, match="behind"):
+    with pytest.raises(RegistryError, match="behind") as raised:
         workspace.build("b3")
+    assert not isinstance(raised.value, assemble.RegistryDisagreesError)
+    assert "of the last build made with it" in str(raised.value)
 
     workspace.registry.unlink()
     Registry.restore(workspace.registry, workspace.database)
@@ -538,6 +540,83 @@ def test_a_registry_that_is_behind_its_database_stops_the_build(
         "select source_sheet, cpt_id from cpt where source_sheet in ('CPT_03', 'CPT_04')"
         " order by 1"
     ) == [("CPT_03", third[0]), ("CPT_04", third[0] + 1)]
+
+
+def _renamed_sheet(workspace: Workspace, old: str, new: str) -> None:
+    """Give a sheet of the CPT record's workbook another name, its trace the same."""
+    path = workspace.inputs.trace_dir / f"{CPT}.parquet"
+    traces = pd.read_parquet(path)
+    traces.loc[traces["sheet_name"] == old, "sheet_name"] = new
+    traces.to_parquet(path)
+
+
+def test_a_registry_ahead_of_the_database_by_a_reading_renamed_since_builds(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    """A later build with the shared registry renamed a sheet; this one has not."""
+    workspace.build("b1")
+    ids = workspace.ids()
+    older = tmp_path / "the database of b1.db"
+    shutil.copy(workspace.database, older)
+    _renamed_sheet(workspace, "CPT_02", "CPT_09")
+    workspace.build("b2")
+    shutil.copy(older, workspace.database)
+    _renamed_sheet(workspace, "CPT_09", "CPT_02")
+
+    workspace.build("b3")
+
+    assert workspace.ids() == ids
+    assert workspace.query("select count(*) from retired_id") == [(0,)]
+
+
+def test_a_registry_that_disagrees_with_the_database_is_refused_with_no_remedy(
+    workspace: Workspace,
+) -> None:
+    """Another registry has given the database's ids to other readings."""
+    workspace.build("b1")
+    before = workspace.database.read_bytes()
+    workspace.registry.unlink()
+    other = Registry(workspace.registry)
+    other.number([Reading("record", ("nzgd", "99", ""), ())], "b0")
+    other.commit()
+
+    with pytest.raises(assemble.RegistryDisagreesError) as raised:
+        workspace.build("b2")
+
+    words = str(raised.value)
+    assert words.startswith(
+        f"the registry of ids at {workspace.registry} disagrees with the database "
+        f"at {workspace.database}: it gives 1 of the database's ids to other "
+        "readings, or knows readings of the database by other ids (the first: "
+        "[('record', 10000001)])"
+    )
+    assert "Nothing safe can be advised" in words
+    assert "restore" not in words
+    assert workspace.database.read_bytes() == before
+
+
+def test_a_registry_both_behind_and_ahead_of_the_database_is_refused_with_no_remedy(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    """A registry put back from before b2 and numbered with since, elsewhere."""
+    workspace.build("b1")
+    earlier = tmp_path / "the registry of b1.db"
+    shutil.copy(workspace.registry, earlier)
+    workspace.add_sounding("CPT_03")
+    workspace.build("b2")
+    registry = Registry(earlier)
+    registry.number([Reading("record", ("nzgd", "99", ""), ())], "b3")
+    registry.commit()
+    shutil.copy(earlier, workspace.registry)
+
+    with pytest.raises(assemble.RegistryDisagreesError) as raised:
+        workspace.build("b4")
+
+    words = str(raised.value)
+    assert "is behind the database" in words
+    assert "and ahead of it in 1" in words
+    assert "Nothing safe can be advised" in words
+    assert "restore" not in words
 
 
 def test_the_registry_is_never_behind_a_database_that_took_its_place(
