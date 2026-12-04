@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from geotech_extract.cells import whole_number_text
 from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
@@ -166,7 +167,7 @@ def _by_sheet(
     )
     for _, row in table.iterrows():
         key = (
-            int(float(row["nzgd_id"])),
+            int(whole_number_text(row["nzgd_id"])),
             row["file_name"],
             as_stored(row["sheet_name"]),
         )

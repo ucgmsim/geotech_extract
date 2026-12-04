@@ -314,6 +314,20 @@ def workspace(tmp_path: Path) -> Workspace:
     return Workspace(tmp_path)
 
 
+@pytest.mark.parametrize("file", ["findings", "velocity_columns"])
+def test_a_record_number_that_is_not_whole_is_refused_where_data_is_looked_for(
+    workspace: Workspace, file: str
+) -> None:
+    """A row is not taken as record 10's for a number written 10.5."""
+    path = getattr(workspace.inputs, file)
+    rows = pd.read_csv(path, dtype=str, keep_default_na=False)
+    rows.loc[0, "nzgd_id"] = "10.5"
+    rows.to_csv(path, index=False)
+
+    with pytest.raises(ValueError, match="not a whole number: '10.5'"):
+        assemble.records_with_data(workspace.inputs)
+
+
 def test_a_workspace_of_results_becomes_a_database(workspace: Workspace) -> None:
     summary = workspace.build()
 

@@ -181,12 +181,19 @@ def whole_number_text(text: str) -> str:
     Returns
     -------
     str
-        The text of the whole number (``7`` for ``7``, ``7.0`` and
-        ``7.5``, the fraction cut off); empty for empty text.
+        The text of the whole number (``7`` for ``7`` and ``7.0``); empty
+        for empty text.
 
     Raises
     ------
     ValueError
-        If the text is no number.
+        If the text is no number, or a number that is not whole (``7.5``,
+        ``inf``): it is not cut to a whole number, which could be another
+        record's.
     """
-    return str(int(float(text))) if text else ""
+    if not text:
+        return ""
+    number = float(text)
+    if not number.is_integer():
+        raise ValueError(f"not a whole number: {text!r}")
+    return str(int(number))

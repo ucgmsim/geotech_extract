@@ -502,3 +502,12 @@ def test_two_sheets_that_come_to_one_name_stop_the_load(workspace: Workspace) ->
 
     with pytest.raises(ValueError, match="CPT_01"):
         workspace.load()
+
+
+def test_a_record_number_that_is_not_whole_stops_the_load(tmp_path: Path) -> None:
+    """A row of a sheet is not given to record 7 for a number written 7.5."""
+    path = tmp_path / "cpt_sheets.csv"
+    path.write_text("nzgd_id,file_name,sheet_name\n7.5,a.xlsx,CPT-01\n")
+
+    with pytest.raises(ValueError, match="not a whole number: '7.5'"):
+        soundings._by_sheet(path, [], "cpt-traces")

@@ -51,3 +51,10 @@ def test_a_column_of_whole_numbers_that_holds_no_number_is_refused(
     path = _file(tmp_path, "nzgd_id\nseven\n")
     with pytest.raises(ValueError, match="could not convert"):
         read_as_text(path, ["nzgd_id"], "spt", whole=("nzgd_id",))
+
+
+def test_a_record_number_that_is_not_whole_is_refused(tmp_path: Path) -> None:
+    # Not read as record 7.
+    path = _file(tmp_path, "nzgd_id\n7\n7.5\n")
+    with pytest.raises(ValueError, match="not a whole number: '7.5'"):
+        read_as_text(path, ["nzgd_id"], "spt", whole=("nzgd_id",))

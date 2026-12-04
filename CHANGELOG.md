@@ -555,6 +555,11 @@ Changes that alter what the package produces or how it is used.
   stage reads an AGS 3 file whose groups of tests have such a line: it
   refused it as unreadable (no file of the mirror has one). A continuation
   line below no row of data is still a row of its own.
+- A record number of a result file of a stage that is not a whole number
+  (`7.5`) is refused when a database is built, by every reader of those
+  files alike and as a cell that holds no number is (`ValueError`). It was
+  read as the whole number below it, which could be another record's. `7`
+  and `7.0` are read as record 7, as before. No stage writes such a number.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get

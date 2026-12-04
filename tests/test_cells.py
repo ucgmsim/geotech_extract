@@ -139,7 +139,7 @@ def test_the_text_of_a_number_is_empty_only_when_empty() -> None:
 
 @pytest.mark.parametrize(
     ("text", "whole"),
-    [("", ""), ("7", "7"), ("7.0", "7"), (" 7 ", "7"), ("7.9", "7"), ("-7.5", "-7")],
+    [("", ""), ("7", "7"), ("7.0", "7"), (" 7 ", "7"), ("7.", "7"), ("-7.0", "-7")],
 )
 def test_a_whole_number_is_written_in_one_way(text: str, whole: str) -> None:
     assert whole_number_text(text) == whole
@@ -148,6 +148,12 @@ def test_a_whole_number_is_written_in_one_way(text: str, whole: str) -> None:
 def test_a_whole_number_that_is_no_number_is_refused() -> None:
     with pytest.raises(ValueError, match="could not convert"):
         whole_number_text("x")
+
+
+@pytest.mark.parametrize("text", ["7.5", "7.9", "-7.5", ".5", "inf", "nan"])
+def test_a_number_that_is_not_whole_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match=f"not a whole number: {text!r}"):
+        whole_number_text(text)
 
 
 @pytest.mark.parametrize(

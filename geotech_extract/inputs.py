@@ -86,7 +86,8 @@ def read_as_text(
     InputError
         If the file lacks a column that is read.
     ValueError
-        If a column of ``whole`` holds text that is no number.
+        If a column of ``whole`` holds text that is no number, or a number
+        that is not whole.
     """
     columns_of(path, needed, kind)
     rows = pd.read_csv(path, dtype=str, keep_default_na=False)

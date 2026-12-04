@@ -17,6 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 from geotech_extract.borehole import results
+from geotech_extract.cells import whole_number_text
 from geotech_extract.db import (
     boreholes,
     dilatometers,
@@ -148,7 +149,7 @@ def _numbers(path: Path) -> set[int]:
     column = pd.read_csv(  # ty: ignore[no-matching-overload]
         path, usecols=["nzgd_id"], dtype=str, keep_default_na=False
     )
-    return {int(float(number)) for number in column["nzgd_id"] if number}
+    return {int(whole_number_text(number)) for number in column["nzgd_id"] if number}
 
 
 def records_with_data(inputs: Inputs) -> set[int]:
@@ -176,7 +177,7 @@ def records_with_data(inputs: Inputs) -> set[int]:
     found |= _numbers(inputs.dilatometer_tests) | _numbers(inputs.dilatometer_findings)
     columns = pd.read_csv(inputs.velocity_columns, dtype=str, keep_default_na=False)
     accepted = columns[columns["decision"] == ACCEPTED]["nzgd_id"]
-    return found | {int(float(number)) for number in accepted if number}
+    return found | {int(whole_number_text(number)) for number in accepted if number}
 
 
 MOST_RETIRED_SHARE = 0.05
