@@ -650,20 +650,32 @@ Changes that alter what the package produces or how it is used.
   with `refusal` `reported`, and with its count as the log writes it in
   `main_as_written` (`>50`, `50+`, `50/75mm`), as a test whose AGS file
   says so is. Its figure was stored as a complete N value with no
-  refusal: `N>50` and `N=50+` as 50, `N=25+` as 25. The log says so where
-  the line of the count, or a line of the test's blows, depth or words
-  directly above or under it, has the words that tell a refusal in an AGS
-  file (a `>` or `≥`, a plus after a figure but not between two, blows for
-  a length in millimetres other than the 300 mm of a main drive and the
-  450 mm of a whole test, a word such as `refusal` or `bouncing`), or where
-  a count of 50 or more is followed by a slash and a figure below 300
-  without a unit (`N=50/75`). A count of 50 or more with none of these is
-  kept as it is written, as before, and so is a count whose words of
-  refusal stand on a line of its block that is not one of its own (a
-  remark, the line of the next test). A test that a log prints twice at
-  one depth with one count is refused if one of its printings says so. On
-  the text of the mirror's PDF logs, 23,237 tests of 6,637 boreholes are
-  now stored so; no test, depth or layer appears, moves or goes.
+  refusal: `N>50` and `N=50+` as 50, `N=25+` as 25. The line of the count
+  says so with the words that tell a refusal in an AGS file (a `>` or `≥`,
+  a plus after a figure but not between two, blows for a length in
+  millimetres other than the 300 mm of a main drive and the 450 mm of a
+  whole test, a word such as `refusal` or `bouncing`), and so does a count
+  of 50 or more followed by a slash and a figure below 300 without a unit
+  (`N=50/75`). The test's other lines (its blows, depth or words directly
+  above a count given last or under a count given first, up to the line
+  of another test) say so only with blows for a length, on a line that is
+  not the seating drive's, where the blows they give by increment, read as
+  an AGS file's are, do not make a whole main drive whose blows are the
+  count and the count, or the blows of a drive stopped short, reach 50;
+  or with a refusal named, under a count of 50 or more or one whose own
+  line gives a short length (`N=25/15`). So a test whose lines give its
+  increments of a whole drive (`1/75mm, 0/75mm, 2/75mm ...`), its seating
+  drive (`7 for 150mm//`), a level with a plus, the next test or a drive
+  stopped short of 50 blows is not refused. A count of 50 or more with
+  none of these is kept as it is written, as before, and so is a count
+  whose words of refusal stand on a line of its block that is not one of
+  its own (a remark, the line of the next test). A test that a log prints
+  twice at one depth with one count is refused if one of its printings
+  says so. Counted on the November cache of the PDF logs and 1,422 records
+  read from the mirror (38,691 records): 23,205 tests of 6,622 boreholes
+  are now stored so (38 of them in parts of logs that a page repeating its
+  depths no longer leaves out); no test, depth or layer appears, moves or
+  goes.
 - Of the worksheets of a CPT workbook whose names are one once their
   hyphens are underscores (`CPT-01` and `CPT_01`), none is read: the sheets
   report has one row for that name, with no trace and the reason, and the

@@ -415,16 +415,25 @@ the last four, as the increments of an AGS file without their
 penetrations do (19). A result that the log says was
 refused is stored with no `n_value`, with `refusal` `reported`, and with
 its count as the log writes it in `main_as_written` (`>50`, `50+`,
-`50/75mm`). The log says so where the line of the count, or a line of the
-test's blows, depth or words that stands directly above or under it, has
-the words that tell a refusal in an AGS file: a `>` or `≥` before a figure
-that is no percentage, a plus after a figure (not between two, which adds
-increments up), blows for a length in millimetres that is not the 300 mm of
-a main drive nor the 450 mm of a whole test (`50/75mm`, `50 for 75 mm`), or
-a word such as `refusal` or `bouncing` (not one that `no`, `not` or `non`
-denies: `no refusal`); or where a count of 50 or more is followed by a slash and a
-figure below 300 without a unit (`N=50/75`). A count of 50 or more with
-none of these is kept as it is written. Its depth is the top of the test,
+`50/75mm`). The line of the count says so with the words that tell a
+refusal in an AGS file: a `>` or `≥` before a figure that is no
+percentage, a plus after a figure (not between two, which adds increments
+up), blows for a length in millimetres that is not the 300 mm of a main
+drive nor the 450 mm of a whole test (`50/75mm`, `50 for 75 mm`), or a word
+such as `refusal` or `bouncing` (not one that `no`, `not` or `non` denies:
+`no refusal`); and so does a count of 50 or more followed by a slash and a
+figure below 300 without a unit (`N=50/75`). The test's other lines are
+read only where they hold its blows, its depth or words of a test and
+stand directly above a count given last or directly under a count given
+first, up to the line of another test (`N = Refusal`), and only for two of
+those words. Blows for a length, on a line that is not the seating drive's
+(`7 for 150mm//`): the blows the lines give by increment are read as an AGS
+file's are (each increment of 75 mm unless a length follows it), and the
+test was refused unless they make a whole main drive whose blows are the
+count, if the count, or the blows of a drive they show stopped short,
+reach 50. A refusal named: if the count reaches 50, or its own line gives
+a short length (`N=25/15`). A count of 50 or more with none of these is
+kept as it is written. Its depth is the top of the test,
 found in this order:
 
 1. the depth the log prints with the result (`N = 13 (S) 1.40m`,

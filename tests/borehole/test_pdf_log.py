@@ -1100,6 +1100,49 @@ def test_a_refusal_on_another_line_of_its_test_is_read() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("lines", "as_written"),
+    [
+        # The increments with their lengths, each of 75 mm: a complete drive.
+        (("N = 12", "1/75mm, 0/75mm,", "2/75mm, 3/75mm,", "3/75mm, 4/75mm"), None),
+        # The same form, stopped short at 50 blows: a refusal.
+        (("N = 50", "14/75mm, 14/75mm,", "17/75mm, 23/75mm,", "10/30mm"), "50"),
+        # The increments, the last of a whole 75 mm: a complete drive.
+        (("N=50 (5,6/", "8,12,15,15", "for 75mm)"), None),
+        # Figures that make no drive whose blows are the count: its total
+        # among them, or a length the reader takes for blows.
+        (("13", "20", "17", "15", "18", "50", "for 75mm", "N=50"), "50"),
+        (("N=66", "15,16,22,20,", "8 (for 25 mm)"), "66"),
+        # Three increments of 150 mm: a complete drive.
+        (("5/15/35", "for 150mm", "N=50"), None),
+        # A main drive stopped at 50 blows, 10 mm into its last increment.
+        (("27//", "20/25/5", "for 10mm", "N=50"), "50"),
+        # A main drive stopped short at fewer than 50 blows: no refusal.
+        (("N=44 (9,12/", "13,14,11,6", "for 20mm)"), None),
+        # The seating drive: it says nothing of the main drive.
+        (("N = 15", "7 for 150mm//", "2,3,4,6"), None),
+        # The line of the next test, whose count is a word.
+        (("SPT 7,9,12,10 N = 38", "SPT 3,7,6,11 N = Refusal"), None),
+        # A level with a plus is no blows of the test.
+        (("N=5", "206+", "1, 1 / 1, 1, 1, 2"), None),
+        # A test with no blows was not stopped by the ground.
+        (("N=0", "0 for 60mm"), None),
+        # A refusal named under a count below 50.
+        (("N = 23", "Effective", "Refusal"), None),
+        # ... and under a count whose own line gives its blows for 15 mm.
+        (("N=25/15", "Refusal"), "25/15"),
+        # A refusal named under a count of 50 or more.
+        (("N=50", "Refusal"), "50"),
+    ],
+)
+def test_the_other_lines_of_a_test_say_it_was_refused_only_as_its_drive_does(
+    lines: tuple[str, ...], as_written: str | None
+) -> None:
+    page = page_of(*block_of(1.6, *lines, block=1))
+
+    assert [test.refusal_as_written for test in page.tests] == [as_written]
+
+
 def blows_up_the_page(top: float, bottom: float, text: str = "010000") -> TextLine:
     """The blows of a test set up the page, from the top of the test down."""
     return TextLine(

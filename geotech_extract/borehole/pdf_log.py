@@ -12,7 +12,14 @@ import statistics
 from collections.abc import Iterator, Sequence
 
 from geotech_extract.borehole.counts import says_refused
-from geotech_extract.borehole.increments import BLOWS_OF_A_REFUSAL, read_drive
+from geotech_extract.borehole.increments import (
+    BLOWS_OF_A_REFUSAL,
+    COMPLETE,
+    NO_MAIN_DRIVE,
+    SHORT,
+    Drive,
+    read_drive,
+)
 from geotech_extract.borehole.text import extract_soil_report
 
 
@@ -721,6 +728,21 @@ _MAIN_DRIVE_MM = 300
 # A line that holds blows and nothing else: "2/3//3/3/4/4", "(20,30 for
 # 50mm)", "450mm".
 _BLOWS = re.compile(r"(?=.*\d)(?:[\d\s/,()+.\-]|for|mm)+")
+# The sign of a count, with or without its figure: on another line of a
+# test, the line of the next test ("N = Refusal", whose count is a word).
+_SIGN_OF_A_COUNT = re.compile(r"(?<![A-Za-z])(?:[Nn]c?|Sc?)\*?\s*(?:>=|=>|=|>)")
+# Of the words that tell a refusal (see counts.says_refused), those another
+# line of a test may give: blows for a length in millimetres that is not the
+# 300 mm of a main drive nor the 450 mm of a whole test, and the refusal
+# named. A plus or a sign "more than" there is not of the test's count.
+_A_LENGTH = re.compile(r"(?:for|/)\s*(?!(?:300|450)\s*mm)\d+\s*mm", re.IGNORECASE)
+_A_REFUSAL_NAMED = re.compile(r"refus|\bref\b|bounc", re.IGNORECASE)
+# A figure of the blows of a test, the length it was driven where the log
+# gives one ("6 for 20mm", "25/15mm"), and the two slashes that end the
+# seating drive ("27//").
+_INCREMENT = re.compile(r"(\d+)(?:\s*(?:/|for)\s*(\d+)\s*mm)?(\s*//)?", re.IGNORECASE)
+_INCREMENT_MM = 75
+_SEATING_DRIVE_MM = 150
 # A line of words that belong to a test: "SOLID", "SPT", "450mm penetration",
 # "Self Pen." (a test that sank under the weight of the rods).
 # The code of another sample ("FC@1.4m", "PSD4.3") is not such a line.
@@ -776,28 +798,34 @@ def blow_count(text: str) -> int | None:
     return int(match["blows"])
 
 
-def _refusal_as_written(count_line: str, others: Sequence[str]) -> str | None:
+def _refusal_as_written(
+    count_line: str, above: Sequence[str] = (), under: Sequence[str] = ()
+) -> str | None:
     """Read whether the lines of a test say that the test was refused.
 
     Parameters
     ----------
     count_line : str
         The line of the test's count.
-    others : Sequence[str]
-        The other lines of the test that the reader ties to it: the lines of
-        blows, of its depth or of words of a test that stand directly above
-        a count given last, or directly under a count given first.
+    above : Sequence[str]
+        The other lines of the test above its count that the reader ties to
+        it: the lines of blows, of its depth or of words of a test directly
+        above a count given last, up to a line with the sign of another
+        count.
+    under : Sequence[str]
+        The same directly under a count given first.
 
     Returns
     -------
     str or None
         The count as the line writes it, from a ``>`` before its figure to
         what follows the figure (``>50``, ``50+``, ``50/75mm``, ``50 for 75
-        mm``, ``50/75``), if the test was refused: the line of its count or
-        another of its lines says so in the words that tell a refusal in an
-        AGS file (see :func:`geotech_extract.borehole.counts.says_refused`),
-        or the count is 50 or more and the figure after a slash, without a
-        unit, is less than the 300 mm of a main drive. None otherwise: a
+        mm``, ``50/75``), if the test was refused: the line of its count
+        says so in the words that tell a refusal in an AGS file (see
+        :func:`geotech_extract.borehole.counts.says_refused`), or the count
+        is 50 or more and the figure after a slash, without a unit, is less
+        than the 300 mm of a main drive, or the test's other lines say so
+        (see :func:`_the_other_lines_tell_a_refusal`). None otherwise: a
         count of 50 or more without such words is kept as written.
     """
     match = _COUNT.search(count_line)
@@ -824,11 +852,118 @@ def _refusal_as_written(count_line: str, others: Sequence[str]) -> str | None:
     if not (
         stopped_short
         or says_refused(count_line)
-        or any(says_refused(line) for line in others)
+        or _the_other_lines_tell_a_refusal(
+            blow_count(count_line) or 0,
+            mark is not None
+            and mark.re is _LENGTH_WITHOUT_A_UNIT
+            and int(mark[1]) < _MAIN_DRIVE_MM,
+            [*above, after, *under],
+            [*above, *under],
+        )
     ):
         return None
     start = match.start("sign") if ">" in match["sign"] else match.start("blows")
     return count_line[start : match.end() + (0 if mark is None else mark.end())]
+
+
+def _the_other_lines_tell_a_refusal(
+    count: int, short_on_its_line: bool, in_order: Sequence[str], others: Sequence[str]
+) -> bool:
+    """Say whether the lines of a test other than its count's tell that it was refused.
+
+    Parameters
+    ----------
+    count : int
+        The test's count.
+    short_on_its_line : bool
+        Whether the line of the count gives its blows for a length short of
+        the main drive, without a unit (``N=25/15``).
+    in_order : Sequence[str]
+        The lines of the test that the reader ties to it, the count's line
+        given from after its figure, in their order down the page.
+    others : Sequence[str]
+        The same without the count's line.
+
+    Returns
+    -------
+    bool
+        Of the words that tell a refusal (see
+        :func:`geotech_extract.borehole.counts.says_refused`), another line
+        gives two. Blows for a length in millimetres, on a line that is not
+        the seating drive's (one that ends ``//`` says nothing of the main
+        drive): the test's blows by increment (see :func:`_drive_of`) are
+        read as those of an AGS file are, and the test was refused unless
+        they make a whole main drive whose blows are its count, if its
+        count, or the blows of a drive they show stopped short, reach the
+        50 blows that stop a test. A refusal named: if its count reaches
+        50, or the line of its count gives a short length. A test whose
+        blows go their whole way, or stop short of 50 blows, was not
+        refused by the ground.
+    """
+    said = [line for line in others if says_refused(line)]
+    lengths = [
+        line
+        for line in said
+        if _A_LENGTH.search(line) and not line.rstrip().endswith("//")
+    ]
+    if lengths:
+        drive, blows = _drive_of(in_order)
+        if (
+            drive is not None
+            and drive.outcome == COMPLETE
+            and drive.main_blows == count
+        ):
+            return False
+        if count >= BLOWS_OF_A_REFUSAL:
+            return True
+        if drive is not None and drive.outcome in (SHORT, NO_MAIN_DRIVE):
+            stopped_at = drive.main_blows if drive.main_blows is not None else blows
+            if stopped_at >= BLOWS_OF_A_REFUSAL:
+                return True
+    named = any(_A_REFUSAL_NAMED.search(line) for line in said)
+    return named and (count >= BLOWS_OF_A_REFUSAL or short_on_its_line)
+
+
+def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
+    """Read the drive that the blows by increment of a test's lines make.
+
+    Parameters
+    ----------
+    lines : Sequence[str]
+        The lines of a test, in their order down the page; only those that
+        hold blows and nothing else are read.
+
+    Returns
+    -------
+    tuple[Drive | None, int]
+        What the increments say, read as those of an AGS file are (see
+        :func:`geotech_extract.borehole.increments.read_drive`), and the
+        blows of all of them. Each figure is an increment of 75 mm, or of
+        the length written after it (``6 for 20mm``, ``25/15mm``); a single
+        figure before ``//`` is the whole seating drive of 150 mm, and three
+        figures in all are increments of 150 mm. None and 0 for lines
+        without a figure of blows.
+    """
+    # A length on a line of its own is that of the last figure above it.
+    of_blows = " ".join(line for line in lines if _BLOWS.fullmatch(line.strip()))
+    found = [
+        (int(blows), None if not length else int(length), bool(seated))
+        for blows, length, seated in _INCREMENT.findall(of_blows)
+    ]
+    if not found:
+        return None, 0
+    seated_at = next((place for place, (*_, ended) in enumerate(found) if ended), None)
+    by_150_mm = seated_at is None and len(found) == 3
+    lengths = [
+        length
+        if length is not None
+        else _SEATING_DRIVE_MM
+        if by_150_mm or (seated_at == 0 and place == 0)
+        else _INCREMENT_MM
+        for place, (_, length, _) in enumerate(found)
+    ]
+    blows = [count for count, _, _ in found]
+    return read_drive(blows, lengths), sum(blows)
 
 
 def _depth_on_another_line(text: str) -> float | None:
@@ -916,15 +1051,23 @@ def _tests_of(
         )
         count = counts[place]
         assert count is not None
+        # The lines read for a refusal end at the line of another test.
+        above = place
+        while above > first and not _SIGN_OF_A_COUNT.search(texts[above - 1]):
+            above -= 1
         under = place + 1
-        while under < end and of_a_test[under]:
+        while (
+            under < end
+            and of_a_test[under]
+            and not _SIGN_OF_A_COUNT.search(texts[under])
+        ):
             under += 1
         yield (
             from_the_top[first],
             count,
             stated,
             _refusal_as_written(
-                texts[place], [*texts[first:place], *texts[place + 1 : under]]
+                texts[place], texts[above:place], texts[place + 1 : under]
             ),
         )
 
