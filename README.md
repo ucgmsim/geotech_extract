@@ -409,11 +409,12 @@ refused is stored with no `n_value`, with `refusal` `reported`, and with
 its count as the log writes it in `main_as_written` (`>50`, `50+`,
 `50/75mm`). The log says so where the line of the count, or a line of the
 test's blows, depth or words that stands directly above or under it, has
-the words that tell a refusal in an AGS file: a `>` or `≥`, a plus after a
-figure (not between two, which adds increments up), blows for a length in
-millimetres that is not the 300 mm of a main drive nor the 450 mm of a
-whole test (`50/75mm`, `50 for 75 mm`), or a word such as `refusal` or
-`bouncing`; or where a count of 50 or more is followed by a slash and a
+the words that tell a refusal in an AGS file: a `>` or `≥` before a figure
+that is no percentage, a plus after a figure (not between two, which adds
+increments up), blows for a length in millimetres that is not the 300 mm of
+a main drive nor the 450 mm of a whole test (`50/75mm`, `50 for 75 mm`), or
+a word such as `refusal` or `bouncing` (not one that `no`, `not` or `non`
+denies: `no refusal`); or where a count of 50 or more is followed by a slash and a
 figure below 300 without a unit (`N=50/75`). A count of 50 or more with
 none of these is kept as it is written. Its depth is the top of the test,
 found in this order:

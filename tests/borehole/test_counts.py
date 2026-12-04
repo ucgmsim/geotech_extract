@@ -136,7 +136,36 @@ def test_words_that_only_look_like_a_refusal_are_none(reported: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "reported", ["50/45mm", "50 for 45 mm", "N>50", "N = R", "bouncing", "50 +"]
+    "reported",
+    [
+        "N=22, no refusal",
+        "N=22 (not refused)",
+        "N=22 (ER > 80%)",
+        "N=22, hammer energy >= 75 %",
+    ],
+)
+def test_words_that_deny_a_refusal_or_compare_a_percentage_are_none(
+    reported: str,
+) -> None:
+    # A refusal named only to say there was none, and a sign "more than"
+    # before a percentage, not before a count.
+    assert reconcile(22, 22, reported, None, None) == Count(22, None)
+
+
+@pytest.mark.parametrize(
+    "reported",
+    [
+        "50/45mm",
+        "50 for 45 mm",
+        "N>50",
+        "N = >50",
+        "> 50",
+        "N = R",
+        "bouncing",
+        "50 +",
+        "refusal, N>50",
+        "no recovery, refused",
+    ],
 )
 def test_each_way_of_writing_a_refusal_is_one(reported: str) -> None:
     assert reconcile(12, 12, reported, None, None) == Count(None, REPORTED)

@@ -23,14 +23,17 @@ from geotech_extract.borehole import increments
 from geotech_extract.db import shape
 
 _SAYS_REFUSED = re.compile(
-    r"refus|\bref\b|=\s*r\b|^\s*r\s*$|bounc|\d\s*\+(?!\s*\d)|>|≥"
+    r"(?<!\bno\s)(?<!\bnot\s)(?<!\bnon\s)(?<!\bnon-)refus|\bref\b|=\s*r\b|^\s*r\s*$"
+    r"|bounc|\d\s*\+(?!\s*\d)|[>≥]\s*=?\s*\d(?!\d*(?:\.\d+)?\s*%)"
     r"|(?:for|/)\s*(?!(?:300|450)\s*mm)\d+\s*mm",
     re.IGNORECASE,
 )
-"""Words that tell a test the ground stopped: a refusal by name, a count
-"or more" (a plus after a figure, not one between two figures, which adds
-increments up), and blows given for a length in millimetres that is not the
-300 mm of a whole main drive nor the 450 mm of a whole test."""
+"""Words that tell a test the ground stopped: a refusal by name, unless
+"no", "not" or "non" denies it; a count "or more" (a plus after a figure,
+not one between two figures, which adds increments up; a sign "more than"
+before a figure that is no percentage, as of a hammer's energy); and blows
+given for a length in millimetres that is not the 300 mm of a whole main
+drive nor the 450 mm of a whole test."""
 
 _INCREMENTS_REPORTED = re.compile(
     r"\s*(?P<blows>\d+(?:\s*[/,]+\s*\d+)*)\s*,?"
@@ -104,8 +107,10 @@ def says_refused(text: str) -> bool:
     Returns
     -------
     bool
-        Whether they name a refusal, give a count "or more", or give blows
-        for a length in millimetres that is not the 300 mm of a whole main
+        Whether they name a refusal (one that "no", "not" or "non" denies
+        does not count), give a count "or more" (a plus after it, or a sign
+        "more than" before it, not before a percentage), or give blows for
+        a length in millimetres that is not the 300 mm of a whole main
         drive nor the 450 mm of a whole test: the words :func:`reconcile`
         takes for a refusal.
     """

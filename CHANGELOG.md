@@ -533,6 +533,18 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The words that tell that a test was refused, in an AGS file's reported
+  result and on the lines of a PDF log's test, no longer take a refusal
+  that `no`, `not` or `non` denies (`N=22, no refusal`) for one, nor a `>`
+  or `≥` before a percentage (`N=22 (ER > 80%)`): a `>` or `≥` tells a
+  refusal before a figure that is no percentage (`N>50`, `N = >50`, `> 50`).
+  Blows for 75 or 150 mm still tell one, as they may be those of a drive
+  that stopped there, and so does `ref`. On the mirror's AGS files and the
+  text of its PDF logs no stored test changes: the one AGS test that the
+  review took for a complete test marked refused by its words (record
+  218783 at 6.0 m, `12/75 mm`, `ISPT_NVAL` 22) has increments that show its
+  main drive stopped 76 mm in, 10 blows for the last 1 mm, and stays
+  refused.
 - An SPT test of an AGS file whose `ISPT_MAIN` of 0 the miner takes for the
   main drive of a refused test (beside an `ISPT_NVAL` of 50 or more, or a
   reported result of 50 or more, or increments of a seating drive) is
