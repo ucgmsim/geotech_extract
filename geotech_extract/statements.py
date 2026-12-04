@@ -11,6 +11,7 @@ results that were not made together.
 """
 
 import contextlib
+import glob
 import json
 import sqlite3
 from collections.abc import Mapping, Sequence
@@ -25,7 +26,7 @@ from geotech_extract.fileio import sha256_file, writing_text
 from geotech_extract.source_places import reads_the_mirror, source_files_dir
 from geotech_extract.sql import connect_read_only
 from geotech_extract.sync import model
-from geotech_extract.sync.layout import SourceLayout, source_layout
+from geotech_extract.sync.layout import SourceLayout, has_root, source_layout
 from geotech_extract.sync.reading import syncs_read
 from geotech_extract.workspace import Workspace
 
@@ -62,6 +63,47 @@ def syncs_of_the_files(workspace: Workspace, config: RunConfig) -> list[SourceLa
         else None
     )
     return syncs_read(source_files_dir(workspace, config), by_root)
+
+
+def syncs_of_the_catalog(workspace: Workspace, config: RunConfig) -> list[SourceLayout]:
+    """Name the syncs whose catalog of records ``gex index`` reads.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration.
+
+    Returns
+    -------
+    list[SourceLayout]
+        The source under ``source.root`` where the catalog is the one the
+        sync writes there (``source.investigation_catalog`` not set);
+        else the sync whose catalog the file named is, by the file itself:
+        resolved, it is ``state/investigation_catalog.csv.gz`` with a
+        ``state/lock`` beside it. None where the catalog is no sync's, or
+        no catalog is named (the step says so). A sync with no ``state``
+        folder has no catalog, and is not named.
+
+    Raises
+    ------
+    ConfigError
+        If the catalog is the one under ``source.root`` and the root names
+        no folder.
+    """
+    options = config.source_options
+    if "investigation_catalog" not in options:
+        found = [source_layout(workspace, config)] if has_root(config) else []
+    else:
+        named = options["investigation_catalog"]
+        found = []
+        if isinstance(named, str) and named:
+            catalog = (workspace.root / named).resolve()
+            sync = SourceLayout(catalog.parent.parent)
+            if catalog == sync.catalog and sync.lock.exists():
+                found = [sync]
+    return [sync for sync in found if sync.state.is_dir()]
 
 
 def _last_run_done(sync: SourceLayout) -> dict[str, Any] | None:
@@ -230,6 +272,102 @@ def end(
             "package_version": made.package_version,
             "git_commit": made.git_commit,
             **begun.read,
+        },
+    )
+
+
+INDEX = "index"
+"""The step whose statement is that of the record index (``gex index``)."""
+
+
+def _with_the_files_of_its_name(path: Path) -> dict[str, str]:
+    """Give the SHA-256 of a file and of each file beside it of its name.
+
+    A shapefile is read with the files of its name that have another
+    suffix (``.dbf``, which holds the names; ``.shx``, ``.prj``, ...).
+
+    Parameters
+    ----------
+    path : Path
+        The file named.
+
+    Returns
+    -------
+    dict[str, str]
+        Each file's SHA-256, by its name, in order of name: the file named,
+        and each of its folder named as it is with another suffix.
+    """
+    stem = path.stem
+    return {
+        each.name: sha256_file(each)
+        for each in sorted(path.parent.glob(f"{glob.escape(stem)}.*"))
+        if each.is_file() and "." not in each.name[len(stem) + 1 :]
+    }
+
+
+def begin_the_index(
+    catalog: Path,
+    syncs: Sequence[SourceLayout],
+    boundaries: Mapping[str, Path],
+    rasters: Mapping[str, Path],
+) -> dict[str, Any]:
+    """Take what ``gex index`` reads, as it begins.
+
+    Parameters
+    ----------
+    catalog : Path
+        The catalog of records.
+    syncs : Sequence[SourceLayout]
+        The syncs whose catalog it is (:func:`syncs_of_the_catalog`).
+    boundaries : Mapping[str, Path]
+        Each boundary file, by its setting under ``[context]``.
+    rasters : Mapping[str, Path]
+        Each model's raster, by its setting under ``[context.models]``.
+
+    Returns
+    -------
+    dict[str, Any]
+        When it began; the catalog's name and SHA-256, and the state of
+        the syncs of it (:func:`source_state`); each boundary file with the
+        files of its name (:func:`_with_the_files_of_its_name`); and each
+        raster's name and SHA-256.
+    """
+    return {
+        "started_at": provenance.utc_now(),
+        "catalog": {"file": catalog.name, "sha256": sha256_file(catalog)},
+        "source": source_state(syncs),
+        "boundaries": {
+            key: _with_the_files_of_its_name(path) for key, path in boundaries.items()
+        },
+        "rasters": {
+            key: {"file": path.name, "sha256": sha256_file(path)}
+            for key, path in rasters.items()
+        },
+    }
+
+
+def end_the_index(begun: Mapping[str, Any], index: Path, place: Path) -> None:
+    """Write the statement of a ``gex index`` that ended.
+
+    Parameters
+    ----------
+    begun : Mapping[str, Any]
+        What it read, taken when it began (:func:`begin_the_index`).
+    index : Path
+        The record index it wrote, whose SHA-256 ties the statement to it.
+    place : Path
+        Where the statement goes; its folder is made if absent.
+    """
+    made = provenance.stamp()
+    write(
+        place,
+        {
+            "stage": INDEX,
+            **begun,
+            "ended_at": made.made_at,
+            "record_index_sha256": sha256_file(index),
+            "package_version": made.package_version,
+            "git_commit": made.git_commit,
         },
     )
 

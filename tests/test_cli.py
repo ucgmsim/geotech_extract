@@ -664,7 +664,6 @@ def test_extract_of_the_mirror_named_in_files_dir_holds_the_source_lock(
     [
         (["build-db"], "build_databases"),
         (["curate"], "curate"),
-        (["index"], "build_index"),
     ],
 )
 def test_a_step_that_reads_no_source_files_takes_no_source_lock(
@@ -682,6 +681,56 @@ def test_a_step_that_reads_no_source_files_takes_no_source_lock(
 
     with locks.hold(layout.lock, shared=False, holder="gex sync somewhere"):
         result = runner.invoke(app, [arguments[0], str(ws.root), *arguments[1:]])
+
+    assert result.exit_code == 0, result.output
+    assert ran == [1]
+
+
+@pytest.mark.parametrize("mirror", [True, False])
+def test_index_holds_the_source_whose_catalog_it_reads_shared_while_it_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mirror: bool
+) -> None:
+    """A sync writes the catalog and moves files meanwhile; the index needs no mirror."""
+    ws, layout = _workspace_with_a_source_root(tmp_path, mirror=mirror)
+    layout.state.mkdir(parents=True)
+    seen = []
+
+    def fake_index(workspace: Workspace, config: object, **given: object) -> None:
+        with locks.hold(layout.lock, shared=True, holder="another reader"):
+            seen.append("shared is allowed")
+        with (
+            pytest.raises(locks.LockHeldError, match=f"gex index {ws.root}"),
+            locks.hold(layout.lock, shared=False, holder="a writer"),
+        ):
+            pass
+        seen.append("exclusive is refused")
+
+    monkeypatch.setattr(pipeline, "build_index", fake_index)
+
+    result = runner.invoke(app, ["index", str(ws.root)])
+
+    assert result.exit_code == 0, result.output
+    assert seen == ["shared is allowed", "exclusive is refused"]
+    with locks.hold(layout.lock, shared=False, holder="gex sync somewhere"):
+        result = runner.invoke(app, ["index", str(ws.root)])
+    _assert_one_line(result)
+    assert "gex sync somewhere" in result.output
+    assert seen == ["shared is allowed", "exclusive is refused"]
+
+
+def test_index_of_a_catalog_that_no_sync_keeps_takes_no_source_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root is set, but the catalog read is named elsewhere."""
+    ws, layout = _workspace_with_a_source_root(
+        tmp_path, 'investigation_catalog = "catalog.csv.gz"'
+    )
+    layout.state.mkdir(parents=True)
+    ran = []
+    monkeypatch.setattr(pipeline, "build_index", lambda *args, **kwargs: ran.append(1))
+
+    with locks.hold(layout.lock, shared=False, holder="gex sync somewhere"):
+        result = runner.invoke(app, ["index", str(ws.root)])
 
     assert result.exit_code == 0, result.output
     assert ran == [1]
@@ -1519,6 +1568,46 @@ def test_extract_is_refused_while_a_run_of_the_source_is_half_applied(
     monkeypatch.setattr(pipeline, "extract", lambda *args, **kwargs: ran.append(1))
 
     result = runner.invoke(app, ["extract", str(ws.root)])
+
+    _assert_one_line(result)
+    assert f"{kind} {name}" in result.output
+    assert f"at phase {phase}" in result.output
+    assert way in result.output
+    assert not ran
+
+
+@pytest.mark.parametrize(
+    ("kind", "phase", "way"),
+    [
+        (sync_model.KIND_RUN, sync_model.APPLY, "gex sync run"),
+        (sync_model.KIND_RUN, sync_model.CATALOG, "gex sync run"),
+        (sync_model.KIND_BASELINE, sync_model.APPLY, BASELINE_WAY),
+    ],
+)
+@pytest.mark.parametrize("by", ["root", "catalog"])
+def test_index_is_refused_while_a_run_of_the_source_is_half_applied(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    phase: str,
+    way: str,
+    by: str,
+) -> None:
+    """Its catalog is old until the run is finished: an index of it would lack
+    the records the run adds, which an extraction would then find in the mirror."""
+    if by == "root":
+        ws, layout = _workspace_with_a_source_root(tmp_path, mirror=False)
+        layout.create()
+    else:
+        ws = ready_workspace(tmp_path)
+        layout = _a_sync_s_folder(tmp_path / "elsewhere")
+        with ws.config_path.open("a", encoding="utf-8") as config_file:
+            config_file.write(f'investigation_catalog = "{layout.catalog}"\n')
+    name = _run_at(layout, kind, phase)
+    ran = []
+    monkeypatch.setattr(pipeline, "build_index", lambda *args, **kwargs: ran.append(1))
+
+    result = runner.invoke(app, ["index", str(ws.root)])
 
     _assert_one_line(result)
     assert f"{kind} {name}" in result.output

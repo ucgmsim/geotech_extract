@@ -16,12 +16,12 @@ from typing import Annotated, NoReturn
 import typer
 
 import geotech_extract
-from geotech_extract import pipeline
+from geotech_extract import pipeline, statements
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import atomic_path
-from geotech_extract.locks import LockHeldError
+from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging
 from geotech_extract.parameters import vs30_parameters
 from geotech_extract.sync import reading
@@ -271,11 +271,61 @@ def _sync_command(workspace: Path) -> Generator[tuple[Workspace, RunConfig]]:
         yield target, load_config(target.config_path)
 
 
+@contextlib.contextmanager
+def _holding_the_catalogs_read(
+    workspace: Workspace, config: RunConfig, *, holder: str
+) -> Generator[None]:
+    """Hold, for a block, the lock of every sync whose catalog ``gex index`` reads.
+
+    The syncs are those of :func:`statements.syncs_of_the_catalog`. Each
+    one's lock is held shared, so that no ``gex sync`` command writes the
+    catalog meanwhile; then the step is refused while a run of it is half
+    applied (:func:`~geotech_extract.sync.reading.refuse_half_applied`), as
+    an extraction is: its catalog is then old. A catalog elsewhere is not
+    locked.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace of the step.
+    config : RunConfig
+        Its configuration, which names the catalog.
+    holder : str
+        The words a refused ``gex sync`` command is told the holder by.
+
+    Yields
+    ------
+    None
+        Control, while the locks are held.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after one line, where a sync's lock cannot be made
+        or opened.
+    ConfigError
+        If ``source.root`` names no folder.
+    LockHeldError
+        If a ``gex sync`` command holds a lock alone.
+    SyncStop
+        If a run of a sync read is half applied, or its store cannot be read.
+    """
+    with contextlib.ExitStack() as stack:
+        for layout in statements.syncs_of_the_catalog(workspace, config):
+            try:
+                stack.enter_context(hold(layout.lock, shared=True, holder=holder))
+            except OSError as error:
+                _fail(error)
+            reading.refuse_half_applied(layout)
+        yield
+
+
 def _run_step(
     workspace: Path,
     step: Callable[[Workspace, RunConfig], None],
     *,
     reads_source: bool = False,
+    reads_catalog: bool = False,
 ) -> None:
     """Run one pipeline step on a workspace, holding the workspace's lock.
 
@@ -296,6 +346,10 @@ def _run_step(
         (:func:`~geotech_extract.sync.reading.refuse_half_applied`). Files
         elsewhere are not locked
         (:func:`~geotech_extract.sync.reading.holding_the_mirrors_read`).
+    reads_catalog : bool
+        True if the step reads the source's catalog of records (``gex
+        index``): where it is a sync's, under the same gate
+        (:func:`_holding_the_catalogs_read`).
 
     Raises
     ------
@@ -316,6 +370,10 @@ def _run_step(
                 target, config, holder=f"gex extract {workspace}", cannot_hold=_fail
             )
             if reads_source
+            else _holding_the_catalogs_read(
+                target, config, holder=f"gex index {workspace}"
+            )
+            if reads_catalog
             else contextlib.nullcontext(),
         ):
             step(target, config)
@@ -351,6 +409,7 @@ def index(
         functools.partial(
             pipeline.build_index, new_location_assignments=new_location_assignments
         ),
+        reads_catalog=True,
     )
 
 

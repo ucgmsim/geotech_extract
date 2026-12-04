@@ -553,6 +553,15 @@ Changes that alter what the package produces or how it is used.
   commit alone, as if its code had made them. Where git cannot be asked
   whether the checkout has changes, the commit is `unknown`, as where it
   cannot be found. The data dictionary says what the mark means.
+- `gex index` reads a sync's catalog under the gate under which
+  `gex extract` reads its mirror: it holds the sync's lock shared, so that
+  no `gex sync` command runs meanwhile, and it is refused, in one line,
+  while a run of the sync is at its apply or its catalog. It read the
+  catalog whatever the sync was doing, so an index could be made of a
+  catalog older than the mirror that a later extraction read. The catalog
+  is a sync's when it is the one under `source.root`, or the file named is
+  `state/investigation_catalog.csv.gz` with a `state/lock` beside it; any
+  other is read as before, and the index needs no mirror.
 - `gex sync run` takes a file id that a record lists in two entries or
   more as one file that is there while any of its entries is not flagged
   deleted, its name, time and size from the first such entry. It took the
@@ -1356,6 +1365,13 @@ Changes that alter what the package produces or how it is used.
   so a stage that stops leaves none. A stage whose record index changed
   while it ran fails and states nothing. Nothing else that a stage writes
   changes.
+- `gex index` states beside the index, in `results/statements/index.json`,
+  what the index was made from: the catalog's name and SHA-256, with the
+  sync's last run that ended done where it is a sync's catalog; each
+  boundary file, with the files of its name beside it, and each model's
+  raster, by name and SHA-256; the SHA-256 of the index it wrote; when it
+  began and ended, and the version and commit of the package. An index
+  whose making stopped, or was refused for its catalog, has none.
 - `gex vs30 <workspace>`, an optional step, estimates Vs30 for every
   sounding of `curated.db` and every borehole with SPT tests: by seven
   published correlations of CPT to Vs and two of SPT to Vs (those of

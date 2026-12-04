@@ -163,6 +163,7 @@ _STAGES = (
 _STAGE = {stage.kind: stage for stage in _STAGES}
 
 EXTRACT_KINDS = tuple(stage.kind for stage in _STAGES)
+_BOUNDARY_KEYS = ("district_boundaries", "suburb_boundaries")
 _MODEL_KEYS = (
     "westerhoff_2018_gwl",
     "nlm_2025_gwd",
@@ -719,6 +720,13 @@ def build_index(
     assignments is refused unless ``new_location_assignments`` asks for them
     to be started, and that request is refused when assignments exist.
 
+    When it ends, it states beside the index what it was made from
+    (:meth:`Layout.statement` of ``index``): the catalog by its SHA-256 and,
+    where it is a sync's, the sync's last run that ended done; each boundary
+    file, with the files of its name, and each raster, by its SHA-256; the
+    SHA-256 of the index it wrote, and the code. The statement is removed
+    once nothing more is refused, before the index is made.
+
     Parameters
     ----------
     workspace : Workspace
@@ -747,7 +755,7 @@ def build_index(
     catalog = source_catalog(workspace, config)
     boundaries = [
         path_setting(config.context, key, f"context.{key}", workspace)
-        for key in ("district_boundaries", "suburb_boundaries")
+        for key in _BOUNDARY_KEYS
     ]
     models = _models_table(workspace, config, required=True)
     rasters = {
@@ -792,6 +800,15 @@ def build_index(
     from geotech_extract.context.rasters import ModelRasters
     from geotech_extract.context.record_index import build_record_index
 
+    # Whatever index is there, a making of one has begun: the statement says
+    # that it ended.
+    layout.statement(statements.INDEX).unlink(missing_ok=True)
+    begun = statements.begin_the_index(
+        catalog,
+        statements.syncs_of_the_catalog(workspace, config),
+        dict(zip(_BOUNDARY_KEYS, boundaries, strict=True)),
+        rasters,
+    )
     layout.record_index.parent.mkdir(parents=True, exist_ok=True)
     if new_location_assignments:
         pd.DataFrame(columns=pd.Index(["nzgd_id", *LOCATION_COLUMNS])).to_csv(
@@ -805,6 +822,9 @@ def build_index(
         boundaries[0],
         boundaries[1],
         ModelRasters(**rasters),
+    )
+    statements.end_the_index(
+        begun, layout.record_index, layout.statement(statements.INDEX)
     )
 
 

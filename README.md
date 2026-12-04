@@ -721,7 +721,15 @@ three); the version and commit of the package; and, for
 `cpt-supplemental`, the SHA-256 of the `results/cpt_sheets.csv` it read. A
 stage removes its statement when it begins, so a stage that stops leaves
 none. A stage whose record index is another file when it ends than when it
-began fails, and states nothing.
+began fails, and states nothing. `gex index` states beside the index, in
+`results/statements/index.json`, what the index was made from: the catalog's
+name and SHA-256, with `source` as above where it is a sync's catalog; each
+boundary file with the files of its name beside it (a shapefile's `.dbf`,
+`.shx`, `.prj`, ...), and each model's raster, by name and SHA-256; the
+SHA-256 of the index it wrote; the times, and the version and commit of the
+package. It removes the statement once nothing more is refused, before the
+index is made, so an index whose making stopped, or was refused for its
+catalog, has none.
 
 ## Keeping a mirror of NZGD
 
@@ -1006,7 +1014,13 @@ that mirror has not ended and is at its apply or its catalog (the mirror
 half applied, its catalog old): finish it with `gex sync run` first. So
 too while an adoption of a folder, begun by an earlier version of the
 package, is left half applied: that version must finish it. To tell, it
-only reads the sync's store, and makes or changes none.
+only reads the sync's store, and makes or changes none. `gex index` reads a
+sync's catalog under the same gate: it holds the lock of the sync shared
+while it reads, and is refused while a run of it is at its apply or its
+catalog. The catalog is a sync's when it is the one under `source.root`
+(`investigation_catalog` not set), or when the file named is
+`state/investigation_catalog.csv.gz` with a `state/lock` beside it; the
+index needs no mirror.
 
 ### Checking held files against NZGD's file store
 

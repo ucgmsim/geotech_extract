@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
+import geotech_extract
 from geotech_extract import locks, parameters, pipeline, provenance, read, times
 from geotech_extract.borehole import results as borehole_results
 from geotech_extract.cli import app
@@ -102,6 +103,44 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stag
     # classifies every record and keeps the result for the next build.
     assignments = pd.read_csv(layout.location_assignments)
     assert assignments["nzgd_id"].tolist() == list(RECORDS)
+    # Beside the index, what it was made from.
+    stated = json.loads(layout.statement("index").read_text(encoding="utf-8"))
+    began, ended = stated.pop("started_at"), stated.pop("ended_at")
+    assert times.utc_seconds(began) <= times.utc_seconds(ended)
+    inputs = workspace.root.parent / "inputs"
+    assert stated == {
+        "stage": "index",
+        "record_index_sha256": sha256_file(layout.record_index),
+        "catalog": {
+            "file": "catalog.csv.gz",
+            "sha256": sha256_file(inputs / "catalog.csv.gz"),
+        },
+        # The catalog is a plain file, not a sync's.
+        "source": [],
+        # A shapefile is read with the files beside it of its name.
+        "boundaries": {
+            key: {
+                path.name: sha256_file(path)
+                for path in sorted(inputs.glob(f"{stem}.*"))
+            }
+            for key, stem in (
+                ("district_boundaries", "districts"),
+                ("suburb_boundaries", "suburbs"),
+            )
+        },
+        "rasters": {
+            key: {"file": name, "sha256": sha256_file(inputs / name)}
+            for key, name in (
+                ("westerhoff_2018_gwl", "gwl.tif"),
+                ("nlm_2025_gwd", "gwd.tif"),
+                ("nlm_2025_gw_std", "gw_std.tif"),
+                ("foster_2019_vs30", "vs30.tif"),
+            )
+        },
+        "package_version": geotech_extract.__version__,
+        "git_commit": provenance.code_commit(),
+    }
+    assert len(stated["boundaries"]["district_boundaries"]) > 1
 
     _gex("extract", workspace.root, "--workers", 2)
 
@@ -158,7 +197,7 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stag
         for kind in pipeline.EXTRACT_KINDS
     }
     assert _names(layout.statement("spt").parent) == sorted(
-        f"{kind}.json" for kind in pipeline.EXTRACT_KINDS
+        f"{kind}.json" for kind in (*pipeline.EXTRACT_KINDS, "index")
     )
     assert {each["record_index_sha256"] for each in stated.values()} == {
         sha256_file(layout.record_index)
@@ -187,6 +226,8 @@ def test_a_catalog_the_index_cannot_be_built_from_is_refused_in_one_line(
 
     refused = runner.invoke(app, arguments)
 
+    # An index refused is no index whose making ended.
+    assert not Layout(workspace).statement("index").exists()
     # The build says what it is doing until it is refused, in one line.
     assert refused.exit_code == 1
     assert isinstance(refused.exception, SystemExit)
@@ -873,6 +914,11 @@ def test_a_workspace_with_a_source_root_builds_from_what_the_sync_keeps(
     assert pd.read_csv(layout.record_index)["nzgd_id"].tolist() == list(RECORDS)
     _gex("extract", workspace.root, "--workers", 2)
     assert _names(layout.cpt_trace_dir) == [f"{CPT}.parquet", f"{CPT_COPY}.parquet"]
+    # The index and each stage say that they read the sync's catalog and
+    # mirror, which no run of the sync has made: there is no store.
+    for stage in ("index", *pipeline.EXTRACT_KINDS):
+        stated = json.loads(layout.statement(stage).read_text(encoding="utf-8"))
+        assert stated["source"] == [{"sync": str(source.resolve()), "last_run": None}]
     _gex("build-db", workspace.root, "--first-build")
 
     registry = source / "state" / "id_registry.db"
