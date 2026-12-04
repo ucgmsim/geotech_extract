@@ -268,6 +268,9 @@ def reconcile(
     Count
         In this order:
 
+        - A main drive whose file's words give 50 or more beside fewer
+          blows (``increments.COUNT_NOT_TOLD``) has no N value and no
+          refusal: the file does not let the count be known.
         - A main drive that stopped short has no N value. It was refused
           in the main drive if its blows or a total reach 50, or the
           words tell a refusal; otherwise nothing says why it stopped.
@@ -305,6 +308,8 @@ def reconcile(
         # No blows beside a positive N value: a slip of the file, not a count.
         total = n_count
 
+    if outcome == increments.COUNT_NOT_TOLD:
+        return Count(None, None)
     if outcome == increments.SHORT:
         stopped_by_the_ground = (
             words

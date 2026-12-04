@@ -707,8 +707,10 @@ _SPT_TEST = Table(
         _text(
             "refusal",
             "Where the ground stopped the test, where the file says or shows it; "
-            "empty otherwise. Empty does not say that the main drive was completed: "
-            "see n_value.",
+            "empty otherwise, and where the file says it in words that its "
+            "increments contradict (50 or more, or a bouncing, beside a whole "
+            "main drive of fewer blows). Empty does not say that the main drive "
+            "was completed: see n_value.",
             words=(IN_THE_SEATING_DRIVE, IN_THE_MAIN_DRIVE, REPORTED),
         ),
         _integer(

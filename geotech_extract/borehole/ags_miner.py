@@ -1740,7 +1740,9 @@ def _with_counts_from_increments(
         is read as stopped short where the words give a length short of it
         (see :func:`geotech_extract.borehole.increments.short_by_a_stated_length`),
         and as stopped at 50 blows where they put a count of exactly 50
-        above 50 (see :func:`geotech_extract.borehole.increments.stopped_at_50`).
+        above 50 (see :func:`geotech_extract.borehole.increments.stopped_at_50`);
+        it is not read where they give 50 or more beside fewer blows (see
+        :func:`geotech_extract.borehole.increments.count_not_told`).
         An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
         :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`),
         and the test's ``ISPT_REP`` is then
@@ -1808,7 +1810,8 @@ def _with_counts_from_increments(
             drives[at] = as_stated
     # A main drive read as complete beside words of refusal is read as the
     # words say where they give a length that it stopped short, or a count
-    # above the 50 blows it took.
+    # above the 50 blows it took; and not read where they give 50 or more
+    # beside fewer blows.
     for at, (test, (blows, penetrations)) in enumerate(zip(tests, cells, strict=True)):
         words = _cell_as_written(test.get("ISPT_REP"))
         if words is None or not counts.says_refused(words):
@@ -1816,6 +1819,9 @@ def _with_counts_from_increments(
         as_the_words_say = increments.short_by_a_stated_length(
             words, blows, penetrations, drives[at]
         ) or increments.stopped_at_50(words, penetrations, drives[at])
+        as_the_words_say = as_the_words_say or increments.count_not_told(
+            words, blows, drives[at]
+        )
         if as_the_words_say is not None:
             drives[at] = as_the_words_say
     as_the_file_writes_them = _as_the_file_writes_them(tests, cells, drives)

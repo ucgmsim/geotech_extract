@@ -633,6 +633,15 @@ Changes that alter what the package produces or how it is used.
   187933 at 7.5 m, 187940 at 13.5 m, 187944 at 10.5 m, 187945 at 19.5 m,
   187947 at 9.0 m, 187959 at 6.0 m and 187998 at 9.01 m; nothing else
   changes.
+- An SPT of an AGS file read as a complete main drive of six increments
+  whose blows are fewer than 50, beside a reported result that says 50 or
+  more (`N > 50`, `N=50+`) or names a bouncing, contradicts itself: the file
+  does not let the count be known, and the test has no `n_value` and no
+  `refusal` (the data dictionary's `refusal` says so in a clause); its
+  cells and words stay as written. It had the blows of its increments as N.
+  On the mirror's AGS files 6 tests: 120776 at 1.5 m (N 40), 156592 at
+  40.5 m (46), 187945 at 1.55 m (3), 187984 at 9.0 m (38) and 188005 at
+  1.51 and 3.0 m (2 and 2); nothing else changes.
 - In an AGS file that logs several boreholes, a group (the SPTs, the
   geology, the diameters of the hole or of its casing) that names one
   borehole gives the record its rows only if that borehole is the

@@ -621,6 +621,36 @@ def test_a_main_drive_of_50_blows_whose_reported_result_says_above_50_was_refuse
     ]
 
 
+def test_a_main_drive_of_fewer_than_50_blows_whose_words_say_50_or_more_gives_no_count(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # Six increments under 75 mm in every column, read as a complete main
+    # drive of fewer than 50 blows, beside a reported result that says 50 or
+    # more or names bouncing: the file does not let the count be known. No N
+    # value and no refusal. Words that tell nothing of the kind, or deny the
+    # bouncing, leave the count.
+    lengths = ("75",) * 6
+    tests = (
+        ("1.50", "", "", "40", "", "4,4,9,9,11,11 for 75mm N>50",
+         "4", "4", "9", "9", "11", "11", *lengths),
+        ("3.00", "4", "46", "46", "", "bouncing N=50+", "1", "3", "7", "8", "12", "19",
+         *lengths),
+        ("4.50", "", "", "", "", "N>50", "1", "0", "1", "0", "0", "1", *lengths),
+        ("6.00", "9", "13", "27", "", "4,7,6,7/0 mm N=27",
+         "4", "5", "7", "7", "6", "7", *lengths),
+        ("7.50", "5", "22", "22", "", "not bouncing", "2", "3", "4", "5", "6", "7",
+         *lengths),
+    )  # fmt: skip
+
+    assert _stored_spt_tests(workspace, tmp_path, tests) == [
+        (1.5, None, None, None, None),
+        (3.0, None, None, None, None),
+        (4.5, None, None, None, None),
+        (6.0, 27, None, 27, 300.0),
+        (7.5, 22, None, 22, 300.0),
+    ]
+
+
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:
     results.write(
         _report(_ags_tests(Depth=["1.5", ""], ISPT_MAIN=["12", "9"])),

@@ -29,6 +29,7 @@ SHORT = "main drive stopped short: its blows are not an N value"
 NO_MAIN_DRIVE = "stopped before the main drive: no blows of one"
 NO_INCREMENTS = "not read: the test has no increments"
 STOPPED_AT_50 = "not read: the words say the main drive was stopped at 50 blows"
+COUNT_NOT_TOLD = "not read: the words give 50 or more, the increments fewer"
 
 # Why a test was read from its increments.
 NO_TOTALS = "the file gives no totals"
@@ -694,6 +695,54 @@ def stopped_at_50(
     ):
         return None
     return Drive(None, None, None, STOPPED_AT_50)
+
+
+_BOUNCING = re.compile(r"bounc", re.IGNORECASE)
+"""A word of bouncing ("bouncing", "bounced")."""
+
+
+def count_not_told(
+    reported: object, blows: Sequence[object], drive: Drive | None
+) -> Drive | None:
+    """Tell a main drive read as complete whose words give another count.
+
+    A test of six increments read as a complete main drive of fewer than 50
+    blows, whose reported result gives 50 or more ("N > 50", "N=50+") or
+    names a bouncing, contradicts itself: the file does not let the count
+    be known.
+
+    Parameters
+    ----------
+    reported : object
+        The test's reported result (``ISPT_REP``), as the file gives it.
+    blows : Sequence[object]
+        The cells of the blows of the test's increments, in their place.
+    drive : Drive or None
+        What the increments say (see :func:`read_drive`).
+
+    Returns
+    -------
+    Drive or None
+        ``COUNT_NOT_TOLD``, a main drive not read, for such a test: no N
+        value and no refusal; None for any other test.
+    """
+    if (
+        drive is None
+        or drive.outcome != COMPLETE
+        or drive.main_blows is None
+        or drive.main_blows >= BLOWS_OF_A_REFUSAL
+    ):
+        return None
+    counts = _numbers(blows)
+    if counts is None or len(counts) != 6 or None in counts:
+        return None
+    words = str(reported)
+    fifty_or_more = any(
+        int(figure) >= BLOWS_OF_A_REFUSAL for figure in _ABOVE.findall(words)
+    ) or _says_a_refusal(words)
+    if not (fifty_or_more or _BOUNCING.search(words)):
+        return None
+    return Drive(None, None, None, COUNT_NOT_TOLD)
 
 
 def _says_a_refusal(cell: object) -> bool:
