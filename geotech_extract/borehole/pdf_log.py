@@ -737,10 +737,13 @@ _SIGN_OF_A_COUNT = re.compile(r"(?<![A-Za-z])(?:[Nn]c?|Sc?)\*?\s*(?:>=|=>|=|>)")
 # named. A plus or a sign "more than" there is not of the test's count.
 _A_LENGTH = re.compile(r"(?:for|/)\s*(?!(?:300|450)\s*mm)\d+\s*mm", re.IGNORECASE)
 _A_REFUSAL_NAMED = re.compile(r"refus|\bref\b|bounc", re.IGNORECASE)
-# A figure of the blows of a test, the length it was driven where the log
-# gives one ("6 for 20mm", "25/15mm"), and the two slashes that end the
-# seating drive ("27//").
-_INCREMENT = re.compile(r"(\d+)(?:\s*(?:/|for)\s*(\d+)\s*mm)?(\s*//)?", re.IGNORECASE)
+# Of the lines of a test's blows: a length in millimetres ("for 20mm",
+# "/15mm", "(for 25 mm)", "160mm"), never blows; the two slashes that end
+# the seating drive ("27//"); and a figure of blows.
+_PART_OF_A_DRIVE = re.compile(
+    r"(?:(?:\(\s*)?for\s*|/\s*)?(?P<length>\d+)\s*mm|(?P<seated>//)|(?P<blows>\d+)",
+    re.IGNORECASE,
+)
 _INCREMENT_MM = 75
 _SEATING_DRIVE_MM = 150
 # A line of words that belong to a test: "SOLID", "SPT", "450mm penetration",
@@ -950,7 +953,10 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
         What the increments say, read as those of an AGS file are (see
         :func:`geotech_extract.borehole.increments.read_drive`), and the
         blows of all of them. Each figure is an increment of 75 mm, or of
-        the length written after it (``6 for 20mm``, ``25/15mm``); a single
+        the length written after it (``6 for 20mm``, ``25/15mm``, ``8 (for
+        25 mm)``, or on the next line, ``160mm``); a length is never blows,
+        and one that comes after another or with no figure before it is not
+        read. A single
         figure before ``//`` is the whole seating drive of 150 mm; two or
         more figures before ``//`` share the 150 mm of the seating drive,
         and each figure of the main drive is an increment of the same
@@ -958,12 +964,20 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
         all are increments of 150 mm. None and 0 for lines without a
         figure of blows.
     """
-    # A length on a line of its own is that of the last figure above it.
     of_blows = " ".join(line for line in lines if _BLOWS.fullmatch(line.strip()))
-    found = [
-        (int(blows), None if not length else int(length), bool(seated))
-        for blows, length, seated in _INCREMENT.findall(of_blows)
-    ]
+    found: list[tuple[int, int | None, bool]] = []
+    for part in _PART_OF_A_DRIVE.finditer(of_blows):
+        if part["blows"] is not None:
+            found.append((int(part["blows"]), None, False))
+        elif not found:
+            continue
+        elif part["seated"] is not None:
+            found[-1] = (found[-1][0], found[-1][1], True)
+        elif found[-1][1] is None:
+            # A length is that of the figure before it, on its line or the
+            # line above; one that has its own, or no figure before it, is
+            # not read.
+            found[-1] = (found[-1][0], int(part["length"]), found[-1][2])
     if not found:
         return None, 0
     seated_at = next((place for place, (*_, ended) in enumerate(found) if ended), None)

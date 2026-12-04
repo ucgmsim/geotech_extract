@@ -441,7 +441,8 @@ first, up to the line of another test (`N = Refusal`), and only for two of
 those words. Blows for a length, on a line that is not the seating drive's
 (`7 for 150mm//`): the blows the lines give by increment are read as an AGS
 file's are, each figure an increment of 75 mm or of the length written
-after it, a single figure before `//` the whole seating drive of 150 mm,
+after it, on its line or the next (a length is never blows), a single
+figure before `//` the whole seating drive of 150 mm,
 two or more figures before `//` sharing those 150 mm and the main drive's
 figures taking the same step (six figures, 25 mm each), and three figures
 in all, without `//`, 150 mm each. The count is kept where they make a

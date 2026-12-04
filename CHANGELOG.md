@@ -724,7 +724,8 @@ Changes that alter what the package produces or how it is used.
   above a count given last or under a count given first, up to the line
   of another test) say so only with blows for a length, on a line that is
   not the seating drive's, or with a refusal named. With a length, the
-  blows they give by increment are read as an AGS file's are: the count
+  blows they give by increment are read as an AGS file's are (a length is
+  that of the figure before it, on its line or the next, never blows): the count
   is kept where they make a whole main drive whose blows are the count,
   where the count and the blows are 0, and where they cannot be read as
   one drive and the count is below 50; a drive they show stopped short,

@@ -2,7 +2,7 @@
 
 import pytest
 
-from geotech_extract.borehole import pdf_log
+from geotech_extract.borehole import increments, pdf_log
 from geotech_extract.borehole.pdf_log import TextLine
 
 # A page drawn at 50 points to the metre with the ground at y = 700: the
@@ -1197,6 +1197,43 @@ def test_the_other_lines_of_a_test_say_it_was_refused_only_as_its_drive_does(
     page = page_of(*block_of(1.6, *lines, block=1))
 
     assert [test.refusal_as_written for test in page.tests] == [as_written]
+
+
+@pytest.mark.parametrize(
+    ("lines", "read"),
+    [
+        # A length after a slash is that of the figure before it.
+        (("4/13//", "26/24/", "for 50mm"), ("short", 50, 125.0, 67)),
+        # ... also across the end of the seating drive.
+        (("30/20//", "for 60mm"), ("no main drive", None, None, 50)),
+        # A length in brackets.
+        (("15,16,22,20,", "8 (for 25 mm)"), ("short", 50, 175.0, 81)),
+        # A length on a line of its own.
+        (("10,12/", "8,9,10,11", "75mm"), ("complete", 38, 300.0, 60)),
+        # A length with no figure before it is not read.
+        (("for 20mm",), None),
+    ],
+)
+def test_a_length_is_never_read_as_blows(
+    lines: tuple[str, ...], read: tuple[str, int | None, float | None, int] | None
+) -> None:
+    drive, blows = pdf_log._drive_of(lines)
+
+    outcomes = {
+        increments.COMPLETE: "complete",
+        increments.SHORT: "short",
+        increments.NO_MAIN_DRIVE: "no main drive",
+    }
+    assert (
+        None
+        if drive is None
+        else (
+            outcomes.get(drive.outcome, drive.outcome),
+            drive.main_blows,
+            drive.main_penetration_mm,
+            blows,
+        )
+    ) == read
 
 
 def blows_up_the_page(top: float, bottom: float, text: str = "010000") -> TextLine:
