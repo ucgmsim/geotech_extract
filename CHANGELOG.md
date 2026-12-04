@@ -587,6 +587,12 @@ Changes that alter what the package produces or how it is used.
 - The reports of `gex curate` are written in UTF-8, as every other file of
   the package is: they took the encoding of the locale, and a locale of
   plain ASCII could not write a name that is not.
+- A time of the catalog in a year below 1000 is stored with the year in four
+  digits (`0001-01-01T00:00:00Z`, as the sync writes it), not without its
+  zeros, and a time that no time in UTC can be (the year 1 east of UTC, the
+  year 9999 west of it: the placeholder of a time never set) is stored as no
+  time, as the sync reads it: it stopped the build. No time of the catalog
+  is such.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get

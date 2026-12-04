@@ -10,7 +10,7 @@ import math
 import re
 import sqlite3
 from collections.abc import Collection, Mapping
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, NamedTuple
 
 import pandas as pd
@@ -19,6 +19,7 @@ from geotech_extract.cells import given, strict_number
 from geotech_extract.db import schema, shape
 from geotech_extract.db.registry import Reading, Registry
 from geotech_extract.inputs import InputError
+from geotech_extract.times import utc_of
 
 
 class RecordRef(NamedTuple):
@@ -95,7 +96,11 @@ def utc(listed: object) -> str | None:
     -------
     str or None
         The time as ``YYYY-MM-DDTHH:MM:SSZ``, without the fraction of its
-        second; None if none is given.
+        second, the year in four digits (:func:`geotech_extract.times.utc_of`);
+        None if none is given, and for a time that no time in UTC can be
+        (the year 1 east of UTC, the year 9999 west of it): the placeholder
+        of a time never set, which the sync reads as no time too
+        (:func:`geotech_extract.times.utc_of_listed`).
 
     Raises
     ------
@@ -114,7 +119,10 @@ def utc(listed: object) -> str | None:
             f"the time {listed!r} does not say its offset from UTC, so it is not "
             "known what moment it is"
         )
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return utc_of(moment)
+    except OverflowError:
+        return None
 
 
 def day(listed: object) -> str | None:

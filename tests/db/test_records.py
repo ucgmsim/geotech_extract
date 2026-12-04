@@ -84,6 +84,22 @@ def test_a_time_with_an_offset_and_a_time_in_utc_come_to_one_form() -> None:
     assert records.utc("") is None
 
 
+def test_a_year_below_1000_is_written_in_four_digits() -> None:
+    # The placeholder of a .NET service for a time never set, as the sync
+    # writes it (times.utc_of_listed).
+    assert records.utc("0001-01-01T00:00:00Z") == "0001-01-01T00:00:00Z"
+    assert records.utc("0999-06-01T12:00:00.5+12:00") == "0999-06-01T00:00:00Z"
+
+
+@pytest.mark.parametrize(
+    "listed", ["0001-01-01T00:00:00+12:00", "9999-12-31T23:00:00-12:00"]
+)
+def test_a_time_that_no_time_in_utc_can_be_is_no_time(listed: str) -> None:
+    # The year 1 east of UTC, the year 9999 west of it: a placeholder, which
+    # the sync reads as no time too.
+    assert records.utc(listed) is None
+
+
 def test_a_day_is_the_day_the_source_writes_and_a_placeholder_is_none() -> None:
     # The day of the investigation where it was made, not the day in UTC.
     assert records.day("2017-04-28T00:00:00+12:00") == "2017-04-28"
