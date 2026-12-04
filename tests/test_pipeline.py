@@ -518,6 +518,22 @@ def test_extract_refuses_to_run_when_no_record_has_source_files(
     assert not layout.spt_results_dir.parent.exists()
 
 
+def _index_stated(layout: Layout) -> Layout:
+    """State of the index of a workspace what gex index states when it ends.
+
+    The index stands for its own catalog, which is no sync's; it read no
+    raster.
+    """
+    from geotech_extract import statements
+
+    statements.end_the_index(
+        statements.begin_the_index(layout.record_index, [], {}, {}),
+        layout.record_index,
+        layout.statement("index"),
+    )
+    return layout
+
+
 def _one_cpt_record(workspace: Workspace) -> Layout:
     """Give a workspace an index of one CPT record and its file."""
     layout = Layout(workspace)
@@ -525,6 +541,7 @@ def _one_cpt_record(workspace: Workspace) -> Layout:
     pd.DataFrame({"nzgd_id": [1], "Type": ["SCP"]}).to_csv(
         layout.record_index, index=False
     )
+    _index_stated(layout)
     (workspace.files_dir / "1").mkdir()
     (workspace.files_dir / "1" / "CPT_1_Raw01.csv").write_text("Predrill,0.5\n")
     return layout
@@ -611,6 +628,7 @@ def test_extract_hands_the_borehole_stage_the_number_of_workers_it_is_given(
     layout = Layout(workspace)
     layout.record_index.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame({"nzgd_id": [1]}).to_csv(layout.record_index, index=False)
+    _index_stated(layout)
     (workspace.files_dir / "1").mkdir()
     options = []
 
@@ -639,6 +657,7 @@ def test_a_borehole_run_that_stops_leaves_no_report_of_an_earlier_run(
             "suburb": ["Suburb A"],
         }
     ).to_csv(layout.record_index, index=False)
+    _index_stated(layout)
     (workspace.files_dir / "1").mkdir()
     earlier_reports = (
         layout.spt_ags_log,
@@ -668,6 +687,7 @@ def _one_dilatometer_record(workspace: Workspace) -> Layout:
     pd.DataFrame(
         {"nzgd_id": [1], "Type": ["DMT"], "InvestigationId": ["SDMT-01"]}
     ).to_csv(layout.record_index, index=False)
+    _index_stated(layout)
     write_workbook(
         workspace.files_dir / "1" / "SDMT_1_Raw01.xlsx",
         {
@@ -895,9 +915,9 @@ def test_a_stage_that_ends_states_what_its_results_were_made_from(
         "git_commit": "c" * 40,
         **read,
     }
-    assert [each.name for each in layout.statement(kind).parent.iterdir()] == [
-        f"{kind}.json"
-    ]
+    assert sorted(each.name for each in layout.statement(kind).parent.iterdir()) == (
+        sorted([f"{kind}.json", "index.json"])
+    )
 
 
 @pytest.mark.parametrize("kind", pipeline.EXTRACT_KINDS)
@@ -906,7 +926,6 @@ def test_a_stage_that_stops_leaves_no_statement(
 ) -> None:
     """Not that of the run before either: a statement says that its stage ended."""
     layout = _ready_for_every_stage(workspace)
-    layout.statement(kind).parent.mkdir(parents=True)
     layout.statement(kind).write_text("{}")
 
     def stop(*arguments: object, **options: object) -> None:
@@ -917,7 +936,9 @@ def test_a_stage_that_stops_leaves_no_statement(
     with pytest.raises(RuntimeError, match="the stage stopped"):
         pipeline.extract(workspace, config(), only=[kind])
 
-    assert list(layout.statement(kind).parent.iterdir()) == []
+    assert [each.name for each in layout.statement(kind).parent.iterdir()] == [
+        "index.json"
+    ]
 
 
 def test_a_stage_whose_record_index_changes_while_it_runs_fails_and_says_so(
@@ -961,6 +982,7 @@ def _a_mirror_under_a_root(workspace: Workspace) -> tuple[RunConfig, Path]:
     pd.DataFrame({"nzgd_id": [1], "Type": ["SCP"]}).to_csv(
         layout.record_index, index=False
     )
+    _index_stated(layout)
     return with_root, sync.root
 
 
@@ -1048,6 +1070,7 @@ def test_a_borehole_run_empties_the_results_of_an_earlier_run(
             "suburb": ["Suburb A"],
         }
     ).to_csv(layout.record_index, index=False)
+    _index_stated(layout)
     (workspace.files_dir / "1").mkdir()
     assert layout.spt_results_dir == workspace.results_dir / "spt" / "records"
     earlier = layout.spt_results_dir / "ags" / "99.json"
@@ -1085,6 +1108,7 @@ def test_a_borehole_run_that_ends_says_that_its_results_are_whole(
             "suburb": ["Suburb A"],
         }
     ).to_csv(layout.record_index, index=False)
+    _index_stated(layout)
     (workspace.files_dir / "1").mkdir()
     assert layout.spt_results_complete == layout.spt_results_dir / "complete"
     monkeypatch.setattr(
@@ -1223,11 +1247,7 @@ def _state(layout: Layout, settings: RunConfig | None = None) -> None:
     from geotech_extract import statements
 
     given = settings or config()
-    statements.end_the_index(
-        statements.begin_the_index(layout.record_index, [], {}, {}),
-        layout.record_index,
-        layout.statement("index"),
-    )
+    _index_stated(layout)
     for stage in pipeline._STAGES:
         statements.end(
             statements.begin(
@@ -1427,13 +1447,20 @@ def test_a_build_of_a_sync_moved_between_index_and_extraction_is_refused(
         encoding="utf-8",
     )
     _a_record_more(moved, "2026-12-02")
-    _gex("extract", workspace.root, "--workers", "1")
 
-    assert _refused(workspace) == (
-        "the record index was made from the catalog of another sync than the one "
-        "whose mirror the stages cpt-traces, cpt-supplemental, spt, velocity, "
-        "dilatometer read, or the sync was moved since: run `gex index`, then "
-        "`gex extract`"
+    # Refused at the start of the extraction, as the build would refuse it.
+    assert _extraction_refused(workspace) == (
+        "Error: the record index was made from the catalog of another sync than "
+        "the one whose mirror the stages cpt-traces, cpt-supplemental, spt, "
+        "velocity, dilatometer read, or the sync was moved since: run `gex index`, "
+        "then `gex extract`"
+    )
+    _gex("index", workspace.root)
+    _gex("extract", workspace.root, "--workers", "1")
+    _built(workspace)
+    # The record the run added is built.
+    assert ("9",) in _query_of(
+        Layout(workspace).as_extracted_db, "select source_record_id from record"
     )
 
 
@@ -1473,13 +1500,49 @@ def test_a_run_of_the_sync_that_fetched_a_file_between_index_and_extraction_is_r
     workspace, sync = _a_sync_of_the_synthetic_workspace(tmp_path)
     _gex("index", workspace.root, "--new-location-assignments")
     _a_record_more(sync, "2026-12-02")
-    _gex("extract", workspace.root, "--workers", "1")
 
-    assert _refused(workspace) == (
-        "the record index was made from the catalog of another run of the sync "
-        "than the one whose mirror the stages cpt-traces, cpt-supplemental, spt, "
-        "velocity, dilatometer read: run `gex index`, then `gex extract`"
+    assert _extraction_refused(workspace, "--only", "velocity") == (
+        "Error: the record index was made from the catalog of another run of the "
+        "sync than the one whose mirror the stage velocity read: run `gex index`, "
+        "then `gex extract`"
     )
+
+
+def test_an_extraction_from_an_index_without_its_statement_is_refused_at_its_start(
+    tmp_path: Path,
+) -> None:
+    """As a workspace indexed by an earlier version is: the build would refuse it."""
+    workspace, layout = _extracted(tmp_path)
+    layout.statement("index").unlink()
+
+    assert _extraction_refused(workspace, "--only", "spt") == (
+        f"Error: there is no statement of what the record index at "
+        f"{layout.record_index} was made from, in {layout.statement('index')}: it "
+        "was made by an earlier version of gex, or `gex index` did not end; run "
+        "`gex index`, then `gex extract`"
+    )
+
+
+def _extraction_refused(workspace: Workspace, *options: str) -> str:
+    """Run gex extract, which must be refused in one line with nothing changed.
+
+    Returns
+    -------
+    str
+        Its words.
+    """
+    from typer.testing import CliRunner
+
+    from geotech_extract.cli import app
+
+    before = _under(workspace.root)
+    result = CliRunner().invoke(
+        app, ["extract", str(workspace.root), "--workers", "1", *options]
+    )
+    assert result.exit_code == 1, result.output
+    assert len(result.output.splitlines()) == 1, result.output
+    assert _under(workspace.root) == before
+    return result.output.strip()
 
 
 def test_a_build_of_results_without_statements_is_told_what_to_run(

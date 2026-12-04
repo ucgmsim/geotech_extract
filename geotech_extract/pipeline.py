@@ -865,10 +865,15 @@ def extract(
         If a parameter the extraction needs is missing or unknown.
     PipelineError
         If there is no record index, no record of the index has a folder of
-        source files, or the supplemental values are asked for and the CPT
-        traces of the workspace have not been extracted; or if the record
-        index changed while a kind ran (it then states nothing), or the store
-        of the sync whose mirror the files are cannot be read.
+        source files, the index has no statement of its own, or it was made
+        from the catalog of another sync than the one whose mirror the files
+        are, or of that sync moved, or before a run of it that moved a file
+        (:func:`_refuse_a_source_the_index_is_not_of`: what a build would
+        refuse, refused before anything is cleared), or the supplemental
+        values are asked for and the CPT traces of the workspace have not
+        been extracted; or if the record index changed while a kind ran (it
+        then states nothing), or the store of the sync whose mirror the
+        files are cannot be read.
     """
     wanted = set(only or EXTRACT_KINDS)
     unknown = sorted(wanted - set(EXTRACT_KINDS))
@@ -885,9 +890,20 @@ def extract(
     _require(layout.record_index, "the record index", "gex index")
     _require_source_files(layout.record_index, source_dir)
     worker_option = {} if workers is None else {"workers": workers}
-    stating = functools.partial(
-        _stating, layout, config, statements.syncs_of_the_files(workspace, config)
+    syncs = statements.syncs_of_the_files(workspace, config)
+    # What the build would refuse of the index, hours later, before any kind
+    # clears anything: no run of a sync read can end while the extraction
+    # holds its lock, so the state read now is the one each kind states. The
+    # statements of the other kinds are not looked at: they may come next.
+    of_the_index, _ = _the_index_stated(layout)
+    _refuse_a_source_the_index_is_not_of(
+        of_the_index,
+        dict.fromkeys(
+            (kind for kind in EXTRACT_KINDS if kind in wanted),
+            statements.source_state(syncs),
+        ),
     )
+    stating = functools.partial(_stating, layout, config, syncs)
 
     if "cpt-traces" in wanted:
         from geotech_extract.cpt.run import extract_traces
@@ -1063,6 +1079,41 @@ def _extract_command(kinds: Collection[str]) -> str:
     )
 
 
+def _the_index_stated(layout: Layout) -> tuple[dict[str, Any], str]:
+    """Read the statement of the record index, refused where there is none of it.
+
+    Parameters
+    ----------
+    layout : Layout
+        The places of the workspace's files.
+
+    Returns
+    -------
+    tuple[dict[str, Any], str]
+        The statement, and the SHA-256 of the index it is of.
+
+    Raises
+    ------
+    PipelineError
+        If there is no statement of the index there, or it is of another
+        index; the words say to index and extract again.
+    """
+    from geotech_extract.fileio import sha256_file
+
+    index_sha256 = sha256_file(layout.record_index)
+    of_the_index = statements.read(
+        layout.statement(statements.INDEX), statements.OF_THE_INDEX
+    )
+    if of_the_index is None or of_the_index["record_index_sha256"] != index_sha256:
+        raise PipelineError(
+            f"there is no statement of what the record index at {layout.record_index}"
+            f" was made from, in {layout.statement(statements.INDEX)}: it was made by"
+            " an earlier version of gex, or `gex index` did not end; run `gex index`,"
+            " then `gex extract`"
+        )
+    return of_the_index, index_sha256
+
+
 def _refuse_a_source_the_index_is_not_of(
     of_the_index: Mapping[str, Any], sources: Mapping[str, list[dict[str, Any]]]
 ) -> None:
@@ -1159,17 +1210,7 @@ def _made_together(
     from geotech_extract.fileio import sha256_file
 
     layout = Layout(workspace)
-    index_sha256 = sha256_file(layout.record_index)
-    of_the_index = statements.read(
-        layout.statement(statements.INDEX), statements.OF_THE_INDEX
-    )
-    if of_the_index is None or of_the_index["record_index_sha256"] != index_sha256:
-        raise PipelineError(
-            f"there is no statement of what the record index at {layout.record_index}"
-            f" was made from, in {layout.statement(statements.INDEX)}: it was made by"
-            " an earlier version of gex, or `gex index` did not end; run `gex index`,"
-            " then `gex extract`"
-        )
+    of_the_index, index_sha256 = _the_index_stated(layout)
     for key, path in rasters.items():
         sampled = of_the_index["rasters"].get(key)
         if sampled is None or sampled.get("sha256") != sha256_file(path):

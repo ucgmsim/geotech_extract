@@ -586,6 +586,14 @@ Changes that alter what the package produces or how it is used.
   at the build, not those the results were made with. A workspace indexed
   or extracted by an earlier version is refused: run `gex index`, then
   `gex extract`.
+- `gex extract` refuses, at its start and before any stage clears anything,
+  in the words of `gex build-db`, an index without its statement or with
+  one of another index, and one made from the catalog of another sync than
+  the one whose mirror it reads, of that sync moved, or before a run of it
+  that moved a file (`gex index`, then `gex extract`). The build refused
+  them only after the hours of the extraction. The statements of the other
+  stages are not looked at. A workspace indexed by an earlier version is
+  told to run `gex index` first.
 - A build of results made by another commit than its own, or from a
   checkout with changes (a stage extracted again after a fix), is built as
   before, and `build_info.git_commit` follows the build's commit with

@@ -765,6 +765,16 @@ index they were made from, and the site context's `model.raster_file` and
 commit than the build's (a stage extracted again after a fix) are built:
 `build_info.git_commit` then says so.
 
+`gex extract` refuses, at its start and before anything is cleared, what
+the build would refuse of the index hours later, in the same words: an
+index without its statement, or with one of another index, and one made
+from the catalog of another sync than the one whose mirror it reads, of
+that sync moved, or before a run of it that moved a file (`gex index`, then
+`gex extract`). No run of the sync can end while it runs (it holds the
+sync's lock), so what it finds at its start holds to its end. It does not
+look at the statements of the other stages: with `--only`, they may be
+extracted next.
+
 ## Keeping a mirror of NZGD
 
 `gex sync run` lists every record of NZGD, with its files, through NZGD's
