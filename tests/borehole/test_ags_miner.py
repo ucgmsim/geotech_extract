@@ -1282,6 +1282,40 @@ def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_f
     assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
 
 
+def test_a_description_continued_on_a_continuation_line_is_read_whole(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # An AGS 3 file continues the description of the first layer on a
+    # line of its own, a word broken across the two: the layer has the soil
+    # type and the density term that only the continued part names.
+    lines = (
+        '"**GEOL"',
+        '"*HOLE_ID","*GEOL_TOP","*GEOL_BASE","*GEOL_DESC"',
+        '"<UNITS>","m","m",""',
+        '"BH01","0.10","1.20","Firm brown SILT with some CONC"',
+        '"<CONT>","","","RETE fragments, loose"',
+        '"BH01","1.20","3.00","Dense SAND"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    result = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("BH01"), default_parameters
+    )
+
+    soil = result.report.soil_measurements
+    assert soil["top_depth"].tolist() == ["0.10", "1.20"]
+    assert soil["soil_types"].tolist() == [{"SILT", "CONCRETE"}, {"SAND"}]
+    density = result.report.density_measurements
+    assert sorted(zip(density["top_depth_m"], density["density_description"])) == [
+        (0.1, "firm"),
+        (0.1, "loose"),
+        (1.2, "dense"),
+    ]
+
+
 def _tests_of(
     tmp_path: Path,
     parameters: BoreholeParameters,

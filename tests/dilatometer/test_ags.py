@@ -221,7 +221,9 @@ def test_a_group_that_names_its_tests_otherwise_is_not_read(
         ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
 
 
-def test_a_continuation_line_of_version_3_is_not_read(tmp_path: Path) -> None:
+def test_a_continuation_line_of_version_3_is_joined_to_the_reading_it_continues(
+    tmp_path: Path,
+) -> None:
     text = synthetic.ags3(synthetic.ags_groups("SDMT9001"))
     lines = text.split("\r\n")
     first_reading = next(
@@ -229,7 +231,26 @@ def test_a_continuation_line_of_version_3_is_not_read(tmp_path: Path) -> None:
         for place, line in enumerate(lines)
         if line.startswith('"SDMT9001","1","0.20"')
     )
-    lines.insert(first_reading + 1, '"<CONT>","more"')
+    # The remark of the first reading, its last heading, goes on.
+    remark = synthetic.AGS_READING_HEADINGS.index("DMTT_REM")
+    lines.insert(
+        first_reading + 1, ",".join(['"<CONT>"', *['""'] * (remark - 1), '"x"'])
+    )
+
+    plain = ags.read_tests(written(tmp_path, text))
+    continued = ags.read_tests(written(tmp_path, "\r\n".join(lines)))
+
+    assert continued == plain
+    assert [len(test.rows) for test in continued] == [3]
+
+
+def test_a_continuation_line_of_version_3_that_continues_no_reading_is_not_read(
+    tmp_path: Path,
+) -> None:
+    text = synthetic.ags3(synthetic.ags_groups("SDMT9001"))
+    lines = text.split("\r\n")
+    units = lines.index('"**DMTT"') + 2
+    lines.insert(units + 1, '"<CONT>","more"')
 
     with pytest.raises(ags.AgsError, match="rows that are not read: CONT"):
         ags.read_tests(written(tmp_path, "\r\n".join(lines)))

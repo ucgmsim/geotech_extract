@@ -24,7 +24,11 @@ def load_ags_tables(
     If that returns empty results (common when GROUP headers are missing) or
     raises an error, a more tolerant parser is used that can handle AGS-like
     files that omit the ``GROUP``/``HEADING`` rows, such as
-    ``Borehole_127920_AGS01.ags``.
+    ``Borehole_127920_AGS01.ags``. That parser reads the files of AGS 3,
+    whose continuation lines (``<CONT>``) it joins to the row of data each
+    continues: a cell of such a line is added, as written, to the end of the
+    cell of the same heading in that row. A continuation line below no row
+    of data is kept as a row of its own, ``CONT``.
 
     ``data``, the content of the file where the caller has read it, is
     decoded as each parser decodes the file it opens; the file is then not
@@ -82,9 +86,15 @@ def _parse_nonstandard_ags(
     current_headings: list[str] = []
     current_rows: list[list[str]] = []
     collecting_headings = False
+    # Whether the group's headings are of version 3 (each marked ``*``): the
+    # first cell of each of its rows is then the cell of its first heading,
+    # or a mark such as ``<CONT>`` in its place; in a group of version 4 it
+    # says what the row is.
+    marks_in_place = False
 
     def flush_group() -> None:
         nonlocal current_group, current_headings, current_rows, collecting_headings
+        nonlocal marks_in_place
         # A group is kept if it has a name, headings and rows.
         if current_group and current_headings and any(row for row in current_rows):
             # Insert placeholder TYPE row if it is missing so downstream logic
@@ -100,6 +110,7 @@ def _parse_nonstandard_ags(
         current_headings = []
         current_rows = []
         collecting_headings = False
+        marks_in_place = False
 
     def start(group: str) -> None:
         nonlocal current_group, collecting_headings
@@ -137,6 +148,7 @@ def _parse_nonstandard_ags(
                 # Skip the first cell (HEADING) and collect the rest as column names
                 cleaned = [cell.strip() for cell in row[1:] if cell and cell.strip()]
                 current_headings.extend(cleaned)
+                marks_in_place = False
                 continue
 
             if first_cell.startswith("*") and collecting_headings:
@@ -144,6 +156,7 @@ def _parse_nonstandard_ags(
                     cell.lstrip("*").strip() for cell in row if cell and cell.strip()
                 ]
                 current_headings.extend(cleaned)
+                marks_in_place = True
                 continue
 
             collecting_headings = False
@@ -157,6 +170,20 @@ def _parse_nonstandard_ags(
                 continue
 
             heading, values = _extract_row_heading_and_values(row)
+            if heading == "CONT" and current_rows and current_rows[-1][0] == "DATA":
+                # A continuation line of version 3 goes on with the cells of
+                # the row above, each of its cells under the heading whose
+                # cell it continues; the text is joined as it is written,
+                # since a line may break inside a word.
+                cells = [""] + row[1:] if marks_in_place else row[1:]
+                continued = current_rows[-1]
+                continued[1:] = [
+                    kept + more
+                    for kept, more in zip(
+                        continued[1:], _fit(cells, len(current_headings)), strict=True
+                    )
+                ]
+                continue
             values = _fit(values, len(current_headings))
             current_rows.append([heading] + values)
 

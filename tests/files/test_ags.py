@@ -130,6 +130,46 @@ def test_a_group_of_version_3_without_a_row_of_types_is_given_an_empty_one(
     ]
 
 
+def test_a_continuation_line_of_version_3_is_joined_to_the_row_it_continues(
+    tmp_path: Path,
+) -> None:
+    # The mark stands in the place of the first heading, and each cell
+    # continues the cell of its heading in the row above, even inside a
+    # word; a second continuation line continues the same row.
+    path = tmp_path / "file.ags"
+    path.write_text(
+        '"**GEOL"\r\n'
+        '"*HOLE_ID","*GEOL_TOP","*GEOL_DESC","*GEOL_LEG"\r\n'
+        '"<UNITS>","m","",""\r\n'
+        '"BH1","0.10","Firm brown SIL",""\r\n'
+        '"<CONT>","","T with some CONC",""\r\n'
+        '"<CONT>","","RETE","101"\r\n'
+        '"BH1","1.50","Loose SAND","102"\r\n'
+    )
+
+    group = load_ags_tables(path)["GEOL"]
+
+    assert group["HEADING"].tolist() == ["UNIT", "TYPE", "DATA", "DATA"]
+    assert group.iloc[2:].to_numpy().tolist() == [
+        ["DATA", "BH1", "0.10", "Firm brown SILT with some CONCRETE", "101"],
+        ["DATA", "BH1", "1.50", "Loose SAND", "102"],
+    ]
+
+
+def test_a_continuation_line_that_continues_no_row_is_kept_as_it_is(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "file.ags"
+    path.write_text(
+        AGS_3.replace('"<UNITS>","","m"\r\n', '"<UNITS>","","m"\r\n"<CONT>","x"\r\n')
+    )
+
+    group = load_ags_tables(path)["HOLE"]
+
+    assert group["HEADING"].tolist() == ["UNIT", "TYPE", "CONT", "DATA"]
+    assert group.iloc[3].tolist() == ["DATA", "BH1", "CP", "12.50"]
+
+
 @pytest.mark.parametrize("content", [AGS_4, AGS_3, AGS_3.replace("12.50", "1\xe9")])
 def test_the_tables_of_content_already_read_are_those_of_the_file(
     tmp_path: Path, content: str

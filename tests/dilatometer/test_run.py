@@ -1167,7 +1167,10 @@ def test_an_ags_file_that_cannot_be_told_to_its_headings_is_reported(
 ) -> None:
     folder = ags_record(tmp_path, synthetic.ags_groups("SDMT9001"), version_3=True)
     path = folder / "SDMT_5_AGS01.ags"
-    path.write_text(path.read_text() + '"<CONT>","more"\r\n')
+    # A continuation line that continues no reading: right below the units.
+    lines = path.read_text().splitlines()
+    lines.insert(lines.index('"**DMTT"') + 3, '"<CONT>","more"')
+    path.write_text("\r\n".join(lines))
 
     result = run.record_tests(folder, "SDMT9001")
 

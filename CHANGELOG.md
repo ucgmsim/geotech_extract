@@ -542,6 +542,19 @@ Changes that alter what the package produces or how it is used.
   and 143906): those boreholes keep their soil layers, density terms,
   water readings and hammer efficiency. A file without a column of totals
   keeps the tests that report their result, as before.
+- A continuation line of an AGS 3 file (`<CONT>`) is joined to the row of
+  data it continues: each of its cells is added, as written, to the end of
+  the cell of the same heading in that row (the files break a line where
+  it is full, often inside a word). It was read as a row of its own, its
+  cells one heading to the left, so the end of a description continued
+  over lines was never read. On the mirror, 16 soil layers of 15 boreholes
+  gain what the end of their description names: 4 a soil type and 12 a
+  density term (records 127805, 127820, 127822, 127823, 127824, 127852,
+  127853, 127855, 127869, 127878, 127881, 127905, 127912, 127934 and
+  227608). No layer, test or reading appears or goes. The dilatometer
+  stage reads an AGS 3 file whose groups of tests have such a line: it
+  refused it as unreadable (no file of the mirror has one). A continuation
+  line below no row of data is still a row of its own.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get

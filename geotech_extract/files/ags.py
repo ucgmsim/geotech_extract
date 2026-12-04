@@ -85,7 +85,8 @@ def rows_and_units(
     ------
     AgsError
         If the group has a row that is neither of units, of types nor of
-        data (a continuation line of version 3), or a row of units that is
+        data (a continuation line of version 3 that continues no row of
+        data, which the reader keeps as it is), or a row of units that is
         not as long as its headings: the cells of such a group cannot be
         told to their headings.
     """
