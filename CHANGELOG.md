@@ -565,6 +565,16 @@ Changes that alter what the package produces or how it is used.
   run stopped in its apply at every call, half applied, could not be
   abandoned, and every `gex extract` was refused until the folders were
   mended.
+- `gex sync run` asks for the count when NZGD refuses (401, 403) a known
+  record missing from the listing that it asks for directly, as it does for
+  a record's links: if the count answers, the key is accepted and that
+  record alone is refused, and it is kept as known, its files as they are,
+  as a record that answers is, its event (`answers but is not listed`)
+  saying it was refused; the plan's safeguards name it, so each run stops
+  at its plan until `--allow-large-plan` lets it through, for as long as
+  the record is refused (two requests a run). Only if the count is refused
+  too does the run stop, as the key refused. Such a record stopped every
+  run before its plan, its words blaming the key.
 - On a row of a CPT trace whose cone resistance is a placeholder, a sleeve
   friction or a pore pressure of the size of a value of
   `known_missing_value_placeholders` or of its thousandth, either sign, in

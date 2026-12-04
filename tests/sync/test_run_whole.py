@@ -59,6 +59,7 @@ from tests.sync.fake_api import (
     KEY,
     START,
     FakeNzgd,
+    FakeResponse,
     FakeTime,
     Request,
     file_entry,
@@ -279,14 +280,18 @@ def _blob(request: Request) -> tuple[int, str]:
 
 class _Nzgd(FakeNzgd):
     """The made-up API, but that the count and the pages leave out ``hidden``
-    records, which still answer when asked for one by one."""
+    records, which still answer when asked for one by one, but those also
+    ``refused``, which answer 403 when asked for one by one."""
 
     def __init__(self, records: list[dict[str, Any]], *, blobs: FakeBlobs) -> None:
         super().__init__(records, blobs=blobs)
         self.hidden: set[int] = set()
+        self.refused: set[int] = set()
 
     def _answer(self, method: str, url: str) -> Any:
         path = urlsplit(url).path
+        if any(path.endswith(f"/Investigation/{n}") for n in self.refused):
+            return FakeResponse(403, {}, b"")
         if not path.endswith(("/Investigation", "/Investigation/$count")):
             return super()._answer(method, url)
         kept = self.records
@@ -1311,6 +1316,49 @@ def test_a_missing_record_that_answers_stops_at_the_plan_and_the_flag_keeps_it(
     report = site.report()
     assert "Records that answer but are not listed (1):\n  2\n" in report
     assert "Safeguards: 1 tripped, let through by --allow-large-plan" in _flat(report)
+
+
+def test_a_missing_record_refused_while_the_key_is_accepted_costs_a_stop_at_the_plan(
+    tmp_path: Path,
+) -> None:
+    # The review's sync-data 4: record 2 leaves the listing and answers 403
+    # when asked for directly, while the key lists and counts.
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run()
+    site.nzgd.hidden.add(2)
+    site.nzgd.refused.add(2)
+    for run_id in (2, 3):
+        site.time.now += 3600
+        asked = len(site.nzgd.requests)
+
+        with pytest.raises(SyncStop) as raised:
+            site.run()
+
+        words = _flat(str(raised.value))
+        assert "refuses the key" not in words
+        assert (
+            "known records missing from the listing that answer when asked for"
+            " directly: 1 (2)" in words
+        )
+        assert site.api_paths(asked)[-2:] == [
+            "/Investigation/2",
+            "/Investigation/$count",
+        ]
+        assert site.runs()[-1] == (run_id, model.PLAN, "")
+        refused = [
+            words
+            for kind, record_id, _, words in site.events(run_id)
+            if kind == common.EVENT_ANSWERS_UNLISTED and record_id == 2
+        ]
+        assert len(refused) == 1
+        assert "it is refused (403) while the key is accepted" in refused[0]
+
+        site.run(allow_large_plan=True)
+
+        assert site.runs()[-1] == (run_id, model.DONE, "")
+        assert site.known(2, 21).status == model.HELD
+        assert (site.layout.mirror / "2" / "d.pdf").exists()
 
 
 def test_a_plan_the_engine_refuses_stops_before_any_request_to_the_file_store(

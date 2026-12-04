@@ -697,6 +697,44 @@ def test_missing_records_that_answer_are_kept_and_named_among_the_safeguards(
     )
 
 
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_missing_record_refused_while_the_count_answers_is_kept_and_named(
+    tmp_path: Path, status: int
+) -> None:
+    # The review's sync-data 4: one record missing from the listing that the
+    # API refuses when asked for directly, while the key lists and counts.
+    site = _site(tmp_path, [record(n, "BH") for n in range(1, 3)])
+    for n, body in LISTING_OF_NOTHING.items():
+        site.fake.answer(n, 200, body=body)
+    site.fake.answer(4, status)  # record 1, asked for directly
+    _knowing(site, range(1, 3))
+
+    site.run()
+
+    assert [request.path for request in site.fake.requests[3:]] == [
+        "/Investigation/1",
+        "/Investigation/$count",
+        "/Investigation/2",
+    ]
+    assert site.runs() == [(1, model.PLANNED, "")]
+    with Store(site.layout.store) as store:
+        assert store.misses(1) == {1: True, 2: True}
+        events = [
+            (kind, record_id, words)
+            for _, kind, record_id, _, words in store.events(1)
+            if kind == common.EVENT_ANSWERS_UNLISTED
+        ]
+    assert [record_id for _, record_id, _ in events] == [1, 2]
+    assert f"it is refused ({status}) while the key is accepted" in events[0][2]
+    assert "refused" not in events[1][2]
+    assert site.plan() == []
+    assert (
+        "this plan would be stopped: known records missing from the listing that"
+        " answer when asked for directly: 2 (1, 2); the listing may be wrong"
+        in _flat(site.report())
+    )
+
+
 def _times_aside(text: str) -> str:
     return re.sub(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z", "<time>", text)
 

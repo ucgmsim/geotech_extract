@@ -21,10 +21,12 @@ What an answer means:
 - 404 is :class:`NotFound`: a record that has left NZGD, or never was. Where
   an answer must be found (the count, a page) it is :class:`UnexpectedAnswer`.
 - 401 and 403 are :class:`Refused`: the key is refused. Nothing more is
-  asked by that client. But for a record's links (:meth:`NzgdApi.files`):
-  there the client first asks for the count, which any accepted key may
-  read; if it answers, the key is accepted and it is that record that is
-  refused: :class:`UnexpectedAnswer`, nothing remembered.
+  asked by that client. But for one record asked for directly
+  (:meth:`NzgdApi.record_exists`) and a record's links
+  (:meth:`NzgdApi.files`): there the client first asks for the count, which
+  any accepted key may read; if it answers, the key is accepted and it is
+  that record that is refused: :class:`RecordRefused` and
+  :class:`UnexpectedAnswer`, nothing remembered.
 - 429 waits 300 s, or what ``Retry-After`` says in whole seconds if that is
   longer, and asks again; the third 429 of one client is :class:`SyncStop`,
   and so is a 429 that asks for more than an hour (the run holds the
@@ -102,6 +104,36 @@ class Refused(SyncStop):
 
 class NotFound(RuntimeError):  # noqa: N818 - an answer of the API, not a fault
     """Raised when the API answers 404: what was asked for is not there."""
+
+
+class RecordRefused(RuntimeError):  # noqa: N818 - an answer of the API, not a fault
+    """Raised when the API refuses one record asked for directly, the key accepted.
+
+    Parameters
+    ----------
+    words : str
+        The request, its status, and that the count answers.
+    status : int
+        The status, 401 or 403.
+
+    Attributes
+    ----------
+    status : int
+        As given.
+    """
+
+    def __init__(self, words: str, status: int) -> None:
+        """Note the words and the status.
+
+        Parameters
+        ----------
+        words : str
+            The request, its status, and that the count answers.
+        status : int
+            The status, 401 or 403.
+        """
+        super().__init__(words)
+        self.status = status
 
 
 class _Refusal(Exception):  # noqa: N818 - an answer, told apart before it is a stop
@@ -371,16 +403,31 @@ class NzgdApi:
 
         Raises
         ------
+        RecordRefused
+            If the API refuses the request (401, 403) while the key is
+            accepted: the count, asked for then (:meth:`count`), answers. It
+            is that record's answer, and nothing is remembered.
         SyncStop
-            If the run must stop (:class:`Refused` or :class:`UnexpectedAnswer`
-            among them).
+            If the run must stop (:class:`Refused`: the request and the count
+            refused, the refusal remembered as for any request; or
+            :class:`UnexpectedAnswer` among others).
         StoreError
             If the limiter's store cannot be read or written.
         """
+        refusal = None
         try:
-            request, body = self._ask(f"/Investigation/{record_id}")
+            request, body = self._ask(f"/Investigation/{record_id}", keep_refusal=False)
         except NotFound:
             return False
+        except _Refusal as refused:
+            refusal = refused
+        if refusal is not None:
+            self._is_the_key_refused(refusal)
+            raise RecordRefused(
+                f"{refusal.request}: {refusal.status}, record {record_id} is refused"
+                " while the key is accepted (the count answers)",
+                refusal.status,
+            )
         answer = _json(request, body)
         found = answer.get("Id") if isinstance(answer, dict) else None
         if not is_whole(found) or found != record_id:
@@ -513,7 +560,7 @@ class NzgdApi:
         keep_refusal : bool
             Whether a refusal of this request (401, 403) is the key's,
             remembered and :class:`Refused`; else it is :class:`_Refusal`,
-            for the caller to tell (:meth:`files`).
+            for the caller to tell (:meth:`record_exists`, :meth:`files`).
 
         Returns
         -------

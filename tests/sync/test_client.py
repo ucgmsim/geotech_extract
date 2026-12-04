@@ -13,6 +13,7 @@ from geotech_extract.sync.client import (
     MOST_BODY_BYTES,
     NotFound,
     NzgdApi,
+    RecordRefused,
     Refused,
     sendable_key,
 )
@@ -868,7 +869,6 @@ def test_a_refusal_of_any_other_request_is_the_key_refused_at_once(
     for ask in (
         lambda api: api.count(),
         lambda api: api.page(0),
-        lambda api: api.record_exists(12),
     ):
         fake, _, time = _two_records()
         fake.answer(1, status)
@@ -876,6 +876,57 @@ def test_a_refusal_of_any_other_request_is_the_key_refused_at_once(
         with pytest.raises(Refused):
             ask(api)
         assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_record_asked_for_and_refused_while_the_count_answers_is_refused_alone(
+    store: Store, status: int
+) -> None:
+    fake, _, time = _two_records()
+    fake.answer(1, status)
+    api = make_api(fake, store, time)
+
+    with pytest.raises(RecordRefused) as raised:
+        api.record_exists(12)
+
+    assert str(raised.value) == (
+        f"GET api.nzgd.org.nz/v1/Investigation/12: {status}, record 12 is refused"
+        " while the key is accepted (the count answers)"
+    )
+    assert raised.value.status == status
+    assert raised.value.__context__ is None
+    assert [request.path for request in fake.requests] == [
+        "/Investigation/12",
+        "/Investigation/$count",
+    ]
+    assert len(store.request_times(0.0)) == 2
+    # Nothing is remembered: the next record is asked, and answers.
+    assert api.record_exists(13) is True
+    assert api.count() == 2
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_record_asked_for_and_refused_with_the_count_refused_too_is_the_key_refused(
+    store: Store, status: int
+) -> None:
+    fake, _, time = _two_records()
+    fake.answer(1, status)
+    fake.answer(2, 401)
+    api = make_api(fake, store, time)
+
+    with pytest.raises(Refused) as raised:
+        api.record_exists(12)
+
+    words = (
+        f"GET api.nzgd.org.nz/v1/Investigation/12: {status}, the API refuses the key"
+    )
+    assert str(raised.value) == words
+    assert raised.value.__context__ is None
+    # Remembered, as for any request: nothing more is asked.
+    for ask in (lambda: api.record_exists(13), api.count, lambda: api.page(0)):
+        with pytest.raises(Refused, match="Investigation/12:"):
+            ask()
+    assert len(fake.requests) == 2
 
 
 def test_files_of_a_record_that_is_not_there_is_not_found(store: Store) -> None:
@@ -1096,6 +1147,7 @@ def test_no_error_carries_the_key_or_the_query(store: Store) -> None:
 
     assert {type(error) for error in errors} == {
         Refused,
+        RecordRefused,
         SyncStop,
         FailuresInARow,
         UnexpectedAnswer,
@@ -1112,6 +1164,7 @@ def test_no_error_carries_the_key_or_the_query(store: Store) -> None:
 def test_an_error_names_the_method_the_host_and_the_path(store: Store) -> None:
     fake = FakeNzgd(_records(3))
     fake.answer(1, 401)
+    fake.answer(2, 401)
 
     with pytest.raises(Refused) as raised:
         make_api(fake, store, FakeTime()).record_exists(2)

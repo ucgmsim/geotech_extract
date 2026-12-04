@@ -878,9 +878,14 @@ listing lacks is asked for directly: if NZGD does not give it, it is
 first missed, and when a run before missed it too, it is no longer
 listed. One that NZGD still gives is kept as known (its files as they
 are), and the plan's safeguards name it, since the listing may then be
-wrong. If more known records are missing from the listing than
-`max_records_gone`, the run is ended before it asks for any (the listing
-is in doubt): if that many records have truly left NZGD, raise
+wrong. So is one that NZGD refuses (401, 403) when asked for directly
+while it answers the count: that record is refused, not the key. Such a
+record costs two requests a run, and stops each run at its plan, its
+files kept, until `--allow-large-plan` lets it through, for as long as it
+is refused; a key refused for the count too stops the run. If more known
+records are missing from the listing than `max_records_gone`, the run is
+ended before it asks for any (the listing is in doubt): if that many
+records have truly left NZGD, raise
 `max_records_gone` for the next run, which lists again and asks for them
 all. The
 safeguards are: more files to archive than

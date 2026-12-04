@@ -31,7 +31,10 @@ nothing. Without ``--plan-only``, once the run is known, staging is swept
    directly and the answer noted, unless the run noted it before. If more
    are missing than ``source.sync.max_records_gone``, none is asked: the
    listing is in doubt, and the run is ended (see below). One that still
-   answers is kept as known, with the event ``common.EVENT_ANSWERS_UNLISTED``.
+   answers is kept as known, with the event ``common.EVENT_ANSWERS_UNLISTED``;
+   so is one the API refuses (401, 403) while it answers the count
+   (``NzgdApi.record_exists``: the record refused, not the key), the event's
+   words saying so.
    Then the listing is compared with the store and the mirror
    (:func:`~geotech_extract.sync.compare.compare`).
 3. ``PLAN``: the plan is stored, and written to ``plan.tsv`` beside
@@ -111,7 +114,7 @@ from geotech_extract.sync import (
     take_up,
 )
 from geotech_extract.sync.blobs import Blobs
-from geotech_extract.sync.client import NzgdApi
+from geotech_extract.sync.client import NzgdApi, RecordRefused
 from geotech_extract.sync.errors import ListingInDoubt, SyncStop
 from geotech_extract.sync.layout import (
     SourceLayout,
@@ -546,7 +549,8 @@ class _Running:
         """Ask for each known record the listing lacks, unless the run did.
 
         One that answers is noted, and kept as known: the plan's safeguards
-        name it.
+        name it. So is one the API refuses while the key is accepted
+        (``client.RecordRefused``), its event saying it was refused.
 
         Raises
         ------
@@ -576,20 +580,31 @@ class _Running:
         for record_id in missing:
             if record_id in noted:
                 continue
-            answered = self.client().record_exists(record_id)
+            refused = None
+            try:
+                answered = self.client().record_exists(record_id)
+            except RecordRefused as refusal:
+                answered, refused = True, refusal.status
             self.store.note_miss(run_id, record_id, answered)
+            said = "answered" if answered else "did not answer"
+            if refused is not None:
+                said = f"was refused ({refused}) while the key is accepted"
             _log.info(
-                "record %d is not in the listing; asked for, it %s",
-                record_id,
-                "answered" if answered else "did not answer",
+                "record %d is not in the listing; asked for, it %s", record_id, said
             )
             if answered:
+                how = "yet answers when asked for directly"
+                if refused is not None:
+                    how = (
+                        f"and asked for directly it is refused ({refused}) while the"
+                        " key is accepted (the count answers)"
+                    )
                 self.store.add_event(
                     run_id,
                     common.EVENT_ANSWERS_UNLISTED,
-                    "known as listed, it is not in the listing, yet answers when"
-                    " asked for directly: it is kept as known, its files as they"
-                    " are, and the plan's safeguards name it",
+                    f"known as listed, it is not in the listing, {how}: it is kept"
+                    " as known, its files as they are, and the plan's safeguards"
+                    " name it",
                     record_id=record_id,
                     now=self.now(),
                 )
