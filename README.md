@@ -1112,13 +1112,14 @@ gex combine my-workspace --with-vs30   # databases/combined_with_vs30.db
 
 The estimates of one sounding or borehole are not interchangeable, and they
 are not blended into one. Two of the seven CPT correlations were fitted to
-ground unlike most of New Zealand's, McGann et al. (2018) to the loess of
-Banks Peninsula and the Tertiary equation of Andrus et al. (2007) to the
-Cooper Marl of South Carolina, and are computed for every sounding all the
-same. In a trial run on the curated database of a build of the NZGD
-(December 2026), the largest of a sounding's seven estimates by Boore (2004)
-was, at the median, 2.9 times its smallest, and 1.5 times without those two.
-No one estimate is recommended: choosing among them is the user's.
+the soils of one place each: McGann et al. (2018) to the Banks Peninsula
+loess of the Port Hills south of Christchurch, and the Tertiary equation of
+Andrus et al. (2007) to the Cooper Marl of Charleston, South Carolina. They
+are computed for every sounding all the same. In a trial run on the curated
+database of a build of the NZGD (December 2026), the largest of a sounding's
+seven estimates by Boore (2004) was, at the median, 2.9 times its smallest,
+and 1.5 times without those two. No one estimate is recommended: choosing
+among them is the user's.
 
 The file tells three things of every estimate:
 

@@ -154,6 +154,16 @@ def test_kwaks_model_for_no_blow_is_one_for_all_groups() -> None:
     assert "one row for all groups" in kwak.note
 
 
+def test_kwaks_model_for_no_blow_is_said_to_rest_on_a_few_borings() -> None:
+    """Kwak et al. (2015), p. 1922: "Push was only encountered within a few borings"."""
+    (kwak,) = [m for m in methods.METHODS if m.method == "kwak_2015"]
+
+    assert (
+        "for an N of 0 (push), a case the paper met only within a few borings "
+        "(p. 1922)" in kwak.valid_range
+    )
+
+
 def test_a_test_with_an_n_of_0_takes_kwaks_model_and_no_brandenbergs() -> None:
     """Ruling D4 reversed: Kwak's Table 4 is used; Brandenberg has no value at N = 0."""
     notes = {method.method: method.note for method in methods.METHODS}

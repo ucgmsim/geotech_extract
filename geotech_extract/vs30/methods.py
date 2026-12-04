@@ -293,7 +293,8 @@ METHODS: tuple[Method, ...] = (
         "to 20 m deep with downhole Vs. Energy ratios assumed (67 % or 78 %), not "
         "measured. Separate models, for each of seven soil groups, for an N of 1 "
         "to under 50 and of 50 or more (refusal), and one model for all groups "
-        "for an N of 0 (push).",
+        "for an N of 0 (push), a case the paper met only within a few borings "
+        "(p. 1922).",
         "Eq. 1 and Table 3 of the paper: seven soil groups (rock: sandstone, "
         "siltstone, basalt; gravel: gravel, cobbles, boulders; sand; silt; clay: "
         "clay, ash; organic: peat; fill: topsoil, asphalt, concrete), and for "
