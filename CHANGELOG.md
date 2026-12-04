@@ -584,6 +584,9 @@ Changes that alter what the package produces or how it is used.
   lacks a record of the index it would replace, and a location assignment
   that would change, in one line that starts with `Error:`, as it refuses
   everything else: it showed a traceback. The words are the same.
+- The reports of `gex curate` are written in UTF-8, as every other file of
+  the package is: they took the encoding of the locale, and a locale of
+  plain ASCII could not write a name that is not.
 - The hammer efficiency of a PDF log is read from the pages of the log that
   was taken. It was read from any page of the file, the last figure in range
   winning, so in a file of several boreholes' logs a record could get

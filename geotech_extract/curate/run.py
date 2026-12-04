@@ -63,7 +63,7 @@ _LIKENESS = (
 
 
 def _report(path: Path, columns: Sequence[str], rows: Sequence[Mapping]) -> None:
-    """Write a report beside the database.
+    """Write a report beside the database, in UTF-8.
 
     Parameters
     ----------
@@ -74,7 +74,10 @@ def _report(path: Path, columns: Sequence[str], rows: Sequence[Mapping]) -> None
     rows : Sequence[Mapping]
         Its rows, by column.
     """
-    with atomic_path(path) as temporary, temporary.open("w", newline="") as file:
+    with (
+        atomic_path(path) as temporary,
+        temporary.open("w", encoding="utf-8", newline="") as file,
+    ):
         writer = csv.DictWriter(file, fieldnames=list(columns))
         writer.writeheader()
         writer.writerows(rows)

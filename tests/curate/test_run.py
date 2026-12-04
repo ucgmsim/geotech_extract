@@ -1,7 +1,10 @@
 """The whole curation, from an as-extracted database to a curated one."""
 
 import csv
+import os
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -219,6 +222,32 @@ def test_a_second_run_gives_the_same_database(extracted: Extracted) -> None:
         assert _query(first, f"select * from {table} order by 1, 2") == _query(
             second, f"select * from {table} order by 1, 2"
         ), table
+
+
+def test_a_report_is_written_in_utf_8_whatever_the_locale(tmp_path: Path) -> None:
+    # A process whose locale is plain ASCII, as a server's may be.
+    path = tmp_path / "value_conflicts.csv"
+    script = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from geotech_extract.curate.run import _report\n"
+        # The name is escaped: a process of that locale reads its arguments
+        # as ASCII.
+        "_report(Path(sys.argv[1]), ['place'], [{'place': '\\u014ctautahi'}])\n"
+    )
+    ascii_locale = {
+        **os.environ,
+        "LC_ALL": "C",
+        "LANG": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCECLOCALE": "0",
+    }
+
+    subprocess.run(
+        [sys.executable, "-c", script, str(path)], env=ascii_locale, check=True
+    )
+
+    assert path.read_bytes().decode("utf-8") == "place\r\n\u014ctautahi\r\n"
 
 
 def test_the_reports_are_written(extracted: Extracted) -> None:
