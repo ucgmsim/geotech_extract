@@ -127,12 +127,17 @@ class Sheet:
     source : str
         ``FROM_AGS`` or ``DIGITISED`` for the sheet of an AGS file; empty
         for a sheet of a workbook or of a text file.
+    refusal : str
+        Why the sheet is not read, its grid then empty: two or more
+        worksheets of its workbook have its name once their hyphens are
+        underscores. Empty for a sheet that is read.
     """
 
     name: str
     grid: list[list[Any]]
     notes: tuple[str, ...] = ()
     source: str = ""
+    refusal: str = ""
 
 
 def read_sheets(path: Path) -> list[Sheet]:
@@ -149,7 +154,10 @@ def read_sheets(path: Path) -> list[Sheet]:
     Returns
     -------
     list[Sheet]
-        The sheets of the file, in its order.
+        The sheets of the file, in its order. Of the worksheets of a
+        workbook that have one name once their hyphens are underscores
+        (``CPT-01`` and ``CPT_01``), none is read: a sheet of that name
+        stands in the place of the first, with the reason and no cells.
 
     Raises
     ------
@@ -181,10 +189,38 @@ def read_sheets(path: Path) -> list[Sheet]:
         grids = sheets.read_grids(path, data)
     except sheets.UnreadableFileError as error:
         raise NotReadError("unreadable_file", str(error)) from error
+    # The sheets of a CPT record are known by their stored names: two
+    # worksheets of one such name would be one sheet.
+    named: dict[str, list[str]] = {}
+    for name in grids:
+        named.setdefault(stored_sheet_name(name), []).append(name)
     return [
-        _sheet(stored_sheet_name(name), _with_decimal_points(grid))
-        for name, grid in grids.items()
+        _sheet(stored, _with_decimal_points(grids[written[0]]))
+        if len(written) == 1
+        else Sheet(stored, [], refusal=_one_name(written))
+        for stored, written in named.items()
     ]
+
+
+def _one_name(written: list[str]) -> str:
+    """Say why worksheets that have one name once stored are not read.
+
+    Parameters
+    ----------
+    written : list[str]
+        The names of the worksheets, as their workbook has them.
+
+    Returns
+    -------
+    str
+        The reason, with the names.
+    """
+    quoted = [repr(name) for name in written]
+    listed = f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+    return (
+        f"the worksheets {listed} have one name once hyphens are underscores: "
+        "none of them is read"
+    )
 
 
 def _sheet(name: str, grid: list[list[Any]]) -> Sheet:

@@ -349,6 +349,28 @@ def test_the_workbook_of_a_dilatometer_test_is_not_read(tmp_path: Path) -> None:
     assert read["unread"] == []
 
 
+def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_values(
+    tmp_path: Path,
+) -> None:
+    # Their values would come to one sheet, CPT_01, as their traces would.
+    folder = tmp_path / "7"
+    folder.mkdir()
+    workbook = openpyxl.Workbook()
+    workbook.active.title = "CPT-01"
+    for title, predrill in (("CPT-01", 0.5), ("CPT_01", 0.9), ("CPT_02", 1.2)):
+        sheet = workbook[title] if title in workbook else workbook.create_sheet(title)
+        sheet.append(["Predrill", predrill])
+        sheet.append(["Depth (m)", "qc (MPa)", "fs (MPa)"])
+        sheet.append([0.2, 1.5, 0.02])
+    workbook.save(folder / "CPT_7_Raw01.xlsx")
+
+    read = supplemental_run.read_record(folder, {})
+
+    assert [(row["sheet_name"], row["predrill_depth"]) for row in read["values"]] == [
+        ("CPT_02", 1.2)
+    ]
+
+
 def _mark_the_job(job: tuple[Path, object]) -> dict:
     """Stand in for the reader of a record: leave a mark beside the source."""
     marks = job[0].parent.parent / "marks"

@@ -226,6 +226,49 @@ def test_a_logger_s_pairs_under_a_header_of_the_workbook_give_no_trace(
     assert failed["category"].tolist() == ["no_table"]
 
 
+def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_trace(
+    tmp_path: Path,
+) -> None:
+    # Two soundings of one workbook would be stored as one sheet, CPT_01.
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "CPT-01"
+    for title, scale in (("CPT-01", 1.0), ("CPT_01", 3.0), ("CPT_02", 2.0)):
+        sheet = workbook[title] if title in workbook else workbook.create_sheet(title)
+        sheet.append(["Depth (m)", "qc (MPa)", "fs (MPa)", "u (MPa)"])
+        for depth, qc in zip(
+            synthetic.depths(), synthetic.cone_resistances(scale), strict=True
+        ):
+            sheet.append([depth, qc, 0.02, 0.01])
+    folder = tmp_path / "source" / "7"
+    folder.mkdir(parents=True)
+    workbook.save(folder / "CPT_7_Raw01.xlsx")
+
+    report = _process(folder, tmp_path)
+
+    # A row of the report for each name a sheet is stored by, as the build
+    # needs: the sheets of that name give no trace, and the others theirs.
+    assert [(row["sheet_name"], row["outcome"], row["reason"]) for row in report] == [
+        (
+            "CPT_01",
+            "no trace",
+            (
+                "the worksheets 'CPT-01' and 'CPT_01' have one name once hyphens "
+                "are underscores: none of them is read"
+            ),
+        ),
+        ("CPT_02", "trace", ""),
+    ]
+    traces = pd.read_parquet(tmp_path / "trace" / "7.parquet")
+    assert traces["sheet_name"].unique().tolist() == ["CPT_02"]
+    assert traces["qc"].tolist() == synthetic.cone_resistances(2.0)
+    failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
+    assert failed[["sheet_name", "category"]].to_dict("records") == [
+        {"sheet_name": "CPT_01", "category": "same_sheet_name"}
+    ]
+
+
 def test_the_report_says_how_a_sheet_was_read(tmp_path: Path) -> None:
     text = synthetic.trace_csv(
         "qc (kPa)", synthetic.cone_resistances(1000.0), preamble=["Site,A road", ""]

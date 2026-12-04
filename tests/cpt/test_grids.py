@@ -110,6 +110,37 @@ def test_a_workbook_gives_a_sheet_for_each_worksheet(tmp_path: Path) -> None:
     assert first_sheet.grid == [["Depth (m)", "qc (MPa)"], [0.01, 1.5]]
 
 
+def test_worksheets_of_one_name_once_their_hyphens_are_underscores_are_not_read(
+    tmp_path: Path,
+) -> None:
+    workbook = openpyxl.Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "CPT-01"
+    for title in ("CPT-01", "CPT_01", "CPT-02"):
+        sheet = workbook[title] if title in workbook else workbook.create_sheet(title)
+        sheet.append(["Depth (m)", "qc (MPa)"])
+        sheet.append([0.01, 1.5])
+    path = tmp_path / "CPT_1_Raw01.xlsx"
+    workbook.save(path)
+
+    sheets = grids.read_sheets(path)
+
+    # One sheet of each name, as the sheets of a CPT record are named.
+    assert [sheet.name for sheet in sheets] == ["CPT_01", "CPT_02"]
+    assert (sheets[0].grid, sheets[0].refusal) == (
+        [],
+        (
+            "the worksheets 'CPT-01' and 'CPT_01' have one name once hyphens are "
+            "underscores: none of them is read"
+        ),
+    )
+    assert (sheets[1].grid, sheets[1].refusal) == (
+        [["Depth (m)", "qc (MPa)"], [0.01, 1.5]],
+        "",
+    )
+
+
 def test_text_in_a_file_named_as_a_workbook_is_read_as_text(tmp_path: Path) -> None:
     text = synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0))
 

@@ -533,6 +533,14 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- Of the worksheets of a CPT workbook whose names are one once their
+  hyphens are underscores (`CPT-01` and `CPT_01`), none is read: the sheets
+  report has one row for that name, with no trace and the reason, and the
+  failure `same_sheet_name`; the supplemental values stage reads no value
+  of them. Both were stored as one sheet, `CPT_01`: the report had two rows
+  of that name, and `gex build-db` stopped. The other sheets of the workbook
+  are read as before, and every sheet keeps the name it is stored by. No
+  workbook of the mirror has two such names.
 - A cone resistance, a sleeve friction or a pore pressure of a CPT trace
   is matched with `known_missing_value_placeholders` once the unit its
   header states is applied, and no longer also as written. The

@@ -125,7 +125,10 @@ gave no trace, with the cells of the row that came nearest to a header. A
 sheet that should have given a trace and did not is found there, and a name
 that is missing from the list can be added to the parameters. An AGS file
 that was not read, because another file of the record gave a trace, has a
-row that says so (`not used`).
+row that says so (`not used`). A sheet is named in the report and the
+database with each hyphen of its name as an underscore; worksheets of a
+workbook whose names are one when so written (`CPT-01` and `CPT_01`) give no
+trace, and the report has one row for that name that says why.
 
 CPT traces are stored in metres and MPa, in order of depth. A unit that the
 header states (m, cm, mm, ft; MPa, kPa, bar, kg/cm2 and others) is applied.

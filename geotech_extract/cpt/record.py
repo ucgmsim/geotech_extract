@@ -55,6 +55,9 @@ _NO_DATA_FILES = (
     "no_data_files",
     "no data files (the record may hold reports as PDF files)",
 )
+# The failure of the worksheets of a workbook that have one name once
+# stored (see :func:`geotech_extract.cpt.grids.read_sheets`).
+SAME_SHEET_NAME = "same_sheet_name"
 _AGS_NOT_NEEDED = (
     "another file of the record gives a trace: an AGS file is read only where none does"
 )
@@ -197,6 +200,10 @@ def _read_sheet(
     SheetResult
         The trace with its row of the report, or why there is none.
     """
+    if sheet.refusal:
+        return _failure(
+            record_name, file_name, sheet.name, SAME_SHEET_NAME, sheet.refusal
+        )
     table = tables.find_table(sheet.grid, rules)
     if isinstance(table, tables.NoTable):
         return _failure(
