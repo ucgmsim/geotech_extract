@@ -133,8 +133,9 @@ database with each hyphen of its name as an underscore; worksheets of a
 workbook whose names are one when so written (`CPT-01` and `CPT_01`) give no
 trace, and the report has one row for that name that says why. The report
 is written when the stage ends, and the stage removes the one of an earlier
-run when it starts, with the traces: a stage that stops part way leaves
-none, and `gex build-db` is refused for want of it. Each trace, a file
+run when it starts, with the traces and what a run killed while the report
+was open left of it (`cpt_sheets.csv.<16 hex>.part`): a stage that stops
+part way leaves none, and `gex build-db` is refused for want of it. Each trace, a file
 of `results/cpt_trace/` named after its record, takes that name only when
 it is whole.
 

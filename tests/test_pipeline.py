@@ -586,6 +586,22 @@ def test_the_supplemental_values_replace_what_an_earlier_run_left(
     ]
 
 
+def test_a_cpt_trace_run_removes_the_report_a_killed_run_left_half_written(
+    workspace: Workspace,
+) -> None:
+    """A run killed while it wrote the report leaves it under a temporary name."""
+    layout = Layout(workspace)
+    killed = layout.cpt_sheets.with_name("cpt_sheets.csv.0123456789abcdef.part")
+    killed.write_text("nzgd_id\n1\n")
+    other = layout.cpt_sheets.with_name("cpt_sheets.csv.notes.part")
+    other.write_text("kept\n")
+
+    pipeline._clear(layout, "cpt-traces")
+
+    assert not killed.exists()
+    assert other.exists()
+
+
 def test_a_cpt_trace_run_that_stops_leaves_no_report_of_an_earlier_run(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:

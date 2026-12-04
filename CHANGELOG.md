@@ -535,7 +535,9 @@ Changes that alter what the package produces or how it is used.
 
 - The CPT trace stage of `gex extract` removes the report of the sheets,
   `results/cpt_sheets.csv`, when it starts, as it empties its folders of
-  traces; it writes the report when it ends, as before. A stage that stopped
+  traces, and what a run killed while the report was open left of it
+  (`cpt_sheets.csv.<16 hex>.part`, which stayed for ever); it writes the
+  report when it ends, as before. A stage that stopped
   part way (an interrupt, a closed terminal, a full disk) left the report of
   the run before, which names every record of that run, beside the traces of
   the records it had reached: `gex build-db` took them as whole and built
