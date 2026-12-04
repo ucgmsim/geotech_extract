@@ -1345,9 +1345,13 @@ def _geology(
 
     # Try to extract geology data if GEOL table exists
     if tables.get("GEOL") is not None:
-        geol_df = _data_rows(
-            tables["GEOL"][["HEADING", *geology_columns]], investigation_id, diagnostics
-        ).drop(columns="HEADING")
+        geol_df = _one_row_a_layer(
+            _data_rows(
+                tables["GEOL"][["HEADING", *geology_columns]],
+                investigation_id,
+                diagnostics,
+            ).drop(columns="HEADING")
+        )
 
         # Rename columns, including GEOL_BASE if it exists
         rename_dict = {"GEOL_TOP": "top_depth", "GEOL_DESC": "soil_types"}
@@ -1391,6 +1395,44 @@ def _geology(
         if density_rows:
             density_measurements = pd.DataFrame(density_rows)
     return geology_table, density_measurements
+
+
+def _one_row_a_layer(geol_df: pd.DataFrame) -> pd.DataFrame:
+    """Keep one row of each layer that a file writes more than once.
+
+    Parameters
+    ----------
+    geol_df : pd.DataFrame
+        The layers of the record's borehole, with the columns of the file.
+
+    Returns
+    -------
+    pd.DataFrame
+        The rows, in their order, without those that repeat an earlier row
+        in its top, its bottom (as numbers) and its words (``GEOL_DESC`` and
+        ``GEOL_NAME`` as written): nothing in two such rows says two layers,
+        and they cannot be told apart. Rows of one stretch with other words
+        are all kept.
+    """
+    if geol_df.empty:
+        return geol_df
+    words = [
+        geol_df[column].map(lambda cell: None if pd.isna(cell) else str(cell))
+        for column in ("GEOL_DESC", "GEOL_NAME")
+        if column in geol_df.columns
+    ]
+    identity = pd.DataFrame(
+        {
+            "top": geol_df["GEOL_TOP"].map(_depth),
+            "bottom": geol_df["GEOL_BASE"].map(_depth)
+            if "GEOL_BASE" in geol_df.columns
+            else None,
+            **{f"words{place}": column for place, column in enumerate(words)},
+        },
+        index=geol_df.index,
+    )
+    repeated = identity.astype(str).duplicated(keep="first").to_numpy()
+    return geol_df[~repeated]
 
 
 def _depth(value: object) -> float | None:

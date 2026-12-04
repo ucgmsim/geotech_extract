@@ -1372,6 +1372,52 @@ def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_f
     assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
 
 
+def test_a_layer_that_the_file_writes_twice_is_one_layer(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # The second layer is written twice: the same top, bottom and
+    # description. It is one layer, with its type and its term once. Two
+    # descriptions of one stretch (the third and fourth rows) both stay.
+    lines = (
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+        '"UNIT","","m","m",""',
+        '"TYPE","ID","2DP","2DP","X"',
+        '"DATA","BH01","0.00","1.20","Firm brown SILT"',
+        '"DATA","BH01","1.20","2.50","Loose grey SAND"',
+        '"DATA","BH01","1.20","2.50","Loose grey SAND"',
+        '"DATA","BH01","2.50","3.00","Stiff CLAY"',
+        '"DATA","BH01","2.50","3.00","Dense GRAVEL"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+    results_dir = tmp_path / "records"
+
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file, _naming("BH01"))],
+        results_dir,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        default_parameters,
+    )
+
+    assert synthetic.soil_layers(results_dir, "AGS") == [
+        (RECORD, 0.0, 1.2, "SILT"),
+        (RECORD, 1.2, 2.5, "SAND"),
+        (RECORD, 2.5, 3.0, "CLAY"),
+        (RECORD, 2.5, 3.0, "GRAVEL"),
+    ]
+    assert synthetic.density_layers(results_dir, "AGS") == [
+        (RECORD, 0.0, 1.2, "firm"),
+        (RECORD, 1.2, 2.5, "loose"),
+        (RECORD, 2.5, 3.0, "dense"),
+        (RECORD, 2.5, 3.0, "stiff"),
+    ]
+
+
 def test_a_description_continued_on_a_continuation_line_is_read_whole(
     tmp_path: Path,
     default_parameters: BoreholeParameters,

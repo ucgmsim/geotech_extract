@@ -533,6 +533,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A layer that an AGS file writes twice, in two GEOL rows of the borehole
+  with the same top, the same bottom and the same words, is one layer: it
+  is stored once, with its soil types and its terms of density once. It
+  was stored twice. Rows of one stretch with other words are all kept, as
+  before. On the mirror's AGS files 73 soil layers of 13 boreholes and 64
+  rows of `density_layer` of 8 boreholes (18472, 20880, 21492, 54531,
+  55380, 55381, 55382, 55383) go; nothing else changes.
 - The packaged list `known_missing_value_placeholders` holds -9876, which
   one logger writes for every quantity it has no reading of, and -7777.003,
   -7776.9996 and -77770, the listed -7777 written with noise in its last
