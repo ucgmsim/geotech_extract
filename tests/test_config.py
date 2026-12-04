@@ -379,7 +379,7 @@ def test_the_settings_of_the_old_deduplication_are_refused_with_what_to_change(
     [
         (
             '[parameters.borehole]\nmax_allowed_gwl = "1000"',
-            "parameters.borehole.max_allowed_gwl must be a whole number",
+            "parameters.borehole.max_allowed_gwl must be a number",
         ),
         (
             "[parameters.cpt]\nmin_num_data_points_per_column = 2.5",
@@ -395,7 +395,7 @@ def test_the_settings_of_the_old_deduplication_are_refused_with_what_to_change(
         ),
         (
             "[parameters.curation.near_identical]\nspatial_radius_m = '50'",
-            "parameters.curation.near_identical.spatial_radius_m must be a whole number",
+            "parameters.curation.near_identical.spatial_radius_m must be a number",
         ),
         (
             "[parameters.curation.quality_filter]\nconstant_columns = 'depth_m'",
@@ -614,3 +614,43 @@ def test_every_list_of_the_packaged_parameters_is_said_to_add_or_to_replace() ->
         load_defaults()["parameters"]["vs30"]["soil_unit_weights_kn_per_m3"]
     )
     assert set(config.LISTS_ADDED_TO) <= set(lists)
+
+
+@pytest.mark.parametrize(
+    ("table", "key", "value"),
+    [
+        ("borehole", "min_allowed_gwl", "0.5"),
+        ("borehole", "max_allowed_gwl", "999.5"),
+        ("curation.near_identical", "spatial_radius_m", "50.5"),
+    ],
+)
+def test_a_setting_in_metres_takes_a_decimal_whatever_the_form_of_its_default(
+    tmp_path: Path, table: str, key: str, value: str
+) -> None:
+    text = f'[source]\nname = "local"\n[parameters.{table}]\n{key} = {value}\n'
+
+    parameters = load_config(write(tmp_path, text)).parameters
+
+    for name in table.split("."):
+        parameters = parameters[name]
+    assert parameters[key] == float(value)
+
+
+def test_every_whole_number_default_in_metres_is_said_to_take_a_decimal() -> None:
+    """A setting in metres whose default is written whole is listed."""
+
+    def whole_metres(table: object, dotted: str) -> list[str]:
+        if isinstance(table, dict):
+            return [
+                name
+                for key, value in table.items()
+                for name in whole_metres(value, f"{dotted}.{key}")
+            ]
+        last = dotted.rpartition(".")[2]
+        in_metres = last.endswith(("_m", "_gwl"))
+        whole = isinstance(table, int) and not isinstance(table, bool)
+        return [dotted] if in_metres and whole else []
+
+    assert sorted(whole_metres(load_defaults()["parameters"], "parameters")) == sorted(
+        config.DECIMAL_WHATEVER_THE_DEFAULT
+    )

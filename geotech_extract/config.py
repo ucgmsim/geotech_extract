@@ -31,6 +31,16 @@ is replaced whole by the one a workspace gives: a pair of bounds (the smaller,
 then the larger), the two unit weights of a soil (unsaturated, then
 saturated), and the choice of the columns of a sounding's readings that the
 quality filter of curation judges."""
+DECIMAL_WHATEVER_THE_DEFAULT = frozenset(
+    {
+        "parameters.borehole.min_allowed_gwl",
+        "parameters.borehole.max_allowed_gwl",
+        "parameters.curation.near_identical.spatial_radius_m",
+    }
+)
+"""The settings in metres whose packaged default is written as a whole number:
+each takes a decimal too, as every other setting in metres does by its
+default."""
 # What a configuration written before curation is told: its table of
 # settings is gone, and this is where each of them went.
 _DEDUP_IS_NOW_CURATION = (
@@ -301,7 +311,8 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
     """Find the first parameter override that the packaged defaults rule out.
 
     An override must replace a parameter that exists, with a value of the
-    same kind. Only the tables named in ``_OPEN_PARAMETER_TABLES`` take new
+    same kind; a setting of ``DECIMAL_WHATEVER_THE_DEFAULT`` takes any
+    number. Only the tables named in ``_OPEN_PARAMETER_TABLES`` take new
     keys, and a new entry there must look like the entries already present.
 
     Parameters
@@ -319,7 +330,10 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
         A description of the first problem, or None if there is none.
     """
     if not isinstance(default, Mapping):
-        problem = _leaf_problem(value, default)
+        # A length in metres is a decimal, whatever its default's form.
+        problem = _leaf_problem(
+            value, 0.0 if dotted in DECIMAL_WHATEVER_THE_DEFAULT else default
+        )
         if problem is None:
             return None
         return f"{dotted} must be {problem}, like the default {default!r}"

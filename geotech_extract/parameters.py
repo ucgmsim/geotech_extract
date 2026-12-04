@@ -47,6 +47,67 @@ _VS30_NUMBER_KEYS = (
     "profile_ln_stddev",
 )
 _VS30_LIMIT_KEYS = ("max_profile_start_m", "max_profile_gap_m")
+# What a number of a setting must be, in the words of a refusal, and the test
+# of it.
+_COUNT = ("a whole number, 0 or more", lambda value: _whole(value) and value >= 0)
+_NOT_NEGATIVE = ("0 or more", lambda value: _finite(value) and value >= 0)
+_ABOVE_ZERO = ("above 0", lambda value: _finite(value) and value > 0)
+_SHARE = ("from 0 to 1", lambda value: _finite(value) and 0 <= value <= 1)
+_SCORE = ("from 0 to 100", lambda value: _finite(value) and 0 <= value <= 100)
+_NUMBER = ("a number", lambda value: _finite(value))
+_DEPTH_SCALE_RANGES = {
+    "min_depth_step_m": _NOT_NEGATIVE,
+    "max_depth_step_m": _NOT_NEGATIVE,
+    "max_depth_m": _ABOVE_ZERO,
+    # The step is compared with it as a ratio.
+    "usual_depth_step_m": _ABOVE_ZERO,
+    "min_distinct_depths": _COUNT,
+}
+_UNIT_JUDGEMENT_RANGES = {
+    "min_rows": _COUNT,
+    "qc_kpa_threshold": _NOT_NEGATIVE,
+    "max_share_above_qc_kpa_threshold": _SHARE,
+    "max_plausible_qc_mpa": _NOT_NEGATIVE,
+    "max_share_above_plausible_qc": _SHARE,
+    "max_friction_ratio": _NOT_NEGATIVE,
+    "min_qc_for_friction_ratio_mpa": _NOT_NEGATIVE,
+    "max_share_above_friction_ratio": _SHARE,
+    "share_above_friction_ratio_in_doubt": _SHARE,
+    "least_friction_ratio_of_kpa": _NOT_NEGATIVE,
+    "max_plausible_fs_mpa": _NOT_NEGATIVE,
+    "water_mpa_per_m": _NOT_NEGATIVE,
+    "pore_pressure_margin_mpa": _NOT_NEGATIVE,
+    "pore_pressure_per_qc": _NOT_NEGATIVE,
+    "pore_pressure_qc_cap_mpa": _NOT_NEGATIVE,
+    "max_share_above_pore_pressure_bound": _SHARE,
+    "share_above_pore_pressure_bound_in_doubt": _SHARE,
+}
+# Each share at which a unit is in doubt, with the share at which it is
+# decided: the first is at most the second.
+_IN_DOUBT_BELOW = (
+    ("share_above_friction_ratio_in_doubt", "max_share_above_friction_ratio"),
+    (
+        "share_above_pore_pressure_bound_in_doubt",
+        "max_share_above_pore_pressure_bound",
+    ),
+)
+_CURATION_RANGES = {
+    "quality_filter": {"min_non_null_rows": _COUNT},
+    "identical": {
+        "same_borehole": {"max_distance_m": _NOT_NEGATIVE, "min_readings": _COUNT}
+    },
+    "near_identical": {
+        "spatial_radius_m": _NOT_NEGATIVE,
+        "date_window_days": _NOT_NEGATIVE,
+        # The likeness of two names, as rapidfuzz gives it.
+        "name_similarity_min": _SCORE,
+        "trace_score_max": _NOT_NEGATIVE,
+        # The step of the grid on which two traces are compared.
+        "trace_resample_step_m": _ABOVE_ZERO,
+        "containment_frac": _SHARE,
+    },
+    "calibration": {"random_pair_sample_size": _COUNT},
+}
 MAX_ENERGY_RATIO_PERCENT = 150.0
 """The largest energy ratio of a hammer, in per cent, that the Vs30 step
 takes: the default's and a file's."""
@@ -256,6 +317,73 @@ def _checked_table(
     return table
 
 
+def _check_ranges(
+    table: Mapping[str, Any], path: str, ranges: Mapping[str, Any]
+) -> None:
+    """Refuse a number of a table of settings that is outside its range.
+
+    Parameters
+    ----------
+    table : Mapping[str, Any]
+        The table.
+    path : str
+        Its dotted path, for the message.
+    ranges : Mapping[str, Any]
+        For each key, what its value must be, in words, and the test of it;
+        or, for a table within the table, its own ranges. A key that the
+        table does not hold is not looked at.
+
+    Raises
+    ------
+    ConfigError
+        If a value fails its test, or a table within the table is not one.
+        The message names the setting and what it must be, and not the
+        value given.
+    """
+    for key, rule in ranges.items():
+        if key not in table:
+            continue
+        if isinstance(rule, Mapping):
+            within = table[key]
+            if not isinstance(within, Mapping):
+                raise ConfigError(f"{path}.{key} must be a table")
+            _check_ranges(within, f"{path}.{key}", rule)
+            continue
+        words, holds = rule
+        if not holds(table[key]):
+            raise ConfigError(f"{path}.{key} must be {words}")
+
+
+def _check_order(
+    table: Mapping[str, Any], path: str, first: str, second: str, *, strictly: bool
+) -> None:
+    """Refuse two settings of a table that are the wrong way round.
+
+    Parameters
+    ----------
+    table : Mapping[str, Any]
+        The table; its two settings are numbers.
+    path : str
+        Its dotted path, for the message.
+    first : str
+        The setting that is the smaller.
+    second : str
+        The setting that is the larger.
+    strictly : bool
+        Whether the two may not be equal.
+
+    Raises
+    ------
+    ConfigError
+        If the first is above the second, or equal to it where they may not
+        be.
+    """
+    smaller, larger = table[first], table[second]
+    if smaller > larger or (strictly and smaller == larger):
+        words = "below" if strictly else "at most"
+        raise ConfigError(f"{path}.{first} must be {words} {second}")
+
+
 def _combinations(listed: object) -> tuple[tuple[str, str, str, str], ...]:
     """Check the combinations of column names.
 
@@ -313,9 +441,39 @@ def cpt_parameters(parameters: Mapping[str, Any]) -> CptParameters:
     Raises
     ------
     ConfigError
-        If the ``cpt`` table is absent, or has a missing or an unknown key.
+        If the ``cpt`` table is absent, or has a missing or an unknown key; or
+        if a count is not a whole number of 0 or more, a length, a pressure
+        or a ratio is negative, a share is not from 0 to 1, the step of the
+        depths of metres has its smaller limit not below its larger, the
+        largest depth or the usual step is not above 0, or a share at which
+        a unit is in doubt is above the share that decides it.
     """
-    table = _checked_table(parameters, "cpt", "parameters.cpt", _CPT_KEYS)
+    path = "parameters.cpt"
+    table = _checked_table(parameters, "cpt", path, _CPT_KEYS)
+    _check_ranges(
+        table,
+        path,
+        {
+            "min_num_data_points_per_column": _COUNT,
+            "depth_scale": _DEPTH_SCALE_RANGES,
+            "unit_judgement": _UNIT_JUDGEMENT_RANGES,
+        },
+    )
+    _check_order(
+        table["depth_scale"],
+        f"{path}.depth_scale",
+        "min_depth_step_m",
+        "max_depth_step_m",
+        strictly=True,
+    )
+    for in_doubt, decided in _IN_DOUBT_BELOW:
+        _check_order(
+            table["unit_judgement"],
+            f"{path}.unit_judgement",
+            in_doubt,
+            decided,
+            strictly=False,
+        )
     return CptParameters(
         take_unlisted_column_name_combinations=bool(
             table["take_unlisted_column_name_combinations"]
@@ -348,12 +506,18 @@ def borehole_parameters(parameters: Mapping[str, Any]) -> BoreholeParameters:
     ------
     ConfigError
         If the ``borehole`` table is absent, has a missing or an unknown
-        key, or gives efficiency bounds that are not a smaller then a larger
-        number.
+        key, gives bounds of the groundwater level that are not numbers with
+        the smaller below the larger, or gives efficiency bounds that are not
+        a smaller then a larger number, both 0 or more.
     """
-    table = _checked_table(
-        parameters, "borehole", "parameters.borehole", _BOREHOLE_KEYS
+    path = "parameters.borehole"
+    table = _checked_table(parameters, "borehole", path, _BOREHOLE_KEYS)
+    # A level above the ground (an artesian well) is a depth below 0: only
+    # the order of the bounds is checked.
+    _check_ranges(
+        table, path, dict.fromkeys(("min_allowed_gwl", "max_allowed_gwl"), _NUMBER)
     )
+    _check_order(table, path, "min_allowed_gwl", "max_allowed_gwl", strictly=True)
     return BoreholeParameters(
         record_types=tuple(table["record_types"]),
         density_related_keywords=tuple(table["density_related_keywords"]),
@@ -383,10 +547,12 @@ def velocity_parameters(parameters: Mapping[str, Any]) -> VelocityParameters:
     ------
     ConfigError
         If the ``velocity`` table is absent, has a missing or an unknown
-        key, or gives bounds that are not a smaller then a larger number.
+        key, gives a spacing below 0, or gives bounds that are not a smaller
+        then a larger number, both 0 or more.
     """
     path = "parameters.velocity"
     table = _checked_table(parameters, "velocity", path, _VELOCITY_KEYS)
+    _check_ranges(table, path, {"min_reading_spacing_m": _NOT_NEGATIVE})
     bounds = {
         key: _bounds(table[key], f"{path}.{key}")
         for key in ("s_wave_bounds_m_per_s", "p_wave_bounds_m_per_s")
@@ -477,6 +643,22 @@ def _finite(value: object) -> bool:
         and not isinstance(value, bool)
         and math.isfinite(value)
     )
+
+
+def _whole(value: object) -> bool:
+    """Tell whether a value is a whole number, which a truth value is not.
+
+    Parameters
+    ----------
+    value : object
+        The value.
+
+    Returns
+    -------
+    bool
+        True for an integer, False for anything else.
+    """
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _vs_bounds(value: Any, path: str) -> tuple[float, float]:
@@ -643,12 +825,19 @@ def _bounds(value: Any, path: str) -> tuple[float, float]:
     Raises
     ------
     ConfigError
-        If the value is not a smaller then a larger number.
+        If the value is not a smaller then a larger number, both finite and
+        0 or more.
     """
-    pair = tuple(value)
-    if len(pair) != 2 or not pair[0] < pair[1]:
-        raise ConfigError(f"{path} must be a smaller then a larger number")
-    return float(pair[0]), float(pair[1])
+    if not (
+        isinstance(value, list | tuple)
+        and len(value) == 2
+        and all(_finite(bound) and bound >= 0 for bound in value)
+        and value[0] < value[1]
+    ):
+        raise ConfigError(
+            f"{path} must be a smaller then a larger number, both 0 or more"
+        )
+    return float(value[0]), float(value[1])
 
 
 def curation_parameters(parameters: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -670,6 +859,13 @@ def curation_parameters(parameters: Mapping[str, Any]) -> Mapping[str, Any]:
     Raises
     ------
     ConfigError
-        If the ``curation`` table is absent or is not a table.
+        If the ``curation`` table is absent or is not a table; or if a count
+        is not a whole number of 0 or more, a distance, a radius, a window
+        of days or a score of traces is negative, the step of the traces'
+        grid is not above 0, a share is not from 0 to 1, or the likeness of
+        names is not from 0 to 100.
     """
-    return _checked_table(parameters, "curation", "parameters.curation", None)
+    path = "parameters.curation"
+    table = _checked_table(parameters, "curation", path, None)
+    _check_ranges(table, path, _CURATION_RANGES)
+    return table

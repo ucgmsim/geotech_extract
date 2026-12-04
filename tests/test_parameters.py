@@ -223,3 +223,197 @@ def test_combinations_of_column_names_that_are_not_four_names_are_refused(
 
     with pytest.raises(ConfigError, match=r"parameters\.cpt\.column_name_combinations"):
         parameters.cpt_parameters(table)
+
+
+_CPT = parameters.cpt_parameters
+_BOREHOLE = parameters.borehole_parameters
+_VELOCITY = parameters.velocity_parameters
+_CURATION = parameters.curation_parameters
+_WHOLE = "must be a whole number, 0 or more"
+
+
+# A setting that makes no sense, given in place of its default, and the
+# words of its refusal after the setting's dotted name.
+@pytest.mark.parametrize(
+    ("builder", "place", "value", "words"),
+    [
+        (_CPT, "cpt.min_num_data_points_per_column", -1, _WHOLE),
+        (_CPT, "cpt.depth_scale.min_depth_step_m", -0.004, "must be 0 or more"),
+        (
+            _CPT,
+            "cpt.depth_scale.min_depth_step_m",
+            0.5,
+            "must be below max_depth_step_m",
+        ),
+        (_CPT, "cpt.depth_scale.max_depth_m", 0.0, "must be above 0"),
+        (_CPT, "cpt.depth_scale.usual_depth_step_m", -0.014, "must be above 0"),
+        (_CPT, "cpt.depth_scale.min_distinct_depths", -10, _WHOLE),
+        (_CPT, "cpt.unit_judgement.min_rows", -10, _WHOLE),
+        (_CPT, "cpt.unit_judgement.qc_kpa_threshold", -100.0, "must be 0 or more"),
+        (
+            _CPT,
+            "cpt.unit_judgement.max_share_above_qc_kpa_threshold",
+            1.5,
+            "must be from 0 to 1",
+        ),
+        (_CPT, "cpt.unit_judgement.max_plausible_qc_mpa", -150.0, "must be 0 or more"),
+        (
+            _CPT,
+            "cpt.unit_judgement.max_share_above_plausible_qc",
+            -0.05,
+            "must be from 0 to 1",
+        ),
+        (_CPT, "cpt.unit_judgement.max_friction_ratio", -0.25, "must be 0 or more"),
+        (
+            _CPT,
+            "cpt.unit_judgement.min_qc_for_friction_ratio_mpa",
+            -0.1,
+            "must be 0 or more",
+        ),
+        (
+            _CPT,
+            "cpt.unit_judgement.max_share_above_friction_ratio",
+            2.0,
+            "must be from 0 to 1",
+        ),
+        (
+            _CPT,
+            "cpt.unit_judgement.share_above_friction_ratio_in_doubt",
+            0.3,
+            "must be at most max_share_above_friction_ratio",
+        ),
+        (
+            _CPT,
+            "cpt.unit_judgement.least_friction_ratio_of_kpa",
+            -1.0,
+            "must be 0 or more",
+        ),
+        (_CPT, "cpt.unit_judgement.max_plausible_fs_mpa", -5.0, "must be 0 or more"),
+        (_CPT, "cpt.unit_judgement.water_mpa_per_m", -0.0098, "must be 0 or more"),
+        (
+            _CPT,
+            "cpt.unit_judgement.pore_pressure_margin_mpa",
+            -0.3,
+            "must be 0 or more",
+        ),
+        (_CPT, "cpt.unit_judgement.pore_pressure_per_qc", -1.5, "must be 0 or more"),
+        (
+            _CPT,
+            "cpt.unit_judgement.pore_pressure_qc_cap_mpa",
+            -2.0,
+            "must be 0 or more",
+        ),
+        (
+            _CPT,
+            "cpt.unit_judgement.max_share_above_pore_pressure_bound",
+            1.25,
+            "must be from 0 to 1",
+        ),
+        (
+            _CPT,
+            "cpt.unit_judgement.share_above_pore_pressure_bound_in_doubt",
+            0.3,
+            "must be at most max_share_above_pore_pressure_bound",
+        ),
+        (_BOREHOLE, "borehole.min_allowed_gwl", 1500, "must be below max_allowed_gwl"),
+        (
+            _BOREHOLE,
+            "borehole.hammer_efficiency_bounds_percent",
+            [-20.0, 150.0],
+            "must be a smaller then a larger number, both 0 or more",
+        ),
+        (_VELOCITY, "velocity.min_reading_spacing_m", -0.1, "must be 0 or more"),
+        (
+            _VELOCITY,
+            "velocity.p_wave_bounds_m_per_s",
+            [-100.0, 10000.0],
+            "must be a smaller then a larger number, both 0 or more",
+        ),
+        (
+            _CURATION,
+            "curation.quality_filter.min_non_null_rows",
+            -3,
+            _WHOLE,
+        ),
+        (
+            _CURATION,
+            "curation.identical.same_borehole.max_distance_m",
+            -1000.0,
+            "must be 0 or more",
+        ),
+        (_CURATION, "curation.identical.same_borehole.min_readings", -2, _WHOLE),
+        (
+            _CURATION,
+            "curation.near_identical.spatial_radius_m",
+            -50,
+            "must be 0 or more",
+        ),
+        (
+            _CURATION,
+            "curation.near_identical.date_window_days",
+            -90,
+            "must be 0 or more",
+        ),
+        (
+            _CURATION,
+            "curation.near_identical.name_similarity_min",
+            120,
+            "must be from 0 to 100",
+        ),
+        (
+            _CURATION,
+            "curation.near_identical.trace_score_max",
+            -0.05,
+            "must be 0 or more",
+        ),
+        (
+            _CURATION,
+            "curation.near_identical.trace_resample_step_m",
+            0.0,
+            "must be above 0",
+        ),
+        (
+            _CURATION,
+            "curation.near_identical.containment_frac",
+            9,
+            "must be from 0 to 1",
+        ),
+        (_CURATION, "curation.calibration.random_pair_sample_size", -5000, _WHOLE),
+    ],
+)
+def test_a_setting_that_makes_no_sense_is_refused_with_what_it_must_be(
+    defaults: dict,
+    builder: Callable[[dict], object],
+    place: str,
+    value: object,
+    words: str,
+) -> None:
+    *tables, key = place.split(".")
+    table = defaults
+    for name in tables:
+        table = table[name]
+    table[key] = value
+
+    with pytest.raises(ConfigError) as raised:
+        builder(defaults)
+
+    # The setting and what it must be; not the value given.
+    assert str(raised.value) == f"parameters.{place} {words}"
+
+
+@pytest.mark.parametrize(
+    "builder", [_CPT, _BOREHOLE, _VELOCITY, _CURATION, parameters.vs30_parameters]
+)
+def test_the_packaged_defaults_pass_their_own_checks(
+    defaults: dict, builder: Callable[[dict], object]
+) -> None:
+    builder(defaults)
+
+
+def test_the_bounds_of_the_water_level_may_be_decimals(defaults: dict) -> None:
+    defaults["borehole"]["min_allowed_gwl"] = 0.5
+    defaults["borehole"]["max_allowed_gwl"] = 999.5
+
+    borehole = parameters.borehole_parameters(defaults)
+
+    assert (borehole.min_allowed_gwl, borehole.max_allowed_gwl) == (0.5, 999.5)

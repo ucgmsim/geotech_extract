@@ -533,6 +533,22 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The settings of CPT extraction, borehole mining, velocity profiles and
+  curation are checked for their range and order before a step starts, as
+  those of `[parameters.vs30]` were: a count must be a whole number of 0 or
+  more, a length, a radius, a pressure, a ratio, a window of days or a score
+  of traces 0 or more, a share from 0 to 1, the least likeness of two names
+  (`name_similarity_min`) from 0 to 100, the step of a grid and the largest
+  depth of metres above 0, and a
+  pair of bounds the smaller below the larger (`min_allowed_gwl` below
+  `max_allowed_gwl`; the bounds of the hammer efficiency and of the
+  velocities 0 or more); a share at which a unit is in doubt may not be
+  above the share that decides it. Reversed bounds of the groundwater
+  level, which rejected every water reading, negative bounds, counts and
+  radii, and shares above 1 were taken without a word. The refusal names the
+  setting and what it must be. `min_allowed_gwl`, `max_allowed_gwl` and
+  `spatial_radius_m` take a decimal: they were refused one, as "a whole
+  number, like the default", because their defaults are written whole.
 - A list of entries given under `[parameters]` in a workspace's
   `config.toml` is added to the packaged list: `column_name_combinations`
   and `known_missing_value_placeholders` of `[parameters.cpt]`,
