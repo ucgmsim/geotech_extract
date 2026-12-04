@@ -138,6 +138,23 @@ def test_a_cell_may_hold_only_a_unit(cell: str, unit: str, factor: float) -> Non
     assert (read.quantity, read.unit, read.factor) == (None, unit, factor)
 
 
+@pytest.mark.parametrize(
+    ("cell", "quantity", "unit"),
+    [
+        ("u2 (kN/m\u00c2\u00b2)", "u", "kn/m2"),
+        ("qc (MN/m\u00c2\u00b2)", "qc", "mn/m2"),
+        ("kN/m\u00c2\u00b2", None, "kn/m2"),
+    ],
+)
+def test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2(
+    cell: str, quantity: str | None, unit: str
+) -> None:
+    # The two bytes of "²" in UTF-8 read one a character: "Â²".
+    read = names.read_cell(cell, LEXICON)
+
+    assert (read.quantity, read.unit) == (quantity, unit)
+
+
 @pytest.mark.parametrize("cell", ["cm/s", "[°]", "%", "Degrees", "sec", 12.5, None])
 def test_other_cells_hold_neither(cell: object) -> None:
     read = names.read_cell(cell, LEXICON)

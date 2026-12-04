@@ -533,6 +533,15 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A unit of a CPT header whose raised 2 is written in a broken encoding
+  (`kN/mÂ²`: the two bytes of `²` in UTF-8 read one a character) is read
+  as the unit. On the mirror the row of units of the sheet `Raw Dileneated`
+  of 104 records (243198 to 253228) writes `qc (MN/mÂ²)`, `fs (kN/mÂ²)` and
+  `u2 (kN/mÂ²)`: those sheets now state their units, MN/m2 for the cone
+  resistance and kN/m2 for the sleeve friction and the pore pressure, where
+  the sleeve friction and the pore pressure were judged to be in kPa. No
+  stored value changes; the sheets report and each trace say the
+  conversions as stated, not as judged.
 - A pore pressure of a CPT trace whose header states no unit is taken to
   be in kPa where the sleeve friction of the same table is in kPa, by its
   header or by its values, and the sheets report says so (`the header gives

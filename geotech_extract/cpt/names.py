@@ -195,7 +195,9 @@ def _unit(text: str) -> tuple[str, str, float] | None:
         The unit without spaces, its kind and its factor; None if the text
         is not a unit that is read.
     """
-    unit = text.replace(" ", "").replace("²", "2").replace("^", "")
+    # "²" written in UTF-8 and read a byte a character is "Â²" ("â²" in
+    # lower case).
+    unit = text.replace(" ", "").replace("â²", "2").replace("²", "2").replace("^", "")
     unit = unit.strip(_EDGES + "()[]")
     known = _UNITS.get(unit)
     return None if known is None else (unit, *known)
