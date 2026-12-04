@@ -2,6 +2,7 @@
 
 import contextlib
 import gzip
+import itertools
 import json
 import sqlite3
 from pathlib import Path
@@ -10,7 +11,7 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
-from geotech_extract import locks, pipeline, read
+from geotech_extract import locks, pipeline, provenance, read, times
 from geotech_extract.borehole import results as borehole_results
 from geotech_extract.cli import app
 from geotech_extract.config import load_config
@@ -673,9 +674,13 @@ def test_the_results_of_the_stages_become_the_databases(
 
 
 def test_the_whole_chain_from_source_files_to_the_summary(
-    workspace: Workspace,
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The commands of a build, in their order, and the result read back."""
+    # A build is known by the second it was made in: each is stamped a
+    # second after the one before, however fast the builds of the test are.
+    seconds = itertools.count(times.utc_seconds("2026-01-01T00:00:00Z"))
+    monkeypatch.setattr(provenance, "utc_now", lambda: times.utc_text(next(seconds)))
     layout = Layout(workspace)
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root)
