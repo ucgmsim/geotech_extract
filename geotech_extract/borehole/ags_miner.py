@@ -662,8 +662,9 @@ def _filter_by_investigation(
         - No match found in InvestigationId, OR
         - Matched location ID doesn't exist in this table
         Returns the original DataFrame where the table names one location
-        ID and the file names only one, or the table's one ID is the
-        matched one; a table that names one other ID gives an empty one.
+        ID and the file's SPTs and geology name only one, or the table's
+        one ID is the matched one; a table that names one other ID gives an
+        empty one.
     """
     location_id_col = location_column(df)
     if not location_id_col:
@@ -677,8 +678,9 @@ def _filter_by_investigation(
         }
     )
 
-    # A group that names one borehole, in a file that names only one, needs
-    # no filtering. Where the file names several, a group that names one is
+    # A group that names one borehole, in a file whose SPTs and geology
+    # (ISPT, GEOL) name only one, needs no filtering, whatever its other
+    # groups name. Where those name several, a group that names one is
     # taken whole only if that one is the record's borehole; one that names
     # another borehole, or a file whose borehole was not found, gives
     # nothing, as a group of several boreholes does.

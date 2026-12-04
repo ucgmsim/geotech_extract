@@ -642,24 +642,31 @@ Changes that alter what the package produces or how it is used.
   On the mirror's AGS files 6 tests: 120776 at 1.5 m (N 40), 156592 at
   40.5 m (46), 187945 at 1.55 m (3), 187984 at 9.0 m (38) and 188005 at
   1.51 and 3.0 m (2 and 2); nothing else changes.
-- In an AGS file that logs several boreholes, a group (the SPTs, the
-  geology, the diameters of the hole or of its casing) that names one
-  borehole gives the record its rows only if that borehole is the
-  record's: a group that names only another borehole, or any one where the
-  record's borehole was not found, gives nothing, with the warning a group
-  of several boreholes gives (`warning_no_match` in the log). It was taken
-  whole. A file that names one borehole in all is read as before. On the
+- In an AGS file whose SPTs and geology (`ISPT`, `GEOL`) name several
+  boreholes, a group (the SPTs, the geology, the diameters of the hole or
+  of its casing) that names one borehole gives the record its rows only if
+  that borehole is the record's: a group that names only another borehole,
+  or any one where the record's borehole was not found, gives nothing,
+  with the warning a group of several boreholes gives (`warning_no_match`
+  in the log). It was taken whole. A file whose SPTs and geology name one
+  borehole is read as before, whatever its other groups name. On the
   mirror's AGS files one record is reached, 127862, whose SPT group names
   only the file's other borehole; its tests, which have no count, were
   already left out, so nothing stored changes: its log row and its
   warnings say so now.
-- A layer that an AGS file writes twice, in two GEOL rows of the borehole
+- A layer that an AGS file lists twice, in two GEOL rows of the borehole
   with the same top, the same bottom and the same words, is one layer: it
   is stored once, with its soil types and its terms of density once. It
   was stored twice. Rows of one stretch with other words are all kept, as
-  before. On the mirror's AGS files 73 soil layers of 13 boreholes and 64
-  rows of `density_layer` of 8 boreholes (18472, 20880, 21492, 54531,
-  55380, 55381, 55382, 55383) go; nothing else changes.
+  before. The files that do so hold the log twice in the group: the whole
+  log with legend codes (`GEOL_LEG`, no part of a layer), and rows without
+  them that it repeats, never beside their twins (in 6 files a partial
+  listing at the head of the group, in 8 one or two rows elsewhere). Of
+  their 89 rows without a legend code, 83 have a twin; the 6 others (no
+  bottom, no soil type or term read) store nothing, as before. On the
+  mirror's AGS files 73 soil layers of 13 boreholes and 64 rows of
+  `density_layer` of 8 boreholes (18472, 20880, 21492, 54531, 55380, 55381,
+  55382, 55383) go; nothing else changes.
 - The packaged list `known_missing_value_placeholders` holds -9876, which
   one logger writes for every quantity it has no reading of, and -7777.003,
   -7776.9996 and -77770, the listed -7777 written with noise in its last

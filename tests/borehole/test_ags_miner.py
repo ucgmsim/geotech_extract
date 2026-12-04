@@ -1429,23 +1429,28 @@ def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_f
     assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
 
 
-def test_a_layer_that_the_file_writes_twice_is_one_layer(
+def test_a_layer_that_the_file_lists_twice_is_one_layer(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
 ) -> None:
-    # The second layer is written twice: the same top, bottom and
-    # description. It is one layer, with its type and its term once. Two
-    # descriptions of one stretch (the third and fourth rows) both stay.
+    # The group holds the log twice, as the files that do so write it: a
+    # listing of some layers without legend codes, then the whole log from
+    # the top with them. A layer of the first listing that the second
+    # repeats (the same top, bottom and description; the legend code is no
+    # part of a layer) is one layer, with its type and its term once. The
+    # first listing's other row (at 5.00 m, without a bottom) stays, and so
+    # do two descriptions of one stretch (2.50 to 3.00 m).
     lines = (
         '"GROUP","GEOL"',
-        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
-        '"UNIT","","m","m",""',
-        '"TYPE","ID","2DP","2DP","X"',
-        '"DATA","BH01","0.00","1.20","Firm brown SILT"',
-        '"DATA","BH01","1.20","2.50","Loose grey SAND"',
-        '"DATA","BH01","1.20","2.50","Loose grey SAND"',
-        '"DATA","BH01","2.50","3.00","Stiff CLAY"',
-        '"DATA","BH01","2.50","3.00","Dense GRAVEL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC","GEOL_LEG"',
+        '"UNIT","","m","m","",""',
+        '"TYPE","ID","2DP","2DP","X","PA"',
+        '"DATA","BH01","1.20","2.50","Loose grey SAND",""',
+        '"DATA","BH01","5.00","","Stiff brown PEAT",""',
+        '"DATA","BH01","0.00","1.20","Firm brown SILT","102"',
+        '"DATA","BH01","1.20","2.50","Loose grey SAND","101"',
+        '"DATA","BH01","2.50","3.00","Stiff CLAY","201"',
+        '"DATA","BH01","2.50","3.00","Dense GRAVEL","301"',
         "",
     )
     ags_file = tmp_path / "Borehole_7.ags"
@@ -1466,12 +1471,14 @@ def test_a_layer_that_the_file_writes_twice_is_one_layer(
         (RECORD, 1.2, 2.5, "SAND"),
         (RECORD, 2.5, 3.0, "CLAY"),
         (RECORD, 2.5, 3.0, "GRAVEL"),
+        (RECORD, 5.0, None, "PEAT"),
     ]
     assert synthetic.density_layers(results_dir, "AGS") == [
         (RECORD, 0.0, 1.2, "firm"),
         (RECORD, 1.2, 2.5, "loose"),
         (RECORD, 2.5, 3.0, "dense"),
         (RECORD, 2.5, 3.0, "stiff"),
+        (RECORD, 5.0, None, "stiff"),
     ]
 
 
