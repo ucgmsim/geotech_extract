@@ -1108,8 +1108,9 @@ def _the_index_stated(layout: Layout) -> tuple[dict[str, Any], str]:
         raise PipelineError(
             f"there is no statement of what the record index at {layout.record_index}"
             f" was made from, in {layout.statement(statements.INDEX)}: it was made by"
-            " an earlier version of gex, or `gex index` did not end; run `gex index`,"
-            " then `gex extract`"
+            " an earlier version of gex, or `gex index` did not end, or the statement"
+            " there is of another index (one copied in or restored); run"
+            " `gex index`, then `gex extract`"
         )
     return of_the_index, index_sha256
 

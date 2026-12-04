@@ -138,6 +138,10 @@ def test_its_build_info_is_the_released_one_with_its_own_roles() -> None:
         if mine.name == "role":
             assert mine.words == vs30_shape.ROLES
             assert dataclasses.replace(mine, words=theirs.words) == theirs
+        elif mine.name == "git_commit":
+            # The Vs30 run stamps the file: its words are not a build's.
+            assert mine.description != theirs.description
+            assert dataclasses.replace(mine, description=theirs.description) == theirs
         else:
             assert mine == theirs
     assert dataclasses.replace(own, columns=other.columns) == other
@@ -153,7 +157,18 @@ def test_a_combined_file_with_estimates_has_every_released_table_and_the_four() 
     ]
     for table, theirs in zip(tables, combined, strict=False):
         if table.name == "build_info":
-            assert table == _table(vs30_shape.VS30_ESTIMATES, "build_info")
+            # As the file of estimates', but stamped by the build, as every
+            # database of a build is.
+            estimates = _table(vs30_shape.VS30_ESTIMATES, "build_info")
+            assert table == dataclasses.replace(
+                estimates,
+                columns=tuple(
+                    next(c for c in theirs.columns if c.name == "git_commit")
+                    if column.name == "git_commit"
+                    else column
+                    for column in estimates.columns
+                ),
+            )
         else:
             assert table == theirs
 

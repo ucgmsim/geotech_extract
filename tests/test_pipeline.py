@@ -1518,7 +1518,8 @@ def test_an_extraction_from_an_index_without_its_statement_is_refused_at_its_sta
     assert _extraction_refused(workspace, "--only", "spt") == (
         f"Error: there is no statement of what the record index at "
         f"{layout.record_index} was made from, in {layout.statement('index')}: it "
-        "was made by an earlier version of gex, or `gex index` did not end; run "
+        "was made by an earlier version of gex, or `gex index` did not end, or the "
+        "statement there is of another index (one copied in or restored); run "
         "`gex index`, then `gex extract`"
     )
 
@@ -1557,7 +1558,8 @@ def test_a_build_of_results_without_statements_is_told_what_to_run(
     assert _refused(workspace) == (
         f"there is no statement of what the record index at {layout.record_index} "
         f"was made from, in {layout.statement('index')}: it was made by an earlier "
-        "version of gex, or `gex index` did not end; run `gex index`, then "
+        "version of gex, or `gex index` did not end, or the statement there is of "
+        "another index (one copied in or restored); run `gex index`, then "
         "`gex extract`"
     )
 
@@ -1991,6 +1993,26 @@ def test_the_data_dictionary_says_what_the_mark_of_results_of_other_code_means()
     assert "(results not made by this commit)" in column.description
     assert (
         "(uncommitted changes; results not made by this commit)" in column.description
+    )
+    assert "from 0.0.1.dev540 (commit 1d1552e)" in column.description
+
+
+def test_the_statement_of_another_index_is_refused_in_words_that_say_so(
+    workspace: Workspace,
+) -> None:
+    """An index copied in or restored beside the statement of another."""
+    layout = _with_the_results_in_place(workspace)
+    layout.record_index.write_bytes(b"nzgd_id\n1\n")
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert str(raised.value) == (
+        f"there is no statement of what the record index at {layout.record_index} "
+        f"was made from, in {layout.statement('index')}: it was made by an earlier "
+        "version of gex, or `gex index` did not end, or the statement there is of "
+        "another index (one copied in or restored); run `gex index`, then "
+        "`gex extract`"
     )
 
 

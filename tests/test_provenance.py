@@ -136,6 +136,33 @@ def test_the_data_dictionary_says_what_the_mark_of_a_checkout_with_changes_means
     assert len(descriptions) == 3
     for description in descriptions:
         assert "(uncommitted changes)" in description
+        # Since when: a bare commit of an earlier build says nothing.
+        assert "from version 0.0.1.dev536 (commit aa495a1) on" in description
+        assert "a bare commit written by an earlier version" in description
+
+
+def test_the_vs30_file_says_its_own_stamp_is_the_vs30_run_s() -> None:
+    """Its build_info is stamped by the Vs30 run, which never carries the build's mark."""
+    (estimates,) = [
+        table
+        for table in vs30_shape.tables_of(vs30_shape.VS30_ESTIMATES)
+        if table.name == "build_info"
+    ]
+    (combined,) = [
+        table
+        for table in vs30_shape.tables_of(vs30_shape.COMBINED_WITH_VS30)
+        if table.name == "build_info"
+    ]
+
+    def of_the_commit(table: object) -> str:
+        (column,) = [c for c in table.columns if c.name == "git_commit"]  # ty: ignore[missing-attribute]
+        return column.description
+
+    assert "the Vs30 run's own stamp" in of_the_commit(estimates)
+    assert "(uncommitted changes)" in of_the_commit(estimates)
+    assert "(results not made by this commit)" not in of_the_commit(estimates)
+    # The combined file's is the build's, as in every database of a build.
+    assert of_the_commit(combined) == of_the_commit(shape.table("build_info"))
 
 
 def test_a_folder_inside_a_repository_of_something_else_is_unknown(

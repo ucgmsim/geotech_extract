@@ -1118,7 +1118,9 @@ _CURATION_RUN = Table(
             "git_commit",
             "The commit of the package that ran. (uncommitted changes) after it: "
             "the checkout it ran from had changes not committed, so the code that "
-            "ran is not that commit's.",
+            "ran is not that commit's. The mark is written from version "
+            "0.0.1.dev536 (commit aa495a1) on: a bare commit written by an earlier "
+            "version says nothing of its checkout.",
             nullable=False,
         ),
         _text("settings", "The settings of the run, as JSON.", nullable=False),
@@ -1491,7 +1493,10 @@ _BUILD_INFO = Table(
             "after it: the record index or a result of the extraction that it was "
             "built from was made by another commit, or from a checkout with "
             "changes. Both: (uncommitted changes; results not made by this "
-            "commit).",
+            "commit). The first mark is written from version 0.0.1.dev536 (commit "
+            "aa495a1) on, the second from 0.0.1.dev540 (commit 1d1552e): a bare "
+            "commit written by an earlier version says nothing of its checkout, "
+            "nor of the code its results were made by.",
             nullable=False,
         ),
         _text("built_at", "When it was built (UTC).", nullable=False),

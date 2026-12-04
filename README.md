@@ -1190,7 +1190,12 @@ another commit, or from a checkout with changes, as their statements say,
 `(results not made by this commit)` follows the commit of the build; both
 marks together are `(uncommitted changes; results not made by this
 commit)`. The statements in the workspace's `results/statements/` say which
-step was made by which.
+step was made by which. The first mark is written from version 0.0.1.dev536
+(commit `aa495a1`) on, the second from 0.0.1.dev540 (commit `1d1552e`): a
+bare commit written by an earlier version (a database built before them and
+curated or combined since) says nothing of its checkout. The `build_info`
+of `vs30_estimates.db` is the Vs30 run's own stamp, as `vs30_run` is: it
+can carry `(uncommitted changes)`, never the build's second mark.
 
 A missing value is an empty cell; no number or word stands for it. Depths
 are metres below the ground. A record is known by its `source` and its

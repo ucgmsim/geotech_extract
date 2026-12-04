@@ -552,7 +552,10 @@ Changes that alter what the package produces or how it is used.
   staged or not; a file that git does not track is none. They named the
   commit alone, as if its code had made them. Where git cannot be asked
   whether the checkout has changes, the commit is `unknown`, as where it
-  cannot be found. The data dictionary says what the mark means.
+  cannot be found. The data dictionary says what the mark means, from
+  which version it is written (0.0.1.dev536), and that a bare commit of an
+  earlier version says nothing of its checkout; of `vs30_estimates.db`,
+  that its `build_info.git_commit` is the Vs30 run's own stamp.
 - `gex index` reads a sync's catalog under the gate under which
   `gex extract` reads its mirror: it holds the sync's lock shared, so that
   no `gex sync` command runs meanwhile, and it is refused, in one line,
@@ -588,7 +591,8 @@ Changes that alter what the package produces or how it is used.
   `raster_sha256` named the settings and the rasters of the configuration
   at the build, not those the results were made with. A workspace indexed
   or extracted by an earlier version is refused: run `gex index`, then
-  `gex extract`.
+  `gex extract`. The index's refusal says also where its statement is of
+  another index (one copied in or restored).
 - `gex extract` refuses, at its start and before any stage clears anything,
   in the words of `gex build-db`, an index without its statement or with
   one of another index, and one made from the catalog of another sync than
@@ -601,7 +605,8 @@ Changes that alter what the package produces or how it is used.
   checkout with changes (a stage extracted again after a fix), is built as
   before, and `build_info.git_commit` follows the build's commit with
   `(results not made by this commit)`, or `(uncommitted changes; results
-  not made by this commit)`. It named the build's commit alone.
+  not made by this commit)`, as the data dictionary says, from version
+  0.0.1.dev540 on. It named the build's commit alone.
 - `gex index` writes the record index, and the location assignments, with no
   time and no name in the gzip header, as the sync writes its catalog: the
   same content is the same file. Each `gex index` wrote another file of the

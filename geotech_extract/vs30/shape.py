@@ -69,7 +69,9 @@ _VS30_RUN = Table(
             "TEXT",
             "The commit of the package that made them. (uncommitted changes) after "
             "it: the checkout they were made from had changes not committed, so the "
-            "code that ran is not that commit's.",
+            "code that ran is not that commit's. The mark is written from version "
+            "0.0.1.dev536 (commit aa495a1) on: a bare commit written by an earlier "
+            "version says nothing of its checkout.",
             nullable=False,
         ),
         Column(
@@ -640,6 +642,28 @@ _BUILD_INFO = replace(
 )
 """The released ``build_info``, whose role is one of this shape's."""
 
+_BUILD_INFO_OF_THE_ESTIMATES = replace(
+    _BUILD_INFO,
+    columns=tuple(
+        replace(
+            column,
+            description=(
+                "The commit of the package that made the estimates: the Vs30 run's "
+                "own stamp, as vs30_run.git_commit; it says nothing of the code that "
+                "made the curated database. (uncommitted changes) after it: the "
+                "checkout they were made from had changes not committed, so the code "
+                "that ran is not that commit's. The mark is written from version "
+                "0.0.1.dev536 (commit aa495a1) on: a bare commit written by an "
+                "earlier version says nothing of its checkout."
+            ),
+        )
+        if column.name == "git_commit"
+        else column
+        for column in _BUILD_INFO.columns
+    ),
+)
+"""The ``build_info`` of the file of estimates, which the Vs30 run stamps."""
+
 
 def tables_of(role: str) -> tuple[Table, ...]:
     """Give the tables a file of a role of this shape has.
@@ -666,7 +690,7 @@ def tables_of(role: str) -> tuple[Table, ...]:
     if role == VS30_ESTIMATES:
         return (
             *OWN_TABLES,
-            _BUILD_INFO,
+            _BUILD_INFO_OF_THE_ESTIMATES,
             shape.table("data_dictionary"),
             shape.table("vocabulary"),
         )
