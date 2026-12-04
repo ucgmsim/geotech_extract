@@ -350,6 +350,71 @@ def test_a_zero_that_the_miner_takes_for_a_refusal_leaves_no_n_value(
     ]
 
 
+def test_a_main_drive_in_two_figures_that_the_file_gives_as_complete_is_its_n_value(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # Blows in four increments with penetrations of 75 in all six columns:
+    # read as a main drive stopped at 150 mm. The file gives its seating as
+    # the first two, a main drive of 300 mm and two totals that agree, below
+    # 50, and are the blows of the third and fourth: the main drive in two
+    # figures, complete. Each other test lacks one of these and stays short.
+    columns = (
+        "ISPT_TOP", "ISPT_SEAT", "ISPT_MAIN", "ISPT_NVAL", "ISPT_NPEN", "ISPT_REP",
+        *(f"ISPT_INC{place}" for place in range(1, 7)),
+        *(f"ISPT_PEN{place}" for place in range(1, 7)),
+    )  # fmt: skip
+    template = ("75",) * 6
+    tests = (
+        ("1.50", "5", "16", "16", "300", "", "2", "3", "7", "9", "", "", *template),
+        # Totals of 50: a refusal whose penetration is a template value.
+        ("3.00", "9", "50", "50", "300", "", "4", "5", "25", "25", "", "", *template),
+        # Totals that do not agree.
+        ("4.50", "5", "16", "18", "300", "", "2", "3", "7", "9", "", "", *template),
+        # The file's own lengths: the first increment went 0 mm.
+        ("6.00", "5", "16", "16", "300", "", "2", "3", "4", "5", "3", "4",
+         "0", "75", "75", "75", "75", "75"),
+        # A main drive the file says stopped at 150 mm.
+        ("7.50", "5", "16", "16", "150", "", "2", "3", "7", "9", "", "", *template),
+        # Words of refusal.
+        ("9.00", "5", "16", "16", "300", "16 for 150mm", "2", "3", "7", "9", "", "",
+         *template),
+    )  # fmt: skip
+    lines = (
+        '"GROUP","ISPT"',
+        ",".join(f'"{cell}"' for cell in ("HEADING", "LOCA_ID", *columns)),
+        ",".join(f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * (len(columns) - 1))),
+        ",".join(
+            f'"{cell}"' for cell in ("TYPE", "ID", "2DP", *["X"] * (len(columns) - 1))
+        ),
+        *(",".join(f'"{cell}"' for cell in ("DATA", "BH01", *test)) for test in tests),
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file, "Site A [BH01]")],
+        workspace.results,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        borehole_parameters(load_defaults()["parameters"]),
+    )
+
+    connection, _ = workspace.load()
+
+    assert connection.execute(
+        "select depth_m, n_value, refusal, main_drive_blows, main_drive_penetration_mm"
+        " from spt_test order by test_number"
+    ).fetchall() == [
+        (1.5, 16, None, 16, 300.0),
+        (3.0, None, "in the main drive", 50, 150.0),
+        (4.5, None, None, 16, 150.0),
+        (6.0, None, None, 12, 225.0),
+        (7.5, None, None, 16, 150.0),
+        (9.0, None, "in the main drive", 16, 150.0),
+    ]
+
+
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:
     results.write(
         _report(_ags_tests(Depth=["1.5", ""], ISPT_MAIN=["12", "9"])),

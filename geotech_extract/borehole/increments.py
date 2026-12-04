@@ -59,6 +59,8 @@ REPORT_COLUMNS = (
 
 _SEATING_DRIVE_MM = 150.0
 _MAIN_DRIVE_MM = 300.0
+MAIN_DRIVE_MM = _MAIN_DRIVE_MM
+"""The length of a whole main drive, in millimetres."""
 # The penetration of an increment where a test of six increments gives none.
 _USUAL_INCREMENT_MM = 75.0
 # The length of the seating drive as some files write it in ``ISPT_SEAT``.
@@ -435,6 +437,63 @@ def is_half_of_the_main_drive(main: object, blows: Sequence[object]) -> bool:
     if counts is None or not _is_by_150_mm_in_every_other_column(counts):
         return False
     return total == counts[2] and bool(counts[4])
+
+
+def is_complete_as_the_file_states(
+    seat: object,
+    main: object,
+    n_value: object,
+    main_penetration: object,
+    blows: Sequence[object],
+    penetrations: Sequence[object],
+    drive: Drive | None,
+) -> bool:
+    """Tell a main drive read as stopped short that its file gives as complete.
+
+    Some files give the main drive's blows in two figures, one for each
+    150 mm, in the third and fourth columns of the increments, with the
+    same penetration of 75 mm in all six columns: a template that tells no
+    increment's own length. Read by those penetrations, the main drive
+    stopped at 150 mm. The file's own cells say otherwise.
+
+    Parameters
+    ----------
+    seat, main, n_value, main_penetration : object
+        The test's ``ISPT_SEAT``, ``ISPT_MAIN``, ``ISPT_NVAL`` and
+        ``ISPT_NPEN``, as the file gives them.
+    blows, penetrations : Sequence[object]
+        The cells of the test's increments, each in its place.
+    drive : Drive or None
+        What the increments say (see :func:`read_drive`).
+
+    Returns
+    -------
+    bool
+        Whether the increments are read as stopped short, every one of the
+        six penetrations is the same figure, the file gives a main drive of
+        300 mm (``ISPT_NPEN``), the seating blows of the first two
+        increments (``ISPT_SEAT``), and two totals that agree, are those of
+        the main drive as read and are fewer than a refusal's 50. A test
+        stopped at 50 blows, whose 300 mm may be a template too, is not so
+        told; nor is one whose words say it was refused (the caller looks at
+        those).
+    """
+    if drive is None or drive.outcome != SHORT or drive.main_blows is None:
+        return False
+    lengths, counts = _numbers(penetrations), _numbers(blows)
+    if lengths is None or counts is None or len(lengths) != 6:
+        return False
+    if None in lengths or len(set(lengths)) != 1:
+        return False
+    if _number(main_penetration) != _MAIN_DRIVE_MM:
+        return False
+    total, given_n = _number(main), _number(n_value)
+    if total is None or total != given_n or total != drive.main_blows:
+        return False
+    if total >= BLOWS_OF_A_REFUSAL:
+        return False
+    seating = [count or 0 for count in counts[:2]]
+    return _number(seat) == sum(seating)
 
 
 def _says_a_refusal(cell: object) -> bool:

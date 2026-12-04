@@ -24,7 +24,7 @@ from typing import Any
 import chardet
 import pandas as pd
 
-from geotech_extract.borehole import groundwater, increments
+from geotech_extract.borehole import counts, groundwater, increments
 from geotech_extract.borehole.report import SPTReport
 from geotech_extract.borehole.results import REFUSED
 from geotech_extract.borehole.results import write as write_result
@@ -1727,6 +1727,9 @@ def _with_counts_from_increments(
         and :func:`geotech_extract.borehole.increments.are_lengths`), and
         in a test whose total is the first half of its main drive (see
         :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
+        A main drive read as stopped short whose file gives it as complete
+        (see :func:`geotech_extract.borehole.increments.is_complete_as_the_file_states`,
+        with no word of refusal) is read as complete.
         An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
         :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`),
         and the test's ``ISPT_REP`` is then
@@ -1752,6 +1755,29 @@ def _with_counts_from_increments(
     drives = [
         increments.read_drive(blows, penetrations) for blows, penetrations in cells
     ]
+    # A main drive in two figures over template penetrations, which the file
+    # gives as complete, is read as the file states it.
+    for at, (test, (blows, penetrations)) in enumerate(zip(tests, cells, strict=True)):
+        drive = drives[at]
+        if (
+            drive is not None
+            and increments.is_complete_as_the_file_states(
+                test.get("ISPT_SEAT", ""),
+                test.get("ISPT_MAIN", ""),
+                test.get("ISPT_NVAL", ""),
+                test.get("ISPT_NPEN", ""),
+                blows,
+                penetrations,
+                drive,
+            )
+            and not counts.says_refused(_cell_as_written(test.get("ISPT_REP")) or "")
+        ):
+            drives[at] = increments.Drive(
+                drive.main_blows,
+                increments.MAIN_DRIVE_MM,
+                drive.main_blows,
+                increments.COMPLETE,
+            )
     as_the_file_writes_them = _as_the_file_writes_them(tests, cells, drives)
     of_the_borehole = None
     if increments.counts_increments(
