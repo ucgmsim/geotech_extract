@@ -314,6 +314,42 @@ def test_the_tests_of_a_file_without_totals_are_stored_one_by_one(
     ]
 
 
+def test_a_zero_that_the_miner_takes_for_a_refusal_leaves_no_n_value(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # ISPT_MAIN 0 beside an ISPT_NVAL of 50, with blows in the seating
+    # drive whose penetrations the file does not give: the miner takes the 0
+    # for the main drive of a refused test. A bare N value of 50 with
+    # nothing else, and a 0 beside a lower N value, are left as they were.
+    ags_file = synthetic.write_spt_ags(
+        tmp_path / "Borehole_7.ags",
+        [
+            ("10.50", "", "0", "50", "", "8", "42", *[""] * 10),
+            ("12.00", "", "", "50", "", *[""] * 12),
+            ("13.50", "", "0", "10", "", *[""] * 12),
+        ],
+    )
+    ags_miner.mine_borehole_log(
+        [(RECORD, ags_file, "Site A [BH01]")],
+        workspace.results,
+        tmp_path / "logs" / "ags_log.csv",
+        tmp_path / "ags_warnings",
+        tmp_path / "logs" / "ags_groundwater_readings.csv",
+        borehole_parameters(load_defaults()["parameters"]),
+    )
+
+    connection, _ = workspace.load()
+
+    assert connection.execute(
+        "select depth_m, n_value, refusal, main_as_written, nval_as_written"
+        " from spt_test order by test_number"
+    ).fetchall() == [
+        (10.5, None, "reported", "0", "50"),
+        (12.0, 50, None, None, "50"),
+        (13.5, 10, None, "0", "10"),
+    ]
+
+
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:
     results.write(
         _report(_ags_tests(Depth=["1.5", ""], ISPT_MAIN=["12", "9"])),

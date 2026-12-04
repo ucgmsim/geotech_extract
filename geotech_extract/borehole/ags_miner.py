@@ -26,6 +26,7 @@ import pandas as pd
 
 from geotech_extract.borehole import groundwater, increments
 from geotech_extract.borehole.report import SPTReport
+from geotech_extract.borehole.results import REFUSED
 from geotech_extract.borehole.results import write as write_result
 from geotech_extract.borehole.text import (
     extract_soil_report,
@@ -1660,7 +1661,9 @@ def _with_counts_from_increments(
         in a test whose total is the first half of its main drive (see
         :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
         An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
-        :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`).
+        :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`),
+        and the test's ``ISPT_REP`` is then
+        :data:`geotech_extract.borehole.results.REFUSED`.
         An ``ISPT_NVAL`` that the file gives is kept. Every row has gained
         the columns of ``TEST_AS_WRITTEN_COLUMNS``: what the test is in the
         file, before any of this. Then a row of the report for each test
@@ -1727,6 +1730,13 @@ def _with_counts_from_increments(
         }
         if reason != increments.NO_TOTALS and drive.main_blows is None:
             ispt_df.iloc[at, ispt_df.columns.get_loc("ISPT_MAIN")] = ""
+        if reason == increments.MAIN_IS_ZERO_FOR_A_REFUSAL:
+            # The 0 tells that the test was refused: the count is made with
+            # that knowledge (see :func:`geotech_extract.borehole.counts.reconcile`).
+            # What the file reports stays in ``reported_as_written``.
+            if "ISPT_REP" not in ispt_df.columns:
+                ispt_df["ISPT_REP"] = pd.NA
+            ispt_df.iloc[at, ispt_df.columns.get_loc("ISPT_REP")] = REFUSED
         for total, value in totals.items():
             if value is None:
                 continue

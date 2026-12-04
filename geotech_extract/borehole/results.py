@@ -45,9 +45,11 @@ TEST_COLUMNS = (
 )
 """The columns of the tests of a result. ``main``, ``nval`` and ``reported``
 are the totals and the words as the miner holds them (``ISPT_MAIN``,
-``ISPT_NVAL``, ``ISPT_REP`` after its corrections; for a PDF the count read
-is ``main``, and where the log says that the test was refused, ``main`` is
-the count as the log writes it and ``reported`` is ``REFUSED``), as text;
+``ISPT_NVAL``, ``ISPT_REP`` after its corrections, ``reported`` being
+``REFUSED`` where the miner took an ``ISPT_MAIN`` of 0 for the main drive
+of a refused test; for a PDF the count read is ``main``, and where the log
+says that the test was refused, ``main`` is the count as the log writes it
+and ``reported`` is ``REFUSED``), as text;
 the rest are the columns the AGS miner keeps of a test as its file writes
 it, empty for a PDF."""
 
@@ -55,7 +57,11 @@ REFUSED = "refused"
 """What a result of a PDF log reports of a test that the log says was
 refused (see :func:`geotech_extract.borehole.pdf_log.read_log`): the word
 that tells a refusal where the count of the log may not (``N=50/75``, or a
-count whose refusal another line of its test tells)."""
+count whose refusal another line of its test tells). And what a result of
+an AGS file reports of a test whose ``ISPT_MAIN`` of 0 the miner took for
+the main drive of a refused test (see
+:func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`), where
+its ``ISPT_NVAL`` alone would read as a complete N value."""
 
 SOIL_LAYER_COLUMNS = ("top_depth_m", "bottom_depth_m", "soil_types")
 DENSITY_LAYER_COLUMNS = ("top_depth_m", "bottom_depth_m", "density_term")

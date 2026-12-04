@@ -106,10 +106,12 @@ def _tests(result: results.BoreholeResult) -> tuple[list[tuple[Any, ...]], int]:
         if test["depth_m"] is None or pd.isna(test["depth_m"]):
             without_a_depth += 1
             continue
+        # The words as the miner holds them: the file's, or the word of a
+        # refusal that the miner found (``results.REFUSED``).
         count = counts.reconcile(
             test["main"],
             test["nval"],
-            test["reported_as_written"] or test["reported"],
+            test["reported"],
             test["outcome"],
             test["main_drive_blows"],
         )

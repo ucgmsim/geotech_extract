@@ -11,7 +11,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from geotech_extract.borehole import ags_miner, groundwater, increments
+from geotech_extract.borehole import ags_miner, groundwater, increments, results
 from geotech_extract.files.records import read_index
 from geotech_extract.parameters import BoreholeParameters
 from tests.borehole import synthetic
@@ -1074,14 +1074,24 @@ def test_a_zero_for_a_test_that_was_refused_is_not_stored(
         ],
     )
 
+    # No main drive: no blows of one, not the 0 of the file; the test is
+    # reported refused, and what the file reports is kept as written.
+    refused = results.REFUSED
     assert synthetic.spt_tests(results_dir, "AGS") == [
         (RECORD, 1.5, 16, 16, "N=16"),
         # The blows of a main drive that was driven: none.
         (RECORD, 3.0, 0, 0, "N=0"),
-        # No main drive: no blows of one, not the 0 of the file.
-        (RECORD, 4.5, None, None, "26/60mm N=50+"),
-        (RECORD, 6.0, None, 50, None),
-        (RECORD, 7.5, None, None, "(/0mm) N* = 50+"),
+        (RECORD, 4.5, None, None, refused),
+        (RECORD, 6.0, None, 50, refused),
+        (RECORD, 7.5, None, None, refused),
+    ]
+    (result,) = results.read(results_dir, "AGS")
+    assert result.tests["reported_as_written"].tolist() == [
+        "N=16",
+        "N=0",
+        "26/60mm N=50+",
+        None,
+        "(/0mm) N* = 50+",
     ]
     rows = pd.read_csv(report, keep_default_na=False, dtype=str)
     columns = [
@@ -1134,8 +1144,8 @@ def test_a_borehole_whose_every_test_was_refused_keeps_its_tests(
     )
 
     assert synthetic.spt_tests(results_dir, "AGS") == [
-        (RECORD, 6.5, None, None, "(50/90mm) N* = 50+"),
-        (RECORD, 8.0, None, None, "(26/0mm) N* = 50+"),
+        (RECORD, 6.5, None, None, results.REFUSED),
+        (RECORD, 8.0, None, None, results.REFUSED),
     ]
     assert len(pd.read_csv(report)) == 2
 

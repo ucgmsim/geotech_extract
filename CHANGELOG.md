@@ -533,6 +533,19 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- An SPT test of an AGS file whose `ISPT_MAIN` of 0 the miner takes for the
+  main drive of a refused test (beside an `ISPT_NVAL` of 50 or more, or a
+  reported result of 50 or more, or increments of a seating drive) is
+  stored with no `n_value` and as refused: `in the seating drive` where its
+  increments show it, else `reported`. Where its increments could not be
+  read, its `ISPT_NVAL` was stored as a complete N value with no refusal.
+  The miner's result now reports such a test `refused` (its file's words
+  stay in `reported_as_written`), and the count is made from that. On the
+  mirror's AGS files, 11 tests of 6 boreholes (129917, 129918, 129944,
+  129979, 241153, 253646), each with an `ISPT_NVAL` of 50 and blows only in
+  its seating drive, change from an `n_value` of 50 to `refusal`
+  `reported`; no other count changes. A total of 50 or more with nothing
+  else is kept as it is written, as before.
 - The SPT rows of an AGS file are kept or left out one by one: a row is a
   test where it gives a total (`ISPT_MAIN` or `ISPT_NVAL`, taken or not),
   the blows of its increments or a reported result (`ISPT_REP`), and a row
