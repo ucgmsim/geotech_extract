@@ -557,6 +557,69 @@ def test_lengths_in_the_columns_of_the_blows_are_read_as_lengths_where_the_total
     ]
 
 
+_LAST_CELL_TOLD_BY_THE_REPORTED_RESULT = (
+    # The reported result, the cells of the blows, and what is stored of the
+    # main drive (blows, length), each refused in the main drive.
+    ("8,12,15,15 for 15mm", "5,6,8,12,15,15", (50, 240.0)),
+    ("N=36 (5,6/ 10,12,14 for 40mm)", "5,6,10,12,14,40", (36, 190.0)),
+    ("(4,5/ 8,9,10 for 30mm)", "4,5,8,9,10,30", (27, 180.0)),
+    ("for 30mm", "4,5,8,9,10,30", (None, None)),
+    ("N=115  (6,9/ 12,17,21 for 65mm)", "6,9,12,17,21,65", (50, 215.0)),
+    ("50/65mm", "6,9,12,17,21,65", (None, None)),
+    ("21 for 65mm", "6,9,12,17,21,65", (None, None)),
+    ("6/9//12/17/21 for 65mm", "6,9,12,17,21,65", (50, 215.0)),
+    ("6,9,12,17,21 for 65mm", "6,9,12,17,21,65", (50, 215.0)),
+    ("5,6/8,12,15 for 15mm", "5,6,8,12,15,15", (35, 165.0)),
+    ("5,6/8,12,15,15,15 for 15mm", "5,6,8,12,15,15", (50, 240.0)),
+    ("5,6 for 15mm", "5,6,8,12,15,15", (None, None)),
+    ("15,15,15,15 for 15mm", "15,15,15,15,15,15", (60, 240.0)),
+    ("(6,9/ 12,17,21 for 340mm)", "6,9,12,17,21,340", (50, 190.0)),
+    ("(6,9/ 10,12,14 for 340mm)", "6,9,10,12,14,340", (36, 190.0)),
+    ("N=50+ (12,17,21 for 65 mm)", "6,9,12,17,21,65", (50, 215.0)),
+    ("N=50 (5,6/8,12,15,15 for 15mm)", "5,6,8,12,15,15", (50, 240.0)),
+    ("5,6/15,12,15 for 15mm", "5,6,15,12,15,15", (42, 165.0)),
+    ("N=44 (9,12/ 13,14,11,6 for 20mm)", "9,12,13,14,11,6", (44, 245.0)),
+    ("12,17,21 for 65mm; 2nd attempt 3,4", "6,9,12,17,21,65", (50, 215.0)),
+    # A count after the main drive's cells that no cell holds: neither
+    # reading fits.
+    ("6,9/12,17,21,8 for 65mm", "6,9,12,17,21,65", (None, None)),
+)  # fmt: skip
+"""Forms of a reported result beside six cells under 75 mm in every column,
+the last cell of the blows equal to the length the result states."""
+
+
+def test_the_reported_result_tells_a_last_cell_of_blows_from_a_length(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # The cells are as the result tells them where they are the last figures
+    # it lists before the length (the count given for the length may repeat
+    # the last cell): blows where it lists the last cell, a length where it
+    # stops before it, and no main drive where it tells neither.
+    lengths = ("75",) * 6
+    tests = tuple(
+        (
+            f"{1.5 * (place + 1):.2f}",
+            "",
+            "",
+            "",
+            "",
+            reported,
+            *cells.split(","),
+            *lengths,
+        )
+        for place, (reported, cells, _stored) in enumerate(
+            _LAST_CELL_TOLD_BY_THE_REPORTED_RESULT
+        )
+    )
+
+    assert _stored_spt_tests(workspace, tmp_path, tests) == [
+        (1.5 * (place + 1), None, "in the main drive", *stored)
+        for place, (_reported, _cells, stored) in enumerate(
+            _LAST_CELL_TOLD_BY_THE_REPORTED_RESULT
+        )
+    ]
+
+
 def test_blows_under_totals_written_as_lengths_are_not_taken_for_lengths(
     workspace: Workspace, tmp_path: Path
 ) -> None:

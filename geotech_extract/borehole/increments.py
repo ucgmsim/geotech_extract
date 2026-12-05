@@ -626,11 +626,14 @@ def short_by_a_stated_length(
 
     Where the length stands in the last cell and one of the first two
     readings fits too, the cell may be the last increment's blows or a
-    length: the figures the reported result lists tell which. Where they
-    hold the main drive's cells to the last, the cell is blows ("8,12,15,15
-    for 15mm"); where they hold them to the one before and not the last, it
-    is a length ("12,17,21 for 65mm"). Where they hold neither, the main
-    drive stopped short and its blows and length are not told.
+    length: the last figures the reported result lists before the length
+    tell which. Where they are the main drive's cells to the last (the
+    count given for the length may repeat it), the cell is blows
+    ("8,12,15,15 for 15mm"); where they are its cells to the one before, it
+    is a length ("12,17,21 for 65mm"). Where they are neither (a count after
+    the cells that no cell holds, "12,17,21,8 for 65mm", or too few
+    figures), the main drive stopped short and its blows and length are not
+    told.
 
     Parameters
     ----------
@@ -664,10 +667,14 @@ def short_by_a_stated_length(
     if in_the_last_cell and (short_of_an_increment or short_of_a_test):
         # The last cell may be the last increment's blows or a length: the
         # figures the reported result lists for the main drive tell which.
-        listed = _listed(reported)
+        listed = _listed_before(reported, last)
         main_drive = [count or 0 for count in counts[2:]]
-        if not _in_order(listed, main_drive):
-            if not _in_order(listed, main_drive[:-1]):
+        # The count given for the length may repeat the last cell.
+        as_blows = _ends_with(listed, main_drive) or _ends_with(
+            listed, [*main_drive, main_drive[-1]]
+        )
+        if not as_blows:
+            if not _ends_with(listed, main_drive[:-1]):
                 return Drive(None, None, None, SHORT_NOT_TOLD)
             return _with_a_length_in_the_last_cell(drive.main_blows, last)
     elif in_the_last_cell:
@@ -684,20 +691,43 @@ def short_by_a_stated_length(
 _FIGURE = re.compile(r"\d+(?:\.\d+)?")
 
 
-def _listed(reported: object) -> list[float]:
-    """Give the figures a reported result lists, its stated lengths left out."""
+def _listed_before(reported: object, length: float) -> list[float]:
+    """Give the figures a reported result lists before a length it states.
+
+    Parameters
+    ----------
+    reported : object
+        The test's reported result (``ISPT_REP``), as the file gives it.
+    length : float
+        A length in millimetres the result gives blows for.
+
+    Returns
+    -------
+    list[float]
+        The figures before the first place the result states that length
+        ("for 65mm"), in order, any other stated length left out; every
+        figure of the result where it does not state it.
+    """
+    text = str(reported)
+    stated = next(
+        (
+            match
+            for match in _STATED_LENGTH.finditer(text)
+            if float(match.group(1)) == length
+        ),
+        None,
+    )
+    before = text if stated is None else text[: stated.start()]
     return [
-        float(figure)
-        for figure in _FIGURE.findall(_STATED_LENGTH.sub(" ", str(reported)))
+        float(figure) for figure in _FIGURE.findall(_STATED_LENGTH.sub(" ", before))
     ]
 
 
-def _in_order(figures: Sequence[float], cells: Sequence[float]) -> bool:
-    """Say whether the cells stand among the figures, one after another."""
-    return any(
-        list(figures[start : start + len(cells)]) == list(cells)
-        for start in range(len(figures) - len(cells) + 1)
-    )
+def _ends_with(figures: Sequence[float], cells: Sequence[float]) -> bool:
+    """Say whether the figures end with the cells, one after another."""
+    return 0 < len(cells) <= len(figures) and list(
+        figures[len(figures) - len(cells) :]
+    ) == list(cells)
 
 
 def _with_a_length_in_the_last_cell(main_blows: int, length: float) -> Drive:

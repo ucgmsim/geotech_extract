@@ -1235,12 +1235,16 @@ Changes that alter what the package produces or how it is used.
   short of an increment (above 0 and below 75 mm, the last increment's), of
   a whole test (above 300 and below 450 mm), or one that the file also
   writes in the last cell of the blows (the length of the increment before
-  it, the cell no blows). Where the length in that cell is short of an
-  increment or of a whole test too, the figures the reported result lists
-  for the main drive tell which: blows where they hold the cell (a last
-  increment of 15 blows `8,12,15,15 for 15mm` went 15 mm), a length where
-  they stop before it (`12,17,21 for 65mm`), and where they say neither,
-  the main drive's blows and length are not stored. It has no `n_value`,
+  it, or of the test where the length is short of a whole test, the cell
+  no blows). Where the length in that cell is short of an increment or of
+  a whole test too, the last figures the reported result lists before the
+  length tell which: blows where they are the main drive's cells to the
+  last (a last increment of 15 blows `8,12,15,15 for 15mm` went 15 mm; the
+  count given for the length may repeat the cell), a length where they are
+  its cells to the one before (`12,17,21 for 65mm`), and where they are
+  neither (a count after the cells, `12,17,21,8 for 65mm`, or too few
+  figures), the main drive's blows and length are not stored. It has no
+  `n_value`,
   the blows and the length of its main drive as the row gives them, and
   its refusal by the rule of
   every main drive stopped short; it had the blows of the increments as its

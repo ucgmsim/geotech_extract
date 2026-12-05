@@ -455,11 +455,14 @@ read as complete, stopped short where the reported result gives a length
 short of an increment (above 0 and below 75 mm: the last increment went
 that far), short of a whole test (above 300 and below 450 mm), or a length
 written also in the last cell of the blows (that cell is the length of the
-increment before it). Where the length stands in that cell and is short
-of an increment or of a whole test too, the figures the reported result
-lists for the main drive tell which: the cell is blows where they hold it,
-a length where they stop before it, and where they say neither the main
-drive's blows and length are not stored. A main drive read as complete
+increment before it, or of the test where the length is short of a whole
+test). Where the length stands in that cell and is short of an increment
+or of a whole test too, the last figures the reported result lists before
+the length tell which: the cell is blows where they are the main drive's
+cells to the last (the count given for the length may repeat it), a
+length where they are its cells to the one before, and where they are
+neither (a count after the cells, or too few figures) the main drive's
+blows and length are not stored. A main drive read as complete
 was refused (`reported`) where its blows are exactly 50 and the reported
 result puts the count above 50 with a `>`
 (`N > 50`). Where the blows of such a drive are fewer than 50 and the
