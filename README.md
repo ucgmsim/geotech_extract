@@ -67,7 +67,8 @@ are in `geotech_extract/resources/defaults.toml`. An override must replace a
 parameter that exists, with a value of the same kind as the default (a whole
 number stays a whole number, but a setting in metres takes a decimal whatever
 the form of its default: `min_allowed_gwl`, `max_allowed_gwl`,
-`spatial_radius_m`), and within the range that makes sense: a count a whole
+`spatial_radius_m`, and so does the score `name_similarity_min`), and within
+the range that makes sense: a count a whole
 number of 0 or more, a length, a radius, a pressure or a ratio not below 0
 (a groundwater level may be: it is above the ground), a share from 0 to 1, a
 pair of bounds the smaller first; anything else is reported before a step

@@ -36,11 +36,13 @@ DECIMAL_WHATEVER_THE_DEFAULT = frozenset(
         "parameters.borehole.min_allowed_gwl",
         "parameters.borehole.max_allowed_gwl",
         "parameters.curation.near_identical.spatial_radius_m",
+        "parameters.curation.near_identical.name_similarity_min",
     }
 )
-"""The settings in metres whose packaged default is written as a whole number:
-each takes a decimal too, as every other setting in metres does by its
-default."""
+"""The settings whose packaged default is written as a whole number and that
+take a decimal too: those in metres, as every other setting in metres does by
+its default, and the least likeness of two names, a score that rapidfuzz
+gives with decimals."""
 # What a configuration written before curation is told: its table of
 # settings is gone, and this is where each of them went.
 _DEDUP_IS_NOW_CURATION = (
@@ -330,7 +332,8 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
         A description of the first problem, or None if there is none.
     """
     if not isinstance(default, Mapping):
-        # A length in metres is a decimal, whatever its default's form.
+        # A length in metres, or a score, is a decimal, whatever its
+        # default's form.
         problem = _leaf_problem(
             value, 0.0 if dotted in DECIMAL_WHATEVER_THE_DEFAULT else default
         )

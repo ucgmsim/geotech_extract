@@ -651,6 +651,34 @@ def test_every_whole_number_default_in_metres_is_said_to_take_a_decimal() -> Non
         whole = isinstance(table, int) and not isinstance(table, bool)
         return [dotted] if in_metres and whole else []
 
-    assert sorted(whole_metres(load_defaults()["parameters"], "parameters")) == sorted(
-        config.DECIMAL_WHATEVER_THE_DEFAULT
+    assert sorted(
+        [
+            *whole_metres(load_defaults()["parameters"], "parameters"),
+            # A score of likeness, which rapidfuzz gives with decimals.
+            "parameters.curation.near_identical.name_similarity_min",
+        ]
+    ) == sorted(config.DECIMAL_WHATEVER_THE_DEFAULT)
+
+
+def test_the_least_likeness_of_names_takes_a_decimal_and_the_window_of_days_does_not(
+    tmp_path: Path,
+) -> None:
+    text = (
+        '[source]\nname = "local"\n'
+        "[parameters.curation.near_identical]\nname_similarity_min = 80.5\n"
+    )
+
+    near = load_config(write(tmp_path, text)).parameters["curation"]["near_identical"]
+
+    assert near["name_similarity_min"] == 80.5
+    path = write(
+        tmp_path,
+        '[source]\nname = "local"\n'
+        "[parameters.curation.near_identical]\ndate_window_days = 90.5\n",
+    )
+    with pytest.raises(ConfigError) as raised:
+        load_config(path)
+    assert str(raised.value) == (
+        f"{path}: parameters.curation.near_identical.date_window_days must be a "
+        "whole number, like the default 90"
     )

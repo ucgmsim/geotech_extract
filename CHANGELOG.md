@@ -533,6 +533,11 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `name_similarity_min` of `[parameters.curation.near_identical]` takes a
+  decimal (rapidfuzz gives the likeness of two names with decimals): it was
+  refused one, as "a whole number, like the default", because its default is
+  written whole. `date_window_days` stays a whole number. What a workspace
+  that sets neither records is as before.
 - The refusal of a registry of ids that disagrees with the database names
   the ids it disagrees in, by kind and id, and the causes that can lie
   behind it: this workspace's results older than the source files of a
