@@ -586,13 +586,58 @@ def test_a_registry_that_disagrees_with_the_database_is_refused_with_no_remedy(
     words = str(raised.value)
     assert words.startswith(
         f"the registry of ids at {workspace.registry} disagrees with the database "
-        f"at {workspace.database}: it gives 1 of the database's ids to other "
-        "readings, or knows readings of the database by other ids (the first: "
-        "[('record', 10000001)])"
+        f"at {workspace.database} in 1 id (the first: [('record', 10000001)]): "
+        "the registry gives each to another reading than the database does, or "
+        "knows the database's reading by another id."
     )
-    assert "Nothing safe can be advised" in words
+    assert "No command is named, as none is safe in every case" in words
     assert "restore" not in words
     assert workspace.database.read_bytes() == before
+
+
+def test_the_words_of_a_disagreement_name_the_workspace_left_behind_by_a_rename(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    """A registry used rightly: a sheet renamed in b2, a new sheet of its old name in b3.
+
+    This workspace's results and database are of b1. A build here would give
+    the new sheet's id to the old one: refused, and the words say how this
+    case is mended, besides the others; they name ids, never a file's name.
+    """
+    workspace.build("b1")
+    shutil.copy(workspace.database, tmp_path / "database of b1.db")
+    shutil.copy(
+        workspace.inputs.trace_dir / f"{CPT}.parquet", tmp_path / "traces.parquet"
+    )
+    _renamed_sheet(workspace, "CPT_02", "CPT_09")
+    workspace.build("b2")
+    workspace.add_sounding("CPT_02")
+    workspace.build("b3")
+    [new] = workspace.query("select cpt_id from cpt where source_sheet = 'CPT_02'")
+    shutil.copy(
+        tmp_path / "traces.parquet", workspace.inputs.trace_dir / f"{CPT}.parquet"
+    )
+    shutil.copy(tmp_path / "database of b1.db", workspace.database)
+    [old] = workspace.query("select cpt_id from cpt where source_sheet = 'CPT_02'")
+
+    with pytest.raises(assemble.RegistryDisagreesError) as raised:
+        workspace.build("b4")
+
+    words = str(raised.value)
+    assert f"in 1 id (the first: [('cpt', {old[0]})])" in words
+    assert new != old
+    assert (
+        "It can be that this workspace's results are older than the source files "
+        "of a later build made with the registry, here or in another workspace "
+        "that shares it (a file of a record renamed since, and a new file given "
+        "its old name): then extract again from the source files as they are "
+        f"now, and set the database at {workspace.database} aside before building, "
+        "as it is older than the registry."
+    ) in words
+    assert "It can be that the registry was put back" in words
+    assert "No command is named, as none is safe in every case" in words
+    for name in ("CPT_02", "CPT_09", "a.xlsx"):
+        assert name not in words
 
 
 @pytest.mark.parametrize(

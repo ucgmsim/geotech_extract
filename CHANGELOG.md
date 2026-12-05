@@ -533,6 +533,16 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The refusal of a registry of ids that disagrees with the database names
+  the ids it disagrees in, by kind and id, and the causes that can lie
+  behind it: this workspace's results older than the source files of a
+  later build made with the registry (a file renamed since, and a new file
+  given its old name), mended by extracting again and setting the older
+  database aside; or a registry put back, or made again from an older
+  database, and numbered with since, which has to be looked at by hand; and
+  it says that no command is named because none is safe in every case. It
+  said that the registry was not the one the database was built with, which
+  is false in the first case.
 - `gex build-db` refused where a database is there and no registry of ids
   says to make the registry again from the as-extracted database of the last
   build made with it, which is this one unless a build in another workspace

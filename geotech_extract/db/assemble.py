@@ -325,14 +325,26 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
     if database.exists():
         standing = registry.standing(database)
         if standing.disagreeing:
+            count = len(standing.disagreeing)
             raise RegistryDisagreesError(
                 f"the registry of ids at {registry_path} disagrees with the database "
-                f"at {database}: it gives {len(standing.disagreeing)} of the "
-                "database's ids to other readings, or knows readings of the "
-                f"database by other ids (the first: {standing.disagreeing[:5]}). "
-                "It is not the registry the database was built with, or one that "
-                "was put back and numbered with since, and an id may already mean "
-                f"two things. {_NOTHING_SAFE}"
+                f"at {database} in {count} {'id' if count == 1 else 'ids'} (the "
+                f"first: {standing.disagreeing[:5]}): the registry gives each to "
+                "another reading than the database does, or knows the database's "
+                "reading by another id. It can be that this workspace's results "
+                "are older than the source files of a later build made with the "
+                "registry, here or in another workspace that shares it (a file of "
+                "a record renamed since, and a new file given its old name): then "
+                "extract again from the source files as they are now, and set the "
+                f"database at {database} aside before building, as it is older "
+                "than the registry. It can be that the registry was put back, or "
+                "made again from an older database, and numbered with since, or "
+                "that it is the registry of another source: then an id may already "
+                "mean two things, and the registry and the databases built with it "
+                "have to be looked at by hand. No command is named, as none is "
+                "safe in every case: a build with this registry could give ids of "
+                "the database to other readings, and a registry made again from "
+                "this database would lack the ids given since."
             )
         if standing.behind and standing.ahead:
             raise RegistryDisagreesError(

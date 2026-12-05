@@ -1291,8 +1291,13 @@ registry passed by) makes nothing, not the lock nor its folder.
   disagrees with the database (it gives an id of the database to another
   reading, also an id that another build gave to another file of the same
   record: a renamed reading keeps the build that gave its id), or is behind
-  it and ahead of it at once, is refused with no remedy, as none is safe: it
-  has to be looked at by hand.
+  it and ahead of it at once, is refused, and no command is named, as none is
+  safe in every case. The words name the ids (kind and id) and the causes:
+  where this workspace's results are older than the source files of a later
+  build made with the registry (a file renamed since, and a new file given
+  its old name), extract again and set the older database aside before
+  building; where the registry was put back, or made again from an older
+  database, and numbered with since, it has to be looked at by hand.
 - An id whose reading a build no longer has is retired (`retired_id`, with
   the reason) and never given again. A build that would retire more than
   one in twenty of the ids of a kind is refused, since so many readings gone
