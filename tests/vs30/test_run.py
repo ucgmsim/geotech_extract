@@ -59,8 +59,7 @@ NLM_2025, WESTERHOFF_2018 = "nlm_2025_gwl", "westerhoff_2018_gwl"
     NEXT_TO_IT,
     ASSUMED,  # the file says no water was met, and assumes a level
     MEASURED,
-    GIVEN_A_LEVEL,  # the note is on its sheet; the other sounding of its file has
-    # a level, which curation does not give it
+    GIVEN_A_LEVEL,  # the note is on its sheet; it has the level of a copy of it
     WITHOUT_A_WORD,  # the file says nothing of the water
     LEVEL_ELSEWHERE,  # the note is on its sheet; the file gives a level
     LEVEL_OF_ITS_OWN,  # the note is on its sheet; its sheet gives a level
@@ -114,14 +113,15 @@ def build(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
     note(record, "CPT_4.xlsx", "Data", LEVEL, None, "not encountered", "dry")
     note(record, "CPT_4.xlsx", "Data", LEVEL, 2.5, "assumed")
 
-    # Two soundings of one file: curation gives the level of the one to
-    # neither the other nor its note that no water was met.
+    # A sounding and a deeper copy of it, in a file of its own whose note says
+    # no water was met: the two stand side by side, and curation gives the
+    # copy the level of the first.
     record = _record(extracted, 5)
-    add(record, "CPT_5.xlsx", "A", trace(DEEP, factor=10.0),
+    add(record, "CPT_5_A.xlsx", "Data", trace(DEEP[:40], factor=10.0),
         measured_gwl_m=1.5, measured_gwl_kind="measured")  # fmt: skip
-    add(record, "CPT_5.xlsx", "B", trace(DEEP[:20], factor=11.0))
-    note(record, "CPT_5.xlsx", "A", LEVEL, 1.5, "measured")
-    note(record, "CPT_5.xlsx", "B", LEVEL, None, "not encountered", "dry")
+    add(record, "CPT_5_B.xlsx", "Data", trace(DEEP[2:], factor=10.0))
+    note(record, "CPT_5_A.xlsx", "Data", LEVEL, 1.5, "measured")
+    note(record, "CPT_5_B.xlsx", "Data", LEVEL, None, "not encountered", "dry")
 
     record = _record(extracted, 6)
     add(record, "CPT_6.csv", None, trace(DEEP, factor=12.0), cone_area_ratio=0.75)
@@ -308,8 +308,7 @@ def test_each_sounding_is_read_with_its_readings_and_its_values(
         NEXT_TO_IT: nothing,
         ASSUMED: (None, 2.5, None, None),
         MEASURED: (1.5, None, None, None),
-        # Another sounding's level is not its own.
-        GIVEN_A_LEVEL: nothing,
+        GIVEN_A_LEVEL: (1.5, None, None, None),
         # The NLM's depth, not Westerhoff's.
         WITHOUT_A_WORD: (None, None, 3.2, 0.75),
         LEVEL_ELSEWHERE: nothing,
@@ -333,9 +332,10 @@ def test_water_not_encountered_is_tied_to_a_sounding_by_departure_d2(
     assert taken == NOT_ENCOUNTERED
     # Not BESIDE_ANOTHER nor THE_OTHER: the note is on a third sheet of their
     # file. Not NEXT_TO_IT: the note is on the sheet of the sounding beside
-    # it. Not ASSUMED nor LEVEL_OF_ITS_OWN: each has a level (that of
-    # LEVEL_OF_ITS_OWN with no finding in its file). Not LEVEL_ELSEWHERE nor
-    # GIVEN_A_LEVEL: its file gives a level.
+    # it. Not ASSUMED, GIVEN_A_LEVEL nor LEVEL_OF_ITS_OWN: each has a level
+    # (that of GIVEN_A_LEVEL given by curation from a copy in another file,
+    # whose own file gives none; that of LEVEL_OF_ITS_OWN with no finding in
+    # its file). Not LEVEL_ELSEWHERE: its file gives a level.
 
 
 def test_each_borehole_is_read_with_its_tests_its_log_and_its_values(
