@@ -615,17 +615,23 @@ Changes that alter what the package produces or how it is used.
   unit; the calibrations of the source's own export, which state none, are
   read as before.
 - An AGS dilatometer test whose readings and corrected pressures stand
-  under each other's headings is looked at so before the unit of its
-  readings is judged. The check of that unit (p1 = B − ΔB) cannot hold for
-  values in each other's place, so A, B and C were left empty, the exchange
-  could then not be seen, and the readings were stored as the corrected
-  pressures. Such a test is now stored under what its values are, where its
-  readings are headed kPa (the unit of a column that holds no value not
-  counted), and refused for its units where the headings of the readings,
-  under which its corrected pressures stand, are of bar or another unit.
-  No AGS file of the mirror has such a test: in all 14 files with the group
-  `DMTT` p1 is below B; the 10 files that head their readings bar and hold
-  kPa (66983 to 67016) are kept as kPa, as before.
+  under each other's headings, as the values the file holds show it, is
+  looked at so before the unit of its readings is judged. The check of
+  that unit (p1 = B − ΔB) cannot hold for values in each other's place, so
+  A, B and C were left empty, the exchange could then not be seen, and the
+  readings were stored as the corrected pressures. Such a test is now
+  stored under what its values are, where its readings are headed kPa (the
+  unit of a column that holds no value not counted), and refused for its
+  units where the headings of the readings, under which its corrected
+  pressures stand, are of bar or another unit. Where the values as held do
+  not show the exchange (each set in its own unit), a test whose p1 stands
+  above B in every reading once the unit of its readings is judged (B,
+  where that unit is not borne out, in the unit of its heading) is not
+  stored, as the headings contradicted by the values: p1 is B less the
+  corrections of the membrane. No AGS file of the mirror has such a test:
+  in all 14 files with the group `DMTT` p1 is below B; the 10 files that
+  head their readings bar and hold kPa (66983 to 67016) are kept as kPa,
+  as before.
 - A group that an AGS file read by the tolerant reader writes twice is one
   group with the rows of both copies, where the copies have the same
   headings and, for each heading, the same unit or one of them no value

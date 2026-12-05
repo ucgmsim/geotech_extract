@@ -26,6 +26,7 @@ from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.cpt.supplemental import Finding
 from geotech_extract.dilatometer import setup
 from geotech_extract.dilatometer.layouts import (
+    HEADINGS_CONTRADICTED,
     MEASURED_COLUMNS,
     REPORTED_COLUMNS,
     UNDER_EACH_OTHERS_HEADINGS,
@@ -93,6 +94,14 @@ CANNOT_BE_CHECKED = (
     "the readings are headed bar, which nothing of the test can be checked "
     "against: A, B and C not stored"
 )
+
+P1_ABOVE_B = (
+    "p1 stands above B in every reading (B in kPa as settled, or as headed): "
+    "p1 is B less the corrections of the membrane, so the test is not stored"
+)
+# The fewest readings with both B and p1 that tell p1 above B, as for a table
+# of a workbook (:func:`geotech_extract.dilatometer.layouts.under_what_they_are`).
+_FEWEST_TO_TELL = 3
 
 _KEYS = (("LOCA_ID", "DMTG_TESN", "DMTT_DPTH"), ("PointID", "ItemKey", "Depth"))
 _DEPTH_WITHOUT_A_UNIT = "Depth"
@@ -532,6 +541,41 @@ def _in_kpa(
     return _scaled(readings, factor), CONVERTED_FROM_BAR
 
 
+def _p1_above_b(
+    as_headed: Sequence[Reading], in_kpa: Sequence[Reading], unit_of_b: str
+) -> bool:
+    """Say whether p1 stands above B in every reading of a test, B in kPa.
+
+    Parameters
+    ----------
+    as_headed : Sequence[Reading]
+        The readings as the file holds them.
+    in_kpa : Sequence[Reading]
+        The same readings once their unit is settled (see :func:`_in_kpa`):
+        A, B and C in kPa, or left empty where their unit is not borne out.
+    unit_of_b : str
+        The unit the file states for B.
+
+    Returns
+    -------
+    bool
+        Whether at least three readings have both B and p1 and p1 is above
+        B in every one of them: B as settled, or, where it was left empty,
+        as headed in the unit its heading states (kPa, or bar of 100 kPa);
+        a B of another unit is not compared.
+    """
+    of_the_heading = {"kpa": 1.0, "bar": 100.0}.get(unit_of_b.strip().lower())
+    pairs = []
+    for headed_reading, settled_reading in zip(as_headed, in_kpa, strict=True):
+        b, p1 = settled_reading.measured[1], settled_reading.measured[4]
+        if b is None and of_the_heading is not None:
+            written = headed_reading.measured[1]
+            b = None if written is None else written * of_the_heading
+        if b is not None and p1 is not None:
+            pairs.append((b, p1))
+    return len(pairs) >= _FEWEST_TO_TELL and all(p1 > b for b, p1 in pairs)
+
+
 def judged(test: AgsTest) -> Judged:
     """Judge one test of an AGS file as the table of a workbook is judged.
 
@@ -658,6 +702,24 @@ def judged(test: AgsTest) -> Judged:
                 notes=(*table.notes, *([told] if told else [])),
             )
         )
+        if (
+            not settled.refusal
+            and UNDER_EACH_OTHERS_HEADINGS not in settled.notes
+            and _p1_above_b(table.readings, readings, units[READINGS[1]])
+        ):
+            # p1 is B less the corrections of the membrane: above B in every
+            # reading, the values contradict their headings in a way no
+            # exchange that the values bear out explains.
+            return Judged(
+                dataclasses.replace(
+                    table,
+                    readings=(),
+                    refusal=HEADINGS_CONTRADICTED,
+                    notes=(*settled.notes, P1_ABOVE_B),
+                ),
+                (),
+                velocities,
+            )
     if settled.refusal:
         return Judged(settled, (), velocities)
     readings = tuple(

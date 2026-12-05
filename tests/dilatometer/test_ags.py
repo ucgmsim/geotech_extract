@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from geotech_extract.dilatometer import ags
+from geotech_extract.dilatometer import ags, layouts
 from tests.dilatometer import synthetic
 
 
@@ -487,6 +487,30 @@ def test_a_reading_that_the_exchange_leaves_with_no_value_is_counted_once(
     assert [note for note in table.notes if "left out" in note] == [
         "1 reading left with no value left out"
     ]
+
+
+def test_a_test_whose_p1_stands_above_b_in_every_reading_is_not_stored(
+    tmp_path: Path,
+) -> None:
+    # Under each other's headings with each set in its own unit: the
+    # corrected pressures in bar under the headings of the readings, of bar,
+    # and the readings in kPa under those of the pressures, of kPa. The
+    # values as held are a hundred times apart, so no exchange is borne out,
+    # and the unit of the readings is not either. Read in the unit of its
+    # heading, B stands below p1 in every reading: p1 is B less the
+    # corrections of the membrane, and the test is not stored.
+    in_bar = [
+        (depth, *(None if p is None else p / 100 for p in (p0, p1, p2)), a, b, c)
+        for depth, a, b, c, p0, p1, p2 in synthetic.READINGS
+    ]
+    groups = synthetic.ags_groups(readings=in_bar)
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    table = ags.judged(test).table
+
+    assert table.refusal == layouts.HEADINGS_CONTRADICTED
+    assert table.readings == ()
+    assert ags.P1_ABOVE_B in table.notes
 
 
 def _without(
