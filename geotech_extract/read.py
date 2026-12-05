@@ -20,6 +20,7 @@ tests (:func:`dilatometer_tests`, :func:`dilatometer_readings`).
 
 import math
 import operator
+import re
 import sqlite3
 from pathlib import Path
 
@@ -48,6 +49,9 @@ _CONTEXT = "context"
 
 _MOST_HOPS = 100
 """More merges in a row than this mean a database that does not resolve."""
+
+_WHOLE_WITH_ZEROS = re.compile(r"(\d+)\.0+")
+"""Text that is a whole number written with a fraction of zeros (``2.0``)."""
 
 
 class ReadError(RuntimeError):
@@ -87,12 +91,14 @@ def _number_of_a_record(given: object) -> str:
     ----------
     given : object
         The number, as text or as a number of any kind (a column of a
-        table that has gaps gives 2.0 for the record 2).
+        table that has gaps gives 2.0 for the record 2, and "2.0" where it
+        is read as text).
 
     Returns
     -------
     str
-        The number as text.
+        The number as text; text that is a whole number written with a
+        fraction of zeros as the whole number.
 
     Raises
     ------
@@ -100,7 +106,8 @@ def _number_of_a_record(given: object) -> str:
         If it is a number that is not whole, or nothing.
     """
     if isinstance(given, str):
-        return given.strip()
+        whole = _WHOLE_WITH_ZEROS.fullmatch(given.strip())
+        return given.strip() if whole is None else whole.group(1)
     try:
         return str(operator.index(given))  # ty: ignore[invalid-argument-type]
     except TypeError:
@@ -446,6 +453,35 @@ def _status(
     return {**answer, "status": status, **found}
 
 
+def _refuse_an_id_of_another_kind(kind: str, test_id: int) -> None:
+    """Refuse an id that lies in the range of the ids of another kind.
+
+    Parameters
+    ----------
+    kind : str
+        The kind the id is asked as.
+    test_id : int
+        The id.
+
+    Raises
+    ------
+    ValueError
+        If the id is in the range of another kind's ids: no id of the kind
+        asked can be it. An id in the range of no kind is let through: it
+        was never given.
+    """
+    first = shape.ID_RANGES[kind]
+    if first <= test_id < first + shape.ID_SPAN:
+        return
+    for other, start in shape.ID_RANGES.items():
+        if start <= test_id < start + shape.ID_SPAN:
+            raise ValueError(
+                f"{test_id} is not an id of kind {kind}, whose ids run from "
+                f"{first} to {first + shape.ID_SPAN - 1}: it is in the range of "
+                f"the ids of kind {other}"
+            )
+
+
 def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, object]:
     """Say what became of the id of a test.
 
@@ -472,7 +508,8 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
     Raises
     ------
     ValueError
-        If the kind is not one of the four.
+        If the kind is not one of the four, or the id is in the range of
+        the ids of another kind (:data:`shape.ID_RANGES`), which it says.
     TypeError
         If the id is not a whole number.
     ReadError
@@ -483,6 +520,7 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
             f"unknown kind {kind!r} of a test; expected one of {', '.join(_ID_OF)}"
         )
     test_id = _id(test_id)
+    _refuse_an_id_of_another_kind(kind, test_id)
     table, key = _ID_OF[kind]
     answer: dict[str, object] = {
         "status": "unknown",
@@ -731,7 +769,8 @@ def _tests(
     Raises
     ------
     ValueError
-        If not exactly one of the two is given.
+        If not exactly one of the two is given, or the id is of the range
+        of another kind.
     """
     table, key = _ID_OF[kind]
     if (test_id is None) == (source_record_id is None):
@@ -811,7 +850,8 @@ def cpt_readings(
     Raises
     ------
     ValueError
-        If not exactly one of ``cpt_id`` and ``source_record_id`` is given.
+        If not exactly one of ``cpt_id`` and ``source_record_id`` is given,
+        or the id is of the range of another kind.
     """
     return _rows_of(
         con, "cpt_reading", _tests(con, shape.CPT, cpt_id, source_record_id)
@@ -846,7 +886,7 @@ def spt_tests(
     ------
     ValueError
         If not exactly one of ``borehole_id`` and ``source_record_id`` is
-        given.
+        given, or the id is of the range of another kind.
     """
     return _rows_of(
         con, "spt_test", _tests(con, shape.BOREHOLE, borehole_id, source_record_id)
@@ -884,7 +924,7 @@ def soil_layers(
     ------
     ValueError
         If not exactly one of ``borehole_id`` and ``source_record_id`` is
-        given.
+        given, or the id is of the range of another kind.
     """
     tests = _tests(con, shape.BOREHOLE, borehole_id, source_record_id)
     layers = _rows_of(con, "soil_layer", tests)
@@ -934,7 +974,7 @@ def density_layers(
     ------
     ValueError
         If not exactly one of ``borehole_id`` and ``source_record_id`` is
-        given.
+        given, or the id is of the range of another kind.
     """
     return _rows_of(
         con, "density_layer", _tests(con, shape.BOREHOLE, borehole_id, source_record_id)
@@ -969,7 +1009,8 @@ def velocity_readings(
     ------
     ValueError
         If not exactly one of ``velocity_profile_id`` and
-        ``source_record_id`` is given.
+        ``source_record_id`` is given, or the id is of the range of another
+        kind.
     """
     return _rows_of(
         con,
@@ -1008,7 +1049,7 @@ def dilatometer_readings(
     ------
     ValueError
         If not exactly one of ``dilatometer_id`` and ``source_record_id``
-        is given.
+        is given, or the id is of the range of another kind.
     """
     return _rows_of(
         con,
@@ -1057,7 +1098,8 @@ def findings(
     Raises
     ------
     ValueError
-        If not exactly one of the four is given.
+        If not exactly one of the four is given, or the id is of the range
+        of another kind.
     """
     of_a_test = {
         "cpt_id": (shape.CPT, cpt_id),

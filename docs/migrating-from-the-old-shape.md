@@ -58,7 +58,9 @@ ever given, and what became of those that are gone).
 ## The queries people run most
 
 The Python examples use the small read module of the package, which returns
-pandas tables and follows merged records for you:
+pandas tables and follows merged records for you. It reads the new databases
+only: given the old one, it says that it is of the old layout, which is read
+with SQL as before.
 
 ```python
 from geotech_extract import read

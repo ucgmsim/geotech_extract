@@ -559,3 +559,30 @@ def test_the_words_that_serve_dilatometer_tests_too_say_so() -> None:
         for word in ("only", "unmatched"):
             assert "location" in shape.WORDS[table, "sounding_match", word]
     assert "location" in shape.WORDS["velocity_profile", "sounding_match", "matched"]
+
+
+def _described(table: str, column: str) -> str:
+    return next(
+        each.description for each in shape.table(table).columns if each.name == column
+    )
+
+
+def test_the_sheet_of_a_file_read_as_text_is_said_to_be_0() -> None:
+    """A text file and an AGS file are read as one sheet, named "0" (grids.ONLY_SHEET)."""
+    from geotech_extract.cpt.grids import ONLY_SHEET
+
+    for table in ("cpt", "finding"):
+        described = _described(table, "source_sheet")
+        assert f'"{ONLY_SHEET}" for a file' in described, table
+        assert "empty for a file without sheets" not in described, table
+    assert "AGS file" in _described("cpt", "source_sheet")
+    # A finding of a borehole has no sheet, nor a label's row or column; the
+    # group of an AGS file is a dilatometer test's.
+    finding = _described("finding", "source_sheet")
+    assert "empty for a finding of a borehole" in finding
+    assert "the group of an AGS file of a dilatometer test" in finding
+    for column in ("label_row", "label_column"):
+        described = _described("finding", column)
+        assert "empty for a file without sheets" not in described, column
+        assert "read as text" in described, column
+        assert "empty for a finding of a borehole" in described, column

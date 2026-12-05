@@ -499,7 +499,6 @@ def test_a_record_resolves_to_itself_or_to_its_survivor(
 
 def test_an_id_that_was_never_given_is_unknown(con: sqlite3.Connection) -> None:
     assert read.resolve(con, "cpt", 29_999_999)["status"] == "unknown"
-    assert read.resolve(con, "borehole", 20_000_001)["status"] == "unknown"
     # A record of the catalog that no file gave data of was never numbered.
     assert read.resolve_record(con, NO_FILES)["status"] == "unknown"
     assert read.resolve_record(con, CPT, source="elsewhere")["status"] == "unknown"
@@ -705,6 +704,26 @@ def test_a_file_that_is_no_database_of_ours_is_refused(
     assert not (tmp_path / "nowhere.db").exists()
 
 
+def test_a_database_of_the_old_layout_is_refused_as_such(tmp_path: Path) -> None:
+    """The one file of the releases up to v0.9.0: its records are in nzgdrecord."""
+    old = tmp_path / "nzgd.db"
+    connection = sqlite3.connect(old)
+    connection.execute("CREATE TABLE nzgdrecord (nzgd_id INTEGER PRIMARY KEY)")
+    connection.execute("CREATE TABLE cptreport (cpt_id INTEGER PRIMARY KEY)")
+    connection.close()
+
+    with pytest.raises(read.ReadError) as raised:
+        read.open_database(old)
+
+    assert str(raised.value) == (
+        f"{old} is a database of the old layout (one file, whose records are in "
+        "nzgdrecord), which the releases up to v0.9.0 were: this version does "
+        "not read it. Read it with SQL, as any SQLite database; "
+        "docs/migrating-from-the-old-shape.md says where each of its tables went "
+        "in the databases of this version"
+    )
+
+
 def test_a_database_in_the_wrong_place_is_refused(built: SimpleNamespace) -> None:
     with pytest.raises(read.ReadError, match="site_context"):
         read.open_database(built.site_context)
@@ -784,6 +803,36 @@ def test_the_number_of_a_record_may_be_a_number_of_any_kind(
         read.resolve_record(con, 2.5)
     with pytest.raises(ValueError, match="not the number of a record"):
         read.resolve_record(con, numbers.iloc[1])
+
+
+def test_an_id_of_another_kind_is_refused_with_the_kind_it_is_of(
+    con: sqlite3.Connection,
+) -> None:
+    """Each kind has its range of ids: a sounding's id is never a borehole's."""
+    (cpt_id,) = read.soundings(con)["cpt_id"].iloc[:1]
+
+    with pytest.raises(ValueError) as raised:
+        read.resolve(con, "borehole", cpt_id)
+
+    assert str(raised.value) == (
+        f"{cpt_id} is not an id of kind borehole, whose ids run from 30000001 to "
+        "40000000: it is in the range of the ids of kind cpt"
+    )
+    with pytest.raises(ValueError, match="in the range of the ids of kind cpt"):
+        read.spt_tests(con, borehole_id=cpt_id)
+    with pytest.raises(ValueError, match="in the range of the ids of kind record"):
+        read.resolve(con, "dilatometer", 10_000_001)
+
+
+def test_the_number_of_a_record_written_with_a_fraction_of_zeros_is_the_number(
+    con: sqlite3.Connection,
+) -> None:
+    """A column with gaps read as text gives "2.0" for the record 2."""
+    merged = read.resolve_record(con, CPT_COPY)
+
+    assert read.resolve_record(con, f"{CPT_COPY}.0") == merged
+    assert read.resolve_record(con, f" {CPT_COPY}.00 ") == merged
+    assert len(read.cpt_readings(con, source_record_id=f"{CPT}.0")) == 40
 
 
 def test_what_is_no_whole_number_is_no_id(con: sqlite3.Connection) -> None:

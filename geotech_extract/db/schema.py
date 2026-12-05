@@ -545,6 +545,30 @@ class Identity:
     build_id: str
 
 
+def _of_the_old_layout(connection: sqlite3.Connection) -> bool:
+    """Tell whether a database is of the layout before the redesign.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database, which has no ``build_info``.
+
+    Returns
+    -------
+    bool
+        True where it has the table of records of the old layout,
+        ``nzgdrecord``; False otherwise, also for a file that is no
+        database.
+    """
+    try:
+        found = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'nzgdrecord'"
+        ).fetchone()
+    except sqlite3.DatabaseError:
+        return False
+    return found is not None
+
+
 def identity(path: Path) -> Identity:
     """Read what a database says it is.
 
@@ -562,7 +586,9 @@ def identity(path: Path) -> Identity:
     ------
     IdentityError
         If the file is not there, is not a database, or is not one made
-        by this package (it has no ``build_info`` with one row).
+        by this package (it has no ``build_info`` with one row); a
+        database of the old layout, which the releases up to v0.9.0 were,
+        is said to be one.
     """
     if not path.is_file():
         raise IdentityError(f"there is no file {path}")
@@ -572,6 +598,14 @@ def identity(path: Path) -> Identity:
             "SELECT role, schema_version, build_id FROM build_info"
         ).fetchall()
     except sqlite3.DatabaseError as error:
+        if _of_the_old_layout(connection):
+            raise IdentityError(
+                f"{path} is a database of the old layout (one file, whose records "
+                "are in nzgdrecord), which the releases up to v0.9.0 were: this "
+                "version does not read it. Read it with SQL, as any SQLite "
+                "database; docs/migrating-from-the-old-shape.md says where each "
+                "of its tables went in the databases of this version"
+            ) from error
         raise IdentityError(f"{path} is not a database made by gex: {error}") from error
     finally:
         connection.close()

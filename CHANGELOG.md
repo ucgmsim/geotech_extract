@@ -533,6 +533,25 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The data dictionary says what `cpt.source_sheet` holds for a sounding read
+  from a text file (whatever its name) or from an AGS file: "0", the name
+  of the one sheet such a file is read as; it said empty. Of `finding`, it
+  says that `source_sheet` is "0" for a sounding's file read as text, the
+  group of an AGS file for a dilatometer test, and empty for a borehole,
+  and that `label_row` and `label_column` are the line and the cell of a
+  file read as text, and empty for a borehole and for an AGS file. The
+  stored values are as they were.
+- `read.resolve`, and the readers that take an id, refuse an id in the range
+  of the ids of another kind, with the kind whose range it is in: a
+  sounding's id asked as a borehole's was `unknown`, which says the id was
+  never given, and gave empty tables. The number of a record written as
+  text with a fraction of zeros (`"2.0"`, as a column with gaps read as
+  text gives it) is the record's number: it was no record.
+- A database of the old layout (the one file of the releases up to v0.9.0)
+  is refused by `read.open_database`, and by the commands that read a
+  database, as one of the old layout, which is read with SQL, naming the note
+  that says where its tables went; it was called "not a database made by
+  gex".
 - The guard of `gex build-db` against a mass retirement counts what the
   build would retire of the ids that the latest build held, by the build's
   id, which begins with its time. It took as the last build the one that

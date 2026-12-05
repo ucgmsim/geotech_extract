@@ -543,8 +543,10 @@ _CPT = Table(
         _text("source_file", "The file the trace was read from.", nullable=False),
         _text(
             "source_sheet",
-            "The sheet the trace was read from; empty for a file without sheets. "
-            "A hyphen in the name of a sheet is written as an underscore.",
+            "The sheet the trace was read from. A hyphen in the name of a sheet "
+            'is written as an underscore. "0" for a file read as text, whatever '
+            "its name, and for an AGS file: each is read as one sheet of that "
+            "name.",
         ),
         _text(
             "source_location",
@@ -1041,19 +1043,23 @@ _FINDING = Table(
         _text("source_file", "The file it was read from.", nullable=False),
         _text(
             "source_sheet",
-            "The sheet it was read from; empty for a file without sheets; the "
-            "group of an AGS file. For a finding of a sounding, a hyphen in "
-            "the name of a sheet is written as an underscore.",
+            "The sheet it was read from. For a finding of a sounding, a hyphen "
+            'in the name of a sheet is written as an underscore, and "0" for a '
+            "file read as text, whatever its name, which is read as one sheet "
+            "of that name; the group of an AGS file of a dilatometer test; "
+            "empty for a finding of a borehole.",
         ),
         _integer(
             "label_row",
-            "The row of the value's label in the sheet, from 0; empty for a "
-            "file without sheets.",
+            "The row of the value's label in the sheet, from 0 (of a file read "
+            "as text, its line); empty for a finding of a borehole, and of an "
+            "AGS file.",
         ),
         _integer(
             "label_column",
-            "The column of the value's label in the sheet, from 0; empty for "
-            "a file without sheets.",
+            "The column of the value's label in the sheet, from 0 (of a file "
+            "read as text, its cell in the line); empty for a finding of a "
+            "borehole, and of an AGS file.",
         ),
         _text("quantity", "What the value is of.", nullable=False, words=QUANTITIES),
         _real(
