@@ -25,10 +25,8 @@ from geotech_extract.db import shape
 
 IDENTICAL = "identical"
 NEAR_IDENTICAL = "near-identical"
-THROUGH_ANOTHER = "joined through another"
 """How a folded sounding is like the one that stands for it: the same
-readings; readings that agree within the tolerance; or neither, and both
-are like a third copy."""
+readings, or readings that agree within the tolerance."""
 
 DEPTH_NOISE_M = 1e-9
 """Two depths this close are one: the noise of a depth worked out in floating
@@ -278,11 +276,14 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
 
     Notes
     -----
-    Of each cluster of two sheets or more, a sounding whose depths lie
-    within those of the one that stands (to ``DEPTH_NOISE_M``) is folded
-    into it; one that reaches beyond stays a sounding of its own (one copy
-    has the pore pressure, the other goes deeper: neither is lost). A sheet
-    of values of the cluster is weighed and dropped. The sheet that stands
+    Of each cluster of two sheets or more, a sounding is folded into the
+    one that stands where it matches that one itself (:func:`match`) and
+    its depths lie within those of that one (to ``DEPTH_NOISE_M``). One
+    that reaches beyond stays a sounding of its own (one copy has the pore
+    pressure, the other goes deeper: neither is lost), and so does one that
+    is in the cluster only for matching another copy: a fold drops a trace,
+    and the copy that joins the two may hold only the part where they
+    agree. A sheet of values of the cluster is weighed and dropped. The sheet that stands
     takes its values from the sheets of its cluster
     (:func:`geotech_extract.curate.values.of_the_cluster`) before they are
     folded.
@@ -299,16 +300,28 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
             stands = standing(cluster, readings)
             low, high = _extent(stands, readings)
             covered = []
+            likeness: dict[tuple, str] = {}
             for sheet in cluster:
                 if sheet is stands:
                     continue
                 its_low, its_high = _extent(sheet, readings)
-                if not (math.isfinite(its_low) and math.isfinite(its_high)) or (
-                    math.isfinite(low)
-                    and low - DEPTH_NOISE_M <= its_low
-                    and its_high <= high + DEPTH_NOISE_M
+                if (
+                    math.isfinite(its_low)
+                    and math.isfinite(its_high)
+                    and not (
+                        math.isfinite(low)
+                        and low - DEPTH_NOISE_M <= its_low
+                        and its_high <= high + DEPTH_NOISE_M
+                    )
                 ):
-                    covered.append(sheet)
+                    continue
+                if sheet.cpt_id is not None:
+                    # A copy that matches only another copy of the cluster stands.
+                    found = match(stands, sheet, readings, score_max, step)
+                    if found is None:
+                        continue
+                    likeness[sheet.key] = found
+                covered.append(sheet)
             if not covered:
                 continue
             values.of_the_cluster(state, stands, [stands, *covered])
@@ -316,10 +329,9 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
                 if sheet.cpt_id is None:
                     state.drop_sheet(sheet.key)
                     continue
-                likeness = match(stands, sheet, readings, score_max, step)
                 state.fold(
                     (CPT, sheet.cpt_id),
                     stands.cpt_id,  # ty: ignore[invalid-argument-type]
                     shape.SAME_SOUNDING_IN_ONE_RECORD,
-                    {"match": likeness or THROUGH_ANOTHER},
+                    {"match": likeness[sheet.key]},
                 )

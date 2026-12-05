@@ -1341,7 +1341,11 @@ databases of two builds.
   that is one constant value was not measured: it is emptied and the
   sounding kept (`emptied_channel`).
 - The sheets and files of one record that hold the same sounding are one
-  sounding (`merged_test`, rule `same sounding in one record`). The values
+  sounding (`merged_test`, rule `same sounding in one record`): a copy is
+  folded into the sounding that stands only where its own readings match
+  that sounding's and its depths lie within that sounding's; a copy that
+  matches only another copy stands, since the copy that joins the two may
+  hold only the part where they agree. The values
   read beside the trace are chosen among them, and among the other sheets
   of the sounding's file, as they are chosen among the findings of a
   record: by kind (a level measured, then derived, then stated), a predrill

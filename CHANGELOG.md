@@ -533,6 +533,16 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- Within a record, a copy of a sounding is folded only into a sounding
+  whose readings it matches itself, as well as lying within its depths.
+  Copies that each matched a third were one sounding, so that two versions
+  of a sounding that differ at their bottom were joined by a sheet of their
+  upper part, where they agree, and one of them was dropped. A copy that
+  matches only another copy now stands. On the build of 3 December, and on
+  this version's readings, NZGD 112050's sheet `Modified_CPT002` stands
+  again; nothing else changes. The evidence `joined through another` of
+  such folds is no longer written.
+
 - The hint "To make the registry again from the as-extracted database of
   the last build: `gex restore-registry`" follows only the refusals of
   `gex build-db` that making the registry again may mend: no registry (with

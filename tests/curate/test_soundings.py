@@ -183,8 +183,12 @@ def test_a_copy_that_reaches_a_reading_beyond_is_not_folded() -> None:
     assert _standing(state) == [("a.xls", "CPT1"), ("a.xls", "CPT1B")]
 
 
-def test_copies_joined_only_through_a_third_are_one_sounding() -> None:
-    """The first and the third are each near the second, and not near each other."""
+def test_a_copy_is_folded_only_into_a_sounding_it_matches_itself() -> None:
+    """The first and the third are each near the second, and not near each other.
+
+    The third would be folded into the first only through the second: a
+    fold drops a trace, so the copy itself must match the one that stands.
+    """
     state, _ = _run(
         [
             a_sheet(A, "a.csv", None, 1),
@@ -194,9 +198,31 @@ def test_copies_joined_only_through_a_third_are_one_sounding() -> None:
         {1: trace(DEPTHS, 1.0), 2: trace(DEPTHS, 1.03), 3: trace(DEPTHS, 1.06)},
     )
 
-    assert _standing(state) == [("a.csv", None)]
+    assert _standing(state) == [("a.csv", None), ("c.csv", None)]
     assert state.folded["cpt", 2].evidence == {"match": "near-identical"}
-    assert state.folded["cpt", 3].evidence == {"match": "joined through another"}
+    assert ("cpt", 3) not in state.folded
+
+
+def test_two_versions_joined_by_the_short_sheet_they_agree_on_stay_two() -> None:
+    """A sheet of the upper part matches both long sheets; they differ below it."""
+    upper = trace(DEPTHS[:20])
+    whole = trace(DEPTHS)
+    modified = [*whole[:20], *trace(DEPTHS[20:], 3.0)]
+
+    state, _ = _run(
+        [
+            a_sheet(A, "a.xls", "CPT2", 1),
+            a_sheet(A, "a.xls", "CPT2 all depths", 2),
+            a_sheet(A, "a.xls", "Modified CPT2", 3),
+        ],
+        {1: upper, 2: whole, 3: modified},
+    )
+
+    assert _standing(state) == [
+        ("a.xls", "CPT2 all depths"),
+        ("a.xls", "Modified CPT2"),
+    ]
+    assert state.folded["cpt", 1].into == 2
 
 
 def test_a_trace_of_one_reading_matches_nothing() -> None:
