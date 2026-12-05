@@ -49,7 +49,8 @@ def load_ags_tables(
 
     A group whose cells that parser cannot tell to their headings (a heading
     written twice, a row of data or a continuation line with a value beyond
-    its headings) is given without rows, and why under ``NOT_READ`` in its
+    its headings, a row that its commas split otherwise than its quotes) is
+    given without rows, and why under ``NOT_READ`` in its
     ``attrs``; the other groups of the file are read. A group that the file
     writes twice is one group with the rows of both copies where their
     headings and units agree (see :func:`_as_one`), and one that is not read
@@ -116,10 +117,13 @@ def _parse_nonstandard_ags(
     units_as_written: int | None = None
     # Whether a row of data of the group has a value beyond its headings.
     too_long = False
+    # Whether a row of the group is split otherwise at its commas than at its
+    # quotes (a bare quote inside a cell).
+    split_otherwise = False
 
     def flush_group() -> None:
         nonlocal current_group, current_headings, current_rows, collecting_headings
-        nonlocal marks_in_place, units_as_written, too_long
+        nonlocal marks_in_place, units_as_written, too_long, split_otherwise
         # A group is kept if it has a name, headings and rows.
         if current_group and current_headings and any(row for row in current_rows):
             # Insert placeholder TYPE row if it is missing so downstream logic
@@ -145,6 +149,11 @@ def _parse_nonstandard_ags(
                     f"a row of the group {current_group} has more cells than "
                     "its headings"
                 )
+            elif split_otherwise:
+                group = _not_read(
+                    f"a row of the group {current_group} is split otherwise at its "
+                    "commas than at its quotes"
+                )
             else:
                 normalized_rows = [_fit(row, len(columns)) for row in current_rows]
                 group = pd.DataFrame(normalized_rows, columns=columns)
@@ -162,6 +171,7 @@ def _parse_nonstandard_ags(
         marks_in_place = False
         units_as_written = None
         too_long = False
+        split_otherwise = False
 
     def start(group: str) -> None:
         nonlocal current_group, collecting_headings
@@ -176,82 +186,119 @@ def _parse_nonstandard_ags(
             io.BytesIO(data), encoding=detected_encoding, errors="replace", newline=""
         )
     ) as handle:
-        reader = csv.reader(handle)
-        for raw_row in reader:
-            row = _strip_trailing_blanks(raw_row)
-            if not row:
-                continue
+        lines = handle.readlines()
+    reader = csv.reader(lines)
+    taken = 0
+    for raw_row in reader:
+        # The lines this row took: a quoted cell may hold a line break.
+        written = "".join(lines[taken : reader.line_num])
+        taken = reader.line_num
+        row = _strip_trailing_blanks(raw_row)
+        if not row:
+            continue
+        otherwise = _split_otherwise(written, row)
 
-            first_cell = row[0].strip()
+        first_cell = row[0].strip()
 
-            # Handle both **GROUP and GROUP formats
-            if first_cell.startswith("**"):
-                start(first_cell.lstrip("*"))
-                continue
+        # Handle both **GROUP and GROUP formats
+        if first_cell.startswith("**"):
+            start(first_cell.lstrip("*"))
+            continue
 
-            # Handle GROUP format (without asterisks) - common in CSV files
-            if first_cell == "GROUP" and len(row) > 1:
-                start(row[1].strip())
-                continue
+        # Handle GROUP format (without asterisks) - common in CSV files
+        if first_cell == "GROUP" and len(row) > 1:
+            start(row[1].strip())
+            continue
 
-            # Handle HEADING format (without asterisks) - common in CSV files
-            if first_cell == "HEADING" and collecting_headings:
-                # Skip the first cell (HEADING) and collect the rest as column names
-                cleaned = [cell.strip() for cell in row[1:] if cell and cell.strip()]
-                current_headings.extend(cleaned)
-                marks_in_place = False
-                continue
+        # Handle HEADING format (without asterisks) - common in CSV files
+        if first_cell == "HEADING" and collecting_headings:
+            # Skip the first cell (HEADING) and collect the rest as column names
+            cleaned = [cell.strip() for cell in row[1:] if cell and cell.strip()]
+            current_headings.extend(cleaned)
+            marks_in_place = False
+            split_otherwise = split_otherwise or otherwise
+            continue
 
-            if first_cell.startswith("*") and collecting_headings:
-                cleaned = [
-                    cell.lstrip("*").strip() for cell in row if cell and cell.strip()
-                ]
-                current_headings.extend(cleaned)
-                marks_in_place = True
-                continue
+        if first_cell.startswith("*") and collecting_headings:
+            cleaned = [
+                cell.lstrip("*").strip() for cell in row if cell and cell.strip()
+            ]
+            current_headings.extend(cleaned)
+            marks_in_place = True
+            split_otherwise = split_otherwise or otherwise
+            continue
 
-            collecting_headings = False
+        collecting_headings = False
 
-            if current_group is None or not current_headings:
-                logger.debug(
-                    "Encountered data row before headings in %s: %s",
-                    filepath,
-                    row,
-                )
-                continue
+        if current_group is None or not current_headings:
+            logger.debug(
+                "Encountered data row before headings in %s: %s",
+                filepath,
+                row,
+            )
+            continue
 
-            heading, values = _extract_row_heading_and_values(row, marks_in_place)
-            if heading in ("DATA", "CONT") and any(
-                cell.strip() for cell in values[len(current_headings) :]
-            ):
-                # A cell too many anywhere in the row would put every later
-                # cell under the heading on its left; blank cells at its end
-                # are cut.
-                too_long = True
-            values = _fit(values, len(current_headings))
-            if heading == "CONT" and current_rows and current_rows[-1][0] == "DATA":
-                # A continuation line of version 3 goes on with the cells of
-                # the row above, each of its cells under the heading whose
-                # cell it continues; the text is joined as it is written,
-                # since a line may break inside a word.
-                continued = current_rows[-1]
-                continued[1:] = [
-                    kept + more
-                    for kept, more in zip(continued[1:], values, strict=True)
-                ]
-                continue
-            if (
-                heading == "UNIT"
-                and marks_in_place
-                and not any(kept[0] == "UNIT" for kept in current_rows)
-            ):
-                # Counted before the empty cells at its end are dropped.
-                units_as_written = len(raw_row)
-            current_rows.append([heading] + values)
+        split_otherwise = split_otherwise or otherwise
+        heading, values = _extract_row_heading_and_values(row, marks_in_place)
+        if heading in ("DATA", "CONT") and any(
+            cell.strip() for cell in values[len(current_headings) :]
+        ):
+            # A cell too many anywhere in the row would put every later
+            # cell under the heading on its left; blank cells at its end
+            # are cut.
+            too_long = True
+        values = _fit(values, len(current_headings))
+        if heading == "CONT" and current_rows and current_rows[-1][0] == "DATA":
+            # A continuation line of version 3 goes on with the cells of
+            # the row above, each of its cells under the heading whose
+            # cell it continues; the text is joined as it is written,
+            # since a line may break inside a word.
+            continued = current_rows[-1]
+            continued[1:] = [
+                kept + more for kept, more in zip(continued[1:], values, strict=True)
+            ]
+            continue
+        if (
+            heading == "UNIT"
+            and marks_in_place
+            and not any(kept[0] == "UNIT" for kept in current_rows)
+        ):
+            # Counted before the empty cells at its end are dropped.
+            units_as_written = len(raw_row)
+        current_rows.append([heading] + values)
 
     flush_group()
 
     return tables
+
+
+def _split_otherwise(written: str, cells: list[str]) -> bool:
+    """Say whether a row is split otherwise at its commas than at its quotes.
+
+    Parameters
+    ----------
+    written : str
+        The row as the file writes it.
+    cells : list[str]
+        Its cells as the csv module splits it, without the blank ones at
+        its end.
+
+    Returns
+    -------
+    bool
+        Whether the row stands in quotes from end to end (a comma at its
+        end aside) and, split at ``","`` as the format writes its cells,
+        has another number of cells (blank ones at its end aside): a bare
+        quote inside a cell, which the csv module splits at the commas
+        inside it.
+    """
+    quoted = written.strip().rstrip(",")
+    if len(quoted) < 2 or not (quoted.startswith('"') and quoted.endswith('"')):
+        return False
+    at_quotes = quoted[1:-1].split('","')
+    while at_quotes and not at_quotes[-1]:
+        at_quotes.pop()
+    return len(at_quotes) != len(cells)
 
 
 def _not_read(reason: str) -> pd.DataFrame:

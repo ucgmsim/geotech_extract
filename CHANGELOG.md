@@ -653,7 +653,17 @@ Changes that alter what the package produces or how it is used.
   word. Blank cells beyond the headings are cut, as before. The stages
   refuse the group as they refuse one that writes a heading twice (below).
   No group of the mirror that the reader reads has such a row (the three
-  rows of `DETL` in 76432, 76504 and 76512 are read by python_ags4).
+  rows of `DETL` in 76432, 76504 and 76512, read by python_ags4, are no
+  longer than their headings as AGS 4 writes them: a csv reader splits
+  their descriptions at a bare quote).
+- A group of an AGS file read by the tolerant reader with a row that its
+  commas split otherwise than its quotes is not read: a bare quote inside a
+  cell makes the csv module split the cell at the commas inside it, and
+  where the cells so pushed past the headings are blank, the cell was read
+  cut and the rest put under the next heading, without a word. A row is
+  split as the format writes its cells, at `","`, to tell. The stages refuse
+  the group as one that writes a heading twice (below). No row of the 295
+  files the reader reads on the mirror is of the kind.
 - A group of an AGS file read by the tolerant reader (the files of version
   3, and those of version 4 that python_ags4 refuses) that writes a heading
   twice is not read: its cells cannot be told to their headings. The

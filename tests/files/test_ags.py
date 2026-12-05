@@ -301,6 +301,30 @@ def test_a_row_that_both_copies_of_a_group_write_alike_is_kept_once(
     ]
 
 
+def test_a_group_with_a_row_split_otherwise_at_its_quotes_is_not_read(
+    tmp_path: Path,
+) -> None:
+    # A bare quote in a description: the csv module splits the cell at the
+    # comma inside it, the cells so pushed past the headings are blank, and
+    # the description would be read cut, the rest under the next heading. As
+    # the file writes the row, cells parted by '","', it has no such cell.
+    path = tmp_path / "file.ags"
+    path.write_text(
+        '"**GEOL"\r\n"*HOLE_ID","*GEOL_TOP","*GEOL_BASE","*GEOL_DESC","*GEOL_LEG"\r\n'
+        '"<UNITS>","m","m","",""\r\n'
+        '"BH1","1.00","2.00","Dense "grey" SAND, with GRAVEL","",""\r\n' + AGS_3
+    )
+    tables = load_ags_tables(path)
+
+    with pytest.raises(
+        ags.AgsError,
+        match="^a row of the group GEOL is split otherwise at its commas than at "
+        "its quotes$",
+    ):
+        ags.rows_and_units(tables["GEOL"], "GEOL")
+    assert ags.rows_and_units(tables["HOLE"], "HOLE")[0][0]["HOLE_ID"] == "BH1"
+
+
 def test_a_continuation_line_of_version_3_is_joined_to_the_row_it_continues(
     tmp_path: Path,
 ) -> None:
