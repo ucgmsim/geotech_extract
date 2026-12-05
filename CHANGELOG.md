@@ -533,6 +533,12 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The pass of near-identical readings leaves a group of borehole records
+  alone where any two of them are named as different boreholes (`BH04`
+  and `BH05`), as the pass of identical readings does: an unnamed record
+  whose readings were like those of both joined them, and the two
+  boreholes became one. No such group is on the build of 3 December, and
+  nothing stored changes.
 - Curation fills a sounding's missing predrill depth, reason of
   termination, collapse depth, groundwater levels and area ratio only from
   copies of the same sounding, never from another sounding that stands in

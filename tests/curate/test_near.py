@@ -363,3 +363,29 @@ def test_boreholes_with_names_of_different_holes_are_not_a_match() -> None:
     )
 
     assert state.merged == {}
+
+
+def test_a_group_that_holds_two_different_boreholes_is_left_alone() -> None:
+    """C, unnamed, holds the log of BH04 and that of BH05: it could be either, and is
+    neither, as the pass of identical readings decides; BH04 and BH05 stay two."""
+    other = [(1.5 * step, 30.0 - step, None, None) for step in range(1, 9)]
+    other_alike = [
+        (depth, blows + (0.2 if depth == 6.0 else 0.0), None, None)
+        for depth, blows, *_ in other
+    ]
+    state = _boreholes(
+        [
+            a_record(A, name="BH04"),
+            a_record(B, name="BH05", latitude=NEAR),
+            a_record(C, name=None, latitude=NEAR),
+        ],
+        [
+            a_hole(1, A, "PDF"),
+            a_hole(2, B, "PDF"),
+            a_hole(3, C, "PDF"),
+            a_hole(4, C, "AGS"),
+        ],
+        {1: LOG, 3: ALIKE, 2: other, 4: other_alike},
+    )
+
+    assert state.merged == {}

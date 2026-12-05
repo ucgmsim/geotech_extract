@@ -1354,6 +1354,10 @@ databases of two builds.
   `reports/curation/not_merged.csv`. Records close together
   whose traces are nearly the same are merged too (rule `near-identical
   readings`), unless their investigations ended more than 90 days apart.
+  Borehole records named as different boreholes are not merged so, nor is
+  a group of records joined by such likeness in which any two are (a record
+  that could be either of two boreholes is neither, as with identical
+  readings).
   Two traces are nearly the same, here and within a record, where the root
   mean square differences of their channels, each weighed against the
   channel's mean size, add up to less than `trace_score_max`; a pore

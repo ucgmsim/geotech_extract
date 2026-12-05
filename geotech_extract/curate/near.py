@@ -14,6 +14,7 @@ import math
 import random
 from collections import defaultdict
 from collections.abc import Mapping
+from itertools import combinations
 from typing import Any
 
 import numpy as np
@@ -248,8 +249,10 @@ def merge(
     a merged record is folded only if its depths lie within those of the
     sounding it matches; one that reaches beyond moves to the survivor as
     a sounding of its own. Borehole records whose names are of different
-    boreholes are never matched. A record without a place is near
-    nothing and takes no part.
+    boreholes are never matched, and a group of borehole records joined by
+    matches is left alone whole where any two of them are named as
+    different boreholes, whether or not those two match. A record without
+    a place is near nothing and takes no part.
     """
     # A record without a place is near nothing.
     records = [
@@ -334,6 +337,13 @@ def merge(
     for record_id, pair in pairs:
         pairs_of[group_of[record_id]].append(pair)
     for group_id, group in groups.items():
+        if kind == BOREHOLE and any(
+            sounding_relation(one.name, other.name) == "conflicts"
+            for one, other in combinations(group, 2)
+        ):
+            # A record that could be either of two boreholes is neither, as
+            # the pass of identical readings decides: the group is left alone.
+            continue
         completeness = {}
         for record in group:
             traces = traces_of(record)
