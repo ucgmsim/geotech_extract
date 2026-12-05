@@ -696,3 +696,66 @@ def test_an_id_given_twice_has_not_the_signature_of_a_rename(tmp_path: Path) -> 
 
     assert standing.disagreeing == [("cpt", 20_000_002)]
     assert standing.renamed_and_name_given_again == []
+
+
+def test_the_last_build_is_the_one_known_to_be_after_the_others_whatever_the_clock(
+    tmp_path: Path,
+) -> None:
+    """G1: A gave 100 ids at 10:00; B, its clock set back to 05:00, held 96 of them.
+
+    B last held ids that A gave, so B came after A. C holds the 4 that B
+    let go and 4 of B's 96: it would retire 92 of the 96 that B held.
+    """
+    path = tmp_path / "ids.db"
+    _built(path, "2026-12-01T10:00:00Z-aaaaaaa", *_records(range(100)))
+    _built(path, "2026-12-01T05:00:00Z-aaaaaaa", *_records(range(4, 100)))
+
+    registry = Registry(path)
+    registry.number(_records(range(8)), "2026-12-01T11:00:00Z-aaaaaaa")
+
+    assert registry.newly_retired("2026-12-01T11:00:00Z-aaaaaaa") == {
+        "record": (92, 96)
+    }
+
+
+def test_the_last_build_of_a_registry_of_one_build_is_that_build(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    _built(path, "b1", *_records(range(10)))
+
+    registry = Registry(path)
+    registry.number(_records(range(5)), "b2")
+
+    assert registry.newly_retired("b2") == {"record": (5, 10)}
+
+
+def test_an_order_of_builds_that_goes_round_falls_back_to_the_clock(
+    tmp_path: Path,
+) -> None:
+    """A gave an id that B last held, and B one that A last held: no order.
+
+    Only a registry edited by hand, or two copies made one, can hold it.
+    The latest build by its id, as the clock gives it, is taken; nothing
+    loops, and what the clock refuses is refused.
+    """
+    path = tmp_path / "ids.db"
+    early, late = "2026-12-01T00:00:00Z-aaaaaaa", "2026-12-02T00:00:00Z-aaaaaaa"
+    rows = [
+        ("record", 10_000_001 + n, "nzgd", str(n), "2019-01-01T00:00:00Z", "[]", None,
+         early if n % 2 else late, late if n % 2 else early)
+        for n in range(20)
+    ]  # fmt: skip
+    connection = sqlite3.connect(path)
+    connection.execute(registry_module._CREATE)
+    connection.executemany(registry_module._INSERT, rows)
+    connection.commit()
+    connection.close()
+
+    registry = Registry(path)
+    registry.number([], "2026-12-03T00:00:00Z-aaaaaaa")
+
+    # The ten ids last held by the latest build by the clock are all let go.
+    assert registry.newly_retired("2026-12-03T00:00:00Z-aaaaaaa") == {
+        "record": (10, 10)
+    }

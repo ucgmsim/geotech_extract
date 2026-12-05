@@ -1322,9 +1322,11 @@ registry passed by) makes nothing, not the lock nor its folder.
   one in twenty of the ids of a kind is refused, since so many readings gone
   at once mean extraction results that are not whole;
   `--allow-mass-retirement` lets it through. What a build would retire is
-  counted of the ids that the last build held, the latest that the registry
-  names (a build's id begins with its time), also where that build let go
-  of more ids than it held.
+  counted of the ids that the last build held, also where that build let go
+  of more ids than it held. The last build is the one known to have come
+  after the others, whatever the clocks said: a build that last held an id
+  another gave came after it. Of builds that never held each other's ids,
+  it is the latest by its id, which begins with the time of the build.
 
 ### What curation decides
 

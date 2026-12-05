@@ -296,6 +296,14 @@ class Registry:
             (entry.kind, entry.id): entry.last_build_id
             for entry in self._entries.values()
         }
+        # For each build, the builds known to have come after it, whatever
+        # their clocks: those that last held an id it gave.
+        self._known_after: dict[str, set[str]] = {}
+        for entry in self._entries.values():
+            if entry.first_build_id != entry.last_build_id:
+                self._known_after.setdefault(entry.first_build_id, set()).add(
+                    entry.last_build_id
+                )
 
     def _keep(self, entry: _Entry) -> None:
         """Take an entry into the registry.
@@ -516,15 +524,13 @@ class Registry:
         dict[str, tuple[int, int]]
             For each kind of which the last build held an id: how many of
             those ids this build does not hold, and how many the last build
-            held. The last build is the latest of the builds that the ids
-            were last held by when the registry was read: a build id begins
-            with the time of the build, so the latest is the greatest. It
-            is so also where the last build let go of more ids than it
-            held, as a build may when told to.
+            held. The last build is :meth:`_last_build`'s; it is so also
+            where it let go of more ids than it held, as a build may when
+            told to.
         """
         if not self._held_before:
             return {}
-        last = max(self._held_before.values())
+        last = self._last_build()
         held: dict[str, int] = {}
         gone: dict[str, int] = {}
         for entry in self._entries.values():
@@ -534,6 +540,54 @@ class Registry:
             if entry.last_build_id != build_id:
                 gone[entry.kind] = gone.get(entry.kind, 0) + 1
         return {kind: (gone.get(kind, 0), count) for kind, count in held.items()}
+
+    def _last_build(self) -> str:
+        """Give the last of the builds that the ids were last held by when read.
+
+        A build is known to have come after another where it last held an id
+        that the other gave, whatever the clocks of the two said; and so
+        after every build that one came after. The last build is one that
+        no other of these builds is known to have come after; of several
+        (builds that never held each other's ids), the greatest build id,
+        which begins with the time of the build. Where every one is known
+        to have come before another (the order goes round, as only a
+        registry edited by hand or two made one can hold), it is the
+        greatest build id of them all: what the clock alone would give.
+
+        Returns
+        -------
+        str
+            The id of the last build. The registry holds at least one id.
+        """
+        candidates = set(self._held_before.values())
+
+        def before_another(build: str) -> bool:
+            """Tell whether a build is known to have come before another candidate.
+
+            Parameters
+            ----------
+            build : str
+                A build id.
+
+            Returns
+            -------
+            bool
+                True if a candidate other than the build is reached by
+                going from it to the builds known to have come after.
+            """
+            seen, waiting = set(), [build]
+            while waiting:
+                for later in self._known_after.get(waiting.pop(), ()):
+                    if later in seen:
+                        continue
+                    if later != build and later in candidates:
+                        return True
+                    seen.add(later)
+                    waiting.append(later)
+            return False
+
+        latest = [build for build in candidates if not before_another(build)]
+        return max(latest or candidates)
 
     def standing(self, database: Path) -> Standing:
         """Say how the registry stands to what a database holds.

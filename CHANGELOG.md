@@ -533,6 +533,14 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The guard of `gex build-db` against a mass retirement takes as the last
+  build the one that the registry of ids knows to have come after the
+  others, by what it holds and whatever the clocks: a build that last held
+  an id another build gave came after it. Of builds that never held each
+  other's ids, it takes the latest by its id, as before. A build made with
+  its clock set back, after a build that held more ids, was taken for the
+  earlier, and a later build that let go of nearly all its ids passed (92 of
+  96).
 - An AGS dilatometer test whose readings stand under the headings of its
   corrected pressures counts a reading that the exchange leaves with no
   value once, as "left with no value left out"; it was counted again as a
