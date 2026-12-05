@@ -720,27 +720,27 @@ Changes that alter what the package produces or how it is used.
   `identical readings` and its evidence: NZGD 13933 into 2911, and 38410,
   38411 and 38412 into 47562, 47560 and 47561, each under the survivor and
   with the folds it had. No other merge changes.
-- Curation weighs the pore pressure of a sounding against at least 0.5 MPa
-  where it compares two traces, within a record and between near-identical
-  records: each channel's difference was weighed against its mean size
-  alone, so that where the pore pressure was small (a dry sounding, 0.01 to
-  0.08 MPa) a difference of rounding kept two copies of one sounding apart
-  by itself. A pore pressure whose root mean square difference is 25 kPa
-  or more still keeps them apart: a copy in another unit, or one off by 40
-  kPa and more, which curation cannot tell from the right one. On the
-  build of 3 December, six pairs of records holding one sounding twice,
-  its pore pressure rounded to 5 kPa in one of them (NZGD 230123 and
-  244643, 230125 and 244645, 230127 and 244647, 230128 and 244648, 230131
-  and 244651, 230132 and 244652), are merged, and six soundings stand
-  once. Within a record the copies of NZGD 5537 and 13818 (pore pressures
-  10 and 0.8 kPa apart) are folded. In NZGD 112050 the sheet of the upper
-  part of a sounding now matches both longer sheets of its workbook, the
-  sounding and a modified version of it, whose cone resistance and sleeve
-  friction differ below 4.2 m: by the rule that copies joined through
-  another are one, the modified version is folded too. The scores in the
-  evidence of 19 near-identical merges, and in
-  `near_identical_calibration_cpt.csv`, are lower where the pore pressure
-  is small. No stored value of a sounding that stands changes.
+- Curation does not let a difference of rounding alone keep two copies of
+  a sounding apart. Where it compares two traces, within a record and
+  between near-identical records, a sleeve friction or a pore pressure in
+  which every difference between the two copies is at most half the
+  coarser of their resolutions (the smallest step between two of a copy's
+  values) counts nothing; the cone resistance always counts, and a channel
+  of one value in a copy counts as before. Each channel's difference was
+  weighed against its mean size alone, so that where the sleeve friction or
+  the pore pressure was small (a dry sounding) an export that rounds them
+  to 0.01 MPa kept two copies apart by itself. On the build of 3 December,
+  seven pairs of records of one series uploaded twice are merged, and seven
+  soundings stand once: NZGD 230123 and 244643, 230125 and 244645, 230126
+  and 244646, 230127 and 244647, 230128 and 244648, 230131 and 244651,
+  230132 and 244652. Copies whose pore pressures differ by more than their
+  rounding stay apart: a copy in another unit, or one whose pore pressure
+  is off by 0.04 MPa and more (root mean square), which curation cannot
+  tell from the right one, and so do the copies of NZGD 5537 and 13818
+  within their records, which this version had folded by a least size of
+  the pore pressure: the 0.5 MPa that it weighed a small pore pressure
+  against is gone. The scores in the evidence of 22 near-identical merges
+  change (by 0.05 at most); no survivor, rule or fold changes with them.
 - `reports/curation/value_conflicts.csv` lists every value that copies of
   one sounding state differently, where one of them is kept: among the
   copies within a record and the other sheets of the sounding's file, the

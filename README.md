@@ -1404,9 +1404,11 @@ databases of two builds.
   readings).
   Two traces are nearly the same, here and within a record, where the root
   mean square differences of their channels, each weighed against the
-  channel's mean size, add up to less than `trace_score_max`; a pore
-  pressure is weighed against at least 0.5 MPa, so that a small one
-  rounded otherwise in one copy does not keep the copies apart by itself.
+  channel's mean size, add up to less than `trace_score_max`. A sleeve
+  friction or a pore pressure in which every difference between the two
+  is at most half the coarser of their resolutions (the smallest step
+  between two of a trace's values: one export rounds what the other writes
+  finer) counts nothing; the cone resistance always counts.
 - A velocity profile follows its record through a merge, and a copy of a
   profile is folded like a copy of a sounding. Of a profile that a workbook
   and an AGS file both give, the workbook's stands.

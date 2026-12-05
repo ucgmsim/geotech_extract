@@ -13,7 +13,7 @@ import functools
 import math
 import random
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from itertools import combinations
 from typing import Any
 
@@ -27,7 +27,7 @@ from geotech_extract.curate.groups import connected_components_from_edges
 from geotech_extract.curate.picture import Readings, Record
 from geotech_extract.curate.state import BOREHOLE, CPT, State, Test
 from geotech_extract.curate.traces import (
-    CPT_LEAST_SIZES,
+    CPT_ROUNDED,
     best_trace_score,
     channels_with_data,
     trace_depth_extent,
@@ -80,7 +80,7 @@ def features(
     traces: Mapping[int, np.ndarray],
     other_traces: Mapping[int, np.ndarray],
     step: float,
-    least_sizes: Mapping[int, float] | None = None,
+    rounded: Collection[int] = (),
 ) -> tuple[dict[str, float | None], tuple[int, int] | None]:
     """Say how alike two records are.
 
@@ -97,8 +97,9 @@ def features(
         The tests of the other.
     step : float
         The step of the grid of depths on which two tests are compared.
-    least_sizes : Mapping[int, float] or None, optional
-        The least size of a channel of the tests, by its column
+    rounded : Collection[int], optional
+        The columns of the channels of the tests whose differences of
+        rounding count nothing
         (:func:`geotech_extract.curate.traces.trace_score`).
 
     Returns
@@ -112,7 +113,7 @@ def features(
         nearest tests that lies within the depths of the other). Then the
         ids of those two tests; None if no two can be compared.
     """
-    score, best = best_trace_score(dict(traces), dict(other_traces), step, least_sizes)
+    score, best = best_trace_score(dict(traces), dict(other_traces), step, rounded)
     depth_difference = None
     deepest = [
         [trace[:, 0].max() for trace in of.values() if trace.shape[0] > 0]
@@ -303,7 +304,7 @@ def merge(
             held_in_pairs(one),
             held_in_pairs(other),
             step,
-            CPT_LEAST_SIZES if kind == CPT else None,
+            CPT_ROUNDED if kind == CPT else (),
         )
         if (
             best is not None

@@ -1,31 +1,52 @@
 """Compare two traces by their readings, depth for depth."""
 
 import math
-from collections.abc import Mapping
+from collections.abc import Collection
 from typing import Any
 
 import numpy as np
 
-U2_LEAST_SIZE_MPA = 0.5
-"""The least size a sounding's pore pressure is measured against, in MPa.
+CPT_ROUNDED = (2, 3)
+"""The channels of a sounding's trace that an export may round, by column:
+the sleeve friction and the pore pressure (``fs_mpa`` and ``u2_mpa``, the third
+and fourth columns of ``picture.TRACE_COLUMNS``); never the cone resistance.
 
-The difference of a channel is weighed against the mean size of its values.
-Where the pore pressure is near zero (a dry sounding, 0.01 to 0.08 MPa), a
-difference of rounding alone (an export to 0.005 MPa) made the score of two
-copies of one sounding pass the limit. So the pore pressure is weighed
-against this size where its own is smaller: with the limit of 0.05 that
-curation is packaged with, a pore pressure whose root mean square difference
-is below 25 kPa does not keep two copies apart by itself, and one of 25 kPa
-or more still does (a copy in another unit, a thousand times the other; a
-copy off by 40 kPa and more). Chosen on the copies of the source whose pore
-pressures alone kept them apart: an export that rounds a pore pressure of
-30 to 80 kPa to 5 kPa (2.7 kPa apart, beside a sleeve friction scoring up to
-0.044) is one sounding, and a pore pressure 1.4 times the other's (26 kPa
-apart) is not, for a size from 0.49 to 0.52 MPa."""
+Where one copy of a sounding is an export that rounds these (to 0.01 MPa),
+a small sleeve friction or pore pressure differs by its rounding alone by as
+much as the cone resistance of another sounding: such a channel counts
+nothing (:func:`trace_score`)."""
 
-CPT_LEAST_SIZES = {3: U2_LEAST_SIZE_MPA}
-"""The least sizes of the channels of a sounding's trace, by column: its pore
-pressure (``u2_mpa``, the fourth column of ``picture.TRACE_COLUMNS``)."""
+_SAME_TO = 1e-6
+"""The part by which a difference may pass half a resolution and still be one
+of rounding: the noise of a number worked out in floating point (0.015 less
+0.01 is 0.005000000000000001)."""
+
+_RESOLUTION_DECIMALS = 6
+"""The values of a channel are compared to a millionth of their unit when its
+resolution is found (:func:`resolution`)."""
+
+
+def resolution(values: np.ndarray) -> float:
+    """Give the resolution of a channel of a trace.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        The values of the channel, empty ones as not-a-number.
+
+    Returns
+    -------
+    float
+        The smallest step between two of its distinct values, each rounded
+        to a millionth (``_RESOLUTION_DECIMALS``): 0.01 for a channel
+        written to 0.01 MPa wherever two of its values are a step apart.
+        Not-a-number for a channel with fewer than two distinct values,
+        which has no resolution to tell.
+    """
+    distinct = np.unique(np.round(values[np.isfinite(values)], _RESOLUTION_DECIMALS))
+    if distinct.size < 2:
+        return math.nan
+    return float(np.diff(distinct).min())
 
 
 def coerce_to_float(v: Any) -> float:
@@ -117,7 +138,7 @@ def trace_score(
     a: np.ndarray,
     b: np.ndarray,
     step: float,
-    least_sizes: Mapping[int, float] | None = None,
+    rounded: Collection[int] = (),
 ) -> float:
     """Say how far two traces are from each other where their depths overlap.
 
@@ -127,9 +148,13 @@ def trace_score(
     either trace is left out of the comparison, so that the straight line
     across a gap is not counted as a difference. The root mean square
     difference of a channel is divided by the mean size of its values in
-    both traces, or by the least size given for the channel where that is
-    larger (at least 1e-6), so that channels of different sizes weigh
-    alike, and the channels are added up.
+    both traces (at least 1e-6), so that channels of different sizes weigh
+    alike, and the channels are added up. A channel of ``rounded`` counts 0
+    where every difference between the two traces at the points of the
+    grid where both hold it is at most half the coarser of the two traces'
+    resolutions (:func:`resolution`, to one part in a million): one copy
+    rounds what the other writes finer. A channel either trace has no
+    resolution for (fewer than two distinct values) counts as any other.
 
     Parameters
     ----------
@@ -139,9 +164,9 @@ def trace_score(
         The other trace, with the same columns.
     step : float
         The step of the grid, in the unit of the depths.
-    least_sizes : Mapping[int, float] or None, optional
-        The least size of a channel, by its column: of a sounding,
-        ``CPT_LEAST_SIZES``. None for none.
+    rounded : Collection[int], optional
+        The columns of the channels whose differences of rounding count
+        nothing: of a sounding, ``CPT_ROUNDED``. None by default.
 
     Returns
     -------
@@ -184,14 +209,19 @@ def trace_score(
         valid = (ind_a >= 0.999) & (ind_b >= 0.999)
         if valid.sum() < 2:
             continue
+        n_channels_used += 1
+        if ch in rounded:
+            steps = (resolution(a[fa, ch]), resolution(b[fb, ch]))
+            if all(map(math.isfinite, steps)) and np.abs(
+                ai[valid] - bi[valid]
+            ).max() <= max(steps) / 2 * (1 + _SAME_TO):
+                continue
         denom = max(
             (np.abs(ai[valid]).mean() + np.abs(bi[valid]).mean()) / 2.0,
-            (least_sizes or {}).get(ch, 0.0),
             1e-6,
         )
         rmse = float(np.sqrt(np.mean((ai[valid] - bi[valid]) ** 2)))
         total += rmse / denom
-        n_channels_used += 1
     if n_channels_used == 0:
         return math.inf
     return total
@@ -201,7 +231,7 @@ def best_trace_score(
     traces_a: dict[int, np.ndarray],
     traces_b: dict[int, np.ndarray],
     step: float,
-    least_sizes: Mapping[int, float] | None = None,
+    rounded: Collection[int] = (),
 ) -> tuple[float, tuple[int, int] | None]:
     """Find the two traces, one of each set, that are nearest each other.
 
@@ -213,8 +243,9 @@ def best_trace_score(
         The traces of another.
     step : float
         The step of the grid on which two traces are compared.
-    least_sizes : Mapping[int, float] or None, optional
-        The least size of a channel, by its column (:func:`trace_score`).
+    rounded : Collection[int], optional
+        The columns of the channels whose differences of rounding count
+        nothing (:func:`trace_score`).
 
     Returns
     -------
@@ -226,7 +257,7 @@ def best_trace_score(
     best_pair: tuple[int, int] | None = None
     for ra, ta in traces_a.items():
         for rb, tb in traces_b.items():
-            s = trace_score(ta, tb, step, least_sizes)
+            s = trace_score(ta, tb, step, rounded)
             if s < best_score:
                 best_score = s
                 best_pair = (ra, rb)

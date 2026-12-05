@@ -326,10 +326,25 @@ def test_a_pore_pressure_in_another_unit_keeps_copies_apart() -> None:
     assert _match([0.0001] * len(DEPTHS), [0.05] * len(DEPTHS)) is None
 
 
+def test_a_sleeve_friction_rounded_otherwise_does_not_keep_copies_apart() -> None:
+    """One export rounds fs and u2 to 0.01 MPa: fs alone scored above the limit."""
+    one, other = a_sheet(A, "a.xls", "Data", 1), a_sheet(A, "a.csv", None, 2)
+    fine = [
+        (d, 1.0 + d, round(0.0123 + 0.0011 * (k % 7), 4), u)
+        for k, (d, u) in enumerate(zip(DEPTHS, SMALL_U2, strict=True))
+    ]
+    coarse = [(d, qc, round(fs, 2), round(u, 2)) for d, qc, fs, u in fine]
+
+    assert (
+        soundings.match(one, other, Traces({1: fine, 2: coarse}), 0.05, 0.05)
+        == "near-identical"
+    )
+
+
 def test_a_pore_pressure_that_differs_by_more_than_rounding_keeps_copies_apart() -> (
     None
 ):
-    """The floor of the pore pressure's size is 0.5 MPa: 30 kPa apart is too far."""
+    """30 kPa apart throughout is no rounding: the copies stay two."""
     assert _match([0.06] * len(DEPTHS), [0.09] * len(DEPTHS)) is None
 
 
