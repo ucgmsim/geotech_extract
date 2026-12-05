@@ -533,6 +533,19 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- Every row of `reports/curation/value_conflicts.csv` that names a
+  sounding names one that stands, under the record that holds it, with the
+  value it holds as `kept`. The row of a choice among the copies within a
+  record named the sounding of that record also where a merge then folded
+  it into another record's sounding, and the value chosen also where that
+  sounding kept its own; such a row is now the sounding's that stands, with
+  its value and, where the value is not the one chosen, the reason that a
+  sounding keeps what it states. On the build of 3 December, and on this
+  version's readings, 8 rows change so: those of the copies of NZGD 378,
+  381, 390, 400, 403, 412, 54802 and 57717 are now of the soundings of 377,
+  380, 389, 399, 402, 411, 54718 and 56949 that stand for them. No stored
+  value changes.
+
 - The pass of near-identical readings compares two borehole logs test
   against test: their SPT tests are paired by depth, one to one and the
   nearest first, within 0.25 m, and nothing is interpolated between tests;

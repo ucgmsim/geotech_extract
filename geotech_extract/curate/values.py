@@ -365,8 +365,20 @@ def _in_source_order(state: State, sheets: Sequence[Sheet]) -> list[Sheet]:
     return sorted(sheets, key=lambda sheet: sheet_order(state.picture.records, sheet))
 
 
-def _named(state: State, key: SheetKey, column: str, record_id: int) -> str:
-    """Name the sheet that states the value a sheet holds.
+class Conflict(dict):
+    """A row of the report of values that sheets state differently.
+
+    A dict of the row's columns (``CONFLICT_COLUMNS`` of
+    :mod:`geotech_extract.curate.run`), which also keeps each value with the
+    sheet that states it (``stated``), so that the row can be made again for
+    the sounding that stands for its own (:func:`standing_rows`).
+    """
+
+    stated: tuple[tuple[object, SheetKey], ...] = ()
+
+
+def _stated_by(state: State, key: SheetKey, column: str) -> SheetKey:
+    """Give the sheet that states the value a sheet holds now.
 
     Parameters
     ----------
@@ -376,6 +388,25 @@ def _named(state: State, key: SheetKey, column: str, record_id: int) -> str:
         The sheet that holds the value.
     column : str
         The column of the value.
+
+    Returns
+    -------
+    SheetKey
+        The sheet's own key, or that of the sheet it was given the value by.
+    """
+    given = state.given.get(key, {})
+    return given[column][1] if column in given else key
+
+
+def _named(state: State, stated_by: SheetKey, record_id: int) -> str:
+    """Name a sheet for a row of a record.
+
+    Parameters
+    ----------
+    state : State
+        What each record holds.
+    stated_by : SheetKey
+        The sheet.
     record_id : int
         The record of the row that names it.
 
@@ -383,17 +414,67 @@ def _named(state: State, key: SheetKey, column: str, record_id: int) -> str:
     -------
     str
         The file and the sheet (``file / sheet``; the file alone for a file
-        without sheets) that state the value: the sheet's own, or the one
-        it was given the value by; with the source's number of its record
-        where that is another record.
+        without sheets), with the source's number of its record where that
+        is another record.
     """
-    given = state.given.get(key, {})
-    stated_by = given[column][1] if column in given else key
     of_record, file, sheet = stated_by
     named = f"{file} / {sheet}" if sheet else file
     if of_record != record_id:
         named += f" of record {state.picture.records[of_record].number}"
     return named
+
+
+def _row(
+    state: State,
+    record_id: int,
+    cpt_id: int | None,
+    column: str,
+    stated: Sequence[tuple[object, SheetKey]],
+    kept: object,
+    why: str,
+) -> Conflict:
+    """Make a row from each value and the sheet that states it.
+
+    Parameters
+    ----------
+    state : State
+        What each record holds.
+    record_id : int
+        The record of the row.
+    cpt_id : int or None
+        The sounding of the row.
+    column : str
+        The column of ``cpt``.
+    stated : Sequence[tuple[object, SheetKey]]
+        Each value with the sheet that states it.
+    kept : object
+        The value kept.
+    why : str
+        Why.
+
+    Returns
+    -------
+    Conflict
+        The row.
+    """
+    row = Conflict(
+        {
+            "record_id": record_id,
+            "source_record_id": state.picture.records[record_id].number,
+            "column": column,
+            "values": "; ".join(
+                str(value) for value in sorted({value for value, _ in stated}, key=str)
+            ),
+            "cpt_id": cpt_id,
+            "sheets": "; ".join(
+                f"{value} in {_named(state, key, record_id)}" for value, key in stated
+            ),
+            "kept": kept,
+            "why": why,
+        }
+    )
+    row.stated = tuple(stated)
+    return row
 
 
 def conflict(
@@ -404,7 +485,7 @@ def conflict(
     candidates: Sequence[tuple[object, SheetKey]],
     kept: object,
     why: str,
-) -> dict:
+) -> Conflict:
     """Make a row of the report of values that sheets state differently.
 
     Parameters
@@ -427,26 +508,71 @@ def conflict(
 
     Returns
     -------
-    dict
+    Conflict
         The row, by ``CONFLICT_COLUMNS`` of :mod:`geotech_extract.curate.run`:
         the record, the column, the distinct values, the sounding, each
-        value with the sheet that states it, the value kept and why.
+        value with the sheet that states it (the sheet's own, or the one it
+        was given the value by), the value kept and why.
     """
-    return {
-        "record_id": record_id,
-        "source_record_id": state.picture.records[record_id].number,
-        "column": column,
-        "values": "; ".join(
-            str(value) for value in sorted({value for value, _ in candidates}, key=str)
-        ),
-        "cpt_id": cpt_id,
-        "sheets": "; ".join(
-            f"{value} in {_named(state, key, column, record_id)}"
-            for value, key in candidates
-        ),
-        "kept": kept,
-        "why": why,
-    }
+    return _row(
+        state,
+        record_id,
+        cpt_id,
+        column,
+        [(value, _stated_by(state, key, column)) for value, key in candidates],
+        kept,
+        why,
+    )
+
+
+def standing_rows(state: State, rows: Sequence[dict]) -> list[dict]:
+    """Give each row of the report the sounding that stands for its own.
+
+    Parameters
+    ----------
+    state : State
+        What stands, once every pass has ended.
+    rows : Sequence[dict]
+        The rows (:func:`conflict`), in the order they were made.
+
+    Returns
+    -------
+    list[dict]
+        The rows. A row whose sounding was folded since (a copy within its
+        record that a merge then folded into the sounding of another
+        record) is made again for the sounding that stands for it, under
+        its record, with the value that sounding holds as the one kept: the
+        row's own reason where that is the value its row chose, else that
+        the sounding that stands keeps what it states. A row whose sounding
+        stands is made again where its record or its value kept is no
+        longer the row's.
+    """
+    made = []
+    for row in rows:
+        cpt_id = row["cpt_id"]
+        if cpt_id is None:
+            made.append(row)
+            continue
+        stands = (
+            cpt_id if state.standing((CPT, cpt_id)) else state.folded[CPT, cpt_id].into
+        )
+        record_id = state.holder((CPT, stands))
+        kept = state.values_of(state.sounding(stands))[row["column"]]
+        if (stands, record_id, kept) == (cpt_id, row["record_id"], row["kept"]):
+            made.append(row)
+            continue
+        made.append(
+            _row(
+                state,
+                record_id,
+                stands,
+                row["column"],
+                getattr(row, "stated", ()),
+                kept,
+                row["why"] if kept == row["kept"] else KEPT_BY_THE_SOUNDING,
+            )
+        )
+    return made
 
 
 def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> None:

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from geotech_extract.curate import identical, soundings, survivor
+from geotech_extract.curate import identical, soundings, survivor, values
 from geotech_extract.curate.picture import Hole, Record, Sheet
 from geotech_extract.curate.state import State
 from tests.curate.making import (
@@ -572,3 +572,38 @@ def test_a_row_of_what_is_not_merged_names_both_records_and_their_distance() -> 
         "reason": "far",
     }
     assert no_place["distance_m"] is None
+
+
+def test_a_row_of_a_copy_that_a_merge_folds_names_the_sounding_that_stands() -> None:
+    """B chose 0.35 of its own two copies; B's sounding is then folded into A's,
+    which keeps its 1.5: the row is A's sounding's, with the value it holds."""
+    state = State(
+        a_picture(
+            [a_record(A), a_record(B)],
+            [
+                a_sheet(A, "CPT_1.csv", None, 1, predrill_depth_m=1.5),
+                a_sheet(B, "CPT_2_AGS01.xls", "TabulatedData", 2, predrill_depth_m=0.0),
+                a_sheet(B, "CPT_2_RAW01.txt", "0", 3, predrill_depth_m=0.35),
+            ],
+        )
+    )
+    readings = Traces({1: trace(DEPTHS), 2: trace(DEPTHS), 3: trace(DEPTHS)})
+    soundings.consolidate(
+        state,
+        readings,
+        {"near_identical": {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}},
+    )
+    identical.merge(state, readings, "cpt")
+
+    rows = values.standing_rows(state, state.conflicts)
+
+    assert [(row["record_id"], row["cpt_id"], row["kept"]) for row in rows] == [
+        (A, 1, 1.5),
+        (A, 1, 1.5),
+    ]
+    assert rows[0]["sheets"] == (
+        "0.0 in CPT_2_AGS01.xls / TabulatedData of record 2;"
+        " 0.35 in CPT_2_RAW01.txt / 0 of record 2"
+    )
+    assert rows[0]["why"] == values.KEPT_BY_THE_SOUNDING
+    assert rows[1]["values"] == "0.35; 1.5"

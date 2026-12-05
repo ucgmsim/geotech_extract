@@ -307,7 +307,7 @@ def curate(
         report_dir / "borehole_readings_apart.csv": (boreholes.APART_COLUMNS, apart),
         report_dir / "value_conflicts.csv": (
             CONFLICT_COLUMNS,
-            [*state.conflicts, *conflicts],
+            values.standing_rows(state, [*state.conflicts, *conflicts]),
         ),
     }
     for kind, found in compared.items():

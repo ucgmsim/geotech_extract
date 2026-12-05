@@ -1370,7 +1370,13 @@ databases of two builds.
   and its record, state differently: the record, the column, the values,
   the sounding (`cpt_id`; empty where no sounding is given the value),
   each value with the file and the sheet that state it (`sheets`), the
-  value kept (`kept`; empty where none is given) and why (`why`).
+  value kept (`kept`; empty where none is given) and why (`why`). A row's
+  sounding is one that stands, under the record that holds it, and `kept`
+  is the value it holds: where the copies of a record chose a value and a
+  merge then folded their sounding into another record's, their row is of
+  the sounding that stands, with the value it keeps (and, where that is
+  not the one their copies chose, the reason that a sounding keeps what it
+  states); the merge's own row gives the copy's value beside it.
 - The AGS file and the PDF log of a borehole record are two readings of one
   borehole (`merged_test`, rule `AGS and PDF of one borehole`). The borehole
   takes its tests, its soil layers and each of its other parts from the

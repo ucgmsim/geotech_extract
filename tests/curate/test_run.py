@@ -510,6 +510,37 @@ def test_a_sounding_is_given_no_value_of_another_sounding_of_its_record(
     ) == [(0,)]
 
 
+def test_every_row_of_value_conflicts_names_a_sounding_that_stands_and_its_value(
+    extracted: Extracted,
+) -> None:
+    """Record 13 chose 0.35 of its two copies; a merge folds them into 12's sounding,
+    which keeps its 1.5: no row names a sounding the database does not hold."""
+    readings = trace(DEPTHS, 7.0)
+    twelve = extracted.record(12, latitude=-36.0)
+    extracted.sounding(twelve, "CPT_12.csv", None, readings, predrill_depth_m=1.5)
+    extracted.finding(twelve, "CPT_12.csv", None, "predrill depth", 1.5, "stated")
+    thirteen = extracted.record(13, latitude=-35.0)
+    for file, sheet, depth in (
+        ("CPT_13_AGS01.xls", "TabulatedData", 0.0),
+        ("CPT_13_RAW01.txt", "0", 0.35),
+    ):
+        extracted.sounding(thirteen, file, sheet, readings, predrill_depth_m=depth)
+        extracted.finding(thirteen, file, sheet, "predrill depth", depth, "stated")
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    stored = dict(_query(database, "select cpt_id, predrill_depth_m from cpt"))
+    with (extracted.path.parent / "reports" / "value_conflicts.csv").open() as file:
+        rows = [row for row in csv.DictReader(file) if row["cpt_id"]]
+    assert len(rows) == 2
+    assert all(
+        int(row["cpt_id"]) in stored
+        and float(row["kept"]) == stored[int(row["cpt_id"])]
+        for row in rows
+    )
+
+
 def test_the_reports_are_written(extracted: Extracted) -> None:
     _curate(extracted)
     reports = extracted.path.parent / "reports"
