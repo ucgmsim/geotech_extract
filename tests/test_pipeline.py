@@ -2329,7 +2329,7 @@ def test_a_build_with_the_workspace_s_own_registry_named_is_not_held_off(
 
     if first_build:
         assert str(raised.value).startswith(
-            f"a registry of ids is at {spelled}: this is not the first build. "
+            f"a registry of ids is at {spelled}: this is not the first build."
         )
         assert given == []
     else:
@@ -2575,8 +2575,9 @@ def test_a_first_build_refused_for_a_registry_there_makes_nothing(
             workspace, config({"id_registry": str(place)}), first_build=True
         )
 
-    assert str(raised.value).startswith(
-        f"a registry of ids is at {place}: this is not the first build. "
+    # Neither the first build nor a registry made again is a remedy of it.
+    assert str(raised.value) == (
+        f"a registry of ids is at {place}: this is not the first build."
     )
     assert given == []
     assert _under(tmp_path) == before
@@ -3211,7 +3212,8 @@ def test_combine_without_vs30_refuses_the_name_of_the_file_with_them(
 @pytest.mark.parametrize(
     ("refusal", "named", "first"),
     [
-        ("RegistryError", True, False),
+        ("RegistryError", False, False),
+        ("RestorableRegistryError", True, False),
         ("NoRegistryYetError", True, True),
         ("RegistryDisagreesError", False, False),
     ],
@@ -3226,7 +3228,9 @@ def test_only_a_registry_that_a_command_can_mend_is_refused_with_the_command(
     """No command is named where the registry and the database disagree.
 
     The first build is named only where there is neither a registry nor a
-    database: a registry behind its database is no first build.
+    database: a registry behind its database is no first build. Making the
+    registry again is named only where it is a remedy: not for "this is not
+    the first build", nor for a refusal of the numbering itself.
     """
     from geotech_extract.db import assemble
     from geotech_extract.db.registry import RegistryError
@@ -3234,6 +3238,9 @@ def test_only_a_registry_that_a_command_can_mend_is_refused_with_the_command(
     workspace, _ = _extracted(tmp_path)
     kind = {
         "RegistryError": RegistryError,
+        "RestorableRegistryError": getattr(
+            assemble, "RestorableRegistryError", RegistryError
+        ),
         "NoRegistryYetError": getattr(assemble, "NoRegistryYetError", RegistryError),
         "RegistryDisagreesError": assemble.RegistryDisagreesError,
     }[refusal]

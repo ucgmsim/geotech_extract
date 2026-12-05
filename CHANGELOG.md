@@ -533,6 +533,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The hint "To make the registry again from the as-extracted database of
+  the last build: `gex restore-registry`" follows only the refusals of
+  `gex build-db` that making the registry again may mend: no registry (with
+  a database there or not) and a registry behind its database. It followed
+  "this is not the first build" and the refusals of the numbering itself
+  (two readings of one record with one key, an unknown kind, the ids of a
+  kind used up) too, where it cannot apply.
 - The guard of `gex build-db` against a mass retirement takes as the last
   build the one that the registry of ids knows to have come after the
   others, by what it holds and whatever the clocks: a build that last held

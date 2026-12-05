@@ -531,6 +531,8 @@ def test_a_registry_that_is_behind_its_database_stops_the_build(
     with pytest.raises(RegistryError, match="behind") as raised:
         workspace.build("b3")
     assert not isinstance(raised.value, assemble.RegistryDisagreesError)
+    # Making the registry again is a remedy of it.
+    assert isinstance(raised.value, assemble.RestorableRegistryError)
     assert "of the last build made with it" in str(raised.value)
 
     workspace.registry.unlink()
@@ -854,17 +856,23 @@ def test_a_build_refuses_to_number_afresh_beside_an_existing_database(
         "workspace came after it"
     ) in str(raised.value)
     assert not isinstance(raised.value, assemble.NoRegistryYetError)
+    assert isinstance(raised.value, assemble.RestorableRegistryError)
 
 
 def test_only_a_build_without_registry_or_database_may_be_the_first(
     workspace: Workspace,
 ) -> None:
-    with pytest.raises(assemble.NoRegistryYetError, match="first build"):
+    with pytest.raises(assemble.NoRegistryYetError, match="first build") as raised:
         workspace.build("b1", first=False)
+    # The registry of the last build, made again from its database, is one
+    # remedy of it.
+    assert isinstance(raised.value, assemble.RestorableRegistryError)
     workspace.build("b1")
     with pytest.raises(RegistryError, match="not the first build") as raised:
         workspace.build("b2", first=True)
     assert not isinstance(raised.value, assemble.NoRegistryYetError)
+    # Nor is making the registry again a remedy of it.
+    assert not isinstance(raised.value, assemble.RestorableRegistryError)
 
 
 def test_the_registry_restored_from_the_database_is_the_registry(

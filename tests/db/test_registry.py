@@ -290,9 +290,15 @@ def test_a_record_that_is_gone_and_not_replaced_is_a_reading_not_in_the_build(
 
 
 def test_two_readings_with_one_key_stop_the_build(tmp_path: Path) -> None:
+    from geotech_extract.db import assemble
+
     registry = Registry(tmp_path / "ids.db")
-    with pytest.raises(RegistryError, match=r"a\.csv"):
+    with pytest.raises(RegistryError, match=r"a\.csv") as raised:
         registry.number([_trace("a.csv"), _trace("a.csv", fingerprint="f2")], "b1")
+    # No registry made again mends it.
+    assert not isinstance(
+        raised.value, getattr(assemble, "RestorableRegistryError", ())
+    )
 
 
 def test_a_kind_that_does_not_exist_is_refused(tmp_path: Path) -> None:

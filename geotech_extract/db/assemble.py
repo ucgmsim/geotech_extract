@@ -137,7 +137,16 @@ class RegistryDisagreesError(RegistryError):
     """Raised when the registry and a database disagree, and no remedy is safe."""
 
 
-class NoRegistryYetError(RegistryError):
+class RestorableRegistryError(RegistryError):
+    """Raised where making the registry again from a database may mend it.
+
+    The registry is missing, or behind the database: the registry made again
+    from the as-extracted database of the last build made with it is one
+    remedy.
+    """
+
+
+class NoRegistryYetError(RestorableRegistryError):
     """Raised when there is neither a registry nor a database, unless told first.
 
     Of the refusals of the registry, it alone may mean the first build ever.
@@ -261,14 +270,15 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
     NoRegistryYetError
         If there is neither a registry nor a database, and this is not said
         to be the first build.
-    RegistryError
-        If there is a registry and this is said to be the first build; if a
-        database is there without a registry (the words say to make the
+    RestorableRegistryError
+        If a database is there without a registry (the words say to make the
         registry again from the database of the last build made with it).
+    RegistryError
+        If there is a registry and this is said to be the first build.
     """
     if not registry_path.exists():
         if database.exists():
-            raise RegistryError(
+            raise RestorableRegistryError(
                 f"a database is at {database} and no registry of ids at "
                 f"{registry_path}: a build would number every reading afresh. "
                 f"{_REMEDY}"
@@ -386,7 +396,7 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
                 f"builds that the other does not know. {_NOTHING_SAFE}"
             )
         if standing.behind:
-            raise RegistryError(
+            raise RestorableRegistryError(
                 f"the registry of ids at {registry_path} is behind the database at "
                 f"{database}: it does not hold {len(standing.behind)} of the "
                 f"database's ids as the database does (the first: "
