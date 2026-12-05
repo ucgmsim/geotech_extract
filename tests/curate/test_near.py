@@ -1,5 +1,7 @@
 """Records at one place whose readings are near-identical become one record."""
 
+import pytest
+
 from geotech_extract.curate import identical, near
 from geotech_extract.curate.picture import Hole, Record, Sheet
 from geotech_extract.curate.state import State
@@ -441,6 +443,43 @@ def test_a_refused_test_is_compared_by_its_figure_within_the_tolerance() -> None
     refused = [*log[:2], (4.5, "50+", None, None, "reported"), log[3]]
 
     assert _two_holes(log, refused).merged == {}
+
+
+CLOSE = -43.5 + 0.7 / 111_000
+"""About 0.7 m north of the usual place."""
+
+REFUSED_TWICE = [(depth, "50+", None, None, "reported") for depth in (1.5, 3.0)]
+
+
+@pytest.mark.parametrize(
+    ("name", "other_name", "tests"),
+    [
+        (None, None, REFUSED_TWICE),
+        ("Site X", "Site X", REFUSED_TWICE),
+        (None, None, [(1.5, 50.0, None, None), (3.0, 50.0, None, None)]),
+        (None, None, [(1.5, 0.0, None, None), (3.0, 0.0, None, None)]),
+    ],
+)
+def test_logs_whose_paired_tests_all_hold_one_value_are_two_boreholes(
+    name: str | None, other_name: str | None, tests: list[tuple]
+) -> None:
+    """Two holes 0.7 m apart, each refused (or of one count) at 1.5 and 3.0 m: any two
+    holes there could give that, so it is no evidence of one log."""
+    state = _boreholes(
+        [a_record(A, name=name), a_record(B, name=other_name, latitude=CLOSE)],
+        [a_hole(1, A, "PDF"), a_hole(2, B, "PDF")],
+        {1: tests, 2: tests},
+    )
+
+    assert state.merged == {}
+
+
+def test_a_log_of_two_tests_of_two_values_filed_twice_becomes_one_borehole() -> None:
+    """4 blows at 1.5 m and a refusal at 3.0 m, the second filing 0.1 m deeper."""
+    log = [(1.5, 4.0, None, None), (3.0, "50+", None, None, "reported")]
+    deeper = [(round(depth + 0.1, 2), *rest) for depth, *rest in log]
+
+    assert _two_holes(log, deeper).survivor(B) == A
 
 
 def test_a_copy_whose_last_depth_differs_by_rounding_is_folded_across_records() -> None:

@@ -571,7 +571,12 @@ Changes that alter what the package produces or how it is used.
   116582 and 94140 are merged again (one borehole filed twice each), and
   9075 and 9074 (two logs 29 days apart that differ at a refused test) and
   142163 and 142162 (whose reading holds the tests of two holes) are no
-  longer merged. No other merge changes.
+  longer merged. Logs whose paired tests hold one and the same value in
+  every column compared (refusals at 50 at two depths, counts of 0) are
+  not matched, since any two holes side by side could give that: on both,
+  NZGD 196716 (`BH09x`, two tests, a day before) is no longer merged into
+  196715 (`BH09`), whose only pairs were counts of 0 at 1.5 and 3.0 m and
+  whose layers end at other depths. No other merge changes.
 
 - Within a record, a copy of a sounding is folded only into a sounding
   whose readings it matches itself, as well as lying within its depths.

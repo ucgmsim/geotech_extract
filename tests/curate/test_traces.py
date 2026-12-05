@@ -211,3 +211,16 @@ def test_a_channel_one_copy_lacks_is_left_out_as_before() -> None:
         )
         == 0.0
     )
+
+
+def test_logs_whose_pairs_hold_one_value_in_every_column_cannot_be_scored() -> None:
+    """Two refusals at 50 against two: they agree, but on nothing that tells a log."""
+    log = np.array([(1.5, 50.0, NAN, NAN), (3.0, 50.0, NAN, NAN)])
+
+    assert traces.paired_score(log, log.copy()) == math.inf
+
+
+def test_a_column_of_one_value_beside_a_column_of_two_is_scored() -> None:
+    log = np.array([(1.5, 50.0, 20.0, NAN), (3.0, 50.0, 30.0, NAN)])
+
+    assert traces.paired_score(log, log.copy()) == 0.0

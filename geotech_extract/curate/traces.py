@@ -249,7 +249,10 @@ def paired_score(a: np.ndarray, b: np.ndarray) -> float:
     there must be at least two pairs. For each column of numbers, over
     the pairs where both tests hold one (at least two), the root mean
     square difference is divided by the mean size of the values (at least
-    1e-6), and the columns are added up.
+    1e-6), and the columns are added up. Where in every such column the
+    pairs of both logs hold one and the same value (a refusal at 50 at
+    two depths, a count of 0 at two), they agree on nothing that tells
+    one log from another hole beside it: no score is given.
 
     Parameters
     ----------
@@ -264,8 +267,9 @@ def paired_score(a: np.ndarray, b: np.ndarray) -> float:
     float
         The sum over the columns; 0 for two logs that agree. Infinite if
         either log has fewer than two tests with a depth, a test of the
-        shared depths has no partner, fewer than two tests pair, or no
-        column has two pairs that both hold a number.
+        shared depths has no partner, fewer than two tests pair, no
+        column has two pairs that both hold a number, or every such
+        column holds one value only.
     """
     a = a[np.isfinite(a[:, 0])]
     b = b[np.isfinite(b[:, 0])]
@@ -301,16 +305,18 @@ def paired_score(a: np.ndarray, b: np.ndarray) -> float:
         return math.inf
     total = 0.0
     columns_used = 0
+    one_value = True
     for column in range(1, a.shape[1]):
         va = a[[i for i, _ in pairs], column]
         vb = b[[j for _, j in pairs], column]
         both = np.isfinite(va) & np.isfinite(vb)
         if both.sum() < 2:
             continue
+        one_value &= bool(np.unique(np.concatenate([va[both], vb[both]])).size == 1)
         denom = max((np.abs(va[both]).mean() + np.abs(vb[both]).mean()) / 2.0, 1e-6)
         total += float(np.sqrt(np.mean((va[both] - vb[both]) ** 2))) / denom
         columns_used += 1
-    return total if columns_used else math.inf
+    return math.inf if not columns_used or one_value else total
 
 
 def best_paired_score(

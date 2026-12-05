@@ -1449,7 +1449,9 @@ its temporary names goes with the next run, which removes it at its start.
   have its partner, and at least two tests must pair; a refused test takes
   part by the figure its file writes (the 50 of `50+`), as a number within
   the tolerance. The pairs are then scored against `trace_score_max` as two
-  traces are.
+  traces are. Logs whose pairs hold one and the same value in every column
+  compared (refusals at 50 at two depths, counts of 0) are not matched: any
+  two holes side by side could give that.
 - A velocity profile follows its record through a merge, and a copy of a
   profile is folded like a copy of a sounding. Of a profile that a workbook
   and an AGS file both give, the workbook's stands.
