@@ -1302,11 +1302,23 @@ databases of two builds.
   sounding kept (`emptied_channel`).
 - The sheets and files of one record that hold the same sounding are one
   sounding (`merged_test`, rule `same sounding in one record`). The values
-  read beside the trace are chosen among them as they are chosen among the
-  findings of a record: by kind, then the sheet that holds the trace, then
-  the value most sheets hold. A sounding that states none of a value takes
-  the one of its record, where the sheets of the record do not disagree;
-  `reports/curation/value_conflicts.csv` lists where they do.
+  read beside the trace are chosen among them, and among the other sheets
+  of the sounding's file, as they are chosen among the findings of a
+  record: by kind (a level measured, then derived, then stated), a predrill
+  depth that is not 0 before a 0 (a tabulated export writes 0 where nothing
+  was entered, so a copy's depth is taken over a stated 0), a reason before
+  a target depth that was not reached; then the sheet that holds the trace,
+  then the value most sheets hold, then the first sheet. A sounding into
+  which the copy of a merged record is folded (below) keeps what it
+  states, a predrill depth of 0 too, and takes from the copy only a value
+  it states none of. A sounding that states none of a value takes the one
+  of its record, where the sheets of the record do not disagree.
+  `reports/curation/value_conflicts.csv` lists each value that copies of a
+  sounding, or the sheets of a record, state differently: the record, the
+  column, the values, the sounding (`cpt_id`; empty for the sheets of a
+  record), each value with the file and the sheet that state it
+  (`sheets`), the value kept (`kept`; empty where none is given) and why
+  (`why`).
 - The AGS file and the PDF log of a borehole record are two readings of one
   borehole (`merged_test`, rule `AGS and PDF of one borehole`). The borehole
   takes its tests, its soil layers and each of its other parts from the
@@ -1507,7 +1519,10 @@ efficiency read from a PDF log that gave no test and no layer
 (`borehole_count` 1, `hammer_efficiency_percent`), as does one whose CPT
 sheets state values beside no trace; the water level and the predrill
 depth of a dilatometer test are on its row of `dilatometer`, not in the
-summary. The reports of curation are in `reports/curation/`. The summary is
+summary. The reports of curation are in `reports/curation/`;
+`value_conflicts.csv` has, besides the record, the column and the values,
+the sounding (`cpt_id`), each value with its file and sheet (`sheets`), the
+value kept (`kept`) and why (`why`). The summary is
 of the record index the databases were built from: an index made again
 since, whatever records it lists, is refused, as `build_info.catalog` names
 the index of the build by its SHA-256.

@@ -130,6 +130,99 @@ def test_a_better_kind_in_its_cluster_replaces_what_the_sounding_states() -> Non
     assert state.values_of(stands)["measured_gwl_kind"] == "measured"
 
 
+def test_a_predrill_of_0_yields_to_a_copys_depth_and_the_choice_is_listed() -> None:
+    """A tabulated export writes 0.0 by default; a raw file that names a predrill means it.
+
+    The 0 yields by the reader's rule (a depth that is not 0 before a 0),
+    not as a 0 taken for no value; the choice is listed with each value,
+    its sheet, the value kept and why.
+    """
+    stands = a_sheet(A, "CPT_1_AGS01.xls", "TabulatedData", 1, predrill_depth_m=0.0)
+    copy = a_sheet(A, "CPT_1_RAW01.txt", "0", 2, predrill_depth_m=0.35)
+    state = State(a_picture([a_record(A)], [stands, copy]))
+
+    values.of_the_cluster(state, stands, [stands, copy])
+
+    assert state.values_of(stands)["predrill_depth_m"] == 0.35
+    assert state.given[stands.key] == {"predrill_depth_m": (0.35, copy.key)}
+    assert state.conflicts == [
+        {
+            "record_id": A,
+            "source_record_id": "1",
+            "column": "predrill_depth_m",
+            "values": "0.0; 0.35",
+            "cpt_id": 1,
+            "sheets": "0.0 in CPT_1_AGS01.xls / TabulatedData;"
+            " 0.35 in CPT_1_RAW01.txt / 0",
+            "kept": 0.35,
+            "why": "a predrill depth that is not 0 before a 0",
+        }
+    ]
+
+
+def test_a_predrill_of_0_that_no_copy_contradicts_is_kept() -> None:
+    """A stated 0 is a value: it stands where no copy states another."""
+    stands = a_sheet(A, "CPT_1_AGS01.xls", "TabulatedData", 1, predrill_depth_m=0.0)
+    copy = a_sheet(A, "CPT_1_RAW01.txt", "0", 2, cone_area_ratio=0.8)
+    state = State(a_picture([a_record(A)], [stands, copy]))
+
+    values.of_the_cluster(state, stands, [stands, copy])
+
+    assert state.values_of(stands)["predrill_depth_m"] == 0.0
+    assert state.given[stands.key] == {"cone_area_ratio": (0.8, copy.key)}
+    assert state.conflicts == []
+
+
+def test_each_value_the_copies_state_differently_is_listed_with_why_it_was_kept() -> (
+    None
+):
+    stands = a_sheet(
+        A, "a.xls", "Data", 1, measured_gwl_m=2.0, measured_gwl_kind="stated",
+        cone_area_ratio=0.8, assumed_gwl_m=1.5, assumed_gwl_kind="assumed",
+    )  # fmt: skip
+    header = a_sheet(
+        A, "a.xls", "Header", measured_gwl_m=1.7, measured_gwl_kind="measured",
+        cone_area_ratio=0.75, collapse_depth_m=3.0,
+    )  # fmt: skip
+    copy = a_sheet(
+        A, "a.csv", None, 2, assumed_gwl_m=1.2, assumed_gwl_kind="assumed",
+        collapse_depth_m=3.5,
+    )  # fmt: skip
+    state = State(a_picture([a_record(A)], [stands, header, copy]))
+
+    values.of_the_cluster(state, stands, [stands, copy, header])
+
+    assert [
+        (row["column"], row["values"], row["kept"], row["why"])
+        for row in state.conflicts
+    ] == [
+        ("measured_gwl_m", "1.7; 2.0", 1.7,
+         "a measured level before a derived one, and either before a stated one"),
+        ("assumed_gwl_m", "1.2; 1.5", 1.2, "the first sheet in the order of the source"),
+        ("collapse_depth_m", "3.0; 3.5", 3.5, "the sheet of the trace"),
+        ("cone_area_ratio", "0.75; 0.8", 0.8, "the sheet of the trace"),
+    ]  # fmt: skip
+    assert state.conflicts[0]["sheets"] == (
+        "2.0 in a.xls / Data; 1.7 in a.xls / Header"
+    )
+
+
+def test_of_sheets_that_rank_alike_the_value_most_state_is_kept_and_said_so() -> None:
+    stands = a_sheet(A, "a.xls", "Data", 1)
+    sheets = [
+        a_sheet(A, "a.xls", "S1", cone_area_ratio=0.8),
+        a_sheet(A, "a.xls", "S2", cone_area_ratio=0.75),
+        a_sheet(A, "a.xls", "S3", cone_area_ratio=0.75),
+    ]
+    state = State(a_picture([a_record(A)], [stands, *sheets]))
+
+    values.of_the_cluster(state, stands, [stands, *sheets])
+
+    assert [(row["kept"], row["why"]) for row in state.conflicts] == [
+        (0.75, "the value most sheets state")
+    ]
+
+
 def test_a_sounding_without_a_predrill_takes_the_one_its_record_agrees_on() -> None:
     with_one = a_sheet(A, "a.xls", "CPT1", 1, predrill_depth_m=1.2)
     without = a_sheet(A, "a.xls", "CPT2", 2)
@@ -163,6 +256,10 @@ def test_where_the_sheets_differ_nothing_is_filled_and_they_are_listed() -> None
             "source_record_id": "1",
             "column": "predrill_depth_m",
             "values": "1.2; 1.5",
+            "cpt_id": None,
+            "sheets": "1.2 in a.xls / CPT1; 1.5 in a.xls / CPT2",
+            "kept": None,
+            "why": "the sheets of the record differ: no sheet is given the value",
         }
     ]
 

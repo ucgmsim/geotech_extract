@@ -47,9 +47,21 @@ from geotech_extract.logs import say
 from geotech_extract.provenance import utc_now
 from geotech_extract.sql import connect_read_only
 
-CONFLICT_COLUMNS = ("record_id", "source_record_id", "column", "values")
-"""The columns of the report of values that the sheets of a record state
-differently."""
+CONFLICT_COLUMNS = (
+    "record_id",
+    "source_record_id",
+    "column",
+    "values",
+    "cpt_id",
+    "sheets",
+    "kept",
+    "why",
+)
+"""The columns of the report of values that copies of a sounding, or the
+sheets of a record, state differently: the record, the column of ``cpt``,
+the distinct values, the sounding (empty for the sheets of a record), each
+value with the sheet that states it, the value kept (empty where none is
+given) and why."""
 
 _LIKENESS = (
     "spatial_m",
@@ -106,8 +118,9 @@ def curate(
         that a rule keeps apart, and the velocity profiles and dilatometer
         tests that two records hold alike, for which no record is merged), the
         readings of one borehole whose tests lie apart
-        (``borehole_readings_apart.csv``), the values that the sheets of
-        a record state differently (``value_conflicts.csv``), and what
+        (``borehole_readings_apart.csv``), the values that copies of a
+        sounding, or the sheets of a record, state differently, with the
+        one kept and why (``value_conflicts.csv``), and what
         the pass of near-identical readings compared
         (``near_identical_calibration_<kind>.csv``).
     settings : Mapping[str, Any]
@@ -208,7 +221,11 @@ def curate(
     report_dir.mkdir(parents=True, exist_ok=True)
     _report(report_dir / "not_merged.csv", identical.NOT_MERGED_COLUMNS, not_merged)
     _report(report_dir / "borehole_readings_apart.csv", boreholes.APART_COLUMNS, apart)
-    _report(report_dir / "value_conflicts.csv", CONFLICT_COLUMNS, conflicts)
+    _report(
+        report_dir / "value_conflicts.csv",
+        CONFLICT_COLUMNS,
+        [*state.conflicts, *conflicts],
+    )
     for kind, found in compared.items():
         _report(
             report_dir / f"near_identical_calibration_{kind}.csv",

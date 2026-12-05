@@ -250,6 +250,49 @@ def test_a_report_is_written_in_utf_8_whatever_the_locale(tmp_path: Path) -> Non
     assert path.read_bytes().decode("utf-8") == "place\r\n\u014ctautahi\r\n"
 
 
+def test_a_value_copies_of_a_sounding_state_differently_is_in_the_report(
+    extracted: Extracted,
+) -> None:
+    """The workbook's predrill of 0.0 yields to the raw file's 0.35, and it is said."""
+    twelve = extracted.record(12, latitude=-36.0)
+    readings = trace(DEPTHS, 7.0)
+    stands = extracted.sounding(
+        twelve, "CPT_12_AGS01.xls", "TabulatedData", readings, predrill_depth_m=0.0
+    )
+    extracted.finding(
+        twelve, "CPT_12_AGS01.xls", "TabulatedData", "predrill depth", 0.0, "stated"
+    )
+    extracted.sounding(twelve, "CPT_12_RAW01.txt", "0", readings, predrill_depth_m=0.35)
+    raw = extracted.finding(
+        twelve, "CPT_12_RAW01.txt", "0", "predrill depth", 0.35, "stated"
+    )
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert _query(
+        database,
+        "select c.cpt_id, c.predrill_depth_m, v.finding_id from cpt c"
+        " join value_source v on v.test_id = c.cpt_id where c.record_id = "
+        f"{twelve}",
+    ) == [(stands, 0.35, raw)]
+    with (extracted.path.parent / "reports" / "value_conflicts.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    assert rows == [
+        {
+            "record_id": str(twelve),
+            "source_record_id": "12",
+            "column": "predrill_depth_m",
+            "values": "0.0; 0.35",
+            "cpt_id": str(stands),
+            "sheets": "0.0 in CPT_12_AGS01.xls / TabulatedData;"
+            " 0.35 in CPT_12_RAW01.txt / 0",
+            "kept": "0.35",
+            "why": "a predrill depth that is not 0 before a 0",
+        }
+    ]
+
+
 def test_the_reports_are_written(extracted: Extracted) -> None:
     _curate(extracted)
     reports = extracted.path.parent / "reports"

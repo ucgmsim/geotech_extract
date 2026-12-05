@@ -9,13 +9,14 @@ trace, then the value most sheets hold. An assumed or estimated level has
 columns of its own and is never chosen as the groundwater level.
 """
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from geotech_extract.cpt import supplemental, supplemental_choice
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.curate.picture import Sheet, SheetKey, sheet_order
-from geotech_extract.curate.state import State
+from geotech_extract.curate.state import CPT, State
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,27 @@ _GROUPS = (
 )
 """The values beside a sounding, each with the columns that go with it."""
 
+_BY_RANK = {
+    "measured_gwl_m": "a measured level before a derived one, and either before a "
+    "stated one",
+    "assumed_gwl_m": "an estimated level before an assumed one",
+    "predrill_depth_m": "a predrill depth that is not 0 before a 0",
+    "cone_area_ratio": "an area ratio stated by name before the factor of a logging "
+    "program",
+    "termination_class": "a reason before a target depth that was not reached",
+}
+"""Why a value was kept where its finding ranks before the others, by its column."""
+
+OF_THE_TRACE = "the sheet of the trace"
+OF_MOST_SHEETS = "the value most sheets state"
+THE_FIRST = "the first sheet in the order of the source"
+KEPT_BY_THE_SOUNDING = (
+    "a sounding keeps what it states; a copy of another record gives it only what "
+    "it states none of"
+)
+NOT_GIVEN = "the sheets of the record differ: no sheet is given the value"
+"""Why a value was kept, or none given, where sheets state different values."""
+
 
 @dataclass(frozen=True)
 class Chosen:
@@ -114,12 +136,17 @@ class Chosen:
     candidates : list[tuple[object, SheetKey]]
         Every value that a sheet holds, with its sheet, in the order of
         the sheets.
+    why : str
+        Where the sheets hold more than one value: what the value chosen
+        was taken by (its rank, the sheet of the trace, the most sheets,
+        the order of the sheets); else empty.
     """
 
     values: dict[str, object]
     source: SheetKey
     distinct: int
     candidates: list[tuple[object, SheetKey]]
+    why: str = ""
 
 
 def _finding(group: _Group, held: Mapping[str, object]) -> supplemental.Finding:
@@ -176,6 +203,8 @@ def among(
     holds = {str(place): held(sheet) for place, sheet in enumerate(sheets)}
     key_of = {str(place): sheet.key for place, sheet in enumerate(sheets)}
     findings: dict[str, list[supplemental.Finding]] = {place: [] for place in holds}
+    # The findings of each group, by the place of their sheet.
+    of_group: dict[str, dict[str, list[supplemental.Finding]]] = {}
     candidates: dict[str, list[tuple[object, SheetKey]]] = {}
     for place, values in holds.items():
         for group in _GROUPS:
@@ -183,7 +212,9 @@ def among(
                 continue
             if values.get(group.kind or "") in group.never:
                 continue
-            findings[place].append(_finding(group, values))
+            finding = _finding(group, values)
+            findings[place].append(finding)
+            of_group.setdefault(group.value, {})[place] = [finding]
             candidates.setdefault(group.value, []).append(
                 (values[group.value], key_of[place])
             )
@@ -197,13 +228,102 @@ def among(
         if choice is None or group.value not in candidates:
             continue
         source = holds[choice.file]
+        held_by = {place: holds[place][group.value] for place in of_group[group.value]}
         chosen[group.value] = Chosen(
             {column: source.get(column) for column in group.columns},
             key_of[choice.file],
             choice.distinct,
             candidates[group.value],
+            _why(group, of_group[group.value], held_by, choice.file, with_a_trace)
+            if len(set(held_by.values())) > 1
+            else "",
         )
     return chosen
+
+
+def _before(
+    group: _Group,
+    findings: Sequence[supplemental.Finding],
+    others: Sequence[supplemental.Finding],
+) -> bool:
+    """Say whether the findings of one sheet rank before those of another.
+
+    Parameters
+    ----------
+    group : _Group
+        The group of columns the findings are of.
+    findings : Sequence[supplemental.Finding]
+        The findings of one sheet.
+    others : Sequence[supplemental.Finding]
+        Those of another sheet, of another value.
+
+    Returns
+    -------
+    bool
+        Whether :func:`geotech_extract.cpt.supplemental_choice.choose`
+        takes the first sheet's whichever of the two comes first: then its
+        rank is the better, as nothing else tells two sheets apart that
+        hold one value each and neither of which is of the trace.
+    """
+    for in_order in (
+        {"one": findings, "other": others},
+        {"other": others, "one": findings},
+    ):
+        choice = supplemental_choice.choose(in_order)[group.chosen_as]
+        if choice is None or choice.file != "one":
+            return False
+    return True
+
+
+def _why(
+    group: _Group,
+    findings: Mapping[str, Sequence[supplemental.Finding]],
+    held_by: Mapping[str, object],
+    kept: str,
+    with_a_trace: Sequence[str],
+) -> str:
+    """Say what the value of a sheet was chosen by among sheets that differ.
+
+    Parameters
+    ----------
+    group : _Group
+        The group of columns.
+    findings : Mapping[str, Sequence[supplemental.Finding]]
+        The findings of the group, by the place of their sheet.
+    held_by : Mapping[str, object]
+        The value each of those sheets holds, by its place.
+    kept : str
+        The place of the sheet whose value was chosen.
+    with_a_trace : Sequence[str]
+        The places of the sheets with a trace.
+
+    Returns
+    -------
+    str
+        The first step of the rule of the choice that sets the value apart
+        from every other value: its rank (in the words of its column), the
+        sheet of the trace, the most sheets, else the order of the sheets.
+    """
+    value = held_by[kept]
+    alike = [
+        place
+        for place in findings
+        if place != kept
+        and not _before(group, findings[kept], findings[place])
+        and not _before(group, findings[place], findings[kept])
+    ]
+    if all(held_by[place] == value for place in alike):
+        return _BY_RANK[group.value]
+    if kept in with_a_trace:
+        alike = [place for place in alike if place in with_a_trace]
+        if all(held_by[place] == value for place in alike):
+            return OF_THE_TRACE
+    sheets_of = Counter(held_by[place] for place in [kept, *alike])
+    if all(
+        sheets_of[other] < sheets_of[value] for other in sheets_of if other != value
+    ):
+        return OF_MOST_SHEETS
+    return THE_FIRST
 
 
 def _in_source_order(state: State, sheets: Sequence[Sheet]) -> list[Sheet]:
@@ -224,13 +344,98 @@ def _in_source_order(state: State, sheets: Sequence[Sheet]) -> list[Sheet]:
     return sorted(sheets, key=lambda sheet: sheet_order(state.picture.records, sheet))
 
 
+def _named(state: State, key: SheetKey, column: str, record_id: int) -> str:
+    """Name the sheet that states the value a sheet holds.
+
+    Parameters
+    ----------
+    state : State
+        What each sheet was given.
+    key : SheetKey
+        The sheet that holds the value.
+    column : str
+        The column of the value.
+    record_id : int
+        The record of the row that names it.
+
+    Returns
+    -------
+    str
+        The file and the sheet (``file / sheet``; the file alone for a file
+        without sheets) that state the value: the sheet's own, or the one
+        it was given the value by; with the source's number of its record
+        where that is another record.
+    """
+    given = state.given.get(key, {})
+    stated_by = given[column][1] if column in given else key
+    of_record, file, sheet = stated_by
+    named = f"{file} / {sheet}" if sheet else file
+    if of_record != record_id:
+        named += f" of record {state.picture.records[of_record].number}"
+    return named
+
+
+def conflict(
+    state: State,
+    record_id: int,
+    cpt_id: int | None,
+    column: str,
+    candidates: Sequence[tuple[object, SheetKey]],
+    kept: object,
+    why: str,
+) -> dict:
+    """Make a row of the report of values that sheets state differently.
+
+    Parameters
+    ----------
+    state : State
+        What each record and sheet holds.
+    record_id : int
+        The record that holds the sounding, or the sheets.
+    cpt_id : int or None
+        The sounding whose copies state the values; None for a row of the
+        sheets of a record.
+    column : str
+        The column of ``cpt`` the values are of.
+    candidates : Sequence[tuple[object, SheetKey]]
+        Each value with the sheet that holds it, in the order of the sheets.
+    kept : object
+        The value the sounding keeps; None where none is given.
+    why : str
+        Why that value is kept, or none given.
+
+    Returns
+    -------
+    dict
+        The row, by ``CONFLICT_COLUMNS`` of :mod:`geotech_extract.curate.run`:
+        the record, the column, the distinct values, the sounding, each
+        value with the sheet that states it, the value kept and why.
+    """
+    return {
+        "record_id": record_id,
+        "source_record_id": state.picture.records[record_id].number,
+        "column": column,
+        "values": "; ".join(
+            str(value) for value in sorted({value for value, _ in candidates}, key=str)
+        ),
+        "cpt_id": cpt_id,
+        "sheets": "; ".join(
+            f"{value} in {_named(state, key, column, record_id)}"
+            for value, key in candidates
+        ),
+        "kept": kept,
+        "why": why,
+    }
+
+
 def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> None:
     """Give the sheet that stands for a cluster the values chosen among it.
 
     Parameters
     ----------
     state : State
-        What each sheet holds; what the sheet is given is recorded in it.
+        What each sheet holds; what the sheet is given, and each value the
+        sheets of the cluster state differently, is recorded in it.
     stands : Sheet
         The sheet that stands.
     cluster : Sequence[Sheet]
@@ -240,10 +445,29 @@ def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> Non
     -----
     The choice of the cluster stands for the sounding also where its own
     sheet states another value: a measured level of the header sheet takes
-    the place of a stated one of the data sheet.
+    the place of a stated one of the data sheet, and a predrill depth that
+    is not 0 the place of a 0 (a tabulated export writes 0 where nothing
+    was entered). Where the sheets state different values, the choice is
+    recorded with why it was made (``state.conflicts``).
     """
     own = state.values_of(stands)
-    for chosen in among(_in_source_order(state, cluster), state.values_of).values():
+    for column, chosen in among(
+        _in_source_order(state, cluster), state.values_of
+    ).items():
+        if chosen.why:
+            state.conflicts.append(
+                conflict(
+                    state,
+                    stands.record_id
+                    if stands.cpt_id is None
+                    else state.holder((CPT, stands.cpt_id)),
+                    stands.cpt_id,
+                    column,
+                    chosen.candidates,
+                    chosen.values[column],
+                    chosen.why,
+                )
+            )
         if chosen.source == stands.key:
             continue
         if any(own[column] != value for column, value in chosen.values.items()):
@@ -258,8 +482,8 @@ def fill_from(state: State, stands: Sheet, copy: Sheet) -> None:
     Parameters
     ----------
     state : State
-        What each sheet holds; what the sounding is given is recorded in
-        it.
+        What each sheet holds; what the sounding is given, and each value
+        the two state differently, is recorded in it.
     stands : Sheet
         The sounding that stands.
     copy : Sheet
@@ -269,13 +493,26 @@ def fill_from(state: State, stands: Sheet, copy: Sheet) -> None:
     -----
     Two uploads of one sounding can state different values. Which of
     them is right is not for a merge to decide: the sounding that stands
-    keeps what it holds, and only takes a value of a kind it holds none
-    of, with its kind or its words.
+    keeps what it holds, a predrill depth of 0 too, and only takes a value
+    of a kind it holds none of, with its kind or its words. Where the two
+    state different values, that is recorded (``state.conflicts``).
     """
     own = state.values_of(stands)
     for column, chosen in among([copy], state.values_of).items():
         if own[column] is None:
             state.give(stands, chosen.values, chosen.source)
+        elif own[column] != chosen.values[column]:
+            state.conflicts.append(
+                conflict(
+                    state,
+                    state.holder((CPT, stands.cpt_id)),  # ty: ignore[invalid-argument-type]
+                    stands.cpt_id,
+                    column,
+                    [(own[column], stands.key), (chosen.values[column], copy.key)],
+                    own[column],
+                    KEPT_BY_THE_SOUNDING,
+                )
+            )
 
 
 def record_wide(state: State, conflicts: list[dict]) -> None:
@@ -287,9 +524,9 @@ def record_wide(state: State, conflicts: list[dict]) -> None:
         What each record and sheet holds; what a sheet is given is
         recorded in it.
     conflicts : list[dict]
-        Gains a row for each value that the sheets of a record state
-        differently, so that nothing is filled: the record, the column
-        and the values.
+        Gains a row (:func:`conflict`) for each value that the sheets of a
+        record state differently, so that nothing is filled: the record,
+        the column, the values and the sheets that state them.
 
     Notes
     -----
@@ -300,20 +537,22 @@ def record_wide(state: State, conflicts: list[dict]) -> None:
     that the sheets holding one agree on, with its kind or its words as
     :func:`among` chooses them. What a sheet states is never replaced.
     """
-    for record_id, record in state.picture.records.items():
+    for record_id in state.picture.records:
         sheets = state.sheets_of(record_id)
         if len(sheets) < 2:
             continue
         for column, chosen in among(sheets, state.values_of).items():
-            stated = sorted({value for value, _ in chosen.candidates}, key=str)
-            if len(stated) > 1:
+            if len({value for value, _ in chosen.candidates}) > 1:
                 conflicts.append(
-                    {
-                        "record_id": record_id,
-                        "source_record_id": record.number,
-                        "column": column,
-                        "values": "; ".join(str(value) for value in stated),
-                    }
+                    conflict(
+                        state,
+                        record_id,
+                        None,
+                        column,
+                        chosen.candidates,
+                        None,
+                        NOT_GIVEN,
+                    )
                 )
                 continue
             for sheet in sheets:

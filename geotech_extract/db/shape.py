@@ -1844,11 +1844,24 @@ def _meanings() -> dict[tuple[str, str, str], str]:
         ("merged_test", "test_kind"): _KIND_OF_TEST,
         ("merged_test", "rule"): {
             SAME_SOUNDING_IN_ONE_RECORD: "Two files or sheets of one record "
-            "hold the same sounding.",
+            "hold the same sounding. The sounding that stands holds each value "
+            "beside the trace that is chosen among its copies and the other "
+            "sheets of its file as the values of a record are chosen: a level "
+            "measured, then derived, then stated; a predrill depth that is not "
+            "0 before a 0 (a tabulated export writes 0 where nothing was "
+            "entered); a reason before a target depth that was not reached; "
+            "then the value of the sheet of the trace, then the value most "
+            "sheets state, then the first sheet's. Where they state "
+            "different values, reports/curation/value_conflicts.csv gives each "
+            "with its sheet, the one kept and why.",
             AGS_AND_PDF_OF_ONE_BOREHOLE: "The AGS file and the PDF of one "
             "record are readings of the same borehole.",
             SAME_TEST_IN_A_MERGED_RECORD: "The reading is of a record that "
-            "was merged into another, which holds the same test.",
+            "was merged into another, which holds the same test. A sounding "
+            "that stands keeps each value it states, a predrill depth of 0 "
+            "too, and takes from its copy only a value it states none of; "
+            "reports/curation/value_conflicts.csv gives each value the two "
+            "state differently.",
             SAME_PROFILE_IN_ONE_RECORD: "Two files or sheets of one record "
             "hold the same velocity profile.",
             SAME_DILATOMETER_TEST_IN_ONE_RECORD: "Two files or sheets of one "

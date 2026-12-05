@@ -362,6 +362,52 @@ def test_what_the_standing_sounding_states_itself_is_not_replaced_by_the_copys()
     assert state.given[stands.key] == {"collapse_depth_m": (3.5, (B, "CPT_2.csv", ""))}
 
 
+def test_the_values_a_copy_of_a_merged_record_states_differently_are_listed() -> None:
+    """The sounding that stands keeps its own, and the report says so."""
+    state = _cpt(
+        [a_record(A), a_record(B)],
+        [
+            a_sheet(
+                A, "CPT_1.csv", None, 1,
+                assumed_gwl_m=1.0, assumed_gwl_kind="assumed", predrill_depth_m=0.0,
+            ),
+            a_sheet(
+                B, "CPT_2.xls", "TabulatedData", 2,
+                assumed_gwl_m=1.5, assumed_gwl_kind="estimated", predrill_depth_m=7.0,
+                collapse_depth_m=3.5,
+            ),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS)},
+    )  # fmt: skip
+
+    kept = (
+        "a sounding keeps what it states; a copy of another record gives it only"
+        " what it states none of"
+    )
+    assert state.conflicts == [
+        {
+            "record_id": A,
+            "source_record_id": "1",
+            "column": "assumed_gwl_m",
+            "values": "1.0; 1.5",
+            "cpt_id": 1,
+            "sheets": "1.0 in CPT_1.csv; 1.5 in CPT_2.xls / TabulatedData of record 2",
+            "kept": 1.0,
+            "why": kept,
+        },
+        {
+            "record_id": A,
+            "source_record_id": "1",
+            "column": "predrill_depth_m",
+            "values": "0.0; 7.0",
+            "cpt_id": 1,
+            "sheets": "0.0 in CPT_1.csv; 7.0 in CPT_2.xls / TabulatedData of record 2",
+            "kept": 0.0,
+            "why": kept,
+        },
+    ]
+
+
 def test_records_without_a_place_with_the_same_trace_are_merged_without_a_distance() -> (
     None
 ):

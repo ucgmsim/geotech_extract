@@ -137,6 +137,10 @@ class State:
     parts : dict[int, Any]
         For each borehole that stands: where each of its parts is taken
         from (:class:`geotech_extract.curate.boreholes.Parts`).
+    conflicts : list[dict]
+        For each value that copies of a sounding state differently, where
+        one of them is kept: a row of ``value_conflicts.csv``
+        (:func:`geotech_extract.curate.values.conflict`).
     """
 
     def __init__(self, picture: Picture) -> None:
@@ -155,6 +159,7 @@ class State:
         self.rejected_records: dict[int, int] = {}
         self.given: dict[SheetKey, dict[str, tuple[object, SheetKey]]] = {}
         self.parts: dict[int, Any] = {}
+        self.conflicts: list[dict] = []
         self._sheets: dict[int, list[Sheet]] = {}
         # The kinds of which each test is one object with an id of its own:
         # for each, the tests each record holds.

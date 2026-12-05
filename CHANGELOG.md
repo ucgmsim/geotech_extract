@@ -533,6 +533,26 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `reports/curation/value_conflicts.csv` lists every value that copies of
+  one sounding state differently, where one of them is kept: among the
+  copies within a record and the other sheets of the sounding's file, the
+  value chosen for the sounding; between a sounding and the copy of a
+  merged record folded into it, the sounding's own value, which it keeps.
+  It listed only the values that the sheets of a record still state
+  differently after the copies were folded. Four columns are added:
+  `cpt_id` (the sounding; empty for the sheets of a record), `sheets` (each
+  value with the file and the sheet that state it), `kept` (the value
+  kept; empty where none is given) and `why` (the step of the rule that
+  chose it, such as `a predrill depth that is not 0 before a 0`). That is
+  the reader's own rule by which a copy's predrill depth is taken over a
+  stated 0 within a record (a tabulated export writes 0 where nothing was
+  entered), now said in the data dictionary; across a merge the sounding
+  keeps its own 0. No stored value changes. On the build of 3 December the
+  report gains 774 rows: 739 within 727 records and 35 across a merge in
+  26 records (704 predrill depths, 51 assumed and 14 measured levels, 3
+  reasons and 2 area ratios). In 290 of them a sheet states a predrill of
+  0: within a record the 0 is never kept, and across a merge 2 soundings
+  keep their own 0 against the copy's depth.
 - The data dictionary says what `cpt.source_sheet` holds for a sounding read
   from a text file (whatever its name) or from an AGS file: "0", the name
   of the one sheet such a file is read as; it said empty. Of `finding`, it
