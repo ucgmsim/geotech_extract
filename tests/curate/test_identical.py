@@ -575,8 +575,9 @@ def test_a_row_of_what_is_not_merged_names_both_records_and_their_distance() -> 
 
 
 def test_a_row_of_a_copy_that_a_merge_folds_names_the_sounding_that_stands() -> None:
-    """B chose 0.35 of its own two copies; B's sounding is then folded into A's,
-    which keeps its 1.5: the row is A's sounding's, with the value it holds."""
+    """B chose 0.35 of its own two copies (the trace, from 0.4 m, does not contradict
+    it); B's sounding is then folded into A's, which keeps its 1.5: the row is A's
+    sounding's, with the value it holds."""
     state = State(
         a_picture(
             [a_record(A), a_record(B)],
@@ -587,7 +588,8 @@ def test_a_row_of_a_copy_that_a_merge_folds_names_the_sounding_that_stands() -> 
             ],
         )
     )
-    readings = Traces({1: trace(DEPTHS), 2: trace(DEPTHS), 3: trace(DEPTHS)})
+    below = DEPTHS[3:]
+    readings = Traces({1: trace(below), 2: trace(below), 3: trace(below)})
     soundings.consolidate(
         state,
         readings,

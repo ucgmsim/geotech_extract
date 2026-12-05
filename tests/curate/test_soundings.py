@@ -31,7 +31,9 @@ def _run(
     state = State(a_picture([a_record(A)], sheets))
     chosen: list[tuple] = []
 
-    def choose(of: State, stands: Sheet, cluster: Sequence[Sheet]) -> None:
+    def choose(
+        of: State, stands: Sheet, cluster: Sequence[Sheet], trace: object = None
+    ) -> None:
         chosen.append((stands.key[1:], [sheet.key[1:] for sheet in cluster]))
 
     with patch.object(values, "of_the_cluster", choose):

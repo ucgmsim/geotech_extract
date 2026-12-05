@@ -52,7 +52,9 @@ class Choice:
 
 
 def choose(
-    findings: Mapping[str, Sequence[Finding]], trace_files: Collection[str] = ()
+    findings: Mapping[str, Sequence[Finding]],
+    trace_files: Collection[str] = (),
+    rank_of_a_predrill: Callable[[Finding], int | None] | None = None,
 ) -> dict[str, Choice | None]:
     """Choose the values of a record from the findings of its files.
 
@@ -63,6 +65,11 @@ def choose(
         findings of its sheets.
     trace_files : Collection[str], optional
         The files a trace of the record was read from.
+    rank_of_a_predrill : Callable[[Finding], int or None] or None, optional
+        What ranks the findings of the predrill depth, the best 0, in place
+        of the reader's rule: curation's, which judges a depth by the trace
+        (:func:`geotech_extract.curate.predrill.rank_by`). The reader's
+        (a depth before a 0) where None, as the reader itself chooses.
 
     Returns
     -------
@@ -75,11 +82,11 @@ def choose(
         one in a remark, and either before a target depth that was not
         reached; an area ratio that a sheet states by name
         before the factor of a logging program; a predrill depth that is
-        not 0 before a 0. Among findings that rank
-        alike, those of the files of the trace are taken; then the value
-        most files agree on; then the first. Where the files only say why
-        there is no groundwater level, the choice has no value and the kind
-        says why.
+        not 0 before a 0 (or as ``rank_of_a_predrill`` ranks it). Among
+        findings that rank alike, those of the files of the trace are
+        taken; then the value most files agree on; then the first. Where
+        the files only say why there is no groundwater level, the choice has
+        no value and the kind says why.
     """
     of_quantity: dict[str, list[tuple[str, Finding]]] = {}
     for file, found in findings.items():
@@ -104,7 +111,9 @@ def choose(
         partial(_rank_by_kind, (labels.STATED,)),
     )
     chosen[PREDRILL_DEPTH] = _choose(
-        of_quantity.get(PREDRILL_DEPTH, []), trace_files, _rank_of_a_predrill
+        of_quantity.get(PREDRILL_DEPTH, []),
+        trace_files,
+        rank_of_a_predrill or _rank_of_a_predrill,
     )
     chosen[CONE_AREA_RATIO] = _choose(
         of_quantity.get(CONE_AREA_RATIO, []), trace_files, _rank_of_a_ratio
@@ -168,9 +177,10 @@ def _rank_of_a_predrill(finding: Finding) -> int | None:
     Returns
     -------
     int or None
-        0 for a depth, 1 for a 0: a field holds 0 before anything is
-        entered, so that where another finding of the record states a
-        depth, the 0 was not entered. None for a finding without a value.
+        0 for a depth, 1 for a 0: the reader has no trace to judge a depth
+        by. Curation chooses again by the trace of the sounding
+        (:mod:`geotech_extract.curate.predrill`). None for a finding without
+        a value.
     """
     if finding.value is None:
         return None

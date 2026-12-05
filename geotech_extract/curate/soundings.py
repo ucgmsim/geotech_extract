@@ -325,7 +325,12 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
                 covered.append(sheet)
             if not covered:
                 continue
-            values.of_the_cluster(state, stands, [stands, *covered])
+            values.of_the_cluster(
+                state,
+                stands,
+                [stands, *covered],
+                None if stands.cpt_id is None else readings.trace(stands.cpt_id),
+            )
             for sheet in covered:
                 if sheet.cpt_id is None:
                     state.drop_sheet(sheet.key)

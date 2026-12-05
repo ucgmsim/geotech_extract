@@ -6,15 +6,20 @@ them is chosen as the reader of the values chooses among the findings of a
 record (:func:`geotech_extract.cpt.supplemental_choice.choose`): the better kind
 first (a measured level before a stated one), then the sheet that has the
 trace, then the value most sheets hold. An assumed or estimated level has
-columns of its own and is never chosen as the groundwater level.
+columns of its own and is never chosen as the groundwater level. A predrill
+depth is ranked by the trace of the sounding where there is one
+(:mod:`geotech_extract.curate.predrill`).
 """
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+import numpy as np
+
 from geotech_extract.cpt import supplemental, supplemental_choice
 from geotech_extract.cpt import supplemental_labels as labels
+from geotech_extract.curate import predrill
 from geotech_extract.curate.picture import Sheet, SheetKey, sheet_order
 from geotech_extract.curate.state import CPT, State
 
@@ -109,6 +114,14 @@ _BY_RANK = {
 }
 """Why a value was kept where its finding ranks before the others, by its column."""
 
+BY_THE_TRACE = (
+    "a predrill depth that the trace does not contradict before a 0, and a 0 "
+    "before a depth that it contradicts: the trace reads firm ground above it, "
+    "or ends above it"
+)
+"""Why a predrill depth was kept where it ranks before a depth that the
+sounding's trace contradicts (:func:`geotech_extract.curate.predrill.contradiction`)."""
+
 OF_THE_TRACE = "the sheet of the trace"
 OF_MOST_SHEETS = "the value most sheets state"
 THE_FIRST = "the first sheet in the order of the source"
@@ -191,6 +204,7 @@ def among(
     sheets: Sequence[Sheet],
     held: Callable[[Sheet], Mapping[str, object]],
     labels: Callable[[Sheet], Mapping[str, Sequence[str]]] | None = None,
+    trace: np.ndarray | None = None,
 ) -> dict[str, Chosen]:
     """Choose each value beside a sounding among sheets.
 
@@ -204,6 +218,12 @@ def among(
     labels : Callable[[Sheet], Mapping[str, Sequence[str]]] or None, optional
         What gives the labels of the findings that hold those values
         (``State.labels_of``); None where the sheets have none.
+    trace : np.ndarray or None, optional
+        The readings of the sounding the values are chosen for: a predrill
+        depth is then ranked by them
+        (:func:`geotech_extract.curate.predrill.rank_by`): a depth they do
+        not contradict, then a 0, then a depth they contradict. None for
+        the reader's rank, a depth before a 0.
 
     Returns
     -------
@@ -214,9 +234,11 @@ def among(
         values as a finding under each label of the findings that hold it,
         so that the value ranks as the reader ranks the best of them (an
         area ratio stated by name before a program's factor, a reason under
-        a label of its own before one in a remark). A level of an assumed
-        kind among the measured ones is no value and is not counted.
+        a label of its own before one in a remark), and a predrill depth by
+        the trace. A level of an assumed kind among the measured ones is no
+        value and is not counted.
     """
+    rank = None if trace is None else predrill.rank_by(trace)
     holds = {str(place): held(sheet) for place, sheet in enumerate(sheets)}
     key_of = {str(place): sheet.key for place, sheet in enumerate(sheets)}
     findings: dict[str, list[supplemental.Finding]] = {place: [] for place in holds}
@@ -242,7 +264,7 @@ def among(
     with_a_trace = [
         str(place) for place, sheet in enumerate(sheets) if sheet.cpt_id is not None
     ]
-    choices = supplemental_choice.choose(findings, with_a_trace)
+    choices = supplemental_choice.choose(findings, with_a_trace, rank)
     chosen = {}
     for group in _GROUPS:
         choice = choices[group.chosen_as]
@@ -255,7 +277,9 @@ def among(
             key_of[choice.file],
             choice.distinct,
             candidates[group.value],
-            _why(group, of_group[group.value], held_by, choice.file, with_a_trace)
+            _why(
+                group, of_group[group.value], held_by, choice.file, with_a_trace, trace
+            )
             if len(set(held_by.values())) > 1
             else "",
         )
@@ -266,6 +290,7 @@ def _before(
     group: _Group,
     findings: Sequence[supplemental.Finding],
     others: Sequence[supplemental.Finding],
+    rank: Callable[[supplemental.Finding], int | None] | None = None,
 ) -> bool:
     """Say whether the findings of one sheet rank before those of another.
 
@@ -277,6 +302,9 @@ def _before(
         The findings of one sheet.
     others : Sequence[supplemental.Finding]
         Those of another sheet, of another value.
+    rank : Callable[[supplemental.Finding], int or None] or None, optional
+        What ranks a predrill depth (:func:`among`); None for the reader's
+        rank.
 
     Returns
     -------
@@ -290,7 +318,7 @@ def _before(
         {"one": findings, "other": others},
         {"other": others, "one": findings},
     ):
-        choice = supplemental_choice.choose(in_order)[group.chosen_as]
+        choice = supplemental_choice.choose(in_order, (), rank)[group.chosen_as]
         if choice is None or choice.file != "one":
             return False
     return True
@@ -302,6 +330,7 @@ def _why(
     held_by: Mapping[str, object],
     kept: str,
     with_a_trace: Sequence[str],
+    trace: np.ndarray | None = None,
 ) -> str:
     """Say what the value of a sheet was chosen by among sheets that differ.
 
@@ -317,23 +346,33 @@ def _why(
         The place of the sheet whose value was chosen.
     with_a_trace : Sequence[str]
         The places of the sheets with a trace.
+    trace : np.ndarray or None, optional
+        The readings a predrill depth is ranked by (:func:`among`).
 
     Returns
     -------
     str
         The first step of the rule of the choice that sets the value apart
-        from every other value: its rank (in the words of its column), the
-        sheet of the trace, the most sheets, else the order of the sheets.
+        from every other value: its rank (in the words of its column; of a
+        predrill depth where the trace contradicts one of the depths,
+        ``BY_THE_TRACE``), the sheet of the trace, the most sheets, else
+        the order of the sheets.
     """
     value = held_by[kept]
+    rank = None if trace is None else predrill.rank_by(trace)
     alike = [
         place
         for place in findings
         if place != kept
-        and not _before(group, findings[kept], findings[place])
-        and not _before(group, findings[place], findings[kept])
+        and not _before(group, findings[kept], findings[place], rank)
+        and not _before(group, findings[place], findings[kept], rank)
     ]
     if all(held_by[place] == value for place in alike):
+        if group.value == "predrill_depth_m" and any(
+            predrill.contradiction(float(depth), trace)  # ty: ignore[invalid-argument-type]
+            for depth in held_by.values()
+        ):
+            return BY_THE_TRACE
         return _BY_RANK[group.value]
     if kept in with_a_trace:
         alike = [place for place in alike if place in with_a_trace]
@@ -575,7 +614,12 @@ def standing_rows(state: State, rows: Sequence[dict]) -> list[dict]:
     return made
 
 
-def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> None:
+def of_the_cluster(
+    state: State,
+    stands: Sheet,
+    cluster: Sequence[Sheet],
+    trace: np.ndarray | None = None,
+) -> None:
     """Give the sheet that stands for a cluster the values chosen among it.
 
     Parameters
@@ -587,19 +631,23 @@ def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> Non
         The sheet that stands.
     cluster : Sequence[Sheet]
         It and the sheets that are folded into it.
+    trace : np.ndarray or None, optional
+        The readings of the sounding that stands, which a predrill depth is
+        ranked by (:func:`among`); None for none.
 
     Notes
     -----
     The choice of the cluster stands for the sounding also where its own
     sheet states another value: a measured level of the header sheet takes
     the place of a stated one of the data sheet, and a predrill depth that
-    is not 0 the place of a 0 (the reader's rank). Where the sheets state
-    different values, the choice is recorded with why it was made
-    (``state.conflicts``).
+    the trace does not contradict the place of a 0, a 0 the place of a
+    depth that it contradicts (:mod:`geotech_extract.curate.predrill`).
+    Where the sheets state different values, the choice is recorded with
+    why it was made (``state.conflicts``).
     """
     own = state.values_of(stands)
     for column, chosen in among(
-        _in_source_order(state, cluster), state.values_of, state.labels_of
+        _in_source_order(state, cluster), state.values_of, state.labels_of, trace
     ).items():
         if chosen.why:
             state.conflicts.append(
@@ -621,6 +669,73 @@ def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> Non
             # The value with its kind or its words, also where only one of
             # them differs: the whole of it is the other sheet's from now on.
             state.give(stands, chosen.values, chosen.source)
+
+
+def predrill_by_the_trace(
+    state: State,
+    found: Mapping[SheetKey, Sequence[supplemental.Finding]],
+    trace_of: Callable[[int], np.ndarray],
+) -> None:
+    """Choose again, by a trace, the predrill depth of a sheet among its findings.
+
+    Parameters
+    ----------
+    state : State
+        What each sheet holds; what a sheet is given, and each choice that
+        differs from what the sheet holds as extracted, is recorded in it.
+    found : Mapping[SheetKey, Sequence[supplemental.Finding]]
+        The findings of the predrill depth of each sheet
+        (:func:`geotech_extract.curate.picture.findings_of_sheets`).
+    trace_of : Callable[[int], np.ndarray]
+        What gives the readings of a sounding.
+
+    Notes
+    -----
+    The reader chose a sheet's value among its own findings with no trace:
+    a depth before a 0. Where a sheet states more than one value, curation
+    ranks them by a trace (:func:`geotech_extract.curate.predrill.rank_by`):
+    the sheet's own; for a sheet of values, that of the first sounding of
+    its file, else that of its record's only sounding. A sheet with no
+    trace to judge by keeps the reader's choice. Where the choice differs,
+    the sheet holds it from now on, as stated by itself, and the change is
+    recorded with the values the sheet states (``state.conflicts``).
+    """
+    first_of_file: dict[tuple[int, str], int] = {}
+    traced: dict[int, list[int]] = {}
+    for sheet in state.picture.sheets:
+        if sheet.cpt_id is not None:
+            first_of_file.setdefault((sheet.record_id, sheet.source_file), sheet.cpt_id)
+            traced.setdefault(sheet.record_id, []).append(sheet.cpt_id)
+    for sheet in state.picture.sheets:
+        findings = found.get(sheet.key, ())
+        stated = list(dict.fromkeys(f.value for f in findings if f.value is not None))
+        if len(stated) < 2:
+            continue
+        judged_by = sheet.cpt_id
+        if judged_by is None:
+            judged_by = first_of_file.get((sheet.record_id, sheet.source_file))
+        if judged_by is None and len(traced.get(sheet.record_id, ())) == 1:
+            judged_by = traced[sheet.record_id][0]
+        if judged_by is None:
+            continue
+        choice = supplemental_choice.choose(
+            {sheet.source_file: findings}, (), predrill.rank_by(trace_of(judged_by))
+        )[supplemental.PREDRILL_DEPTH]
+        value = None if choice is None else choice.value
+        if value == state.values_of(sheet)["predrill_depth_m"]:
+            continue
+        state.give(sheet, {"predrill_depth_m": value}, sheet.key)
+        state.conflicts.append(
+            conflict(
+                state,
+                sheet.record_id,
+                sheet.cpt_id,
+                "predrill_depth_m",
+                [(depth, sheet.key) for depth in stated],
+                value,
+                BY_THE_TRACE,
+            )
+        )
 
 
 def fill_from(state: State, stands: Sheet, copy: Sheet) -> None:

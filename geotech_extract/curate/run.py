@@ -346,6 +346,11 @@ def curate(
             f" {len(state.emptied)} pore pressures held empty"
         )
         readings = picture.Readings(connection, state.emptied)
+        values.predrill_by_the_trace(
+            state,
+            picture.findings_of_sheets(connection, shape.PREDRILL_DEPTH),
+            readings.trace,
+        )
         soundings.consolidate(state, readings, settings)
         say(f"within records: {len(state.folded)} soundings folded")
         for kind, rules in (

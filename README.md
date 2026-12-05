@@ -1373,10 +1373,8 @@ its temporary names goes with the next run, which removes it at its start.
   read beside the trace are chosen among them, and among the other sheets
   of the sounding's file, as they are chosen among the findings of a
   record: by kind (a level measured, then derived, then stated), a predrill
-  depth that is not 0 before a 0 (so that a copy's depth is taken over a
-  stated 0; this rule is under review, as some depths so taken are not
-  borne out by their traces, and `value_conflicts.csv` lists every such
-  choice), an area ratio
+  depth that the sounding's trace does not contradict, then a 0, then a
+  depth that the trace contradicts (below), an area ratio
   stated by name before the factor of a logging program, a reason under a
   label of its own before one in a remark and either before a target depth
   that was not reached (each value ranked by the labels of the findings
@@ -1394,7 +1392,21 @@ its temporary names goes with the next run, which removes it at its start.
   and an area ratio belong to one push. But the pass within a record
   weighs the sheets of values of a file with the first sounding of that
   file, also where the file holds other soundings, so that such a sheet
-  gives its values to the first of them: that is an open question. `reports/curation/value_conflicts.csv`
+  gives its values to the first of them: that is an open question.
+  A sounding's trace contradicts a stated predrill depth where at least
+  half of its readings more than 0.1 m above the depth (of those with a
+  cone resistance) read more than 1 MPa, firm ground where a hole should
+  be, or where its last reading lies more than 0.1 m above the depth. A
+  trace with no reading above the depth, with weak or little resistance
+  above it (an open hole, loose fill), or with no cone resistance there,
+  does not contradict it. A sheet that itself states a 0 and a depth is
+  judged by its own trace, and a sheet of values by the first sounding of
+  its file, else by its record's only sounding; with no trace to judge by,
+  a depth is taken before a 0. The rule drops no depth: a contradicted
+  depth that nothing else is stated beside is kept. The reader of the
+  values still takes a depth before a 0, as it has no trace when it
+  chooses: `as_extracted.db` holds its choice, and curation chooses again
+  with the trace. `reports/curation/value_conflicts.csv`
   lists each value that copies of a sounding, or the sheets of a sounding
   and its record, state differently: the record, the column, the values,
   the sounding (`cpt_id`; empty where no sounding is given the value),

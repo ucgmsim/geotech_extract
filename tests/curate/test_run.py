@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from geotech_extract.config import load_defaults
-from geotech_extract.curate import run
+from geotech_extract.curate import run, values
 from geotech_extract.db import schema
 from geotech_extract.parameters import curation_parameters
 from tests.curate.making import DEPTHS, Extracted, trace
@@ -255,9 +255,10 @@ def test_a_report_is_written_in_utf_8_whatever_the_locale(tmp_path: Path) -> Non
 def test_a_value_copies_of_a_sounding_state_differently_is_in_the_report(
     extracted: Extracted,
 ) -> None:
-    """The workbook's predrill of 0.0 yields to the raw file's 0.35, and it is said."""
+    """The workbook's predrill of 0.0 yields to the raw file's 0.35, which the trace
+    (from 0.4 m) does not contradict, and it is said."""
     twelve = extracted.record(12, latitude=-36.0)
-    readings = trace(DEPTHS, 7.0)
+    readings = trace(DEPTHS[3:], 7.0)
     stands = extracted.sounding(
         twelve, "CPT_12_AGS01.xls", "TabulatedData", readings, predrill_depth_m=0.0
     )
@@ -292,6 +293,78 @@ def test_a_value_copies_of_a_sounding_state_differently_is_in_the_report(
             "kept": "0.35",
             "why": "a predrill depth that is not 0 before a 0",
         }
+    ]
+
+
+def _report_rows(extracted: Extracted) -> list[dict]:
+    with (extracted.path.parent / "reports" / "value_conflicts.csv").open() as file:
+        return list(csv.DictReader(file))
+
+
+def test_a_sheet_stating_a_0_and_a_depth_its_trace_contradicts_holds_the_0(
+    extracted: Extracted,
+) -> None:
+    """The reader took the depth; curation takes the 0 by the trace, which reads
+    firm ground from the surface, and says so."""
+    twelve = extracted.record(12, latitude=-36.0)
+    cpt = extracted.sounding(
+        twelve, "CPT_12.xls", "Data", trace(DEPTHS, 7.0), predrill_depth_m=1.5
+    )
+    zero = extracted.finding(
+        twelve, "CPT_12.xls", "Data", "predrill depth", 0.0, "stated", label="pre-drill"
+    )
+    extracted.finding(
+        twelve, "CPT_12.xls", "Data", "predrill depth", 1.5, "stated", label="predrill"
+    )
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert _query(
+        database,
+        "select c.predrill_depth_m, v.finding_id from cpt c join value_source v"
+        f" on v.test_id = c.cpt_id where c.cpt_id = {cpt}",
+    ) == [(0.0, zero)]
+    assert [
+        (row["cpt_id"], row["values"], row["kept"], row["why"])
+        for row in _report_rows(extracted)
+    ] == [(str(cpt), "0.0; 1.5", "0.0", values.BY_THE_TRACE)]
+
+
+def test_a_sheet_of_values_is_judged_by_the_first_sounding_of_its_file(
+    extracted: Extracted,
+) -> None:
+    """The header sheet states a 0 and a depth; the file's trace reads firm ground."""
+    twelve = extracted.record(12, latitude=-36.0)
+    cpt = extracted.sounding(twelve, "CPT_12.xls", "Data", trace(DEPTHS, 7.0))
+    for value, label in ((0.0, "pre-drill"), (1.5, "predrill")):
+        extracted.finding(
+            twelve,
+            "CPT_12.xls",
+            "Header",
+            "predrill depth",
+            value,
+            "stated",
+            label=label,
+        )
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert _query(
+        database, f"select predrill_depth_m from cpt where cpt_id = {cpt}"
+    ) == [(0.0,)]
+    # The row of a sheet of values names no sounding, as one of a record's sheets.
+    assert [
+        (row["cpt_id"], row["sheets"], row["kept"], row["why"])
+        for row in _report_rows(extracted)
+    ] == [
+        (
+            "",
+            "0.0 in CPT_12.xls / Header; 1.5 in CPT_12.xls / Header",
+            "0.0",
+            values.BY_THE_TRACE,
+        )
     ]
 
 

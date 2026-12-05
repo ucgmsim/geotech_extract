@@ -515,29 +515,7 @@ def read_sheets(
         )
     ]
     with_a_trace = {sheet.key for sheet in sheets}
-    found: dict[SheetKey, list[supplemental.Finding]] = {}
-    for record_id, file, sheet, quantity, *rest in connection.execute(
-        "SELECT record_id, source_file, source_sheet, quantity, value, kind,"
-        " label_as_written, value_as_written, label_row, label_column, note"
-        " FROM finding WHERE test_kind = ? ORDER BY finding_id",
-        (shape.CPT,),
-    ):
-        # In the form the soundings have their sheets in, as the loader of
-        # the findings joins the two.
-        key = (record_id, file, as_stored(sheet) if sheet else "")
-        value, kind, label, written, row, column, note = rest
-        found.setdefault(key, []).append(
-            supplemental.Finding(
-                _OF_THE_READER[quantity],
-                value,
-                kind,
-                label or "",
-                written or "",
-                row or 0,
-                column or 0,
-                note or "",
-            )
-        )
+    found = findings_of_sheets(connection)
     sheets = [
         replace(sheet, labels=_labels_of(sheet.values, found.get(sheet.key, ())))
         for sheet in sheets
@@ -560,6 +538,51 @@ def read_sheets(
             )
     sheets.sort(key=lambda sheet: sheet_order(records, sheet))
     return sheets
+
+
+def findings_of_sheets(
+    connection: sqlite3.Connection, quantity: str | None = None
+) -> dict[SheetKey, list[supplemental.Finding]]:
+    """Read the findings of the soundings' records, by the sheets that hold them.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        A connection to the database.
+    quantity : str or None, optional
+        The quantity of the findings, as the database names it
+        (``shape.PREDRILL_DEPTH``); every quantity if None.
+
+    Returns
+    -------
+    dict[SheetKey, list[supplemental.Finding]]
+        The findings of each sheet as the reader made them, in the order
+        they were read; the sheet named in the form the soundings have
+        their sheets in, as the loader of the findings joins the two.
+    """
+    found: dict[SheetKey, list[supplemental.Finding]] = {}
+    for record_id, file, sheet, of, *rest in connection.execute(
+        "SELECT record_id, source_file, source_sheet, quantity, value, kind,"
+        " label_as_written, value_as_written, label_row, label_column, note"
+        " FROM finding WHERE test_kind = ? AND (? IS NULL OR quantity = ?)"
+        " ORDER BY finding_id",
+        (shape.CPT, quantity, quantity),
+    ):
+        key = (record_id, file, as_stored(sheet) if sheet else "")
+        value, kind, label, written, row, column, note = rest
+        found.setdefault(key, []).append(
+            supplemental.Finding(
+                _OF_THE_READER[of],
+                value,
+                kind,
+                label or "",
+                written or "",
+                row or 0,
+                column or 0,
+                note or "",
+            )
+        )
+    return found
 
 
 def _labels_of(

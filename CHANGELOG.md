@@ -838,6 +838,32 @@ Changes that alter what the package produces or how it is used.
   predrill depths of 0, a measured level and reasons: 10 soundings change
   their values), and the scores in the evidence of 5 near-identical merges
   change.
+- Curation ranks a stated predrill depth by the trace of its sounding: a 0
+  yields only to a depth the trace does not contradict. A trace
+  contradicts a depth where at least half of its readings more than 0.1 m
+  above the depth (of those with a cone resistance) read more than 1 MPa,
+  firm ground where a hole should be, or where its last reading lies more
+  than 0.1 m above the depth. A 0 stated beside such a depth is taken
+  before it, and of two depths the one the trace does not contradict. A
+  depth was taken before a 0 on the reasoning that a field holds 0 before
+  anything is entered; but where the logger's raw file states 0 and the
+  tabulated export a depth, the trace above that depth reads ground pushed
+  from the surface, and where the logger itself states the depth, an open
+  hole. A contradicted depth that nothing else is stated beside is kept. A
+  sheet that states a 0 and a depth itself is judged by its own trace, and
+  a sheet of values by the first sounding of its file, else by its
+  record's only sounding. The reader of the values, which has no trace,
+  still takes a depth before a 0: `as_extracted.db` is as it was. On the
+  build of 3 December and on this version's readings alike, 137 soundings
+  change their predrill depth: 109 contradicted depths and 11 that the
+  trace ends above become 0, and 17 become another depth stated for them
+  that the trace does not contradict. No depth becomes nothing and nothing
+  else stored changes. `reports/curation/value_conflicts.csv` gives each
+  such choice, with the reason `a predrill depth that the trace does not
+  contradict before a 0, and a 0 before a depth that it contradicts: the
+  trace reads firm ground above it, or ends above it`: 12 rows are added
+  for sheets whose own values are chosen again, and 140 rows change the
+  value kept or the reason.
 - `reports/curation/value_conflicts.csv` lists every value that copies of
   one sounding state differently, where one of them is kept: among the
   copies within a record and the other sheets of the sounding's file, the
@@ -850,14 +876,15 @@ Changes that alter what the package produces or how it is used.
   kept; empty where none is given) and `why` (the step of the rule that
   chose it, such as `a predrill depth that is not 0 before a 0`). That is
   the reader's own rule by which a copy's predrill depth is taken over a
-  stated 0 within a record, now said in the data dictionary; across a merge
-  the sounding keeps its own 0. The rule is under review: some depths so
-  taken are not borne out by their traces. No stored value changes. On the build of 3 December the
+  stated 0 within a record, now said in the data dictionary, where the
+  trace does not contradict the depth (the entry on the predrill depth
+  above); across a merge the sounding keeps its own 0. No stored value
+  changes. On the build of 3 December, before the rule of the trace, the
   report gains 774 rows: 739 within 727 records and 35 across a merge in
   26 records (704 predrill depths, 51 assumed and 14 measured levels, 3
   reasons and 2 area ratios). In 290 of them a sheet states a predrill of
-  0: within a record the 0 is never kept, and across a merge 2 soundings
-  keep their own 0 against the copy's depth.
+  0: within a record the 0 was then never kept, and across a merge 2
+  soundings keep their own 0 against the copy's depth.
 - The data dictionary says what `cpt.source_sheet` holds for a sounding read
   from a text file (whatever its name) or from an AGS file: "0", the name
   of the one sheet such a file is read as; it said empty. Of `finding`, it
