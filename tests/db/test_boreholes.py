@@ -603,6 +603,11 @@ def test_a_main_drive_whose_reported_result_gives_a_length_short_of_it_stopped_s
          "6", "9", "11", "11", "14", "14", *lengths),
         ("9.00", "0", "1", "1", "", "N=1 /0 mm",
          "0", "0", "1", "0", "0", "0", *lengths),
+        # A length short of an increment that is also the blows of the last
+        # increment, which the main drive could still take (35 before it):
+        # the last increment went that length.
+        ("10.50", "", "", "", "", "8,12,15,15 for 15mm",
+         "5", "6", "8", "12", "15", "15", *("",) * 6),
     )  # fmt: skip
 
     assert _stored_spt_tests(workspace, tmp_path, tests) == [
@@ -612,6 +617,7 @@ def test_a_main_drive_whose_reported_result_gives_a_length_short_of_it_stopped_s
         (6.0, None, "in the main drive", 100, 230.0),
         (7.5, 50, None, 50, 300.0),
         (9.0, 1, None, 1, 300.0),
+        (10.5, None, "in the main drive", 50, 240.0),
     ]
 
 

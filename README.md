@@ -455,7 +455,9 @@ read as complete, stopped short where the reported result gives a length
 short of an increment (above 0 and below 75 mm: the last increment went
 that far), short of a whole test (above 300 and below 450 mm), or a length
 written also in the last cell of the blows (that cell is the length of the
-increment before it); and it was refused (`reported`) where its blows are
+increment before it, where it cannot be the last increment's blows, the
+main drive having taken 50 blows before it, or neither length above
+fits); and it was refused (`reported`) where its blows are
 exactly 50 and the reported result puts the count above 50 with a `>`
 (`N > 50`). Where the blows of such a drive are fewer than 50 and the
 reported result says 50 or more (`N > 50`, `N=50+`) or names a bouncing,

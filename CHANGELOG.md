@@ -1085,7 +1085,10 @@ Changes that alter what the package produces or how it is used.
   short of an increment (above 0 and below 75 mm, the last increment's), of
   a whole test (above 300 and below 450 mm), or one that the file also
   writes in the last cell of the blows (the length of the increment before
-  it, the cell no blows). It has no `n_value`, the blows and the length of
+  it, the cell no blows, where the cell cannot be the last increment's
+  blows, the main drive having taken the 50 blows that stop a test before
+  it, or neither length above fits: a last increment of 15 blows "for 15mm"
+  went 15 mm). It has no `n_value`, the blows and the length of
   its main drive as the row gives them, and its refusal by the rule of
   every main drive stopped short; it had the blows of the increments as its
   N value. On the mirror's AGS files 5 tests: 9405 at 1.5 m (N 44, now 44

@@ -609,14 +609,16 @@ def short_by_a_stated_length(
     figure in all six columns) is read as a complete main drive. Its
     reported result may give a length that says otherwise:
 
-    - a length that the file also writes in the last cell of the blows
-      ("12,17,21 for 65mm" beside a sixth cell of 65): that cell is no
-      blows, and the increment before it went that length;
     - a length short of an increment, above 0 and below 75 mm ("6 for
       20mm"): the last increment went that length;
     - a length short of a whole test, above 300 and below 450 mm ("100 for
       380 mm"): the test went that length, and its main drive that less the
-      150 mm of the seating drive.
+      150 mm of the seating drive;
+    - a length that the file also writes in the last cell of the blows
+      ("12,17,21 for 65mm" beside a sixth cell of 65), where no other of
+      these readings fits or the cell cannot be the last increment's blows
+      (the main drive had taken the 50 blows that stop a test before it):
+      that cell is no blows, and the increment before it went that length.
 
     Parameters
     ----------
@@ -642,14 +644,20 @@ def short_by_a_stated_length(
         return None
     stated = [float(length) for length in _STATED_LENGTH.findall(str(reported))]
     usual, last = _USUAL_INCREMENT_MM, counts[-1] or 0
-    if last > 0 and last in stated:
-        return Drive(round(drive.main_blows - last), 2 * usual + last, None, SHORT)
     short_of_an_increment = [length for length in stated if 0 < length < usual]
+    whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM
+    short_of_a_test = [x for x in stated if _MAIN_DRIVE_MM < x < whole_test]
+    blows_before_the_last = drive.main_blows - last
+    can_be_blows = blows_before_the_last < BLOWS_OF_A_REFUSAL
+    if (
+        last > 0
+        and last in stated
+        and not (can_be_blows and (short_of_an_increment or short_of_a_test))
+    ):
+        return Drive(round(blows_before_the_last), 2 * usual + last, None, SHORT)
     if short_of_an_increment:
         went = _MAIN_DRIVE_MM - usual + short_of_an_increment[0]
         return Drive(drive.main_blows, went, None, SHORT)
-    whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM
-    short_of_a_test = [x for x in stated if _MAIN_DRIVE_MM < x < whole_test]
     if short_of_a_test:
         went = short_of_a_test[0] - _SEATING_DRIVE_MM
         return Drive(drive.main_blows, went, None, SHORT)
