@@ -26,6 +26,7 @@ from geotech_extract.curate.groups import connected_components_from_edges
 from geotech_extract.curate.picture import Readings, Record
 from geotech_extract.curate.state import BOREHOLE, CPT, State, Test
 from geotech_extract.curate.traces import (
+    CPT_LEAST_SIZES,
     best_trace_score,
     channels_with_data,
     trace_depth_extent,
@@ -78,6 +79,7 @@ def features(
     traces: Mapping[int, np.ndarray],
     other_traces: Mapping[int, np.ndarray],
     step: float,
+    least_sizes: Mapping[int, float] | None = None,
 ) -> tuple[dict[str, float | None], tuple[int, int] | None]:
     """Say how alike two records are.
 
@@ -94,6 +96,9 @@ def features(
         The tests of the other.
     step : float
         The step of the grid of depths on which two tests are compared.
+    least_sizes : Mapping[int, float] or None, optional
+        The least size of a channel of the tests, by its column
+        (:func:`geotech_extract.curate.traces.trace_score`).
 
     Returns
     -------
@@ -106,7 +111,7 @@ def features(
         nearest tests that lies within the depths of the other). Then the
         ids of those two tests; None if no two can be compared.
     """
-    score, best = best_trace_score(dict(traces), dict(other_traces), step)
+    score, best = best_trace_score(dict(traces), dict(other_traces), step, least_sizes)
     depth_difference = None
     deepest = [
         [trace[:, 0].max() for trace in of.values() if trace.shape[0] > 0]
@@ -290,7 +295,12 @@ def merge(
     held_in_pairs = functools.lru_cache(maxsize=_RECORDS_KEPT)(traces_of)
     for one, other in _near_each_other(records, thresholds["spatial_radius_m"]):
         likeness, best = features(
-            one, other, held_in_pairs(one), held_in_pairs(other), step
+            one,
+            other,
+            held_in_pairs(one),
+            held_in_pairs(other),
+            step,
+            CPT_LEAST_SIZES if kind == CPT else None,
         )
         if (
             best is not None

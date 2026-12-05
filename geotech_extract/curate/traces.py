@@ -1,9 +1,31 @@
 """Compare two traces by their readings, depth for depth."""
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
+
+U2_LEAST_SIZE_MPA = 0.5
+"""The least size a sounding's pore pressure is measured against, in MPa.
+
+The difference of a channel is weighed against the mean size of its values.
+Where the pore pressure is near zero (a dry sounding, 0.01 to 0.08 MPa), a
+difference of rounding alone (an export to 0.005 MPa) made the score of two
+copies of one sounding pass the limit. So the pore pressure is weighed
+against this size where its own is smaller: with the limit of 0.05 that
+curation is packaged with, a pore pressure whose root mean square difference
+is below 25 kPa does not keep two copies apart by itself, and one of 25 kPa
+or more still does (a copy in another unit, a thousand times the other; a
+copy off by 40 kPa and more). Chosen on the copies of the source whose pore
+pressures alone kept them apart: an export that rounds a pore pressure of
+30 to 80 kPa to 5 kPa (2.7 kPa apart, beside a sleeve friction scoring up to
+0.044) is one sounding, and a pore pressure 1.4 times the other's (26 kPa
+apart) is not, for a size from 0.49 to 0.52 MPa."""
+
+CPT_LEAST_SIZES = {3: U2_LEAST_SIZE_MPA}
+"""The least sizes of the channels of a sounding's trace, by column: its pore
+pressure (``u2_mpa``, the fourth column of ``picture.TRACE_COLUMNS``)."""
 
 
 def coerce_to_float(v: Any) -> float:
@@ -91,7 +113,12 @@ def channels_with_data(arr: np.ndarray) -> int:
     return int(np.isfinite(arr[:, 1:]).any(axis=0).sum())
 
 
-def trace_score(a: np.ndarray, b: np.ndarray, step: float) -> float:
+def trace_score(
+    a: np.ndarray,
+    b: np.ndarray,
+    step: float,
+    least_sizes: Mapping[int, float] | None = None,
+) -> float:
     """Say how far two traces are from each other where their depths overlap.
 
     Both are brought onto one grid of depths over the range they share.
@@ -100,7 +127,8 @@ def trace_score(a: np.ndarray, b: np.ndarray, step: float) -> float:
     either trace is left out of the comparison, so that the straight line
     across a gap is not counted as a difference. The root mean square
     difference of a channel is divided by the mean size of its values in
-    both traces (at least 1e-6), so that channels of different sizes weigh
+    both traces, or by the least size given for the channel where that is
+    larger (at least 1e-6), so that channels of different sizes weigh
     alike, and the channels are added up.
 
     Parameters
@@ -111,6 +139,9 @@ def trace_score(a: np.ndarray, b: np.ndarray, step: float) -> float:
         The other trace, with the same columns.
     step : float
         The step of the grid, in the unit of the depths.
+    least_sizes : Mapping[int, float] or None, optional
+        The least size of a channel, by its column: of a sounding,
+        ``CPT_LEAST_SIZES``. None for none.
 
     Returns
     -------
@@ -155,6 +186,7 @@ def trace_score(a: np.ndarray, b: np.ndarray, step: float) -> float:
             continue
         denom = max(
             (np.abs(ai[valid]).mean() + np.abs(bi[valid]).mean()) / 2.0,
+            (least_sizes or {}).get(ch, 0.0),
             1e-6,
         )
         rmse = float(np.sqrt(np.mean((ai[valid] - bi[valid]) ** 2)))
@@ -169,6 +201,7 @@ def best_trace_score(
     traces_a: dict[int, np.ndarray],
     traces_b: dict[int, np.ndarray],
     step: float,
+    least_sizes: Mapping[int, float] | None = None,
 ) -> tuple[float, tuple[int, int] | None]:
     """Find the two traces, one of each set, that are nearest each other.
 
@@ -180,6 +213,8 @@ def best_trace_score(
         The traces of another.
     step : float
         The step of the grid on which two traces are compared.
+    least_sizes : Mapping[int, float] or None, optional
+        The least size of a channel, by its column (:func:`trace_score`).
 
     Returns
     -------
@@ -191,7 +226,7 @@ def best_trace_score(
     best_pair: tuple[int, int] | None = None
     for ra, ta in traces_a.items():
         for rb, tb in traces_b.items():
-            s = trace_score(ta, tb, step)
+            s = trace_score(ta, tb, step, least_sizes)
             if s < best_score:
                 best_score = s
                 best_pair = (ra, rb)

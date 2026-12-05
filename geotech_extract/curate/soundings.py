@@ -15,7 +15,12 @@ from typing import Any
 from geotech_extract.curate import values
 from geotech_extract.curate.picture import Readings, Sheet
 from geotech_extract.curate.state import CPT, State
-from geotech_extract.curate.traces import channels_with_data, trace_score, trace_span
+from geotech_extract.curate.traces import (
+    CPT_LEAST_SIZES,
+    channels_with_data,
+    trace_score,
+    trace_span,
+)
 from geotech_extract.db import shape
 
 IDENTICAL = "identical"
@@ -57,8 +62,9 @@ def match(
     -------
     str or None
         ``identical`` if they have the same readings, ``near-identical``
-        if their :func:`geotech_extract.curate.traces.trace_score` is
-        below ``score_max``, else None.
+        if their :func:`geotech_extract.curate.traces.trace_score` (with
+        the least size of a sounding's pore pressure,
+        ``traces.U2_LEAST_SIZE_MPA``) is below ``score_max``, else None.
     """
     if one.cpt_id is None or other.cpt_id is None:
         return None
@@ -66,7 +72,12 @@ def match(
         return IDENTICAL
     if apart:
         return None
-    score = trace_score(readings.trace(one.cpt_id), readings.trace(other.cpt_id), step)
+    score = trace_score(
+        readings.trace(one.cpt_id),
+        readings.trace(other.cpt_id),
+        step,
+        CPT_LEAST_SIZES,
+    )
     if not math.isnan(score) and score < score_max:
         return NEAR_IDENTICAL
     return None

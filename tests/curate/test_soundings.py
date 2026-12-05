@@ -239,6 +239,46 @@ def test_traces_that_share_no_depth_are_not_scored(
     assert chosen == [(("c.csv", ""), [("c.csv", ""), ("d.csv", "")])]
 
 
+def _dry(u2: list[float]) -> list[tuple]:
+    """A sounding of qc and fs as ``trace`` makes them, with the pore pressures given."""
+    return [
+        (depth, 1.0 + depth, 0.01 * (1.0 + depth), u)
+        for depth, u in zip(DEPTHS, u2, strict=True)
+    ]
+
+
+SMALL_U2 = [round(0.0123 + 0.0011 * (step % 7), 4) for step in range(len(DEPTHS))]
+"""The pore pressure of a dry sounding, 0.012 to 0.019 MPa."""
+
+
+def _match(u2: list[float], other_u2: list[float]) -> str | None:
+    one, other = a_sheet(A, "a.xls", "Data", 1), a_sheet(A, "a.csv", None, 2)
+    return soundings.match(
+        one, other, Traces({1: _dry(u2), 2: _dry(other_u2)}), 0.05, 0.05
+    )
+
+
+def test_a_small_pore_pressure_rounded_otherwise_does_not_keep_copies_apart() -> None:
+    """Rounded to 0.005 MPa: an RMS difference of 1.4 kPa, the pore pressure 16 kPa."""
+    rounded = [round(round(u / 0.005) * 0.005, 3) for u in SMALL_U2]
+
+    assert _match(SMALL_U2, rounded) == "near-identical"
+
+
+def test_a_pore_pressure_in_another_unit_keeps_copies_apart() -> None:
+    """Curation cannot tell which of the two is right: both stand."""
+    assert _match(SMALL_U2, [1000 * u for u in SMALL_U2]) is None
+    # A copy whose pore pressure is a ten-thousandth of a MPa, the other's 0.05.
+    assert _match([0.0001] * len(DEPTHS), [0.05] * len(DEPTHS)) is None
+
+
+def test_a_pore_pressure_that_differs_by_more_than_rounding_keeps_copies_apart() -> (
+    None
+):
+    """The floor of the pore pressure's size is 0.5 MPa: 30 kPa apart is too far."""
+    assert _match([0.06] * len(DEPTHS), [0.09] * len(DEPTHS)) is None
+
+
 def test_the_sounding_that_stands_takes_the_values_of_its_cluster() -> None:
     """With the choice of values that curation uses."""
     state = State(

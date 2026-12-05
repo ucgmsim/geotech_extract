@@ -1339,6 +1339,11 @@ databases of two builds.
   the reason, in `reports/curation/not_merged.csv`. Records close together
   whose traces are nearly the same are merged too (rule `near-identical
   readings`), unless their investigations ended more than 90 days apart.
+  Two traces are nearly the same, here and within a record, where the root
+  mean square differences of their channels, each weighed against the
+  channel's mean size, add up to less than `trace_score_max`; a pore
+  pressure is weighed against at least 0.5 MPa, so that a small one
+  rounded otherwise in one copy does not keep the copies apart by itself.
 - A velocity profile follows its record through a merge, and a copy of a
   profile is folded like a copy of a sounding. Of a profile that a workbook
   and an AGS file both give, the workbook's stands.

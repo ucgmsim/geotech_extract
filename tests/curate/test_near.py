@@ -64,6 +64,26 @@ def test_two_records_at_one_place_with_alike_traces_become_one() -> None:
     assert state.folded["cpt", 2].rule == "same test in a merged record"
 
 
+def test_copies_whose_small_pore_pressure_is_rounded_otherwise_become_one() -> None:
+    """A dry sounding uploaded twice, one export rounding u2 to 0.005 MPa."""
+    u2 = [round(0.0123 + 0.0011 * (step % 7), 4) for step in range(len(DEPTHS))]
+    rounded = [round(round(u / 0.005) * 0.005, 3) for u in u2]
+    state = _cpt(
+        [a_record(A), a_record(B, latitude=NEAR)],
+        [a_sheet(A, "CPT_1.csv", None, 1), a_sheet(B, "CPT_2.csv", None, 2)],
+        {
+            number: [
+                (depth, 1.0 + depth, 0.01 * (1.0 + depth), u)
+                for depth, u in zip(DEPTHS, pressures, strict=True)
+            ]
+            for number, pressures in ((1, u2), (2, rounded))
+        },
+    )
+
+    assert state.survivor(B) == A
+    assert state.folded["cpt", 2].into == 1
+
+
 def test_records_farther_apart_than_the_radius_are_not_compared() -> None:
     assert _two(a_record(B, latitude=FAR)).merged == {}
 
