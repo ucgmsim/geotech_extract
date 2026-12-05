@@ -1332,7 +1332,9 @@ databases of two builds.
   stands and the other keeps its row and points at it
   (`record.merged_into_record_id`, and `merged_record` with the rule and the
   distance between the two). CPT records with the same trace are merged
-  wherever they are. Two borehole records are merged when their SPT readings
+  wherever they are, also where one of them folded that trace, as a copy,
+  into another of its soundings (the evidence then names the copy,
+  `folded_copies`). Two borehole records are merged when their SPT readings
   are the same, they are no more than 1 km apart, they share at least two
   readings, and their names are not those of different boreholes (`BH04` and
   `BH05`); pairs with the same readings that are not merged are listed, with

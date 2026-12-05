@@ -404,6 +404,22 @@ class State:
             raise ValueError(f"the test {test} does not stand")
         return self._holder[test]
 
+    def folded_into(self, test: Test) -> list[Test]:
+        """Give the tests that a test stands for.
+
+        Parameters
+        ----------
+        test : Test
+            A test that stands.
+
+        Returns
+        -------
+        list[Test]
+            The tests folded into it, also those folded into a test that
+            was then folded into it, in the order they were folded.
+        """
+        return list(self._folded_into.get(test, []))
+
     def read_under(self, test: Test) -> int:
         """Give the record a test was read under, wherever it is now.
 

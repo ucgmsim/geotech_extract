@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from geotech_extract.curate import identical, survivor
+from geotech_extract.curate import identical, soundings, survivor
 from geotech_extract.curate.picture import Hole, Record, Sheet
 from geotech_extract.curate.state import State
 from tests.curate.making import (
@@ -162,6 +162,43 @@ def test_records_joined_through_a_third_leave_no_copy_twice_under_the_survivor()
     assert [sheet.cpt_id for sheet in state.sheets_of(A)] == [1, 4, 5, 6]
     # C shares nothing with the survivor itself: it is merged for what it shares with B.
     assert state.merged[C].evidence["matched_record_id"] == B
+
+
+def test_a_record_holding_the_file_another_folded_into_its_sounding_is_merged() -> None:
+    """A folded its csv into its workbook, which has the pore pressure; B holds the csv.
+
+    Whether two uploads hold one sounding does not depend on what else one
+    of them holds: the copies a record folded are fingerprinted too.
+    """
+    state = State(
+        a_picture(
+            [a_record(A), a_record(B, name="Site 7")],
+            [
+                a_sheet(A, "CPT_1.xlsx", "Data", 1),
+                a_sheet(A, "CPT_1.csv", None, 2),
+                a_sheet(B, "upload.csv", None, 3),
+            ],
+        )
+    )
+    readings = Traces(
+        {1: trace(DEPTHS), 2: trace(DEPTHS, u=None), 3: trace(DEPTHS, u=None)}
+    )
+    soundings.consolidate(
+        state,
+        readings,
+        {"near_identical": {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}},
+    )
+    assert state.folded["cpt", 2].into == 1
+
+    identical.merge(state, readings, "cpt")
+
+    assert state.survivor(B) == A
+    folded = state.folded["cpt", 3]
+    assert (folded.into, folded.rule) == (1, "same test in a merged record")
+    # The fingerprint is that of the copy folded before, which the evidence names.
+    assert folded.evidence["folded_copies"] == [2]
+    assert state.merged[B].evidence["folded_copies"] == [2]
+    assert [sheet.cpt_id for sheet in state.sheets_of(A)] == [1]
 
 
 def test_the_same_borehole_filed_twice_is_merged() -> None:

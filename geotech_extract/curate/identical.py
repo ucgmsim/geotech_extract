@@ -573,13 +573,30 @@ def merge(
     not_merged : list[dict] or None, optional
         Gains a row (``NOT_MERGED_COLUMNS``) for each pair with the same
         reading that is not merged.
+
+    Notes
+    -----
+    A copy of a sounding that its record folded into another of its
+    soundings (``state.folded_into``) is fingerprinted too, for the
+    sounding that stands for it: whether two records hold one sounding
+    does not depend on what else one of them holds. The evidence of such a
+    pair names the copies (``folded_copies``). A matched sounding is folded
+    only into one whose depths hold its own (which the same readings
+    always do); one that reaches beyond moves to the survivor as a sounding
+    of its own. The readings of a borehole are not folded before this
+    pass.
     """
     holders: dict[bytes, list[tuple[int, Test]]] = defaultdict(list)
+    copies: dict[bytes, list[tuple[int, Test, int]]] = defaultdict(list)
     n_readings: dict[Test, int] = {}
     for record in state.records_with(kind):
         for test in state.tests_of(record.record_id, kind):
             if kind == CPT:
                 print_of = readings.fingerprint(test[1])
+                for _, copy in state.folded_into(test):
+                    copies[readings.fingerprint(copy)].append(
+                        (record.record_id, test, copy)
+                    )
             else:
                 rows = readings.tests(test[1])
                 if not rows:
@@ -596,6 +613,23 @@ def merge(
             if one != other:
                 pairs.append((one, test, other, other_test))
                 shared[frozenset((test, other_test))] = {"fingerprint": print_of.hex()}
+    # The pairs that only a folded copy shows, after those of the soundings
+    # that stand.
+    for print_of, through in copies.items():
+        alike = [(one, test, None) for one, test in holders.get(print_of, [])]
+        for (one, test, copy), (other, other_test, other_copy) in combinations(
+            [*alike, *through], 2
+        ):
+            both = frozenset((test, other_test))
+            if one == other or both in shared:
+                continue
+            pairs.append((one, test, other, other_test))
+            shared[both] = {
+                "fingerprint": print_of.hex(),
+                "folded_copies": sorted(
+                    number for number in (copy, other_copy) if number is not None
+                ),
+            }
     if kind == BOREHOLE and same_borehole is not None:
         pairs = _of_one_borehole(
             state,
@@ -624,4 +658,7 @@ def merge(
             pairs_of[group_id],
             shape.IDENTICAL_READINGS,
             shared,
+            # A sounding matched through a folded copy may reach beyond the
+            # one it is folded into; the same readings never do.
+            contained_only=kind == CPT,
         )

@@ -533,6 +533,16 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- Two records that hold the very same file of a sounding are merged also
+  where one of them had folded that copy into another of its soundings
+  first: the pass of identical readings fingerprinted only the soundings
+  that stood, so whether two uploads were one investigation depended on
+  what else one of them held. The copies a record folded are fingerprinted
+  for the sounding that stands for them, and the evidence of such a merge
+  names them (`folded_copies`). A sounding matched so is folded only into
+  one whose depths hold its own. On the build of 3 December, NZGD 17468
+  and 20199 (54.5 m apart) are merged, and one sounding of 776 readings no
+  longer stands twice. No other merge changes.
 - Curation weighs the pore pressure of a sounding against at least 0.5 MPa
   where it compares two traces, within a record and between near-identical
   records: each channel's difference was weighed against its mean size
