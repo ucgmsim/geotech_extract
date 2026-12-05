@@ -1349,7 +1349,11 @@ decision in a table, so each can be looked up by the id it concerns. Run it
 again after every `gex build-db`: the commands refuse to put together
 databases of two builds. A run writes `curated.db` and its reports under
 temporary names and puts them in place together once all are written; the
-name `curated.db` holds a whole database at every moment. A run that fails
+name `curated.db` holds a whole database at every moment. The database a run
+replaces is kept aside under a second name while the new one takes its
+place: a second link to the same file, or, on a file system that makes no
+hard links, a copy, for which the run needs room for one more copy of the
+database at that moment. A run that fails
 with an error (a full disk) leaves the database and the reports that were
 there. A run that is killed while it puts them in place can leave the new
 database beside reports of the run before; what a killed run leaves under

@@ -487,6 +487,108 @@ def test_a_run_removes_what_a_killed_run_of_its_kind_left_and_nothing_else(
     assert all(path.exists() for path in others)
 
 
+def _no_hard_link(source: Path, target: Path) -> None:
+    raise OSError(errno.EPERM, "Operation not permitted")
+
+
+def _records_in(database: Path) -> int:
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        return connection.execute("SELECT count(*) FROM record").fetchone()[0]
+    finally:
+        connection.close()
+
+
+def _one_more_record(extracted: Extracted) -> None:
+    twelve = extracted.record(12, latitude=-36.0)
+    extracted.sounding(twelve, "CPT_12.csv", None, trace(DEPTHS, 3.0))
+    extracted.connection.commit()
+
+
+def test_without_a_hard_link_the_old_database_is_copied_aside_and_the_name_holds_one(
+    extracted: Extracted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file system that makes no hard link: the database a run replaces is copied
+    aside instead, and the name holds a whole database, the old or the new, at every
+    rename."""
+    database, _ = _curate(extracted)
+    before = _records_in(database)
+    _one_more_record(extracted)
+    monkeypatch.setattr(run.os, "link", _no_hard_link)
+    copy = run.shutil.copy2
+    copied: list[str] = []
+
+    def watched_copy(source: Path, target: Path) -> None:
+        copy(source, target)
+        copied.append(Path(target).name)
+
+    replace = os.replace
+    held: list[tuple[str, int]] = []
+
+    def watched(source: Path, target: Path) -> None:
+        replace(source, target)
+        held.append((Path(target).name, _records_in(database)))
+
+    monkeypatch.setattr(run.shutil, "copy2", watched_copy)
+    monkeypatch.setattr(run.os, "replace", watched)
+    _curate(extracted)
+
+    assert [name for name in copied if name.startswith("curated.db.")] != []
+    assert {records for _, records in held} <= {before, before + 1}
+    after = [name for name, _ in held].index("curated.db")
+    assert [records for _, records in held[after:]] == [before + 1] * len(held[after:])
+    reports = extracted.path.parent / "reports"
+    assert sorted(path.name for path in database.parent.iterdir()) == [
+        "as_extracted.db",
+        "curated.db",
+        "reports",
+    ]
+    assert [path.name for path in reports.iterdir() if "." in path.stem] == []
+
+
+class _Killed(BaseException):
+    """The run is killed: no clean-up of an error of its own runs."""
+
+
+def test_without_a_hard_link_the_copy_a_killed_run_left_goes_with_the_next(
+    extracted: Extracted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killed after the old database was copied aside, before the new one took its
+    name: the old one stands whole, and the next run removes the copy."""
+    database, _ = _curate(extracted)
+    before = database.read_bytes()
+    records = _records_in(database)
+    _one_more_record(extracted)
+    monkeypatch.setattr(run.os, "link", _no_hard_link)
+    replace = os.replace
+
+    def killed(source: Path, target: Path) -> None:
+        if Path(target) == database:
+            raise _Killed
+        replace(source, target)
+
+    with monkeypatch.context() as killing, pytest.raises(_Killed):
+        killing.setattr(run.os, "replace", killed)
+        _curate(extracted)
+
+    assert database.read_bytes() == before
+    left = [path for path in database.parent.iterdir() if path.name != database.name]
+    assert sorted(path.name.split(".")[-1] for path in left if path.is_file()) == [
+        "db",
+        "old",
+    ]
+    assert [path.read_bytes() for path in left if path.suffix == ".old"] == [before]
+
+    _curate(extracted)
+
+    assert sorted(path.name for path in database.parent.iterdir()) == [
+        "as_extracted.db",
+        "curated.db",
+        "reports",
+    ]
+    assert _records_in(database) == records + 1
+
+
 def test_files_put_in_place_together_are_taken_back_if_one_cannot_be(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
