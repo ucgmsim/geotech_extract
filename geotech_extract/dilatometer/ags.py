@@ -28,6 +28,7 @@ from geotech_extract.dilatometer import setup
 from geotech_extract.dilatometer.layouts import (
     MEASURED_COLUMNS,
     REPORTED_COLUMNS,
+    UNDER_EACH_OTHERS_HEADINGS,
     UNITS_NOT_KNOWN,
     Reading,
     Rows,
@@ -541,10 +542,13 @@ def judged(test: AgsTest) -> Judged:
         headed kPa, where it has no row with a reading or a pressure (a
         test of shear wave velocities alone), and where one of its depths
         is less than the one before. A 0 that stands for a reading that was
-        not taken is left empty, as in a workbook, and readings and
-        corrected pressures that stand under each other's headings are
-        stored under what they are or the test refused, as in a workbook
-        (once the readings are in kPa). What the file reports
+        not taken is left empty, as in a workbook. Readings and corrected
+        pressures that stand under each other's headings are looked for
+        first, in the values as the file holds them, and stored under what
+        they are, as in a workbook; the test is refused for its units where
+        the headings of the readings, under which its corrected pressures
+        then stand, are not of kPa. Otherwise the readings are put in kPa,
+        and then looked at so. What the file reports
         beside a reading is taken where its heading states the unit of its
         column.
     """
@@ -618,12 +622,35 @@ def judged(test: AgsTest) -> Judged:
     )
     if table.refusal:
         return Judged(table, (), velocities)
-    readings, told = _in_kpa(test, table.readings, calibration_b)
-    settled = under_what_they_are(
-        dataclasses.replace(
-            table, readings=readings, notes=(*table.notes, *([told] if told else []))
+    # Readings and corrected pressures under each other's headings are looked
+    # for first, in the values as the file holds them: the check of the
+    # readings' unit by the calibration cannot hold for values that stand in
+    # each other's place, and would leave the readings empty.
+    as_they_stand = under_what_they_are(table)
+    if UNDER_EACH_OTHERS_HEADINGS in as_they_stand.notes:
+        headed_otherwise = sorted(
+            {
+                headed(units[heading])
+                for heading in READINGS
+                if units[heading].lower() != "kpa"
+                and any(row[heading] for row in test.rows)
+            }
         )
-    )
+        if headed_otherwise:
+            return refused(
+                "units: the corrected pressures, under the headings of the "
+                f"readings, are headed {' and '.join(headed_otherwise)}"
+            )
+        settled = as_they_stand
+    else:
+        readings, told = _in_kpa(test, table.readings, calibration_b)
+        settled = under_what_they_are(
+            dataclasses.replace(
+                table,
+                readings=readings,
+                notes=(*table.notes, *([told] if told else [])),
+            )
+        )
     if settled.refusal:
         return Judged(settled, (), velocities)
     readings = tuple(

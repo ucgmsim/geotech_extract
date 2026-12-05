@@ -706,6 +706,11 @@ or the corrected pressures is refused. A test is told by its location
   p1 = B − ΔB holds in every reading under exactly one of the two units.
   Otherwise A, B and C are left empty and the corrected pressures stand
   alone; the test's `notes` say which.
+- Readings and corrected pressures under each other's headings are looked
+  for before that, in the values as the file holds them, and stored under
+  what they are where the values bear it out, as in a workbook; where the
+  headings of the readings, under which the corrected pressures then
+  stand, are not of kPa, the test is refused.
 - The water level (`DMTG_WAT`) is `stated` where the file gives no origin,
   and what `DMTG_WATA` says where it has that heading; the predrill depth is
   `DMTG_PDRL`. These findings have the group `DMTG` as their sheet and no

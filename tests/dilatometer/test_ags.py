@@ -389,6 +389,62 @@ def test_a_reading_left_with_nothing_is_left_out_and_counted(tmp_path: Path) -> 
     assert "1 reading with A, B or C alone left out" in table.notes
 
 
+def _with_unit(
+    groups: synthetic.AgsGroups, heading: str, unit: str
+) -> synthetic.AgsGroups:
+    """Give a heading of the group of readings another stated unit."""
+    groups = dict(groups)
+    headings, units, rows = groups["DMTT"]
+    at = headings.index(heading)
+    groups["DMTT"] = (headings, (*units[:at], unit, *units[at + 1 :]), rows)
+    return groups
+
+
+def test_readings_under_each_other_s_headings_of_bar_are_refused(
+    tmp_path: Path,
+) -> None:
+    # The corrected pressures stand under the headings of the readings,
+    # which are of bar, and the readings under those of the pressures: the
+    # exchange is found before the readings' unit decides anything, and the
+    # corrected pressures, under headings of bar, are refused as anywhere.
+    exchanged = synthetic.under_each_other_s_headings(synthetic.READINGS)
+    groups = synthetic.ags_groups(readings=exchanged)
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    table = ags.judged(test).table
+
+    assert table.refusal == "units not known"
+    assert table.readings == ()
+    told = (
+        "units: the corrected pressures, under the headings of the readings, "
+        "are headed bar"
+    )
+    assert table.notes == (told,)
+
+
+def test_readings_under_each_other_s_headings_of_kpa_are_stored_under_what_they_are(
+    tmp_path: Path,
+) -> None:
+    # The source's own export, its readings headed kPa, under each other's
+    # headings, its C and p2 never filled and the heading of C with no unit:
+    # the exchange is found before the unit of the empty column is judged.
+    readings = [
+        (*reading[:3], None, *reading[4:6], None) for reading in synthetic.READINGS
+    ]
+    exchanged = synthetic.under_each_other_s_headings(readings)
+    groups = _with_unit(synthetic.point_groups(tests={"1": exchanged}), "DMTT_PTC", "")
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    table = ags.judged(test).table
+
+    assert table.refusal == ""
+    assert [reading.measured for reading in table.readings] == [
+        (100.0, 300.0, None, 107.75, 260.0, None),
+        (150.0, 400.0, None, 155.25, 360.0, None),
+        (200.0, 520.0, None, 201.75, 480.0, None),
+    ]
+
+
 def _without(
     groups: synthetic.AgsGroups, group: str, heading: str
 ) -> synthetic.AgsGroups:
