@@ -557,6 +557,29 @@ def test_lengths_in_the_columns_of_the_blows_are_read_as_lengths_where_the_total
     ]
 
 
+def test_blows_under_totals_written_as_lengths_are_not_taken_for_lengths(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # A borehole whose other tests write the lengths where the blows should
+    # stand. Its test at 5.00 m has the blows of a dense gravel where they
+    # belong, 75 mm in every column of the lengths, and totals written as
+    # lengths (150 and 300), which are the sums of those 75s: 75 or 150 in
+    # every increment where the blows would stand are lengths, and the
+    # columns are not taken for each other's.
+    lengths = ("75",) * 6
+    tests = (
+        ("1.00", "5", "16", "16", "300", "", *lengths, "2", "3", "7", "9", "", ""),
+        ("2.00", "5", "16", "16", "300", "", *lengths, "2", "3", "4", "5", "3", "4"),
+        ("3.00", "5", "16", "16", "300", "", *lengths, "2", "3", "4", "5", "3", "4"),
+        ("5.00", "150", "300", "", "300", "", "60", "70", "70", "75", "75", "74",
+         *lengths),
+    )  # fmt: skip
+
+    stored = _stored_spt_tests(workspace, tmp_path, tests)
+
+    assert [row[3:] for row in stored if row[0] == 5.0] == [(294, 300.0)]
+
+
 def test_a_main_drive_whose_reported_result_gives_a_length_short_of_it_stopped_short(
     workspace: Workspace, tmp_path: Path
 ) -> None:

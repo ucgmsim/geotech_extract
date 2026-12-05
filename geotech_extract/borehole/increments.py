@@ -338,14 +338,20 @@ def exchanged_by_the_totals(
         of the first two and of the last four cells of the columns of the
         penetrations; none of ``ISPT_SEAT``, ``ISPT_MAIN`` and
         ``ISPT_NVAL`` is the sum of the same cells of the columns of the
-        blows; and those cells, read as lengths, make no more than the
-        450 mm of a whole test. Whether the borehole's other tests are
+        blows; those cells, read as lengths, make no more than the 450 mm of
+        a whole test; and the cells of the columns of the penetrations are
+        not 75 or 150 in every increment (lengths, which totals written as
+        lengths add up to). Whether the borehole's other tests are
         written so is for the caller to ask.
     """
     lengths, counts = _numbers(blows), _numbers(penetrations)
     if lengths is None or counts is None or len(lengths) != 6 or len(counts) != 6:
         return False
     if all(length is None for length in lengths) or all(c is None for c in counts):
+        return False
+    # Figures of 75 or 150 in every increment where the blows would stand are
+    # lengths (see :func:`in_their_places`): the blows are where they belong.
+    if all(count in _PENETRATIONS_NOT_BLOWS for count in counts if count is not None):
         return False
     seating, total, n_count = _number(seat), _number(main), _number(n_value)
     if seating is None or total is None:

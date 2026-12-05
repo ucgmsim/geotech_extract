@@ -1063,8 +1063,12 @@ Changes that alter what the package produces or how it is used.
   place where the file's totals say so and most of the borehole's other
   tests are written so: `ISPT_SEAT` and `ISPT_MAIN` are the blows of the
   first two and of the last four cells of the columns of the penetrations,
-  none of the totals is those of the columns of the blows, and these make
-  no more than the 450 mm of a whole test. Its lengths were read as blows.
+  none of the totals is those of the columns of the blows, these make no
+  more than the 450 mm of a whole test, and the columns of the
+  penetrations do not hold 75 or 150 in every increment (lengths, which
+  totals written as lengths, 150 and 300, add up to: the blows of a dense
+  gravel under such totals stay where they are). Its lengths were read as
+  blows.
   On the mirror's AGS files 17 tests of 11 records are so read: 8 that
   stored nothing have the N that their totals and PDF logs give (28242 at
   1.0, 2.0, 4.0, 5.0, 6.0 and 9.0 m: 2, 4, 10, 5, 20 and 9; 28249 at 2.0

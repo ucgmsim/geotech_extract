@@ -375,7 +375,9 @@ or lengths that make a whole test of 450 mm, and the other columns hold
 figures that blows can be; and, in a borehole whose other tests are mostly
 written so, where the file's totals (`ISPT_SEAT`, `ISPT_MAIN`) are the
 blows of the columns of the lengths and none of its totals those of the
-others, which make no more than a whole test. In such files, two forms of
+others, which make no more than a whole test, and the columns of the
+lengths do not hold 75 or 150 in every increment (lengths, which totals
+written as lengths add up to). In such files, two forms of
 a test read as a main
 drive stopped short are read as the file gives them: blows in four
 increments under 75 mm in all six columns (a template; the third and fourth
