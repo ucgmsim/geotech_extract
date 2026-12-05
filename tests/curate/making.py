@@ -112,15 +112,16 @@ class Extracted:
         kind: str,
         written: str | None = None,
         test_kind: str = "cpt",
+        label: str = "label",
     ) -> int:
         finding_id = self._id("finding", None)
         self.connection.execute(
             "insert into finding (finding_id, record_id, test_kind, source_file,"
             " source_sheet, label_row, label_column, quantity, value, kind,"
             " label_as_written, value_as_written) values (?, ?, ?, ?, ?, ?, 0, ?, ?, ?,"
-            " 'label', ?)",
+            " ?, ?)",
             (finding_id, record_id, test_kind, file, sheet, finding_id, quantity,
-             value, kind, written if written is not None else
+             value, kind, label, written if written is not None else
              (None if value is None else str(value))),
         )  # fmt: skip
         return finding_id

@@ -1306,9 +1306,12 @@ databases of two builds.
   of the sounding's file, as they are chosen among the findings of a
   record: by kind (a level measured, then derived, then stated), a predrill
   depth that is not 0 before a 0 (a tabulated export writes 0 where nothing
-  was entered, so a copy's depth is taken over a stated 0), a reason before
-  a target depth that was not reached; then the sheet that holds the trace,
-  then the value most sheets hold, then the first sheet. A sounding into
+  was entered, so a copy's depth is taken over a stated 0), an area ratio
+  stated by name before the factor of a logging program, a reason under a
+  label of its own before one in a remark and either before a target depth
+  that was not reached (each value ranked by the labels of the findings
+  that hold it); then the sheet that holds the trace, then the value most
+  sheets hold, then the first sheet. A sounding into
   which the copy of a merged record is folded (below) keeps what it
   states, a predrill depth of 0 too, and takes from the copy only a value
   it states none of. A sounding that states none of a value takes the one

@@ -104,7 +104,8 @@ _BY_RANK = {
     "predrill_depth_m": "a predrill depth that is not 0 before a 0",
     "cone_area_ratio": "an area ratio stated by name before the factor of a logging "
     "program",
-    "termination_class": "a reason before a target depth that was not reached",
+    "termination_class": "a reason under a label of its own before one in a remark, "
+    "and either before a target depth that was not reached",
 }
 """Why a value was kept where its finding ranks before the others, by its column."""
 
@@ -149,7 +150,9 @@ class Chosen:
     why: str = ""
 
 
-def _finding(group: _Group, held: Mapping[str, object]) -> supplemental.Finding:
+def _finding(
+    group: _Group, held: Mapping[str, object], label: str = ""
+) -> supplemental.Finding:
     """Make the finding that a sheet's value of a group is.
 
     Parameters
@@ -158,28 +161,36 @@ def _finding(group: _Group, held: Mapping[str, object]) -> supplemental.Finding:
         The group of columns.
     held : Mapping[str, object]
         What the sheet holds.
+    label : str, optional
+        The label, as written, of a finding of the sheet that holds the
+        value: what the reader ranks an area ratio and a reason by.
 
     Returns
     -------
     supplemental.Finding
         The value as a finding of the reader, of the kind the sheet names
-        (the last of the group's kinds if it names none of them).
+        (the last of the group's kinds if it names none of them), under the
+        label.
     """
     value = held[group.value]
     if group.quantity == supplemental.TERMINATION_REASON:
         written = held.get(group.written or "") or value
         return supplemental.Finding(
-            group.quantity, None, str(value), "", str(written), 0, 0
+            group.quantity, None, str(value), label, str(written), 0, 0
         )
     kind = held.get(group.kind or "")
     if kind not in group.kinds:
         kind = group.kinds[-1]
     number = float(value)  # ty: ignore[invalid-argument-type]
-    return supplemental.Finding(group.quantity, number, str(kind), "", str(value), 0, 0)
+    return supplemental.Finding(
+        group.quantity, number, str(kind), label, str(value), 0, 0
+    )
 
 
 def among(
-    sheets: Sequence[Sheet], held: Callable[[Sheet], Mapping[str, object]]
+    sheets: Sequence[Sheet],
+    held: Callable[[Sheet], Mapping[str, object]],
+    labels: Callable[[Sheet], Mapping[str, Sequence[str]]] | None = None,
 ) -> dict[str, Chosen]:
     """Choose each value beside a sounding among sheets.
 
@@ -190,6 +201,9 @@ def among(
         first is taken.
     held : Callable[[Sheet], Mapping[str, object]]
         What gives the values a sheet holds now.
+    labels : Callable[[Sheet], Mapping[str, Sequence[str]]] or None, optional
+        What gives the labels of the findings that hold those values
+        (``State.labels_of``); None where the sheets have none.
 
     Returns
     -------
@@ -197,8 +211,11 @@ def among(
         For the column of each value that a sheet holds: what
         :func:`geotech_extract.cpt.supplemental_choice.choose` chooses among the
         sheets, each sheet standing as a file of a record and each of its
-        values as a finding. A level of an assumed kind among the measured
-        ones is no value and is not counted.
+        values as a finding under each label of the findings that hold it,
+        so that the value ranks as the reader ranks the best of them (an
+        area ratio stated by name before a program's factor, a reason under
+        a label of its own before one in a remark). A level of an assumed
+        kind among the measured ones is no value and is not counted.
     """
     holds = {str(place): held(sheet) for place, sheet in enumerate(sheets)}
     key_of = {str(place): sheet.key for place, sheet in enumerate(sheets)}
@@ -206,15 +223,19 @@ def among(
     # The findings of each group, by the place of their sheet.
     of_group: dict[str, dict[str, list[supplemental.Finding]]] = {}
     candidates: dict[str, list[tuple[object, SheetKey]]] = {}
-    for place, values in holds.items():
+    for (place, values), sheet in zip(holds.items(), sheets, strict=True):
+        named = {} if labels is None else labels(sheet)
         for group in _GROUPS:
             if values.get(group.value) is None:
                 continue
             if values.get(group.kind or "") in group.never:
                 continue
-            finding = _finding(group, values)
-            findings[place].append(finding)
-            of_group.setdefault(group.value, {})[place] = [finding]
+            of_the_value = [
+                _finding(group, values, label)
+                for label in named.get(group.value) or ("",)
+            ]
+            findings[place].extend(of_the_value)
+            of_group.setdefault(group.value, {})[place] = of_the_value
             candidates.setdefault(group.value, []).append(
                 (values[group.value], key_of[place])
             )
@@ -452,7 +473,7 @@ def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> Non
     """
     own = state.values_of(stands)
     for column, chosen in among(
-        _in_source_order(state, cluster), state.values_of
+        _in_source_order(state, cluster), state.values_of, state.labels_of
     ).items():
         if chosen.why:
             state.conflicts.append(
@@ -498,7 +519,7 @@ def fill_from(state: State, stands: Sheet, copy: Sheet) -> None:
     state different values, that is recorded (``state.conflicts``).
     """
     own = state.values_of(stands)
-    for column, chosen in among([copy], state.values_of).items():
+    for column, chosen in among([copy], state.values_of, state.labels_of).items():
         if own[column] is None:
             state.give(stands, chosen.values, chosen.source)
         elif own[column] != chosen.values[column]:
@@ -541,7 +562,7 @@ def record_wide(state: State, conflicts: list[dict]) -> None:
         sheets = state.sheets_of(record_id)
         if len(sheets) < 2:
             continue
-        for column, chosen in among(sheets, state.values_of).items():
+        for column, chosen in among(sheets, state.values_of, state.labels_of).items():
             if len({value for value, _ in chosen.candidates}) > 1:
                 conflicts.append(
                     conflict(

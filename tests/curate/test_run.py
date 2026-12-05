@@ -293,6 +293,42 @@ def test_a_value_copies_of_a_sounding_state_differently_is_in_the_report(
     ]
 
 
+def test_an_area_ratio_stated_by_name_is_taken_before_a_programs_factor(
+    extracted: Extracted,
+) -> None:
+    """As the reader of the values ranks them: curation ranked every ratio alike.
+
+    Two header sheets of the workbook of a sounding: the program's field
+    gives 0.85, the other sheet names the ratio, 0.6.
+    """
+    twelve = extracted.record(12, latitude=-36.0)
+    stands = extracted.sounding(twelve, "CPT_12_Raw01.xls", "Data", trace(DEPTHS, 7.0))
+    extracted.finding(
+        twelve, "CPT_12_Raw01.xls", "Header", "cone area ratio", 0.85, "stated",
+        label="Alpha factor",
+    )  # fmt: skip
+    named = extracted.finding(
+        twelve, "CPT_12_Raw01.xls", "Header ASTM", "cone area ratio", 0.6, "stated",
+        label="Cone area ratio",
+    )  # fmt: skip
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert _query(
+        database,
+        "select c.cpt_id, c.cone_area_ratio, v.finding_id from cpt c"
+        f" join value_source v on v.test_id = c.cpt_id where c.record_id = {twelve}",
+    ) == [(stands, 0.6, named)]
+    with (extracted.path.parent / "reports" / "value_conflicts.csv").open() as file:
+        [row] = list(csv.DictReader(file))
+    assert (row["cpt_id"], row["kept"], row["why"]) == (
+        str(stands),
+        "0.6",
+        "an area ratio stated by name before the factor of a logging program",
+    )
+
+
 def test_the_reports_are_written(extracted: Extracted) -> None:
     _curate(extracted)
     reports = extracted.path.parent / "reports"

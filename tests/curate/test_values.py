@@ -1,5 +1,7 @@
 """The values beside a sounding are chosen among the sheets of its record."""
 
+from dataclasses import replace
+
 from geotech_extract.curate import values
 from geotech_extract.curate.state import State
 from tests.curate.making import a_picture, a_record, a_sheet
@@ -220,6 +222,32 @@ def test_of_sheets_that_rank_alike_the_value_most_state_is_kept_and_said_so() ->
 
     assert [(row["kept"], row["why"]) for row in state.conflicts] == [
         (0.75, "the value most sheets state")
+    ]
+
+
+def test_a_reason_under_a_label_of_its_own_is_taken_before_one_in_a_remark() -> None:
+    """The label of the finding that gives a sheet its value ranks it, as the reader does."""
+    stands = a_sheet(A, "a.xls", "Data", 1)
+    remark = a_sheet(
+        A, "a.xls", "Notes", termination_class="rods",
+        termination_as_written="rods bent",
+    )  # fmt: skip
+    remark = replace(remark, labels={"termination_class": ("Remarks",)})
+    labelled = a_sheet(
+        A, "a.xls", "Notes 2", termination_class="target depth",
+        termination_as_written="target",
+    )  # fmt: skip
+    labelled = replace(labelled, labels={"termination_class": ("Termination",)})
+    state = State(a_picture([a_record(A)], [stands, remark, labelled]))
+
+    values.of_the_cluster(state, stands, [stands, remark, labelled])
+
+    assert state.values_of(stands)["termination_class"] == "target depth"
+    assert [row["why"] for row in state.conflicts] == [
+        (
+            "a reason under a label of its own before one in a remark, and either"
+            " before a target depth that was not reached"
+        )
     ]
 
 

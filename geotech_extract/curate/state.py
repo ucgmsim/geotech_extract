@@ -510,6 +510,25 @@ class State:
         )
         return held
 
+    def labels_of(self, sheet: Sheet) -> dict[str, tuple[str, ...]]:
+        """Give the labels of the findings that hold what a sheet holds now.
+
+        Parameters
+        ----------
+        sheet : Sheet
+            A sheet.
+
+        Returns
+        -------
+        dict[str, tuple[str, ...]]
+            Its own labels (``Sheet.labels``), with those of the sheet that
+            states a value it was given in the place of that value's.
+        """
+        held = dict(sheet.labels)
+        for column, (_, source) in self.given.get(sheet.key, {}).items():
+            held[column] = self._by_key[source].labels.get(column, ())
+        return held
+
     def give(
         self, sheet: Sheet, values: Mapping[str, object], source: SheetKey
     ) -> None:

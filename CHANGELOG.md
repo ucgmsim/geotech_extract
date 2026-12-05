@@ -533,6 +533,17 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- Curation ranks the values that the sheets of a sounding state as the
+  reader of the values does: by the labels of the findings that hold them,
+  an area ratio stated by name before the factor of a logging program, and
+  a reason under a label of its own before one in a remark. It ranked every
+  area ratio and every reason alike, so that the first sheet's was kept. On
+  the build of 3 December one value changes: the sounding of NZGD 114464
+  (`cpt_id` 20037289) holds the area ratio 0.6 that its sheet `Header ASTM`
+  states by name, in the place of 0.85 from the program's field of its
+  sheet `Header`, as the stage's own row for the record chose; its
+  `value_source` and its row of `value_conflicts.csv` say so. No reason of
+  termination changes.
 - A copy of a sounding within a record whose depths lie within those of
   the sounding that stands, but for the noise of a number worked out in
   floating point (7.53 m against 7.52999999999999 m), is folded into it:

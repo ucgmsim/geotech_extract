@@ -16,7 +16,7 @@ import hashlib
 import sqlite3
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from natsort import natsort_keygen
@@ -24,7 +24,7 @@ from natsort import natsort_keygen
 from geotech_extract.cpt import supplemental, supplemental_choice
 from geotech_extract.curate.traces import coerce_to_float, trace_depth_extent
 from geotech_extract.db import shape
-from geotech_extract.db.findings import QUANTITY_OF
+from geotech_extract.db.findings import QUANTITY_OF, column_of, is_the_value_of
 from geotech_extract.db.soundings import as_stored
 
 VALUE_COLUMNS = (
@@ -127,6 +127,11 @@ class Sheet:
     values : Mapping[str, object]
         What the sheet itself states, by ``VALUE_COLUMNS``; None for a
         value it does not give.
+    labels : Mapping[str, tuple[str, ...]]
+        For each of those values, the labels, as written, of the findings
+        of the sheet that hold it (:func:`geotech_extract.db.findings.is_the_value_of`):
+        what the reader of the values ranks an area ratio and a reason by.
+        A value no finding holds has none.
     """
 
     record_id: int
@@ -135,6 +140,7 @@ class Sheet:
     cpt_id: int | None
     trace_origin: str | None
     values: Mapping[str, object]
+    labels: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def key(self) -> SheetKey:
@@ -518,8 +524,6 @@ def read_sheets(
         # In the form the soundings have their sheets in, as the loader of
         # the findings joins the two.
         key = (record_id, file, as_stored(sheet) if sheet else "")
-        if key in with_a_trace:
-            continue
         value, kind, label, written, row, column, note = rest
         found.setdefault(key, []).append(
             supplemental.Finding(
@@ -533,12 +537,67 @@ def read_sheets(
                 note or "",
             )
         )
+    sheets = [
+        replace(sheet, labels=_labels_of(sheet.values, found.get(sheet.key, ())))
+        for sheet in sheets
+    ]
     for (record_id, file, sheet), findings in found.items():
+        if (record_id, file, sheet) in with_a_trace:
+            continue
         values = _values_of(findings, file)
         if any(value is not None for value in values.values()):
-            sheets.append(Sheet(record_id, file, sheet or None, None, None, values))
+            sheets.append(
+                Sheet(
+                    record_id,
+                    file,
+                    sheet or None,
+                    None,
+                    None,
+                    values,
+                    _labels_of(values, findings),
+                )
+            )
     sheets.sort(key=lambda sheet: sheet_order(records, sheet))
     return sheets
+
+
+def _labels_of(
+    values: Mapping[str, object], found: Sequence[supplemental.Finding]
+) -> dict[str, tuple[str, ...]]:
+    """Give the labels of the findings of a sheet that hold its values.
+
+    Parameters
+    ----------
+    values : Mapping[str, object]
+        The values of the sheet, by ``VALUE_COLUMNS``.
+    found : Sequence[supplemental.Finding]
+        The findings of the sheet, in the order they were read.
+
+    Returns
+    -------
+    dict[str, tuple[str, ...]]
+        For each column of a value, the labels as written, each once in
+        the order of the findings, of the findings that hold the value as
+        :func:`geotech_extract.db.findings.is_the_value_of` judges it (the
+        rule by which a value is linked to its finding).
+    """
+    labels: dict[str, tuple[str, ...]] = {}
+    for finding in found:
+        quantity = QUANTITY_OF[finding.quantity]
+        column = column_of(quantity, finding.kind)
+        if column is None or finding.label in labels.get(column, ()):
+            continue
+        if is_the_value_of(
+            values,
+            {
+                "quantity": quantity,
+                "kind": finding.kind,
+                "value": finding.value,
+                "value_as_written": finding.written or None,
+            },
+        ):
+            labels[column] = (*labels.get(column, ()), finding.label)
+    return labels
 
 
 def _holes(connection: sqlite3.Connection, records: Mapping[int, Record]) -> list[Hole]:
