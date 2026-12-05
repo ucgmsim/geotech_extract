@@ -1340,8 +1340,13 @@ databases of two builds.
   `folded_copies`). Two borehole records are merged when their SPT readings
   are the same, they are no more than 1 km apart, they share at least two
   readings, and their names are not those of different boreholes (`BH04` and
-  `BH05`); pairs with the same readings that are not merged are listed, with
-  the reason, in `reports/curation/not_merged.csv`. Records close together
+  `BH05`). A refused test is a reading at its depth, compared by what the
+  file writes of it (`50+` and `50+`), and never the same as a count (`50+`
+  and 50); a result in words that is no refusal is no reading. (Where
+  near-identical readings are compared, below, a refused test written in
+  words has no number and is left out.) Pairs with the same readings that
+  are not merged are listed, with the reason, in
+  `reports/curation/not_merged.csv`. Records close together
   whose traces are nearly the same are merged too (rule `near-identical
   readings`), unless their investigations ended more than 90 days apart.
   Two traces are nearly the same, here and within a record, where the root

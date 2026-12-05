@@ -533,6 +533,22 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A refused SPT test is a reading to curation's pass of identical readings:
+  two borehole records whose logs are the same, test for test as their
+  files write them, share as many readings as they have tests, refused or
+  not. Since a refused test has no N value (`50+`), two records with one
+  log refused at every depth but one fell short of the two readings a merge
+  needs. A refused test is compared by what its file writes of it, never
+  with a count, and a result in words that is no refusal is still no
+  reading; `n_readings` of `not_merged.csv` counts the refused tests too. On
+  the build of 3 December nothing changes: its readers stored the refusals
+  of PDF logs as counts. On the readings of this version, the merges of
+  NZGD 18609 and 34078, 62388 and 62302, 116611 and 116609, 127763 and
+  127796, and 127764 and 127837 are made again, and 187503 and 186940 are
+  merged again by their identical readings. Where near-identical readings
+  are compared, a refused test written in words still has no number, and
+  three merges of that build are not made: 94136 and 116578, 107971 and
+  107970, 116582 and 94140.
 - Curation ranks the values that the sheets of a sounding state as the
   reader of the values does: by the labels of the findings that hold them,
   an area ratio stated by name before the factor of a logging program, and

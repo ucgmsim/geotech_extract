@@ -240,11 +240,14 @@ def test_the_tests_of_a_reading_are_compared_by_the_blows_the_reader_made_of_the
     readings = extracted.readings()
 
     # A cell that is a number is the number, however it is written.
-    assert readings.tests(hole) == [(1.5, 12.0, None, None), (3.0, 50.0, 50.0, "N=50+")]
+    assert readings.tests(hole) == [
+        (1.5, 12.0, None, None, None),
+        (3.0, 50.0, 50.0, "N=50+", None),
+    ]
     assert readings.tests(counts) == [
-        (1.5, 24.0, None, None),
-        (3.0, 46.0, None, None),
-        (4.5, 4.0, None, None),
+        (1.5, 24.0, None, None, None),
+        (3.0, 46.0, None, None, "in the main drive"),
+        (4.5, 4.0, None, None, None),
     ]
     array = readings.test_array(hole)
     assert array[:, :2].tolist() == [[1.5, 12.0], [3.0, 50.0]]
@@ -259,11 +262,14 @@ def test_the_tests_of_a_reading_are_read_once_and_each_caller_has_a_list_of_its_
     readings = extracted.readings()
 
     first = readings.tests(hole)
-    first.append((9.0, 1.0, None, None))
+    first.append((9.0, 1.0, None, None, None))
     # What the database holds now is not read again: the tests are kept.
     extracted.connection.execute("delete from spt_test where borehole_id = ?", (hole,))
 
-    assert readings.tests(hole) == [(1.5, 12.0, None, None), (3.0, 20.0, None, None)]
+    assert readings.tests(hole) == [
+        (1.5, 12.0, None, None, None),
+        (3.0, 20.0, None, None, None),
+    ]
     assert readings.tests(hole) is not readings.tests(hole)
     assert readings.test_array(hole)[:, :2].tolist() == [[1.5, 12.0], [3.0, 20.0]]
 
@@ -459,5 +465,5 @@ def test_the_readings_keep_no_more_traces_and_tests_than_their_bounds(
     # The last of each is kept; the one before was let go and is read anew.
     assert len(readings.trace(second)) == len(DEPTHS)
     assert len(readings.trace(first)) == 0
-    assert readings.tests(other) == [(1.5, 12.0, None, None)]
+    assert readings.tests(other) == [(1.5, 12.0, None, None, None)]
     assert readings.tests(hole) == []

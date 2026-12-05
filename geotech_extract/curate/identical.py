@@ -297,26 +297,32 @@ def why_not_the_same_borehole(
 
 
 def _n_readings(rows: Sequence[tuple]) -> int:
-    """Count the distinct rows of a reading that hold a number beside the depth.
+    """Count the distinct tests of a reading that are readings.
 
     Parameters
     ----------
     rows : Sequence[tuple]
-        The tests of a reading of a borehole.
+        The tests of a reading of a borehole
+        (:meth:`geotech_extract.curate.picture.Readings.tests`).
 
     Returns
     -------
     int
-        The count. A result reported in words (``N=R``) is not a reading:
-        two logs that share nothing but such words are not shown to be
-        one log.
+        The count of the tests that hold a number beside the depth, or that
+        were refused (a refused test is a reading at its depth, compared by
+        what the file writes of it: ``50+`` and ``50+``, never ``50+`` and a
+        count of 50). A result reported in words that is not a refusal
+        (``N=R`` of a test the reader did not take for refused) is not a
+        reading: two logs that share nothing but such words are not shown
+        to be one log.
     """
     return len(
         {
             row
             for row in rows
-            if any(
-                value is not None and not isinstance(value, str) for value in row[1:]
+            if row[4] is not None
+            or any(
+                value is not None and not isinstance(value, str) for value in row[1:4]
             )
         }
     )
@@ -601,7 +607,8 @@ def merge(
                 rows = readings.tests(test[1])
                 if not rows:
                     continue
-                print_of = compute_trace_hash(rows)
+                # What the file writes of each test: the refusal is no cell.
+                print_of = compute_trace_hash(row[:4] for row in rows)
                 n_readings[test] = _n_readings(rows)
             holders[print_of].append((record.record_id, test))
     pairs: list[tuple[int, Test, int, Test]] = []

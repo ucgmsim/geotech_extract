@@ -329,6 +329,49 @@ def test_an_area_ratio_stated_by_name_is_taken_before_a_programs_factor(
     )
 
 
+REFUSED = [
+    (1.5, "8"),
+    (2.9, "50+", None, None, "reported"),
+    (4.4, "50+", None, None, "reported"),
+    (5.9, "50+", None, None, "reported"),
+]
+"""A log whose tests are refused but for the first: no N, the figure as written."""
+
+
+def _merges(database: Path) -> list[tuple]:
+    return _query(
+        database,
+        "select m.source_record_id, i.source_record_id, d.rule from merged_record d"
+        " join record m on m.record_id = d.merged_record_id"
+        " join record i on i.record_id = d.into_record_id order by 1",
+    )
+
+
+def test_a_log_of_refused_tests_filed_twice_is_merged(extracted: Extracted) -> None:
+    """A refused test at a depth is a reading, compared by what the log writes."""
+    for number, latitude in ((12, -35.0), (13, -35.0001)):
+        record = extracted.record(number, "BH01", source_type="RC", latitude=latitude)
+        extracted.borehole(record, "PDF", tests=REFUSED)
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert ("13", "12", "identical readings") in _merges(database)
+
+
+def test_a_refused_test_is_never_the_same_as_a_count(extracted: Extracted) -> None:
+    """A PDF writes a refusal as 50 where the AGS file gives 55: no rule makes them one."""
+    counted = [(depth, "50" if "+" in main else main) for depth, main, *_ in REFUSED]
+    for number, latitude, tests in ((12, -35.0, REFUSED), (13, -35.0001, counted)):
+        record = extracted.record(number, "BH01", source_type="RC", latitude=latitude)
+        extracted.borehole(record, "PDF", tests=tests)
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert [merge for merge in _merges(database) if "12" in merge[:2]] == []
+
+
 def test_the_reports_are_written(extracted: Extracted) -> None:
     _curate(extracted)
     reports = extracted.path.parent / "reports"

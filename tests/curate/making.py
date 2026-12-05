@@ -141,8 +141,8 @@ class Extracted:
         """Add a reading of a borehole.
 
         A test is (depth, main as written[, nval as written[, reported as
-        written]]); a layer (top, bottom, soil types); a density stretch
-        (top, bottom, term).
+        written[, refusal]]]); a layer (top, bottom, soil types); a density
+        stretch (top, bottom, term). A refused test has no N value.
         """
         borehole_id = self._id("borehole", borehole_id)
         file = file or f"Borehole_{record_id}.{kind.lower()}"
@@ -154,14 +154,18 @@ class Extracted:
              file if layers else None, efficiency, level),
         )  # fmt: skip
         for at, test in enumerate(tests, start=1):
-            depth, main, nval, reported = (*test, None, None)[:4]
-            count = int(main) if main is not None and str(main).isdigit() else None
+            depth, main, nval, reported, refusal = (*test, None, None, None)[:5]
+            count = (
+                int(main)
+                if main is not None and str(main).isdigit() and refusal is None
+                else None
+            )
             self.connection.execute(
                 "insert into spt_test (borehole_id, test_number, depth_m, n_value,"
-                " main_as_written, nval_as_written, reported_as_written) values"
-                " (?, ?, ?, ?, ?, ?, ?)",
+                " main_as_written, nval_as_written, reported_as_written, refusal)"
+                " values (?, ?, ?, ?, ?, ?, ?, ?)",
                 (borehole_id, at, depth, count, None if main is None else str(main),
-                 nval, reported),
+                 nval, reported, refusal),
             )  # fmt: skip
         for at, (top, bottom, soils) in enumerate(layers, start=1):
             self.connection.execute(
@@ -393,4 +397,8 @@ class Traces(Readings):
         return self._hand[cpt_id]
 
     def tests(self, borehole_id: int) -> list[tuple]:
-        return sorted(self._hand_tests[borehole_id], key=lambda test: test[0])
+        """The tests given, each with no refusal where it names none."""
+        return sorted(
+            ((*test, None)[:5] for test in self._hand_tests[borehole_id]),
+            key=lambda test: test[0],
+        )

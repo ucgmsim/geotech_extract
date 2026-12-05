@@ -940,9 +940,11 @@ class Readings:
             For each test, in order of depth: the depth; the blows of the
             main drive as the reader best knows them (the N value, else
             the blows the increments give for a drive that stopped short,
-            else the total as written); and the N value and the reported
-            result as the file writes them. A cell that is a number is
-            that number; one that is words is its text.
+            else the total as written, as ``>50`` of a refused test); the N
+            value and the reported result as the file writes them; and
+            where the test was refused (``spt_test.refusal``), else None. A
+            cell that is a number is that number; one that is words is its
+            text.
 
         Notes
         -----
@@ -965,12 +967,16 @@ class Readings:
                     float(blows) if blows is not None else _number_or_words(main),
                     _number_or_words(nval),
                     _number_or_words(reported),
+                    refusal,
                 )
-                for depth, blows, main, nval, reported in self._connection.execute(
-                    "SELECT depth_m, coalesce(n_value, main_drive_blows),"
-                    " main_as_written, nval_as_written, reported_as_written"
-                    " FROM spt_test WHERE borehole_id = ? ORDER BY depth_m, test_number",
-                    (borehole_id,),
+                for depth, blows, main, nval, reported, refusal in (
+                    self._connection.execute(
+                        "SELECT depth_m, coalesce(n_value, main_drive_blows),"
+                        " main_as_written, nval_as_written, reported_as_written,"
+                        " refusal FROM spt_test WHERE borehole_id = ?"
+                        " ORDER BY depth_m, test_number",
+                        (borehole_id,),
+                    )
                 )
             )
 
@@ -1028,10 +1034,10 @@ class Readings:
         -------
         np.ndarray
             The rows of :meth:`tests` with not-a-number for nothing and
-            for words.
+            for words, the refusal left out.
         """
         rows = [
-            tuple(coerce_to_float(cell) for cell in test)
+            tuple(coerce_to_float(cell) for cell in test[:4])
             for test in self.tests(borehole_id)
         ]
         return np.array(rows, dtype=float).reshape(len(rows), 4)
