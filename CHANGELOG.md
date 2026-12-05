@@ -550,7 +550,11 @@ Changes that alter what the package produces or how it is used.
   names them (`folded_copies`). A sounding matched so is folded only into
   one whose depths hold its own. On the build of 3 December, NZGD 17468
   and 20199 (54.5 m apart) are merged, and one sounding of 776 readings no
-  longer stands twice. No other merge changes.
+  longer stands twice. Four merges that the pass of near-identical readings
+  made are made by this pass, through such a copy, with the rule
+  `identical readings` and its evidence: NZGD 13933 into 2911, and 38410,
+  38411 and 38412 into 47562, 47560 and 47561, each under the survivor and
+  with the folds it had. No other merge changes.
 - Curation weighs the pore pressure of a sounding against at least 0.5 MPa
   where it compares two traces, within a record and between near-identical
   records: each channel's difference was weighed against its mean size
