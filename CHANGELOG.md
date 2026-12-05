@@ -533,6 +533,14 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A copy of a sounding within a record whose depths lie within those of
+  the sounding that stands, but for the noise of a number worked out in
+  floating point (7.53 m against 7.52999999999999 m), is folded into it:
+  it stood beside it as a sounding of its own. Depths a billionth of a
+  metre apart are one; a copy that reaches a reading beyond still stands.
+  On the build of 3 December, NZGD 86978's sheet CPTU013B (114 readings,
+  6.40 to 7.53 m), a copy of the bottom of its sheet CPTU013, is folded;
+  no other sounding changes.
 - Two records that hold the very same file of a sounding are merged also
   where one of them had folded that copy into another of its soundings
   first: the pass of identical readings fingerprinted only the soundings

@@ -30,6 +30,10 @@ THROUGH_ANOTHER = "joined through another"
 readings; readings that agree within the tolerance; or neither, and both
 are like a third copy."""
 
+DEPTH_NOISE_M = 1e-9
+"""Two depths this close are one: the noise of a depth worked out in floating
+point (7.53 against 7.52999999999999), far below the spacing of readings."""
+
 
 def match(
     one: Sheet,
@@ -275,11 +279,11 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
     Notes
     -----
     Of each cluster of two sheets or more, a sounding whose depths lie
-    within those of the one that stands is folded into it; one that
-    reaches beyond stays a sounding of its own (one copy has the pore
-    pressure, the other goes deeper: neither is lost). A sheet of values
-    of the cluster is weighed and dropped. The sheet that stands takes its
-    values from the sheets of its cluster
+    within those of the one that stands (to ``DEPTH_NOISE_M``) is folded
+    into it; one that reaches beyond stays a sounding of its own (one copy
+    has the pore pressure, the other goes deeper: neither is lost). A sheet
+    of values of the cluster is weighed and dropped. The sheet that stands
+    takes its values from the sheets of its cluster
     (:func:`geotech_extract.curate.values.of_the_cluster`) before they are
     folded.
     """
@@ -300,7 +304,9 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
                     continue
                 its_low, its_high = _extent(sheet, readings)
                 if not (math.isfinite(its_low) and math.isfinite(its_high)) or (
-                    math.isfinite(low) and low <= its_low and its_high <= high
+                    math.isfinite(low)
+                    and low - DEPTH_NOISE_M <= its_low
+                    and its_high <= high + DEPTH_NOISE_M
                 ):
                     covered.append(sheet)
             if not covered:

@@ -155,6 +155,34 @@ def test_a_copy_that_reaches_beyond_the_one_that_stands_is_not_folded() -> None:
     assert chosen == []
 
 
+def test_a_copy_of_the_bottom_whose_last_depth_differs_by_rounding_is_folded() -> None:
+    """7.53 m in one sheet, 7.52999999999999 m in the other: the noise of a number."""
+    whole = trace(DEPTHS)
+    bottom = trace(DEPTHS[30:])
+    bottom[-1] = (DEPTHS[-1] + 1e-14, *bottom[-1][1:])
+
+    state, chosen = _run(
+        [a_sheet(A, "a.xls", "CPT1", 1), a_sheet(A, "a.xls", "CPT1B", 2)],
+        {1: whole, 2: bottom},
+    )
+
+    assert _standing(state) == [("a.xls", "CPT1")]
+    assert state.folded["cpt", 2].into == 1
+    assert chosen == [(("a.xls", "CPT1"), [("a.xls", "CPT1"), ("a.xls", "CPT1B")])]
+
+
+def test_a_copy_that_reaches_a_reading_beyond_is_not_folded() -> None:
+    """The tolerance is that of the noise of a number, not of a reading's spacing."""
+    bottom = trace([*DEPTHS[30:], round(DEPTHS[-1] + 0.001, 3)])
+
+    state, _ = _run(
+        [a_sheet(A, "a.xls", "CPT1", 1), a_sheet(A, "a.xls", "CPT1B", 2)],
+        {1: trace(DEPTHS), 2: bottom},
+    )
+
+    assert _standing(state) == [("a.xls", "CPT1"), ("a.xls", "CPT1B")]
+
+
 def test_copies_joined_only_through_a_third_are_one_sounding() -> None:
     """The first and the third are each near the second, and not near each other."""
     state, _ = _run(
