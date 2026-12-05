@@ -5,8 +5,8 @@ bored to it: above it a sounding reads no ground, or soft ground. Where its
 trace reads firm ground above a stated depth, or ends above it, the trace
 contradicts the depth. Curation then takes a 0 stated for the sounding
 before it (:func:`rank_by`); the reader of the values, which chooses with no
-trace, takes a depth before a 0. A contradicted depth that nothing else is
-stated beside is kept.
+trace, takes a depth before a 0. A contradicted depth is kept where no 0
+and no depth that the trace does not contradict is stated beside it.
 """
 
 from collections.abc import Callable

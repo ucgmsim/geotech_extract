@@ -1406,7 +1406,8 @@ its temporary names goes with the next run, which removes it at its start.
   judged by its own trace, and a sheet of values by the first sounding of
   its file, else by its record's only sounding; with no trace to judge by,
   a depth is taken before a 0. The rule drops no depth: a contradicted
-  depth that nothing else is stated beside is kept. The reader of the
+  depth is kept where no 0 and no depth the trace does not contradict is
+  stated beside it. The reader of the
   values still takes a depth before a 0, as it has no trace when it
   chooses: `as_extracted.db` holds its choice, and curation chooses again
   with the trace. `reports/curation/value_conflicts.csv`

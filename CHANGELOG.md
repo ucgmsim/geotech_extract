@@ -853,7 +853,8 @@ Changes that alter what the package produces or how it is used.
   anything is entered; but where the logger's raw file states 0 and the
   tabulated export a depth, the trace above that depth reads ground pushed
   from the surface, and where the logger itself states the depth, an open
-  hole. A contradicted depth that nothing else is stated beside is kept. A
+  hole. A contradicted depth is kept where no 0 and no depth the trace
+  does not contradict is stated beside it. A
   sheet that states a 0 and a depth itself is judged by its own trace, and
   a sheet of values by the first sounding of its file, else by its
   record's only sounding. The reader of the values, which has no trace,
