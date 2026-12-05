@@ -533,6 +533,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- Where the pass of near-identical readings folds a matched sounding only
+  into one whose depths hold its own, it holds them to the noise of a
+  number worked out in floating point (a billionth of a metre), as the pass
+  within a record does: a sounding that is a copy of another but for that
+  noise moved to the survivor beside it. No such sounding is on the build
+  of 3 December or on this version's readings, and nothing stored changes.
+
 - Every row of `reports/curation/value_conflicts.csv` that names a
   sounding names one that stands, under the record that holds it, with the
   value it holds as `kept`. The row of a choice among the copies within a

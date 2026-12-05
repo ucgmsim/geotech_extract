@@ -441,3 +441,19 @@ def test_a_refused_test_is_compared_by_its_figure_within_the_tolerance() -> None
     refused = [*log[:2], (4.5, "50+", None, None, "reported"), log[3]]
 
     assert _two_holes(log, refused).merged == {}
+
+
+def test_a_copy_whose_last_depth_differs_by_rounding_is_folded_across_records() -> None:
+    """7.53 m in one record, 7.52999999999999 m in the other: the noise of a number,
+    as within a record."""
+    bottom = trace(DEPTHS[30:])
+    bottom[-1] = (DEPTHS[-1] + 1e-14, *bottom[-1][1:])
+
+    state = _cpt(
+        [a_record(A), a_record(B, latitude=NEAR)],
+        [a_sheet(A, "CPT_1.csv", None, 1), a_sheet(B, "CPT_2.csv", None, 2)],
+        {1: trace(DEPTHS), 2: bottom},
+    )
+
+    assert state.survivor(B) == A
+    assert state.folded["cpt", 2].into == 1

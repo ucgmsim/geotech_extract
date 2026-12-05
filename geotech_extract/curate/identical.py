@@ -19,6 +19,7 @@ from typing import Any
 from geotech_extract.curate import survivor, values
 from geotech_extract.curate.groups import connected_components_from_edges
 from geotech_extract.curate.picture import Readings, Record
+from geotech_extract.curate.soundings import DEPTH_NOISE_M
 from geotech_extract.curate.state import BOREHOLE, CPT, State, Test
 from geotech_extract.db import shape
 from geotech_extract.sounding_names import sounding_relation
@@ -364,9 +365,10 @@ def apply(
         Passed to :func:`geotech_extract.curate.survivor.choose`.
     contained_only : bool, optional
         Whether a matched sounding is folded only if its depths lie within
-        those of the sounding it is folded into; one that reaches beyond
-        then moves to the survivor as a sounding of its own, so that no
-        depth is lost.
+        those of the sounding it is folded into (to
+        ``soundings.DEPTH_NOISE_M``, as within a record); one that reaches
+        beyond then moves to the survivor as a sounding of its own, so that
+        no depth is lost.
     order : Callable[[Record, Record], Any] or None, optional
         What the other records are merged in the order of, given the
         survivor and a record; the order of the source if not given.
@@ -424,7 +426,7 @@ def apply(
                 low, high = readings.extent(*test)
                 its_low, its_high = readings.extent(*into)
                 if (math.isfinite(low) and math.isfinite(high)) and not (
-                    its_low <= low and high <= its_high
+                    its_low - DEPTH_NOISE_M <= low and high <= its_high + DEPTH_NOISE_M
                 ):
                     continue
             # What the copy's sheet states and the standing one's does not
