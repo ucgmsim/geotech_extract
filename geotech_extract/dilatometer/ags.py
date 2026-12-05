@@ -674,7 +674,9 @@ def judged(test: AgsTest) -> Judged:
             (),
             velocities,
         )
-    left_out = len(table.readings) - len(readings)
+    # Counted against the readings as they were settled: a reading that the
+    # exchange left with no value is counted there, for that reason.
+    left_out = len(settled.readings) - len(readings)
     if left_out:
         notes = (
             *notes,

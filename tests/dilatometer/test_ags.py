@@ -465,6 +465,30 @@ def test_readings_whose_unused_column_states_no_unit_are_kept(tmp_path: Path) ->
     assert not [note for note in table.notes if "not stored" in note]
 
 
+def test_a_reading_that_the_exchange_leaves_with_no_value_is_counted_once(
+    tmp_path: Path,
+) -> None:
+    # Under each other's headings, C and p2 not told apart (p2 − C is not
+    # the lift of A): they are left empty, and the last reading, which had
+    # nothing else, is left out and counted once, for that reason.
+    readings = [
+        synthetic.READINGS[0],
+        (*synthetic.READINGS[1][:6], 99),
+        synthetic.READINGS[2],
+        (0.8, None, None, 30, None, None, 40),
+    ]
+    exchanged = synthetic.under_each_other_s_headings(readings)
+    groups = synthetic.point_groups(tests={"1": exchanged})
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    table = ags.judged(test).table
+
+    assert [reading.depth_m for reading in table.readings] == [0.2, 0.4, 0.6]
+    assert [note for note in table.notes if "left out" in note] == [
+        "1 reading left with no value left out"
+    ]
+
+
 def _without(
     groups: synthetic.AgsGroups, group: str, heading: str
 ) -> synthetic.AgsGroups:

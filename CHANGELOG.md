@@ -533,6 +533,11 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- An AGS dilatometer test whose readings stand under the headings of its
+  corrected pressures counts a reading that the exchange leaves with no
+  value once, as "left with no value left out"; it was counted again as a
+  reading "with A, B or C alone left out", which is not why it went. No AGS
+  test of the mirror is of the kind.
 - An AGS dilatometer test keeps its readings A, B and C where a heading of
   the readings whose column holds no value states no unit (or another): the
   unit of an empty column is not counted, as for the corrected pressures.
