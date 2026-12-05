@@ -277,7 +277,8 @@ def _as_one(earlier: pd.DataFrame, later: pd.DataFrame, name: str) -> pd.DataFra
         The rows of both, the earlier's first, where their headings are the
         same and, for each heading, they state the same unit or one of them
         holds no value under it: the unit of the copy that holds values
-        stands (the earlier's where neither does). A group that is not read
+        stands (the earlier's where neither does). A row of data that both
+        copies write alike, cell for cell, is kept once. A group that is not read
         (``NOT_READ``) where either copy is not, and where the copies differ
         otherwise.
     """
@@ -297,6 +298,18 @@ def _as_one(earlier: pd.DataFrame, later: pd.DataFrame, name: str) -> pd.DataFra
         if unit != other and holds and other_holds:
             return not_one
         units.append(other if other_holds and not holds else unit)
+    # A row that both copies write alike is one row.
+    written_before = {
+        tuple(row) for row in earlier[earlier["HEADING"] == "DATA"].to_numpy().tolist()
+    }
+    added = later[
+        [
+            kind == "CONT" or (kind == "DATA" and tuple(row) not in written_before)
+            for kind, row in zip(
+                later["HEADING"], later.to_numpy().tolist(), strict=True
+            )
+        ]
+    ]
     together = pd.concat(
         [
             *(
@@ -305,7 +318,7 @@ def _as_one(earlier: pd.DataFrame, later: pd.DataFrame, name: str) -> pd.DataFra
                 else []
             ),
             earlier[earlier["HEADING"] != "UNIT"],
-            later[later["HEADING"].isin(["DATA", "CONT"])],
+            added,
         ],
         ignore_index=True,
     )

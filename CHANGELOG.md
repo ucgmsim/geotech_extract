@@ -635,9 +635,10 @@ Changes that alter what the package produces or how it is used.
 - A group that an AGS file read by the tolerant reader writes twice is one
   group with the rows of both copies, where the copies have the same
   headings and, for each heading, the same unit or one of them no value
-  under it (the unit of the copy that holds values stands); copies that
-  differ otherwise make a group that is not read, as one that writes a
-  heading twice (below). The reader kept the later copy alone, so that a
+  under it (the unit of the copy that holds values stands), a row that
+  both copies write alike, cell for cell, kept once; copies that differ
+  otherwise make a group that is not read, as one that writes a heading
+  twice (below). The reader kept the later copy alone, so that a
   file of two exports joined, each with the groups of its own borehole,
   seemed to name one borehole, and its record was given the other
   borehole's tests and layers. On the mirror three files write a group

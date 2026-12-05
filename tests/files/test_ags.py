@@ -282,6 +282,25 @@ def test_a_group_written_twice_otherwise_is_not_read(
         ags.rows_and_units(tables["HOLE"], "HOLE")
 
 
+def test_a_row_that_both_copies_of_a_group_write_alike_is_kept_once(
+    tmp_path: Path,
+) -> None:
+    # The later copy repeats the earlier's row and adds one of its own.
+    path = tmp_path / "file.ags"
+    path.write_text(
+        AGS_3
+        + AGS_3.replace('"BH1","CP","12.50"', '"BH1","CP","12.50"\r\n"BH2","CP","9.00"')
+    )
+    tables = load_ags_tables(path)
+
+    rows, _units = ags.rows_and_units(tables["HOLE"], "HOLE")
+
+    assert rows == [
+        {"HOLE_ID": "BH1", "HOLE_TYPE": "CP", "HOLE_FDEP": "12.50"},
+        {"HOLE_ID": "BH2", "HOLE_TYPE": "CP", "HOLE_FDEP": "9.00"},
+    ]
+
+
 def test_a_continuation_line_of_version_3_is_joined_to_the_row_it_continues(
     tmp_path: Path,
 ) -> None:
