@@ -698,12 +698,19 @@ Changes that alter what the package produces or how it is used.
   temporary names first, and puts them in place together once every one is
   written. A run that could not write a report (a full disk) failed after
   its database had replaced the one before, which then stood beside the
-  reports of the earlier run. A run that fails while it writes leaves the
-  database and the reports that were there, and nothing of its own; one
-  that finds something other than a file in the place of the database or
-  of a report is refused before anything is replaced; and where a file
-  cannot be put in place, those put in place before it are taken back.
-  What a run stores and reports is as it was.
+  reports of the earlier run. A run that fails with an error while it
+  writes leaves the database and the reports that were there, and nothing
+  of its own; one that finds something other than a file in the place of
+  the database or of a report is refused before anything is replaced; and
+  where a file cannot be put in place, those put in place before it are
+  taken back. The file a new one replaces is kept aside under a second
+  name (a link where the file system allows one, else a copy) while the
+  new one takes its name in one step, so that `curated.db` holds a whole
+  database at every moment. A run that is killed while it puts the files in
+  place can leave the new database beside reports of the run before; what
+  a killed run leaves under its temporary names (`<name>.<16 hex>.part`,
+  `.old`) goes with the next run, which removes it at its start and
+  nothing else of the folder. What a run stores and reports is as it was.
 - A refused SPT test is a reading to curation's pass of identical readings:
   two borehole records whose logs are the same, test for test as their
   files write them, share as many readings as they have tests, refused or

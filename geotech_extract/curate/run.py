@@ -26,7 +26,9 @@ reports are written under temporary names and put in place together.
 
 import csv
 import os
+import re
 import secrets
+import shutil
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -101,6 +103,28 @@ def _report(path: Path, columns: Sequence[str], rows: Sequence[Mapping]) -> None
         writer.writerows(rows)
 
 
+def _keep_aside(final: Path, aside: Path) -> None:
+    """Keep the file that is at a name under another name, the name still holding it.
+
+    Parameters
+    ----------
+    final : Path
+        The file.
+    aside : Path
+        The other name.
+
+    Notes
+    -----
+    A second link to the same file where the folder's file system allows
+    one, else a copy: the name keeps the whole file until another takes
+    its place.
+    """
+    try:
+        os.link(final, aside)
+    except OSError:
+        shutil.copy2(final, aside)
+
+
 def _put_in_place(written: Mapping[Path, Path], token: str) -> None:
     """Give each file that was written its name, all of them or none.
 
@@ -121,6 +145,13 @@ def _put_in_place(written: Mapping[Path, Path], token: str) -> None:
     OSError
         If one cannot be put in place: those put in place before it are
         taken back, and the files they replaced have their names again.
+
+    Notes
+    -----
+    Each file a new one replaces is kept aside under a second name
+    (:func:`_keep_aside`) before the new one takes its name in one step, so
+    that the name never stands empty: a reader finds the old file or the
+    new one, whole.
     """
     for final in written:
         if final.exists() and not final.is_file():
@@ -134,20 +165,52 @@ def _put_in_place(written: Mapping[Path, Path], token: str) -> None:
         for final, temporary in written.items():
             if final.exists():
                 aside[final] = final.with_name(f"{final.name}.{token}.old")
-                os.replace(final, aside[final])
-            placed.append(final)
+                _keep_aside(final, aside[final])
             os.replace(temporary, final)
+            placed.append(final)
     except OSError:
         for final in reversed(placed):
             if final in aside:
                 os.replace(aside[final], final)
             else:
                 final.unlink(missing_ok=True)
+        for kept in aside.values():
+            kept.unlink(missing_ok=True)
         raise
-    for replaced in aside.values():
-        replaced.unlink()
+    for kept in aside.values():
+        kept.unlink()
     for folder in {final.parent for final in written}:
         flush_folder(folder)
+
+
+def _leftovers(final: Path) -> list[Path]:
+    """Find what a run that was killed left beside a file it writes.
+
+    Parameters
+    ----------
+    final : Path
+        The database or a report.
+
+    Returns
+    -------
+    list[Path]
+        The files of its folder named as a run names what it writes before
+        it puts it in place (``<name>.<16 hex>.part``, and such a file's own
+        ``.<16 hex>.part`` and the journal of a database written so) or
+        what it keeps aside while it does (``<name>.<16 hex>.old``): nothing
+        else.
+    """
+    if not final.parent.is_dir():
+        return []
+    pattern = re.compile(
+        rf"{re.escape(final.name)}\.[0-9a-f]{{16}}\."
+        r"(?:old|part(?:\.[0-9a-f]{16}\.part)?(?:-journal)?)"
+    )
+    return [
+        path
+        for path in final.parent.iterdir()
+        if path.is_file() and pattern.fullmatch(path.name)
+    ]
 
 
 @contextmanager
@@ -230,11 +293,14 @@ def curate(
         filter name a column that the readings do not have, the
         database that was written does not pass its checks, or something
         other than a file has the name of the database or of a report.
-        A run that fails, in a pass, in the checks or while it writes the
-        database or a report (a full disk), leaves the database and the
-        reports that were there, and writes nothing: the database and the
-        reports are written under temporary names first and put in place
-        together.
+        A run that fails with an error, in a pass, in the checks or while
+        it writes the database or a report (a full disk), leaves the
+        database and the reports that were there, and nothing of its own:
+        the database and the reports are written under temporary names
+        first and put in place together. A run that is killed while they
+        are put in place can leave the new database beside reports of the
+        run before; what a killed run leaves under its temporary names goes
+        with the next run, which removes it at its start.
     """
     schema.require(
         as_extracted,
@@ -246,6 +312,19 @@ def curate(
         quality.check(settings.get("quality_filter", {}))
     except ValueError as error:
         raise CurationError(str(error)) from error
+    # What a run that was killed left beside the files it writes.
+    for final in (
+        database,
+        report_dir / "not_merged.csv",
+        report_dir / "borehole_readings_apart.csv",
+        report_dir / "value_conflicts.csv",
+        *(
+            report_dir / f"near_identical_calibration_{kind}.csv"
+            for kind in (CPT, BOREHOLE)
+        ),
+    ):
+        for path in _leftovers(final):
+            path.unlink(missing_ok=True)
     started = utc_now()
     near_settings = {
         **settings["near_identical"],

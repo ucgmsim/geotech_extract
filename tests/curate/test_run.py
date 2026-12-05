@@ -441,6 +441,52 @@ def test_a_run_whose_report_has_a_folder_in_its_place_replaces_nothing(
     assert not [path for path in reports.iterdir() if ".part" in path.name]
 
 
+def test_the_name_of_the_database_holds_a_whole_database_at_every_step(
+    extracted: Extracted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The old database is kept aside under a second name, not moved away."""
+    database, _ = _curate(extracted)
+    replace = os.replace
+    there: list[bool] = []
+
+    def watched(source: Path, target: Path) -> None:
+        replace(source, target)
+        there.append(database.is_file())
+
+    monkeypatch.setattr(run.os, "replace", watched)
+    _curate(extracted)
+
+    assert there
+    assert all(there)
+
+
+def test_a_run_removes_what_a_killed_run_of_its_kind_left_and_nothing_else(
+    extracted: Extracted,
+) -> None:
+    database, _ = _curate(extracted)
+    reports = extracted.path.parent / "reports"
+    left = [
+        database.with_name(f"curated.db.{'0' * 16}.old"),
+        database.with_name(f"curated.db.{'1' * 16}.part.{'2' * 16}.part"),
+        database.with_name(f"curated.db.{'3' * 16}.part.{'4' * 16}.part-journal"),
+        reports / f"value_conflicts.csv.{'5' * 16}.part",
+        reports / f"not_merged.csv.{'6' * 16}.old",
+    ]
+    others = [
+        database.with_name("curated.db.bak"),
+        database.with_name("notes.part"),
+        database.with_name(f"curated.db.{'x' * 16}.part"),
+        reports / "value_conflicts.csv.old",
+    ]
+    for path in [*left, *others]:
+        path.write_text("x")
+
+    _curate(extracted)
+
+    assert [path.name for path in left if path.exists()] == []
+    assert all(path.exists() for path in others)
+
+
 def test_files_put_in_place_together_are_taken_back_if_one_cannot_be(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
