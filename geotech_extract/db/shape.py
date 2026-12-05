@@ -718,11 +718,14 @@ _SPT_TEST = Table(
         _integer(
             "main_drive_blows",
             "The blows counted over the main drive, where the file gives its "
-            "blows by increment.",
+            "blows by increment; empty where the increments are not read or the "
+            "row does not tell them apart.",
         ),
         _real(
             "main_drive_penetration_mm",
-            "How far the main drive went, where the file gives its blows by increment.",
+            "How far the main drive went, where the file gives its blows by "
+            "increment; empty where the increments are not read or the row does "
+            "not tell them apart.",
             "mm",
         ),
         _text(
