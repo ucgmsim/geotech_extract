@@ -49,8 +49,8 @@ def load_ags_tables(
 
     A group whose cells that parser cannot tell to their headings (a heading
     written twice, a row of data or a continuation line with a value beyond
-    its headings, a row that its commas split otherwise than its quotes) is
-    given without rows, and why under ``NOT_READ`` in its
+    its headings, a row that a bare quote inside a cell splits at the wrong
+    commas) is given without rows, and why under ``NOT_READ`` in its
     ``attrs``; the other groups of the file are read. A group that the file
     writes twice is one group with the rows of both copies where their
     headings and units agree (see :func:`_as_one`), and one that is not read
@@ -273,7 +273,7 @@ def _parse_nonstandard_ags(
 
 
 def _split_otherwise(written: str, cells: list[str]) -> bool:
-    """Say whether a row is split otherwise at its commas than at its quotes.
+    """Say whether a bare quote inside a cell splits a row at the wrong commas.
 
     Parameters
     ----------
@@ -287,18 +287,25 @@ def _split_otherwise(written: str, cells: list[str]) -> bool:
     -------
     bool
         Whether the row stands in quotes from end to end (a comma at its
-        end aside) and, split at ``","`` as the format writes its cells,
-        has another number of cells (blank ones at its end aside): a bare
-        quote inside a cell, which the csv module splits at the commas
-        inside it.
+        end aside), a strict reading of the csv format rejects it (a quote
+        inside a quoted cell that is not doubled), and, split at ``","`` as
+        the format writes its cells, it has another number of cells (blank
+        ones at its end aside): the csv module then split the cell at the
+        commas inside it. A cell out of quotes, or a quote doubled as the
+        format writes one, is read rightly and is not so told.
     """
     quoted = written.strip().rstrip(",")
     if len(quoted) < 2 or not (quoted.startswith('"') and quoted.endswith('"')):
         return False
-    at_quotes = quoted[1:-1].split('","')
-    while at_quotes and not at_quotes[-1]:
-        at_quotes.pop()
-    return len(at_quotes) != len(cells)
+    try:
+        for _row in csv.reader(io.StringIO(written, newline=""), strict=True):
+            pass
+    except csv.Error:
+        at_quotes = quoted[1:-1].split('","')
+        while at_quotes and not at_quotes[-1]:
+            at_quotes.pop()
+        return len(at_quotes) != len(cells)
+    return False
 
 
 def _not_read(reason: str) -> pd.DataFrame:

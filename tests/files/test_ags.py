@@ -325,6 +325,65 @@ def test_a_group_with_a_row_split_otherwise_at_its_quotes_is_not_read(
     assert ags.rows_and_units(tables["HOLE"], "HOLE")[0][0]["HOLE_ID"] == "BH1"
 
 
+@pytest.mark.parametrize(
+    ("text", "group", "first_row"),
+    [
+        (
+            (
+                '"GROUP","ISPT"\r\n"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL"\r\n'
+                '"UNIT","","m",""\r\n"TYPE","ID","2DP","X"\r\n'
+                '"DATA","BH01",1.50,"12"\r\n'
+            ),
+            "ISPT",
+            {"LOCA_ID": "BH01", "ISPT_TOP": "1.50", "ISPT_NVAL": "12"},
+        ),
+        (
+            (
+                '"**ISPT"\r\n"*HOLE_ID","*ISPT_TOP","*ISPT_NVAL","*ISPT_REP"\r\n'
+                '"<UNITS>","m","",""\r\n"BH01",1.50,"12","12"\r\n'
+            ),
+            "ISPT",
+            {
+                "HOLE_ID": "BH01",
+                "ISPT_TOP": "1.50",
+                "ISPT_NVAL": "12",
+                "ISPT_REP": "12",
+            },
+        ),
+        (
+            (
+                '"**GEOL"\r\n"*HOLE_ID","*GEOL_TOP","*GEOL_BASE","*GEOL_DESC"\r\n'
+                '"<UNITS>","m","m",""\r\n'
+                '"BH1","0.00","3.00","Dense SAND (""loose"",""wet"")"\r\n'
+            ),
+            "GEOL",
+            {
+                "HOLE_ID": "BH1",
+                "GEOL_TOP": "0.00",
+                "GEOL_BASE": "3.00",
+                "GEOL_DESC": 'Dense SAND ("loose","wet")',
+            },
+        ),
+    ],
+    ids=[
+        "a number out of quotes, version 4",
+        "a number out of quotes, version 3",
+        "an escaped quote-comma-quote",
+    ],
+)
+def test_a_row_that_a_strict_csv_reading_takes_is_read(
+    tmp_path: Path, text: str, group: str, first_row: dict[str, str]
+) -> None:
+    # Its split at '","' differs from the csv module's, which reads it rightly:
+    # a cell out of quotes, or quotes doubled as the format writes a quote.
+    path = tmp_path / "file.ags"
+    path.write_text(text)
+
+    rows, _units = ags.rows_and_units(load_ags_tables(path)[group], group)
+
+    assert rows[0] == first_row
+
+
 def test_a_continuation_line_of_version_3_is_joined_to_the_row_it_continues(
     tmp_path: Path,
 ) -> None:
