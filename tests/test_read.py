@@ -704,24 +704,31 @@ def test_a_file_that_is_no_database_of_ours_is_refused(
     assert not (tmp_path / "nowhere.db").exists()
 
 
-def test_a_database_of_the_old_layout_is_refused_as_such(tmp_path: Path) -> None:
-    """The one file of the releases up to v0.9.0: its records are in nzgdrecord."""
+def test_a_database_without_build_info_is_said_to_be_such_as_the_old_layout(
+    tmp_path: Path,
+) -> None:
+    """The one file of the releases up to v0.9.0 has tables, and no build_info.
+
+    The tables are made up: nothing of the package names one of the old
+    layout's (tests/test_repo_hygiene.py).
+    """
     old = tmp_path / "nzgd.db"
     connection = sqlite3.connect(old)
-    connection.execute("CREATE TABLE nzgdrecord (nzgd_id INTEGER PRIMARY KEY)")
-    connection.execute("CREATE TABLE cptreport (cpt_id INTEGER PRIMARY KEY)")
+    connection.execute("CREATE TABLE a_table (an_id INTEGER PRIMARY KEY)")
     connection.close()
 
     with pytest.raises(read.ReadError) as raised:
         read.open_database(old)
 
     assert str(raised.value) == (
-        f"{old} is a database of the old layout (one file, whose records are in "
-        "nzgdrecord), which the releases up to v0.9.0 were: this version does "
-        "not read it. Read it with SQL, as any SQLite database; "
+        f"{old} is a database without build_info, which every database of the "
+        "layout this version reads holds: this version does not read it. A "
+        "database of the old layout, the one file of the releases up to v0.9.0, "
+        "is such a database: it is read with SQL, as any SQLite database, and "
         "docs/migrating-from-the-old-shape.md says where each of its tables went "
         "in the databases of this version"
     )
+    assert "not a database made by gex" not in str(raised.value)
 
 
 def test_a_database_in_the_wrong_place_is_refused(built: SimpleNamespace) -> None:

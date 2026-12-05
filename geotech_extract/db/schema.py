@@ -545,24 +545,23 @@ class Identity:
     build_id: str
 
 
-def _of_the_old_layout(connection: sqlite3.Connection) -> bool:
-    """Tell whether a database is of the layout before the redesign.
+def _holds_tables(connection: sqlite3.Connection) -> bool:
+    """Tell whether a file that has no ``build_info`` is a database with tables.
 
     Parameters
     ----------
     connection : sqlite3.Connection
-        A connection to the database, which has no ``build_info``.
+        A connection to the file.
 
     Returns
     -------
     bool
-        True where it has the table of records of the old layout,
-        ``nzgdrecord``; False otherwise, also for a file that is no
-        database.
+        True where it is an SQLite database that holds a table; False for
+        an empty one and for a file that is no database.
     """
     try:
         found = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'nzgdrecord'"
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1"
         ).fetchone()
     except sqlite3.DatabaseError:
         return False
@@ -586,9 +585,10 @@ def identity(path: Path) -> Identity:
     ------
     IdentityError
         If the file is not there, is not a database, or is not one made
-        by this package (it has no ``build_info`` with one row); a
-        database of the old layout, which the releases up to v0.9.0 were,
-        is said to be one.
+        by this package (it has no ``build_info`` with one row). Of a
+        database with tables and no ``build_info`` it says that the old
+        layout, which the releases up to v0.9.0 were, is one such, and how
+        that is read.
     """
     if not path.is_file():
         raise IdentityError(f"there is no file {path}")
@@ -598,13 +598,15 @@ def identity(path: Path) -> Identity:
             "SELECT role, schema_version, build_id FROM build_info"
         ).fetchall()
     except sqlite3.DatabaseError as error:
-        if _of_the_old_layout(connection):
+        if _holds_tables(connection):
             raise IdentityError(
-                f"{path} is a database of the old layout (one file, whose records "
-                "are in nzgdrecord), which the releases up to v0.9.0 were: this "
-                "version does not read it. Read it with SQL, as any SQLite "
-                "database; docs/migrating-from-the-old-shape.md says where each "
-                "of its tables went in the databases of this version"
+                f"{path} is a database without build_info, which every database "
+                "of the layout this version reads holds: this version does not "
+                "read it. A database of the old layout, the one file of the "
+                "releases up to v0.9.0, is such a database: it is read with SQL, "
+                "as any SQLite database, and docs/migrating-from-the-old-shape.md "
+                "says where each of its tables went in the databases of this "
+                "version"
             ) from error
         raise IdentityError(f"{path} is not a database made by gex: {error}") from error
     finally:

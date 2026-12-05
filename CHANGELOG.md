@@ -547,11 +547,13 @@ Changes that alter what the package produces or how it is used.
   never given, and gave empty tables. The number of a record written as
   text with a fraction of zeros (`"2.0"`, as a column with gaps read as
   text gives it) is the record's number: it was no record.
-- A database of the old layout (the one file of the releases up to v0.9.0)
-  is refused by `read.open_database`, and by the commands that read a
-  database, as one of the old layout, which is read with SQL, naming the note
-  that says where its tables went; it was called "not a database made by
-  gex".
+- A database with tables and no `build_info`, such as the one file of the
+  old layout of the releases up to v0.9.0, is refused by
+  `read.open_database`, and by the commands that read a database, with words
+  that say it has no `build_info`, that the old layout is such a database,
+  that the old one is read with SQL, and which note says where its tables
+  went; it was called "not a database made by gex". An empty file and a file
+  that is no database are refused as before.
 - The guard of `gex build-db` against a mass retirement counts what the
   build would retire of the ids that the latest build held, by the build's
   id, which begins with its time. It took as the last build the one that

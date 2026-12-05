@@ -59,8 +59,8 @@ ever given, and what became of those that are gone).
 
 The Python examples use the small read module of the package, which returns
 pandas tables and follows merged records for you. It reads the new databases
-only: given the old one, it says that it is of the old layout, which is read
-with SQL as before.
+only: given the old one, it says that the file has no `build_info`, as the old
+layout has none, and that the old one is read with SQL as before.
 
 ```python
 from geotech_extract import read

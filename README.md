@@ -1378,9 +1378,9 @@ An id is asked as of its kind: one in the range of the ids of another kind
 (a sounding's id asked as a borehole's) is refused with the kind whose range
 it is in, and `read.resolve` says `unknown` only of an id of the kind asked
 that was never given. The number of a record may be given as text or as a
-number of any kind (`2`, `2.0`, `"2"`, `"2.0"`). A database of the old
-layout, the one file of the releases up to v0.9.0 (its records in
-`nzgdrecord`), is refused as one: it is read with SQL, and
+number of any kind (`2`, `2.0`, `"2"`, `"2.0"`). A database without
+`build_info`, such as the one file of the old layout of the releases up to
+v0.9.0, is refused with words that say so: the old one is read with SQL, and
 [docs/migrating-from-the-old-shape.md](docs/migrating-from-the-old-shape.md)
 says where each of its tables went.
 
