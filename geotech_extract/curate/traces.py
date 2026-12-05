@@ -22,8 +22,13 @@ of rounding: the noise of a number worked out in floating point (0.015 less
 0.01 is 0.005000000000000001)."""
 
 _RESOLUTION_DECIMALS = 6
-"""The values of a channel are compared to a millionth of their unit when its
+"""The values of a channel are counted in millionths of their unit when its
 resolution is found (:func:`resolution`)."""
+
+_RESOLUTION_VALUES_MIN = 10
+"""The fewest distinct values of a channel that tell its resolution: fewer
+values do not show a step of writing. A sleeve friction that is 0 or 0.2 MPa
+steps by 0.2 MPa, and no export rounds to that."""
 
 
 def resolution(values: np.ndarray) -> float:
@@ -37,16 +42,24 @@ def resolution(values: np.ndarray) -> float:
     Returns
     -------
     float
-        The smallest step between two of its distinct values, each rounded
-        to a millionth (``_RESOLUTION_DECIMALS``): 0.01 for a channel
+        The smallest step between two of its distinct values, each counted
+        in whole millionths (``_RESOLUTION_DECIMALS``): 0.01 for a channel
         written to 0.01 MPa wherever two of its values are a step apart.
-        Not-a-number for a channel with fewer than two distinct values,
-        which has no resolution to tell.
+        Not-a-number, no resolution, for a channel with fewer than
+        ``_RESOLUTION_VALUES_MIN`` distinct values, or with a value that is
+        not a whole number of that step: such a step is no rounding. In
+        millionths a value is a whole number of steps exactly; a step
+        worked out in floating point would miss a value a million steps
+        up by more than a millionth of a step.
     """
-    distinct = np.unique(np.round(values[np.isfinite(values)], _RESOLUTION_DECIMALS))
-    if distinct.size < 2:
+    scale = 10**_RESOLUTION_DECIMALS
+    distinct = np.unique(np.round(values[np.isfinite(values)] * scale).astype(np.int64))
+    if distinct.size < _RESOLUTION_VALUES_MIN:
         return math.nan
-    return float(np.diff(distinct).min())
+    step = int(np.diff(distinct).min())
+    if np.any(distinct % step):
+        return math.nan
+    return step / scale
 
 
 def coerce_to_float(v: Any) -> float:
@@ -156,7 +169,8 @@ def trace_score(
     grid where both hold it is at most half the coarser of the two traces'
     resolutions (:func:`resolution`, to one part in a million): one copy
     rounds what the other writes finer. A channel either trace has no
-    resolution for (fewer than two distinct values) counts as any other.
+    resolution for (fewer than ten distinct values, or values off the grid
+    of their step) counts as any other.
 
     Parameters
     ----------

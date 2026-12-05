@@ -1441,9 +1441,11 @@ its temporary names goes with the next run, which removes it at its start.
   channel's mean size, add up to less than `trace_score_max`. A sleeve
   friction or a pore pressure in which every difference between the two
   is at most half the coarser of their resolutions (the smallest step
-  between two of a trace's values: one export rounds what the other writes
-  finer) counts nothing; the cone resistance always counts. Two logs of
-  SPT tests are compared test against test: paired by depth, one to one and
+  between two of a trace's values, where it holds at least ten distinct
+  values and every one is a whole number of that step: one export rounds
+  what the other writes finer) counts nothing; the cone resistance always
+  counts. Two logs of SPT tests are compared test against test: paired by
+  depth, one to one and
   the nearest first, within 0.25 m, and never interpolated between tests;
   every test that holds a number within the depths both logs reach must
   have its partner, and at least two tests must pair; a refused test takes

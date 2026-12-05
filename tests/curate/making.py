@@ -282,6 +282,21 @@ DEPTHS = [round(0.1 * step, 2) for step in range(1, 41)]
 """Forty depths, from 0.1 m to 4.0 m."""
 
 
+def written_finer(resolution: float) -> list[float]:
+    """Values of a channel at the forty ``DEPTHS``, finer than an export that rounds
+    them to ``resolution`` writes them.
+
+    Each lies 0.48 of a ``resolution`` below or above one of ten whole multiples
+    of it (1 to 10), by turns: ten distinct values on a grid of 0.04 of a
+    ``resolution``, which round to ten, so that both copies have a resolution
+    (``traces.resolution``) and differ by less than half the coarser.
+    """
+    return [
+        round(resolution * (1 + step % 10 + 0.48 * (-1) ** (step + 1)), 6)
+        for step in range(len(DEPTHS))
+    ]
+
+
 def a_record(
     record_id: int,
     number: int | None = None,

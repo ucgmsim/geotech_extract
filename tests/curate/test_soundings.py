@@ -9,7 +9,15 @@ import pytest
 from geotech_extract.curate import soundings, values
 from geotech_extract.curate.picture import Sheet
 from geotech_extract.curate.state import State
-from tests.curate.making import DEPTHS, Traces, a_picture, a_record, a_sheet, trace
+from tests.curate.making import (
+    DEPTHS,
+    Traces,
+    a_picture,
+    a_record,
+    a_sheet,
+    trace,
+    written_finer,
+)
 
 A = 10_000_001
 SETTINGS = {"near_identical": {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}}
@@ -301,8 +309,8 @@ def _dry(u2: list[float]) -> list[tuple]:
     ]
 
 
-SMALL_U2 = [round(0.0123 + 0.0011 * (step % 7), 4) for step in range(len(DEPTHS))]
-"""The pore pressure of a dry sounding, 0.012 to 0.019 MPa."""
+SMALL_U2 = written_finer(0.005)
+"""The pore pressure of a dry sounding, 0.003 to 0.052 MPa."""
 
 
 def _match(u2: list[float], other_u2: list[float]) -> str | None:
@@ -313,7 +321,7 @@ def _match(u2: list[float], other_u2: list[float]) -> str | None:
 
 
 def test_a_small_pore_pressure_rounded_otherwise_does_not_keep_copies_apart() -> None:
-    """Rounded to 0.005 MPa: an RMS difference of 1.4 kPa, the pore pressure 16 kPa."""
+    """Rounded to 0.005 MPa: an RMS difference of 2.4 kPa, the pore pressure 27.5 kPa."""
     rounded = [round(round(u / 0.005) * 0.005, 3) for u in SMALL_U2]
 
     assert _match(SMALL_U2, rounded) == "near-identical"
@@ -330,8 +338,10 @@ def test_a_sleeve_friction_rounded_otherwise_does_not_keep_copies_apart() -> Non
     """One export rounds fs and u2 to 0.01 MPa: fs alone scored above the limit."""
     one, other = a_sheet(A, "a.xls", "Data", 1), a_sheet(A, "a.csv", None, 2)
     fine = [
-        (d, 1.0 + d, round(0.0123 + 0.0011 * (k % 7), 4), u)
-        for k, (d, u) in enumerate(zip(DEPTHS, SMALL_U2, strict=True))
+        (d, 1.0 + d, fs, u)
+        for d, fs, u in zip(
+            DEPTHS, written_finer(0.01), written_finer(0.01)[::-1], strict=True
+        )
     ]
     coarse = [(d, qc, round(fs, 2), round(u, 2)) for d, qc, fs, u in fine]
 

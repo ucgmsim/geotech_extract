@@ -13,6 +13,7 @@ from tests.curate.making import (
     a_record,
     a_sheet,
     trace,
+    written_finer,
 )
 
 A, B, C = 10_000_001, 10_000_002, 10_000_003
@@ -68,7 +69,7 @@ def test_two_records_at_one_place_with_alike_traces_become_one() -> None:
 
 def test_copies_whose_small_pore_pressure_is_rounded_otherwise_become_one() -> None:
     """A dry sounding uploaded twice, one export rounding u2 to 0.005 MPa."""
-    u2 = [round(0.0123 + 0.0011 * (step % 7), 4) for step in range(len(DEPTHS))]
+    u2 = written_finer(0.005)
     rounded = [round(round(u / 0.005) * 0.005, 3) for u in u2]
     state = _cpt(
         [a_record(A), a_record(B, latitude=NEAR)],

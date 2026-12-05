@@ -801,8 +801,11 @@ Changes that alter what the package produces or how it is used.
   which every difference between the two copies is at most half the
   coarser of their resolutions (the smallest step between two of a copy's
   values) counts nothing; the cone resistance always counts, and a channel
-  of one value in a copy counts as before. Each channel's difference was
-  weighed against its mean size alone, so that where the sleeve friction or
+  that has no resolution in a copy counts as before: one of fewer than ten
+  distinct values, or with a value that is not a whole number of that
+  step (a sleeve friction of 0 or 0.2 MPa steps by 0.2 MPa, which is no
+  rounding). Each channel's difference was weighed against its mean size
+  alone, so that where the sleeve friction or
   the pore pressure was small (a dry sounding) an export that rounds them
   to 0.01 MPa kept two copies apart by itself. On the build of 3 December,
   seven pairs of records of one series uploaded twice are merged, and seven

@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from geotech_extract.curate import traces
+from tests.curate.making import written_finer
 
 NAN = float("nan")
 
@@ -126,8 +127,8 @@ def _rounded_copies(
     return one, other
 
 
-FINE = [round(0.0123 + 0.0011 * (step % 7), 4) for step in range(40)]
-"""A small sleeve friction, written to 0.0001 MPa (a resolution of 0.0011)."""
+FINE = written_finer(0.01)
+"""A small sleeve friction, 0.005 to 0.105 MPa, written to 0.0004 MPa."""
 
 
 def test_a_channel_that_differs_only_within_the_rounding_of_one_copy_counts_nothing() -> (
@@ -142,8 +143,8 @@ def test_a_channel_that_differs_only_within_the_rounding_of_one_copy_counts_noth
 
 
 def test_a_difference_of_exactly_half_the_resolution_is_rounding() -> None:
-    fine = [0.015, 0.025, 0.035] * 13 + [0.045]
-    coarse = [0.01, 0.02, 0.03] * 13 + [0.04]
+    fine = [round(0.015 + 0.01 * (k % 10), 3) for k in range(39)] + [0.02]
+    coarse = [round(0.01 + 0.01 * (k % 10), 2) for k in range(39)] + [0.02]
 
     one, other = _rounded_copies(fine, coarse)
 
@@ -152,7 +153,8 @@ def test_a_difference_of_exactly_half_the_resolution_is_rounding() -> None:
 
 def test_one_difference_beyond_half_the_resolution_counts_the_channel() -> None:
     coarse = [round(f, 2) for f in FINE]
-    coarse[10] += 0.001
+    # 0.0052 MPa written as 0.00 rather than 0.01: 0.0002 beyond half a step.
+    coarse[10] = round(coarse[10] - 0.01, 2)
 
     one, other = _rounded_copies(FINE, coarse)
 
@@ -211,6 +213,54 @@ def test_a_channel_one_copy_lacks_is_left_out_as_before() -> None:
         )
         == 0.0
     )
+
+
+def test_a_channel_of_ten_values_on_a_grid_has_that_resolution() -> None:
+    assert traces.resolution(np.array([0.01 * k for k in range(1, 11)])) == 0.01
+
+
+def test_a_channel_of_fewer_than_ten_values_has_no_resolution() -> None:
+    """Nine values do not show a step of writing."""
+    assert math.isnan(traces.resolution(np.array([0.01 * k for k in range(1, 10)])))
+
+
+def test_a_channel_with_a_value_off_the_grid_of_its_step_has_no_resolution() -> None:
+    values = np.array([0.01 * k for k in range(1, 10)] + [0.153])
+
+    assert math.isnan(traces.resolution(values))
+
+
+def test_a_sparse_channel_is_no_rounding() -> None:
+    """A sleeve friction that is 0 or 0.2 MPa steps by 0.2 MPa: the other copy's
+    0.05 to 0.10 MPa is not within its rounding, and the channel counts."""
+    depths = np.round(np.arange(1.0, 6.0, 0.01), 2)
+    qc = 2.0 + np.sin(depths)
+    empty = np.full(depths.size, NAN)
+    sparse = np.where((depths * 100).astype(int) % 97 == 0, 0.2, 0.0)
+    one = np.column_stack([depths, qc, sparse, empty])
+    other = np.column_stack(
+        [depths, qc, 0.05 + 0.05 * np.abs(np.sin(3 * depths)), empty]
+    )
+
+    assert (
+        traces.trace_score(one, other, 0.05, traces.CPT_ROUNDED)
+        == traces.trace_score(one, other, 0.05)
+        > 0.05
+    )
+
+
+def test_copies_of_which_one_rounds_to_hundredths_stay_alike() -> None:
+    """The form of the copies the rule joins on the data: one written to 0.0001 MPa,
+    the other the same rounded to 0.01 MPa, the sleeve friction and the pore
+    pressure both small."""
+    depths = np.round(np.arange(0.01, 5.0, 0.01), 2)
+    fs = np.round(0.01 + 0.022 * depths + 0.006 * np.sin(9 * depths), 4)
+    u2 = np.round(0.03 * depths + 0.01 * np.sin(5 * depths), 4)
+    fine = np.column_stack([depths, 1.0 + depths, fs, u2])
+    coarse = np.column_stack([depths, 1.0 + depths, np.round(fs, 2), np.round(u2, 2)])
+
+    assert traces.trace_score(fine, coarse, 0.05) > 0.05
+    assert traces.trace_score(fine, coarse, 0.05, traces.CPT_ROUNDED) == 0.0
 
 
 def test_logs_whose_pairs_hold_one_value_in_every_column_cannot_be_scored() -> None:
