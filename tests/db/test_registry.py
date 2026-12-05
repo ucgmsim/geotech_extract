@@ -591,3 +591,65 @@ def test_the_last_build_is_the_latest_where_two_builds_last_held_as_many_ids(
     registry.number(_records(range(3, 6)), "2026-12-03T00:00:00Z-ccccccc")
 
     assert registry.newly_retired("2026-12-03T00:00:00Z-ccccccc") == {"record": (0, 3)}
+
+
+@pytest.mark.parametrize(
+    ("of_the_database", "of_the_other"),
+    [
+        ("2026-12-02T00:00:00Z-aaaaaaa", "2026-12-03T00:00:00Z-aaaaaaa"),
+        ("2026-12-03T00:00:00Z-aaaaaaa", "2026-12-02T00:00:00Z-aaaaaaa"),
+    ],
+)
+def test_an_id_given_twice_to_two_keys_of_one_record_disagrees_whenever_given(
+    tmp_path: Path, of_the_database: str, of_the_other: str
+) -> None:
+    """Two lineages of one registry each gave the next id to a new file.
+
+    The database's build gave it to b.csv; the registry's, later or
+    earlier, to c.csv, a key it holds and the database does not. A
+    renamed reading keeps the build that gave its id; this one does not.
+    """
+    path = tmp_path / "ids.db"
+    _built(path, "2026-12-01T00:00:00Z-aaaaaaa", _record(), _trace("a.csv"))
+    shutil.copy(path, tmp_path / "the other.db")
+    registry = Registry(path)
+    [_, _, given] = registry.number(
+        [_record(), _trace("a.csv"), _trace("b.csv", fingerprint="f2")],
+        of_the_database,
+    )
+    database = _a_database_of(registry, tmp_path / "as_extracted.db")
+    other = tmp_path / "the other.db"
+    [_, again] = _built(
+        other,
+        of_the_other,
+        _record(),
+        _trace("a.csv"),
+        _trace("c.csv", fingerprint="f3"),
+    )[1:]
+    assert again == given
+
+    assert Registry(other).standing(database) == registry_module.Standing(
+        behind=[], ahead=[], disagreeing=[("cpt", given)]
+    )
+
+
+def test_a_reading_renamed_twice_and_back_is_ahead_of_the_database(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    registry = Registry(path)
+    registry.number([_record()], "2026-12-01T00:00:00Z-aaaaaaa")
+    [first] = registry.number([_trace("a.csv")], "2026-12-01T00:00:00Z-aaaaaaa")
+    database = _a_database_of(registry, tmp_path / "as_extracted.db")
+    registry.commit()
+    for day, name in ((2, "b.csv"), (3, "c.csv")):
+        assert _built(
+            path, f"2026-12-0{day}T00:00:00Z-aaaaaaa", _record(), _trace(name)
+        )[1:] == [first]
+        assert Registry(path).standing(database) == registry_module.Standing(
+            behind=[], ahead=[("cpt", first)], disagreeing=[]
+        )
+    _built(path, "2026-12-04T00:00:00Z-aaaaaaa", _record(), _trace("a.csv"))
+    assert Registry(path).standing(database) == registry_module.Standing(
+        behind=[], ahead=[], disagreeing=[]
+    )

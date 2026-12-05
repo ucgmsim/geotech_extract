@@ -595,6 +595,48 @@ def test_a_registry_that_disagrees_with_the_database_is_refused_with_no_remedy(
     assert workspace.database.read_bytes() == before
 
 
+@pytest.mark.parametrize(
+    ("of_this_workspace", "of_the_other"), [("b2", "b3"), ("b3", "b2")]
+)
+def test_an_id_the_registry_gave_again_to_another_new_sheet_is_refused_with_no_remedy(
+    workspace: Workspace, tmp_path: Path, of_this_workspace: str, of_the_other: str
+) -> None:
+    """Two lineages of the registry of b1 each gave the next id to a new sheet.
+
+    This workspace's build gave it to CPT_03; a build elsewhere, from a copy
+    of b1's registry (one lost, made again from an older database as the
+    advice said), gave it to CPT_04, later or earlier. A build here with
+    that registry would give CPT_03 another id, and a registry made again
+    from this database would give CPT_04's id to CPT_03.
+    """
+    workspace.build("b1")
+    shutil.copy(workspace.registry, tmp_path / "registry of b1.db")
+    shutil.copy(workspace.database, tmp_path / "database of b1.db")
+    workspace.add_sounding("CPT_03")
+    workspace.build(of_this_workspace)
+    [given] = workspace.query("select cpt_id from cpt where source_sheet = 'CPT_03'")
+    shutil.copy(workspace.database, tmp_path / "database here.db")
+    # Elsewhere: the registry and the database of b1, and a new sheet.
+    shutil.copy(tmp_path / "registry of b1.db", workspace.registry)
+    shutil.copy(tmp_path / "database of b1.db", workspace.database)
+    _renamed_sheet(workspace, "CPT_03", "CPT_04")
+    workspace.build(of_the_other)
+    assert workspace.query("select cpt_id from cpt where source_sheet = 'CPT_04'") == [
+        given
+    ]
+    _renamed_sheet(workspace, "CPT_04", "CPT_03")
+    shutil.copy(tmp_path / "database here.db", workspace.database)
+    before = (workspace.database.read_bytes(), workspace.registry.read_bytes())
+
+    with pytest.raises(assemble.RegistryDisagreesError) as raised:
+        workspace.build("b4")
+
+    words = str(raised.value)
+    assert f"[('cpt', {given[0]})]" in words
+    assert "restore" not in words
+    assert (workspace.database.read_bytes(), workspace.registry.read_bytes()) == before
+
+
 def test_a_registry_both_behind_and_ahead_of_the_database_is_refused_with_no_remedy(
     workspace: Workspace, tmp_path: Path
 ) -> None:

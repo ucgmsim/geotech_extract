@@ -1286,8 +1286,10 @@ registry passed by) makes nothing, not the lock nor its folder.
   of it was put back) is refused, with the advice to make it again from the
   as-extracted database of the last build made with it. A registry that
   disagrees with the database (it gives an id of the database to another
-  reading), or is behind it and ahead of it at once, is refused with no
-  remedy, as none is safe: it has to be looked at by hand.
+  reading, also an id that another build gave to another file of the same
+  record: a renamed reading keeps the build that gave its id), or is behind
+  it and ahead of it at once, is refused with no remedy, as none is safe: it
+  has to be looked at by hand.
 - An id whose reading a build no longer has is retired (`retired_id`, with
   the reason) and never given again. A build that would retire more than
   one in twenty of the ids of a kind is refused, since so many readings gone

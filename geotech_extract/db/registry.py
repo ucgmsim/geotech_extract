@@ -82,11 +82,13 @@ class Standing:
         it holds under the name a later build gave the reading: a build
         numbered with the registry after the database's.
     disagreeing : list[tuple[str, int]]
-        The ids of the database that the registry gives to another record,
-        or to another reading of the record that the registry knows by
-        another id, or under another name as of the same build: it is not
-        the registry the database was built with, or one that was put back
-        and numbered with since, and an id may already mean two things.
+        The ids of the database that the registry gives to another record;
+        to another name of the record as given by another build (an id
+        given twice: a renamed reading keeps the build that gave its id);
+        or under another name as last held by the same build; and those of
+        the readings of the database that the registry knows by another
+        id. An id may already mean two things, or a build would make it
+        so.
     """
 
     behind: list[tuple[str, int]]
@@ -529,10 +531,22 @@ class Registry:
     def standing(self, database: Path) -> Standing:
         """Say how the registry stands to what a database holds.
 
-        A renamed reading keeps its id under its new name, and the name of
-        the later build is the one that stands: of an id that the two hold
-        for one record under two names, the one whose last build is the
-        later is ahead. Build ids begin with the time of the build.
+        A renamed reading keeps its id under its new name, and the build
+        that gave the id: of an id that the two hold for one record under
+        two names and as given by one build, the one whose last build is the
+        later is ahead (build ids begin with the time of the build). An id
+        that the two hold as given by two builds was given twice, whatever
+        the times: they disagree.
+
+        For an id of the database: the registry holds it as the database
+        does (its kind, record and name, under that id), and it counts
+        nowhere; it holds the reading under another id, or the id for
+        another record, or for another name as given by another build, or
+        as last held by the same build: disagreeing; it holds neither the
+        reading nor the id: behind; it holds the id for another name of the
+        record as given by the same build: ahead where its last build is
+        the later, behind where it is the earlier. An id that the registry
+        holds and the database does not is ahead.
 
         Parameters
         ----------
@@ -562,6 +576,7 @@ class Registry:
                 known is not None
                 or given is None
                 or given.record != entry.record
+                or given.first_build_id != entry.first_build_id
                 or given.last_build_id == entry.last_build_id
             ):
                 disagreeing.append(number)
