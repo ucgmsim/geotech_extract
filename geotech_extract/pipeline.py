@@ -879,10 +879,14 @@ def extract(
     ValueError
         If ``only`` names a kind that does not exist.
     ConfigError
-        If a parameter the extraction needs is missing or unknown.
+        If a parameter the extraction needs is missing or unknown, or
+        ``context.models`` is not a table or names a raster that is not
+        there (as a build refuses it).
     PipelineError
         If there is no record index, no record of the index has a folder of
-        source files, the index has no statement of its own, or it was made
+        source files, the index has no statement of its own, a raster that
+        ``[context.models]`` names is not the one it sampled
+        (:func:`_refuse_a_raster_the_index_did_not_sample`), or it was made
         from the catalog of another sync than the one whose mirror the files
         are, or of that sync moved, or before a run of it that moved a file
         (:func:`_refuse_a_source_the_index_is_not_of`: what a build would
@@ -913,6 +917,9 @@ def extract(
     # holds its lock, so the state read now is the one each kind states. The
     # statements of the other kinds are not looked at: they may come next.
     of_the_index, _ = _the_index_stated(layout)
+    _refuse_a_raster_the_index_did_not_sample(
+        of_the_index, _the_rasters_named(workspace, config)
+    )
     _refuse_a_source_the_index_is_not_of(
         of_the_index,
         dict.fromkeys(
@@ -1096,6 +1103,75 @@ def _extract_command(kinds: Collection[str]) -> str:
     )
 
 
+def _the_rasters_named(workspace: Workspace, config: RunConfig) -> dict[str, Path]:
+    """Find the rasters that ``[context.models]`` names, refused where one is not there.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration.
+
+    Returns
+    -------
+    dict[str, Path]
+        Each raster named, by its setting under ``[context.models]``, in the
+        order of the models: the raster of two models once. None where the
+        table names none.
+
+    Raises
+    ------
+    ConfigError
+        If ``context.models`` is not a table, or names a raster that is not
+        there.
+    """
+    from geotech_extract.db import shape
+
+    models = _models_table(workspace, config, required=False)
+    rasters = {
+        model.raster: path_setting(
+            models, model.raster, f"context.models.{model.raster}", workspace
+        )
+        for model in shape.MODELS
+        if model.raster in models
+    }
+    _require_inputs({f"context.models.{key}": path for key, path in rasters.items()})
+    return rasters
+
+
+def _refuse_a_raster_the_index_did_not_sample(
+    of_the_index: Mapping[str, Any], rasters: Mapping[str, Path]
+) -> None:
+    """Refuse a raster named now that is not, by its SHA-256, the one the index sampled.
+
+    A file moved is the same file; the raster of two models is named once.
+
+    Parameters
+    ----------
+    of_the_index : Mapping[str, Any]
+        The statement of the index.
+    rasters : Mapping[str, Path]
+        Each raster named now, by its setting under ``[context.models]``.
+
+    Raises
+    ------
+    PipelineError
+        If one is another file than the index sampled, or one the index did
+        not sample; the words say to index and extract again.
+    """
+    from geotech_extract.fileio import sha256_file
+
+    for key, path in rasters.items():
+        sampled = of_the_index["rasters"].get(key)
+        if sampled is None or sampled.get("sha256") != sha256_file(path):
+            raise PipelineError(
+                f"the raster of context.models.{key} is not the file that `gex index`"
+                " sampled for the record index (their SHA-256 differ): run"
+                " `gex index`, then `gex extract`"
+            )
+
+
 def _the_index_stated(layout: Layout) -> tuple[dict[str, Any], str]:
     """Read the statement of the record index, refused where there is none of it.
 
@@ -1230,14 +1306,7 @@ def _made_together(
 
     layout = Layout(workspace)
     of_the_index, index_sha256 = _the_index_stated(layout)
-    for key, path in rasters.items():
-        sampled = of_the_index["rasters"].get(key)
-        if sampled is None or sampled.get("sha256") != sha256_file(path):
-            raise PipelineError(
-                f"the raster of context.models.{key} is not the file that `gex index`"
-                " sampled for the record index (their SHA-256 differ): run"
-                " `gex index`, then `gex extract`"
-            )
+    _refuse_a_raster_the_index_did_not_sample(of_the_index, rasters)
 
     stated = {
         kind: statements.read(layout.statement(kind), statements.OF_A_STAGE)
@@ -1480,30 +1549,13 @@ def build_databases(
     from geotech_extract.inputs import InputError
     from geotech_extract.provenance import stamp
 
-    models = _models_table(workspace, config, required=False)
+    named = _the_rasters_named(workspace, config)
     rasters = {
-        model.name: path_setting(
-            models, model.raster, f"context.models.{model.raster}", workspace
-        )
+        model.name: named[model.raster]
         for model in shape.MODELS
-        if model.raster in models
+        if model.raster in named
     }
-    _require_inputs(
-        {
-            f"context.models.{model.raster}": rasters[model.name]
-            for model in shape.MODELS
-            if model.name in rasters
-        }
-    )
-    stated = _made_together(
-        workspace,
-        config,
-        {
-            model.raster: rasters[model.name]
-            for model in shape.MODELS
-            if model.name in rasters
-        },
-    )
+    stated = _made_together(workspace, config, named)
     # Before the index's hash and the build's record are made: a refused
     # build makes nothing.
     registry = checked_registry(workspace, config)

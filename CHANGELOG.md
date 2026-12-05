@@ -814,9 +814,11 @@ Changes that alter what the package produces or how it is used.
   another index (one copied in or restored).
 - `gex extract` refuses, at its start and before any stage clears anything,
   in the words of `gex build-db`, an index without its statement or with
-  one of another index, and one made from the catalog of another sync than
-  the one whose mirror it reads, of that sync moved, or before a run of it
-  that moved a file (`gex index`, then `gex extract`). The build refused
+  one of another index; a raster of `[context.models]` that is not the
+  file, by its SHA-256, that the index sampled (or is not there); and an
+  index made from the catalog of another sync than the one whose mirror it
+  reads, of that sync moved, or before a run of it that moved a file
+  (`gex index`, then `gex extract`). The build refused
   them only after the hours of the extraction. The statements of the other
   stages are not looked at. A workspace indexed by an earlier version is
   told to run `gex index` first.

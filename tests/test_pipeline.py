@@ -1540,6 +1540,35 @@ def test_an_extraction_from_an_index_without_its_statement_is_refused_at_its_sta
     )
 
 
+def test_an_extraction_after_a_raster_changed_since_the_index_is_refused_at_its_start(
+    tmp_path: Path,
+) -> None:
+    """The build would refuse its results; a file moved is the same file."""
+    from tests.context.synthetic import write_raster
+
+    workspace, _ = _extracted(tmp_path)
+    inputs = workspace.root.parent / "inputs"
+    kept = (inputs / "vs30.tif").read_bytes()
+    write_raster(inputs / "vs30.tif", (999.0, 0.5))
+
+    # The raster of two models is named once.
+    assert _extraction_refused(workspace, "--only", "velocity") == (
+        "Error: the raster of context.models.foster_2019_vs30 is not the file that "
+        "`gex index` sampled for the record index (their SHA-256 differ): run "
+        "`gex index`, then `gex extract`"
+    )
+
+    (inputs / "vs30.tif").unlink()
+    (inputs / "moved.tif").write_bytes(kept)
+    workspace.config_path.write_text(
+        workspace.config_path.read_text(encoding="utf-8").replace(
+            "vs30.tif", "moved.tif"
+        ),
+        encoding="utf-8",
+    )
+    _gex("extract", workspace.root, "--only", "velocity", "--workers", "1")
+
+
 def _extraction_refused(workspace: Workspace, *options: str) -> str:
     """Run gex extract, which must be refused in one line with nothing changed.
 
