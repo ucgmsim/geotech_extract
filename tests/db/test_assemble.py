@@ -588,10 +588,14 @@ def test_a_registry_that_disagrees_with_the_database_is_refused_with_no_remedy(
         f"the registry of ids at {workspace.registry} disagrees with the database "
         f"at {workspace.database} in 1 id (the first: [('record', 10000001)]): "
         "the registry gives each to another reading than the database does, or "
-        "knows the database's reading by another id."
+        "knows the database's reading by another id: an id may already mean two "
+        "things, or a build would make it so."
     )
-    assert "No command is named, as none is safe in every case" in words
-    assert "restore" not in words
+    assert "No command is named, as none is safe" in words
+    # Nothing that reads as a step to take: set aside, the database would
+    # let a build give its ids to other readings.
+    for step in ("xtract again", "aside", "restore"):
+        assert step not in words
     assert workspace.database.read_bytes() == before
 
 
@@ -627,15 +631,13 @@ def test_the_words_of_a_disagreement_name_the_workspace_left_behind_by_a_rename(
     assert f"in 1 id (the first: [('cpt', {old[0]})])" in words
     assert new != old
     assert (
-        "It can be that this workspace's results are older than the source files "
-        "of a later build made with the registry, here or in another workspace "
-        "that shares it (a file of a record renamed since, and a new file given "
-        "its old name): then extract again from the source files as they are "
-        f"now, and set the database at {workspace.database} aside before building, "
-        "as it is older than the registry."
+        "for each, a later build made with the registry, here or in another "
+        "workspace that shares it, renamed the database's reading and gave its "
+        "old name to a new reading: this workspace's results are older than the "
+        "source files of that build. Extract again from the source files as they "
+        f"are now, and set the database at {workspace.database} aside before "
+        "building, as it is older than the registry."
     ) in words
-    assert "It can be that the registry was put back" in words
-    assert "No command is named, as none is safe in every case" in words
     for name in ("CPT_02", "CPT_09", "a.xlsx"):
         assert name not in words
 
@@ -678,8 +680,72 @@ def test_an_id_the_registry_gave_again_to_another_new_sheet_is_refused_with_no_r
 
     words = str(raised.value)
     assert f"[('cpt', {given[0]})]" in words
-    assert "restore" not in words
+    # Set aside, this database would let the build give CPT_03 a second id.
+    for step in ("xtract again", "aside", "restore"):
+        assert step not in words
     assert (workspace.database.read_bytes(), workspace.registry.read_bytes()) == before
+
+
+_ID_REGISTRY = (
+    "CREATE TABLE id_registry (kind TEXT NOT NULL, id INTEGER NOT NULL, source "
+    "TEXT NOT NULL, source_record_id TEXT NOT NULL, source_created_at TEXT, "
+    "reading_key TEXT NOT NULL, fingerprint TEXT, first_build_id TEXT NOT NULL, "
+    "last_build_id TEXT NOT NULL, PRIMARY KEY (kind, id))"
+)
+
+
+def _table_of_ids(path: Path, rows: list[tuple]) -> Path:
+    """Write a file whose only table is id_registry, holding these entries."""
+    connection = sqlite3.connect(path)
+    connection.execute(_ID_REGISTRY)
+    connection.executemany(
+        "INSERT INTO id_registry VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows
+    )
+    connection.commit()
+    connection.close()
+    return path
+
+
+def _sheet(number: int, name: str, given: str, last: str) -> tuple:
+    """An entry of a trace of record 7, by the builds that gave it and last held it."""
+    return (
+        "cpt", number, "nzgd", "7", "2019-03-01T10:00:00Z", f'["a.xlsx", "{name}", ""]',
+        "f", given, last,
+    )  # fmt: skip
+
+
+def test_the_remedy_of_a_rename_is_not_given_where_another_id_disagrees_otherwise(
+    tmp_path: Path,
+) -> None:
+    """One id of the database has the signature of a rename and a new sheet since, one not.
+
+    20000001: CPT_01 renamed CPT_09 by b2, a new CPT_01 given 20000003 by
+    b3. 20000002: CPT_02 given by b1 here, and by b0 to CPT_05 in the
+    registry (an id given twice).
+    """
+    database = _table_of_ids(
+        tmp_path / "as_extracted.db",
+        [
+            _sheet(20000001, "CPT_01", "b1", "b1"),
+            _sheet(20000002, "CPT_02", "b1", "b1"),
+        ],
+    )
+    registry = _table_of_ids(
+        tmp_path / "ids.db",
+        [
+            _sheet(20000001, "CPT_09", "b1", "b3"),
+            _sheet(20000003, "CPT_01", "b3", "b3"),
+            _sheet(20000002, "CPT_05", "b0", "b3"),
+        ],
+    )
+
+    with pytest.raises(assemble.RegistryDisagreesError) as raised:
+        assemble._registry(database, registry, first_build=False)
+
+    words = str(raised.value)
+    assert "in 2 ids (the first: [('cpt', 20000001), ('cpt', 20000002)])" in words
+    for step in ("xtract again", "aside", "restore"):
+        assert step not in words
 
 
 def test_a_registry_both_behind_and_ahead_of_the_database_is_refused_with_no_remedy(

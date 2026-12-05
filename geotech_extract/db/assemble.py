@@ -29,7 +29,7 @@ from geotech_extract.db import (
     velocities,
 )
 from geotech_extract.db.records import RecordRefs
-from geotech_extract.db.registry import Registry, RegistryError
+from geotech_extract.db.registry import Registry, RegistryError, Standing
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.records import read_index
 from geotech_extract.inputs import columns_of
@@ -289,6 +289,54 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
         )
 
 
+def _disagreement(registry_path: Path, database: Path, standing: Standing) -> str:
+    """Word the refusal of a registry that disagrees with a database.
+
+    The remedy of a workspace whose results are older than a rename since
+    is given only where every id the two disagree in has the signature of
+    that case (``Standing.renamed_and_name_given_again``): elsewhere,
+    following it could give a reading of the database a second id.
+
+    Parameters
+    ----------
+    registry_path : Path
+        The file of the registry of ids.
+    database : Path
+        The database it disagrees with.
+    standing : Standing
+        How the registry stands to the database; some ids disagree.
+
+    Returns
+    -------
+    str
+        The words: the ids, by kind and number, and either the remedy of
+        that case alone, or that the two have to be looked at by hand and
+        no command is named.
+    """
+    count = len(standing.disagreeing)
+    known = (
+        f"the registry of ids at {registry_path} disagrees with the database at "
+        f"{database} in {count} {'id' if count == 1 else 'ids'} (the first: "
+        f"{standing.disagreeing[:5]}): "
+    )
+    if set(standing.disagreeing) == set(standing.renamed_and_name_given_again):
+        return (
+            f"{known}for each, a later build made with the registry, here or in "
+            "another workspace that shares it, renamed the database's reading and "
+            "gave its old name to a new reading: this workspace's results are "
+            "older than the source files of that build. Extract again from the "
+            f"source files as they are now, and set the database at {database} "
+            "aside before building, as it is older than the registry."
+        )
+    return (
+        f"{known}the registry gives each to another reading than the database "
+        "does, or knows the database's reading by another id: an id may already "
+        "mean two things, or a build would make it so. No command is named, as "
+        "none is safe: the registry and the databases built with it have to be "
+        "looked at by hand."
+    )
+
+
 def _registry(database: Path, registry_path: Path, first_build: bool) -> Registry:
     """Read the registry a build numbers with, or refuse to number.
 
@@ -325,26 +373,8 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
     if database.exists():
         standing = registry.standing(database)
         if standing.disagreeing:
-            count = len(standing.disagreeing)
             raise RegistryDisagreesError(
-                f"the registry of ids at {registry_path} disagrees with the database "
-                f"at {database} in {count} {'id' if count == 1 else 'ids'} (the "
-                f"first: {standing.disagreeing[:5]}): the registry gives each to "
-                "another reading than the database does, or knows the database's "
-                "reading by another id. It can be that this workspace's results "
-                "are older than the source files of a later build made with the "
-                "registry, here or in another workspace that shares it (a file of "
-                "a record renamed since, and a new file given its old name): then "
-                "extract again from the source files as they are now, and set the "
-                f"database at {database} aside before building, as it is older "
-                "than the registry. It can be that the registry was put back, or "
-                "made again from an older database, and numbered with since, or "
-                "that it is the registry of another source: then an id may already "
-                "mean two things, and the registry and the databases built with it "
-                "have to be looked at by hand. No command is named, as none is "
-                "safe in every case: a build with this registry could give ids of "
-                "the database to other readings, and a registry made again from "
-                "this database would lack the ids given since."
+                _disagreement(registry_path, database, standing)
             )
         if standing.behind and standing.ahead:
             raise RegistryDisagreesError(

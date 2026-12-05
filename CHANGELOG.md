@@ -594,15 +594,16 @@ Changes that alter what the package produces or how it is used.
   written whole. `date_window_days` stays a whole number. What a workspace
   that sets neither records is as before.
 - The refusal of a registry of ids that disagrees with the database names
-  the ids it disagrees in, by kind and id, and the causes that can lie
-  behind it: this workspace's results older than the source files of a
-  later build made with the registry (a file renamed since, and a new file
-  given its old name), mended by extracting again and setting the older
-  database aside; or a registry put back, or made again from an older
-  database, and numbered with since, which has to be looked at by hand; and
-  it says that no command is named because none is safe in every case. It
-  said that the registry was not the one the database was built with, which
-  is false in the first case.
+  the ids it disagrees in, by kind and id. Where each of them is a reading
+  that a later build made with the registry renamed, its old name given to
+  a new reading since, it says that this workspace's results are older than
+  that build's source files, and to extract again and set the older
+  database aside before building. Otherwise it says that the registry and
+  the databases built with it have to be looked at by hand, that no command
+  is named as none is safe, and names no step: with the database set aside,
+  a build would give its ids to other readings. It said that the registry
+  was not the one the database was built with, which is false in the first
+  case.
 - `gex build-db` refused where a database is there and no registry of ids
   says to make the registry again from the as-extracted database of the last
   build made with it, which is this one unless a build in another workspace

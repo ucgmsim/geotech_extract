@@ -653,3 +653,46 @@ def test_a_reading_renamed_twice_and_back_is_ahead_of_the_database(
     assert Registry(path).standing(database) == registry_module.Standing(
         behind=[], ahead=[], disagreeing=[]
     )
+
+
+def test_a_reading_renamed_since_and_its_name_given_again_is_told_apart(
+    tmp_path: Path,
+) -> None:
+    """The registry used rightly: a.csv renamed b.csv by b2, a new a.csv in b3."""
+    path = tmp_path / "ids.db"
+    registry = Registry(path)
+    registry.number([_record()], "b1")
+    [first] = registry.number([_trace("a.csv")], "b1")
+    database = _a_database_of(registry, tmp_path / "as_extracted.db")
+    registry.commit()
+    _built(path, "b2", _record(), _trace("b.csv"))
+    _built(path, "b3", _record(), _trace("b.csv"), _trace("a.csv", fingerprint="f9"))
+
+    standing = Registry(path).standing(database)
+
+    assert standing.disagreeing == [("cpt", first)]
+    assert standing.renamed_and_name_given_again == [("cpt", first)]
+
+
+def test_an_id_given_twice_has_not_the_signature_of_a_rename(tmp_path: Path) -> None:
+    path = tmp_path / "ids.db"
+    _built(path, "2026-12-01T00:00:00Z-aaaaaaa", _record(), _trace("a.csv"))
+    shutil.copy(path, tmp_path / "the other.db")
+    registry = Registry(path)
+    registry.number(
+        [_record(), _trace("a.csv"), _trace("b.csv", fingerprint="f2")],
+        "2026-12-02T00:00:00Z-aaaaaaa",
+    )
+    database = _a_database_of(registry, tmp_path / "as_extracted.db")
+    _built(
+        tmp_path / "the other.db",
+        "2026-12-03T00:00:00Z-aaaaaaa",
+        _record(),
+        _trace("a.csv"),
+        _trace("c.csv", fingerprint="f3"),
+    )
+
+    standing = Registry(tmp_path / "the other.db").standing(database)
+
+    assert standing.disagreeing == [("cpt", 20_000_002)]
+    assert standing.renamed_and_name_given_again == []

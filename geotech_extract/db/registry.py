@@ -25,7 +25,7 @@ several workspaces is; one that lacks what the database holds is behind it.
 import json
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from geotech_extract.db import schema, shape
@@ -89,11 +89,18 @@ class Standing:
         the readings of the database that the registry knows by another
         id. An id may already mean two things, or a build would make it
         so.
+    renamed_and_name_given_again : list[tuple[str, int]]
+        Of ``disagreeing``, the ids whose reading the registry knows under
+        another id while it holds the id for another name of the same
+        record, as given by the same build and last held by a later one: a
+        later build renamed the reading and gave its old name to a new
+        reading, and the database's build saw neither.
     """
 
     behind: list[tuple[str, int]]
     ahead: list[tuple[str, int]]
     disagreeing: list[tuple[str, int]]
+    renamed_and_name_given_again: list[tuple[str, int]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -546,7 +553,11 @@ class Registry:
         reading nor the id: behind; it holds the id for another name of the
         record as given by the same build: ahead where its last build is
         the later, behind where it is the earlier. An id that the registry
-        holds and the database does not is ahead.
+        holds and the database does not is ahead. Of the ids disagreeing,
+        those whose reading the registry knows under another id while it
+        holds the id for another name of the record, as given by the same
+        build and last held by a later one, are also said to have been
+        renamed with their name given again.
 
         Parameters
         ----------
@@ -561,7 +572,7 @@ class Registry:
             it, or disagrees with it.
         """
         by_id = {(entry.kind, entry.id): entry for entry in self._entries.values()}
-        behind, ahead, disagreeing = [], [], []
+        behind, ahead, disagreeing, renamed_and_reused = [], [], [], []
         held = set()
         for entry in _entries_in(database, read_only=True):
             number = (entry.kind, entry.id)
@@ -570,6 +581,15 @@ class Registry:
             if known is not None and known.id == entry.id:
                 continue
             given = by_id.get(number)
+            if (
+                known is not None
+                and given is not None
+                and given.record == entry.record
+                and given.key != entry.key
+                and given.first_build_id == entry.first_build_id
+                and given.last_build_id > entry.last_build_id
+            ):
+                renamed_and_reused.append(number)
             if known is None and given is None:
                 behind.append(number)
             elif (
@@ -585,7 +605,9 @@ class Registry:
             else:
                 behind.append(number)
         ahead.extend(number for number in by_id if number not in held)
-        return Standing(sorted(behind), sorted(ahead), sorted(disagreeing))
+        return Standing(
+            sorted(behind), sorted(ahead), sorted(disagreeing), renamed_and_reused
+        )
 
     def lacking(self, database: Path) -> list[tuple[str, int]]:
         """List the ids of a database that the registry does not hold as it does.
