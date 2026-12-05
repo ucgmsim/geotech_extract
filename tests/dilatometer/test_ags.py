@@ -299,6 +299,22 @@ def test_a_row_of_units_of_version_3_that_is_not_as_long_as_its_headings_is_not_
         ags.read_tests(written(tmp_path, "\r\n".join(lines)))
 
 
+def test_a_group_with_a_heading_written_twice_is_an_error_of_the_file(
+    tmp_path: Path,
+) -> None:
+    # An AGS 3 file, which the tolerant reader reads, writes a heading of the
+    # readings twice: the stage refuses the file with the reason.
+    groups = dict(synthetic.ags_groups("SDMT9001"))
+    headings, units, rows = groups["DMTT"]
+    at = headings.index("DMTT_ETVS")
+    groups["DMTT"] = ((*headings[:at], "DMTT_EGAM", *headings[at + 1 :]), units, rows)
+
+    with pytest.raises(
+        ags.AgsError, match="^the heading DMTT_EGAM is written twice in the group DMTT$"
+    ):
+        ags.read_tests(written(tmp_path, synthetic.ags3(groups)))
+
+
 def test_two_rows_of_one_depth_of_what_was_worked_out_are_joined_to_no_reading(
     tmp_path: Path,
 ) -> None:

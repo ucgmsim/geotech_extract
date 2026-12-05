@@ -8,7 +8,7 @@ is, and each unit under its own heading (an AGS file of version 3 writes
 
 import pandas as pd
 
-from geotech_extract.files.ags_parser import UNITS_AS_WRITTEN
+from geotech_extract.files.ags_parser import NOT_READ, UNITS_AS_WRITTEN
 
 _KINDS_OF_ROW = {"UNIT", "TYPE", "DATA"}
 # The heading of the location of a row: that of version 4, then that of
@@ -42,13 +42,17 @@ def rows_and_units(
     Raises
     ------
     AgsError
-        If the group has a row that is neither of units, of types nor of
+        If the reader could not read the group (its reason, ``NOT_READ``:
+        a heading written twice), if the group has a row that is neither of
+        units, of types nor of
         data (a continuation line of version 3 that continues no row of
         data, which the reader keeps as it is), or a row of units of version
         3 that the file writes with more or fewer cells than the group has
         headings: the cells of such a group cannot be told to their
         headings.
     """
+    if NOT_READ in frame.attrs:
+        raise AgsError(frame.attrs[NOT_READ])
     headings = [str(name) for name in frame.columns[1:]]
     kinds = {str(kind) for kind in frame["HEADING"]}
     if kinds - _KINDS_OF_ROW:

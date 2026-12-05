@@ -194,6 +194,25 @@ def test_a_group_of_version_3_without_a_row_of_types_is_given_an_empty_one(
     ]
 
 
+def test_a_group_with_a_heading_written_twice_is_not_read(tmp_path: Path) -> None:
+    # The cells of such a group cannot be told to their headings: reading it
+    # is an error of its own, and the other groups of the file are read.
+    path = tmp_path / "file.ags"
+    path.write_text(
+        '"**GEOL"\r\n"*HOLE_ID","*GEOL_TOP","*GEOL_REM","*GEOL_REM"\r\n'
+        '"<UNITS>","m","",""\r\n"BH1","1.00","a","b"\r\n' + AGS_3
+    )
+    tables = load_ags_tables(path)
+
+    with pytest.raises(
+        ags.AgsError, match="^the heading GEOL_REM is written twice in the group GEOL$"
+    ):
+        ags.rows_and_units(tables["GEOL"], "GEOL")
+    assert ags.rows_and_units(tables["HOLE"], "HOLE")[0] == [
+        {"HOLE_ID": "BH1", "HOLE_TYPE": "CP", "HOLE_FDEP": "12.50"}
+    ]
+
+
 def test_a_continuation_line_of_version_3_is_joined_to_the_row_it_continues(
     tmp_path: Path,
 ) -> None:

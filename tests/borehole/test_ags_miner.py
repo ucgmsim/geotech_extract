@@ -1482,6 +1482,39 @@ def test_a_layer_that_the_file_lists_twice_is_one_layer(
     ]
 
 
+def test_a_group_with_a_heading_written_twice_gives_nothing_and_the_others_are_read(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # The SPT group of an AGS 3 file writes a heading twice: its cells cannot
+    # be told to their headings, so it gives nothing, with a warning that
+    # says why; the layers of the file are read.
+    lines = (
+        '"**ISPT"',
+        '"*HOLE_ID","*ISPT_TOP","*ISPT_NVAL","*ISPT_REM","*ISPT_REM"',
+        '"<UNITS>","m","","",""',
+        '"BH01","1.50","12","",""',
+        '"**GEOL"',
+        '"*HOLE_ID","*GEOL_TOP","*GEOL_BASE","*GEOL_DESC"',
+        '"<UNITS>","m","m",""',
+        '"BH01","0.00","3.00","Dense SAND"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    with pytest.warns(
+        UserWarning,
+        match="group ISPT of .* is not read: the heading ISPT_REM is written twice",
+    ):
+        result = ags_miner.process_borehole(
+            RECORD, ags_file, _naming("BH01"), default_parameters
+        )
+
+    assert result.report.spt_measurements.empty
+    assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
+
+
 def test_a_description_continued_on_a_continuation_line_is_read_whole(
     tmp_path: Path,
     default_parameters: BoreholeParameters,

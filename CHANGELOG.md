@@ -533,6 +533,14 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A group of an AGS file read by the tolerant reader (the files of version
+  3, and those of version 4 that python_ags4 refuses) that writes a heading
+  twice is not read: its cells cannot be told to their headings. The
+  borehole stage leaves it out with a warning that says why and reads the
+  file's other groups, where it lost the whole file; the dilatometer and
+  velocity stages refuse the file with that reason, where the reading
+  stopped on an error they did not catch. No file of the mirror has such a
+  group.
 - `name_similarity_min` of `[parameters.curation.near_identical]` takes a
   decimal (rapidfuzz gives the likeness of two names with decimals): it was
   refused one, as "a whole number, like the default", because its default is

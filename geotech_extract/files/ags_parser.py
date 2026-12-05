@@ -20,6 +20,13 @@ of the number of cells of that row as the file writes it, its mark and its
 empty cells at the end included: the reader fits the row to the headings,
 and only this number tells whether its cells were as many."""
 
+NOT_READ = "not_read"
+"""The key, in the ``attrs`` of a group that the tolerant reader cannot read,
+of why: its cells cannot be told to their headings. Such a group is given
+without rows; reading it is an error
+(:func:`geotech_extract.files.ags.rows_and_units`), and the stages that read
+the groups themselves leave it out with a warning that says why."""
+
 
 def load_ags_tables(
     filepath: Path, data: bytes | None = None
@@ -39,6 +46,10 @@ def load_ags_tables(
     ``data``, the content of the file where the caller has read it, is
     decoded as each parser decodes the file it opens; the file is then not
     read again. ``filepath`` names the file in the log either way.
+
+    A group whose cells that parser cannot tell to their headings (a heading
+    written twice) is given without rows, and why under ``NOT_READ`` in its
+    ``attrs``; the other groups of the file are read.
     """
 
     try:
@@ -111,10 +122,23 @@ def _parse_nonstandard_ags(
                 current_rows.insert(1, ["TYPE"] + [""] * len(current_headings))
 
             columns = ["HEADING"] + current_headings
-            normalized_rows = [_fit(row, len(columns)) for row in current_rows]
-            tables[current_group] = pd.DataFrame(normalized_rows, columns=columns)
-            if units_as_written is not None:
-                tables[current_group].attrs[UNITS_AS_WRITTEN] = units_as_written
+            twice = next(
+                (
+                    heading
+                    for place, heading in enumerate(current_headings)
+                    if heading in current_headings[:place]
+                ),
+                None,
+            )
+            if twice is not None:
+                tables[current_group] = _not_read(
+                    f"the heading {twice} is written twice in the group {current_group}"
+                )
+            else:
+                normalized_rows = [_fit(row, len(columns)) for row in current_rows]
+                tables[current_group] = pd.DataFrame(normalized_rows, columns=columns)
+                if units_as_written is not None:
+                    tables[current_group].attrs[UNITS_AS_WRITTEN] = units_as_written
 
         current_group = None
         current_headings = []
@@ -205,6 +229,13 @@ def _parse_nonstandard_ags(
     flush_group()
 
     return tables
+
+
+def _not_read(reason: str) -> pd.DataFrame:
+    """Give a group that cannot be read: no rows, and why (``NOT_READ``)."""
+    group = pd.DataFrame(columns=pd.Index(["HEADING"]))
+    group.attrs[NOT_READ] = reason
+    return group
 
 
 def _extract_row_heading_and_values(

@@ -35,7 +35,7 @@ from geotech_extract.borehole.text import (
 )
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.ags import data_rows, location_column
-from geotech_extract.files.ags_parser import load_ags_tables
+from geotech_extract.files.ags_parser import NOT_READ, load_ags_tables
 from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
 
@@ -1030,6 +1030,11 @@ def process_borehole(
     except OSError:
         data = None
     tables = load_ags_tables(report, data)
+    # A group whose cells the reader could not tell to their headings gives
+    # nothing, and the warning says why; the other groups are read.
+    for group in [name for name, table in tables.items() if NOT_READ in table.attrs]:
+        reason = tables.pop(group).attrs[NOT_READ]
+        warnings.warn(f"The group {group} of {report} is not read: {reason}")
 
     # The boreholes the file's SPT and soil rows name, by the number of those
     # tables each is in: read once, for the matching and for the water.
