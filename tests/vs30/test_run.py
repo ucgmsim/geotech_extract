@@ -59,7 +59,8 @@ NLM_2025, WESTERHOFF_2018 = "nlm_2025_gwl", "westerhoff_2018_gwl"
     NEXT_TO_IT,
     ASSUMED,  # the file says no water was met, and assumes a level
     MEASURED,
-    GIVEN_A_LEVEL,  # the note is on its sheet; it has the level of the other
+    GIVEN_A_LEVEL,  # the note is on its sheet; the other sounding of its file has
+    # a level, which curation does not give it
     WITHOUT_A_WORD,  # the file says nothing of the water
     LEVEL_ELSEWHERE,  # the note is on its sheet; the file gives a level
     LEVEL_OF_ITS_OWN,  # the note is on its sheet; its sheet gives a level
@@ -113,7 +114,8 @@ def build(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
     note(record, "CPT_4.xlsx", "Data", LEVEL, None, "not encountered", "dry")
     note(record, "CPT_4.xlsx", "Data", LEVEL, 2.5, "assumed")
 
-    # Curation gives the level of one sheet to the sounding of the other.
+    # Two soundings of one file: curation gives the level of the one to
+    # neither the other nor its note that no water was met.
     record = _record(extracted, 5)
     add(record, "CPT_5.xlsx", "A", trace(DEEP, factor=10.0),
         measured_gwl_m=1.5, measured_gwl_kind="measured")  # fmt: skip
@@ -306,7 +308,8 @@ def test_each_sounding_is_read_with_its_readings_and_its_values(
         NEXT_TO_IT: nothing,
         ASSUMED: (None, 2.5, None, None),
         MEASURED: (1.5, None, None, None),
-        GIVEN_A_LEVEL: (1.5, None, None, None),
+        # Another sounding's level is not its own.
+        GIVEN_A_LEVEL: nothing,
         # The NLM's depth, not Westerhoff's.
         WITHOUT_A_WORD: (None, None, 3.2, 0.75),
         LEVEL_ELSEWHERE: nothing,
@@ -330,9 +333,9 @@ def test_water_not_encountered_is_tied_to_a_sounding_by_departure_d2(
     assert taken == NOT_ENCOUNTERED
     # Not BESIDE_ANOTHER nor THE_OTHER: the note is on a third sheet of their
     # file. Not NEXT_TO_IT: the note is on the sheet of the sounding beside
-    # it. Not ASSUMED, GIVEN_A_LEVEL nor LEVEL_OF_ITS_OWN: each has a level
-    # (that of LEVEL_OF_ITS_OWN with no finding in its file). Not
-    # LEVEL_ELSEWHERE: its file gives a level.
+    # it. Not ASSUMED nor LEVEL_OF_ITS_OWN: each has a level (that of
+    # LEVEL_OF_ITS_OWN with no finding in its file). Not LEVEL_ELSEWHERE nor
+    # GIVEN_A_LEVEL: its file gives a level.
 
 
 def test_each_borehole_is_read_with_its_tests_its_log_and_its_values(
