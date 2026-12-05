@@ -593,9 +593,9 @@ def of_the_cluster(state: State, stands: Sheet, cluster: Sequence[Sheet]) -> Non
     The choice of the cluster stands for the sounding also where its own
     sheet states another value: a measured level of the header sheet takes
     the place of a stated one of the data sheet, and a predrill depth that
-    is not 0 the place of a 0 (a tabulated export writes 0 where nothing
-    was entered). Where the sheets state different values, the choice is
-    recorded with why it was made (``state.conflicts``).
+    is not 0 the place of a 0 (the reader's rank). Where the sheets state
+    different values, the choice is recorded with why it was made
+    (``state.conflicts``).
     """
     own = state.values_of(stands)
     for column, chosen in among(

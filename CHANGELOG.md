@@ -723,17 +723,18 @@ Changes that alter what the package produces or how it is used.
   files write them, share as many readings as they have tests, refused or
   not. Since a refused test has no N value (`50+`), two records with one
   log refused at every depth but one fell short of the two readings a merge
-  needs. A refused test is compared by what its file writes of it, never
-  with a count, and a result in words that is no refusal is still no
-  reading; `n_readings` of `not_merged.csv` counts the refused tests too. On
+  needs. A refused test is compared by the cells its file writes of it, so
+  never with a count written as one (what the cells do not show, such as a
+  penetration, is not compared), and a result in words that is no refusal
+  is still no reading; `n_readings` of `not_merged.csv` counts the refused
+  tests too. On
   the build of 3 December nothing changes: its readers stored the refusals
   of PDF logs as counts. On the readings of this version, the merges of
   NZGD 18609 and 34078, 62388 and 62302, 116611 and 116609, 127763 and
   127796, and 127764 and 127837 are made again, and 187503 and 186940 are
   merged again by their identical readings. Where near-identical readings
-  are compared, a refused test written in words still has no number, and
-  three merges of that build are not made: 94136 and 116578, 107971 and
-  107970, 116582 and 94140.
+  are compared, a refused test takes part by its figure (the entry above on
+  logs compared test against test).
 - Curation ranks the values that the sheets of a sounding state as the
   reader of the values does: by the labels of the findings that hold them,
   an area ratio stated by name before the factor of a logging program, and
@@ -800,9 +801,9 @@ Changes that alter what the package produces or how it is used.
   kept; empty where none is given) and `why` (the step of the rule that
   chose it, such as `a predrill depth that is not 0 before a 0`). That is
   the reader's own rule by which a copy's predrill depth is taken over a
-  stated 0 within a record (a tabulated export writes 0 where nothing was
-  entered), now said in the data dictionary; across a merge the sounding
-  keeps its own 0. No stored value changes. On the build of 3 December the
+  stated 0 within a record, now said in the data dictionary; across a merge
+  the sounding keeps its own 0. The rule is under review: some depths so
+  taken are not borne out by their traces. No stored value changes. On the build of 3 December the
   report gains 774 rows: 739 within 727 records and 35 across a merge in
   26 records (704 predrill depths, 51 assumed and 14 measured levels, 3
   reasons and 2 area ratios). In 290 of them a sheet states a predrill of

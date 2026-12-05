@@ -1355,8 +1355,10 @@ its temporary names goes with the next run, which removes it at its start.
   read beside the trace are chosen among them, and among the other sheets
   of the sounding's file, as they are chosen among the findings of a
   record: by kind (a level measured, then derived, then stated), a predrill
-  depth that is not 0 before a 0 (a tabulated export writes 0 where nothing
-  was entered, so a copy's depth is taken over a stated 0), an area ratio
+  depth that is not 0 before a 0 (so that a copy's depth is taken over a
+  stated 0; this rule is under review, as some depths so taken are not
+  borne out by their traces, and `value_conflicts.csv` lists every such
+  choice), an area ratio
   stated by name before the factor of a logging program, a reason under a
   label of its own before one in a remark and either before a target depth
   that was not reached (each value ranked by the labels of the findings
@@ -1369,9 +1371,12 @@ its temporary names goes with the next run, which removes it at its start.
   (one of the two reaches deeper than the other), and, in a record that
   holds one sounding, from the record's sheets of values that are left (of
   a file without a sounding). It never takes a value of another sounding
-  of its record, nor of a sheet of values where the record holds several
-  soundings: a predrill depth, a reason, a collapse depth, a level and an
-  area ratio belong to one push. `reports/curation/value_conflicts.csv`
+  of its record, nor of a sheet of values left where the record holds
+  several soundings: a predrill depth, a reason, a collapse depth, a level
+  and an area ratio belong to one push. But the pass within a record
+  weighs the sheets of values of a file with the first sounding of that
+  file, also where the file holds other soundings, so that such a sheet
+  gives its values to the first of them: that is an open question. `reports/curation/value_conflicts.csv`
   lists each value that copies of a sounding, or the sheets of a sounding
   and its record, state differently: the record, the column, the values,
   the sounding (`cpt_id`; empty where no sounding is given the value),
@@ -1401,9 +1406,12 @@ its temporary names goes with the next run, which removes it at its start.
   `folded_copies`). Two borehole records are merged when their SPT readings
   are the same, they are no more than 1 km apart, they share at least two
   readings, and their names are not those of different boreholes (`BH04` and
-  `BH05`). A refused test is a reading at its depth, compared by what the
-  file writes of it (`50+` and `50+`), and never the same as a count (`50+`
-  and 50); a result in words that is no refusal is no reading. (Where
+  `BH05`). A refused test is a reading at its depth, compared by the cells
+  the file writes of it (`50+` and `50+`), so never the same as a count
+  written as one (`50+` and 50); what the cells do not show is not compared
+  (an AGS test refused in 175 mm whose cells equal those of a test with no
+  penetration given is the same test to this pass). A result in words that
+  is no refusal is no reading. (Where
   near-identical readings are compared, below, a refused test takes part
   by its figure.) Pairs with the same readings that
   are not merged are listed, with the reason, in
