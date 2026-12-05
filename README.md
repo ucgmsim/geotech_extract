@@ -784,8 +784,10 @@ settings than the configuration's now, which are named by their keys,
 never their values (extract those stages again, or set the settings back).
 The CPT traces are owed with the supplemental values. Where several of the
 last four hold at once, the words name each, and one command that cures
-them all. A statement that cannot be read, or whose values are not of their
-kinds (one edited by hand), is no statement. So `build_info.settings`
+them all. A statement that is not the JSON of a statement, or whose values
+are not of their kinds (one edited by hand), is no statement; one the
+filesystem refuses (a folder at its name, no leave to read it) ends the
+command with the filesystem's error. So `build_info.settings`
 are the settings the results were made with, `build_info.catalog` names the
 index they were made from, and the site context's `model.raster_file` and
 `raster_sha256` the rasters the index sampled. Results made by another
@@ -1095,7 +1097,11 @@ while it reads, and is refused while a run of it is at its apply or its
 catalog. The catalog is a sync's when it is the one under `source.root`
 (`investigation_catalog` not set), or when the file named is
 `state/investigation_catalog.csv.gz` with a `state/lock` beside it; the
-index needs no mirror.
+index needs no mirror. Each of the two, where it reads a sync, leaves in
+the sync's `state/` the folder of the lock's holders (`lock.holders/`,
+its own note removed) and, from its read of the store, `sync.sqlite-wal`
+and `sync.sqlite-shm`; it writes nothing else there, but that `gex extract`
+makes `state/` and its `lock` where they are not there.
 
 ### Checking held files against NZGD's file store
 
@@ -1215,10 +1221,12 @@ another commit, or from a checkout with changes, as their statements say,
 `(results not made by this commit)` follows the commit of the build; both
 marks together are `(uncommitted changes; results not made by this
 commit)`. The statements in the workspace's `results/statements/` say which
-step was made by which. The first mark is written from version 0.0.1.dev536
-(commit `aa495a1`) on, the second from 0.0.1.dev540 (commit `1d1552e`): a
-bare commit written by an earlier version (a database built before them and
-curated or combined since) says nothing of its checkout. The `build_info`
+step was made by which. The package writes the first mark from commit
+`aa495a1` (2026-12-04T21:31Z) on, the second from commit `1d1552e`
+(2026-12-04T21:50Z): a bare commit older than these, as in any database
+built before then (its `built_at`; one curated or combined since among
+them), says nothing of its checkout. `package_version` does not tell which:
+it is fixed when the environment is installed. The `build_info`
 of `vs30_estimates.db` is the Vs30 run's own stamp, as `vs30_run` is: it
 can carry `(uncommitted changes)`, never the build's second mark.
 

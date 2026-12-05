@@ -136,9 +136,12 @@ def test_the_data_dictionary_says_what_the_mark_of_a_checkout_with_changes_means
     assert len(descriptions) == 3
     for description in descriptions:
         assert "(uncommitted changes)" in description
-        # Since when: a bare commit of an earlier build says nothing.
-        assert "from version 0.0.1.dev536 (commit aa495a1) on" in description
-        assert "a bare commit written by an earlier version" in description
+        # Since when, by the commit and the time, which a database carries;
+        # not by package_version, which the environment fixes when installed.
+        assert "from commit aa495a1 (2026-12-04T21:31Z) on" in description
+        assert "a bare commit older than" in description
+        assert "package_version does not tell which" in description
+        assert "0.0.1.dev" not in description
 
 
 def test_the_vs30_file_says_its_own_stamp_is_the_vs30_run_s() -> None:
@@ -161,6 +164,8 @@ def test_the_vs30_file_says_its_own_stamp_is_the_vs30_run_s() -> None:
     assert "the Vs30 run's own stamp" in of_the_commit(estimates)
     assert "(uncommitted changes)" in of_the_commit(estimates)
     assert "(results not made by this commit)" not in of_the_commit(estimates)
+    assert "from commit aa495a1 (2026-12-04T21:31Z) on" in of_the_commit(estimates)
+    assert "package_version does not tell which" in of_the_commit(estimates)
     # The combined file's is the build's, as in every database of a build.
     assert of_the_commit(combined) == of_the_commit(shape.table("build_info"))
 

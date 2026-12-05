@@ -69,9 +69,10 @@ _VS30_RUN = Table(
             "TEXT",
             "The commit of the package that made them. (uncommitted changes) after "
             "it: the checkout they were made from had changes not committed, so the "
-            "code that ran is not that commit's. The mark is written from version "
-            "0.0.1.dev536 (commit aa495a1) on: a bare commit written by an earlier "
-            "version says nothing of its checkout.",
+            "code that ran is not that commit's. The package writes the mark from "
+            "commit aa495a1 (2026-12-04T21:31Z) on: a bare commit older than it, "
+            "as in any run before then, says nothing of its checkout; "
+            "package_version does not tell which.",
             nullable=False,
         ),
         Column(
@@ -652,9 +653,10 @@ _BUILD_INFO_OF_THE_ESTIMATES = replace(
                 "own stamp, as vs30_run.git_commit; it says nothing of the code that "
                 "made the curated database. (uncommitted changes) after it: the "
                 "checkout they were made from had changes not committed, so the code "
-                "that ran is not that commit's. The mark is written from version "
-                "0.0.1.dev536 (commit aa495a1) on: a bare commit written by an "
-                "earlier version says nothing of its checkout."
+                "that ran is not that commit's. The package writes the mark from "
+                "commit aa495a1 (2026-12-04T21:31Z) on: a bare commit older than "
+                "it, as in any run before then, says nothing of its checkout; "
+                "package_version does not tell which."
             ),
         )
         if column.name == "git_commit"

@@ -1124,9 +1124,10 @@ _CURATION_RUN = Table(
             "git_commit",
             "The commit of the package that ran. (uncommitted changes) after it: "
             "the checkout it ran from had changes not committed, so the code that "
-            "ran is not that commit's. The mark is written from version "
-            "0.0.1.dev536 (commit aa495a1) on: a bare commit written by an earlier "
-            "version says nothing of its checkout.",
+            "ran is not that commit's. The package writes the mark from commit "
+            "aa495a1 (2026-12-04T21:31Z) on: a bare commit older than it, as in "
+            "any run before then, says nothing of its checkout; package_version "
+            "does not tell which.",
             nullable=False,
         ),
         _text("settings", "The settings of the run, as JSON.", nullable=False),
@@ -1499,10 +1500,12 @@ _BUILD_INFO = Table(
             "after it: the record index or a result of the extraction that it was "
             "built from was made by another commit, or from a checkout with "
             "changes. Both: (uncommitted changes; results not made by this "
-            "commit). The first mark is written from version 0.0.1.dev536 (commit "
-            "aa495a1) on, the second from 0.0.1.dev540 (commit 1d1552e): a bare "
-            "commit written by an earlier version says nothing of its checkout, "
-            "nor of the code its results were made by.",
+            "commit). The package writes the first mark from commit aa495a1 "
+            "(2026-12-04T21:31Z) on, the second from commit 1d1552e "
+            "(2026-12-04T21:50Z): a bare commit older than these, as in any "
+            "database built before then (built_at), says nothing of its checkout "
+            "or of the code its results were made by; package_version does not "
+            "tell which.",
             nullable=False,
         ),
         _text("built_at", "When it was built (UTC).", nullable=False),

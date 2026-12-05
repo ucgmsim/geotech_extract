@@ -772,9 +772,10 @@ Changes that alter what the package produces or how it is used.
   commit alone, as if its code had made them. Where git cannot be asked
   whether the checkout has changes, the commit is `unknown`, as where it
   cannot be found. The data dictionary says what the mark means, from
-  which version it is written (0.0.1.dev536), and that a bare commit of an
-  earlier version says nothing of its checkout; of `vs30_estimates.db`,
-  that its `build_info.git_commit` is the Vs30 run's own stamp.
+  which commit it is written (`aa495a1`, 2026-12-04T21:31Z), that a bare
+  commit older than it says nothing of its checkout and that
+  `package_version` does not tell which; of `vs30_estimates.db`, that its
+  `build_info.git_commit` is the Vs30 run's own stamp.
 - `gex index` reads a sync's catalog under the gate under which
   `gex extract` reads its mirror: it holds the sync's lock shared, so that
   no `gex sync` command runs meanwhile, and it is refused, in one line,
@@ -800,8 +801,9 @@ Changes that alter what the package produces or how it is used.
   (`gex extract --only cpt-supplemental`); and a stage run with other
   settings than the configuration's now, named by their keys and never
   their values; where several of the last four hold at once, it names
-  each, and one command that cures them all. A statement that cannot be
-  read, or whose values are not of their kinds, is no statement. It took
+  each, and one command that cures them all. A statement that is not the
+  JSON of a statement, or whose values are not of their kinds, is no
+  statement. It took
   whatever results were there as fresh and whole:
   results of an earlier index beside a new one, with `build_info.catalog`
   naming the new; supplemental values of an earlier run of the CPT traces,
@@ -826,8 +828,8 @@ Changes that alter what the package produces or how it is used.
   checkout with changes (a stage extracted again after a fix), is built as
   before, and `build_info.git_commit` follows the build's commit with
   `(results not made by this commit)`, or `(uncommitted changes; results
-  not made by this commit)`, as the data dictionary says, from version
-  0.0.1.dev540 on. It named the build's commit alone.
+  not made by this commit)`, as the data dictionary says, from commit
+  `1d1552e` (2026-12-04T21:50Z) on. It named the build's commit alone.
 - `gex index` writes the record index, and the location assignments, with no
   time and no name in the gzip header, as the sync writes its catalog: the
   same content is the same file. Each `gex index` wrote another file of the

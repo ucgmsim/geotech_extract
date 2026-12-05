@@ -2039,7 +2039,8 @@ def test_the_data_dictionary_says_what_the_mark_of_results_of_other_code_means()
     assert (
         "(uncommitted changes; results not made by this commit)" in column.description
     )
-    assert "from 0.0.1.dev540 (commit 1d1552e)" in column.description
+    assert "the second from commit 1d1552e (2026-12-04T21:50Z)" in column.description
+    assert "0.0.1.dev" not in column.description
 
 
 def test_the_statement_of_another_index_is_refused_in_words_that_say_so(
