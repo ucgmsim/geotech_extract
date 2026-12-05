@@ -549,10 +549,11 @@ class Registry:
         after every build that one came after. The last build is one that
         no other of these builds is known to have come after; of several
         (builds that never held each other's ids), the greatest build id,
-        which begins with the time of the build. Where every one is known
-        to have come before another (the order goes round, as only a
-        registry edited by hand or two made one can hold), it is the
-        greatest build id of them all: what the clock alone would give.
+        which begins with the time of the build. Where any two builds are
+        each known to have come before the other (the order goes round, as
+        only a registry edited by hand or two made one can hold), the order
+        is not used at all: the last build is the greatest build id of them
+        all, what the clock alone gives.
 
         Returns
         -------
@@ -561,8 +562,8 @@ class Registry:
         """
         candidates = set(self._held_before.values())
 
-        def before_another(build: str) -> bool:
-            """Tell whether a build is known to have come before another candidate.
+        def after(build: str) -> set[str]:
+            """Give the builds known to have come after a build.
 
             Parameters
             ----------
@@ -571,22 +572,27 @@ class Registry:
 
             Returns
             -------
-            bool
-                True if a candidate other than the build is reached by
-                going from it to the builds known to have come after.
+            set[str]
+                Every build reached by going from it to the builds known to
+                have come after, each once; the build itself where the order
+                goes round through it.
             """
             seen, waiting = set(), [build]
             while waiting:
                 for later in self._known_after.get(waiting.pop(), ()):
-                    if later in seen:
-                        continue
-                    if later != build and later in candidates:
-                        return True
-                    seen.add(later)
-                    waiting.append(later)
-            return False
+                    if later not in seen:
+                        seen.add(later)
+                        waiting.append(later)
+            return seen
 
-        latest = [build for build in candidates if not before_another(build)]
+        reached = {build: after(build) for build in self._known_after}
+        if any(build in later for build, later in reached.items()):
+            return max(candidates)
+        latest = [
+            build
+            for build in candidates
+            if not reached.get(build, set()) & (candidates - {build})
+        ]
         return max(latest or candidates)
 
     def standing(self, database: Path) -> Standing:

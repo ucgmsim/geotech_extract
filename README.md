@@ -1331,6 +1331,9 @@ registry passed by) makes nothing, not the lock nor its folder.
   after the others, whatever the clocks said: a build that last held an id
   another gave came after it. Of builds that never held each other's ids,
   it is the latest by its id, which begins with the time of the build.
+  Where the registry holds two builds each before the other (only a
+  registry edited by hand, or two made one, can), its order is not used:
+  the latest build id of all is the last build.
 
 ### What curation decides
 

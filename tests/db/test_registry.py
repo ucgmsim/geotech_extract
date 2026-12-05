@@ -765,3 +765,47 @@ def test_an_order_of_builds_that_goes_round_falls_back_to_the_clock(
     assert registry.newly_retired("2026-12-03T00:00:00Z-aaaaaaa") == {
         "record": (10, 10)
     }
+
+
+def test_an_order_that_goes_round_anywhere_is_not_used_at_all(tmp_path: Path) -> None:
+    """A and B each known before the other; C, apart, has the earliest clock.
+
+    Taking the builds that no other is known to follow would leave C alone
+    and pass a build that holds C's 2 ids and lets go of A's and B's 100. With
+    any cycle the clock decides over all builds, as before: the last is B.
+    """
+    a, b, c = (
+        "2026-12-05T00:00:00Z-aaaaaaa",
+        "2026-12-06T00:00:00Z-aaaaaaa",
+        "2026-12-01T00:00:00Z-aaaaaaa",
+    )
+    rows = [
+        *((n, a, a) for n in range(1, 50)),
+        *((n, b, b) for n in range(50, 100)),
+        (100, a, b),
+        (101, b, a),
+        (200, c, c),
+        (201, c, c),
+    ]
+    path = tmp_path / "ids.db"
+    connection = sqlite3.connect(path)
+    connection.execute(registry_module._CREATE)
+    connection.executemany(
+        registry_module._INSERT,
+        [
+            ("record", 10_000_000 + n, "nzgd", str(n), None, "[]", None, first, last)
+            for n, first, last in rows
+        ],
+    )
+    connection.commit()
+    connection.close()
+
+    registry = Registry(path)
+    registry.number(
+        [Reading("record", ("nzgd", str(n), ""), ()) for n in (200, 201)],
+        "2026-12-09T00:00:00Z-aaaaaaa",
+    )
+
+    assert registry.newly_retired("2026-12-09T00:00:00Z-aaaaaaa") == {
+        "record": (51, 51)
+    }

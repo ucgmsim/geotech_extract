@@ -594,7 +594,9 @@ Changes that alter what the package produces or how it is used.
   build the one that the registry of ids knows to have come after the
   others, by what it holds and whatever the clocks: a build that last held
   an id another build gave came after it. Of builds that never held each
-  other's ids, it takes the latest by its id, as before. A build made with
+  other's ids, it takes the latest by its id, as before; where the registry
+  holds two builds each before the other, it takes the latest build id of
+  all, the clock alone. A build made with
   its clock set back, after a build that held more ids, was taken for the
   earlier, and a later build that let go of nearly all its ids passed (92 of
   96).
