@@ -224,3 +224,14 @@ def test_a_column_of_one_value_beside_a_column_of_two_is_scored() -> None:
     log = np.array([(1.5, 50.0, 20.0, NAN), (3.0, 50.0, 30.0, NAN)])
 
     assert traces.paired_score(log, log.copy()) == 0.0
+
+
+def test_the_grid_ends_where_the_shorter_trace_ends() -> None:
+    """A point beyond the shorter trace's last reading would hold its value and
+    take the other's across a gap: two traces equal where both read score 0."""
+    depths = [round(1.5 + 0.01 * step, 2) for step in range(274)]
+    short = np.array([(d, 1.0 + d, 0.02, NAN) for d in depths])
+    long_ = np.array([*short, (6.0, 30.0, 0.5, NAN)])
+
+    assert depths[-1] == 4.23
+    assert traces.trace_score(short, long_, 0.05) == 0.0

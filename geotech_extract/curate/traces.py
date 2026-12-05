@@ -142,7 +142,9 @@ def trace_score(
 ) -> float:
     """Say how far two traces are from each other where their depths overlap.
 
-    Both are brought onto one grid of depths over the range they share.
+    Both are brought onto one grid of depths over the range they share, from
+    the deeper of their first depths by the step to the shallower of their
+    last, never beyond it.
     Each channel is taken by itself: its empty values are left out before
     it is interpolated, and a point of the grid that falls in a gap of
     either trace is left out of the comparison, so that the straight line
@@ -188,6 +190,9 @@ def trace_score(
     if hi <= lo:
         return math.inf
     grid = np.arange(lo, hi + step / 2, step)
+    # Within the depths both traces reach: a point beyond the shorter one
+    # would hold its last value against the other's line across a gap.
+    grid = grid[grid <= hi + _SAME_TO * step]
     if grid.size < 2:
         return math.inf
     a_dfinite = a[a_dfinite_mask, 0]

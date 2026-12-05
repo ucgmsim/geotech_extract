@@ -816,6 +816,25 @@ Changes that alter what the package produces or how it is used.
   the pore pressure: the 0.5 MPa that it weighed a small pore pressure
   against is gone. The scores in the evidence of 22 near-identical merges
   change (by 0.05 at most); no survivor, rule or fold changes with them.
+- Curation compares two traces only at the depths both reach. The grid of
+  depths it compared them on could end half a step beyond the shorter
+  trace, where that trace's last value was held against the other's
+  readings across the gap to its next one, so that a copy equal reading
+  for reading to another at every depth both hold could be kept apart. On
+  the build of 3 December and on this version's readings alike, 11 such
+  soundings are now folded into the sounding they copy within their
+  record: those of NZGD 172, 1167, 1170, 1174, 1176, 1304 and 1306
+  (tabulated exports that end a reading short of the raw file), and of
+  14292, 111881, 237021 and 237038 (the upper part of a longer sheet).
+  NZGD 170175 is merged into 171650 (its sounding is the top 215 readings
+  of 171650's, 30.9 m and 2 days apart). The copy in 112050 that is the
+  top of both its longer sheets is folded into the one it matches itself
+  (20036572), no longer into the other (20036573), which no longer holds
+  the values it took from that copy. A sounding a copy is now folded into
+  takes the values the copy states and it does not (assumed levels,
+  predrill depths of 0, a measured level and reasons: 10 soundings change
+  their values), and the scores in the evidence of 5 near-identical merges
+  change.
 - `reports/curation/value_conflicts.csv` lists every value that copies of
   one sounding state differently, where one of them is kept: among the
   copies within a record and the other sheets of the sounding's file, the
