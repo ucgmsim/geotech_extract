@@ -1311,17 +1311,22 @@ databases of two builds.
   label of its own before one in a remark and either before a target depth
   that was not reached (each value ranked by the labels of the findings
   that hold it); then the sheet that holds the trace, then the value most
-  sheets hold, then the first sheet. A sounding into
-  which the copy of a merged record is folded (below) keeps what it
-  states, a predrill depth of 0 too, and takes from the copy only a value
-  it states none of. A sounding that states none of a value takes the one
-  of its record, where the sheets of the record do not disagree.
-  `reports/curation/value_conflicts.csv` lists each value that copies of a
-  sounding, or the sheets of a record, state differently: the record, the
-  column, the values, the sounding (`cpt_id`; empty for the sheets of a
-  record), each value with the file and the sheet that state it
-  (`sheets`), the value kept (`kept`; empty where none is given) and why
-  (`why`).
+  sheets hold, then the first sheet. A sounding into which the copy of a
+  merged record is folded (below) keeps what it states, a predrill depth
+  of 0 too, and takes from the copy only a value it states none of. After
+  that a sounding that states none of a value takes it only from copies of
+  itself, where they do not disagree: from a copy that stands beside it
+  (one of the two reaches deeper than the other), and, in a record that
+  holds one sounding, from the record's sheets of values that are left (of
+  a file without a sounding). It never takes a value of another sounding
+  of its record, nor of a sheet of values where the record holds several
+  soundings: a predrill depth, a reason, a collapse depth, a level and an
+  area ratio belong to one push. `reports/curation/value_conflicts.csv`
+  lists each value that copies of a sounding, or the sheets of a sounding
+  and its record, state differently: the record, the column, the values,
+  the sounding (`cpt_id`; empty where no sounding is given the value),
+  each value with the file and the sheet that state it (`sheets`), the
+  value kept (`kept`; empty where none is given) and why (`why`).
 - The AGS file and the PDF log of a borehole record are two readings of one
   borehole (`merged_test`, rule `AGS and PDF of one borehole`). The borehole
   takes its tests, its soil layers and each of its other parts from the

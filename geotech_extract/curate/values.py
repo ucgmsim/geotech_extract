@@ -116,7 +116,7 @@ KEPT_BY_THE_SOUNDING = (
     "a sounding keeps what it states; a copy of another record gives it only what "
     "it states none of"
 )
-NOT_GIVEN = "the sheets of the record differ: no sheet is given the value"
+NOT_GIVEN = "the sheets of the sounding differ: none of them is given the value"
 """Why a value was kept, or none given, where sheets state different values."""
 
 
@@ -536,8 +536,12 @@ def fill_from(state: State, stands: Sheet, copy: Sheet) -> None:
             )
 
 
-def record_wide(state: State, conflicts: list[dict]) -> None:
-    """Give each sheet that lacks a value the value its record agrees on.
+def record_wide(
+    state: State,
+    conflicts: list[dict],
+    copies: Callable[[Sequence[Sheet]], list[list[Sheet]]],
+) -> None:
+    """Give a sounding that lacks a value the one that copies of it agree on.
 
     Parameters
     ----------
@@ -545,37 +549,54 @@ def record_wide(state: State, conflicts: list[dict]) -> None:
         What each record and sheet holds; what a sheet is given is
         recorded in it.
     conflicts : list[dict]
-        Gains a row (:func:`conflict`) for each value that the sheets of a
-        record state differently, so that nothing is filled: the record,
-        the column, the values and the sheets that state them.
+        Gains a row (:func:`conflict`) for each value that such sheets
+        state differently, so that nothing is filled: the record, the
+        column, the values and the sheets that state them.
+    copies : Callable[[Sequence[Sheet]], list[list[Sheet]]]
+        What puts the soundings of a record into clusters of copies of one
+        sounding (:func:`geotech_extract.curate.soundings.clusters`).
 
     Notes
     -----
-    After the passes a record can hold several soundings (those of
-    different depths, those that came by a merge) and sheets of values
-    that were left. A value that one of them states never reached the
-    others. Here each sheet that holds no value of a kind takes the one
-    that the sheets holding one agree on, with its kind or its words as
-    :func:`among` chooses them. What a sheet states is never replaced.
+    After the passes a record can hold a sounding beside a copy of it that
+    reaches deeper (neither is folded into the other), and sheets of values
+    that were left: those of a file without a sounding, its own or of a
+    record merged into it. A value that one of them states never reached
+    the others. Here a sounding takes a value it holds none of, with its
+    kind or its words as :func:`among` chooses them, where the sheets that
+    hold one agree on it: in a record with one sounding, from the record's
+    sheets of values; in a record with several, from the copies of it that
+    stand beside it, never from another sounding of the record, nor from a
+    sheet of values, which could be of any of them. What a sheet states is
+    never replaced.
     """
     for record_id in state.picture.records:
         sheets = state.sheets_of(record_id)
         if len(sheets) < 2:
             continue
-        for column, chosen in among(sheets, state.values_of, state.labels_of).items():
-            if len({value for value, _ in chosen.candidates}) > 1:
-                conflicts.append(
-                    conflict(
-                        state,
-                        record_id,
-                        None,
-                        column,
-                        chosen.candidates,
-                        None,
-                        NOT_GIVEN,
+        traced = [sheet for sheet in sheets if sheet.cpt_id is not None]
+        groups = (
+            [sheets]
+            if len(traced) < 2
+            else [cluster for cluster in copies(traced) if len(cluster) > 1]
+        )
+        for group in groups:
+            for column, chosen in among(
+                group, state.values_of, state.labels_of
+            ).items():
+                if len({value for value, _ in chosen.candidates}) > 1:
+                    conflicts.append(
+                        conflict(
+                            state,
+                            record_id,
+                            None,
+                            column,
+                            chosen.candidates,
+                            None,
+                            NOT_GIVEN,
+                        )
                     )
-                )
-                continue
-            for sheet in sheets:
-                if state.values_of(sheet)[column] is None:
-                    state.give(sheet, chosen.values, chosen.source)
+                    continue
+                for sheet in group:
+                    if state.values_of(sheet)[column] is None:
+                        state.give(sheet, chosen.values, chosen.source)

@@ -11,7 +11,9 @@ is new (the readings of a borehole within a record):
 4. the same two for borehole records;
 5. the readings of a borehole that a record holds (its own and those of
    the records merged into it) become one borehole;
-6. a sounding that lacks a value takes the one its record agrees on;
+6. a sounding that lacks a value takes the one that copies of it standing
+   beside it agree on, or, in a record of one sounding, the record's sheets
+   of values; never one of another sounding;
 7. each velocity profile is kept once under the record that stands;
 8. each dilatometer test is kept once under the record that stands.
 
@@ -285,7 +287,13 @@ def curate(
             f"boreholes: {len(state.folded) - before} readings folded into the one"
             f" borehole of their record; {len(apart)} with tests that lie apart"
         )
-        values.record_wide(state, conflicts)
+        score_max = settings["near_identical"]["trace_score_max"]
+        step = settings["near_identical"]["trace_resample_step_m"]
+        values.record_wide(
+            state,
+            conflicts,
+            lambda traced: soundings.clusters(traced, readings, score_max, step),
+        )
         profiles.consolidate(state)
         dilatometers.consolidate(state)
         # Records are not merged for these two kinds of test: what two

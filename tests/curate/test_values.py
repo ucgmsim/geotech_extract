@@ -1,8 +1,10 @@
 """The values beside a sounding are chosen among the sheets of its record."""
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 from geotech_extract.curate import values
+from geotech_extract.curate.picture import Sheet
 from geotech_extract.curate.state import State
 from tests.curate.making import a_picture, a_record, a_sheet
 
@@ -251,21 +253,61 @@ def test_a_reason_under_a_label_of_its_own_is_taken_before_one_in_a_remark() -> 
     ]
 
 
-def test_a_sounding_without_a_predrill_takes_the_one_its_record_agrees_on() -> None:
-    with_one = a_sheet(A, "a.xls", "CPT1", 1, predrill_depth_m=1.2)
+def _apart(sheets: Sequence[Sheet]) -> list[list[Sheet]]:
+    """Soundings that are no copies of each other."""
+    return [[sheet] for sheet in sheets]
+
+
+def _copies(sheets: Sequence[Sheet]) -> list[list[Sheet]]:
+    """Soundings that are copies of one sounding, one reaching deeper."""
+    return [list(sheets)]
+
+
+def test_a_sounding_takes_no_value_of_another_sounding_of_its_record() -> None:
+    """Decided by the owner: a predrill, a reason, a collapse depth, a level and an
+    area ratio belong to one push; another sounding's are not this one's."""
+    with_them = a_sheet(
+        A, "a.xls", "CPT1", 1, predrill_depth_m=1.2, measured_gwl_m=2.0,
+        measured_gwl_kind="stated", collapse_depth_m=0.0, cone_area_ratio=0.8,
+        termination_class="tip resistance", termination_as_written="qc limit",
+    )  # fmt: skip
     without = a_sheet(A, "a.xls", "CPT2", 2)
+    state = State(a_picture([a_record(A)], [with_them, without]))
+    conflicts: list[dict] = []
+
+    values.record_wide(state, conflicts, _apart)
+
+    assert state.values_of(without) == without.values
+    assert state.given == {}
+    assert conflicts == []
+
+
+def test_a_sounding_without_a_predrill_takes_the_one_its_copies_agree_on() -> None:
+    with_one = a_sheet(A, "a.xls", "CPT1", 1, predrill_depth_m=1.2)
+    without = a_sheet(A, "a.csv", None, 2)
     other_record = a_sheet(B, "b.xls", "CPT1", 3)
     state = State(
         a_picture([a_record(A), a_record(B)], [with_one, without, other_record])
     )
     conflicts: list[dict] = []
 
-    values.record_wide(state, conflicts)
+    values.record_wide(state, conflicts, _copies)
 
     assert state.values_of(without)["predrill_depth_m"] == 1.2
     assert state.given == {without.key: {"predrill_depth_m": (1.2, with_one.key)}}
     assert state.values_of(other_record)["predrill_depth_m"] is None
     assert conflicts == []
+
+
+def test_a_sheet_of_values_gives_nothing_where_its_record_holds_two_soundings() -> None:
+    """It could be of either: no value is given."""
+    one, other = a_sheet(A, "a.xls", "CPT1", 1), a_sheet(A, "a.xls", "CPT2", 2)
+    header = a_sheet(A, "b.xls", "Header", predrill_depth_m=1.2)
+    state = State(a_picture([a_record(A)], [one, other, header]))
+
+    values.record_wide(state, [], _apart)
+
+    assert state.given == {}
 
 
 def test_where_the_sheets_differ_nothing_is_filled_and_they_are_listed() -> None:
@@ -275,7 +317,7 @@ def test_where_the_sheets_differ_nothing_is_filled_and_they_are_listed() -> None
     state = State(a_picture([a_record(A)], [one, other, without]))
     conflicts: list[dict] = []
 
-    values.record_wide(state, conflicts)
+    values.record_wide(state, conflicts, _copies)
 
     assert state.given == {}
     assert conflicts == [
@@ -287,7 +329,7 @@ def test_where_the_sheets_differ_nothing_is_filled_and_they_are_listed() -> None
             "cpt_id": None,
             "sheets": "1.2 in a.xls / CPT1; 1.5 in a.xls / CPT2",
             "kept": None,
-            "why": "the sheets of the record differ: no sheet is given the value",
+            "why": "the sheets of the sounding differ: none of them is given the value",
         }
     ]
 
@@ -302,7 +344,7 @@ def test_what_a_sheet_states_is_never_replaced_record_wide() -> None:
     without = a_sheet(A, "a.xls", "CPT3", 3)
     state = State(a_picture([a_record(A)], [stated, stated_too, without]))
 
-    values.record_wide(state, [])
+    values.record_wide(state, [], _copies)
 
     # The sheets agree on 2.0 m; the one without takes it with the better kind.
     assert state.values_of(stated)["measured_gwl_kind"] == "stated"
@@ -310,12 +352,12 @@ def test_what_a_sheet_states_is_never_replaced_record_wide() -> None:
     assert state.values_of(without)["measured_gwl_kind"] == "measured"
 
 
-def test_a_sheet_of_values_that_is_left_gives_its_value_to_the_soundings() -> None:
+def test_a_sheet_of_values_that_is_left_gives_its_value_to_the_one_sounding() -> None:
     sounding = a_sheet(A, "a.xls", "Data", 1)
     header = a_sheet(A, "b.xls", "Header", collapse_depth_m=3.5)
     state = State(a_picture([a_record(A)], [sounding, header]))
 
-    values.record_wide(state, [])
+    values.record_wide(state, [], _apart)
 
     assert state.given[sounding.key] == {"collapse_depth_m": (3.5, header.key)}
 
@@ -354,19 +396,19 @@ def test_a_value_filled_record_wide_names_the_sheet_that_states_it() -> None:
     """Found by the review on the whole mirror: 250 values had no finding.
 
     A sounding that was given its level by a header sheet passes it on
-    to another sounding of its record: the header states it, not the
+    to a copy of it that stands beside it: the header states it, not the
     sounding.
     """
     first = a_sheet(A, "a.xls", "CPT1", 1)
     header = a_sheet(
         A, "a.xls", "Header", measured_gwl_m=1.7, measured_gwl_kind="measured"
     )
-    second = a_sheet(A, "b.xls", "CPT2", 2)
+    second = a_sheet(A, "b.xls", "CPT1 deeper", 2)
     state = State(a_picture([a_record(A)], [first, header, second]))
     values.of_the_cluster(state, first, [first, header])
     state.drop_sheet(header.key)
 
-    values.record_wide(state, [])
+    values.record_wide(state, [], _copies)
 
     assert state.given[second.key] == {
         "measured_gwl_m": (1.7, header.key),

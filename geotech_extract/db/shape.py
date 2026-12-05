@@ -1855,7 +1855,10 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "then the value of the sheet of the trace, then the value most "
             "sheets state, then the first sheet's. Where they state "
             "different values, reports/curation/value_conflicts.csv gives each "
-            "with its sheet, the one kept and why.",
+            "with its sheet, the one kept and why. A sounding takes a value it "
+            "states none of only from copies of itself, and in a record of one "
+            "sounding from the record's sheets of values; never from another "
+            "sounding of its record.",
             AGS_AND_PDF_OF_ONE_BOREHOLE: "The AGS file and the PDF of one "
             "record are readings of the same borehole.",
             SAME_TEST_IN_A_MERGED_RECORD: "The reading is of a record that "

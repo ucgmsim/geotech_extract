@@ -533,6 +533,24 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- Curation fills a sounding's missing predrill depth, reason of
+  termination, collapse depth, groundwater levels and area ratio only from
+  copies of the same sounding, never from another sounding that stands in
+  its record: from a copy that stands beside it (one of the two reaches
+  deeper), and, in a record of one sounding, from the record's sheets of
+  values that are left. It gave each sounding of a record what the other
+  sheets of the record agreed on, so that a sounding took another push's
+  predrill, reason, collapse depth or level, also over its own statement
+  that no water was met. A sheet of values of a record that holds several
+  soundings, which could be of any of them, gives nothing. On the build of
+  3 December, 366 values leave 243 soundings of `curated.db` (109 reasons,
+  85 predrill depths, 80 measured and 40 assumed levels, 32 area ratios, 20
+  collapse depths); the 20 values that a sheet of values gave the one
+  sounding of its record stay; nothing else changes. Of the 89 rows the
+  fill wrote to `value_conflicts.csv`, which compared soundings that are no
+  longer compared, 87 go; 2, of records of one sounding whose sheets of
+  values differ, stay, with the reason `the sheets of the sounding differ:
+  none of them is given the value`.
 - `gex curate` writes the curated database and its reports under
   temporary names first, and puts them in place together once every one is
   written. A run that could not write a report (a full disk) failed after

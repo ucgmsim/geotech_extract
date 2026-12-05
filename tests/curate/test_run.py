@@ -464,6 +464,46 @@ def test_files_put_in_place_together_are_taken_back_if_one_cannot_be(
     ]  # fmt: skip
 
 
+def test_a_sounding_is_given_no_value_of_another_sounding_of_its_record(
+    extracted: Extracted,
+) -> None:
+    """Decided by the owner: values are filled only from copies of the same sounding.
+
+    Two soundings of one workbook: the first states a level, a predrill and
+    why it ended; the second states none of them, and that no water was met.
+    """
+    twelve = extracted.record(12, latitude=-36.0)
+    file = "CPT_12_Raw01.xls"
+    first = extracted.sounding(
+        twelve, file, "CPT1", trace(DEPTHS, 7.0), measured_gwl_m=2.0,
+        measured_gwl_kind="stated", predrill_depth_m=0.5,
+        termination_class="tip resistance", termination_as_written="qc limit",
+    )  # fmt: skip
+    extracted.finding(twelve, file, "CPT1", "groundwater level", 2.0, "stated")
+    extracted.finding(twelve, file, "CPT1", "predrill depth", 0.5, "stated")
+    extracted.finding(
+        twelve, file, "CPT1", "termination reason", None, "tip resistance",
+        written="qc limit",
+    )  # fmt: skip
+    second = extracted.sounding(twelve, file, "CPT2", trace(DEPTHS, 9.0))
+    extracted.finding(
+        twelve, file, "CPT2", "groundwater level", None, "not encountered",
+        written="dry",
+    )  # fmt: skip
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert _query(
+        database,
+        "select cpt_id, measured_gwl_m, predrill_depth_m, termination_class from cpt"
+        f" where record_id = {twelve} order by cpt_id",
+    ) == [(first, 2.0, 0.5, "tip resistance"), (second, None, None, None)]
+    assert _query(
+        database, f"select count(*) from value_source where test_id = {second}"
+    ) == [(0,)]
+
+
 def test_the_reports_are_written(extracted: Extracted) -> None:
     _curate(extracted)
     reports = extracted.path.parent / "reports"
