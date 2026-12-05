@@ -26,6 +26,9 @@ from dataclasses import dataclass
 # What a test's blows by increment say.
 COMPLETE = "complete main drive: its blows are the N value"
 SHORT = "main drive stopped short: its blows are not an N value"
+SHORT_NOT_TOLD = (
+    "main drive stopped short: the row does not tell its blows and its length"
+)
 NO_MAIN_DRIVE = "stopped before the main drive: no blows of one"
 NO_INCREMENTS = "not read: the test has no increments"
 STOPPED_AT_50 = "not read: the words say the main drive was stopped at 50 blows"
@@ -116,7 +119,9 @@ class Drive:
     outcome : str
         ``COMPLETE``, ``SHORT``, ``NO_MAIN_DRIVE``, or ``not read:`` and
         the reason (``NO_INCREMENTS`` for a test without increments whose
-        total is not blows).
+        total is not blows); ``SHORT_NOT_TOLD`` for a main drive stopped
+        short whose row does not tell its blows and its length
+        (:func:`short_by_a_stated_length`).
     """
 
     main_blows: int | None
@@ -615,10 +620,17 @@ def short_by_a_stated_length(
       380 mm"): the test went that length, and its main drive that less the
       150 mm of the seating drive;
     - a length that the file also writes in the last cell of the blows
-      ("12,17,21 for 65mm" beside a sixth cell of 65), where no other of
-      these readings fits or the cell cannot be the last increment's blows
-      (the main drive had taken the 50 blows that stop a test before it):
-      that cell is no blows, and the increment before it went that length.
+      ("12,17,21 for 65mm" beside a sixth cell of 65): that cell is no
+      blows, and the increment before it went that length (the test, where
+      it is short of a whole test).
+
+    Where the length stands in the last cell and one of the first two
+    readings fits too, the cell may be the last increment's blows or a
+    length: the figures the reported result lists tell which. Where they
+    hold the main drive's cells to the last, the cell is blows ("8,12,15,15
+    for 15mm"); where they hold them to the one before and not the last, it
+    is a length ("12,17,21 for 65mm"). Where they hold neither, the main
+    drive stopped short and its blows and length are not told.
 
     Parameters
     ----------
@@ -633,7 +645,8 @@ def short_by_a_stated_length(
     -------
     Drive or None
         The main drive stopped short, with its blows and its length as the
-        row gives them and no N value; None for any other test.
+        row gives them and no N value (``SHORT_NOT_TOLD``, without them,
+        where the row does not tell them); None for any other test.
     """
     if drive is None or drive.outcome != COMPLETE or drive.main_blows is None:
         return None
@@ -647,14 +660,18 @@ def short_by_a_stated_length(
     short_of_an_increment = [length for length in stated if 0 < length < usual]
     whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM
     short_of_a_test = [x for x in stated if _MAIN_DRIVE_MM < x < whole_test]
-    blows_before_the_last = drive.main_blows - last
-    can_be_blows = blows_before_the_last < BLOWS_OF_A_REFUSAL
-    if (
-        last > 0
-        and last in stated
-        and not (can_be_blows and (short_of_an_increment or short_of_a_test))
-    ):
-        return Drive(round(blows_before_the_last), 2 * usual + last, None, SHORT)
+    in_the_last_cell = last > 0 and last in stated
+    if in_the_last_cell and (short_of_an_increment or short_of_a_test):
+        # The last cell may be the last increment's blows or a length: the
+        # figures the reported result lists for the main drive tell which.
+        listed = _listed(reported)
+        main_drive = [count or 0 for count in counts[2:]]
+        if not _in_order(listed, main_drive):
+            if not _in_order(listed, main_drive[:-1]):
+                return Drive(None, None, None, SHORT_NOT_TOLD)
+            return _with_a_length_in_the_last_cell(drive.main_blows, last)
+    elif in_the_last_cell:
+        return _with_a_length_in_the_last_cell(drive.main_blows, last)
     if short_of_an_increment:
         went = _MAIN_DRIVE_MM - usual + short_of_an_increment[0]
         return Drive(drive.main_blows, went, None, SHORT)
@@ -662,6 +679,40 @@ def short_by_a_stated_length(
         went = short_of_a_test[0] - _SEATING_DRIVE_MM
         return Drive(drive.main_blows, went, None, SHORT)
     return None
+
+
+_FIGURE = re.compile(r"\d+(?:\.\d+)?")
+
+
+def _listed(reported: object) -> list[float]:
+    """Give the figures a reported result lists, its stated lengths left out."""
+    return [
+        float(figure)
+        for figure in _FIGURE.findall(_STATED_LENGTH.sub(" ", str(reported)))
+    ]
+
+
+def _in_order(figures: Sequence[float], cells: Sequence[float]) -> bool:
+    """Say whether the cells stand among the figures, one after another."""
+    return any(
+        list(figures[start : start + len(cells)]) == list(cells)
+        for start in range(len(figures) - len(cells) + 1)
+    )
+
+
+def _with_a_length_in_the_last_cell(main_blows: int, length: float) -> Drive:
+    """Give the main drive stopped short whose last cell of blows is a length.
+
+    The blows are those before it; the increment before it went that length,
+    or the test, where the length is short of a whole test.
+    """
+    whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM
+    went = (
+        length - _SEATING_DRIVE_MM
+        if _MAIN_DRIVE_MM < length < whole_test
+        else 2 * _USUAL_INCREMENT_MM + length
+    )
+    return Drive(round(main_blows - length), went, None, SHORT)
 
 
 _ABOVE = re.compile(r">\s*=?\s*(\d+)(?!\d*(?:\.\d+)?\s*%)")

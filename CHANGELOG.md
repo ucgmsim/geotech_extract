@@ -1164,11 +1164,14 @@ Changes that alter what the package produces or how it is used.
   short of an increment (above 0 and below 75 mm, the last increment's), of
   a whole test (above 300 and below 450 mm), or one that the file also
   writes in the last cell of the blows (the length of the increment before
-  it, the cell no blows, where the cell cannot be the last increment's
-  blows, the main drive having taken the 50 blows that stop a test before
-  it, or neither length above fits: a last increment of 15 blows "for 15mm"
-  went 15 mm). It has no `n_value`, the blows and the length of
-  its main drive as the row gives them, and its refusal by the rule of
+  it, the cell no blows). Where the length in that cell is short of an
+  increment or of a whole test too, the figures the reported result lists
+  for the main drive tell which: blows where they hold the cell (a last
+  increment of 15 blows `8,12,15,15 for 15mm` went 15 mm), a length where
+  they stop before it (`12,17,21 for 65mm`), and where they say neither,
+  the main drive's blows and length are not stored. It has no `n_value`,
+  the blows and the length of its main drive as the row gives them, and
+  its refusal by the rule of
   every main drive stopped short; it had the blows of the increments as its
   N value. On the mirror's AGS files 5 tests: 9405 at 1.5 m (N 44, now 44
   blows over 245 mm), 10328 at 19.5 m (115; 50 over 215 mm), 11833 at 12.0

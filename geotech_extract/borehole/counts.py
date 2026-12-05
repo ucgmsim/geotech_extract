@@ -271,9 +271,11 @@ def reconcile(
         - A main drive whose file's words give 50 or more beside fewer
           blows (``increments.COUNT_NOT_TOLD``) has no N value and no
           refusal: the file does not let the count be known.
-        - A main drive that stopped short has no N value. It was refused
-          in the main drive if its blows or a total reach 50, or the
-          words tell a refusal; otherwise nothing says why it stopped.
+        - A main drive that stopped short has no N value (also where its
+          row does not tell its blows, ``increments.SHORT_NOT_TOLD``). It
+          was refused in the main drive if its blows or a total reach 50,
+          or the words tell a refusal; otherwise nothing says why it
+          stopped.
         - A test that stopped in the seating drive has no N value and was
           refused there, unless the file gives a total below 50 and no
           word of refusal: the increments and the total then do not tell
@@ -310,7 +312,7 @@ def reconcile(
 
     if outcome == increments.COUNT_NOT_TOLD:
         return Count(None, None)
-    if outcome == increments.SHORT:
+    if outcome in (increments.SHORT, increments.SHORT_NOT_TOLD):
         stopped_by_the_ground = (
             words
             or (

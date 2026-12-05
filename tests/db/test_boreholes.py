@@ -604,10 +604,21 @@ def test_a_main_drive_whose_reported_result_gives_a_length_short_of_it_stopped_s
         ("9.00", "0", "1", "1", "", "N=1 /0 mm",
          "0", "0", "1", "0", "0", "0", *lengths),
         # A length short of an increment that is also the blows of the last
-        # increment, which the main drive could still take (35 before it):
-        # the last increment went that length.
+        # increment, which the reported result lists among the main drive's
+        # figures: the last increment went that length.
         ("10.50", "", "", "", "", "8,12,15,15 for 15mm",
          "5", "6", "8", "12", "15", "15", *("",) * 6),
+        # 10328's form stopped short of 50 blows: the reported result lists the
+        # main drive's figures before the last cell and not the last, which is
+        # a length.
+        ("12.00", "", "", "", "", "N=36 (5,6/ 10,12,14 for 40mm)",
+         "5", "6", "10", "12", "14", "40", *("",) * 6),
+        ("13.50", "", "", "", "", "(4,5/ 8,9,10 for 30mm)",
+         "4", "5", "8", "9", "10", "30", *("",) * 6),
+        # A reported result that lists no figure: the last cell may be the last
+        # increment's blows or a length, and no main drive is stored.
+        ("15.00", "", "", "", "", "for 30mm",
+         "4", "5", "8", "9", "10", "30", *("",) * 6),
     )  # fmt: skip
 
     assert _stored_spt_tests(workspace, tmp_path, tests) == [
@@ -618,6 +629,9 @@ def test_a_main_drive_whose_reported_result_gives_a_length_short_of_it_stopped_s
         (7.5, 50, None, 50, 300.0),
         (9.0, 1, None, 1, 300.0),
         (10.5, None, "in the main drive", 50, 240.0),
+        (12.0, None, "in the main drive", 36, 190.0),
+        (13.5, None, "in the main drive", 27, 180.0),
+        (15.0, None, "in the main drive", None, None),
     ]
 
 
