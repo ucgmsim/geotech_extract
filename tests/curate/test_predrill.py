@@ -123,7 +123,10 @@ def test_a_0_is_kept_before_a_depth_above_which_the_trace_reads_firm_ground() ->
     assert _predrill(state) == 0.0
     [row] = state.conflicts
     assert (row["values"], row["kept"]) == ("0.0; 1.5", 0.0)
-    assert row["why"] == values.BY_THE_TRACE
+    assert row["why"] == (
+        "a 0, or a predrill depth that the trace does not contradict, before a depth"
+        " that it contradicts: the trace reads firm ground above this depth"
+    )
 
 
 @pytest.mark.parametrize(
@@ -141,6 +144,12 @@ def test_a_0_is_kept_before_a_depth_the_trace_ends_above() -> None:
     state = _chosen({"CPT_1_AGS01.xls": 5.0, "CPT_1_RAW01.txt": 0.0}, _readings())
 
     assert _predrill(state) == 0.0
+    assert [row["why"] for row in state.conflicts] == [
+        (
+            "a 0, or a predrill depth that the trace does not contradict, before a"
+            " depth that it contradicts: the trace ends above this depth"
+        )
+    ]
 
 
 def test_of_two_depths_the_one_the_trace_does_not_contradict_is_kept() -> None:

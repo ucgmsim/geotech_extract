@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from geotech_extract.config import load_defaults
-from geotech_extract.curate import run, values
+from geotech_extract.curate import run
 from geotech_extract.db import schema
 from geotech_extract.parameters import curation_parameters
 from tests.curate.making import DEPTHS, Extracted, trace
@@ -296,6 +296,13 @@ def test_a_value_copies_of_a_sounding_state_differently_is_in_the_report(
     ]
 
 
+FIRM_GROUND_ABOVE = (
+    "a 0, or a predrill depth that the trace does not contradict, before a depth"
+    " that it contradicts: the trace reads firm ground above this depth"
+)
+"""Why the trace's rank chose, where it reads firm ground above the depth set aside."""
+
+
 def _report_rows(extracted: Extracted) -> list[dict]:
     with (extracted.path.parent / "reports" / "value_conflicts.csv").open() as file:
         return list(csv.DictReader(file))
@@ -328,7 +335,7 @@ def test_a_sheet_stating_a_0_and_a_depth_its_trace_contradicts_holds_the_0(
     assert [
         (row["cpt_id"], row["values"], row["kept"], row["why"])
         for row in _report_rows(extracted)
-    ] == [(str(cpt), "0.0; 1.5", "0.0", values.BY_THE_TRACE)]
+    ] == [(str(cpt), "0.0; 1.5", "0.0", FIRM_GROUND_ABOVE)]
 
 
 def test_a_sheet_of_values_is_judged_by_the_first_sounding_of_its_file(
@@ -354,7 +361,44 @@ def test_a_sheet_of_values_is_judged_by_the_first_sounding_of_its_file(
     assert _query(
         database, f"select predrill_depth_m from cpt where cpt_id = {cpt}"
     ) == [(0.0,)]
-    # The row of a sheet of values names no sounding, as one of a record's sheets.
+    # The row of the sheet of values names the sounding it gives its value to.
+    assert [
+        (row["cpt_id"], row["sheets"], row["kept"], row["why"])
+        for row in _report_rows(extracted)
+    ] == [
+        (
+            str(cpt),
+            "0.0 in CPT_12.xls / Header; 1.5 in CPT_12.xls / Header",
+            "0.0",
+            FIRM_GROUND_ABOVE,
+        )
+    ]
+
+
+def test_a_sheet_of_values_that_gives_no_sounding_its_value_names_none(
+    extracted: Extracted,
+) -> None:
+    """The record's one sounding states its own 0: the header sheet of another file,
+    which states a 0 and a depth, is chosen again by that trace and gives nothing."""
+    twelve = extracted.record(12, latitude=-36.0)
+    extracted.sounding(
+        twelve, "CPT_12.csv", None, trace(DEPTHS, 7.0), predrill_depth_m=0.0
+    )
+    extracted.finding(twelve, "CPT_12.csv", None, "predrill depth", 0.0, "stated")
+    for value, label in ((0.0, "pre-drill"), (1.5, "predrill")):
+        extracted.finding(
+            twelve,
+            "CPT_12.xls",
+            "Header",
+            "predrill depth",
+            value,
+            "stated",
+            label=label,
+        )
+    extracted.connection.commit()
+
+    _curate(extracted)
+
     assert [
         (row["cpt_id"], row["sheets"], row["kept"], row["why"])
         for row in _report_rows(extracted)
@@ -363,7 +407,7 @@ def test_a_sheet_of_values_is_judged_by_the_first_sounding_of_its_file(
             "",
             "0.0 in CPT_12.xls / Header; 1.5 in CPT_12.xls / Header",
             "0.0",
-            values.BY_THE_TRACE,
+            FIRM_GROUND_ABOVE,
         )
     ]
 

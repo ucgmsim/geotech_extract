@@ -12,7 +12,7 @@ depth is ranked by the trace of the sounding where there is one
 """
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -115,12 +115,12 @@ _BY_RANK = {
 """Why a value was kept where its finding ranks before the others, by its column."""
 
 BY_THE_TRACE = (
-    "a predrill depth that the trace does not contradict before a 0, and a 0 "
-    "before a depth that it contradicts: the trace reads firm ground above it, "
-    "or ends above it"
+    "a 0, or a predrill depth that the trace does not contradict, before a depth "
+    "that it contradicts"
 )
 """Why a predrill depth was kept where it ranks before a depth that the
-sounding's trace contradicts (:func:`geotech_extract.curate.predrill.contradiction`)."""
+sounding's trace contradicts (:func:`geotech_extract.curate.predrill.contradiction`);
+:func:`by_the_trace` adds how the trace contradicts it."""
 
 OF_THE_TRACE = "the sheet of the trace"
 OF_MOST_SHEETS = "the value most sheets state"
@@ -355,7 +355,7 @@ def _why(
         The first step of the rule of the choice that sets the value apart
         from every other value: its rank (in the words of its column; of a
         predrill depth where the trace contradicts one of the depths,
-        ``BY_THE_TRACE``), the sheet of the trace, the most sheets, else
+        :func:`by_the_trace`), the sheet of the trace, the most sheets, else
         the order of the sheets.
     """
     value = held_by[kept]
@@ -372,7 +372,7 @@ def _why(
             predrill.contradiction(float(depth), trace)  # ty: ignore[invalid-argument-type]
             for depth in held_by.values()
         ):
-            return BY_THE_TRACE
+            return by_the_trace(held_by.values(), trace)
         return _BY_RANK[group.value]
     if kept in with_a_trace:
         alike = [place for place in alike if place in with_a_trace]
@@ -384,6 +384,35 @@ def _why(
     ):
         return OF_MOST_SHEETS
     return THE_FIRST
+
+
+def by_the_trace(depths: Iterable[object], trace: np.ndarray | None) -> str:
+    """Say why the rank of the trace chose among predrill depths.
+
+    Parameters
+    ----------
+    depths : Iterable[object]
+        The values stated, in metres.
+    trace : np.ndarray or None
+        The readings they were judged by.
+
+    Returns
+    -------
+    str
+        ``BY_THE_TRACE``, then how the trace contradicts the depths it
+        contradicts: ``predrill.FIRM_GROUND_ABOVE``, ``predrill.ENDS_ABOVE``,
+        or both, in that order.
+    """
+    found = {
+        predrill.contradiction(float(depth), trace)  # ty: ignore[invalid-argument-type]
+        for depth in depths
+    }
+    how = [
+        reason
+        for reason in (predrill.FIRM_GROUND_ABOVE, predrill.ENDS_ABOVE)
+        if reason in found
+    ]
+    return f"{BY_THE_TRACE}: {', or '.join(how)}"
 
 
 def _in_source_order(state: State, sheets: Sequence[Sheet]) -> list[Sheet]:
@@ -414,6 +443,10 @@ class Conflict(dict):
     """
 
     stated: tuple[tuple[object, SheetKey], ...] = ()
+    of_sheet: SheetKey | None = None
+    """The sheet of values whose own values the row is of, where curation chose
+    among them again: the row then names the sounding the sheet gives the
+    value to."""
 
 
 def _stated_by(state: State, key: SheetKey, column: str) -> SheetKey:
@@ -584,11 +617,20 @@ def standing_rows(state: State, rows: Sequence[dict]) -> list[dict]:
         row's own reason where that is the value its row chose, else that
         the sounding that stands keeps what it states. A row whose sounding
         stands is made again where its record or its value kept is no
-        longer the row's.
+        longer the row's. A row of a sheet of values chosen again
+        (``Conflict.of_sheet``) is made again for the sounding the sheet
+        gave the value to, one of its record's if there is one; it names
+        none where no sounding holds the value from that sheet.
     """
+    given_by: dict[tuple[SheetKey, str], int] | None = None
     made = []
     for row in rows:
         cpt_id = row["cpt_id"]
+        of_sheet = getattr(row, "of_sheet", None)
+        if cpt_id is None and of_sheet is not None:
+            if given_by is None:
+                given_by = _given_by(state)
+            cpt_id = given_by.get((of_sheet, row["column"]))
         if cpt_id is None:
             made.append(row)
             continue
@@ -597,7 +639,11 @@ def standing_rows(state: State, rows: Sequence[dict]) -> list[dict]:
         )
         record_id = state.holder((CPT, stands))
         kept = state.values_of(state.sounding(stands))[row["column"]]
-        if (stands, record_id, kept) == (cpt_id, row["record_id"], row["kept"]):
+        if (stands, record_id, kept) == (
+            row["cpt_id"],
+            row["record_id"],
+            row["kept"],
+        ):
             made.append(row)
             continue
         made.append(
@@ -612,6 +658,33 @@ def standing_rows(state: State, rows: Sequence[dict]) -> list[dict]:
             )
         )
     return made
+
+
+def _given_by(state: State) -> dict[tuple[SheetKey, str], int]:
+    """Find the sounding that holds a value from each sheet that gave it.
+
+    Parameters
+    ----------
+    state : State
+        What stands, once every pass has ended.
+
+    Returns
+    -------
+    dict[tuple[SheetKey, str], int]
+        For each sheet and column, a standing sounding whose value of that
+        column the sheet states: one of the sheet's own record where there
+        is one, else the first in the order of the source.
+    """
+    found: dict[tuple[SheetKey, str], tuple[bool, int]] = {}
+    for sheet in state.picture.sheets:
+        if sheet.cpt_id is None or not state.standing((CPT, sheet.cpt_id)):
+            continue
+        of_its_record = state.holder((CPT, sheet.cpt_id)) == sheet.record_id
+        for column, (_, source) in state.given.get(sheet.key, {}).items():
+            own = of_its_record and source[0] == sheet.record_id
+            if (source, column) not in found or own > found[source, column][0]:
+                found[source, column] = (own, sheet.cpt_id)
+    return {key: cpt_id for key, (_, cpt_id) in found.items()}
 
 
 def of_the_cluster(
@@ -718,24 +791,26 @@ def predrill_by_the_trace(
             judged_by = traced[sheet.record_id][0]
         if judged_by is None:
             continue
+        trace = trace_of(judged_by)
         choice = supplemental_choice.choose(
-            {sheet.source_file: findings}, (), predrill.rank_by(trace_of(judged_by))
+            {sheet.source_file: findings}, (), predrill.rank_by(trace)
         )[supplemental.PREDRILL_DEPTH]
         value = None if choice is None else choice.value
         if value == state.values_of(sheet)["predrill_depth_m"]:
             continue
         state.give(sheet, {"predrill_depth_m": value}, sheet.key)
-        state.conflicts.append(
-            conflict(
-                state,
-                sheet.record_id,
-                sheet.cpt_id,
-                "predrill_depth_m",
-                [(depth, sheet.key) for depth in stated],
-                value,
-                BY_THE_TRACE,
-            )
+        row = conflict(
+            state,
+            sheet.record_id,
+            sheet.cpt_id,
+            "predrill_depth_m",
+            [(depth, sheet.key) for depth in stated],
+            value,
+            by_the_trace(stated, trace),
         )
+        if sheet.cpt_id is None:
+            row.of_sheet = sheet.key
+        state.conflicts.append(row)
 
 
 def fill_from(state: State, stands: Sheet, copy: Sheet) -> None:

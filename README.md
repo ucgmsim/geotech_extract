@@ -1420,7 +1420,12 @@ its temporary names goes with the next run, which removes it at its start.
   merge then folded their sounding into another record's, their row is of
   the sounding that stands, with the value it keeps (and, where that is
   not the one their copies chose, the reason that a sounding keeps what it
-  states); the merge's own row gives the copy's value beside it.
+  states); the merge's own row gives the copy's value beside it. A sheet
+  that states a 0 and a depth itself and whose own value curation chooses
+  again by the trace has a row of its own: of a sheet of values, it names
+  the sounding the sheet gives the value to. Where the trace decided, `why`
+  says how it contradicts the depth set aside: it reads firm ground above
+  it, or it ends above it.
 - The AGS file and the PDF log of a borehole record are two readings of one
   borehole (`merged_test`, rule `AGS and PDF of one borehole`). The borehole
   takes its tests, its soil layers and each of its other parts from the

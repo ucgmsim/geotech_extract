@@ -863,11 +863,13 @@ Changes that alter what the package produces or how it is used.
   trace ends above become 0, and 17 become another depth stated for them
   that the trace does not contradict. No depth becomes nothing and nothing
   else stored changes. `reports/curation/value_conflicts.csv` gives each
-  such choice, with the reason `a predrill depth that the trace does not
-  contradict before a 0, and a 0 before a depth that it contradicts: the
-  trace reads firm ground above it, or ends above it`: 12 rows are added
-  for sheets whose own values are chosen again, and 140 rows change the
-  value kept or the reason.
+  such choice, with the reason `a 0, or a predrill depth that the trace
+  does not contradict, before a depth that it contradicts` and how the
+  trace contradicts it (`the trace reads firm ground above this depth`, or
+  `the trace ends above this depth`): 12 rows are added for sheets whose
+  own values are chosen again (a row of a sheet of values names the
+  sounding the sheet gives its value to), and 140 rows change the value
+  kept or the reason.
 - `reports/curation/value_conflicts.csv` lists every value that copies of
   one sounding state differently, where one of them is kept: among the
   copies within a record and the other sheets of the sounding's file, the
