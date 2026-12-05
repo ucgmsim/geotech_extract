@@ -533,6 +533,15 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- An AGS dilatometer test keeps its readings A, B and C where a heading of
+  the readings whose column holds no value states no unit (or another): the
+  unit of an empty column is not counted, as for the corrected pressures.
+  The three units were taken together, and readings headed kPa beside an
+  unused C column with no unit were left empty with the note "the readings
+  are headed kpa and with no unit". No AGS file of the mirror is of the
+  kind: in the 14 files with the group `DMTT` the three headings state a
+  unit; the calibrations of the source's own export, which state none, are
+  read as before.
 - An AGS dilatometer test whose readings and corrected pressures stand
   under each other's headings is looked at so before the unit of its
   readings is judged. The check of that unit (p1 = B − ΔB) cannot hold for

@@ -445,6 +445,26 @@ def test_readings_under_each_other_s_headings_of_kpa_are_stored_under_what_they_
     ]
 
 
+def test_readings_whose_unused_column_states_no_unit_are_kept(tmp_path: Path) -> None:
+    # The source's own export with its C column never filled and no unit
+    # stated for it: the unit of a column that holds no value says nothing
+    # of the readings, which are headed kPa.
+    readings = [
+        (*reading[:3], None, *reading[4:6], None) for reading in synthetic.READINGS
+    ]
+    groups = _with_unit(synthetic.point_groups(tests={"1": readings}), "DMTT_PTC", "")
+    (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
+
+    table = ags.judged(test).table
+
+    assert [reading.measured for reading in table.readings] == [
+        (100.0, 300.0, None, 107.75, 260.0, None),
+        (150.0, 400.0, None, 155.25, 360.0, None),
+        (200.0, 520.0, None, 201.75, 480.0, None),
+    ]
+    assert not [note for note in table.notes if "not stored" in note]
+
+
 def _without(
     groups: synthetic.AgsGroups, group: str, heading: str
 ) -> synthetic.AgsGroups:

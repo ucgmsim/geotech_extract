@@ -490,7 +490,8 @@ def _in_kpa(
     Returns
     -------
     tuple[tuple[Reading, ...], str]
-        The readings and what is remarked. Readings headed kPa are kept.
+        The readings and what is remarked, the unit of a heading whose
+        column holds no value not counted. Readings headed kPa are kept.
         Readings headed bar are kept or converted where p1 = B − ΔB holds
         within 1 kPa in every reading under exactly one of kPa and bar,
         whichever of the two the calibration is in. Otherwise, and under
@@ -498,7 +499,13 @@ def _in_kpa(
     """
     if all(value is None for reading in readings for value in reading.measured[:3]):
         return tuple(readings), ""
-    stated = {test.units[heading].lower() for heading in READINGS}
+    # The unit of a heading whose column holds no value says nothing of the
+    # readings, as for the corrected pressures.
+    stated = {
+        test.units[heading].lower()
+        for heading in READINGS
+        if any(row[heading] for row in test.rows)
+    }
     if stated == {"kpa"}:
         return tuple(readings), ""
     if stated != {"bar"}:

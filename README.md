@@ -701,8 +701,10 @@ or the corrected pressures is refused. A test is told by its location
 
 - The corrected pressures must be headed kPa and the depths m (the heading
   `Depth` states no unit and is in metres), or the test is refused.
-- Readings headed kPa are stored. Some files head the readings bar and hold
-  kPa: readings headed bar are stored, as they are or converted, only where
+- Readings headed kPa are stored (the unit of a heading of the readings
+  whose column holds no value is not counted). Some files head the
+  readings bar and hold kPa: readings headed bar are stored, as they are or
+  converted, only where
   p1 = B − ΔB holds in every reading under exactly one of the two units.
   Otherwise A, B and C are left empty and the corrected pressures stand
   alone; the test's `notes` say which.
