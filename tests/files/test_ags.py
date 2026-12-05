@@ -234,6 +234,54 @@ def test_a_group_with_a_value_beyond_its_headings_is_not_read(
         ags.rows_and_units(tables["HOLE"], "HOLE")
 
 
+def test_a_group_written_twice_with_the_same_headings_holds_the_rows_of_both(
+    tmp_path: Path,
+) -> None:
+    # The later copy leaves a unit blank over a column it does not fill, as
+    # the files of the mirror that write a group twice do: the unit of the
+    # copy that holds the values stands.
+    second = AGS_3.replace('"<UNITS>","","m"', '"<UNITS>","",""').replace(
+        '"BH1","CP","12.50"', '"BH1","",""\r\n"BH1","",""'
+    )
+    path = tmp_path / "file.ags"
+    path.write_text(AGS_3 + second)
+    tables = load_ags_tables(path)
+
+    rows, units = ags.rows_and_units(tables["HOLE"], "HOLE")
+
+    assert rows == [
+        {"HOLE_ID": "BH1", "HOLE_TYPE": "CP", "HOLE_FDEP": "12.50"},
+        {"HOLE_ID": "BH1", "HOLE_TYPE": "", "HOLE_FDEP": ""},
+        {"HOLE_ID": "BH1", "HOLE_TYPE": "", "HOLE_FDEP": ""},
+    ]
+    assert units == {"HOLE_ID": "", "HOLE_TYPE": "", "HOLE_FDEP": "m"}
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            '"*HOLE_ID","*HOLE_TYPE","*HOLE_FDEP"',
+            '"*HOLE_ID","*HOLE_FDEP","*HOLE_TYPE"',
+        ),
+        ('"<UNITS>","","m"', '"<UNITS>","","ft"'),
+    ],
+    ids=["other headings", "another unit over a filled column"],
+)
+def test_a_group_written_twice_otherwise_is_not_read(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    path = tmp_path / "file.ags"
+    path.write_text(AGS_3 + AGS_3.replace(old, new))
+    tables = load_ags_tables(path)
+
+    with pytest.raises(
+        ags.AgsError,
+        match="^the group HOLE is written twice with other headings or units$",
+    ):
+        ags.rows_and_units(tables["HOLE"], "HOLE")
+
+
 def test_a_continuation_line_of_version_3_is_joined_to_the_row_it_continues(
     tmp_path: Path,
 ) -> None:

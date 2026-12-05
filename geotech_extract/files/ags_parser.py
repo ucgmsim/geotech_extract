@@ -50,7 +50,10 @@ def load_ags_tables(
     A group whose cells that parser cannot tell to their headings (a heading
     written twice, a row of data or a continuation line with a value beyond
     its headings) is given without rows, and why under ``NOT_READ`` in its
-    ``attrs``; the other groups of the file are read.
+    ``attrs``; the other groups of the file are read. A group that the file
+    writes twice is one group with the rows of both copies where their
+    headings and units agree (see :func:`_as_one`), and one that is not read
+    where they do not.
     """
 
     try:
@@ -134,19 +137,23 @@ def _parse_nonstandard_ags(
                 None,
             )
             if twice is not None:
-                tables[current_group] = _not_read(
+                group = _not_read(
                     f"the heading {twice} is written twice in the group {current_group}"
                 )
             elif too_long:
-                tables[current_group] = _not_read(
+                group = _not_read(
                     f"a row of the group {current_group} has more cells than "
                     "its headings"
                 )
             else:
                 normalized_rows = [_fit(row, len(columns)) for row in current_rows]
-                tables[current_group] = pd.DataFrame(normalized_rows, columns=columns)
+                group = pd.DataFrame(normalized_rows, columns=columns)
                 if units_as_written is not None:
-                    tables[current_group].attrs[UNITS_AS_WRITTEN] = units_as_written
+                    group.attrs[UNITS_AS_WRITTEN] = units_as_written
+            earlier = tables.get(current_group)
+            tables[current_group] = (
+                group if earlier is None else _as_one(earlier, group, current_group)
+            )
 
         current_group = None
         current_headings = []
@@ -252,6 +259,80 @@ def _not_read(reason: str) -> pd.DataFrame:
     group = pd.DataFrame(columns=pd.Index(["HEADING"]))
     group.attrs[NOT_READ] = reason
     return group
+
+
+def _as_one(earlier: pd.DataFrame, later: pd.DataFrame, name: str) -> pd.DataFrame:
+    """Give the two copies of a group that a file writes twice as one group.
+
+    Parameters
+    ----------
+    earlier, later : pd.DataFrame
+        The copies, in the order of the file.
+    name : str
+        The name of the group.
+
+    Returns
+    -------
+    pd.DataFrame
+        The rows of both, the earlier's first, where their headings are the
+        same and, for each heading, they state the same unit or one of them
+        holds no value under it: the unit of the copy that holds values
+        stands (the earlier's where neither does). A group that is not read
+        (``NOT_READ``) where either copy is not, and where the copies differ
+        otherwise.
+    """
+    for copy in (earlier, later):
+        if NOT_READ in copy.attrs:
+            return copy
+    not_one = _not_read(
+        f"the group {name} is written twice with other headings or units"
+    )
+    if list(earlier.columns) != list(later.columns):
+        return not_one
+    units = []
+    for heading in earlier.columns[1:]:
+        unit, other = _unit_of(earlier, heading), _unit_of(later, heading)
+        holds = _holds_a_value(earlier, heading)
+        other_holds = _holds_a_value(later, heading)
+        if unit != other and holds and other_holds:
+            return not_one
+        units.append(other if other_holds and not holds else unit)
+    together = pd.concat(
+        [
+            *(
+                [pd.DataFrame([["UNIT", *units]], columns=earlier.columns)]
+                if any((copy["HEADING"] == "UNIT").any() for copy in (earlier, later))
+                else []
+            ),
+            earlier[earlier["HEADING"] != "UNIT"],
+            later[later["HEADING"].isin(["DATA", "CONT"])],
+        ],
+        ignore_index=True,
+    )
+    # A row of units of version 3 not as long as the headings, in either copy,
+    # makes the group one whose units cannot be told to their headings.
+    as_written = [
+        copy.attrs[UNITS_AS_WRITTEN]
+        for copy in (earlier, later)
+        if UNITS_AS_WRITTEN in copy.attrs
+    ]
+    if as_written:
+        together.attrs[UNITS_AS_WRITTEN] = next(
+            (cells for cells in as_written if cells != len(units)), as_written[0]
+        )
+    return together
+
+
+def _unit_of(group: pd.DataFrame, heading: str) -> str:
+    """Give the unit a copy of a group states for a heading, empty if none."""
+    stated = group.loc[group["HEADING"] == "UNIT", heading]
+    return str(stated.iloc[0]).strip() if len(stated) else ""
+
+
+def _holds_a_value(group: pd.DataFrame, heading: str) -> bool:
+    """Say whether a row of data of a copy of a group has a value under a heading."""
+    cells = group.loc[group["HEADING"] == "DATA", heading]
+    return bool((cells.astype(str).str.strip() != "").any())
 
 
 def _extract_row_heading_and_values(

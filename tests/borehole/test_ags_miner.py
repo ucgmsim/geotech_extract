@@ -373,6 +373,50 @@ def test_a_group_that_names_only_the_records_borehole_is_taken_whole(
     assert result.report.extracted_diameter == 100.0
 
 
+def test_a_file_of_two_exports_joined_gives_the_record_its_own_borehole(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # Two exports of one project joined in one AGS 4 file, each with its
+    # groups (python_ags4 refuses the file for its groups written twice): the
+    # groups of both are read, so the file names two boreholes and the
+    # record BH01 is given its own SPT and layer, not those of BH02.
+    def export(hole: str, depth: str, blows: str, layer: str) -> list[str]:
+        return [
+            '"GROUP","PROJ"',
+            '"HEADING","PROJ_ID"',
+            '"UNIT",""',
+            '"TYPE","ID"',
+            '"DATA","P1"',
+            '"GROUP","ISPT"',
+            '"HEADING","LOCA_ID","ISPT_TOP","ISPT_MAIN"',
+            '"UNIT","","m",""',
+            '"TYPE","ID","2DP","X"',
+            f'"DATA","{hole}","{depth}","{blows}"',
+            '"GROUP","GEOL"',
+            '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+            '"UNIT","","m","m",""',
+            '"TYPE","ID","2DP","2DP","X"',
+            f'"DATA","{hole}","0.00","5.00","{layer}"',
+        ]
+
+    ags_file = tmp_path / "Borehole_7.ags"
+    lines = [
+        *export("BH01", "1.50", "12", "Loose SAND"),
+        *export("BH02", "4.50", "40", "Dense GRAVEL"),
+        "",
+    ]
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    result = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("BH01"), default_parameters
+    )
+
+    assert result.log_row["has_multiple_LOCA_ID"] is True
+    assert result.log_row["matched_LOCA_ID"] == "BH01"
+    assert result.report.spt_measurements["Depth"].tolist() == ["1.50"]
+    assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
+
+
 def test_mining_writes_every_reading_to_the_groundwater_report(
     tmp_path: Path,
     default_parameters: BoreholeParameters,

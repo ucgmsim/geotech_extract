@@ -533,6 +533,19 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A group that an AGS file read by the tolerant reader writes twice is one
+  group with the rows of both copies, where the copies have the same
+  headings and, for each heading, the same unit or one of them no value
+  under it (the unit of the copy that holds values stands); copies that
+  differ otherwise make a group that is not read, as one that writes a
+  heading twice (below). The reader kept the later copy alone, so that a
+  file of two exports joined, each with the groups of its own borehole,
+  seemed to name one borehole, and its record was given the other
+  borehole's tests and layers. On the mirror three files write a group
+  twice: 139910 and 139911 their `HDPH` (one row, then eight of the same
+  borehole, whose later copy leaves blank the units of the columns it does
+  not fill), and 156593 its `MONG`, which no stage reads; nothing stored
+  changes.
 - A group of an AGS file read by the tolerant reader whose row of data (or
   continuation line) has a value beyond the group's headings is not read:
   a cell too many anywhere in the row would put every later cell under the
