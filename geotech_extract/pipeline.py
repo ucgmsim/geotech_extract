@@ -1622,10 +1622,16 @@ def build_databases(
         # No command mends it: none is named.
         raise PipelineError(str(error)) from error
     except RegistryError as error:
+        # Only where there is neither a registry nor a database may the
+        # build be the first.
+        first = (
+            " For the first build ever: `gex build-db --first-build`."
+            if isinstance(error, assemble.NoRegistryYetError)
+            else ""
+        )
         raise PipelineError(
-            f"{error}. For the first build ever: `gex build-db --first-build`. To "
-            "make the registry again from the as-extracted database of the last "
-            "build: `gex restore-registry`."
+            f"{error}.{first} To make the registry again from the as-extracted "
+            "database of the last build: `gex restore-registry`."
         ) from error
     except assemble.MassRetirementError as error:
         raise PipelineError(

@@ -137,6 +137,13 @@ class RegistryDisagreesError(RegistryError):
     """Raised when the registry and a database disagree, and no remedy is safe."""
 
 
+class NoRegistryYetError(RegistryError):
+    """Raised when there is neither a registry nor a database, unless told first.
+
+    Of the refusals of the registry, it alone may mean the first build ever.
+    """
+
+
 def _numbers(path: Path) -> set[int]:
     """Read the numbers of the records a result file has rows of.
 
@@ -222,8 +229,9 @@ def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
 
 
 _REMEDY = (
-    "Make the registry again from the database "
-    "(geotech_extract.db.registry.Registry.restore)"
+    "Make the registry again from the as-extracted database of the last build "
+    "made with it, which is this one unless a build in another workspace came "
+    "after it (geotech_extract.db.registry.Registry.restore)"
 )
 _NOTHING_SAFE = (
     "Nothing safe can be advised: a build with this registry could give ids of "
@@ -250,10 +258,13 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
 
     Raises
     ------
+    NoRegistryYetError
+        If there is neither a registry nor a database, and this is not said
+        to be the first build.
     RegistryError
-        If there is no registry and this is not said to be the first
-        build; if there is one and it is said to be; if a database is
-        there without a registry.
+        If there is a registry and this is said to be the first build; if a
+        database is there without a registry (the words say to make the
+        registry again from the database of the last build made with it).
     """
     if not registry_path.exists():
         if database.exists():
@@ -263,7 +274,7 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
                 f"{_REMEDY}"
             )
         if not first_build:
-            raise RegistryError(
+            raise NoRegistryYetError(
                 f"no registry of ids is at {registry_path}: a build would number "
                 "every record and reading afresh, and the ids of every earlier "
                 "database would mean something else. Put the registry of the "
@@ -338,11 +349,7 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
                 f"{database}: it does not hold {len(standing.behind)} of the "
                 f"database's ids as the database does (the first: "
                 f"{standing.behind[:5]}), so a build would give them to other "
-                "readings: an earlier file of the registry was put back. Make the "
-                "registry again from the as-extracted database of the last build "
-                "made with it, which is this one unless a build in another "
-                "workspace came after it (geotech_extract.db.registry.Registry."
-                "restore)"
+                f"readings: an earlier file of the registry was put back. {_REMEDY}"
             )
     return registry
 

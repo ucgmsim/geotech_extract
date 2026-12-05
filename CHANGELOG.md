@@ -533,6 +533,14 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `gex build-db` refused where a database is there and no registry of ids
+  says to make the registry again from the as-extracted database of the last
+  build made with it, which is this one unless a build in another workspace
+  came after it: it said "from the database", which, followed in a workspace
+  whose database is older, gives the ids given since a second time. The
+  hint "For the first build ever: `gex build-db --first-build`" follows only
+  the refusal where there is neither a registry nor a database; it followed
+  every refusal of the registry, a registry behind its database among them.
 - The pass of near-identical readings leaves a group of borehole records
   alone where any two of them are named as different boreholes (`BH04`
   and `BH05`), as the pass of identical readings does: an unnamed record

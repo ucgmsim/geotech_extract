@@ -733,8 +733,27 @@ def test_a_build_refuses_to_number_afresh_beside_an_existing_database(
     workspace.build("b1")
     workspace.registry.unlink()
 
-    with pytest.raises(RegistryError, match="restore"):
+    with pytest.raises(RegistryError, match="restore") as raised:
         workspace.build("b2")
+    # Followed in a workspace whose database is not the last build's, the
+    # advice would give the ids given since a second time.
+    assert (
+        "Make the registry again from the as-extracted database of the last "
+        "build made with it, which is this one unless a build in another "
+        "workspace came after it"
+    ) in str(raised.value)
+    assert not isinstance(raised.value, assemble.NoRegistryYetError)
+
+
+def test_only_a_build_without_registry_or_database_may_be_the_first(
+    workspace: Workspace,
+) -> None:
+    with pytest.raises(assemble.NoRegistryYetError, match="first build"):
+        workspace.build("b1", first=False)
+    workspace.build("b1")
+    with pytest.raises(RegistryError, match="not the first build") as raised:
+        workspace.build("b2", first=True)
+    assert not isinstance(raised.value, assemble.NoRegistryYetError)
 
 
 def test_the_registry_restored_from_the_database_is_the_registry(
