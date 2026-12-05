@@ -533,6 +533,16 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- `gex curate` writes the curated database and its reports under
+  temporary names first, and puts them in place together once every one is
+  written. A run that could not write a report (a full disk) failed after
+  its database had replaced the one before, which then stood beside the
+  reports of the earlier run. A run that fails while it writes leaves the
+  database and the reports that were there, and nothing of its own; one
+  that finds something other than a file in the place of the database or
+  of a report is refused before anything is replaced; and where a file
+  cannot be put in place, those put in place before it are taken back.
+  What a run stores and reports is as it was.
 - A refused SPT test is a reading to curation's pass of identical readings:
   two borehole records whose logs are the same, test for test as their
   files write them, share as many readings as they have tests, refused or

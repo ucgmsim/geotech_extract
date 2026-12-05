@@ -1,10 +1,12 @@
 """The whole curation, from an as-extracted database to a curated one."""
 
 import csv
+import errno
 import os
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -370,6 +372,96 @@ def test_a_refused_test_is_never_the_same_as_a_count(extracted: Extracted) -> No
     database, _ = _curate(extracted)
 
     assert [merge for merge in _merges(database) if "12" in merge[:2]] == []
+
+
+def _as_they_are(database: Path, reports: Path) -> dict[str, bytes]:
+    return {
+        path.name: path.read_bytes() for path in [database, *sorted(reports.iterdir())]
+    }
+
+
+def test_a_run_that_cannot_write_a_report_leaves_what_was_there(
+    extracted: Extracted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk while a report is written: no new database beside old reports."""
+    database, _ = _curate(extracted)
+    reports = extracted.path.parent / "reports"
+    before = _as_they_are(database, reports)
+    extracted.record(12, latitude=-36.0)
+    extracted.connection.commit()
+    write_a_report = run._report
+
+    def full(path: Path, columns: Sequence[str], rows: Sequence[Mapping]) -> None:
+        if path.name.startswith("value_conflicts.csv"):
+            raise OSError(errno.ENOSPC, "No space left on device", str(path))
+        write_a_report(path, columns, rows)
+
+    monkeypatch.setattr(run, "_report", full)
+
+    with pytest.raises(OSError, match="No space left on device"):
+        _curate(extracted)
+
+    # Nothing of the run is left, under its name or another.
+    assert _as_they_are(database, reports) == before
+    assert sorted(path.name for path in database.parent.iterdir()) == [
+        "as_extracted.db",
+        "curated.db",
+        "reports",
+    ]
+
+
+def test_a_run_whose_report_has_a_folder_in_its_place_replaces_nothing(
+    extracted: Extracted,
+) -> None:
+    """The folder is found before anything is replaced: the old state stays whole."""
+    database, _ = _curate(extracted)
+    reports = extracted.path.parent / "reports"
+    (reports / "value_conflicts.csv").unlink()
+    (reports / "value_conflicts.csv").mkdir()
+    before = {
+        path.name: path.read_bytes()
+        for path in [database, *reports.iterdir()]
+        if path.is_file()
+    }
+
+    with pytest.raises(run.CurationError, match="value_conflicts.csv is not a file"):
+        _curate(extracted)
+
+    assert {
+        path.name: path.read_bytes()
+        for path in [database, *reports.iterdir()]
+        if path.is_file()
+    } == before
+    assert not [path for path in reports.iterdir() if ".part" in path.name]
+
+
+def test_files_put_in_place_together_are_taken_back_if_one_cannot_be(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finals = [tmp_path / "a.db", tmp_path / "b.csv", tmp_path / "c.csv"]
+    for final in finals[:2]:
+        final.write_text(f"old {final.name}")
+    written = {final: final.with_name(f"{final.name}.new") for final in finals}
+    for final, temporary in written.items():
+        temporary.write_text(f"new {final.name}")
+    replace = os.replace
+
+    def fails_for_c(source: Path, target: Path) -> None:
+        if Path(target).name == "c.csv":
+            raise OSError(errno.EIO, "Input/output error")
+        replace(source, target)
+
+    monkeypatch.setattr(run.os, "replace", fails_for_c)
+
+    with pytest.raises(OSError, match="Input/output error"):
+        run._put_in_place(written, "token")
+
+    assert [final.read_text() for final in finals[:2]] == ["old a.db", "old b.csv"]
+    assert not finals[2].exists()
+    # Nothing set aside is left; the caller removes what it wrote and is not placed.
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "a.db", "b.csv", "c.csv.new",
+    ]  # fmt: skip
 
 
 def test_the_reports_are_written(extracted: Extracted) -> None:

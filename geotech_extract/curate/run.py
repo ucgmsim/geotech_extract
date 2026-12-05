@@ -18,11 +18,15 @@ is new (the readings of a borehole within a record):
 No record is merged or left out for its velocity profiles or its
 dilatometer tests: they follow their record.
 
-Nothing is written until every pass has ended.
+Nothing is written until every pass has ended; then the database and the
+reports are written under temporary names and put in place together.
 """
 
 import csv
-from collections.abc import Mapping, Sequence
+import os
+import secrets
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +46,7 @@ from geotech_extract.curate import (
 from geotech_extract.curate.state import BOREHOLE, CPT, State
 from geotech_extract.curate.write import CurationError
 from geotech_extract.db import schema, shape
-from geotech_extract.fileio import atomic_path
+from geotech_extract.fileio import atomic_path, flush_folder
 from geotech_extract.logs import say
 from geotech_extract.provenance import utc_now
 from geotech_extract.sql import connect_read_only
@@ -95,6 +99,86 @@ def _report(path: Path, columns: Sequence[str], rows: Sequence[Mapping]) -> None
         writer.writerows(rows)
 
 
+def _put_in_place(written: Mapping[Path, Path], token: str) -> None:
+    """Give each file that was written its name, all of them or none.
+
+    Parameters
+    ----------
+    written : Mapping[Path, Path]
+        For each file to put in place, the file written under a temporary
+        name in its folder.
+    token : str
+        What the files they replace are named by while they are put in
+        place.
+
+    Raises
+    ------
+    CurationError
+        If something other than a file has the name of one of them: nothing
+        is replaced.
+    OSError
+        If one cannot be put in place: those put in place before it are
+        taken back, and the files they replaced have their names again.
+    """
+    for final in written:
+        if final.exists() and not final.is_file():
+            raise CurationError(
+                f"{final} is not a file, and the {final.name} of this run cannot "
+                "take its place: nothing of the run replaced what was there"
+            )
+    aside: dict[Path, Path] = {}
+    placed: list[Path] = []
+    try:
+        for final, temporary in written.items():
+            if final.exists():
+                aside[final] = final.with_name(f"{final.name}.{token}.old")
+                os.replace(final, aside[final])
+            placed.append(final)
+            os.replace(temporary, final)
+    except OSError:
+        for final in reversed(placed):
+            if final in aside:
+                os.replace(aside[final], final)
+            else:
+                final.unlink(missing_ok=True)
+        raise
+    for replaced in aside.values():
+        replaced.unlink()
+    for folder in {final.parent for final in written}:
+        flush_folder(folder)
+
+
+@contextmanager
+def _written_together(
+    finals: Sequence[Path],
+) -> Generator[dict[Path, Path], None, None]:
+    """Write files under temporary names, and put them in place together.
+
+    Parameters
+    ----------
+    finals : Sequence[Path]
+        The files.
+
+    Yields
+    ------
+    dict[Path, Path]
+        For each file, the temporary path in its folder to write it to.
+        When the block ends without an error, every file takes its name
+        (:func:`_put_in_place`); if the block raises, none does, and what
+        was there stays.
+    """
+    token = secrets.token_hex(8)
+    temporary = {
+        final: final.with_name(f"{final.name}.{token}.part") for final in finals
+    }
+    try:
+        yield temporary
+        _put_in_place(temporary, token)
+    finally:
+        for path in temporary.values():
+            path.unlink(missing_ok=True)
+
+
 def curate(
     as_extracted: Path,
     database: Path,
@@ -141,10 +225,14 @@ def curate(
     CurationError
         If ``as_extracted`` is not the as-extracted database of a build
         made with this version of the shape, the settings of the quality
-        filter name a column that the readings do not have, or the
-        database that was written does not pass its checks. A run that fails, in a pass or
-        in the checks, leaves the database that was there and writes no
-        report.
+        filter name a column that the readings do not have, the
+        database that was written does not pass its checks, or something
+        other than a file has the name of the database or of a report.
+        A run that fails, in a pass, in the checks or while it writes the
+        database or a report (a full disk), leaves the database and the
+        reports that were there, and writes nothing: the database and the
+        reports are written under temporary names first and put in place
+        together.
     """
     schema.require(
         as_extracted,
@@ -206,29 +294,16 @@ def curate(
         not_merged.extend(dilatometers.same_in_two_records(state))
     finally:
         connection.close()
-    counts = write.write(
-        database,
-        as_extracted,
-        state,
-        {
-            "started_at": started,
-            "finished_at": utc_now(),
-            "package_version": package_version,
-            "git_commit": git_commit,
-            "settings": canonical_json(settings),
-        },
-    )
-    report_dir.mkdir(parents=True, exist_ok=True)
-    _report(report_dir / "not_merged.csv", identical.NOT_MERGED_COLUMNS, not_merged)
-    _report(report_dir / "borehole_readings_apart.csv", boreholes.APART_COLUMNS, apart)
-    _report(
-        report_dir / "value_conflicts.csv",
-        CONFLICT_COLUMNS,
-        [*state.conflicts, *conflicts],
-    )
+    reports: dict[Path, tuple[Sequence[str], Sequence[Mapping]]] = {
+        report_dir / "not_merged.csv": (identical.NOT_MERGED_COLUMNS, not_merged),
+        report_dir / "borehole_readings_apart.csv": (boreholes.APART_COLUMNS, apart),
+        report_dir / "value_conflicts.csv": (
+            CONFLICT_COLUMNS,
+            [*state.conflicts, *conflicts],
+        ),
+    }
     for kind, found in compared.items():
-        _report(
-            report_dir / f"near_identical_calibration_{kind}.csv",
+        reports[report_dir / f"near_identical_calibration_{kind}.csv"] = (
             ("matched", *_LIKENESS),
             [
                 {"matched": matched, **likeness}
@@ -236,6 +311,22 @@ def curate(
                 for likeness in found.get(group, [])
             ],
         )
+    with _written_together([database, *reports]) as temporary:
+        counts = write.write(
+            temporary[database],
+            as_extracted,
+            state,
+            {
+                "started_at": started,
+                "finished_at": utc_now(),
+                "package_version": package_version,
+                "git_commit": git_commit,
+                "settings": canonical_json(settings),
+            },
+        )
+        report_dir.mkdir(parents=True, exist_ok=True)
+        for path, (columns, rows) in reports.items():
+            _report(temporary[path], columns, rows)
     say(
         f"{database.name}: {counts['record']} records, {counts['cpt']} soundings,"
         f" {counts['borehole']} boreholes, {counts['velocity_profile']} profiles,"
