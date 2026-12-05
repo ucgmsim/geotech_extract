@@ -723,10 +723,10 @@ or the corrected pressures is refused. A test is told by its location
   what they are where the values bear it out, as in a workbook; where the
   headings of the readings, under which the corrected pressures then
   stand, are not of kPa, the test is refused. A test whose p1 stands above
-  B in every reading once the unit of its readings is judged (B, where
-  that unit is not borne out, in the unit of its heading) is refused, its
-  headings contradicted by its values: p1 is B less the corrections of the
-  membrane.
+  B in every reading that holds both (one is enough) once the unit of its
+  readings is judged (B, where that unit is not borne out, in the unit of
+  its heading) is refused, its headings contradicted by its values: p1 is
+  B less the corrections of the membrane.
 - The water level (`DMTG_WAT`) is `stated` where the file gives no origin,
   and what `DMTG_WATA` says where it has that heading; the predrill depth is
   `DMTG_PDRL`. These findings have the group `DMTG` as their sheet and no

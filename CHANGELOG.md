@@ -630,8 +630,9 @@ Changes that alter what the package produces or how it is used.
   units where the headings of the readings, under which its corrected
   pressures stand, are of bar or another unit. Where the values as held do
   not show the exchange (each set in its own unit), a test whose p1 stands
-  above B in every reading once the unit of its readings is judged (B,
-  where that unit is not borne out, in the unit of its heading) is not
+  above B in every reading that holds both (one is enough) once the unit
+  of its readings is judged (B, where that unit is not borne out, in the
+  unit of its heading) is not
   stored, as the headings contradicted by the values: p1 is B less the
   corrections of the membrane. No AGS file of the mirror has such a test:
   in all 14 files with the group `DMTT` p1 is below B; the 10 files that

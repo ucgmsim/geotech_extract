@@ -96,12 +96,10 @@ CANNOT_BE_CHECKED = (
 )
 
 P1_ABOVE_B = (
-    "p1 stands above B in every reading (B in kPa as settled, or as headed): "
-    "p1 is B less the corrections of the membrane, so the test is not stored"
+    "p1 stands above B in every reading that holds both (B in kPa as settled, "
+    "or as headed): p1 is B less the corrections of the membrane, so the test "
+    "is not stored"
 )
-# The fewest readings with both B and p1 that tell p1 above B, as for a table
-# of a workbook (:func:`geotech_extract.dilatometer.layouts.under_what_they_are`).
-_FEWEST_TO_TELL = 3
 
 _KEYS = (("LOCA_ID", "DMTG_TESN", "DMTT_DPTH"), ("PointID", "ItemKey", "Depth"))
 _DEPTH_WITHOUT_A_UNIT = "Depth"
@@ -559,8 +557,9 @@ def _p1_above_b(
     Returns
     -------
     bool
-        Whether at least three readings have both B and p1 and p1 is above
-        B in every one of them: B as settled, or, where it was left empty,
+        Whether a reading has both B and p1 and p1 is above B in every
+        reading that has both (one is enough: it cannot be): B as settled,
+        or, where it was left empty,
         as headed in the unit its heading states (kPa, or bar of 100 kPa);
         a B of another unit is not compared.
     """
@@ -573,7 +572,7 @@ def _p1_above_b(
             b = None if written is None else written * of_the_heading
         if b is not None and p1 is not None:
             pairs.append((b, p1))
-    return len(pairs) >= _FEWEST_TO_TELL and all(p1 > b for b, p1 in pairs)
+    return bool(pairs) and all(p1 > b for b, p1 in pairs)
 
 
 def judged(test: AgsTest) -> Judged:

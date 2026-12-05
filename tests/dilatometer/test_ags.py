@@ -489,8 +489,9 @@ def test_a_reading_that_the_exchange_leaves_with_no_value_is_counted_once(
     ]
 
 
+@pytest.mark.parametrize("readings", [3, 2, 1])
 def test_a_test_whose_p1_stands_above_b_in_every_reading_is_not_stored(
-    tmp_path: Path,
+    tmp_path: Path, readings: int
 ) -> None:
     # Under each other's headings with each set in its own unit: the
     # corrected pressures in bar under the headings of the readings, of bar,
@@ -503,7 +504,10 @@ def test_a_test_whose_p1_stands_above_b_in_every_reading_is_not_stored(
         (depth, *(None if p is None else p / 100 for p in (p0, p1, p2)), a, b, c)
         for depth, a, b, c, p0, p1, p2 in synthetic.READINGS
     ]
-    groups = synthetic.ags_groups(readings=in_bar)
+    # One reading that holds both B and p1 is enough to tell an impossibility.
+    in_bar = in_bar[:readings]
+    velocities = synthetic.AGS_VELOCITIES[:readings]
+    groups = synthetic.ags_groups(readings=in_bar, velocities=velocities)
     (test,) = ags.read_tests(written(tmp_path, synthetic.ags4(groups)))
 
     table = ags.judged(test).table
