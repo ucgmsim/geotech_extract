@@ -1515,6 +1515,43 @@ def test_a_group_with_a_heading_written_twice_gives_nothing_and_the_others_are_r
     assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
 
 
+def test_a_group_with_a_value_beyond_its_headings_gives_nothing_and_the_others_are_read(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # A layer of an AGS 4 file has a stray cell after its top, which
+    # python_ags4 refuses: the tolerant reader would put the bottom, the
+    # description and the legend each under the heading on its left. The
+    # geology gives nothing, with a warning that says why; the SPTs are read.
+    lines = (
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL"',
+        '"UNIT","","m",""',
+        '"TYPE","ID","2DP","0DP"',
+        '"DATA","BH01","1.50","12"',
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC","GEOL_LEG"',
+        '"UNIT","","m","m","",""',
+        '"TYPE","ID","2DP","2DP","X","PA"',
+        '"DATA","BH01","0.00","2.00","Loose SAND","101"',
+        '"DATA","BH01","2.00","2.5","3.00","Stiff CLAY","102"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    with pytest.warns(
+        UserWarning,
+        match="group GEOL of .* is not read: a row of the group GEOL has more cells",
+    ):
+        result = ags_miner.process_borehole(
+            RECORD, ags_file, _naming("BH01"), default_parameters
+        )
+
+    assert result.report.soil_measurements.empty
+    assert result.report.spt_measurements["Depth"].tolist() == ["1.50"]
+
+
 def test_a_description_continued_on_a_continuation_line_is_read_whole(
     tmp_path: Path,
     default_parameters: BoreholeParameters,

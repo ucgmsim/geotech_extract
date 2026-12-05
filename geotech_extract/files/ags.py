@@ -43,7 +43,8 @@ def rows_and_units(
     ------
     AgsError
         If the reader could not read the group (its reason, ``NOT_READ``:
-        a heading written twice), if the group has a row that is neither of
+        a heading written twice, a row with a value beyond its headings), if
+        the group has a row that is neither of
         units, of types nor of
         data (a continuation line of version 3 that continues no row of
         data, which the reader keeps as it is), or a row of units of version

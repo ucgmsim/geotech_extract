@@ -175,12 +175,13 @@ def test_a_row_of_the_tolerant_reader_is_fitted_to_its_headings(
 def test_a_group_of_version_3_without_a_row_of_types_is_given_an_empty_one(
     tmp_path: Path,
 ) -> None:
-    # A row shorter than the headings is filled, one longer cut, and the
-    # group that follows a group without rows is read.
+    # A row shorter than the headings is filled, one longer whose cells
+    # beyond them are blank cut, and the group that follows a group without
+    # rows is read.
     path = tmp_path / "file.ags"
     path.write_text(
         '"**PROJ"\r\n"*PROJ_ID"\r\n'
-        + AGS_3.replace('"BH1","CP","12.50"', '"BH1","CP"\r\n"BH2","CP","9.0","x"')
+        + AGS_3.replace('"BH1","CP","12.50"', '"BH1","CP"\r\n"BH2","CP","9.0"," "')
     )
 
     tables = load_ags_tables(path)
@@ -211,6 +212,26 @@ def test_a_group_with_a_heading_written_twice_is_not_read(tmp_path: Path) -> Non
     assert ags.rows_and_units(tables["HOLE"], "HOLE")[0] == [
         {"HOLE_ID": "BH1", "HOLE_TYPE": "CP", "HOLE_FDEP": "12.50"}
     ]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    ['"BH1","CP","12.50","x"', '"BH1","CP","12.50"\r\n"<CONT>","","","","x"'],
+    ids=["a row of data", "a continuation line"],
+)
+def test_a_group_with_a_value_beyond_its_headings_is_not_read(
+    tmp_path: Path, rows: str
+) -> None:
+    # A cell too many anywhere in a row would put every later cell under the
+    # wrong heading: the group's cells cannot be told to their headings.
+    path = tmp_path / "file.ags"
+    path.write_text(AGS_3.replace('"BH1","CP","12.50"', rows))
+    tables = load_ags_tables(path)
+
+    with pytest.raises(
+        ags.AgsError, match="^a row of the group HOLE has more cells than its headings$"
+    ):
+        ags.rows_and_units(tables["HOLE"], "HOLE")
 
 
 def test_a_continuation_line_of_version_3_is_joined_to_the_row_it_continues(

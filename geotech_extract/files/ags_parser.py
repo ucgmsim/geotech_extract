@@ -48,7 +48,8 @@ def load_ags_tables(
     read again. ``filepath`` names the file in the log either way.
 
     A group whose cells that parser cannot tell to their headings (a heading
-    written twice) is given without rows, and why under ``NOT_READ`` in its
+    written twice, a row of data or a continuation line with a value beyond
+    its headings) is given without rows, and why under ``NOT_READ`` in its
     ``attrs``; the other groups of the file are read.
     """
 
@@ -110,10 +111,12 @@ def _parse_nonstandard_ags(
     marks_in_place = False
     # The cells of the group's row of units as the file writes it.
     units_as_written: int | None = None
+    # Whether a row of data of the group has a value beyond its headings.
+    too_long = False
 
     def flush_group() -> None:
         nonlocal current_group, current_headings, current_rows, collecting_headings
-        nonlocal marks_in_place, units_as_written
+        nonlocal marks_in_place, units_as_written, too_long
         # A group is kept if it has a name, headings and rows.
         if current_group and current_headings and any(row for row in current_rows):
             # Insert placeholder TYPE row if it is missing so downstream logic
@@ -134,6 +137,11 @@ def _parse_nonstandard_ags(
                 tables[current_group] = _not_read(
                     f"the heading {twice} is written twice in the group {current_group}"
                 )
+            elif too_long:
+                tables[current_group] = _not_read(
+                    f"a row of the group {current_group} has more cells than "
+                    "its headings"
+                )
             else:
                 normalized_rows = [_fit(row, len(columns)) for row in current_rows]
                 tables[current_group] = pd.DataFrame(normalized_rows, columns=columns)
@@ -146,6 +154,7 @@ def _parse_nonstandard_ags(
         collecting_headings = False
         marks_in_place = False
         units_as_written = None
+        too_long = False
 
     def start(group: str) -> None:
         nonlocal current_group, collecting_headings
@@ -205,6 +214,13 @@ def _parse_nonstandard_ags(
                 continue
 
             heading, values = _extract_row_heading_and_values(row, marks_in_place)
+            if heading in ("DATA", "CONT") and any(
+                cell.strip() for cell in values[len(current_headings) :]
+            ):
+                # A cell too many anywhere in the row would put every later
+                # cell under the heading on its left; blank cells at its end
+                # are cut.
+                too_long = True
             values = _fit(values, len(current_headings))
             if heading == "CONT" and current_rows and current_rows[-1][0] == "DATA":
                 # A continuation line of version 3 goes on with the cells of

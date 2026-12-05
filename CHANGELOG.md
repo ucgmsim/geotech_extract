@@ -533,6 +533,14 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A group of an AGS file read by the tolerant reader whose row of data (or
+  continuation line) has a value beyond the group's headings is not read:
+  a cell too many anywhere in the row would put every later cell under the
+  heading on its left, and the reader cut the row at its end without a
+  word. Blank cells beyond the headings are cut, as before. The stages
+  refuse the group as they refuse one that writes a heading twice (below).
+  No group of the mirror that the reader reads has such a row (the three
+  rows of `DETL` in 76432, 76504 and 76512 are read by python_ags4).
 - A group of an AGS file read by the tolerant reader (the files of version
   3, and those of version 4 that python_ags4 refuses) that writes a heading
   twice is not read: its cells cannot be told to their headings. The
