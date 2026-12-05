@@ -661,9 +661,12 @@ Changes that alter what the package produces or how it is used.
 - The refusal of a registry of ids that disagrees with the database names
   the ids it disagrees in, by kind and id. Where each of them is a reading
   that a later build made with the registry renamed, its old name given to
-  a new reading since, it says that this workspace's results are older than
-  that build's source files, and to extract again and set the older
-  database aside before building. Otherwise it says that the registry and
+  a new reading since, and the registry lacks no id of the database, it says
+  that this workspace's results are older than that build's source files,
+  and, only if the registry was never lost, put back, copied or made again
+  from a database since this database was built, to extract again and set
+  the older database aside before building; whoever cannot say so takes no
+  step. Otherwise it says that the registry and
   the databases built with it have to be looked at by hand, that no command
   is named as none is safe, and names no step: with the database set aside,
   a build would give its ids to other readings. It said that the registry

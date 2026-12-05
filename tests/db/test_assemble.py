@@ -636,9 +636,13 @@ def test_the_words_of_a_disagreement_name_the_workspace_left_behind_by_a_rename(
         "for each, a later build made with the registry, here or in another "
         "workspace that shares it, renamed the database's reading and gave its "
         "old name to a new reading: this workspace's results are older than the "
-        "source files of that build. Extract again from the source files as they "
-        f"are now, and set the database at {workspace.database} aside before "
-        "building, as it is older than the registry."
+        "source files of that build. Only if this registry is the one every "
+        "build of this data has used, never lost, put back, copied or made "
+        "again from a database since this database was built: extract again "
+        "from the source files as they are now, and set the database at "
+        f"{workspace.database} aside before building, as it is older than the "
+        "registry. Whoever cannot say so takes no step and looks at the ids "
+        "above by hand."
     ) in words
     for name in ("CPT_02", "CPT_09", "a.xlsx"):
         assert name not in words
@@ -714,6 +718,56 @@ def _sheet(number: int, name: str, given: str, last: str) -> tuple:
         "cpt", number, "nzgd", "7", "2019-03-01T10:00:00Z", f'["a.xlsx", "{name}", ""]',
         "f", given, last,
     )  # fmt: skip
+
+
+def test_the_remedy_of_a_rename_is_not_given_where_the_registry_lacks_ids_too(
+    tmp_path: Path,
+) -> None:
+    """The re-review's I3: a registry made again from an older database, then built.
+
+    Lineage Y (the registry) renamed n1 to n2 and gave n1 a new id; lineage
+    X (the database) gave records 200 and 300 ids that Y lacks. Every
+    disagreeing id has the signature of a rename, but the ids the registry
+    lacks show that it does not hold the database's build: set aside, the
+    database's 10000002 would go to record 300.
+    """
+    first = (("nzgd", "100", "2020-01-01T00:00:00Z"), "2026-12-01T00:00:00Z-a")
+    records = [("nzgd", n, "2020-01-01T00:00:00Z") for n in ("100", "200", "300")]
+
+    def readings(*names: tuple[str, str], of: int = 1) -> list[Reading]:
+        return [Reading("record", record, ()) for record in records[:of]] + [
+            Reading("cpt", first[0], (name, "0", ""), content)
+            for name, content in names
+        ]
+
+    copied = tmp_path / "copied.db"
+    registry = Registry(copied)
+    registry.number(readings(("n1", "c1")), first[1])
+    registry.commit()
+    x, y = tmp_path / "x.db", tmp_path / "y.db"
+    shutil.copy(copied, x)
+    shutil.copy(copied, y)
+    registry = Registry(x)
+    registry.number(readings(("n1", "c1"), of=3), "2026-12-02T00:00:00Z-a")
+    registry.commit()
+    database = _table_of_ids(tmp_path / "as_extracted.db", registry.rows())
+    for build_id, names in (
+        ("2026-12-03T00:00:00Z-a", (("n2", "c1"),)),
+        ("2026-12-04T00:00:00Z-a", (("n2", "c1"), ("n1", "c2"))),
+    ):
+        registry = Registry(y)
+        registry.number(readings(*names), build_id)
+        registry.commit()
+    standing = Registry(y).standing(database)
+    assert standing.behind == [("record", 10_000_002), ("record", 10_000_003)]
+    assert standing.disagreeing == standing.renamed_and_name_given_again
+
+    with pytest.raises(assemble.RegistryDisagreesError) as raised:
+        assemble._registry(database, y, first_build=False)
+
+    words = str(raised.value)
+    for step in ("xtract again", "aside", "restore"):
+        assert step not in words
 
 
 def test_the_remedy_of_a_rename_is_not_given_where_another_id_disagrees_otherwise(

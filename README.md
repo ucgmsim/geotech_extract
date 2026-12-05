@@ -1311,11 +1311,15 @@ registry passed by) makes nothing, not the lock nor its folder.
   them is a reading that a later build made with the registry renamed, its
   old name given to a new reading since (the registry knows the name under
   another id, and the id under another name as given by the same build),
-  this workspace's results are older than that build's source files: the
-  words say so and to extract again from the source files as they are now
-  and set the older database aside before building. Otherwise they say that
-  the registry and the databases built with it have to be looked at by
-  hand, and name no step: set aside, the database would let a build give
+  and the registry lacks no id of the database, this workspace's results are
+  older than that build's source files: the words say so and, only if the
+  registry is the one every build of this data has used, never lost, put
+  back, copied or made again from a database since this database was built
+  (which the code cannot check), to extract again from the source files as
+  they are now and set the older database aside before building; whoever
+  cannot say so takes no step and looks at the ids by hand. Otherwise they
+  say that the registry and the databases built with it have to be looked at
+  by hand, and name no step: set aside, the database would let a build give
   its ids to other readings.
 - An id whose reading a build no longer has is retired (`retired_id`, with
   the reason) and never given again. A build that would retire more than

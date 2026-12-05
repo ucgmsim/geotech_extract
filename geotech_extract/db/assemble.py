@@ -304,8 +304,13 @@ def _disagreement(registry_path: Path, database: Path, standing: Standing) -> st
 
     The remedy of a workspace whose results are older than a rename since
     is given only where every id the two disagree in has the signature of
-    that case (``Standing.renamed_and_name_given_again``): elsewhere,
-    following it could give a reading of the database a second id.
+    that case (``Standing.renamed_and_name_given_again``) and the registry
+    lacks no id of the database: an id it lacks shows that it does not hold
+    the database's build. Elsewhere, following it could give a reading of
+    the database a second id, or an id to two readings. Where it is given,
+    it is given on the one condition the code cannot check: that the
+    registry was never lost, put back, copied or made again from a database
+    since the database was built.
 
     Parameters
     ----------
@@ -329,14 +334,20 @@ def _disagreement(registry_path: Path, database: Path, standing: Standing) -> st
         f"{database} in {count} {'id' if count == 1 else 'ids'} (the first: "
         f"{standing.disagreeing[:5]}): "
     )
-    if set(standing.disagreeing) == set(standing.renamed_and_name_given_again):
+    if not standing.behind and set(standing.disagreeing) == set(
+        standing.renamed_and_name_given_again
+    ):
         return (
             f"{known}for each, a later build made with the registry, here or in "
             "another workspace that shares it, renamed the database's reading and "
             "gave its old name to a new reading: this workspace's results are "
-            "older than the source files of that build. Extract again from the "
-            f"source files as they are now, and set the database at {database} "
-            "aside before building, as it is older than the registry."
+            "older than the source files of that build. Only if this registry is "
+            "the one every build of this data has used, never lost, put back, "
+            "copied or made again from a database since this database was "
+            "built: extract again from the source files as they are now, and set "
+            f"the database at {database} aside before building, as it is older "
+            "than the registry. Whoever cannot say so takes no step and looks at "
+            "the ids above by hand."
         )
     return (
         f"{known}the registry gives each to another reading than the database "
