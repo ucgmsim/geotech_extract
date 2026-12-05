@@ -389,3 +389,55 @@ def test_a_group_that_holds_two_different_boreholes_is_left_alone() -> None:
     )
 
     assert state.merged == {}
+
+
+def _two_holes(tests: list[tuple], other_tests: list[tuple]) -> State:
+    """Two records of one name at one place, a PDF log each."""
+    return _boreholes(
+        [a_record(A, name="BH05"), a_record(B, name="BH5", latitude=NEAR)],
+        [a_hole(1, A, "PDF"), a_hole(2, B, "PDF")],
+        {1: tests, 2: other_tests},
+    )
+
+
+def test_a_log_filed_twice_whose_tests_are_refused_becomes_one_borehole() -> None:
+    """A count, then three refusals; the second filing writes each test 0.1 m deeper.
+
+    A refused test takes part by its figure, test against test by depth.
+    """
+    log = [(1.5, 8.0, None, None)] + [
+        (depth, "50+", None, None, "reported") for depth in (2.9, 4.4, 5.9)
+    ]
+    deeper = [(round(depth + 0.1, 2), *rest) for depth, *rest in log]
+
+    state = _two_holes(log, deeper)
+
+    assert state.survivor(B) == A
+
+
+def test_two_logs_of_constant_counts_at_other_depths_are_two_boreholes() -> None:
+    """No test of the one is within reach of a test of the other: nothing pairs,
+    though two lines of 50 drawn between the tests would be the same line."""
+    log = [(depth, 50.0, None, None) for depth in (4.5, 6.0, 7.5, 9.0, 10.0, 10.5)]
+    other = [
+        (depth, 50.0, None, None) for depth in (1.5, 3.0, 9.35, 12.04, 13.42, 15.0)
+    ]
+
+    assert _two_holes(log, other).merged == {}
+
+
+def test_a_log_with_a_test_the_other_lacks_is_another_log() -> None:
+    """Every test in the depths both logs reach must have its partner."""
+    log = [(depth, 10.0 + depth, None, None) for depth in (1.5, 3.0, 4.5, 6.0, 7.5)]
+    lacking = [test for test in log if test[0] != 4.5]
+
+    assert _two_holes(log, lacking).merged == {}
+
+
+def test_a_refused_test_is_compared_by_its_figure_within_the_tolerance() -> None:
+    """A refusal of 50 against a count of 26 at one depth: two logs, not one."""
+    log = [(1.5, 8.0, None, None), (3.0, 12.0, None, None), (4.5, 26.0, None, None),
+           (6.0, 30.0, None, None)]  # fmt: skip
+    refused = [*log[:2], (4.5, "50+", None, None, "reported"), log[3]]
+
+    assert _two_holes(log, refused).merged == {}

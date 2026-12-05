@@ -28,6 +28,7 @@ from geotech_extract.curate.picture import Readings, Record
 from geotech_extract.curate.state import BOREHOLE, CPT, State, Test
 from geotech_extract.curate.traces import (
     CPT_ROUNDED,
+    best_paired_score,
     best_trace_score,
     channels_with_data,
     trace_depth_extent,
@@ -81,6 +82,7 @@ def features(
     other_traces: Mapping[int, np.ndarray],
     step: float,
     rounded: Collection[int] = (),
+    paired: bool = False,
 ) -> tuple[dict[str, float | None], tuple[int, int] | None]:
     """Say how alike two records are.
 
@@ -101,6 +103,10 @@ def features(
         The columns of the channels of the tests whose differences of
         rounding count nothing
         (:func:`geotech_extract.curate.traces.trace_score`).
+    paired : bool, optional
+        Whether the tests are logs of SPT tests, compared test against test
+        by depth (:func:`geotech_extract.curate.traces.paired_score`)
+        rather than as traces on a grid.
 
     Returns
     -------
@@ -113,7 +119,11 @@ def features(
         nearest tests that lies within the depths of the other). Then the
         ids of those two tests; None if no two can be compared.
     """
-    score, best = best_trace_score(dict(traces), dict(other_traces), step, rounded)
+    score, best = (
+        best_paired_score(dict(traces), dict(other_traces))
+        if paired
+        else best_trace_score(dict(traces), dict(other_traces), step, rounded)
+    )
     depth_difference = None
     deepest = [
         [trace[:, 0].max() for trace in of.values() if trace.shape[0] > 0]
@@ -305,6 +315,7 @@ def merge(
             held_in_pairs(other),
             step,
             CPT_ROUNDED if kind == CPT else (),
+            paired=kind == BOREHOLE,
         )
         if (
             best is not None

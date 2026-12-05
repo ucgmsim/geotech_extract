@@ -227,6 +227,121 @@ def trace_score(
     return total
 
 
+SPT_PAIRING_M = 0.25
+"""Two SPT tests of two logs are one test where their depths are no farther
+apart than this, in metres. The tests of a log stand 1 m or more apart, and
+the logs of one borehole filed twice in the source write every test 0.1 or
+0.2 m apart: a test pairs with the one test of the other log at its depth,
+never with the next."""
+
+_PAIRED_TO = 1e-9
+"""Depths this much beyond the pairing distance still pair: the noise of a
+depth worked out in floating point."""
+
+
+def paired_score(a: np.ndarray, b: np.ndarray) -> float:
+    """Say how far two logs of SPT tests are from each other, test against test.
+
+    The tests are paired by depth, one to one, the nearest first, within
+    ``SPT_PAIRING_M``; nothing is interpolated between tests. Every test of
+    either log that holds a number and lies in the depths both logs reach
+    (each widened by the pairing distance) must have its partner, and
+    there must be at least two pairs. For each column of numbers, over
+    the pairs where both tests hold one (at least two), the root mean
+    square difference is divided by the mean size of the values (at least
+    1e-6), and the columns are added up.
+
+    Parameters
+    ----------
+    a : np.ndarray
+        The tests of one log: depth in column 0, then one column for each
+        number of a test (:meth:`geotech_extract.curate.picture.Readings.test_array`).
+    b : np.ndarray
+        Those of the other, with the same columns.
+
+    Returns
+    -------
+    float
+        The sum over the columns; 0 for two logs that agree. Infinite if
+        either log has fewer than two tests with a depth, a test of the
+        shared depths has no partner, fewer than two tests pair, or no
+        column has two pairs that both hold a number.
+    """
+    a = a[np.isfinite(a[:, 0])]
+    b = b[np.isfinite(b[:, 0])]
+    if a.shape[0] < 2 or b.shape[0] < 2:
+        return math.inf
+    lo = max(a[:, 0].min(), b[:, 0].min()) - SPT_PAIRING_M
+    hi = min(a[:, 0].max(), b[:, 0].max()) + SPT_PAIRING_M
+    in_a = [
+        at
+        for at in range(a.shape[0])
+        if lo <= a[at, 0] <= hi and np.isfinite(a[at, 1:]).any()
+    ]
+    in_b = [
+        at
+        for at in range(b.shape[0])
+        if lo <= b[at, 0] <= hi and np.isfinite(b[at, 1:]).any()
+    ]
+    nearest = sorted(
+        (abs(a[i, 0] - b[j, 0]), i, j)
+        for i in in_a
+        for j in in_b
+        if abs(a[i, 0] - b[j, 0]) <= SPT_PAIRING_M + _PAIRED_TO
+    )
+    taken_a: set[int] = set()
+    taken_b: set[int] = set()
+    pairs = []
+    for _, i, j in nearest:
+        if i not in taken_a and j not in taken_b:
+            taken_a.add(i)
+            taken_b.add(j)
+            pairs.append((i, j))
+    if len(pairs) < 2 or len(taken_a) < len(in_a) or len(taken_b) < len(in_b):
+        return math.inf
+    total = 0.0
+    columns_used = 0
+    for column in range(1, a.shape[1]):
+        va = a[[i for i, _ in pairs], column]
+        vb = b[[j for _, j in pairs], column]
+        both = np.isfinite(va) & np.isfinite(vb)
+        if both.sum() < 2:
+            continue
+        denom = max((np.abs(va[both]).mean() + np.abs(vb[both]).mean()) / 2.0, 1e-6)
+        total += float(np.sqrt(np.mean((va[both] - vb[both]) ** 2))) / denom
+        columns_used += 1
+    return total if columns_used else math.inf
+
+
+def best_paired_score(
+    tests_a: dict[int, np.ndarray], tests_b: dict[int, np.ndarray]
+) -> tuple[float, tuple[int, int] | None]:
+    """Find the two logs, one of each set, whose tests are nearest each other.
+
+    Parameters
+    ----------
+    tests_a : dict[int, np.ndarray]
+        The logs of one record, by their ids.
+    tests_b : dict[int, np.ndarray]
+        The logs of another.
+
+    Returns
+    -------
+    tuple[float, tuple[int, int] | None]
+        The lowest :func:`paired_score` of a pair, and the ids of that
+        pair; infinite and None if no two can be paired.
+    """
+    best_score = math.inf
+    best_pair: tuple[int, int] | None = None
+    for ra, ta in tests_a.items():
+        for rb, tb in tests_b.items():
+            s = paired_score(ta, tb)
+            if s < best_score:
+                best_score = s
+                best_pair = (ra, rb)
+    return best_score, best_pair
+
+
 def best_trace_score(
     traces_a: dict[int, np.ndarray],
     traces_b: dict[int, np.ndarray],

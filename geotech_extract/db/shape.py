@@ -1842,7 +1842,9 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             IDENTICAL_READINGS: "A test of each record has exactly the same readings.",
             NEAR_IDENTICAL_READINGS: "A test of each record has readings that "
             "agree within the tolerances of the run, and the records agree in "
-            "place and date.",
+            "place and date. Two logs of SPT tests agree test against test, "
+            "paired by depth within 0.25 m with every test in the depths both "
+            "reach paired, a refused test by the figure its file writes.",
         },
         ("merged_test", "test_kind"): _KIND_OF_TEST,
         ("merged_test", "rule"): {

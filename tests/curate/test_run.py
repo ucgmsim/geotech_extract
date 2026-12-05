@@ -361,8 +361,12 @@ def test_a_log_of_refused_tests_filed_twice_is_merged(extracted: Extracted) -> N
     assert ("13", "12", "identical readings") in _merges(database)
 
 
-def test_a_refused_test_is_never_the_same_as_a_count(extracted: Extracted) -> None:
-    """A PDF writes a refusal as 50 where the AGS file gives 55: no rule makes them one."""
+def test_a_refused_test_is_never_the_same_as_a_count_to_identical_readings(
+    extracted: Extracted,
+) -> None:
+    """The pass of identical readings compares the cells as the file writes them:
+    `50+` is not 50. The pass of near-identical readings compares a refused
+    test by its figure, within its tolerance, and takes these for one log."""
     counted = [(depth, "50" if "+" in main else main) for depth, main, *_ in REFUSED]
     for number, latitude, tests in ((12, -35.0, REFUSED), (13, -35.0001, counted)):
         record = extracted.record(number, "BH01", source_type="RC", latitude=latitude)
@@ -371,7 +375,9 @@ def test_a_refused_test_is_never_the_same_as_a_count(extracted: Extracted) -> No
 
     database, _ = _curate(extracted)
 
-    assert [merge for merge in _merges(database) if "12" in merge[:2]] == []
+    assert [merge for merge in _merges(database) if "12" in merge[:2]] == [
+        ("13", "12", "near-identical readings")
+    ]
 
 
 def _as_they_are(database: Path, reports: Path) -> dict[str, bytes]:

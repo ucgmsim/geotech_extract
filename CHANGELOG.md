@@ -533,6 +533,26 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The pass of near-identical readings compares two borehole logs test
+  against test: their SPT tests are paired by depth, one to one and the
+  nearest first, within 0.25 m, and nothing is interpolated between tests;
+  every test that holds a number within the depths both logs reach must
+  have its partner, and at least two must pair. A refused test takes part
+  by the figure its file writes (the 50 of `50+`), as a number within the
+  tolerance; the pass of identical readings still compares the cells as
+  written. The pass compared two lines drawn through each log's tests, so
+  that two logs of refusals at 50 at different depths matched, and it left
+  a refused test out, so that a log that differed at a refusal could match
+  and one of refusals matched nothing. On the build of 3 December, NZGD
+  107971 and 107970 (33.7 m apart, no test of the one within 0.3 m of a
+  test of the other) are no longer merged, and 116586 and 94144, 116587
+  and 94145 (BH12 and BH13 filed twice, 0.7 m apart, their tests 0.1 m
+  apart) are. On this version's readings, also 94136 and 116578, and
+  116582 and 94140 are merged again (one borehole filed twice each), and
+  9075 and 9074 (two logs 29 days apart that differ at a refused test) and
+  142163 and 142162 (whose reading holds the tests of two holes) are no
+  longer merged. No other merge changes.
+
 - Within a record, a copy of a sounding is folded only into a sounding
   whose readings it matches itself, as well as lying within its depths.
   Copies that each matched a third were one sounding, so that two versions

@@ -13,6 +13,7 @@ makes those of a sounding's sheet.
 """
 
 import hashlib
+import re
 import sqlite3
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -819,6 +820,11 @@ def _kept[T](
     return made
 
 
+_FIGURE = re.compile(r"\d+")
+"""The figure of a refused test whose blows are written in words: its first
+whole number (the 50 of ``50+``, ``>=50`` or ``50/75mm``)."""
+
+
 def _number_or_words(cell: object) -> object:
     """Give a cell as the number it is, or as its words.
 
@@ -1034,10 +1040,19 @@ class Readings:
         -------
         np.ndarray
             The rows of :meth:`tests` with not-a-number for nothing and
-            for words, the refusal left out.
+            for words, the refusal left out; but a refused test whose blows
+            the file writes in words (``50+``, ``>=50``, ``50/75mm``) has
+            the first figure of them as its blows. The pass of
+            near-identical readings compares a refused test so, as a number
+            within its tolerance; the pass of identical readings compares
+            the cells as the file writes them (:meth:`tests`).
         """
-        rows = [
-            tuple(coerce_to_float(cell) for cell in test[:4])
-            for test in self.tests(borehole_id)
-        ]
+        rows = []
+        for test in self.tests(borehole_id):
+            numbers = [coerce_to_float(cell) for cell in test[:4]]
+            if test[4] is not None and isinstance(test[1], str):
+                figure = _FIGURE.search(test[1])
+                if figure is not None:
+                    numbers[1] = float(figure.group())
+            rows.append(tuple(numbers))
         return np.array(rows, dtype=float).reshape(len(rows), 4)

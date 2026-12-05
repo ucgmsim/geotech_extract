@@ -1392,8 +1392,8 @@ databases of two builds.
   `BH05`). A refused test is a reading at its depth, compared by what the
   file writes of it (`50+` and `50+`), and never the same as a count (`50+`
   and 50); a result in words that is no refusal is no reading. (Where
-  near-identical readings are compared, below, a refused test written in
-  words has no number and is left out.) Pairs with the same readings that
+  near-identical readings are compared, below, a refused test takes part
+  by its figure.) Pairs with the same readings that
   are not merged are listed, with the reason, in
   `reports/curation/not_merged.csv`. Records close together
   whose traces are nearly the same are merged too (rule `near-identical
@@ -1408,7 +1408,14 @@ databases of two builds.
   friction or a pore pressure in which every difference between the two
   is at most half the coarser of their resolutions (the smallest step
   between two of a trace's values: one export rounds what the other writes
-  finer) counts nothing; the cone resistance always counts.
+  finer) counts nothing; the cone resistance always counts. Two logs of
+  SPT tests are compared test against test: paired by depth, one to one and
+  the nearest first, within 0.25 m, and never interpolated between tests;
+  every test that holds a number within the depths both logs reach must
+  have its partner, and at least two tests must pair; a refused test takes
+  part by the figure its file writes (the 50 of `50+`), as a number within
+  the tolerance. The pairs are then scored against `trace_score_max` as two
+  traces are.
 - A velocity profile follows its record through a merge, and a copy of a
   profile is folded like a copy of a sounding. Of a profile that a workbook
   and an AGS file both give, the workbook's stands.
