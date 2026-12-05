@@ -663,6 +663,28 @@ def test_a_build_that_would_retire_a_large_share_of_a_kind_is_refused(
     assert workspace.build("b2", most_retired_share=None).retired == 1
 
 
+def test_after_an_allowed_mass_retirement_the_same_build_again_is_not_refused(
+    workspace: Workspace,
+) -> None:
+    """b2 let go of more ids than it holds, as told; b3 retires nothing of b2's."""
+    workspace.build("b1")
+    shutil.rmtree(workspace.inputs.borehole_results)
+    workspace.inputs.borehole_results.mkdir()
+    (workspace.inputs.trace_dir / f"{CPT}.parquet").unlink()
+    for path in (
+        workspace.inputs.groundwater_readings,
+        workspace.inputs.velocity_columns,
+        workspace.inputs.velocity_readings,
+    ):
+        pd.read_csv(path).head(0).to_csv(path, index=False)
+    held = workspace.build("b2", most_retired_share=None)
+    assert held.retired > held.records + held.soundings + held.boreholes + held.profiles
+
+    summary = workspace.build("b3", most_retired_share=assemble.MOST_RETIRED_SHARE)
+
+    assert summary.retired == held.retired
+
+
 def test_a_build_refuses_to_number_afresh_beside_an_existing_database(
     workspace: Workspace,
 ) -> None:

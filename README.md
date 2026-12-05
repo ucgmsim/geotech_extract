@@ -1283,7 +1283,10 @@ registry passed by) makes nothing, not the lock nor its folder.
   the reason) and never given again. A build that would retire more than
   one in twenty of the ids of a kind is refused, since so many readings gone
   at once mean extraction results that are not whole;
-  `--allow-mass-retirement` lets it through.
+  `--allow-mass-retirement` lets it through. What a build would retire is
+  counted of the ids that the last build held, the latest that the registry
+  names (a build's id begins with its time), also where that build let go
+  of more ids than it held.
 
 ### What curation decides
 

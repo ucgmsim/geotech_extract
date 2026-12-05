@@ -533,6 +533,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- The guard of `gex build-db` against a mass retirement counts what the
+  build would retire of the ids that the latest build held, by the build's
+  id, which begins with its time. It took as the last build the one that
+  the most ids were last held by: after a build allowed to retire more ids
+  than it held, that was the build before it, and every later build, an
+  identical one too, was refused as retiring all its ids; where two builds
+  held as many, the one taken depended on the order of a set.
 - `gex build-db` tells a registry of ids that is ahead of the database
   beside it from one that is behind it. A registry in which a later build
   (another workspace that shares it, or a build here that ended after the

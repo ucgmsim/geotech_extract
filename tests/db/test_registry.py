@@ -554,3 +554,40 @@ def test_a_registry_that_gives_the_ids_of_a_database_to_other_readings_disagrees
         ("cpt", 20_000_002),
         ("record", 10_000_001),
     ]
+
+
+def _records(numbers: range) -> list[Reading]:
+    return [
+        Reading("record", ("nzgd", str(number), "2019-01-01T00:00:00Z"), ())
+        for number in numbers
+    ]
+
+
+def test_the_last_build_is_the_latest_also_after_it_retired_more_than_it_holds(
+    tmp_path: Path,
+) -> None:
+    """b2 let nine of ten records go, as a build may when told; b3 holds what b2 did."""
+    path = tmp_path / "ids.db"
+    _built(path, "b1", *_records(range(10)))
+    registry = Registry(path)
+    registry.number(_records(range(9, 12)), "b2")
+    assert registry.newly_retired("b2") == {"record": (9, 10)}
+    registry.commit()
+
+    registry = Registry(path)
+    registry.number(_records(range(9, 12)), "b3")
+
+    assert registry.newly_retired("b3") == {"record": (0, 3)}
+
+
+def test_the_last_build_is_the_latest_where_two_builds_last_held_as_many_ids(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ids.db"
+    _built(path, "2026-12-01T00:00:00Z-aaaaaaa", *_records(range(3)))
+    _built(path, "2026-12-02T00:00:00Z-bbbbbbb", *_records(range(3, 6)))
+
+    registry = Registry(path)
+    registry.number(_records(range(3, 6)), "2026-12-03T00:00:00Z-ccccccc")
+
+    assert registry.newly_retired("2026-12-03T00:00:00Z-ccccccc") == {"record": (0, 3)}

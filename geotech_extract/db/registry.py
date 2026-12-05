@@ -507,14 +507,15 @@ class Registry:
         dict[str, tuple[int, int]]
             For each kind of which the last build held an id: how many of
             those ids this build does not hold, and how many the last build
-            held. The last build is the one that most of the ids were last
-            held by when the registry was read: a build holds nearly all
-            of them, and only what went before it bears an earlier one.
+            held. The last build is the latest of the builds that the ids
+            were last held by when the registry was read: a build id begins
+            with the time of the build, so the latest is the greatest. It
+            is so also where the last build let go of more ids than it
+            held, as a build may when told to.
         """
         if not self._held_before:
             return {}
-        builds = list(self._held_before.values())
-        last = max(set(builds), key=builds.count)
+        last = max(self._held_before.values())
         held: dict[str, int] = {}
         gone: dict[str, int] = {}
         for entry in self._entries.values():
