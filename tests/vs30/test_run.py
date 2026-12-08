@@ -1030,14 +1030,33 @@ def test_the_run_says_in_how_many_soundings_readings_above_the_predrill_depth_we
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Below the line of the soundings; no line where none were left out."""
-    said = _said_of_a_run(
-        predrilled.curated, tmp_path / "predrilled.db", PARAMETERS, capsys
+    """Below the line of the soundings; no line where none were left out.
+
+    A sounding that leaves out a reading for another reason, here an empty
+    qc, is not counted.
+    """
+    curated = tmp_path / "curated.db"
+    shutil.copy(predrilled.curated, curated)
+    connection = sqlite3.connect(curated)
+    connection.execute(
+        "update cpt_reading set qc_mpa = null where cpt_id = ? and reading_number = ("
+        " select reading_number from cpt_reading where cpt_id = ?"
+        " order by reading_number limit 1 offset 1)",
+        (PREDRILLED_TO_0, PREDRILLED_TO_0),
     )
+    connection.commit()
+    connection.close()
+
+    said = _said_of_a_run(curated, tmp_path / "predrilled.db", PARAMETERS, capsys)
     said_without = _said_of_a_run(
         build.curated, tmp_path / "without.db", PARAMETERS, capsys
     )
 
+    assert _query(
+        tmp_path / "predrilled.db",
+        "select test_id, readings_above_predrill, readings_left_out from vs30_input"
+        f" where test_kind = '{CPT}' and readings_left_out > 0 order by test_id",
+    ) == [(PREDRILLED, READINGS_ABOVE, READINGS_ABOVE), (PREDRILLED_TO_0, 0, 1)]
     assert said[0].startswith("soundings: 11; outcomes: ")
     assert said[1] == "soundings with readings above their predrill depth left out: 1"
     assert said[2].startswith("boreholes: 2; outcomes: ")
