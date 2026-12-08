@@ -7,10 +7,11 @@ chosen for each record from the findings of all its files; and the cells
 that hold a word of the values and were not understood.
 
 The values chosen for a record are the reader's choice for the record as a
-whole, made before curation and without the trace. Curation judges a
-sounding's predrill depth by its trace and gives a sheet of values to the
-sounding its name ties it to: the database can hold another predrill depth
-than the record's, and gives each sounding of a record its own values.
+whole, made before curation: no predrill depth is judged by a sounding's
+trace there. Curation judges a sounding's predrill depth by its trace and
+gives a sheet of values to the sounding its name ties it to: the database
+can hold another predrill depth than the record's, and gives each sounding
+of a record its own values.
 Nothing reads the file of the records afterwards; the values to use are
 those of the database, by sounding.
 """
