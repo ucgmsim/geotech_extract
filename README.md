@@ -429,6 +429,20 @@ are files whose increments are wrong and whose totals are right.
 An SPT row of an AGS file is a test where it gives a total (`ISPT_MAIN` or
 `ISPT_NVAL`), the blows of its increments or a reported result
 (`ISPT_REP`); a row that gives none of these is not stored.
+Some files write one test as two rows at one depth: a whole row (the blows
+by increment, the totals, the result reported with its N value) and a
+remnant (`ISPT_NPEN` 0, the same N value, the reported result cut short),
+the depth often `6.00` in one and `6` in the other. The tests of one hole at
+one depth (read as numbers) are stored as one where they agree: the N
+values and refusals they state (as below) are one, and so are the main
+drives their increments give. The one stored is the row that states the
+most: a main drive by increments, before a result alone, before a row that
+states nothing (a reported `N =`); of equals the first in the file. No cell
+of one row goes into another's test. Tests at one depth that differ in
+their result or their main drive are each stored, as a test driven again
+after a failed drive would be. The column `repeated_spt_rows_left_out` of
+`results/spt/ags_warnings/all_spt_ags_extraction_status.csv` counts the
+rows each file had left out so.
 
 In the database an SPT test (`spt_test`) has the count to use in `n_value`:
 the blows of a complete main drive of 300 mm where the file gives its blows

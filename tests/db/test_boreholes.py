@@ -1,6 +1,7 @@
 """Boreholes go from the result files of the borehole stage into the new shape."""
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -755,6 +756,36 @@ def test_a_main_drive_of_fewer_than_50_blows_whose_words_say_50_or_more_gives_no
         (6.0, 27, None, 27, 300.0),
         (7.5, 22, None, 22, 300.0),
     ]
+
+
+def test_the_tests_are_numbered_without_a_gap_where_a_file_writes_a_test_twice(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # The tests at 1.5 m and 4.5 m are each written as a whole row and its
+    # remnant (the depth 1.5 against 1.50, the N value and the reported
+    # result cut short): each is one test, and the three are numbered 1 to 3.
+    whole = ("450", "2/1//2/3/3/4, N = 12", "2", "1", "2", "3", "3", "4", *("75",) * 6)
+    remnant = ("0", "2/1//2/3/3/4,", *("",) * 12)
+    tests = _stored_spt_tests(
+        workspace,
+        tmp_path,
+        (
+            ("1.50", "", "12", "12", *whole),
+            ("1.5", "", "", "12", *remnant),
+            ("3.00", "", "12", "12", *whole),
+            ("4.5", "", "", "12", *remnant),
+            ("4.50", "", "12", "12", *whole),
+        ),
+    )
+    with closing(
+        sqlite3.connect(f"file:{workspace.database}?mode=ro", uri=True)
+    ) as connection:
+        numbers = connection.execute(
+            "select test_number, depth_m from spt_test order by test_number"
+        ).fetchall()
+
+    assert numbers == [(1, 1.5), (2, 3.0), (3, 4.5)]
+    assert tests == [(depth, 12, None, 12, 300.0) for depth in (1.5, 3.0, 4.5)]
 
 
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:

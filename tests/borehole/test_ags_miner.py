@@ -170,6 +170,7 @@ def test_mining_an_ags_file_writes_its_result_and_the_logs(
             "extracted_efficiency": 1,
             "extracted_diameter": 1,
             "extracted_casing_diameter": 1,
+            "repeated_spt_rows_left_out": 0,
         }
     ]
 
@@ -206,10 +207,10 @@ def test_each_file_has_a_row_of_what_was_extracted_from_it(
     assert (warnings_dir / "all_spt_ags_extraction_status.csv").read_text() == (
         "nzgd_id,file_name,extracted_spt_measurements,extracted_soil_measurements,"
         "extracted_density_measurements,extracted_efficiency,extracted_diameter,"
-        "extracted_casing_diameter\n"
-        "3,Borehole_3.ags,0,0,0,0,0,0\n"
-        "5,Borehole_5.ags,1,1,1,0,0,0\n"
-        "7,Borehole_7.ags,1,1,1,1,1,1\n"
+        "extracted_casing_diameter,repeated_spt_rows_left_out\n"
+        "3,Borehole_3.ags,0,0,0,0,0,0,0\n"
+        "5,Borehole_5.ags,1,1,1,0,0,0,0\n"
+        "7,Borehole_7.ags,1,1,1,1,1,1,0\n"
     )
 
 
@@ -1934,3 +1935,339 @@ def test_a_missing_cell_of_a_depth_is_read_as_not_a_number() -> None:
 
     assert depth is not None
     assert math.isnan(depth)
+
+
+# Some files write one SPT test as two rows at one hole and one depth: a whole
+# row (the blows by increment over lengths of 75 mm, ISPT_NPEN 450, the totals,
+# the result reported with its N value) and a remnant (ISPT_NPEN 0, the same N
+# value, the reported result cut short), the depth often written 6.00 in one
+# and 6 in the other.
+_ROW_HEADINGS = (
+    "ISPT_TOP",
+    "ISPT_MAIN",
+    "ISPT_NVAL",
+    "ISPT_NPEN",
+    "ISPT_REP",
+    *(f"ISPT_INC{place}" for place in range(1, 7)),
+    *(f"ISPT_PEN{place}" for place in range(1, 7)),
+)
+_BLOWS = (2, 1, 2, 3, 3, 4)
+"""Two blows of seating and four of the main drive: N = 12."""
+
+
+def _whole_row(
+    depth: str, blows: Sequence[int] = _BLOWS, total: str | None = None
+) -> tuple[str, ...]:
+    """A whole row of a test: its blows by increment, its totals and its result.
+
+    ``total`` stands in ISPT_MAIN and ISPT_NVAL where it is given; else the
+    blows of the main drive do.
+    """
+    reported = "/".join(map(str, blows[:2])) + "//" + "/".join(map(str, blows[2:]))
+    total = str(sum(blows[2:])) if total is None else total
+    return (
+        depth,
+        total,
+        total,
+        "450",
+        f"{reported}, N = {total}",
+        *map(str, blows),
+        *("75",) * 6,
+    )
+
+
+def _remnant(
+    depth: str, blows: Sequence[int] = _BLOWS, nval: str | None = None
+) -> tuple[str, ...]:
+    """The remnant of a test: its N value and its reported result cut short."""
+    reported = "/".join(map(str, blows[:2])) + "//" + "/".join(map(str, blows[2:]))
+    return (
+        depth,
+        "",
+        str(sum(blows[2:])) if nval is None else nval,
+        "0",
+        f"{reported},",
+        *("",) * 12,
+    )
+
+
+def _reported_only(depth: str, reported: str, nval: str = "") -> tuple[str, ...]:
+    """A row that gives only a reported result, or that and its N value."""
+    return (depth, "", nval, "", reported, *("",) * 12)
+
+
+def _rows_file(
+    path: Path, version: int, rows: Sequence[tuple[str, tuple[str, ...]]]
+) -> Path:
+    """Write an AGS file whose SPT group holds these rows: each its hole and its
+    cells under ``_ROW_HEADINGS``."""
+    if version == 4:
+        lines = [
+            '"GROUP","ISPT"',
+            ",".join(f'"{c}"' for c in ("HEADING", "LOCA_ID", *_ROW_HEADINGS)),
+            ",".join(f'"{c}"' for c in ("UNIT", "", "m", *[""] * 16)),
+            ",".join(f'"{c}"' for c in ("TYPE", "ID", "2DP", *["X"] * 16)),
+            *(",".join(f'"{c}"' for c in ("DATA", hole, *row)) for hole, row in rows),
+            "",
+        ]
+    else:
+        lines = [
+            '"**ISPT"',
+            ",".join(f'"*{c}"' for c in ("HOLE_ID", *_ROW_HEADINGS)),
+            ",".join(f'"{c}"' for c in ("<UNITS>", "m", *[""] * 16)),
+            *(",".join(f'"{c}"' for c in (hole, *row)) for hole, row in rows),
+            "",
+        ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes("\r\n".join(lines).encode("ascii"))
+    return path
+
+
+def _mined_rows(
+    tmp_path: Path,
+    parameters: BoreholeParameters,
+    version: int,
+    rows: Sequence[tuple[str, tuple[str, ...]]],
+    borehole: str = "BH01",
+) -> list[tuple[Any, ...]]:
+    """Mine a file of these SPT rows for the record whose borehole is named;
+    give each test's depth as written, the blows and length of its main drive,
+    its N value as written and its reported result as written."""
+    ags_file = _rows_file(tmp_path / "Borehole_7.ags", version, rows)
+    report = ags_miner.process_borehole(
+        RECORD, ags_file, _naming(borehole), parameters
+    ).report
+    tests = report.spt_measurements
+    return [
+        tuple(None if pd.isna(cell) else cell for cell in test)
+        for test in zip(
+            tests["Depth"],
+            tests["main_drive_blows"],
+            tests["main_drive_penetration_mm"],
+            tests["nval_as_written"],
+            tests["reported_as_written"],
+            strict=True,
+        )
+    ]
+
+
+_WHOLE_AT_6 = ("6.00", 12, 300.0, "12", "2/1//2/3/3/4, N = 12")
+_PLAIN_AT_1_5 = ("1.50", "", "9", "", "N=9", *("",) * 12)
+
+
+@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize(
+    "whole_first", [True, False], ids=["whole first", "remnant first"]
+)
+def test_a_test_written_as_a_whole_row_and_its_remnant_is_stored_once(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    version: int,
+    whole_first: bool,
+) -> None:
+    # The two rows give one N value, 12, and one main drive, that of the
+    # whole row: the test is stored once, with its main drive, in whichever
+    # order the file writes them. The test above them stays as it is.
+    pair = [("BH01", _whole_row("6.00")), ("BH01", _remnant("6"))]
+    rows = [("BH01", _PLAIN_AT_1_5), *(pair if whole_first else pair[::-1])]
+
+    tests = _mined_rows(tmp_path, default_parameters, version, rows)
+
+    assert tests == [("1.50", None, None, "9", "N=9"), _WHOLE_AT_6]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_a_row_that_states_nothing_beside_a_refused_test_leaves_the_refused_test(
+    tmp_path: Path, default_parameters: BoreholeParameters, version: int
+) -> None:
+    # The first row reports no count and no refusal; the second a refusal.
+    # They do not differ in what they state: the one that states it is kept.
+    rows = [
+        ("BH01", _reported_only("1.55", "N =")),
+        ("BH01", _reported_only("1.55", "50 for 120mm N=50+")),
+    ]
+
+    tests = _mined_rows(tmp_path, default_parameters, version, rows)
+
+    assert tests == [("1.55", None, None, None, "50 for 120mm N=50+")]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # Another N value: 12 and 13.
+        [_whole_row("6.00"), _remnant("6", nval="13")],
+        # The same N value, 12 (the file's totals hold against increments
+        # that give 13), and two main drives: 12 and 13 blows.
+        [_whole_row("6.00"), _whole_row("6", (2, 1, 3, 3, 3, 4), total="12")],
+        # The same N value as written, 50: one a count, one a refusal.
+        [
+            _reported_only("6.00", "", nval="50"),
+            _reported_only("6", "N=50+", nval="50"),
+        ],
+    ],
+    ids=["two N values", "two main drives", "a count and a refusal"],
+)
+def test_tests_at_one_depth_that_differ_are_each_stored(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    version: int,
+    rows: list[tuple[str, ...]],
+) -> None:
+    # Holds today: two tests at one depth may be two tests (one driven again
+    # after a failed drive); where their results or main drives differ, both
+    # are stored.
+    tests = _mined_rows(
+        tmp_path, default_parameters, version, [("BH01", row) for row in rows]
+    )
+
+    assert [test[0] for test in tests] == ["6.00", "6"]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_three_rows_of_one_test_are_stored_once(
+    tmp_path: Path, default_parameters: BoreholeParameters, version: int
+) -> None:
+    # A remnant and a row that states nothing beside the whole row: one test.
+    rows = [
+        ("BH01", _remnant("6")),
+        ("BH01", _reported_only("6.0", "N =")),
+        ("BH01", _whole_row("6.00")),
+    ]
+
+    tests = _mined_rows(tmp_path, default_parameters, version, rows)
+
+    assert tests == [_WHOLE_AT_6]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_three_rows_at_one_depth_of_which_one_differs_are_each_stored(
+    tmp_path: Path, default_parameters: BoreholeParameters, version: int
+) -> None:
+    # Two rows agree and the third gives another N value: the rule is over
+    # all the tests of the place, and none of them is one test with another.
+    rows = [
+        ("BH01", _whole_row("6.00")),
+        ("BH01", _remnant("6")),
+        ("BH01", _remnant("6.0", nval="15")),
+    ]
+
+    tests = _mined_rows(tmp_path, default_parameters, version, rows)
+
+    assert [test[0] for test in tests] == ["6.00", "6", "6.0"]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_a_test_is_stored_once_within_its_hole_alone(
+    tmp_path: Path, default_parameters: BoreholeParameters, version: int
+) -> None:
+    # The record's hole writes its test at 6 m twice, and another hole has a
+    # test at 6 m that is like it: the record's is stored once, the other
+    # hole's not at all, and the other hole's record gets its own.
+    rows = [
+        ("BH01", _whole_row("6.00")),
+        ("BH01", _remnant("6")),
+        ("BH02", _whole_row("6.00")),
+    ]
+
+    of_the_first = _mined_rows(tmp_path, default_parameters, version, rows)
+    of_the_second = _mined_rows(
+        tmp_path, default_parameters, version, rows, borehole="BH02"
+    )
+
+    assert of_the_first == [_WHOLE_AT_6]
+    assert of_the_second == [_WHOLE_AT_6]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_rows_that_name_no_hole_are_not_one_test_with_rows_of_the_hole(
+    tmp_path: Path, default_parameters: BoreholeParameters, version: int
+) -> None:
+    # A row whose hole is left empty, beside the rows of the one hole the
+    # file names: the file does not say that it is of that hole, so it is no
+    # row of the hole's test at that depth.
+    rows = [
+        ("BH01", _whole_row("6.00")),
+        ("BH01", _remnant("6")),
+        ("", _whole_row("6.0")),
+    ]
+
+    tests = _mined_rows(tmp_path, default_parameters, version, rows)
+
+    assert [test[0] for test in tests] == ["6.00", "6.0"]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_a_file_without_a_test_written_twice_gives_every_test(
+    tmp_path: Path, default_parameters: BoreholeParameters, version: int
+) -> None:
+    # Holds today: tests a few centimetres apart, and two rows without a
+    # depth that report alike (no depth, so no place), are all stored, in
+    # the order of the file.
+    rows = [
+        ("BH01", _PLAIN_AT_1_5),
+        ("BH01", _whole_row("1.55")),
+        ("BH01", _reported_only("", "N=R")),
+        ("BH01", _reported_only("", "N=R")),
+        ("BH01", _remnant("3.00")),
+    ]
+
+    tests = _mined_rows(tmp_path, default_parameters, version, rows)
+
+    assert tests == [
+        ("1.50", None, None, "9", "N=9"),
+        ("1.55", 12, 300.0, "12", "2/1//2/3/3/4, N = 12"),
+        ("", None, None, None, "N=R"),
+        ("", None, None, None, "N=R"),
+        ("3.00", None, None, "12", "2/1//2/3/3/4,"),
+    ]
+
+
+def test_the_status_of_a_file_counts_the_rows_of_tests_written_twice(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The first file writes one test three times and another twice: three
+    # rows are not stored. The second writes each test once, and the third
+    # cannot be read.
+    twice = _rows_file(
+        tmp_path / "7" / "Borehole_7.ags",
+        4,
+        [
+            ("BH01", _whole_row("1.50")),
+            ("BH01", _remnant("1.5")),
+            ("BH01", _reported_only("1.5", "N =")),
+            ("BH01", _remnant("3")),
+            ("BH01", _whole_row("3.00")),
+        ],
+    )
+    once = _rows_file(
+        tmp_path / "5" / "Borehole_5.ags", 3, [("BH01", _whole_row("1.50"))]
+    )
+    nothing = tmp_path / "3" / "Borehole_3.ags"
+    nothing.parent.mkdir()
+    nothing.write_text("not an AGS file\n")
+    warnings_dir = tmp_path / "ags_warnings"
+
+    ags_miner.mine_borehole_log(
+        [
+            (RECORD, twice, _naming("BH01")),
+            (5, once, _naming("BH01")),
+            (3, nothing, None),
+        ],
+        tmp_path / "records",
+        tmp_path / "ags_log.csv",
+        warnings_dir,
+        tmp_path / "ags_groundwater_readings.csv",
+        default_parameters,
+    )
+
+    status = pd.read_csv(warnings_dir / "all_spt_ags_extraction_status.csv")
+    assert dict(
+        zip(status["nzgd_id"], status["repeated_spt_rows_left_out"], strict=True)
+    ) == {3: 0, 5: 0, RECORD: 3}
+    assert [row[1:3] for row in synthetic.spt_tests(tmp_path / "records", "AGS")] == [
+        (1.5, 12),
+        (1.5, 12),
+        (3.0, 12),
+    ]

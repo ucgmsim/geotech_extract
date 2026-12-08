@@ -4,15 +4,18 @@
 (:mod:`geotech_extract.borehole.run`) calls, mines each record's AGS file in
 a worker process (:func:`process_borehole`): the SPTs of the record's own
 borehole with their totals read and reconciled
-(:mod:`geotech_extract.borehole.increments`), the soil types and density
+(:mod:`geotech_extract.borehole.increments`), a test that the file writes
+as several rows once (:func:`_each_test_once`), the soil types and density
 terms of its layers, the hammer efficiency, the borehole and casing
 diameters, and its water readings (:mod:`geotech_extract.borehole.groundwater`).
 It writes one result per record (:mod:`geotech_extract.borehole.results`),
 the log of how the record's borehole was found among the file's, the
 reports of the water readings and of the SPTs read from their increments,
-and the extraction status of every file.
+and the extraction status of every file, which counts the rows of a test
+written twice that were left out.
 """
 
+import math
 import re
 import warnings
 from collections.abc import Sequence
@@ -210,13 +213,18 @@ STATUS_COLUMNS = (
     "extracted_efficiency",
     "extracted_diameter",
     "extracted_casing_diameter",
+    "repeated_spt_rows_left_out",
 )
-"""The columns of the extraction status: the record, the file, and whether
+"""The columns of the extraction status: the record, the file, whether
 the file gave SPTs, soil types, density terms, a hammer efficiency, a
-borehole diameter and a casing diameter (1 or 0)."""
+borehole diameter and a casing diameter (1 or 0), and how many SPT rows of
+the record's borehole were left out as further rows of a test that the file
+writes more than once (see :func:`_each_test_once`)."""
 
 
-def _status(nzgd_id: int, file_name: str, *extracted: bool) -> dict[str, Any]:
+def _status(
+    nzgd_id: int, file_name: str, *extracted: bool, repeated_spt_rows: int = 0
+) -> dict[str, Any]:
     """Make the row of the extraction status of a file.
 
     Parameters
@@ -228,14 +236,23 @@ def _status(nzgd_id: int, file_name: str, *extracted: bool) -> dict[str, Any]:
     *extracted : bool
         Whether each of the six things of ``STATUS_COLUMNS`` was extracted,
         in that order.
+    repeated_spt_rows : int
+        How many SPT rows were left out as further rows of a test that the
+        file writes more than once.
 
     Returns
     -------
     dict[str, Any]
-        The row, each of the six as 1 or 0.
+        The row, each of the six as 1 or 0, then the count.
     """
     flags = [1 if found else 0 for found in extracted]
-    return dict(zip(STATUS_COLUMNS, (nzgd_id, file_name, *flags), strict=True))
+    return dict(
+        zip(
+            STATUS_COLUMNS,
+            (nzgd_id, file_name, *flags, repeated_spt_rows),
+            strict=True,
+        )
+    )
 
 
 LOG_COLUMNS = [
@@ -1114,6 +1131,9 @@ def process_borehole(
         ratios = pd.to_numeric(spt_table["energy_ratio_percent"], errors="coerce")
         spt_table["energy_ratio_percent"] = ratios.where(ratios.between(low, high))
 
+    # A test that the file writes as several rows is stored once.
+    spt_table, repeated_spt_rows = _each_test_once(spt_table)
+
     # Check if any meaningful data was extracted
     # Rows that gave no SPT result were left out above: what is left holds
     # the tests of the borehole, with or without a number. A test without a
@@ -1169,6 +1189,7 @@ def process_borehole(
             has_efficiency,
             diameter is not None,
             casing_diameter is not None,
+            repeated_spt_rows=repeated_spt_rows,
         ),
     )
 
@@ -1316,6 +1337,122 @@ def _spt_table(
                 f"No SPT ISPT_MAIN or ISPT_NVAL values found in {report}, creating empty SPT measurements"
             )
     return spt_table, increment_rows
+
+
+def _hole(cell: object) -> str:
+    """Give the hole of an SPT row as the matching of holes compares it.
+
+    Parameters
+    ----------
+    cell : object
+        The row's cell of ``LOCA_ID`` or ``HOLE_ID``.
+
+    Returns
+    -------
+    str
+        The name without the spaces around it, in capitals; empty for an
+        empty or missing cell.
+    """
+    return "" if pd.isna(cell) else str(cell).strip().upper()  # ty: ignore[invalid-argument-type]
+
+
+def _number_or_none(cell: object) -> float | None:
+    """Give a cell of a test that holds a number, or None for a missing one."""
+    return None if pd.isna(cell) else float(cell)  # ty: ignore[invalid-argument-type]
+
+
+def _what_it_states(
+    test: pd.Series,
+) -> tuple[tuple[int | None, str | None], tuple[float | None, float | None]]:
+    """Give what a test states: its result and its main drive.
+
+    Parameters
+    ----------
+    test : pd.Series
+        A test of the borehole, with the columns of :func:`_spt_table`.
+
+    Returns
+    -------
+    tuple[tuple[int | None, str | None], tuple[float | None, float | None]]
+        The N value and the refusal that the database gives the test (see
+        :func:`geotech_extract.borehole.counts.reconcile`, of the cells as
+        the result of the borehole holds them), and the blows and the length
+        of the main drive that its increments give; each pair all None where
+        the test states nothing of it.
+    """
+    blows = _number_or_none(test.get("main_drive_blows"))
+    count = counts.reconcile(
+        _cell_as_written(test.get("ISPT_MAIN")),
+        _cell_as_written(test.get("ISPT_NVAL")),
+        _cell_as_written(test.get("ISPT_REP")),
+        _cell_as_written(test.get("outcome")),
+        None if blows is None else int(blows),
+    )
+    return (count.n_value, count.refusal), (
+        blows,
+        _number_or_none(test.get("main_drive_penetration_mm")),
+    )
+
+
+def _each_test_once(spt_table: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """Keep one row of a test that the file writes as several rows.
+
+    Some files write one test as two rows at one hole and one depth: a
+    whole row (the blows by increment, the totals, the result reported
+    with its N value) and a remnant (the same N value, the reported result
+    cut short), the depth ``6.00`` in one and ``6`` in the other.
+
+    Parameters
+    ----------
+    spt_table : pd.DataFrame
+        The tests of the record's borehole, with the columns of
+        :func:`_spt_table`.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, int]
+        The tests, in their order, where those of one place agree, one of
+        them alone. A place is the tests of one hole (a row whose hole is
+        empty is of no hole the file names) at one depth, read as the
+        number it is stored as; a test without a depth is in no place. The
+        tests of a place agree where the results that they state (the N
+        value and the refusal, see :func:`_what_it_states`) are one, and so
+        are the main drives that they state. The one kept states the most:
+        a main drive, before a result alone, before nothing; of equals the
+        first. No cell of one row goes into another's test. The tests of a
+        place that do not agree are each kept. Then how many rows were left
+        out.
+    """
+    location = location_column(spt_table)
+    places: dict[tuple[str, float], list[int]] = {}
+    for at, (_label, test) in enumerate(spt_table.iterrows()):
+        depth = _depth(test.get("Depth"))
+        if depth is None or not math.isfinite(depth):
+            continue
+        hole = "" if location is None else _hole(test.get(location))
+        places.setdefault((hole, depth), []).append(at)
+    nothing = (None, None)
+    left_out: set[int] = set()
+    for rows in places.values():
+        if len(rows) < 2:
+            continue
+        stated = [_what_it_states(spt_table.iloc[at]) for at in rows]
+        results = {result for result, _drive in stated if result != nothing}
+        drives = {drive for _result, drive in stated if drive != nothing}
+        if len(results) > 1 or len(drives) > 1:
+            continue
+        # A main drive first, then a result alone, then nothing; of equals
+        # the first row.
+        ranks = [
+            0 if drive != nothing else 1 if result != nothing else 2
+            for result, drive in stated
+        ]
+        kept = ranks.index(min(ranks))
+        left_out.update(at for place, at in enumerate(rows) if place != kept)
+    if not left_out:
+        return spt_table, 0
+    stays = [at not in left_out for at in range(len(spt_table))]
+    return spt_table[stays].copy(), len(left_out)
 
 
 def _geology(
