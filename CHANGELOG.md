@@ -1994,12 +1994,15 @@ Changes that alter what the package produces or how it is used.
     the curated database states the depth, without judging it against the
     trace; a reading at the predrill depth is kept, the two depths compared
     to the nearest millimetre, so that a reading stored a hair above it
-    (1.599999 m for 1.6 m) counts as at it. The profile then begins
-    at the first reading at or below it, under the limit on a profile's
-    start; a predrill depth below the whole trace leaves no reading and no
-    estimate. `vs30_input.readings_above_predrill` counts the readings so
-    left out, which `readings_left_out` counts too, and the run says in how
-    many soundings it left some out. The file of estimates is of version 2
+    (1.599999 m for 1.6 m) counts as at it. A profile can then begin no
+    higher than the first reading at or below the predrill depth (a
+    correlation that has no velocity at that reading begins below it);
+    where that reading lies below the limit on a profile's start (3 m by
+    default; `max_profile_start_m`), the estimates are withheld. A predrill
+    depth below the whole trace leaves no reading and no estimate.
+    `vs30_input.readings_above_predrill` counts the readings so left out,
+    which `readings_left_out` counts too, and the run says in how many
+    soundings it left some out. The file of estimates is of version 2
     of its shape; `gex combine --with-vs30` refuses one of version 1 (run
     `gex vs30` again).
 - `gex sync baseline <workspace> --mirror <folder> [--other-names <file>]

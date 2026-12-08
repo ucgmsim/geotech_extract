@@ -424,11 +424,11 @@ def soundings_of(
     assumed depth of the water and the predrill depth of ``cpt``, as the
     database holds them; the NLM 2025 depth of the water at its record,
     from the site context; and whether its water was not met, by departure
-    D2 (see the module). A finding's sheet is the
-    sounding's when it is the sheet's name as the database stores a
-    sounding's (``db.soundings.as_stored``: each hyphen an underscore),
-    a file without sheets matching a file without sheets. The ids are read
-    some hundreds at a time, each kind of row in one query.
+    D2 (see the module). A finding's sheet is the sounding's when it is the
+    sheet's name as the database stores a sounding's
+    (``db.soundings.as_stored``: each hyphen an underscore), a file without
+    sheets matching a file without sheets. The ids are read some hundreds
+    at a time, each kind of row in one query.
 
     Parameters
     ----------

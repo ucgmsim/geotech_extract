@@ -386,10 +386,12 @@ _VS30_INPUT = Table(
             "predrill depth (1.599999 m for 1.6 m) counts as at it; the reading "
             "keeps the depth stored. The predrill depth is taken as "
             "the curated database holds it, and not judged against the trace, even "
-            "where the trace reads firm ground above it. The profile then begins at "
-            "the first reading at or below it, and the limit on where a profile "
-            "starts (max_profile_start_m of vs30_run) acts on it as on any profile "
-            "that starts deep; where the predrill depth lies below the whole trace no "
+            "where the trace reads firm ground above it. A profile can then begin no "
+            "higher than the first reading at or below the predrill depth (a "
+            "correlation that has no velocity at that reading begins below it); "
+            "where that reading lies below the limit on where a profile starts "
+            "(max_profile_start_m of vs30_run, 3 m by default), the estimates are "
+            "withheld. Where the predrill depth lies below the whole trace no "
             "reading is left, and the sounding has no estimate. 0 where the "
             "sounding has no predrill depth above 0, or no reading above it.",
         ),

@@ -68,7 +68,10 @@ class ConeState:
     effective_stress_kpa : np.ndarray
         The effective vertical stress.
     readings_left_out : int
-        How many readings of the trace were not kept.
+        How many of the readings given to ``cone_state`` were not kept. The
+        estimate of a sounding (``estimate.estimates_of_a_sounding``) counts
+        the sounding's readings left out itself, those above its predrill
+        depth among them, and gives ``cone_state`` only the readings kept.
     readings_with_default_unit_weight : int
         How many of the readings kept were given the default unit weight
         (1.9 times that of water) because the equation of Robertson and

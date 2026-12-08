@@ -1668,13 +1668,16 @@ Depths are compared to the nearest millimetre, so that a reading stored a
 hair above the predrill depth (1.599999 m for 1.6 m) counts as at it and is
 kept, with the depth stored. The predrill depth is taken as the curated
 database states it, and is not judged against the trace, even where the
-trace reads firm ground above it. The profile then begins at the first reading at or below the predrill depth,
-and so falls under the limit on a profile's start as any profile does:
-where that reading lies below 3 m, the sounding's estimates are withheld.
-Where the predrill depth lies below the whole trace, no reading is left and
-the sounding has no estimate. `vs30_input.readings_above_predrill` counts
-the readings left out so, which `readings_left_out` counts too, and the run
-says in how many soundings it left some out.
+trace reads firm ground above it. A profile can then begin no higher than
+the first reading at or below the predrill depth (a correlation that has no
+velocity at that reading begins below it), and so falls under the limit on
+a profile's start as any profile does: where that reading lies below the
+limit (3 m by default; `max_profile_start_m`), the sounding's estimates are
+withheld. Where the predrill depth lies below the whole trace, no reading
+is left and the sounding has no estimate.
+`vs30_input.readings_above_predrill` counts the readings left out so, which
+`readings_left_out` counts too, and the run says in how many soundings it
+left some out.
 
 An SPT test with an N of 0, whose sampler sank under its own weight with no
 blow, takes the model of Kwak et al. (2015) for that case where the soil
