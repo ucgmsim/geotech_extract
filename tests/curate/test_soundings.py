@@ -813,3 +813,55 @@ def test_a_sheet_of_values_of_a_file_whose_only_sounding_is_rejected() -> None:
     assert state.values_of(header)["predrill_depth_m"] == 0.0
     assert (_held(state, 2), _held(state, 3)) == ({}, {})
     assert header in state.sheets_of(A)
+
+
+def test_sheets_of_values_tied_to_rejected_soundings_are_weighed_together() -> None:
+    """``CPT1`` and ``CPT2`` are rejected; ``CPT1 Header`` and ``CPT2 Header`` tie to
+    them. Each takes the path of the sheets of values of a file whose only sounding is
+    rejected: the one cluster of the sheets of values of its file, no cluster of its
+    own nor its sounding's. The two are weighed together: one is left, holding the
+    level chosen, the report's row of the level names no sounding, and ``CPT3`` and
+    ``CPT4``, which stand, take neither level."""
+    first = a_sheet(
+        A, "a.xls", "CPT1 Header", measured_gwl_m=0.7, measured_gwl_kind="measured"
+    )
+    second = a_sheet(
+        A, "a.xls", "CPT2 Header", measured_gwl_m=0.9, measured_gwl_kind="measured"
+    )
+    state = State(
+        a_picture(
+            [a_record(A)],
+            [
+                a_sheet(A, "a.xls", "CPT1", 1),
+                first,
+                a_sheet(A, "a.xls", "CPT2", 2),
+                second,
+                a_sheet(A, "a.xls", "CPT3", 3),
+                a_sheet(A, "a.xls", "CPT4", 4),
+            ],
+        )
+    )
+    for rejected in (1, 2):
+        state.reject((CPT, rejected), "constant column", {})
+
+    soundings.consolidate(
+        state,
+        Traces(
+            {
+                1: trace(DEPTHS),
+                2: trace(DEPTHS, 2.0),
+                3: trace(DEPTHS, 3.0),
+                4: trace(DEPTHS, 4.0),
+            }
+        ),
+        SETTINGS,
+    )
+
+    left = [sheet for sheet in state.sheets_of(A) if sheet.cpt_id is None]
+    assert left == [first]
+    assert state.values_of(first)["measured_gwl_m"] == 0.7
+    assert (_held(state, 3), _held(state, 4)) == ({}, {})
+    assert [
+        (row["column"], row["values"], row["cpt_id"], row["kept"])
+        for row in values.standing_rows(state, state.conflicts)
+    ] == [("measured_gwl_m", "0.7; 0.9", None, 0.7)]
