@@ -539,14 +539,22 @@ def _stating_a_reason(name: str | None) -> Sheet:
         (["CPTU001", "CPTU002"], "Bore Log"),
         (["CPTU001", "CPTU002"], "Header"),
         (["CPTU001", "CPTU002"], "General"),
+        # In the next four, a sounding of another label comes first, so that a
+        # tie to one of the others does not land on the first of the file.
         # Several soundings hold its name.
         (
-            ["HN22_0012 (B3_01)", "HN22_0012 (B3_03)", "HN22_0012 (B3_06)"],
+            [
+                "CPTU001",
+                "HN22_0012 (B3_01)",
+                "HN22_0012 (B3_03)",
+                "HN22_0012 (B3_06)",
+            ],
             "HN22_0012 Header",
         ),
         # A label of no sounding of the file.
         (
             [
+                "CPTU001",
                 "HN22_0008_01",
                 "HN22_0008_02",
                 "HN22_0008_03",
@@ -556,7 +564,10 @@ def _stating_a_reason(name: str | None) -> Sheet:
             "HN22_0007_01 Header",
         ),
         # A letter that no sounding has after the number.
-        (["CPTU002", "CPTU002B", "CPTU002D"], "Cone Zero 2C"),
+        (["CPTU001", "CPTU002", "CPTU002B", "CPTU002D"], "Cone Zero 2C"),
+        # Two soundings leave what its name leaves: not tied, though one other
+        # leaves that and more.
+        (["CPTU001", "CPTU002", "CPTU002 Final", "Data 2"], "CPTU002 Header"),
         # No name.
         (["CPT1", "CPT2"], None),
         # Excel's own name of a sheet: read as a label, it would tie to CPT2.
