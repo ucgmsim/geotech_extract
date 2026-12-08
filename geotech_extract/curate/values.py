@@ -19,7 +19,7 @@ import numpy as np
 
 from geotech_extract.cpt import supplemental, supplemental_choice
 from geotech_extract.cpt import supplemental_labels as labels
-from geotech_extract.curate import predrill
+from geotech_extract.curate import predrill, ties
 from geotech_extract.curate.picture import Sheet, SheetKey, sheet_order
 from geotech_extract.curate.state import CPT, State
 
@@ -767,17 +767,18 @@ def predrill_by_the_trace(
     The reader chose a sheet's value among its own findings with no trace:
     a depth before a 0. Where a sheet states more than one value, curation
     ranks them by a trace (:func:`geotech_extract.curate.predrill.rank_by`):
-    the sheet's own; for a sheet of values, that of the first sounding of
-    its file, else that of its record's only sounding. A sheet with no
-    trace to judge by keeps the reader's choice. Where the choice differs,
-    the sheet holds it from now on, as stated by itself, and the change is
-    recorded with the values the sheet states (``state.conflicts``).
+    the sheet's own; for a sheet of values, that of the sounding of its file
+    it is weighed with (:func:`geotech_extract.curate.ties.weighed_with`: the
+    one its name ties it to, else the first of its file), else that of its
+    record's only sounding. A sheet with no trace to judge by keeps the
+    reader's choice. Where the choice differs, the sheet holds it from now
+    on, as stated by itself, and the change is recorded with the values the
+    sheet states (``state.conflicts``).
     """
-    first_of_file: dict[tuple[int, str], int] = {}
+    weighed_with = ties.weighed_with(state.picture.sheets)
     traced: dict[int, list[int]] = {}
     for sheet in state.picture.sheets:
         if sheet.cpt_id is not None:
-            first_of_file.setdefault((sheet.record_id, sheet.source_file), sheet.cpt_id)
             traced.setdefault(sheet.record_id, []).append(sheet.cpt_id)
     for sheet in state.picture.sheets:
         findings = found.get(sheet.key, ())
@@ -785,8 +786,8 @@ def predrill_by_the_trace(
         if len(stated) < 2:
             continue
         judged_by = sheet.cpt_id
-        if judged_by is None:
-            judged_by = first_of_file.get((sheet.record_id, sheet.source_file))
+        if judged_by is None and sheet.key in weighed_with:
+            judged_by = weighed_with[sheet.key].cpt_id
         if judged_by is None and len(traced.get(sheet.record_id, ())) == 1:
             judged_by = traced[sheet.record_id][0]
         if judged_by is None:

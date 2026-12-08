@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from itertools import combinations
 from typing import Any
 
-from geotech_extract.curate import values
+from geotech_extract.curate import ties, values
 from geotech_extract.curate.picture import Readings, Sheet
 from geotech_extract.curate.state import CPT, State
 from geotech_extract.curate.traces import (
@@ -131,9 +131,11 @@ def clusters(
     list[list[Sheet]]
         The clusters, each in the order of the source. Soundings that
         match (:func:`match`), directly or through others, are one
-        cluster. The sheets of values of a file join the cluster of the
-        first sounding of that file; those of a file without a sounding
-        are a cluster of their own.
+        cluster. A sheet of values of a file with soundings joins the
+        cluster of the sounding of its file that its name ties it to, else
+        of the first sounding of that file
+        (:func:`geotech_extract.curate.ties.weighed_with`); those of a file
+        without a sounding are a cluster of their own.
     """
     traced = [sheet for sheet in sheets if sheet.cpt_id is not None]
     group = {sheet.key: sheet.key for sheet in traced}
@@ -185,15 +187,13 @@ def clusters(
             apart=_apart(extent(one), extent(other)),
         ):
             group[top(other.key)] = top(one.key)
-    first_of_file: dict[str, Sheet] = {}
-    for sheet in traced:
-        first_of_file.setdefault(sheet.source_file, sheet)
+    weighed_with = ties.weighed_with(sheets)
     found: dict[tuple, list[Sheet]] = {}
     for sheet in sheets:
         if sheet.cpt_id is not None:
             cluster = top(sheet.key)
-        elif sheet.source_file in first_of_file:
-            cluster = top(first_of_file[sheet.source_file].key)
+        elif sheet.key in weighed_with:
+            cluster = top(weighed_with[sheet.key].key)
         else:
             cluster = ("values of", sheet.source_file)
         found.setdefault(cluster, []).append(sheet)

@@ -375,6 +375,46 @@ def test_a_sheet_of_values_is_judged_by_the_first_sounding_of_its_file(
     ]
 
 
+def test_the_row_of_a_tied_sheet_of_values_names_the_sounding_it_ties_to(
+    extracted: Extracted,
+) -> None:
+    """The header of the second sounding of the file states a 0 and a depth; both
+    traces read firm ground."""
+    twelve = extracted.record(12, latitude=-36.0)
+    first = extracted.sounding(twelve, "CPT_12.xls", "CPT1", trace(DEPTHS, 7.0))
+    second = extracted.sounding(twelve, "CPT_12.xls", "CPT2", trace(DEPTHS, 11.0))
+    for value, label in ((0.0, "pre-drill"), (1.5, "predrill")):
+        extracted.finding(
+            twelve,
+            "CPT_12.xls",
+            "CPT2 Header",
+            "predrill depth",
+            value,
+            "stated",
+            label=label,
+        )
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert _query(
+        database,
+        "select cpt_id, predrill_depth_m from cpt"
+        f" where record_id = {twelve} order by cpt_id",
+    ) == [(first, None), (second, 0.0)]
+    assert [
+        (row["cpt_id"], row["sheets"], row["kept"], row["why"])
+        for row in _report_rows(extracted)
+    ] == [
+        (
+            str(second),
+            "0.0 in CPT_12.xls / CPT2 Header; 1.5 in CPT_12.xls / CPT2 Header",
+            "0.0",
+            FIRM_GROUND_ABOVE,
+        )
+    ]
+
+
 def test_a_sheet_of_values_that_gives_no_sounding_its_value_names_none(
     extracted: Extracted,
 ) -> None:

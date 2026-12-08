@@ -1872,9 +1872,12 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "with its sheet, the one kept and why. Then a sounding takes a "
             "value it states none of only from copies of itself, and in a "
             "record of one sounding from the record's sheets of values; never "
-            "from another sounding of its record. The sheets of values of a "
-            "file are weighed with the first sounding of that file, also where "
-            "the file holds others: that is an open question.",
+            "from another sounding of its record. A sheet of values of a file "
+            "is weighed with the sounding of that file that its name ties it "
+            "to (the one whose sheet's name, less its generic words and with "
+            "its labels read as their numbers and letters, leaves the same, "
+            "else the only one whose name leaves that and more), else with the "
+            "first sounding of the file; the README gives the rule.",
             AGS_AND_PDF_OF_ONE_BOREHOLE: "The AGS file and the PDF of one "
             "record are readings of the same borehole.",
             SAME_TEST_IN_A_MERGED_RECORD: "The reading is of a record that "

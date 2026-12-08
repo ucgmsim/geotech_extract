@@ -383,3 +383,294 @@ def test_the_sounding_that_stands_takes_the_values_of_its_cluster() -> None:
         "predrill_depth_m": (1.2, (A, "a.xls", "Header")),
         "cone_area_ratio": (0.8, (A, "a.csv", "")),
     }
+
+
+# A sheet of values goes to the sounding its name ties to, where it ties to
+# exactly one sounding of its file; else to the first sounding of its file.
+
+
+def _from(top: float, bottom: float) -> list[float]:
+    """Depths every 0.1 m from ``top`` to ``bottom``."""
+    return [
+        round(top + 0.1 * step, 2) for step in range(round((bottom - top) / 0.1) + 1)
+    ]
+
+
+def _consolidated(sheets: list[Sheet], traces: dict[int, list[tuple]]) -> State:
+    """Consolidate one record with the choice of values that curation uses."""
+    state = State(a_picture([a_record(A)], sheets))
+    soundings.consolidate(state, Traces(traces), SETTINGS)
+    return state
+
+
+def _held(state: State, cpt_id: int) -> dict[str, object]:
+    """The values a standing sounding holds, those it holds none of left out."""
+    [sheet] = [sheet for sheet in state.sheets_of(A) if sheet.cpt_id == cpt_id]
+    return {
+        column: value
+        for column, value in state.values_of(sheet).items()
+        if value is not None
+    }
+
+
+def test_each_push_takes_the_sheet_of_values_its_name_ties_to() -> None:
+    """The second name begins with a space, so that its push is the first of the file;
+    that push begins below its predrill depth."""
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "Test(CPT02)", 1),
+            a_sheet(A, "a.xls", " Test (CPT02a)", 2),
+            a_sheet(
+                A, "a.xls", "General (CPT02)", measured_gwl_m=1.1,
+                measured_gwl_kind="measured", predrill_depth_m=0.0,
+            ),
+            a_sheet(
+                A, "a.xls", "General (CPT02a)", measured_gwl_m=1.1,
+                measured_gwl_kind="measured", predrill_depth_m=5.2,
+            ),
+        ],
+        {1: trace(DEPTHS), 2: trace(_from(5.3, 9.0))},
+    )  # fmt: skip
+
+    level = {"measured_gwl_m": 1.1, "measured_gwl_kind": "measured"}
+    assert _held(state, 1) == {**level, "predrill_depth_m": 0.0}
+    assert _held(state, 2) == {**level, "predrill_depth_m": 5.2}
+
+
+def test_an_equal_name_is_taken_before_one_that_holds_it() -> None:
+    """``402 Header`` ties to ``402 Data``, not also to ``402 B Data``, which sorts
+    first; the lower push gets no level of the upper one's sheet."""
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "402 Data", 1),
+            a_sheet(A, "a.xls", "402 B Data", 2),
+            a_sheet(
+                A, "a.xls", "402 Header", measured_gwl_m=0.7,
+                measured_gwl_kind="measured", predrill_depth_m=1.5,
+            ),
+            a_sheet(
+                A, "a.xls", "402 B Header", predrill_depth_m=7.5,
+                termination_class="target depth", termination_as_written="Target",
+            ),
+        ],
+        {1: trace(_from(1.6, 7.0)), 2: trace(_from(7.6, 12.0))},
+    )  # fmt: skip
+
+    assert _held(state, 1) == {
+        "measured_gwl_m": 0.7,
+        "measured_gwl_kind": "measured",
+        "predrill_depth_m": 1.5,
+    }
+    assert _held(state, 2) == {
+        "predrill_depth_m": 7.5,
+        "termination_class": "target depth",
+        "termination_as_written": "Target",
+    }
+
+
+def test_numbered_sheets_of_values_go_to_their_numbered_pushes() -> None:
+    """``General`` ties to nothing and goes to the first push, ``Test``."""
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "Test", 1),
+            a_sheet(A, "a.xls", "Test (2)", 2),
+            a_sheet(A, "a.xls", "Test (3)", 3),
+            a_sheet(A, "a.xls", "General", predrill_depth_m=4.0),
+            a_sheet(A, "a.xls", "General (2)", predrill_depth_m=9.0),
+            a_sheet(A, "a.xls", "General (3)", predrill_depth_m=13.0),
+        ],
+        {
+            1: trace(_from(4.1, 8.0)),
+            2: trace(_from(9.1, 12.0)),
+            3: trace(_from(13.1, 16.0)),
+        },
+    )
+
+    assert [_held(state, cpt_id) for cpt_id in (1, 2, 3)] == [
+        {"predrill_depth_m": 4.0},
+        {"predrill_depth_m": 9.0},
+        {"predrill_depth_m": 13.0},
+    ]
+
+
+def test_the_first_push_keeps_only_what_the_sheet_of_no_label_states() -> None:
+    """``CPT_Details (3A)`` is of ``CPT_03A``; ``CPT_Details`` names no push."""
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "CPT_03", 1),
+            a_sheet(A, "a.xls", "CPT_03A", 2),
+            a_sheet(A, "a.xls", "CPT_Details", cone_area_ratio=0.8),
+            a_sheet(
+                A, "a.xls", "CPT_Details (3A)", predrill_depth_m=3.6,
+                assumed_gwl_m=4.92, assumed_gwl_kind="estimated",
+            ),
+        ],
+        {1: trace(_from(0.1, 1.0)), 2: trace(_from(3.7, 8.0))},
+    )  # fmt: skip
+
+    assert _held(state, 1) == {"cone_area_ratio": 0.8}
+    assert _held(state, 2) == {
+        "predrill_depth_m": 3.6,
+        "assumed_gwl_m": 4.92,
+        "assumed_gwl_kind": "estimated",
+    }
+
+
+REASON = {"termination_class": "tip resistance", "termination_as_written": "Refusal"}
+"""What a sheet of values of these tests states: a reason, with its words."""
+
+
+def _stating_a_reason(name: str | None) -> Sheet:
+    """A sheet of values of ``a.xls`` that states ``REASON``."""
+    return a_sheet(
+        A,
+        "a.xls",
+        name,
+        termination_class="tip resistance",
+        termination_as_written="Refusal",
+    )
+
+
+@pytest.mark.parametrize(
+    ("traced", "of_values"),
+    [
+        # A generic name.
+        (["CPTU001", "CPTU002"], "Bore Log"),
+        (["CPTU001", "CPTU002"], "Header"),
+        (["CPTU001", "CPTU002"], "General"),
+        # Several soundings hold its name.
+        (
+            ["HN22_0012 (B3_01)", "HN22_0012 (B3_03)", "HN22_0012 (B3_06)"],
+            "HN22_0012 Header",
+        ),
+        # A label of no sounding of the file.
+        (
+            [
+                "HN22_0008_01",
+                "HN22_0008_02",
+                "HN22_0008_03",
+                "HN22_0008_04",
+                "HN22_0008_05",
+            ],
+            "HN22_0007_01 Header",
+        ),
+        # A letter that no sounding has after the number.
+        (["CPTU002", "CPTU002B", "CPTU002D"], "Cone Zero 2C"),
+        # No name.
+        (["CPT1", "CPT2"], None),
+        # Excel's own name of a sheet: read as a label, it would tie to CPT2.
+        (["CPT1", "CPT2"], "Sheet2"),
+    ],
+)
+def test_a_sheet_of_values_that_ties_to_no_one_sounding_goes_to_the_first(
+    traced: list[str], of_values: str | None
+) -> None:
+    state = _consolidated(
+        [
+            *(
+                a_sheet(A, "a.xls", name, cpt_id)
+                for cpt_id, name in enumerate(traced, start=1)
+            ),
+            _stating_a_reason(of_values),
+        ],
+        {cpt_id: trace(DEPTHS, float(cpt_id)) for cpt_id in range(1, len(traced) + 1)},
+    )
+
+    assert [_held(state, cpt_id) for cpt_id in range(1, len(traced) + 1)] == [
+        REASON,
+        *[{}] * (len(traced) - 1),
+    ]
+
+
+@pytest.mark.parametrize(("of_values", "tied"), [("A1 Header", 1), ("B1 Header", 2)])
+def test_a_leading_letter_that_is_no_generic_word_is_part_of_the_label(
+    of_values: str, tied: int
+) -> None:
+    """With the letters dropped, ``B1 Header`` would tie to both, and so to none."""
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "A1", 1),
+            a_sheet(A, "a.xls", "B1", 2),
+            _stating_a_reason(of_values),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 2.0)},
+    )
+
+    assert _held(state, tied) == REASON
+    assert _held(state, 3 - tied) == {}
+
+
+def test_a_sheet_of_values_ties_to_the_one_sounding_whose_name_holds_its_own() -> None:
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "CPT1", 1),
+            a_sheet(A, "a.xls", "CPT2 Final", 2),
+            _stating_a_reason("CPT2 Header"),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 2.0)},
+    )
+
+    assert (_held(state, 1), _held(state, 2)) == ({}, REASON)
+
+
+def test_a_sheet_of_values_whose_name_two_soundings_hold_goes_to_the_first() -> None:
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "CPT1", 1),
+            a_sheet(A, "a.xls", "CPT2 Final", 2),
+            a_sheet(A, "a.xls", "CPT2 Corrected", 3),
+            _stating_a_reason("CPT2 Header"),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 2.0), 3: trace(DEPTHS, 3.0)},
+    )
+
+    assert [_held(state, cpt_id) for cpt_id in (1, 2, 3)] == [REASON, {}, {}]
+
+
+def test_a_sheet_of_values_never_ties_to_a_sounding_of_another_file() -> None:
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "CPT1", 1),
+            a_sheet(A, "a.xls", "CPT3", 2),
+            _stating_a_reason("CPT2 Header"),
+            a_sheet(A, "b.xls", "CPT2", 3),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 2.0), 3: trace(DEPTHS, 3.0)},
+    )
+
+    assert [_held(state, cpt_id) for cpt_id in (1, 2, 3)] == [REASON, {}, {}]
+
+
+def test_a_sheet_of_values_never_ties_to_a_sounding_of_another_record() -> None:
+    """Two records with a file of one name: the clusters of the sheets of both."""
+    sheets = [
+        a_sheet(A, "a.xls", "CPT1", 1),
+        _stating_a_reason("CPT2 Header"),
+        a_sheet(A, "a.xls", "CPT3", 2),
+        a_sheet(A + 1, "a.xls", "CPT2", 3),
+    ]
+    traces = Traces({1: trace(DEPTHS), 2: trace(DEPTHS, 2.0), 3: trace(DEPTHS, 3.0)})
+
+    found = soundings.clusters(sheets, traces, 0.05, 0.05)
+
+    assert [[sheet.key for sheet in cluster] for cluster in found] == [
+        [sheets[0].key, sheets[1].key],
+        [sheets[2].key],
+        [sheets[3].key],
+    ]
+
+
+def test_a_tied_sheet_of_values_goes_where_its_sounding_is_folded() -> None:
+    """The workbook's CPT2 is folded into its text export, which has the pore pressure."""
+    state = _consolidated(
+        [
+            a_sheet(A, "a.xls", "CPT1", 1),
+            a_sheet(A, "a.xls", "CPT2", 2),
+            _stating_a_reason("CPT2 Header"),
+            a_sheet(A, "CPT2.csv", None, 3),
+        ],
+        {1: trace(DEPTHS), 2: trace(DEPTHS, 2.0, u=None), 3: trace(DEPTHS, 2.0)},
+    )
+
+    assert state.folded["cpt", 2].into == 3
+    assert (_held(state, 1), _held(state, 3)) == ({}, REASON)

@@ -206,3 +206,25 @@ def test_a_sheet_of_values_is_judged_by_the_only_sounding_of_its_record() -> Non
 
     assert kept == 0.0
     assert [(row["cpt_id"], row["kept"]) for row in state.conflicts] == [(None, 0.0)]
+
+
+def test_a_tied_sheet_of_values_is_judged_by_the_trace_of_the_sounding_it_ties_to() -> (
+    None
+):
+    """The header names the second push, whose trace reads firm ground from the
+    surface. The first push of the file begins at 1.6 m: by its trace 1.5 m would
+    stand."""
+    first = a_sheet(A, "CPT_1.xls", "CPT1", 1)
+    second = a_sheet(A, "CPT_1.xls", "CPT2", 2)
+    header = a_sheet(A, "CPT_1.xls", "CPT2 Header", predrill_depth_m=1.5)
+    state = State(a_picture([a_record(A)], [first, header, second]))
+    traces = {1: _trace([(1.6, 2.0), (2.0, 2.0), (3.0, 2.0)]), 2: FIRM}
+
+    values.predrill_by_the_trace(
+        state, {header.key: [_finding(0.0), _finding(1.5)]}, traces.__getitem__
+    )
+
+    assert state.values_of(header)["predrill_depth_m"] == 0.0
+    assert [(row["cpt_id"], row["kept"], row["why"]) for row in state.conflicts] == [
+        (None, 0.0, values.by_the_trace([0.0, 1.5], FIRM))
+    ]

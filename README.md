@@ -1392,10 +1392,36 @@ its temporary names goes with the next run, which removes it at its start.
   a file without a sounding). It never takes a value of another sounding
   of its record, nor of a sheet of values left where the record holds
   several soundings: a predrill depth, a reason, a collapse depth, a level
-  and an area ratio belong to one push. But the pass within a record
-  weighs the sheets of values of a file with the first sounding of that
-  file, also where the file holds other soundings, so that such a sheet
-  gives its values to the first of them: that is an open question.
+  and an area ratio belong to one push. The pass within a record weighs a
+  sheet of values of a file that holds soundings with one sounding of that
+  file: the one its name ties it to, where it ties to exactly one, else the
+  first sounding of the file. The name is cut into tokens at every
+  character that is not a letter or a digit. A token of up to 6 letters,
+  then 1 to 4 digits, then at most one letter (`02`, `3A`, `CPTU001B`,
+  `HN22`) is a label: it counts as its letters in lower case (none where
+  they are a generic word), its number without leading zeros and its last
+  letter in lower case (`CPTU001B` gives `1b`); one led by `sheet`
+  (`Sheet2`, Excel's own name of a sheet) is dropped. Any other token is a
+  word, in lower case, dropped where it is generic; a single letter is kept
+  (`402 B Header` gives `402` and `b`). The generic words
+  (`GENERIC_WORDS` of `geotech_extract/curate/ties.py`) are `page cover
+  presentation cone zero zeroes zeros log bore general header headers cpt
+  cptu scpt scptu details detail description point data raw dileneated
+  delineated test tests with averages info information summary sheet the
+  of and for`. A sheet whose name leaves nothing ties to nothing;
+  otherwise it ties to the soundings of its file (of its record) whose
+  names leave the same, or, where none does, those whose names leave that
+  and more, and it is tied where that gives exactly one: `General (CPT02a)`
+  to `Test (CPT02a)`, `402 Header` to `402 Data` and not to `402 B Data`,
+  but `Bore Log` and `Header` to none, and `HN22_0012 Header` to none
+  beside three soundings `HN22_0012 (B3_01)`, `(B3_03)` and `(B3_06)`. A
+  tied sheet goes with its sounding where that is folded into a copy. The
+  rule reads names, not cells: a sheet of values that holds the values of
+  several soundings side by side or row by row is still read as one
+  statement and goes to one sounding, and a lower push of a hole (such as
+  `CPTU001B` beside `CPTU001`) does not take the hole's water level from
+  the sheet of the top push, nor from a sheet of the hole that names no
+  push.
   A sounding's trace contradicts a stated predrill depth where at least
   half of its readings more than 0.1 m above the depth (of those with a
   cone resistance) read more than 1 MPa, firm ground where a hole should
@@ -1403,8 +1429,9 @@ its temporary names goes with the next run, which removes it at its start.
   trace with no reading above the depth, with weak or little resistance
   above it (an open hole, loose fill), or with no cone resistance there,
   does not contradict it. A sheet that itself states a 0 and a depth is
-  judged by its own trace, and a sheet of values by the first sounding of
-  its file, else by its record's only sounding; with no trace to judge by,
+  judged by its own trace, and a sheet of values by the sounding of its
+  file it is weighed with (the one its name ties it to, else the first),
+  else by its record's only sounding; with no trace to judge by,
   a depth is taken before a 0. The rule drops no depth: a contradicted
   depth is kept where no 0 and no depth the trace does not contradict is
   stated beside it. The reader of the

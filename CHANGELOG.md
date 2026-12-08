@@ -856,8 +856,9 @@ Changes that alter what the package produces or how it is used.
   hole. A contradicted depth is kept where no 0 and no depth the trace
   does not contradict is stated beside it. A
   sheet that states a 0 and a depth itself is judged by its own trace, and
-  a sheet of values by the first sounding of its file, else by its
-  record's only sounding. The reader of the values, which has no trace,
+  a sheet of values by the sounding of its file it is weighed with (the
+  entry below on sheets of values), else by its record's only sounding.
+  The reader of the values, which has no trace,
   still takes a depth before a 0: `as_extracted.db` is as it was. On the
   build of 3 December and on this version's readings alike, 137 soundings
   change their predrill depth: 109 contradicted depths and 11 that the
@@ -871,6 +872,38 @@ Changes that alter what the package produces or how it is used.
   own values are chosen again (a row of a sheet of values names the
   sounding the sheet gives its value to), and 140 rows change the value
   kept or the reason.
+- Curation weighs a sheet of values (a sheet with no trace that states a
+  level, a predrill depth, a reason, an area ratio or a collapse depth)
+  with the sounding of its file that its name ties it to, where it ties to
+  exactly one; else with the first sounding of its file, as before. Every
+  sheet of values of a file went with the file's first sounding, so that
+  where a workbook gives each push a sheet of its own (`General (CPT02)`
+  and `General (CPT02a)`, `402 Header` and `402 B Header`), the first push
+  took the other's values and the other got none. The name is read for
+  its labels (up to 6 letters, 1 to 4 digits, at most one letter: `CPTU001B`
+  counts as `1b`, `HN22` as `hn22`) and its other words, less the generic
+  words (`GENERIC_WORDS` of `geotech_extract/curate/ties.py`, listed in
+  the README) and Excel's `Sheet2`; the sheet ties to the sounding whose
+  name leaves the same, else to the only one whose name leaves that and
+  more. A tied sheet goes with its sounding where that is folded into a
+  copy, and a predrill depth it states as a 0 and a depth is judged by
+  that sounding's trace. The cells of a sheet are not read: a sheet that
+  holds several soundings' values side by side or row by row still goes
+  to one sounding. On the build of 3 December and on this version's
+  readings alike, 53 sheets in 39 records tie to another sounding than
+  the first of their file, and the values of 42 soundings in 28 records
+  change: 37 soundings gain values they held none of (36 predrill depths,
+  7 area ratios, 4 measured and 2 assumed levels, 2 reasons; 402 Data of
+  NZGD 155215 its level of 0.7 m and predrill depth of 1.5 m) and 5 first
+  soundings lose what was another's (2 measured and 2 assumed levels, a
+  predrill depth and a reason; 402 B Data of NZGD 155215 its level). No
+  value is replaced by another. The source of one more sounding's level
+  of 1.1 m changes to the sheet that names it (NZGD 183890). In the other
+  11 records the tied sheet states what its sounding already held, or its
+  sounding is a copy folded into the first. No merge, fold or standing
+  test changes. `reports/curation/value_conflicts.csv` loses 26 rows, in
+  those records, where the first sounding weighed the sheets of two
+  pushes.
 - `reports/curation/value_conflicts.csv` lists every value that copies of
   one sounding state differently, where one of them is kept: among the
   copies within a record and the other sheets of the sounding's file, the
