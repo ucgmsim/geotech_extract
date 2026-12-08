@@ -903,15 +903,16 @@ Changes that alter what the package produces or how it is used.
 - Curation weighs a sheet of values (a sheet with no trace that states a
   level, a predrill depth, a reason, an area ratio or a collapse depth)
   with the sounding of its file that its name ties it to, where it ties to
-  exactly one; else with the first sounding of its file, as before. Every
-  sheet of values of a file went with the file's first sounding, so that
-  where a workbook gives each push a sheet of its own (`General (CPT02)`
-  and `General (CPT02a)`, `402 Header` and `402 B Header`), the first push
-  took the other's values and the other got none. The name is read for
-  its labels (up to 6 letters, 1 to 4 digits, at most one letter: `CPTU001B`
-  counts as `1b`, `HN22` as `hn22`) and its other words, less the generic
-  words (`GENERIC_WORDS` of `geotech_extract/curate/ties.py`, listed in
-  the README) and Excel's `Sheet2`; the sheet ties to the sounding whose
+  exactly one; else with the first sounding of its file that stands, as
+  before. Every sheet of values of a file went with the file's first
+  sounding, so that where a workbook gives each push a sheet of its own
+  (`General (CPT02)` and `General (CPT02a)`, `402 Header` and `402 B
+  Header`), the first push took the other's values and the other got
+  none. The name is read for its labels (up to 6 letters, 1 to 4 digits,
+  at most one letter: `CPTU001B` counts as `1b`, `HN22` as `hn22`) and its
+  other words, less the generic words (`GENERIC_WORDS` of
+  `geotech_extract/curate/ties.py`, listed in the README) and Excel's
+  `Sheet2`; the sheet ties to the sounding whose
   name leaves the same, else to the only one whose name leaves that and
   more. A tied sheet goes with its sounding where that is folded into a
   copy, and a predrill depth it states as a 0 and a depth is judged by
@@ -946,9 +947,10 @@ Changes that alter what the package produces or how it is used.
   that ties to none, and its first sounding stands.
 - `reports/curation/value_conflicts.csv` lists every value that copies of
   one sounding state differently, where one of them is kept: among the
-  copies within a record and the other sheets of the sounding's file, the
-  value chosen for the sounding; between a sounding and the copy of a
-  merged record folded into it, the sounding's own value, which it keeps.
+  copies within a record and the sheets of values weighed with the
+  sounding, the value chosen for the sounding; between a sounding and the
+  copy of a merged record folded into it, the sounding's own value, which
+  it keeps.
   It listed only the values that the sheets of a record still state
   differently after the copies were folded. Four columns are added:
   `cpt_id` (the sounding; empty for the sheets of a record), `sheets` (each

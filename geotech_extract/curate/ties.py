@@ -6,8 +6,11 @@ an area ratio or a collapse depth). Where a file gives each sounding a sheet
 of values of its own (``General (CPT02)`` beside ``Test(CPT02)``, ``402 B
 Header`` beside ``402 B Data``), the name says which sounding the sheet is
 of. A sheet of values is weighed with the sounding its name ties it to,
-where it ties to exactly one sounding of its file; else with the first
-sounding of its file.
+where it ties to exactly one sounding of its file, whether that sounding
+stands or the quality filter rejected it; else with the first sounding of
+its file that stands, and where none stands, with the first. A sheet tied
+to a sounding that does not stand is so weighed with no sounding that
+stands, as are the sheets of a file none of whose soundings stands.
 """
 
 import re
@@ -33,7 +36,7 @@ more sheets with a trace and a sheet of values (the misspelt ``dileneated`` in
 words that name nothing (``info``,
 ``information``, ``summary``, ``the``, ``of``, ``and``, ``for``). A generic
 word that is missing leaves a sheet untied, which weighs it with the first
-sounding of its file, as before: the safe side."""
+sounding of its file that stands, as before: the safe side."""
 
 _TOKEN_BREAK = re.compile(r"[^A-Za-z0-9]+")
 # A label: up to 6 letters, 1 to 4 digits, at most one letter (``02``,

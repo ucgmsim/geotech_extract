@@ -5,6 +5,14 @@ Every sheet of every file of a CPT record is read
 values of each sheet, which the database takes; every finding; the values
 chosen for each record from the findings of all its files; and the cells
 that hold a word of the values and were not understood.
+
+The values chosen for a record are the reader's choice for the record as a
+whole, made before curation and without the trace. Curation judges a
+sounding's predrill depth by its trace and gives a sheet of values to the
+sounding its name ties it to: the database can hold another predrill depth
+than the record's, and gives each sounding of a record its own values.
+Nothing reads the file of the records afterwards; the values to use are
+those of the database, by sounding.
 """
 
 import csv
@@ -101,7 +109,8 @@ def extract_supplemental_values(
         Where to write every finding, with ``FINDING_COLUMNS``.
     record_values_path : Path
         Where to write the values chosen for each record from the findings
-        of all its files, with ``RECORD_COLUMNS``.
+        of all its files, with ``RECORD_COLUMNS``: the reader's choice for
+        the record as a whole, before curation (see the module's notes).
     unread_path : Path
         Where to write the cells that hold a word of the values and were not
         understood, counted, with ``UNREAD_COLUMNS``.

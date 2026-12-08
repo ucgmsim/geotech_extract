@@ -330,7 +330,14 @@ the same workspace) writes four files in `results/supplemental_values/`:
   the field holds before anything is entered`).
 - `supplemental_values.csv`: one row for each CPT record with the value
   chosen for it of each quantity, its kind, the file it is from, the cell
-  as written and how many distinct values its files hold.
+  as written and how many distinct values its files hold. The choice is the
+  reader's, for the record as a whole among all its files and sheets, made
+  before curation: no predrill depth is judged by a sounding's trace, and
+  no sheet of values goes to the sounding its name ties it to. So it can
+  give a predrill depth that the database holds for no sounding of the
+  record, and one value where the database gives each sounding of the
+  record its own; nothing reads it afterwards, and the values to use are
+  those of the database, by sounding.
 - `supplemental_unread.csv`: the cells that hold a word of these values and
   were not read, with numbers written as `#`, counted by records and with
   examples.

@@ -879,14 +879,16 @@ def record_wide(
     After the passes a record can hold a sounding beside a copy of it that
     reaches deeper (neither is folded into the other), and sheets of values
     that were left: those of a file without a sounding, its own or of a
-    record merged into it. A value that one of them states never reached
-    the others. Here a sounding takes a value it holds none of, with its
-    kind or its words as :func:`among` chooses them, where the sheets that
-    hold one agree on it: in a record with one sounding, from the record's
-    sheets of values; in a record with several, from the copies of it that
-    stand beside it, never from another sounding of the record, nor from a
-    sheet of values, which could be of any of them. What a sheet states is
-    never replaced.
+    record merged into it; those of a file whose soundings were all
+    rejected; and those tied to a sounding that does not stand
+    (:func:`geotech_extract.curate.ties.weighed_with`). A value that one of
+    them states never reached the others. Here a sounding takes a value it
+    holds none of, with its kind or its words as :func:`among` chooses
+    them, where the sheets that hold one agree on it: in a record with one
+    sounding, from the record's sheets of values; in a record with several,
+    from the copies of it that stand beside it, never from another sounding
+    of the record, nor from a sheet of values, which could be of any of
+    them. What a sheet states is never replaced.
     """
     for record_id in state.picture.records:
         sheets = state.sheets_of(record_id)

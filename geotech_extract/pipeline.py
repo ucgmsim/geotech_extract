@@ -291,6 +291,13 @@ class Layout:
     def supplemental_record_values(self) -> Path:
         """The values chosen for each CPT record from all its files.
 
+        The choice is the reader's, for the record as a whole, made before
+        curation and without the trace: it can give a predrill depth that
+        the database holds for no sounding of the record, and one value
+        where the database gives each sounding its own. Nothing reads it
+        afterwards; the values to use are those of the database, by
+        sounding.
+
         Returns
         -------
         Path
