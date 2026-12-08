@@ -13,7 +13,7 @@ from itertools import combinations
 from typing import Any
 
 from geotech_extract.curate import ties, values
-from geotech_extract.curate.picture import Readings, Sheet
+from geotech_extract.curate.picture import Readings, Sheet, SheetKey
 from geotech_extract.curate.state import CPT, State
 from geotech_extract.curate.traces import (
     CPT_ROUNDED,
@@ -111,7 +111,11 @@ def _apart(extent: tuple[float, float], other_extent: tuple[float, float]) -> bo
 
 
 def clusters(
-    sheets: Sequence[Sheet], readings: Readings, score_max: float, step: float
+    sheets: Sequence[Sheet],
+    readings: Readings,
+    score_max: float,
+    step: float,
+    weighed_with: Mapping[SheetKey, Sheet],
 ) -> list[list[Sheet]]:
     """Put the sheets of one record into clusters of copies.
 
@@ -125,17 +129,22 @@ def clusters(
         The score below which two traces are near-identical.
     step : float
         The step of the grid of depths on which two traces are compared.
+    weighed_with : Mapping[SheetKey, Sheet]
+        The sounding each sheet of values is weighed with
+        (:func:`geotech_extract.curate.ties.weighed_with`).
 
     Returns
     -------
     list[list[Sheet]]
         The clusters, each in the order of the source. Soundings that
         match (:func:`match`), directly or through others, are one
-        cluster. A sheet of values of a file with soundings joins the
-        cluster of the sounding of its file that its name ties it to, else
-        of the first sounding of that file
-        (:func:`geotech_extract.curate.ties.weighed_with`); those of a file
-        without a sounding are a cluster of their own.
+        cluster. A sheet of values joins the cluster of the sounding it is
+        weighed with, where that is among ``sheets``: the sounding of its
+        file that its name ties it to, else the first of that file that
+        stands. The sheets of values of a file that are weighed with no
+        sounding among ``sheets`` (tied to one the quality filter rejected,
+        of a file whose soundings were all rejected, or of a file without a
+        sounding) are a cluster of their own.
     """
     traced = [sheet for sheet in sheets if sheet.cpt_id is not None]
     group = {sheet.key: sheet.key for sheet in traced}
@@ -187,12 +196,11 @@ def clusters(
             apart=_apart(extent(one), extent(other)),
         ):
             group[top(other.key)] = top(one.key)
-    weighed_with = ties.weighed_with(sheets)
     found: dict[tuple, list[Sheet]] = {}
     for sheet in sheets:
         if sheet.cpt_id is not None:
             cluster = top(sheet.key)
-        elif sheet.key in weighed_with:
+        elif sheet.key in weighed_with and weighed_with[sheet.key].key in group:
             cluster = top(weighed_with[sheet.key].key)
         else:
             cluster = ("values of", sheet.source_file)
@@ -291,11 +299,12 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
     """
     score_max = settings["near_identical"]["trace_score_max"]
     step = settings["near_identical"]["trace_resample_step_m"]
+    weighed_with = ties.weighed_with(state)
     for record in list(state.picture.records.values()):
         sheets = state.sheets_of(record.record_id)
         if len(sheets) < 2:
             continue
-        for cluster in clusters(sheets, readings, score_max, step):
+        for cluster in clusters(sheets, readings, score_max, step, weighed_with):
             if len(cluster) < 2:
                 continue
             stands = standing(cluster, readings)

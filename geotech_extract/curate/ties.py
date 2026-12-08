@@ -11,9 +11,10 @@ sounding of its file.
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 
 from geotech_extract.curate.picture import Sheet, SheetKey
+from geotech_extract.curate.state import CPT, State
 
 GENERIC_WORDS = frozenset(
     {
@@ -110,31 +111,48 @@ def tied_to(name: str | None, traced: Iterable[Sheet]) -> Sheet | None:
     return found[0] if len(found) == 1 else None
 
 
-def weighed_with(sheets: Sequence[Sheet]) -> dict[SheetKey, Sheet]:
+def weighed_with(state: State) -> dict[SheetKey, Sheet]:
     """Give the sounding each sheet of values is weighed with.
+
+    Both places that weigh a sheet of values with a sounding (the pass
+    within a record, :func:`geotech_extract.curate.soundings.clusters`, and
+    the choice of a predrill depth by a trace,
+    :func:`geotech_extract.curate.values.predrill_by_the_trace`) take it
+    from here, after the quality filter and before any sounding is folded.
 
     Parameters
     ----------
-    sheets : Sequence[Sheet]
-        Sheets, in the order of the source: soundings and sheets of values.
+    state : State
+        What stands: its picture's sheets, in the order of the source, and
+        the soundings the quality filter rejected, which do not stand.
 
     Returns
     -------
     dict[SheetKey, Sheet]
         For each sheet of values whose file (of its record) holds a sheet
-        with a trace among ``sheets``: the sheet with a trace it ties to
-        (:func:`tied_to`) among those of its file, else the first of them.
-        A sheet of values of a file with no sheet with a trace is not given.
+        with a trace: the sheet with a trace of its file it ties to
+        (:func:`tied_to`) among all of them, whether it stands or not; where
+        it ties to none, the first of them that stands, else the first of
+        them. A sheet of values tied to a sounding that does not stand, or
+        of a file none of whose soundings stands, is so weighed with no
+        sounding that stands. A sheet of values of a file with no sheet with
+        a trace is not given.
     """
+    sheets = state.picture.sheets
     traced: dict[tuple[int, str], list[Sheet]] = {}
+    stands: set[SheetKey] = set()
     for sheet in sheets:
         if sheet.cpt_id is not None:
             traced.setdefault((sheet.record_id, sheet.source_file), []).append(sheet)
+            if state.standing((CPT, sheet.cpt_id)):
+                stands.add(sheet.key)
     found = {}
     for sheet in sheets:
         of_file = traced.get((sheet.record_id, sheet.source_file))
         if sheet.cpt_id is not None or of_file is None:
             continue
         tied = tied_to(sheet.source_sheet, of_file)
-        found[sheet.key] = of_file[0] if tied is None else tied
+        if tied is None:
+            tied = next((one for one in of_file if one.key in stands), of_file[0])
+        found[sheet.key] = tied
     return found

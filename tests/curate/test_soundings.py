@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 import pytest
 
-from geotech_extract.curate import soundings, values
+from geotech_extract.cpt import supplemental
+from geotech_extract.curate import soundings, ties, values
 from geotech_extract.curate.picture import Sheet
-from geotech_extract.curate.state import State
+from geotech_extract.curate.state import CPT, State
 from tests.curate.making import (
     DEPTHS,
     Traces,
@@ -650,8 +651,11 @@ def test_a_sheet_of_values_never_ties_to_a_sounding_of_another_record() -> None:
         a_sheet(A + 1, "a.xls", "CPT2", 3),
     ]
     traces = Traces({1: trace(DEPTHS), 2: trace(DEPTHS, 2.0), 3: trace(DEPTHS, 3.0)})
+    weighed_with = ties.weighed_with(
+        State(a_picture([a_record(A), a_record(A + 1)], sheets))
+    )
 
-    found = soundings.clusters(sheets, traces, 0.05, 0.05)
+    found = soundings.clusters(sheets, traces, 0.05, 0.05, weighed_with)
 
     assert [[sheet.key for sheet in cluster] for cluster in found] == [
         [sheets[0].key, sheets[1].key],
@@ -674,3 +678,127 @@ def test_a_tied_sheet_of_values_goes_where_its_sounding_is_folded() -> None:
 
     assert state.folded["cpt", 2].into == 3
     assert (_held(state, 1), _held(state, 3)) == ({}, REASON)
+
+
+# Where the quality filter rejects a sounding of the file, a sheet of values is
+# still tied over every sounding of its file; one tied to a rejected sounding is
+# weighed with no sounding that stands.
+
+
+def _predrill_found(sheet: Sheet) -> dict[tuple, list[supplemental.Finding]]:
+    """The findings of a sheet that states a predrill depth of 0 and one of 1.5 m."""
+    return {
+        sheet.key: [
+            supplemental.Finding(
+                supplemental.PREDRILL_DEPTH,
+                value,
+                "stated",
+                "predrill",
+                str(value),
+                0,
+                0,
+            )
+            for value in (0.0, 1.5)
+        ]
+    }
+
+
+def _rejected_then_curated(
+    sheets: list[Sheet],
+    traces: dict[int, list[tuple]],
+    rejected: int,
+    header: Sheet,
+) -> State:
+    """Reject a sounding as the quality filter does, then, as a run does, choose the
+    header's predrill depth again by a trace and consolidate the record."""
+    state = State(a_picture([a_record(A)], sheets))
+    state.reject((CPT, rejected), "constant column", {})
+    readings = Traces(traces)
+    values.predrill_by_the_trace(state, _predrill_found(header), readings.trace)
+    soundings.consolidate(state, readings, SETTINGS)
+    return state
+
+
+def _a_header(name: str) -> Sheet:
+    """A sheet of values that states a measured level and, as the reader chose
+    without a trace, a predrill depth of 1.5 m (beside a 0)."""
+    return a_sheet(
+        A, "a.xls", name, measured_gwl_m=0.7, measured_gwl_kind="measured",
+        predrill_depth_m=1.5,
+    )  # fmt: skip
+
+
+def test_a_sheet_of_values_tied_to_a_rejected_sounding_goes_to_no_standing_one() -> (
+    None
+):
+    """``402 Data`` is rejected. ``402 Header`` ties to it, its name leaving the same;
+    ``402 B Data``, whose name holds that and more, does not take it. Its predrill
+    depth is judged by the trace of ``402 Data``, which reads firm ground from the
+    surface (the two that stand begin at 1.6 m and would keep 1.5 m): both places
+    that weigh the sheet take ``402 Data``, and no push that stands takes its values."""
+    header = _a_header("402 Header")
+    state = _rejected_then_curated(
+        [
+            a_sheet(A, "a.xls", "401 Data", 1),
+            a_sheet(A, "a.xls", "402 B Data", 2),
+            a_sheet(A, "a.xls", "402 Data", 3),
+            header,
+        ],
+        {1: trace(_from(1.6, 4.0)), 2: trace(_from(1.6, 4.0), 2.0), 3: trace(DEPTHS)},
+        3,
+        header,
+    )
+
+    assert state.values_of(header)["predrill_depth_m"] == 0.0
+    assert (_held(state, 1), _held(state, 2)) == ({}, {})
+    assert header in state.sheets_of(A)
+
+
+def test_a_sheet_of_values_tied_to_none_goes_to_the_first_sounding_that_stands() -> (
+    None
+):
+    """``CPT1``, the first sounding of the file, is rejected; ``Header`` ties to none.
+    ``CPT2`` takes its values, and its trace, which reads firm ground from the
+    surface, judges the predrill depth: by the trace of ``CPT1``, which begins at
+    1.6 m, 1.5 m would stand."""
+    header = _a_header("Header")
+    state = _rejected_then_curated(
+        [
+            a_sheet(A, "a.xls", "CPT1", 1),
+            a_sheet(A, "a.xls", "CPT2", 2),
+            a_sheet(A, "a.xls", "CPT3", 3),
+            header,
+        ],
+        {1: trace(_from(1.6, 4.0)), 2: trace(DEPTHS), 3: trace(_from(1.6, 4.0), 3.0)},
+        1,
+        header,
+    )
+
+    assert _held(state, 2) == {
+        "measured_gwl_m": 0.7,
+        "measured_gwl_kind": "measured",
+        "predrill_depth_m": 0.0,
+    }
+    assert _held(state, 3) == {}
+
+
+def test_a_sheet_of_values_of_a_file_whose_only_sounding_is_rejected() -> None:
+    """Its predrill depth is judged by the trace of the rejected sounding, which reads
+    firm ground from the surface, and the two soundings of another file that stand
+    take none of its values."""
+    header = _a_header("Header")
+    state = _rejected_then_curated(
+        [
+            a_sheet(A, "a.xls", "CPT1", 1),
+            header,
+            a_sheet(A, "b.xls", "CPT2", 2),
+            a_sheet(A, "b.xls", "CPT3", 3),
+        ],
+        {1: trace(DEPTHS), 2: trace(_from(1.6, 4.0)), 3: trace(_from(1.6, 4.0), 3.0)},
+        1,
+        header,
+    )
+
+    assert state.values_of(header)["predrill_depth_m"] == 0.0
+    assert (_held(state, 2), _held(state, 3)) == ({}, {})
+    assert header in state.sheets_of(A)

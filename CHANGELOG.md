@@ -887,11 +887,20 @@ Changes that alter what the package produces or how it is used.
   name leaves the same, else to the only one whose name leaves that and
   more. A tied sheet goes with its sounding where that is folded into a
   copy, and a predrill depth it states as a 0 and a depth is judged by
-  that sounding's trace. The cells of a sheet are not read: a sheet that
-  holds several soundings' values side by side or row by row still goes
-  to one sounding. On the build of 3 December and on this version's
-  readings alike, 53 sheets in 39 records tie to another sounding than
-  the first of their file, and the values of 42 soundings in 28 records
+  that sounding's trace. A sheet is tied among all the soundings of its
+  file, those the quality filter rejects too, and one place decides for
+  both the pass within a record and the predrill depth: a sheet tied to a
+  rejected sounding is left as the sheets of values of a file whose only
+  sounding is rejected are (the pass within the record gives its values to
+  no sounding, and its predrill depth is judged by the rejected sounding's
+  trace), and a sheet that ties to none goes to the first sounding of its
+  file that stands, whose trace now judges its predrill depth too (the
+  file's first sounding judged it, rejected or not). The cells of a sheet
+  are not read: a sheet that holds several soundings' values side by side
+  or row by row still goes to one sounding. On the build of 3 December
+  and on this version's readings alike, 53 sheets in 39 records tie to
+  another sounding than the first of their file, and the values of 42
+  soundings in 28 records
   change: 37 soundings gain values they held none of (36 predrill depths,
   7 area ratios, 4 measured and 2 assumed levels, 2 reasons; 402 Data of
   NZGD 155215 its level of 0.7 m and predrill depth of 1.5 m) and 5 first
@@ -903,7 +912,10 @@ Changes that alter what the package produces or how it is used.
   sounding is a copy folded into the first. No merge, fold or standing
   test changes. `reports/curation/value_conflicts.csv` loses 26 rows, in
   those records, where the first sounding weighed the sheets of two
-  pushes.
+  pushes. Neither holds a sheet tied to a rejected sounding, nor one that
+  ties to none beside a rejected first sounding: the one file that holds a
+  rejected sounding beside another (NZGD 104610) has a sheet of values
+  that ties to none, and its first sounding stands.
 - `reports/curation/value_conflicts.csv` lists every value that copies of
   one sounding state differently, where one of them is kept: among the
   copies within a record and the other sheets of the sounding's file, the

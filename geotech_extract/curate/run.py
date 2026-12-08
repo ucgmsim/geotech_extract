@@ -376,7 +376,8 @@ def curate(
         values.record_wide(
             state,
             conflicts,
-            lambda traced: soundings.clusters(traced, readings, score_max, step),
+            # Soundings alone: no sheet of values is weighed with one here.
+            lambda traced: soundings.clusters(traced, readings, score_max, step, {}),
         )
         profiles.consolidate(state)
         dilatometers.consolidate(state)

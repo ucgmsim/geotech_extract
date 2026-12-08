@@ -769,13 +769,14 @@ def predrill_by_the_trace(
     ranks them by a trace (:func:`geotech_extract.curate.predrill.rank_by`):
     the sheet's own; for a sheet of values, that of the sounding of its file
     it is weighed with (:func:`geotech_extract.curate.ties.weighed_with`: the
-    one its name ties it to, else the first of its file), else that of its
+    one its name ties it to, whether it stands or not, else the first of its
+    file that stands, else the first of its file), else that of its
     record's only sounding. A sheet with no trace to judge by keeps the
     reader's choice. Where the choice differs, the sheet holds it from now
     on, as stated by itself, and the change is recorded with the values the
     sheet states (``state.conflicts``).
     """
-    weighed_with = ties.weighed_with(state.picture.sheets)
+    weighed_with = ties.weighed_with(state)
     traced: dict[int, list[int]] = {}
     for sheet in state.picture.sheets:
         if sheet.cpt_id is not None:
