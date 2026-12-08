@@ -499,6 +499,8 @@ AT_OR_BELOW_1_5_M = [1.4996, 1.5]
         (AROUND_1_5_M, 1.4999999, AT_OR_BELOW_1_5_M),
         ([1.599999, 1.6], 1.6, [1.599999, 1.6]),
         ([0.0, 0.0002, 0.001], 0.0004, [0.0002, 0.001]),
+        ([1.4994, 1.4996, 1.5], 1.5004, [1.4996, 1.5]),
+        ([1.4994, 1.4996], 1.4996, [1.4996]),
     ],
     ids=[
         "a reading stored a hair above the predrill depth",
@@ -507,6 +509,8 @@ AT_OR_BELOW_1_5_M = [1.4996, 1.5]
         "a predrill depth stored a hair above its millimetre",
         "two readings in one millimetre",
         "a predrill depth of less than half a millimetre",
+        "a predrill depth off its millimetre, above",
+        "a predrill depth off its millimetre, below",
     ],
 )
 def test_a_depth_is_compared_with_the_predrill_depth_to_the_nearest_millimetre(
