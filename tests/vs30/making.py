@@ -108,8 +108,8 @@ def sounding_of(readings: Mapping[str, np.ndarray], **fields: Any) -> Sounding:
         ``uniform_sounding`` gives them.
     **fields : Any
         Any other field of ``Sounding``. A field not given: ids of 1, no net
-        area ratio, no depth of the water, and water not said to be not
-        encountered.
+        area ratio, no depth of the water, water not said to be not
+        encountered, and no predrill depth.
 
     Returns
     -------
@@ -124,6 +124,7 @@ def sounding_of(readings: Mapping[str, np.ndarray], **fields: Any) -> Sounding:
         "assumed_water_depth_m": None,
         "water_not_encountered": False,
         "modelled_water_depth_m": None,
+        "predrill_depth_m": None,
     }
     values.update(fields)
     return Sounding(

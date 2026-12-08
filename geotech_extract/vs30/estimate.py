@@ -161,6 +161,9 @@ class Sounding:
         Whether the file says that no water was met.
     modelled_water_depth_m : float | None
         The model's depth of the water at the sounding.
+    predrill_depth_m : float | None
+        The depth to which the ground was drilled out before the sounding, as
+        the curated database holds it; None if it holds none.
     """
 
     cpt_id: int
@@ -174,6 +177,7 @@ class Sounding:
     assumed_water_depth_m: float | None
     water_not_encountered: bool
     modelled_water_depth_m: float | None
+    predrill_depth_m: float | None
 
 
 @dataclass(frozen=True)
@@ -247,8 +251,12 @@ class InputRow:
     readings_used : int
         A sounding's readings kept; a borehole's tests used.
     readings_left_out : int
-        A sounding's readings not kept; a borehole's tests left out (those
-        of ``tests_unusable`` and of ``tests_with_n_zero_not_used``).
+        A sounding's readings not kept, those of ``readings_above_predrill``
+        among them; a borehole's tests left out (those of ``tests_unusable``
+        and of ``tests_with_n_zero_not_used``).
+    readings_above_predrill : int | None
+        Of a sounding: the readings that would be kept but for its predrill
+        depth, which lie above it and are left out.
     readings_with_default_unit_weight : int | None
         Of a sounding: the readings kept that were given the default unit
         weight.
@@ -305,6 +313,7 @@ class InputRow:
     borehole_diameter_origin: str | None = None
     readings_used: int
     readings_left_out: int
+    readings_above_predrill: int | None = None
     readings_with_default_unit_weight: int | None = None
     readings_without_pore_pressure: int | None = None
     deepest_reading_m: float | None
@@ -337,14 +346,19 @@ def estimates_of_a_sounding(
 ) -> tuple[InputRow, tuple[Estimate, ...]]:
     """Estimate the Vs30 of one sounding by every combination.
 
-    The depth of the water and the net area ratio are chosen by ``inputs``;
-    water not encountered lies just below the deepest reading kept, so a
-    sounding with no reading kept cannot take that rung. The readings are
-    taken in by ``cone.cone_state`` and each of the seven correlations gives
-    its profile. Robertson (2009), which needs a pore pressure, has no
-    estimate (``no pore pressure``) where no reading kept has a u2. A
-    sounding with no reading kept has no state: every correlation's profile
-    is empty.
+    The readings kept are those of ``cone.readings_kept``, which leaves out
+    those above the sounding's predrill depth where it is a finite number
+    above 0: the depth is taken as given, not judged against the trace. The
+    sounding is then estimated as a trace that begins at its first reading at
+    or below that depth. The depth of the water and the net area ratio are
+    chosen by ``inputs``; water not encountered lies just below the deepest
+    reading kept, so a sounding with no reading kept cannot take that rung.
+    The readings kept are taken in by ``cone.cone_state`` and each of the
+    seven correlations gives its profile. Robertson (2009), which needs a pore
+    pressure, has no estimate (``no pore pressure``) where no reading kept
+    has a u2. A sounding with no reading kept (a predrill depth below the
+    whole trace leaves none) has no state: every correlation's profile is
+    empty.
 
     Parameters
     ----------
@@ -366,7 +380,9 @@ def estimates_of_a_sounding(
         If the readings are not arrays of one dimension and one length.
     """
     depth_m, qc_mpa, fs_mpa, u2_mpa = _readings_of(sounding)
-    kept = readings_kept(depth_m, qc_mpa)
+    kept = readings_kept(depth_m, qc_mpa, predrill_depth_m=sounding.predrill_depth_m)
+    readings_above_predrill = readings_kept(depth_m, qc_mpa).size - kept.size
+    readings_left_out = depth_m.size - kept.size
     deepest_m = float(depth_m[kept[-1]]) if kept.size else None
     water = water_depth_of_a_sounding(
         measured_m=sounding.measured_water_depth_m,
@@ -389,14 +405,15 @@ def estimates_of_a_sounding(
         )
         readings_used = readings_with_default_unit_weight = 0
         readings_without_pore_pressure = 0
-        readings_left_out = depth_m.size
         deepest_reading_m = None
     else:
+        # The readings kept, in order of depth, every one of which cone_state
+        # keeps by the same rule.
         state = cone_state(
-            depth_m,
-            qc_mpa,
-            fs_mpa,
-            u2_mpa,
+            depth_m[kept],
+            qc_mpa[kept],
+            fs_mpa[kept],
+            u2_mpa[kept],
             net_area_ratio=area.value,
             water_depth_m=water.value,
         )
@@ -418,7 +435,6 @@ def estimates_of_a_sounding(
         )
         readings_with_default_unit_weight = state.readings_with_default_unit_weight
         readings_without_pore_pressure = state.readings_without_pore_pressure
-        readings_left_out = state.readings_left_out
         deepest_reading_m = float(state.depth_m[-1])
 
     row = InputRow(
@@ -431,6 +447,7 @@ def estimates_of_a_sounding(
         net_area_ratio_origin=area.origin,
         readings_used=readings_used,
         readings_left_out=readings_left_out,
+        readings_above_predrill=readings_above_predrill,
         readings_with_default_unit_weight=readings_with_default_unit_weight,
         readings_without_pore_pressure=readings_without_pore_pressure,
         deepest_reading_m=deepest_reading_m,

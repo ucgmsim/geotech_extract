@@ -461,6 +461,83 @@ def test_the_readings_kept_are_those_with_a_depth_and_a_qc() -> None:
     assert cone.readings_kept(np.empty(0), np.empty(0)).tolist() == []
 
 
+def test_the_readings_above_a_predrill_depth_are_not_kept() -> None:
+    """By the value of the depth, not by place: out of order, two at a depth on each side.
+
+    A reading at the predrill depth is kept, one a hair above it is not; of
+    two readings at one depth the first given stands, below the predrill
+    depth as above it.
+    """
+    hair = float(np.nextafter(2.0, 0.0))
+    depth = np.array([3.0, 1.0, 2.5, hair, 1.0, 2.0, 0.5, 3.0, 2.5])
+    qc = np.array([8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 9.0])
+    given = (depth.copy(), qc.copy())
+
+    kept = cone.readings_kept(depth, qc, predrill_depth_m=2.0)
+
+    # 2.0 m, 2.5 m (the first of two) and 3.0 m (the first of two); not
+    # 0.5 m, 1.0 m (either of two) nor the reading a hair above 2.0 m.
+    assert kept.tolist() == [5, 2, 0]
+    assert cone.readings_kept(depth, qc).tolist() == [6, 1, 3, 5, 2, 0]
+    np.testing.assert_array_equal(depth, given[0])
+    np.testing.assert_array_equal(qc, given[1])
+    assert cone.readings_kept(depth, qc, predrill_depth_m=3.5).tolist() == []
+
+
+@pytest.mark.parametrize(
+    "predrill_depth_m",
+    [None, 0.0, math.nan, math.inf, -0.5],
+    ids=["none", "0", "not a number", "infinite", "below 0"],
+)
+def test_a_predrill_depth_that_is_not_a_finite_number_above_0_leaves_nothing_out(
+    predrill_depth_m: float | None,
+) -> None:
+    depth = np.array([1.5, 0.5, 1.0, 1.0])
+    qc = np.array([8.0, 7.0, 6.0, 5.0])
+
+    kept = cone.readings_kept(depth, qc, predrill_depth_m=predrill_depth_m)
+
+    assert kept.tolist() == cone.readings_kept(depth, qc).tolist() == [1, 2, 0]
+
+
+def test_the_state_keeps_every_reading_the_rule_keeps_with_a_predrill_depth() -> None:
+    """One rule: given the readings ``readings_kept`` keeps, ``cone_state`` keeps them all.
+
+    Its state is that of the trace from the predrill depth down: the first
+    reading kept, at the predrill depth, takes its own unit weight from the
+    surface down to it, as the first reading of any trace does.
+    """
+    sounding = uniform_sounding(*EXAMPLE_A[:4])
+    # The trace given from the bottom up, with a second reading at 4.0 m.
+    sounding = {
+        name: np.append(values, values[7])[::-1] for name, values in sounding.items()
+    }
+    kept = cone.readings_kept(
+        sounding["depth_m"], sounding["qc_mpa"], predrill_depth_m=2.0
+    )
+    from_there = {name: values[::-1][3:12] for name, values in sounding.items()}
+
+    with no_warning():
+        state = cone.cone_state(
+            *(
+                sounding[name][kept]
+                for name in ("depth_m", "qc_mpa", "fs_mpa", "u2_mpa")
+            ),
+            net_area_ratio=0.8,
+            water_depth_m=1.0,
+        )
+        cut = cone.cone_state(**from_there, net_area_ratio=0.8, water_depth_m=1.0)
+
+    assert state.depth_m.tolist() == [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0]
+    assert state.readings_left_out == cut.readings_left_out == 0
+    for field in ARRAY_FIELDS:
+        np.testing.assert_array_equal(getattr(state, field), getattr(cut, field))
+    assert (
+        state.readings_with_default_unit_weight,
+        state.readings_without_pore_pressure,
+    ) == (cut.readings_with_default_unit_weight, cut.readings_without_pore_pressure)
+
+
 def test_a_reading_without_fs_is_kept_with_the_default_weight_and_no_fs() -> None:
     # The sleeve lies behind the tip: example A's sand to 6 m, its last two
     # readings without fs (one not a number, one infinite).

@@ -92,14 +92,22 @@ class ConeState:
     readings_without_pore_pressure: int
 
 
-def readings_kept(depth_m: np.ndarray, qc_mpa: np.ndarray) -> np.ndarray:
+def readings_kept(
+    depth_m: np.ndarray,
+    qc_mpa: np.ndarray,
+    *,
+    predrill_depth_m: float | None = None,
+) -> np.ndarray:
     """Give which readings of a trace are kept, in order of depth.
 
     A reading is kept if its depth is a finite number above 0 and its qc a
     finite number; its fs and its u2 may be missing (the last centimetres of
-    a trace usually have no fs, the sleeve lying behind the tip). Of the
-    readings at one depth, the first given is kept. This is the rule of
-    ``cone_state``.
+    a trace usually have no fs, the sleeve lying behind the tip). Where the
+    sounding's predrill depth is a finite number above 0, a reading at a
+    depth less than it is not kept; a reading at it is. Of the readings at
+    one depth, the first given is kept. This is the rule of ``cone_state``,
+    which is given no predrill depth: a sounding's readings above its own
+    are left out by this rule before ``cone_state`` is given the rest.
 
     Parameters
     ----------
@@ -107,6 +115,10 @@ def readings_kept(depth_m: np.ndarray, qc_mpa: np.ndarray) -> np.ndarray:
         The depth of each reading of the trace.
     qc_mpa : np.ndarray
         The cone resistance of each reading.
+    predrill_depth_m : float | None, optional
+        The depth to which the ground was drilled out before the sounding;
+        None, 0, a depth below 0 or one that is not a finite number leaves
+        no reading out.
 
     Returns
     -------
@@ -129,6 +141,12 @@ def readings_kept(depth_m: np.ndarray, qc_mpa: np.ndarray) -> np.ndarray:
         )
     usable = np.isfinite(given_depth_m) & np.isfinite(given_qc_mpa)
     usable[usable] = given_depth_m[usable] > 0
+    if (
+        predrill_depth_m is not None
+        and math.isfinite(predrill_depth_m)
+        and predrill_depth_m > 0
+    ):
+        usable[usable] = given_depth_m[usable] >= predrill_depth_m
     candidates = np.flatnonzero(usable)
     # A stable sort keeps the readings of one depth in the order given, so
     # the first of them comes first.

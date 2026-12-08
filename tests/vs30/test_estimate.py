@@ -442,6 +442,7 @@ def test_a_sounding_with_no_usable_reading_has_no_state_and_skips_not_encountere
         borehole_diameter_origin=None,
         readings_used=0,
         readings_left_out=readings["depth_m"].size,
+        readings_above_predrill=0,
         readings_with_default_unit_weight=0,
         readings_without_pore_pressure=0,
         deepest_reading_m=None,
@@ -529,6 +530,7 @@ def test_the_input_row_of_a_sounding_for_each_water_origin(
         borehole_diameter_origin=None,
         readings_used=24,
         readings_left_out=1,
+        readings_above_predrill=0,
         readings_with_default_unit_weight=0,
         readings_without_pore_pressure=0,
         deepest_reading_m=12.0,
@@ -1094,6 +1096,270 @@ def test_other_bounds_are_taken_from_the_parameters(params: Vs30Parameters) -> N
         "mcgann_2015", state.depth_m, np.where(below, math.nan, vs_m_per_s)
     )
     assert {row.readings_used for row in rows} == {24 - int(np.count_nonzero(below))}
+
+
+# --- the predrill depth ---------------------------------------------------------
+
+
+def varied_trace(to_depth_m: float, step_m: float, seed: int) -> dict[str, np.ndarray]:
+    """A trace whose qc, fs and u2 vary with depth, drawn with a seed."""
+    rng = np.random.default_rng(seed)
+    depth = np.round(np.arange(step_m, to_depth_m + step_m / 2, step_m), 6)
+    qc = 1.0 + 0.4 * depth + rng.uniform(0.0, 2.0, depth.size)
+    return {
+        "depth_m": depth,
+        "qc_mpa": qc,
+        "fs_mpa": qc * rng.uniform(0.005, 0.03, depth.size),
+        "u2_mpa": 0.00981 * np.maximum(depth - 1.0, 0.0)
+        + rng.uniform(0.0, 0.05, depth.size),
+    }
+
+
+def without_readings_above(
+    readings: dict[str, np.ndarray], depth_m: float
+) -> dict[str, np.ndarray]:
+    """The readings of a trace but those at a depth less than the one given, in order."""
+    stays = ~(readings["depth_m"] < depth_m)
+    return {name: values[stays] for name, values in readings.items()}
+
+
+def read_only(readings: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """The readings, each array a copy that cannot be written."""
+    copies = {name: values.copy() for name, values in readings.items()}
+    for values in copies.values():
+        values.setflags(write=False)
+    return copies
+
+
+def assert_as_if_never_given(
+    readings: dict[str, np.ndarray],
+    predrill_depth_m: float,
+    params: Vs30Parameters,
+    **fields: Any,
+) -> InputRow:
+    """A sounding with a predrill depth is the same sounding with the readings above it never given.
+
+    Its estimates are equal, and its row of inputs but for the readings
+    above the predrill depth and the readings left out, which count them.
+    The readings given are not changed. Gives the row of the sounding with
+    the predrill depth.
+    """
+    given = read_only(readings)
+    sounding = sounding_of(given, predrill_depth_m=predrill_depth_m, **fields)
+    cut = sounding_of(without_readings_above(readings, predrill_depth_m), **fields)
+
+    row, estimates = estimates_of_a_sounding(sounding, params)
+    cut_row, cut_estimates = estimates_of_a_sounding(cut, params)
+    _, whole_estimates = estimates_of_a_sounding(
+        sounding_of(readings, **fields), params
+    )
+
+    assert estimates == cut_estimates
+    assert cut_row.readings_above_predrill == 0
+    assert (
+        dataclasses.replace(
+            row,
+            readings_above_predrill=0,
+            readings_left_out=cut_row.readings_left_out,
+        )
+        == cut_row
+    )
+    given_above = readings["depth_m"].size - cut.depth_m.size
+    assert row.readings_left_out == cut_row.readings_left_out + given_above
+    # The predrill depth made a difference: the whole trace starts higher.
+    assert estimates != whole_estimates
+    for name, values in readings.items():
+        np.testing.assert_array_equal(getattr(sounding, name), values)
+    return row
+
+
+@pytest.mark.parametrize(
+    ("readings", "predrill_depth_m", "fields", "above"),
+    [
+        (
+            uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0),
+            2.0,
+            {"measured_water_depth_m": WATER_M},
+            3,
+        ),
+        (
+            varied_trace(31.0, 0.02, seed=1),
+            1.37,
+            {"water_not_encountered": True, "modelled_water_depth_m": 3.0},
+            68,
+        ),
+        (
+            varied_trace(20.0, 0.05, seed=2),
+            5.25,
+            {"measured_water_depth_m": 1.5},
+            104,
+        ),
+        (
+            uniform_sounding(QC_MPA, FS_MPA, math.nan, 12.0),
+            0.8,
+            {},
+            1,
+        ),
+    ],
+    ids=[
+        "at a reading",
+        "between readings, water not encountered",
+        "below the water, beyond the limit on the start",
+        "no pore pressure",
+    ],
+)
+def test_a_predrilled_sounding_is_estimated_as_if_its_readings_above_were_never_given(
+    params: Vs30Parameters,
+    readings: dict[str, np.ndarray],
+    predrill_depth_m: float,
+    fields: dict[str, Any],
+    above: int,
+) -> None:
+    """The decision of 9 December 2026: readings above the predrill depth are left out."""
+    row = assert_as_if_never_given(readings, predrill_depth_m, params, **fields)
+
+    assert row.readings_above_predrill == above
+    assert row.readings_used == readings["depth_m"].size - above
+
+
+def test_a_reading_at_the_predrill_depth_is_kept_and_one_a_hair_above_it_is_not(
+    params: Vs30Parameters,
+) -> None:
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    hair = float(np.nextafter(1.5, 0.0))
+    readings = {
+        name: np.insert(values, 2, hair if name == "depth_m" else values[0])
+        for name, values in readings.items()
+    }
+    sounding = sounding_of(
+        readings, measured_water_depth_m=WATER_M, predrill_depth_m=1.5
+    )
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    # 0.5 m, 1.0 m and the hair above 1.5 m are left out; 1.5 m to 12 m kept.
+    assert (row.readings_above_predrill, row.readings_used) == (3, 22)
+    assert row.readings_left_out == 3
+    assert {row.profile_top_m for row in estimates} == {1.5}
+    assert ESTIMATED in {row.outcome for row in estimates}
+
+
+@pytest.mark.parametrize(
+    "predrill_depth_m",
+    [0.0, None, math.nan, math.inf, -0.5],
+    ids=["0", "none", "not a number", "infinite", "below 0"],
+)
+def test_a_predrill_depth_of_0_none_or_not_a_number_changes_nothing(
+    params: Vs30Parameters, predrill_depth_m: float | None
+) -> None:
+    """Holds today: only a finite predrill depth above 0 leaves readings out."""
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+
+    row, estimates = estimates_of_a_sounding(
+        sounding_of(
+            readings,
+            measured_water_depth_m=WATER_M,
+            predrill_depth_m=predrill_depth_m,
+        ),
+        params,
+    )
+
+    assert (row, estimates) == estimates_of_a_sounding(
+        sounding_of(readings, measured_water_depth_m=WATER_M), params
+    )
+    assert (row.readings_above_predrill, row.readings_left_out) == (0, 0)
+
+
+def test_a_predrill_depth_below_the_whole_trace_leaves_no_reading(
+    params: Vs30Parameters,
+) -> None:
+    """Trap 7: the path of a sounding with no reading kept, and its words."""
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    sounding = sounding_of(
+        readings,
+        cpt_id=3,
+        record_id=30,
+        water_not_encountered=True,
+        modelled_water_depth_m=3.0,
+        predrill_depth_m=15.0,
+    )
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    assert row == InputRow(
+        test_kind=CPT,
+        test_id=3,
+        record_id=30,
+        water_depth_m=3.0,
+        water_depth_origin=inputs.MODEL,
+        net_area_ratio=0.8,
+        net_area_ratio_origin=inputs.DEFAULT,
+        readings_used=0,
+        readings_left_out=24,
+        readings_above_predrill=24,
+        readings_with_default_unit_weight=0,
+        readings_without_pore_pressure=0,
+        deepest_reading_m=None,
+    )
+    assert estimates == tuple(
+        Estimate(
+            name, method, NOT_ELIGIBLE, FEWER_THAN_2, None, None, None, None, None, 0
+        )
+        for name, method in itertools.product(CONE_CORRELATIONS, VS30_METHODS)
+    )
+
+
+def test_a_predrill_depth_of_4_m_withholds_the_estimates_by_the_limit_on_the_start(
+    params: Vs30Parameters,
+) -> None:
+    """The profile begins at the predrill depth, below 3 m; raised, the limit lets it be."""
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    sounding = sounding_of(
+        readings, measured_water_depth_m=WATER_M, predrill_depth_m=4.0
+    )
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+    _, raised = estimates_of_a_sounding(
+        sounding, dataclasses.replace(params, max_profile_start_m=4.0)
+    )
+
+    with no_warning():
+        _, limited = estimates_of_a_sounding(sounding, params)
+
+    assert {row.profile_top_m for row in limited} == {4.0}
+    assert ESTIMATED in {row.outcome for row in unlimited}
+    assert raised == unlimited
+    for got, without in zip(limited, unlimited, strict=True):
+        if without.outcome == ESTIMATED:
+            assert got == withheld(without, STARTS_BELOW_3_M)
+        else:
+            assert got == without
+
+
+def test_the_readings_above_the_predrill_depth_are_found_by_depth_not_by_place(
+    params: Vs30Parameters,
+) -> None:
+    """Trap 2: readings out of order, two at one depth on each side of the predrill depth."""
+    readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
+    # A second reading at 1.0 m, above the predrill depth, and one at 6.0 m,
+    # below it, each with another qc; then the whole trace reversed, so that
+    # each second reading is given first.
+    readings = {
+        name: np.append(values, [1.0, 6.0] if name == "depth_m" else values[:2])[::-1]
+        for name, values in readings.items()
+    }
+    readings["qc_mpa"][:2] = [4.0, 5.0]
+
+    row = assert_as_if_never_given(
+        readings, 3.25, params, measured_water_depth_m=WATER_M
+    )
+
+    # Above 3.25 m: 0.5 m to 3.0 m, six depths, 1.0 m counted once. Left
+    # out besides: the other reading at 1.0 m and the other at 6.0 m.
+    assert row.readings_above_predrill == 6
+    assert row.readings_used == 18
+    assert row.readings_left_out == 8
 
 
 # --- failures -----------------------------------------------------------------

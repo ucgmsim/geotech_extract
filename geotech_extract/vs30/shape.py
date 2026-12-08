@@ -26,8 +26,9 @@ from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
 from geotech_extract.vs30.profile import VS30_METHODS
 from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
 
-VERSION = 1
-"""The version of the shape of the file of estimates."""
+VERSION = 2
+"""The version of the shape of the file of estimates. Version 2 is version 1 and
+the column ``readings_above_predrill`` of ``vs30_input``."""
 
 VS30_ESTIMATES = "vs30 estimates"
 COMBINED_WITH_VS30 = "combined with vs30 estimates"
@@ -193,6 +194,7 @@ _VS30_METHOD = Table(
 _OF_A_SOUNDING = (
     "net_area_ratio",
     "net_area_ratio_origin",
+    "readings_above_predrill",
     "readings_with_default_unit_weight",
     "readings_without_pore_pressure",
 )
@@ -352,10 +354,11 @@ _VS30_INPUT = Table(
             "readings_used",
             "INTEGER",
             "Of a sounding: the readings kept (a depth above 0 and a qc that are "
-            "numbers; the first of a depth that repeats). A reading kept may lack "
-            "an fs, as the last centimetres of a trace usually do: it is given "
-            "the default unit weight (readings_with_default_unit_weight), and of "
-            "the correlations only the Cooper Marl equation of Andrus et al. "
+            "numbers; none above the sounding's predrill depth, see "
+            "readings_above_predrill; the first of a depth that repeats). A reading "
+            "kept may lack an fs, as the last centimetres of a trace usually do: it "
+            "is given the default unit weight (readings_with_default_unit_weight), "
+            "and of the correlations only the Cooper Marl equation of Andrus et al. "
             "(2007), which takes no fs, gives it a Vs. Of a borehole: the tests "
             "used, those of tests_with_n_zero among them but for those of "
             "tests_with_n_zero_not_used, which are left out.",
@@ -364,9 +367,28 @@ _VS30_INPUT = Table(
         Column(
             "readings_left_out",
             "INTEGER",
-            "Of a sounding: the readings not kept. Of a borehole: the tests left "
-            "out (tests_unusable and tests_with_n_zero_not_used).",
+            "Of a sounding: the readings not kept, those of readings_above_predrill "
+            "among them. Of a borehole: the tests left out (tests_unusable and "
+            "tests_with_n_zero_not_used).",
             nullable=False,
+        ),
+        Column(
+            "readings_above_predrill",
+            "INTEGER",
+            "Of a sounding: the readings that would be kept (a depth above 0 and a "
+            "qc that are numbers; the first of a depth that repeats) but lie above "
+            "the sounding's predrill depth, at a depth less than it: the depth to "
+            "which the ground was drilled out before the sounding "
+            "(cpt.predrill_depth_m of the curated database), where it is a number "
+            "above 0. They are left out, and counted in readings_left_out too; a "
+            "reading at the predrill depth is kept. The predrill depth is taken as "
+            "the curated database holds it, and not judged against the trace, even "
+            "where the trace reads firm ground above it. The profile then begins at "
+            "the first reading at or below it, and the limit on where a profile "
+            "starts (max_profile_start_m of vs30_run) acts on it as on any profile "
+            "that starts deep; where the predrill depth lies below the whole trace no "
+            "reading is left, and the sounding has no estimate. 0 where the "
+            "sounding has no predrill depth above 0, or no reading above it.",
         ),
         Column(
             "readings_with_default_unit_weight",

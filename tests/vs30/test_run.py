@@ -936,6 +936,136 @@ def test_the_defaults_a_run_compares_its_limits_with_are_the_packages(
     )
 
 
+# A sounding's predrill depth (the decision of 9 December 2026)
+
+
+# Of the run's fixture, MEASURED predrilled to 2.25 m (its readings at 0.5,
+# 1.0, 1.5 and 2.0 m lie above it) and WITHOUT_A_WORD to 0 m.
+PREDRILLED, PREDRILLED_TO_0 = MEASURED, WITHOUT_A_WORD
+READINGS_ABOVE = 4
+
+
+@pytest.fixture(scope="module")
+def predrilled(
+    build: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory
+) -> SimpleNamespace:
+    """The run's curated database, two of its soundings given a predrill depth."""
+    folder = tmp_path_factory.mktemp("predrilled")
+    curated = folder / "curated.db"
+    shutil.copy(build.curated, curated)
+    connection = sqlite3.connect(curated)
+    connection.executemany(
+        "update cpt set predrill_depth_m = ? where cpt_id = ?",
+        [(2.25, PREDRILLED), (0.0, PREDRILLED_TO_0)],
+    )
+    connection.commit()
+    connection.close()
+    return SimpleNamespace(curated=curated, site_context=build.site_context)
+
+
+def test_each_sounding_is_read_with_its_predrill_depth(
+    predrilled: SimpleNamespace,
+) -> None:
+    soundings = _soundings(predrilled, SOUNDINGS)
+
+    assert {s.cpt_id: s.predrill_depth_m for s in soundings} == {
+        cpt_id: {PREDRILLED: 2.25, PREDRILLED_TO_0: 0.0}.get(cpt_id)
+        for cpt_id in SOUNDINGS
+    }
+
+
+def test_the_file_counts_the_readings_above_each_soundings_predrill_depth(
+    predrilled: SimpleNamespace, build: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Of a sounding a count, 0 where none are left out; of a borehole nothing.
+
+    The readings above are among those left out, and not among those used;
+    every other test is as it is without the predrill depths.
+    """
+    database = tmp_path / "vs30_estimates.db"
+    without = tmp_path / "without.db"
+
+    _run(predrilled, database, workers=2)
+    _run(build, without, workers=2)
+
+    def above(kind: str, test_id: int) -> int | None:
+        if kind == BOREHOLE:
+            return None
+        return READINGS_ABOVE if test_id == PREDRILLED else 0
+
+    counts = (
+        "select test_kind, test_id, {} readings_used, readings_left_out"
+        " from vs30_input order by test_kind desc, test_id"
+    )
+    assert _query(database, counts.format("readings_above_predrill,")) == [
+        (
+            kind,
+            test_id,
+            above(kind, test_id),
+            used - (above(kind, test_id) or 0),
+            left_out + (above(kind, test_id) or 0),
+        )
+        for kind, test_id, used, left_out in _query(without, counts.format(""))
+    ]
+    assert _query(
+        database,
+        f"select readings_used from vs30_input where test_id = {PREDRILLED}",
+    ) == [(40 - READINGS_ABOVE,)]
+    assert _query(database, "select * from vs30_input order by test_id") == [
+        _values(row) for row, _ in _direct(predrilled)
+    ]
+    others = f"select * from vs30_estimate where test_id != {PREDRILLED}"
+    assert _query(database, others) == _query(without, others)
+    assert set(
+        _query(
+            database,
+            f"select profile_top_m from vs30_estimate where test_id = {PREDRILLED}",
+        )
+    ) == {(2.5,)}
+
+
+def test_the_run_says_in_how_many_soundings_readings_above_the_predrill_depth_were_left_out(
+    predrilled: SimpleNamespace,
+    build: SimpleNamespace,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Below the line of the soundings; no line where none were left out."""
+    said = _said_of_a_run(
+        predrilled.curated, tmp_path / "predrilled.db", PARAMETERS, capsys
+    )
+    said_without = _said_of_a_run(
+        build.curated, tmp_path / "without.db", PARAMETERS, capsys
+    )
+
+    assert said[0].startswith("soundings: 11; outcomes: ")
+    assert said[1] == "soundings with readings above their predrill depth left out: 1"
+    assert said[2].startswith("boreholes: 2; outcomes: ")
+    assert not [line for line in said_without if "predrill" in line]
+    assert said_without[1].startswith("boreholes: 2; outcomes: ")
+
+
+def test_a_file_of_an_older_shape_is_made_again_by_a_run(
+    build: SimpleNamespace, tmp_path: Path
+) -> None:
+    """The run reads nothing of the file that is there: it writes one of its shape."""
+    database = tmp_path / "vs30_estimates.db"
+    _run(build, database, workers=1)
+    connection = sqlite3.connect(database)
+    connection.execute("update build_info set schema_version = 1")
+    connection.execute("update vs30_run set shape_version = 1")
+    connection.commit()
+    connection.close()
+
+    _run(build, database, workers=1)
+
+    assert schema.identity(database).schema_version == 2
+    assert _query(database, "select shape_version from vs30_run") == [(2,)]
+    assert ("readings_above_predrill",) in _query(
+        database, "select name from pragma_table_info('vs30_input')"
+    )
+
+
 def test_a_site_context_of_another_build_is_refused(
     build: SimpleNamespace, tmp_path: Path
 ) -> None:

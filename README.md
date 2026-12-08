@@ -1648,6 +1648,19 @@ max_profile_start_m = inf   # every profile, wherever it starts
 max_profile_gap_m = 10.0
 ```
 
+A sounding's readings above its predrill depth (`predrill_depth_m` of
+`cpt`, where it is above 0: the depth to which the ground was drilled out
+before the sounding) are left out; a reading at the predrill depth is kept.
+The depth is taken as the curated database states it, and is not judged
+against the trace, even where the trace reads firm ground above it. The
+profile then begins at the first reading at or below the predrill depth,
+and so falls under the limit on a profile's start as any profile does:
+where that reading lies below 3 m, the sounding's estimates are withheld.
+Where the predrill depth lies below the whole trace, no reading is left and
+the sounding has no estimate. `vs30_input.readings_above_predrill` counts
+the readings left out so, which `readings_left_out` counts too, and the run
+says in how many soundings it left some out.
+
 An SPT test with an N of 0, whose sampler sank under its own weight with no
 blow, takes the model of Kwak et al. (2015) for that case where the soil
 that stands for the test (the layer it lies in, as for every other rule of

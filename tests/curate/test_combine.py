@@ -563,6 +563,57 @@ def test_estimates_of_another_version_of_their_shape_are_refused(
     assert not target.exists()
 
 
+def test_estimates_of_the_shape_without_the_count_above_the_predrill_are_refused(
+    files: Files, estimates: Path
+) -> None:
+    """Version 1 of their shape has no vs30_input.readings_above_predrill."""
+    older = _changed_copy(
+        files,
+        estimates,
+        "update build_info set schema_version = 1",
+        "update vs30_run set shape_version = 1",
+    )
+    target = files.folder / "out" / "combined_with_vs30.db"
+
+    with pytest.raises(
+        combine.CombineError,
+        match="version 1 of their shape; this version of gex puts version 2 with the "
+        "tests: make the estimates again with `gex vs30`",
+    ):
+        combine.combine(
+            files.curated, [files.site_context], target, vs30_estimates=older
+        )
+
+    assert not target.exists()
+
+
+def test_with_estimates_the_readings_above_each_predrill_depth_are_carried(
+    files: Files,
+) -> None:
+    """The first sounding predrilled to 1.05 m: its ten readings above, from 0.1 m."""
+    connection = sqlite3.connect(files.curated)
+    try:
+        ((first, second),) = connection.execute(
+            "select min(cpt_id), max(cpt_id) from cpt"
+        ).fetchall()
+        connection.execute(
+            "update cpt set predrill_depth_m = 1.05 where cpt_id = ?", (first,)
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    estimates = files.estimate()
+
+    with_vs30 = files.combine_with(estimates)
+
+    counts = (
+        "select test_kind, test_id, readings_above_predrill from vs30_input"
+        " order by test_id"
+    )
+    assert _query(with_vs30, counts) == _query(estimates, counts)
+    assert _query(with_vs30, counts) == [("cpt", first, 10), ("cpt", second, 0)]
+
+
 def test_a_file_that_is_not_one_of_estimates_is_refused(files: Files) -> None:
     target = files.folder / "out" / "combined_with_vs30.db"
     files.combine()

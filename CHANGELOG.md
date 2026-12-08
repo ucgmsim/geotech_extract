@@ -1977,6 +1977,17 @@ Changes that alter what the package produces or how it is used.
     gravel, cobbles, boulders, sandstone, siltstone, basalt, asphalt or
     concrete it is taken as no count and the test is left out
     (`vs30_input.tests_with_n_zero_not_used`).
+  - A sounding's readings at a depth less than its predrill depth
+    (`cpt.predrill_depth_m`, where it is a number above 0) are left out, as
+    the curated database states the depth, without judging it against the
+    trace; a reading at the predrill depth is kept. The profile then begins
+    at the first reading at or below it, under the limit on a profile's
+    start; a predrill depth below the whole trace leaves no reading and no
+    estimate. `vs30_input.readings_above_predrill` counts the readings so
+    left out, which `readings_left_out` counts too, and the run says in how
+    many soundings it left some out. The file of estimates is of version 2
+    of its shape; `gex combine --with-vs30` refuses one of version 1 (run
+    `gex vs30` again).
 - `gex sync baseline <workspace> --mirror <folder> [--other-names <file>]
   [--earlier-catalog <file>] [--apply]` adopts, once, a folder of files held
   before the sync as the mirror, for a sync store that knows no record yet.

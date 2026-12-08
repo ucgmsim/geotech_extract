@@ -201,6 +201,8 @@ class _Counts:
         ]
         # The estimates made that the package's default limits would withhold.
         self._outside_the_defaults = 0
+        # The soundings of which readings above the predrill depth were left out.
+        self._predrilled = 0
 
     def add(self, test: _Estimated) -> None:
         """Count one test and its estimates.
@@ -212,6 +214,8 @@ class _Counts:
         """
         row, estimates = test
         self._tests[row.test_kind] += 1
+        if row.readings_above_predrill:
+            self._predrilled += 1
         for estimate in estimates:
             self._outcomes[(row.test_kind, estimate.outcome)] += 1
             if estimate.reason is not None:
@@ -231,9 +235,12 @@ class _Counts:
         Returns
         -------
         list[str]
-            One line a kind of test, with the outcomes of its estimates;
-            then one line a reason, the most frequent first, but for the
-            reasons of the limits, which close the list, the start's first.
+            One line a kind of test, with the outcomes of its estimates,
+            the line of the soundings followed, where readings above a
+            sounding's predrill depth were left out, by a line of how many
+            soundings that was; then one line a reason, the most frequent
+            first, but for the reasons of the limits, which close the list,
+            the start's first.
             Where the limits withheld an estimate, a blank line and a
             paragraph that says why and how to compute them all the same.
             Where a limit of the run is above the package's default, a blank
@@ -250,6 +257,12 @@ class _Counts:
             )
             for kind in (CPT, BOREHOLE)
         ]
+        if self._predrilled:
+            lines.insert(
+                1,
+                "soundings with readings above their predrill depth left out: "
+                f"{self._predrilled}",
+            )
         lines.extend(
             f"{outcome}, {reason}: {count}"
             for (outcome, reason), count in sorted(
@@ -408,9 +421,10 @@ def soundings_of(
 
     Of each sounding: its readings in order of ``reading_number`` (an empty
     value as not-a-number); the cone's area ratio, the measured and the
-    assumed depth of the water of ``cpt``; the NLM 2025 depth of the water
-    at its record, from the site context; and whether its water was not
-    met, by departure D2 (see the module). A finding's sheet is the
+    assumed depth of the water and the predrill depth of ``cpt``, as the
+    database holds them; the NLM 2025 depth of the water at its record,
+    from the site context; and whether its water was not met, by departure
+    D2 (see the module). A finding's sheet is the
     sounding's when it is the sheet's name as the database stores a
     sounding's (``db.soundings.as_stored``: each hyphen an underscore),
     a file without sheets matching a file without sheets. The ids are read
@@ -442,7 +456,7 @@ def soundings_of(
             row[0]: row
             for row in curated.execute(
                 "SELECT cpt_id, record_id, source_file, source_sheet,"
-                " cone_area_ratio, measured_gwl_m, assumed_gwl_m"
+                " cone_area_ratio, measured_gwl_m, assumed_gwl_m, predrill_depth_m"
                 f" FROM cpt WHERE cpt_id IN ({marks})",
                 batch,
             )
@@ -453,7 +467,9 @@ def soundings_of(
         not_encountered = _water_not_encountered(curated, rows.values(), records)
         readings = _readings(curated, batch)
         for cpt_id in batch:
-            _, record_id, _, _, area_ratio, measured_m, assumed_m = rows[cpt_id]
+            _, record_id, _, _, area_ratio, measured_m, assumed_m, predrill_m = rows[
+                cpt_id
+            ]
             depth_m, qc_mpa, fs_mpa, u2_mpa = readings.get(cpt_id, _NO_READINGS)
             yield Sounding(
                 cpt_id=cpt_id,
@@ -467,6 +483,7 @@ def soundings_of(
                 assumed_water_depth_m=assumed_m,
                 water_not_encountered=cpt_id in not_encountered,
                 modelled_water_depth_m=modelled.get(record_id),
+                predrill_depth_m=predrill_m,
             )
 
 
@@ -565,7 +582,9 @@ def run(
     worker processes; the rows go to ``store.write`` in order of id, the
     soundings first, whatever order the workers finish in. One line a kind
     of test says how many were estimated and the outcomes of their
-    estimates, and one line a reason the count of estimates without a value
+    estimates; below that of the soundings, where readings above a
+    sounding's predrill depth were left out, one line says of how many
+    soundings; and one line a reason the count of estimates without a value
     for it, those of the limits on a profile's start and gaps last. Where
     the limits withheld an estimate, a paragraph says why and how to
     compute them all the same; where a limit of the run is above the
@@ -722,7 +741,8 @@ def _water_not_encountered(
         The curated database.
     soundings : Iterable[tuple]
         Rows of ``cpt``: the id, the record, the file, the sheet, the area
-        ratio, the measured and the assumed depth of the water.
+        ratio, the measured and the assumed depth of the water, and the
+        predrill depth.
     record_ids : Sequence[int]
         The records of the soundings.
 
@@ -754,7 +774,7 @@ def _water_not_encountered(
         elif kind in _KINDS_THAT_GIVE_A_LEVEL:
             with_a_level.add((record_id, file))
     not_encountered = set()
-    for cpt_id, record_id, file, sheet, _, measured_m, assumed_m in soundings:
+    for cpt_id, record_id, file, sheet, _, measured_m, assumed_m, _ in soundings:
         of_the_file = (record_id, file)
         if (
             measured_m is None

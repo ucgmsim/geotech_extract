@@ -94,7 +94,8 @@ def test_the_released_shape_is_not_changed_by_the_shape_of_the_estimates() -> No
 
 
 def test_the_file_has_a_version_and_two_roles_of_its_own() -> None:
-    assert vs30_shape.VERSION == 1
+    """Version 2 is version 1 and vs30_input.readings_above_predrill."""
+    assert vs30_shape.VERSION == 2
     assert vs30_shape.ROLES == ("vs30 estimates", "combined with vs30 estimates")
     assert not set(vs30_shape.ROLES) & set(schema.ROLES)
 
@@ -534,6 +535,46 @@ def test_a_zero_where_no_sampler_sinks_is_counted_beside_every_zero() -> None:
             assert "tests_with_n_zero_not_used IS NULL" in condition
         if condition.startswith("test_kind != 'borehole'"):
             assert "tests_with_n_zero_not_used IS NOT NULL" in condition
+
+
+def test_the_readings_above_the_predrill_depth_are_counted_beside_those_left_out() -> (
+    None
+):
+    """The decision of 9 December 2026: the rule, and that they are left out."""
+    columns = _columns("vs30_input")
+    described = _described("vs30_input")
+    (column,) = [
+        c
+        for c in _table(vs30_shape.VS30_ESTIMATES, "vs30_input").columns
+        if c.name == "readings_above_predrill"
+    ]
+    above = described["readings_above_predrill"]
+
+    assert columns.index("readings_above_predrill") == (
+        columns.index("readings_left_out") + 1
+    )
+    assert (column.type, column.unit, column.nullable, column.words) == (
+        "INTEGER",
+        "",
+        True,
+        (),
+    )
+    assert above.startswith("Of a sounding: ")
+    assert "cpt.predrill_depth_m" in above
+    assert "a depth less than it" in above
+    assert "a reading at the predrill depth is kept" in above
+    assert "not judged against the trace" in above
+    assert "readings_left_out" in above
+    assert "max_profile_start_m" in above
+    assert "below the whole trace" in above
+    assert "readings_above_predrill among them" in described["readings_left_out"]
+    assert "readings_above_predrill" in described["readings_used"]
+    # Of a sounding only, as the other counts of its readings.
+    for condition in _table(vs30_shape.VS30_ESTIMATES, "vs30_input").conditions:
+        if condition.startswith("test_kind != 'cpt'"):
+            assert "readings_above_predrill IS NOT NULL" in condition
+        if condition.startswith("test_kind != 'borehole'"):
+            assert "readings_above_predrill IS NULL" in condition
 
 
 def test_an_estimate_names_a_correlation_of_its_kind_of_test_and_a_vs30_method() -> (
