@@ -45,7 +45,7 @@ _EXCEL = "sheet"
 
 
 def residual(name: str | None) -> frozenset[str]:
-    """Give what the name of a sheet says that no other name of any file says.
+    """Give the labels of the name of a sheet and its words that are not generic.
 
     Parameters
     ----------

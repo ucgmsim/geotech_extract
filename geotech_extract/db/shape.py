@@ -1853,9 +1853,9 @@ def _meanings() -> dict[tuple[str, str, str], str]:
         ("merged_test", "rule"): {
             SAME_SOUNDING_IN_ONE_RECORD: "Two files or sheets of one record "
             "hold the same sounding. The sounding that stands holds each value "
-            "beside the trace that is chosen among its copies and the other "
-            "sheets of its file as the values of a record are chosen: a level "
-            "measured, then derived, then stated; a predrill depth that the "
+            "beside the trace that is chosen among its copies and the sheets "
+            "of values weighed with it as the values of a record are chosen: "
+            "a level measured, then derived, then stated; a predrill depth that the "
             "sounding's trace does not contradict, then a 0, then a depth that "
             "it contradicts (at least half of the readings more than 0.1 m "
             "above the depth read a cone resistance above 1 MPa, or the trace "
@@ -1877,7 +1877,10 @@ def _meanings() -> dict[tuple[str, str, str], str]:
             "to (the one whose sheet's name, less its generic words and with "
             "its labels read as their numbers and letters, leaves the same, "
             "else the only one whose name leaves that and more), else with the "
-            "first sounding of the file; the README gives the rule.",
+            "first sounding of the file that stands; one tied to a sounding the "
+            "quality filter rejects is weighed with none that stands, as the "
+            "sheets of values of a file whose only sounding is rejected are; the "
+            "README gives the rule.",
             AGS_AND_PDF_OF_ONE_BOREHOLE: "The AGS file and the PDF of one "
             "record are readings of the same borehole.",
             SAME_TEST_IN_A_MERGED_RECORD: "The reading is of a record that "

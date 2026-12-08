@@ -1373,9 +1373,10 @@ its temporary names goes with the next run, which removes it at its start.
   that sounding's and its depths lie within that sounding's; a copy that
   matches only another copy stands, since the copy that joins the two may
   hold only the part where they agree. The values
-  read beside the trace are chosen among them, and among the other sheets
-  of the sounding's file, as they are chosen among the findings of a
-  record: by kind (a level measured, then derived, then stated), a predrill
+  read beside the trace are chosen among them, and among the sheets of
+  values weighed with the sounding (below), as they are chosen among the
+  findings of a record: by kind (a level measured, then derived, then
+  stated), a predrill
   depth that the sounding's trace does not contradict, then a 0, then a
   depth that the trace contradicts (below), an area ratio
   stated by name before the factor of a logging program, a reason under a
@@ -1389,15 +1390,17 @@ its temporary names goes with the next run, which removes it at its start.
   itself, where they do not disagree: from a copy that stands beside it
   (one of the two reaches deeper than the other), and, in a record that
   holds one sounding, from the record's sheets of values that are left (of
-  a file without a sounding). It never takes a value of another sounding
-  of its record, nor of a sheet of values left where the record holds
+  a file without a sounding that stands, or tied to a sounding that does
+  not stand). It never takes a value of another sounding of its record,
+  nor of a sheet of values left where the record holds
   several soundings: a predrill depth, a reason, a collapse depth, a level
   and an area ratio belong to one push. The pass within a record weighs a
   sheet of values of a file that holds soundings with one sounding of that
   file: the one its name ties it to, where it ties to exactly one, else the
-  first sounding of the file. The name is cut into tokens at every
-  character that is not a letter or a digit. A token of up to 6 letters,
-  then 1 to 4 digits, then at most one letter (`02`, `3A`, `CPTU001B`,
+  first sounding of the file that stands. The name is cut into tokens at
+  every character that is not an ASCII letter or digit. A token of up to
+  6 letters, then 1 to 4 digits, then at most one letter (`02`, `3A`,
+  `CPTU001B`,
   `HN22`) is a label: it counts as its letters in lower case (none where
   they are a generic word), its number without leading zeros and its last
   letter in lower case (`CPTU001B` gives `1b`); one led by `sheet`
@@ -1409,19 +1412,27 @@ its temporary names goes with the next run, which removes it at its start.
   cptu scpt scptu details detail description point data raw dileneated
   delineated test tests with averages info information summary sheet the
   of and for`. A sheet whose name leaves nothing ties to nothing;
-  otherwise it ties to the soundings of its file (of its record) whose
-  names leave the same, or, where none does, those whose names leave that
-  and more, and it is tied where that gives exactly one: `General (CPT02a)`
+  otherwise it ties to the soundings of its file (of its record, those the
+  quality filter rejects too) whose names leave the same, or, where none
+  does, those whose names leave that and more, and it is tied where that
+  gives exactly one: `General (CPT02a)`
   to `Test (CPT02a)`, `402 Header` to `402 Data` and not to `402 B Data`,
   but `Bore Log` and `Header` to none, and `HN22_0012 Header` to none
   beside three soundings `HN22_0012 (B3_01)`, `(B3_03)` and `(B3_06)`. A
-  tied sheet goes with its sounding where that is folded into a copy. The
-  rule reads names, not cells: a sheet of values that holds the values of
+  tied sheet goes with its sounding where that is folded into a copy. A
+  sheet tied to a sounding that the quality filter rejects goes to no
+  sounding that stands: it is left, as the sheets of values of a file
+  whose only sounding is rejected are; its predrill depth is judged by the
+  rejected sounding's trace, and only in a record left with one sounding
+  does that sounding take from it a value it states none of. The rule
+  reads names, not cells: a sheet of values that holds the values of
   several soundings side by side or row by row is still read as one
   statement and goes to one sounding, and a lower push of a hole (such as
   `CPTU001B` beside `CPTU001`) does not take the hole's water level from
-  the sheet of the top push, nor from a sheet of the hole that names no
-  push.
+  the sheet of the top push. A sheet that names no push goes to the first
+  sounding of its file that stands in the order of the source, whichever
+  push that is: beside `402 B Data` and `402 Data`, which sorts after it,
+  a `Header` goes to `402 B Data`.
   A sounding's trace contradicts a stated predrill depth where at least
   half of its readings more than 0.1 m above the depth (of those with a
   cone resistance) read more than 1 MPa, firm ground where a hole should
@@ -1430,9 +1441,11 @@ its temporary names goes with the next run, which removes it at its start.
   above it (an open hole, loose fill), or with no cone resistance there,
   does not contradict it. A sheet that itself states a 0 and a depth is
   judged by its own trace, and a sheet of values by the sounding of its
-  file it is weighed with (the one its name ties it to, else the first),
-  else by its record's only sounding; with no trace to judge by,
-  a depth is taken before a 0. The rule drops no depth: a contradicted
+  file it is weighed with (the one its name ties it to, whether it stands
+  or not, else the first of the file that stands, or the first of the file
+  where none stands), else by its record's only sounding; with no trace to
+  judge by, a depth is taken before a 0. The rule drops no depth: a
+  contradicted
   depth is kept where no 0 and no depth the trace does not contradict is
   stated beside it. The reader of the
   values still takes a depth before a 0, as it has no trace when it
