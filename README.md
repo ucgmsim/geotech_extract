@@ -1664,9 +1664,11 @@ max_profile_gap_m = 10.0
 A sounding's readings above its predrill depth (`predrill_depth_m` of
 `cpt`, where it is above 0: the depth to which the ground was drilled out
 before the sounding) are left out; a reading at the predrill depth is kept.
-The depth is taken as the curated database states it, and is not judged
-against the trace, even where the trace reads firm ground above it. The
-profile then begins at the first reading at or below the predrill depth,
+Depths are compared to the nearest millimetre, so that a reading stored a
+hair above the predrill depth (1.599999 m for 1.6 m) counts as at it and is
+kept, with the depth stored. The predrill depth is taken as the curated
+database states it, and is not judged against the trace, even where the
+trace reads firm ground above it. The profile then begins at the first reading at or below the predrill depth,
 and so falls under the limit on a profile's start as any profile does:
 where that reading lies below 3 m, the sounding's estimates are withheld.
 Where the predrill depth lies below the whole trace, no reading is left and

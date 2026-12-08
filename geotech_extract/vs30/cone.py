@@ -18,6 +18,7 @@ ATMOSPHERIC_PRESSURE_KPA = 100.0
 WATER_UNIT_WEIGHT_KN_PER_M3 = 9.81
 
 _KPA_PER_MPA = 1000.0
+_MM_PER_M = 1000.0
 
 # The unit weight of a reading for which the equation of Robertson and Cabal
 # (2010) cannot be taken, and the least unit weight of any reading: both are
@@ -104,10 +105,14 @@ def readings_kept(
     finite number; its fs and its u2 may be missing (the last centimetres of
     a trace usually have no fs, the sleeve lying behind the tip). Where the
     sounding's predrill depth is a finite number above 0, a reading at a
-    depth less than it is not kept; a reading at it is. Of the readings at
-    one depth, the first given is kept. This is the rule of ``cone_state``,
-    which is given no predrill depth: a sounding's readings above its own
-    are left out by this rule before ``cone_state`` is given the rest.
+    depth less than it is not kept; a reading at it is. The two are compared
+    to the nearest millimetre, each in metres times 1000 rounded to a whole
+    number, so that a reading stored a hair above the predrill depth
+    (1.599999 m for 1.6 m) is at it; the reading keeps the depth it is
+    given. Of the readings at one depth, the first given is kept. This is
+    the rule of ``cone_state``, which is given no predrill depth: a
+    sounding's readings above its own are left out by this rule before
+    ``cone_state`` is given the rest.
 
     Parameters
     ----------
@@ -118,7 +123,8 @@ def readings_kept(
     predrill_depth_m : float | None, optional
         The depth to which the ground was drilled out before the sounding;
         None, 0, a depth below 0 or one that is not a finite number leaves
-        no reading out.
+        no reading out. One above 0 that rounds to 0 mm leaves out none
+        above 0.
 
     Returns
     -------
@@ -146,7 +152,9 @@ def readings_kept(
         and math.isfinite(predrill_depth_m)
         and predrill_depth_m > 0
     ):
-        usable[usable] = given_depth_m[usable] >= predrill_depth_m
+        usable[usable] = _whole_millimetres(given_depth_m[usable]) >= (
+            _whole_millimetres(predrill_depth_m)
+        )
     candidates = np.flatnonzero(usable)
     # A stable sort keeps the readings of one depth in the order given, so
     # the first of them comes first.
@@ -154,6 +162,22 @@ def readings_kept(
     first_of_its_depth = np.ones(in_order.size, dtype=bool)
     first_of_its_depth[1:] = given_depth_m[in_order[1:]] != given_depth_m[in_order[:-1]]
     return in_order[first_of_its_depth]
+
+
+def _whole_millimetres(depth_m: np.ndarray | float) -> np.ndarray:
+    """Give a depth in metres as a whole number of millimetres, the nearest.
+
+    Parameters
+    ----------
+    depth_m : np.ndarray | float
+        The depth, or depths, in metres.
+
+    Returns
+    -------
+    np.ndarray
+        Each depth in metres times 1000, rounded to a whole number.
+    """
+    return np.rint(np.asarray(depth_m, dtype=float) * _MM_PER_M)
 
 
 def cone_state(

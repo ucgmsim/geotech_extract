@@ -464,24 +464,69 @@ def test_the_readings_kept_are_those_with_a_depth_and_a_qc() -> None:
 def test_the_readings_above_a_predrill_depth_are_not_kept() -> None:
     """By the value of the depth, not by place: out of order, two at a depth on each side.
 
-    A reading at the predrill depth is kept, one a hair above it is not; of
-    two readings at one depth the first given stands, below the predrill
-    depth as above it.
+    A reading at the predrill depth is kept, and one a hair above it, at it
+    to the millimetre; one a centimetre above it is not. Of two readings at
+    one depth the first given stands, below the predrill depth as above it.
     """
     hair = float(np.nextafter(2.0, 0.0))
-    depth = np.array([3.0, 1.0, 2.5, hair, 1.0, 2.0, 0.5, 3.0, 2.5])
-    qc = np.array([8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 9.0])
+    depth = np.array([3.0, 1.0, 2.5, hair, 1.0, 2.0, 0.5, 3.0, 2.5, 1.99])
+    qc = np.array([8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 9.0, 10.0])
     given = (depth.copy(), qc.copy())
 
     kept = cone.readings_kept(depth, qc, predrill_depth_m=2.0)
 
-    # 2.0 m, 2.5 m (the first of two) and 3.0 m (the first of two); not
-    # 0.5 m, 1.0 m (either of two) nor the reading a hair above 2.0 m.
-    assert kept.tolist() == [5, 2, 0]
-    assert cone.readings_kept(depth, qc).tolist() == [6, 1, 3, 5, 2, 0]
+    # The reading a hair above 2.0 m, 2.0 m, 2.5 m (the first of two) and
+    # 3.0 m (the first of two); not 0.5 m, 1.0 m (either of two) nor 1.99 m.
+    assert kept.tolist() == [3, 5, 2, 0]
+    assert cone.readings_kept(depth, qc).tolist() == [6, 1, 9, 3, 5, 2, 0]
     np.testing.assert_array_equal(depth, given[0])
     np.testing.assert_array_equal(qc, given[1])
     assert cone.readings_kept(depth, qc, predrill_depth_m=3.5).tolist() == []
+
+
+# Around a predrill depth of 1.5 m: the readings at or below it to the
+# nearest millimetre, and those that are not.
+AROUND_1_5_M = [1.499, 1.4994, 1.4996, 1.5]
+AT_OR_BELOW_1_5_M = [1.4996, 1.5]
+
+
+@pytest.mark.parametrize(
+    ("depth_m", "predrill_depth_m", "kept_m"),
+    [
+        ([1.589999, 1.599999, 1.609999], 1.6, [1.599999, 1.609999]),
+        (AROUND_1_5_M, 1.5, AT_OR_BELOW_1_5_M),
+        (AROUND_1_5_M, 1.5000001, AT_OR_BELOW_1_5_M),
+        (AROUND_1_5_M, 1.4999999, AT_OR_BELOW_1_5_M),
+        ([1.599999, 1.6], 1.6, [1.599999, 1.6]),
+        ([0.0, 0.0002, 0.001], 0.0004, [0.0002, 0.001]),
+    ],
+    ids=[
+        "a reading stored a hair above the predrill depth",
+        "half a millimetre",
+        "a predrill depth stored a hair below its millimetre",
+        "a predrill depth stored a hair above its millimetre",
+        "two readings in one millimetre",
+        "a predrill depth of less than half a millimetre",
+    ],
+)
+def test_a_depth_is_compared_with_the_predrill_depth_to_the_nearest_millimetre(
+    depth_m: list[float], predrill_depth_m: float, kept_m: list[float]
+) -> None:
+    """The ruling of 9 December 2026, after the review of the predrill depth.
+
+    Each depth in metres times 1000, rounded to a whole number: a reading is
+    left out where its millimetres are fewer than the predrill depth's. The
+    readings kept keep the depths they are given. The other tests of a
+    reading compare as they did: two readings in one millimetre are two
+    readings, and a depth of 0 is not kept, though a predrill depth that
+    rounds to 0 mm leaves nothing above 0 out.
+    """
+    depth = np.array(depth_m)
+    qc = np.full(depth.size, 5.0)
+
+    kept = cone.readings_kept(depth, qc, predrill_depth_m=predrill_depth_m)
+
+    assert depth[kept].tolist() == kept_m
 
 
 @pytest.mark.parametrize(

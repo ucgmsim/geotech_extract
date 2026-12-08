@@ -563,6 +563,8 @@ def test_the_readings_above_the_predrill_depth_are_counted_beside_those_left_out
     assert "cpt.predrill_depth_m" in above
     assert "a depth less than it" in above
     assert "a reading at the predrill depth is kept" in above
+    assert "to the nearest millimetre" in above
+    assert "a hair above the predrill depth" in above
     assert "not judged against the trace" in above
     assert "readings_left_out" in above
     assert "max_profile_start_m" in above

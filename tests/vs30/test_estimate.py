@@ -1115,11 +1115,22 @@ def varied_trace(to_depth_m: float, step_m: float, seed: int) -> dict[str, np.nd
     }
 
 
+def stored_a_hair_above(
+    readings: dict[str, np.ndarray], hair_m: float
+) -> dict[str, np.ndarray]:
+    """The readings of a trace, each depth stored a hair less than it is: 1.599999 for 1.6."""
+    return {**readings, "depth_m": readings["depth_m"] - hair_m}
+
+
 def without_readings_above(
     readings: dict[str, np.ndarray], depth_m: float
 ) -> dict[str, np.ndarray]:
-    """The readings of a trace but those at a depth less than the one given, in order."""
-    stays = ~(readings["depth_m"] < depth_m)
+    """The readings of a trace but those at a depth less than the one given, in order.
+
+    The depths are compared to the nearest millimetre: each in metres times
+    1000, rounded to a whole number.
+    """
+    stays = ~(np.rint(readings["depth_m"] * 1000) < np.rint(depth_m * 1000))
     return {name: values[stays] for name, values in readings.items()}
 
 
@@ -1200,12 +1211,21 @@ def assert_as_if_never_given(
             {},
             1,
         ),
+        # Readings at 1.589999, 1.599999 and 1.609999 m: the first is above
+        # 1.6 m to the millimetre, the second at it.
+        (
+            stored_a_hair_above(varied_trace(20.0, 0.01, seed=3), 1e-6),
+            1.6,
+            {"measured_water_depth_m": 1.0},
+            159,
+        ),
     ],
     ids=[
         "at a reading",
         "between readings, water not encountered",
         "below the water, beyond the limit on the start",
         "no pore pressure",
+        "each depth stored a hair above its millimetre",
     ],
 )
 def test_a_predrilled_sounding_is_estimated_as_if_its_readings_above_were_never_given(
@@ -1222,13 +1242,14 @@ def test_a_predrilled_sounding_is_estimated_as_if_its_readings_above_were_never_
     assert row.readings_used == readings["depth_m"].size - above
 
 
-def test_a_reading_at_the_predrill_depth_is_kept_and_one_a_hair_above_it_is_not(
+def test_a_reading_a_hair_above_the_predrill_depth_is_kept_and_one_a_centimetre_above_is_not(
     params: Vs30Parameters,
 ) -> None:
+    """At the predrill depth to the millimetre, the reading keeps the depth it is given."""
     readings = uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0)
     hair = float(np.nextafter(1.5, 0.0))
     readings = {
-        name: np.insert(values, 2, hair if name == "depth_m" else values[0])
+        name: np.insert(values, 2, [1.49, hair] if name == "depth_m" else values[:2])
         for name, values in readings.items()
     }
     sounding = sounding_of(
@@ -1238,11 +1259,33 @@ def test_a_reading_at_the_predrill_depth_is_kept_and_one_a_hair_above_it_is_not(
     with no_warning():
         row, estimates = estimates_of_a_sounding(sounding, params)
 
-    # 0.5 m, 1.0 m and the hair above 1.5 m are left out; 1.5 m to 12 m kept.
-    assert (row.readings_above_predrill, row.readings_used) == (3, 22)
+    # 0.5 m, 1.0 m and 1.49 m are left out; the hair above 1.5 m and 1.5 m
+    # to 12 m are kept.
+    assert (row.readings_above_predrill, row.readings_used) == (3, 23)
     assert row.readings_left_out == 3
-    assert {row.profile_top_m for row in estimates} == {1.5}
+    assert {row.profile_top_m for row in estimates} == {hair}
     assert ESTIMATED in {row.outcome for row in estimates}
+
+
+def test_a_first_reading_stored_a_hair_above_a_predrill_depth_of_3_m_starts_within_the_limit(
+    params: Vs30Parameters,
+) -> None:
+    """The reading at 3.0 m, stored at 2.999998 m, begins the profile: a value at a limit is within it."""
+    readings = stored_a_hair_above(uniform_sounding(QC_MPA, FS_MPA, U2_MPA, 12.0), 2e-6)
+    sounding = sounding_of(
+        readings, measured_water_depth_m=WATER_M, predrill_depth_m=3.0
+    )
+    _, unlimited = estimates_of_a_sounding(sounding, no_limits(params))
+
+    with no_warning():
+        row, estimates = estimates_of_a_sounding(sounding, params)
+
+    # 0.499998 m to 2.499998 m are left out.
+    assert row.readings_above_predrill == 5
+    assert {row.profile_top_m for row in estimates} == {readings["depth_m"][5]}
+    assert readings["depth_m"][5] < 3.0
+    assert ESTIMATED in {row.outcome for row in estimates}
+    assert estimates == unlimited
 
 
 @pytest.mark.parametrize(

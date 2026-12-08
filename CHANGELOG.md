@@ -1992,7 +1992,9 @@ Changes that alter what the package produces or how it is used.
   - A sounding's readings at a depth less than its predrill depth
     (`cpt.predrill_depth_m`, where it is a number above 0) are left out, as
     the curated database states the depth, without judging it against the
-    trace; a reading at the predrill depth is kept. The profile then begins
+    trace; a reading at the predrill depth is kept, the two depths compared
+    to the nearest millimetre, so that a reading stored a hair above it
+    (1.599999 m for 1.6 m) counts as at it. The profile then begins
     at the first reading at or below it, under the limit on a profile's
     start; a predrill depth below the whole trace leaves no reading and no
     estimate. `vs30_input.readings_above_predrill` counts the readings so
