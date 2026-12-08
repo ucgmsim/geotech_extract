@@ -2053,6 +2053,12 @@ def _mined_rows(
 
 _WHOLE_AT_6 = ("6.00", 12, 300.0, "12", "2/1//2/3/3/4, N = 12")
 _PLAIN_AT_1_5 = ("1.50", "", "9", "", "N=9", *("",) * 12)
+_REFUSED_AT_6 = (
+    "6.00", "50", "50", "450", "10/15//20/30 50 for 125mm",
+    "10", "15", "20", "30", "0", "0", "75", "75", "75", "50", "0", "0",
+)  # fmt: skip
+"""A whole row of a test that the ground stopped in its main drive: 50 blows
+in its first 125 mm, no N value."""
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2106,8 +2112,11 @@ def test_a_row_that_states_nothing_beside_a_refused_test_leaves_the_refused_test
             _reported_only("6.00", "", nval="50"),
             _reported_only("6", "N=50+", nval="50"),
         ],
+        # No N value in either, and two refusals: in the main drive, and a
+        # refusal reported.
+        [_REFUSED_AT_6, _reported_only("6", "50 for 125mm", nval="50")],
     ],
-    ids=["two N values", "two main drives", "a count and a refusal"],
+    ids=["two N values", "two main drives", "a count and a refusal", "two refusals"],
 )
 def test_tests_at_one_depth_that_differ_are_each_stored(
     tmp_path: Path,
@@ -2123,6 +2132,35 @@ def test_tests_at_one_depth_that_differ_are_each_stored(
     )
 
     assert [test[0] for test in tests] == ["6.00", "6"]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize(
+    "reported",
+    [
+        ("2/1//2/3/3/4,", "2/1//2/3/3/4, N=12"),
+        ("2/1//2/3/3/4, N=12", "2/1//2/3/3/4,"),
+    ],
+    ids=["the shorter text first", "the longer text first"],
+)
+def test_rows_of_a_test_that_state_the_same_leave_the_first_in_the_file(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    version: int,
+    reported: tuple[str, str],
+) -> None:
+    # Holds today: two rows at 6 m state the same, an N value of 12, and
+    # differ only in their reported results: the first in the file is
+    # stored, whichever of the two texts it holds.
+    first, second = reported
+    rows = [
+        ("BH01", _reported_only("6.00", first, nval="12")),
+        ("BH01", _reported_only("6", second, nval="12")),
+    ]
+
+    tests = _mined_rows(tmp_path, default_parameters, version, rows)
+
+    assert tests == [("6.00", None, None, "12", first)]
 
 
 @pytest.mark.parametrize("version", [3, 4])
