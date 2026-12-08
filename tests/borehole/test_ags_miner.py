@@ -1997,24 +1997,28 @@ def _reported_only(depth: str, reported: str, nval: str = "") -> tuple[str, ...]
 
 
 def _rows_file(
-    path: Path, version: int, rows: Sequence[tuple[str, tuple[str, ...]]]
+    path: Path,
+    version: int,
+    rows: Sequence[tuple[str, tuple[str, ...]]],
+    headings: Sequence[str] = _ROW_HEADINGS,
 ) -> Path:
     """Write an AGS file whose SPT group holds these rows: each its hole and its
-    cells under ``_ROW_HEADINGS``."""
+    cells under ``headings``."""
+    after_the_depth = len(headings) - 1
     if version == 4:
         lines = [
             '"GROUP","ISPT"',
-            ",".join(f'"{c}"' for c in ("HEADING", "LOCA_ID", *_ROW_HEADINGS)),
-            ",".join(f'"{c}"' for c in ("UNIT", "", "m", *[""] * 16)),
-            ",".join(f'"{c}"' for c in ("TYPE", "ID", "2DP", *["X"] * 16)),
+            ",".join(f'"{c}"' for c in ("HEADING", "LOCA_ID", *headings)),
+            ",".join(f'"{c}"' for c in ("UNIT", "", "m", *[""] * after_the_depth)),
+            ",".join(f'"{c}"' for c in ("TYPE", "ID", "2DP", *["X"] * after_the_depth)),
             *(",".join(f'"{c}"' for c in ("DATA", hole, *row)) for hole, row in rows),
             "",
         ]
     else:
         lines = [
             '"**ISPT"',
-            ",".join(f'"*{c}"' for c in ("HOLE_ID", *_ROW_HEADINGS)),
-            ",".join(f'"{c}"' for c in ("<UNITS>", "m", *[""] * 16)),
+            ",".join(f'"*{c}"' for c in ("HOLE_ID", *headings)),
+            ",".join(f'"{c}"' for c in ("<UNITS>", "m", *[""] * after_the_depth)),
             *(",".join(f'"{c}"' for c in (hole, *row)) for hole, row in rows),
             "",
         ]
@@ -2051,6 +2055,37 @@ def _mined_rows(
     ]
 
 
+_RATIO_HEADINGS = (*_ROW_HEADINGS, "ISPT_ERAT")
+"""The headings of ``_ROW_HEADINGS``, then the test's energy ratio."""
+
+
+def _mined_ratios(
+    tmp_path: Path,
+    parameters: BoreholeParameters,
+    version: int,
+    rows: Sequence[tuple[str, tuple[str, ...]]],
+) -> list[tuple[Any, ...]]:
+    """Mine a file of these SPT rows, each with its cells under
+    ``_RATIO_HEADINGS``, for the record of BH01; give each test's depth as
+    written, the blows of its main drive, its N value as written and its
+    energy ratio."""
+    ags_file = _rows_file(tmp_path / "Borehole_7.ags", version, rows, _RATIO_HEADINGS)
+    report = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("BH01"), parameters
+    ).report
+    tests = report.spt_measurements
+    return [
+        tuple(None if pd.isna(cell) else cell for cell in test)
+        for test in zip(
+            tests["Depth"],
+            tests["main_drive_blows"],
+            tests["nval_as_written"],
+            tests["energy_ratio_percent"],
+            strict=True,
+        )
+    ]
+
+
 _WHOLE_AT_6 = ("6.00", 12, 300.0, "12", "2/1//2/3/3/4, N = 12")
 _PLAIN_AT_1_5 = ("1.50", "", "9", "", "N=9", *("",) * 12)
 _REFUSED_AT_6 = (
@@ -2059,6 +2094,12 @@ _REFUSED_AT_6 = (
 )  # fmt: skip
 """A whole row of a test that the ground stopped in its main drive: 50 blows
 in its first 125 mm, no N value."""
+_SHORT_AT_6 = (
+    "6.00", "18", "18", "450", "2/3//5/6/7",
+    "2", "3", "5", "6", "7", "", "75", "75", "75", "75", "50", "",
+)  # fmt: skip
+"""A whole row of a test whose main drive stopped at 200 mm after 18 blows,
+nothing saying why: a main drive, and no N value and no refusal."""
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2161,6 +2202,91 @@ def test_rows_of_a_test_that_state_the_same_leave_the_first_in_the_file(
     tests = _mined_rows(tmp_path, default_parameters, version, rows)
 
     assert tests == [("6.00", None, None, "12", first)]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize(
+    ("ratios", "stored"),
+    [(("60", "82"), (60.0, 82.0)), (("", "82"), (None, 82.0))],
+    ids=["two ratios", "a ratio of the remnant alone"],
+)
+def test_rows_of_a_test_that_do_not_state_one_energy_ratio_alike_are_each_stored(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    version: int,
+    ratios: tuple[str, str],
+    stored: tuple[float | None, float | None],
+) -> None:
+    # The whole row and its remnant state one N value, 12, and the remnant
+    # no main drive; but the remnant states another energy ratio than the
+    # whole row, or one that the whole row does not state. No row states
+    # all that the other states: each is stored, with its own ratio.
+    of_the_whole, of_the_remnant = ratios
+    rows = [
+        ("BH01", (*_whole_row("6.00"), of_the_whole)),
+        ("BH01", (*_remnant("6"), of_the_remnant)),
+    ]
+
+    tests = _mined_ratios(tmp_path, default_parameters, version, rows)
+
+    assert tests == [("6.00", 12, "12", stored[0]), ("6", None, "12", stored[1])]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize(
+    "of_the_remnant",
+    ["60", ""],
+    ids=["one ratio in both", "a ratio of the whole row alone"],
+)
+@pytest.mark.parametrize(
+    "whole_first", [True, False], ids=["whole first", "remnant first"]
+)
+def test_a_test_written_twice_with_one_energy_ratio_is_stored_once_with_it(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    version: int,
+    of_the_remnant: str,
+    whole_first: bool,
+) -> None:
+    # Holds today: the whole row states an energy ratio of 60, and its
+    # remnant the same or none. The whole row states all that the remnant
+    # states, and as it does: it is stored, with its ratio, in whichever
+    # order the file writes the two.
+    pair = [
+        ("BH01", (*_whole_row("6.00"), "60")),
+        ("BH01", (*_remnant("6"), of_the_remnant)),
+    ]
+
+    tests = _mined_ratios(
+        tmp_path, default_parameters, version, pair if whole_first else pair[::-1]
+    )
+
+    assert tests == [("6.00", 12, "12", 60.0)]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize(
+    "short_first", [True, False], ids=["short drive first", "remnant first"]
+)
+def test_a_main_drive_without_a_result_and_a_result_without_one_are_each_stored(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    version: int,
+    short_first: bool,
+) -> None:
+    # At 6 m a whole row whose main drive stopped short (18 blows in 200 mm:
+    # no N value, no refusal) and a remnant that states an N value of 18 and
+    # no main drive. Neither row states all that the other states: each is
+    # stored.
+    short = ("6.00", 18, 200.0, "18", "2/3//5/6/7")
+    remnant = ("6", None, None, "18", "2/3//5/6/7,")
+    pair = [("BH01", _SHORT_AT_6), ("BH01", _remnant("6", (2, 3, 5, 6, 7)))]
+
+    tests = _mined_rows(
+        tmp_path, default_parameters, version, pair if short_first else pair[::-1]
+    )
+
+    assert tests == ([short, remnant] if short_first else [remnant, short])
 
 
 @pytest.mark.parametrize("version", [3, 4])

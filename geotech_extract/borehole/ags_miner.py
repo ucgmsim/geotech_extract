@@ -1361,10 +1361,8 @@ def _number_or_none(cell: object) -> float | None:
     return None if pd.isna(cell) else float(cell)  # ty: ignore[invalid-argument-type]
 
 
-def _what_it_states(
-    test: pd.Series,
-) -> tuple[tuple[int | None, str | None], tuple[float | None, float | None]]:
-    """Give what a test states: its result and its main drive.
+def _what_it_states(test: pd.Series) -> tuple[object, ...]:
+    """Give the values of a test that the database stores, its texts aside.
 
     Parameters
     ----------
@@ -1373,12 +1371,14 @@ def _what_it_states(
 
     Returns
     -------
-    tuple[tuple[int | None, str | None], tuple[float | None, float | None]]
+    tuple[object, ...]
         The N value and the refusal that the database gives the test (see
         :func:`geotech_extract.borehole.counts.reconcile`, of the cells as
-        the result of the borehole holds them), and the blows and the length
-        of the main drive that its increments give; each pair all None where
-        the test states nothing of it.
+        the result of the borehole holds them), the blows and the length of
+        the main drive that its increments give, and its energy ratio; each
+        None where the test does not state it. The cells of the test as
+        written (``ISPT_MAIN``, ``ISPT_NVAL``, ``ISPT_REP``) are not among
+        them.
     """
     blows = _number_or_none(test.get("main_drive_blows"))
     count = counts.reconcile(
@@ -1388,9 +1388,31 @@ def _what_it_states(
         _cell_as_written(test.get("outcome")),
         None if blows is None else int(blows),
     )
-    return (count.n_value, count.refusal), (
+    return (
+        count.n_value,
+        count.refusal,
         blows,
         _number_or_none(test.get("main_drive_penetration_mm")),
+        _number_or_none(test.get("energy_ratio_percent")),
+    )
+
+
+def _states_all_of(test: tuple[object, ...], other: tuple[object, ...]) -> bool:
+    """Say whether a test states each value that another states, and the same.
+
+    Parameters
+    ----------
+    test, other : tuple[object, ...]
+        The values of two tests (see :func:`_what_it_states`).
+
+    Returns
+    -------
+    bool
+        Whether each value that ``other`` states, ``test`` states the same.
+    """
+    return all(
+        theirs is None or theirs == mine
+        for mine, theirs in zip(test, other, strict=True)
     )
 
 
@@ -1411,17 +1433,16 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     Returns
     -------
     tuple[pd.DataFrame, int]
-        The tests, in their order, where those of one place agree, one of
-        them alone. A place is the tests of one hole (a row whose hole is
-        empty is of no hole the file names) at one depth, read as the
+        The tests, in their order, where those of one place are one test,
+        that one alone. A place is the tests of one hole (a row whose hole
+        is empty is of no hole the file names) at one depth, read as the
         number it is stored as; a test without a depth is in no place. The
-        tests of a place agree where the results that they state (the N
-        value and the refusal, see :func:`_what_it_states`) are one, and so
-        are the main drives that they state. The one kept states the most:
-        a main drive, before a result alone, before nothing; of equals the
-        first. No cell of one row goes into another's test. The tests of a
-        place that do not agree are each kept. Then how many rows were left
-        out.
+        tests of a place are one test where one of them states every value
+        that any of them states (see :func:`_what_it_states`) and no two of
+        them state a value differently: that one is kept, of several such
+        the first. No cell of one row goes into another's test. In every
+        other case each test of the place is kept. Then how many rows were
+        left out.
     """
     location = location_column(spt_table)
     places: dict[tuple[str, float], list[int]] = {}
@@ -1431,23 +1452,23 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[pd.DataFrame, int]:
             continue
         hole = "" if location is None else _hole(test.get(location))
         places.setdefault((hole, depth), []).append(at)
-    nothing = (None, None)
     left_out: set[int] = set()
     for rows in places.values():
         if len(rows) < 2:
             continue
         stated = [_what_it_states(spt_table.iloc[at]) for at in rows]
-        results = {result for result, _drive in stated if result != nothing}
-        drives = {drive for _result, drive in stated if drive != nothing}
-        if len(results) > 1 or len(drives) > 1:
+        # The first test that states each value that any test of the place
+        # states, and states it as they do, is kept.
+        kept = next(
+            (
+                place
+                for place, values in enumerate(stated)
+                if all(_states_all_of(values, other) for other in stated)
+            ),
+            None,
+        )
+        if kept is None:
             continue
-        # A main drive first, then a result alone, then nothing; of equals
-        # the first row.
-        ranks = [
-            0 if drive != nothing else 1 if result != nothing else 2
-            for result, drive in stated
-        ]
-        kept = ranks.index(min(ranks))
         left_out.update(at for place, at in enumerate(rows) if place != kept)
     if not left_out:
         return spt_table, 0

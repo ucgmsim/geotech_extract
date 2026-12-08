@@ -359,19 +359,20 @@ _SPT_COLUMNS = (
 
 
 def _stored_spt_tests(
-    workspace: Workspace, tmp_path: Path, tests: tuple[tuple[str, ...], ...]
+    workspace: Workspace,
+    tmp_path: Path,
+    tests: tuple[tuple[str, ...], ...],
+    columns: tuple[str, ...] = _SPT_COLUMNS,
 ) -> list[tuple]:
-    """Mine an AGS file of one borehole with these rows of ISPT, load it, and
-    give each test's depth, N value, refusal and main drive."""
+    """Mine an AGS file of one borehole with these rows of ISPT, each with its
+    cells under ``columns``, load it, and give each test's depth, N value,
+    refusal and main drive."""
     lines = (
         '"GROUP","ISPT"',
-        ",".join(f'"{cell}"' for cell in ("HEADING", "LOCA_ID", *_SPT_COLUMNS)),
+        ",".join(f'"{cell}"' for cell in ("HEADING", "LOCA_ID", *columns)),
+        ",".join(f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * (len(columns) - 1))),
         ",".join(
-            f'"{cell}"' for cell in ("UNIT", "", "m", *[""] * (len(_SPT_COLUMNS) - 1))
-        ),
-        ",".join(
-            f'"{cell}"'
-            for cell in ("TYPE", "ID", "2DP", *["X"] * (len(_SPT_COLUMNS) - 1))
+            f'"{cell}"' for cell in ("TYPE", "ID", "2DP", *["X"] * (len(columns) - 1))
         ),
         *(",".join(f'"{cell}"' for cell in ("DATA", "BH01", *test)) for test in tests),
         "",
@@ -786,6 +787,45 @@ def test_the_tests_are_numbered_without_a_gap_where_a_file_writes_a_test_twice(
 
     assert numbers == [(1, 1.5), (2, 3.0), (3, 4.5)]
     assert tests == [(depth, 12, None, 12, 300.0) for depth in (1.5, 3.0, 4.5)]
+
+
+def test_a_test_written_twice_with_two_energy_ratios_is_stored_twice(
+    workspace: Workspace, tmp_path: Path
+) -> None:
+    # At 6 m a whole row with an energy ratio of 60 and its remnant with 82,
+    # and at 9 m a test with 60. The two rows at 6 m state the ratio
+    # differently: each is stored with its own, and the borehole's tests
+    # give two figures, so the borehole holds none, as it did when every
+    # row of a file was stored.
+    whole = ("450", "2/1//2/3/3/4, N = 12", "2", "1", "2", "3", "3", "4", *("75",) * 6)
+    remnant = ("0", "2/1//2/3/3/4,", *("",) * 12)
+    tests = _stored_spt_tests(
+        workspace,
+        tmp_path,
+        (
+            ("6.00", "", "12", "12", *whole, "60"),
+            ("6", "", "", "12", *remnant, "82"),
+            ("9.00", "", "12", "12", *whole, "60"),
+        ),
+        columns=(*_SPT_COLUMNS, "ISPT_ERAT"),
+    )
+    with closing(
+        sqlite3.connect(f"file:{workspace.database}?mode=ro", uri=True)
+    ) as connection:
+        ratios = connection.execute(
+            "select hammer_efficiency_percent from spt_test order by test_number"
+        ).fetchall()
+        of_the_borehole = connection.execute(
+            "select hammer_efficiency_percent from borehole"
+        ).fetchall()
+
+    assert of_the_borehole == [(None,)]
+    assert ratios == [(60.0,), (82.0,), (60.0,)]
+    assert tests == [
+        (6.0, 12, None, 12, 300.0),
+        (6.0, 12, None, None, None),
+        (9.0, 12, None, 12, 300.0),
+    ]
 
 
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:

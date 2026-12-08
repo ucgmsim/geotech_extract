@@ -533,33 +533,41 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
-- An SPT test that an AGS file writes as two or more rows at one depth of
-  one hole is stored once. Some files write a test as a whole row (the
-  blows by increment, the totals, the result reported with its N value)
-  and a remnant (`ISPT_NPEN` 0, the same N value, the reported result cut
-  short), the depth `6.00` in one and `6` in the other; both were stored,
-  as two tests of `spt_test` at one depth. The tests of one hole at one
-  depth, read as numbers, are now one where they agree: the N values and
-  refusals they state are one, and so are the main drives their
-  increments give. The row stored is the one that states the most (a main
-  drive by increments, before a result alone, before a row that states
-  nothing, such as a reported `N =`), of equals the first in the file; no
-  cell of one row goes into another's test, and the reported texts are
-  not compared. Tests at one depth that differ in result or main drive
-  are each stored, as before. A borehole's tests are numbered after this,
-  without a gap. `results/spt/ags_warnings/all_spt_ags_extraction_status.csv`
-  gains the column `repeated_spt_rows_left_out`, the rows of each file
-  left out so. On this version's mirror (7,027 AGS files mined), 46 tests
-  at 46 depths of 13 boreholes are no longer stored: NZGD 18256 (12),
-  18400 (8), 18412 (7), 18410 (6), 18236 (3), 18359 (3), and one each of
+- An SPT test that an AGS file writes as two or more rows at one depth
+  of one hole is stored once. Some files write a test as a whole row
+  (the blows by increment, the totals, the result reported with its N
+  value) and a remnant (`ISPT_NPEN` 0, the same N value, the reported
+  result cut short), the depth `6.00` in one and `6` in the other; both
+  were stored, as two tests of `spt_test` at one depth. The tests of one
+  hole at one depth, read as numbers, are now one test where one of them
+  states every value that any of them states and no two of them state a
+  value differently, the values being those `spt_test` stores of a test,
+  its cells as written aside: the N value, the refusal, the blows and
+  the length of the main drive, and the energy ratio. That one is
+  stored, of several such the first in the file (the whole row beside
+  its remnant, a refused test beside a row that states nothing, such as
+  a reported `N =`); no cell of another row goes into it, and the
+  reported texts are not compared. In every other case each test at the
+  depth is stored, as before: where two state a value differently, and
+  where none states all that the others state (a remnant's energy ratio
+  beside a whole row without one, a main drive stopped short with no N
+  value beside a remnant's N value), so that no value of a row left out
+  is lost and the energy ratio of a borehole as a whole is what it was.
+  A borehole's tests are numbered after this, without a gap.
+  `results/spt/ags_warnings/all_spt_ags_extraction_status.csv` gains the
+  column `repeated_spt_rows_left_out`, the rows of each file left out
+  so. On this version's mirror (7,027 AGS files mined), 46 tests at 46
+  depths of 13 boreholes are no longer stored: NZGD 18256 (12), 18400
+  (8), 18412 (7), 18410 (6), 18236 (3), 18359 (3), and one each of
   15477, 18203, 18231, 18258, 18367, 18379 and 97514 (whose row of `N =`
   stood beside the test refused at 1.55 m). Each test left out stated no
-  main drive, and the N value of the test kept but for that row of `N =`,
-  which stated nothing; its reported result was the kept one's cut short
-  in 42 places, `N =` in one, and in three it gave other blows than the
-  test kept's, in the seating drive or elsewhere (NZGD 18256 at 16.76 and
-  19.81 m, 15477 at 18.0 m). No borehole of an AGS file now holds two
-  tests at one depth, and nothing else the miner writes changes.
+  main drive and no energy ratio, and the N value of the test kept but
+  for that row of `N =`, which stated nothing; its reported result was
+  the kept one's cut short in 42 places, `N =` in one, and in three it
+  gave other blows than the test kept's, in the seating drive or
+  elsewhere (NZGD 18256 at 16.76 and 19.81 m, 15477 at 18.0 m). No
+  borehole of an AGS file now holds two tests at one depth, and nothing
+  else the miner writes changes.
 
 - Where the pass of near-identical readings folds a matched sounding only
   into one whose depths hold its own, it holds them to the noise of a
