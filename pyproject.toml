@@ -99,9 +99,8 @@ known-first-party = ["geotech_extract"]
 "tests/**.py" = ["D"]
 # Legacy quarantine: rules that code lifted unchanged from the old pipeline
 # does not yet meet. These lists may only shrink.
-"geotech_extract/borehole/**.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
-"geotech_extract/cpt/**.py" = ["E722", "RUF015", "SIM102"]
-"geotech_extract/files/ags_parser.py" = ["BLE001", "D101", "D103", "N815", "PYI036", "RUF059", "S110", "S112", "SIM102"]
+"geotech_extract/borehole/**.py" = ["BLE001", "N815", "SIM102"]
+"geotech_extract/files/ags_parser.py" = ["BLE001"]
 "tests/context/test_build.py" = ["ANN001"]
 "tests/context/test_rasters.py" = ["ANN001"]
 
@@ -109,9 +108,14 @@ known-first-party = ["geotech_extract"]
 # Legacy quarantine: lifted code that does not yet pass the type check. This
 # list may only shrink.
 exclude = [
-  "geotech_extract/borehole",
-  "geotech_extract/context",
-  "geotech_extract/cpt",
+  "geotech_extract/borehole/ags_miner.py",
+  "geotech_extract/borehole/miner.py",
+  "geotech_extract/borehole/pdf_log.py",
+  "geotech_extract/context/build.py",
+  "geotech_extract/context/rasters.py",
+  "geotech_extract/context/record_index.py",
+  "geotech_extract/cpt/grids.py",
+  "geotech_extract/cpt/trace.py",
   "geotech_extract/files/ags_parser.py",
 ]
 
@@ -121,11 +125,6 @@ exclude = [
 omit = [
   "geotech_extract/borehole/ags_miner.py",
   "geotech_extract/borehole/miner.py",
-  "geotech_extract/cpt/conditioning.py",
-  "geotech_extract/cpt/extraction.py",
-  "geotech_extract/cpt/output.py",
-  "geotech_extract/cpt/select_columns.py",
-  "geotech_extract/cpt/validation.py",
   "geotech_extract/files/ags_parser.py",
 ]
 
