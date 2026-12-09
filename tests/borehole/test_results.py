@@ -221,7 +221,7 @@ def test_an_infinite_cell_is_no_text_as_it_is_no_number(cell: float) -> None:
     assert results.number(cell) is None
 
 
-def _ags_report_of_every_kind_of_cell() -> SPTReport:
+def _ags_report_of_every_kind_of_cell() -> results.Report:
     """A report as the AGS miner makes it, its cells of every kind it holds."""
     tests = pd.DataFrame(
         {
@@ -262,26 +262,27 @@ def _ags_report_of_every_kind_of_cell() -> SPTReport:
             "GEOL_NAME": [pd.NA] * 7,
         }
     )
-    density = pd.DataFrame(
-        {
-            "top_depth_m": [0.0, None, float("nan"), float("inf"), 2.0, 3.0],
-            "bottom_depth_m": [1.2, 2.0, 3.0, 4.0, None, float("nan")],
-            "density_description": ["loose", "dense", "x", "y", " ", " medium dense "],
-        }
-    )
+    density = [
+        results.DensityLayer(*layer)  # ty: ignore[invalid-argument-type]
+        for layer in zip(
+            [0.0, None, float("nan"), float("inf"), 2.0, 3.0],
+            [1.2, 2.0, 3.0, 4.0, None, float("nan")],
+            ["loose", "dense", "x", "y", " ", " medium dense "],
+            strict=True,
+        )
+    ]
     # The stage gives a record its id as the index holds it: numpy's integer.
     record = np.int64(7)
-    return SPTReport(
-        borehole_id=record,  # ty: ignore[invalid-argument-type]
-        nzgd_id=record,  # ty: ignore[invalid-argument-type]
+    return ags_miner._result_of(
+        record,  # ty: ignore[invalid-argument-type]
+        Path("/somewhere/7/Borehole_7_AGS01.ags"),
         efficiency=np.float64(72.0),
-        extracted_gwl=2.3,
-        extracted_diameter=np.float64(100.0),
-        extracted_casing_diameter=float("nan"),
-        source_file=Path("/somewhere/7/Borehole_7_AGS01.ags"),
-        spt_measurements=tests,
-        soil_measurements=soil,
-        density_measurements=density,
+        groundwater_m=2.3,
+        diameter=np.float64(100.0),
+        casing_diameter=float("nan"),
+        tests=tests,
+        layers=soil,
+        density_layers=density,
     )
 
 
@@ -292,7 +293,7 @@ def _test_row(depth: float | None, main: str | None, **cells: Any) -> dict[str, 
 
 
 def test_the_result_of_an_ags_report_is_written_as_it_was(tmp_path: Path) -> None:
-    path = _write(_ags_report_of_every_kind_of_cell(), "AGS", tmp_path)
+    path = results.write(_ags_report_of_every_kind_of_cell(), tmp_path)
 
     # Every byte: the order of the keys, how a number is written, the text
     # of a cell without the spaces around it, an empty cell as none, a

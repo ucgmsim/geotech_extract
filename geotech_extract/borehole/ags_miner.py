@@ -27,10 +27,8 @@ from typing import Any
 import chardet
 import pandas as pd
 
-from geotech_extract.borehole import counts, groundwater, increments
-from geotech_extract.borehole.report import SPTReport, result_of
+from geotech_extract.borehole import counts, groundwater, increments, results
 from geotech_extract.borehole.results import REFUSED
-from geotech_extract.borehole.results import write as write_result
 from geotech_extract.borehole.text import (
     extract_soil_report,
     hammer_label,
@@ -181,8 +179,8 @@ class BoreholeProcessingResult:
 
     Attributes
     ----------
-    report : SPTReport
-        What was mined from the file.
+    report : results.Report
+        What was mined from the file, as its result holds it.
     log_row : dict[str, Any]
         The row of the location-ID matching log for the file.
     groundwater_rows : list[dict[str, Any]]
@@ -197,7 +195,7 @@ class BoreholeProcessingResult:
         ``STATUS_COLUMNS`` (see :func:`_status`).
     """
 
-    report: SPTReport
+    report: results.Report
     log_row: dict[str, Any]
     groundwater_rows: list[dict[str, Any]]
     increment_rows: list[dict[str, Any]] = field(default_factory=list)
@@ -1073,7 +1071,7 @@ def process_borehole(
         diagnostics,
         report,
     )
-    geology_table, density_measurements = _geology(
+    geology_table, density_layers = _geology(
         tables,
         geology_columns,
         investigation_id,
@@ -1150,7 +1148,7 @@ def process_borehole(
         .apply(lambda x: len(x) > 0 if isinstance(x, set) else False)
         .any()
     )
-    has_density_data = not density_measurements.empty
+    has_density_data = bool(density_layers)
     has_efficiency = efficiency is not None
 
     if not (has_spt_data or has_soil_data or has_density_data or has_efficiency):
@@ -1159,17 +1157,16 @@ def process_borehole(
         )
 
     return BoreholeProcessingResult(
-        report=SPTReport(
-            borehole_id=borehole_id,
-            nzgd_id=borehole_id,
+        report=_result_of(
+            borehole_id,
+            report,
             efficiency=efficiency,
-            extracted_gwl=groundwater_level.adopted_m,
-            extracted_diameter=diameter,
-            extracted_casing_diameter=casing_diameter,
-            source_file=report,
-            spt_measurements=spt_table,
-            soil_measurements=geology_table,
-            density_measurements=density_measurements,
+            groundwater_m=groundwater_level.adopted_m,
+            diameter=diameter,
+            casing_diameter=casing_diameter,
+            tests=spt_table,
+            layers=geology_table,
+            density_layers=density_layers,
         ),
         log_row=diagnostics.to_log_row(),
         groundwater_rows=[
@@ -1192,6 +1189,144 @@ def process_borehole(
             repeated_spt_rows=repeated_spt_rows,
         ),
     )
+
+
+def _result_of(
+    borehole_id: int,
+    report: Path,
+    *,
+    efficiency: float | None,
+    groundwater_m: float | None,
+    diameter: float | None,
+    casing_diameter: float | None,
+    tests: pd.DataFrame,
+    layers: pd.DataFrame,
+    density_layers: Sequence[results.DensityLayer],
+) -> results.Report:
+    """Give what was mined from a file as the result of its record holds it.
+
+    Parameters
+    ----------
+    borehole_id : int
+        The record.
+    report : Path
+        The file.
+    efficiency, groundwater_m, diameter, casing_diameter : float or None
+        The hammer efficiency, the depth of the groundwater adopted, and the
+        diameters of the borehole and of its casing.
+    tests : pd.DataFrame
+        The tests of the record's borehole, with the columns of
+        :func:`_spt_table`, each once (see :func:`_each_test_once`).
+    layers : pd.DataFrame
+        Its layers, with the soil types read in each (see :func:`_geology`).
+    density_layers : Sequence[results.DensityLayer]
+        Its density terms (see :func:`_density_layers`).
+
+    Returns
+    -------
+    results.Report
+        The report, each value and cell read as a number or as text (see
+        :func:`geotech_extract.borehole.results.number` and
+        :func:`geotech_extract.borehole.results.text`), with the name of the
+        file: of the layers those in which a soil type was read (see
+        :func:`_stored_soil_layers`), and of the density terms those whose
+        top is a number.
+    """
+    return results.Report(
+        record=int(borehole_id),
+        kind="AGS",
+        source_file=report.name,
+        hammer_efficiency_percent=results.number(efficiency),
+        measured_gwl_m=results.number(groundwater_m),
+        borehole_diameter_mm=results.number(diameter),
+        casing_diameter_mm=results.number(casing_diameter),
+        tests=tuple(_stored_tests(tests)),
+        soil_layers=tuple(_stored_soil_layers(layers)),
+        density_layers=tuple(
+            results.DensityLayer(
+                top_depth_m=top,
+                bottom_depth_m=results.number(layer.bottom_depth_m),
+                density_term=results.text(layer.density_term),
+            )
+            for layer in density_layers
+            if (top := results.number(layer.top_depth_m)) is not None
+        ),
+    )
+
+
+def _stored_tests(spt_table: pd.DataFrame) -> list[results.SptTest]:
+    """Give the tests of the record's borehole as its result holds them.
+
+    Parameters
+    ----------
+    spt_table : pd.DataFrame
+        The tests, with the columns of :func:`_spt_table`.
+
+    Returns
+    -------
+    list[results.SptTest]
+        A row for each test, in their order: the totals of the file
+        (``ISPT_MAIN``, ``ISPT_NVAL``, ``ISPT_REP``) and what it keeps of the
+        test as written (``TEST_AS_WRITTEN_COLUMNS``), each cell read as text
+        or as a number, the blows of the main drive a whole number.
+    """
+    tests = []
+    for _, test in spt_table.iterrows():
+        blows = results.number(test.get("main_drive_blows"))
+        tests.append(
+            results.SptTest(
+                depth_m=results.number(test.get("Depth")),
+                main=results.text(test.get("ISPT_MAIN")),
+                nval=results.text(test.get("ISPT_NVAL")),
+                reported=results.text(test.get("ISPT_REP")),
+                main_as_written=results.text(test.get("main_as_written")),
+                nval_as_written=results.text(test.get("nval_as_written")),
+                reported_as_written=results.text(test.get("reported_as_written")),
+                increment_blows=results.text(test.get("increment_blows")),
+                increment_penetrations_mm=results.text(
+                    test.get("increment_penetrations_mm")
+                ),
+                main_drive_blows=None if blows is None else int(blows),
+                main_drive_penetration_mm=results.number(
+                    test.get("main_drive_penetration_mm")
+                ),
+                outcome=results.text(test.get("outcome")),
+                energy_ratio_percent=results.number(test.get("energy_ratio_percent")),
+            )
+        )
+    return tests
+
+
+def _stored_soil_layers(geology_table: pd.DataFrame) -> list[results.SoilLayer]:
+    """Give the layers of the record's borehole as its result holds them.
+
+    Parameters
+    ----------
+    geology_table : pd.DataFrame
+        The layers, with ``top_depth``, ``bottom_depth`` and the soil types
+        read in each as ``soil_types`` (see :func:`_geology`).
+
+    Returns
+    -------
+    list[results.SoilLayer]
+        A row for each layer in which a soil type was read, in their order
+        (a layer whose cell of soil types is missing has none): its top and
+        bottom read as numbers, and its known soil types (see
+        :func:`geotech_extract.borehole.results.known_soil_types`).
+    """
+    layers = []
+    for _, layer in geology_table.iterrows():
+        named = layer.get("soil_types")
+        if named is None or isinstance(named, float) or not named:
+            continue
+        layers.append(
+            results.SoilLayer(
+                top_depth_m=results.number(layer.get("top_depth")),
+                bottom_depth_m=results.number(layer.get("bottom_depth")),
+                soil_types=results.known_soil_types(named),
+            )
+        )
+    return layers
 
 
 def _data_rows(
@@ -1482,7 +1617,7 @@ def _geology(
     investigation_id: str | None,
     diagnostics: LocaDiagnostics,
     density_related_keywords: Sequence[str],
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, list[results.DensityLayer]]:
     """Read the soil types and the density terms of the record's borehole.
 
     Parameters
@@ -1500,7 +1635,7 @@ def _geology(
 
     Returns
     -------
-    tuple[pd.DataFrame, pd.DataFrame]
+    tuple[pd.DataFrame, list[results.DensityLayer]]
         The layers, with ``top_depth``, ``bottom_depth`` and the soil types
         that ``GEOL_DESC`` and ``GEOL_NAME`` name as ``soil_types``; and the
         density terms of each layer (see :func:`_density_layers`). Both
@@ -1508,15 +1643,7 @@ def _geology(
     """
     # Initialize geology table
     geology_table = pd.DataFrame(columns=geology_columns)
-
-    # Initialize density measurements table (depth-specific from GEOL)
-    density_measurements = pd.DataFrame(
-        columns=[
-            "top_depth_m",
-            "bottom_depth_m",
-            "density_description",
-        ]
-    )
+    density_layers: list[results.DensityLayer] = []
 
     # Try to extract geology data if GEOL table exists
     if tables.get("GEOL") is not None:
@@ -1566,10 +1693,8 @@ def _geology(
                 axis=1,
             )
 
-        density_rows = _density_layers(geol_df, density_related_keywords)
-        if density_rows:
-            density_measurements = pd.DataFrame(density_rows)
-    return geology_table, density_measurements
+        density_layers = _density_layers(geol_df, density_related_keywords)
+    return geology_table, density_layers
 
 
 def _one_row_a_layer(geol_df: pd.DataFrame) -> pd.DataFrame:
@@ -1622,7 +1747,7 @@ def _depth(value: object) -> float | None:
 
 def _density_layers(
     geol_df: pd.DataFrame, density_related_keywords: Sequence[str]
-) -> list[dict[str, Any]]:
+) -> list[results.DensityLayer]:
     """Find the density terms of each layer.
 
     Parameters
@@ -1634,12 +1759,14 @@ def _density_layers(
 
     Returns
     -------
-    list[dict[str, Any]]
+    list[results.DensityLayer]
         A row for each term of each layer whose top is a number, with its
-        top and bottom (None where that is not a number) and the term, read
-        from ``GEOL_DESC`` or, where that is empty, from ``GEOL_NAME``; a
-        term once for each row of the file, however often its description
-        names it.
+        top and bottom as :func:`_depth` reads them (None where that is not
+        a number; a number that is not finite is kept here, and the result
+        does not hold it, see :func:`_result_of`) and the term, read from
+        ``GEOL_DESC`` or, where that is empty, from ``GEOL_NAME``; a term
+        once for each row of the file, however often its description names
+        it.
     """
     # Extract density measurements from GEOL descriptions
     # Use GEOL_DESC if available, otherwise try GEOL_NAME
@@ -1672,11 +1799,11 @@ def _density_layers(
             # Create rows for density keywords
             for density_keyword in density_keywords:
                 density_rows.append(
-                    {
-                        "top_depth_m": top_depth_float,
-                        "bottom_depth_m": bottom_depth_float,
-                        "density_description": density_keyword,  # Column name kept for compatibility
-                    }
+                    results.DensityLayer(
+                        top_depth_m=top_depth_float,
+                        bottom_depth_m=bottom_depth_float,
+                        density_term=density_keyword,
+                    )
                 )
     return density_rows
 
@@ -2198,13 +2325,13 @@ def mine_borehole_log(
     worker = partial(process_borehole_no_exceptions, parameters=parameters)
     with imap_with_progress(worker, input_file_tuples, processes=workers) as mined:
         outcomes = list(mined)
-    results = [result for result, _status in outcomes if result is not None]
+    processed = [result for result, _status in outcomes if result is not None]
 
-    reports = [result.report for result in results]
-    log_rows = [result.log_row for result in results]
+    reports = [result.report for result in processed]
+    log_rows = [result.log_row for result in processed]
 
     for report in reports:
-        write_result(result_of(report, "AGS"), results_dir)
+        results.write(report, results_dir)
 
     log_df = pd.DataFrame(log_rows, columns=LOG_COLUMNS)
     log_df.sort_values(by=["nzgd_id", "AGS_file_name"], inplace=True, ignore_index=True)
@@ -2215,7 +2342,7 @@ def mine_borehole_log(
     # Python's sort is stable, so the readings of a file stay in the order
     # they were read.
     groundwater_rows = sorted(
-        (row for result in results for row in result.groundwater_rows),
+        (row for result in processed for row in result.groundwater_rows),
         key=lambda row: (row["nzgd_id"], row["AGS_file_name"]),
     )
     groundwater_df = pd.DataFrame(
@@ -2227,7 +2354,7 @@ def mine_borehole_log(
 
     if increments_path is not None:
         increment_rows = sorted(
-            (row for result in results for row in result.increment_rows),
+            (row for result in processed for row in result.increment_rows),
             key=lambda row: (row["nzgd_id"], row["AGS_file_name"]),
         )
         # Whole numbers stay whole beside the empty cells of other rows.

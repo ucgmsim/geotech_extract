@@ -96,9 +96,9 @@ def test_the_borehole_mined_is_the_one_the_given_name_names(
     )
 
     assert from_first.log_row["matched_LOCA_ID"] == "BH01"
-    assert list(from_first.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
+    assert _depths(from_first.report) == [1.5, 3.0]
     assert from_second.log_row["matched_LOCA_ID"] == "BH02"
-    assert list(from_second.report.spt_measurements["Depth"]) == ["4.50"]
+    assert _depths(from_second.report) == [4.5]
 
 
 def test_mining_an_ags_file_writes_its_result_and_the_logs(
@@ -267,7 +267,7 @@ def test_the_groundwater_depth_is_the_earliest_usable_reading_of_the_borehole(
 
     result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
-    assert result.report.extracted_gwl == 4.1
+    assert result.report.measured_gwl_m == 4.1
     assert [
         (
             row["source"],
@@ -304,7 +304,7 @@ def test_another_boreholes_readings_are_not_used_and_do_not_change_the_log(
         warnings.simplefilter("always")
         result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
-    assert result.report.extracted_gwl == 0.8
+    assert result.report.measured_gwl_m == 0.8
     assert [
         (row["source"], row["raw_value"], row["adoption_basis"])
         for row in result.groundwater_rows
@@ -356,9 +356,9 @@ def test_a_group_that_names_only_another_borehole_gives_the_record_nothing(
         )
 
     assert result.log_row["matched_LOCA_ID"] == "HA1"
-    assert result.report.spt_measurements.empty
-    assert result.report.extracted_diameter is None
-    assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
+    assert result.report.tests == ()
+    assert result.report.borehole_diameter_mm is None
+    assert _soil_types(result.report) == [("SAND",)]
 
 
 def test_a_group_that_names_only_the_records_borehole_is_taken_whole(
@@ -370,8 +370,8 @@ def test_a_group_that_names_only_the_records_borehole_is_taken_whole(
         RECORD, ags_file, _naming("HA1"), default_parameters
     )
 
-    assert result.report.spt_measurements["Depth"].tolist() == ["1.50", "3.00"]
-    assert result.report.extracted_diameter == 100.0
+    assert _depths(result.report) == [1.5, 3.0]
+    assert result.report.borehole_diameter_mm == 100.0
 
 
 def test_a_file_of_two_exports_joined_gives_the_record_its_own_borehole(
@@ -414,8 +414,8 @@ def test_a_file_of_two_exports_joined_gives_the_record_its_own_borehole(
 
     assert result.log_row["has_multiple_LOCA_ID"] is True
     assert result.log_row["matched_LOCA_ID"] == "BH01"
-    assert result.report.spt_measurements["Depth"].tolist() == ["1.50"]
-    assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
+    assert _depths(result.report) == [1.5]
+    assert _soil_types(result.report) == [("SAND",)]
 
 
 def test_mining_writes_every_reading_to_the_groundwater_report(
@@ -518,8 +518,8 @@ def test_an_older_format_file_gives_its_earliest_dated_reading(
 
     result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
-    assert list(result.report.spt_measurements["Depth"]) == ["1.50"]
-    assert result.report.extracted_gwl == 2.1
+    assert _depths(result.report) == [1.5]
+    assert result.report.measured_gwl_m == 2.1
     assert [
         (row["raw_time"], row["time"], row["depth_m"], row["adoption_basis"])
         for row in result.groundwater_rows
@@ -550,8 +550,8 @@ def test_water_rows_that_cannot_be_read_do_not_cost_a_file_its_other_data(
     ):
         result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
-    assert list(result.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
-    assert result.report.extracted_gwl is None
+    assert _depths(result.report) == [1.5, 3.0]
+    assert result.report.measured_gwl_m is None
     assert result.groundwater_rows == []
 
 
@@ -643,8 +643,8 @@ def test_an_ags_file_is_read_once_for_its_tables_and_its_efficiency(
 
     assert reads == ["read_bytes"]
     assert not ags_file.exists()
-    assert result.report.efficiency == 85.0
-    assert list(result.report.spt_measurements["Depth"]) == ["1.50", "3.00"]
+    assert result.report.hammer_efficiency_percent == 85.0
+    assert _depths(result.report) == [1.5, 3.0]
 
 
 def test_the_hammer_efficiency_is_read_where_no_encoding_of_the_file_is_detected(
@@ -675,7 +675,7 @@ def test_the_hammer_efficiency_is_read_where_no_encoding_of_the_file_is_detected
             RECORD, ags_file, _naming("BH01"), default_parameters
         )
 
-    assert result.report.efficiency == 85.0
+    assert result.report.hammer_efficiency_percent == 85.0
 
 
 def test_a_ratio_in_a_soil_description_of_an_ags_file_is_not_the_hammer_efficiency(
@@ -1430,7 +1430,7 @@ def test_a_test_without_a_depth_stays_beside_tests_with_one(
         RECORD, ags_file, _naming("BH01"), default_parameters
     )
 
-    assert result.report.spt_measurements["Depth"].tolist() == ["", "1.50"]
+    assert _depths(result.report) == [None, 1.5]
     assert result.status["extracted_spt_measurements"] == 1
 
 
@@ -1469,9 +1469,9 @@ def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_f
             RECORD, ags_file, _naming("BH01"), default_parameters
         )
 
-    assert result.report.spt_measurements.empty
+    assert result.report.tests == ()
     assert result.status["extracted_spt_measurements"] == 0
-    assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
+    assert _soil_types(result.report) == [("SAND",)]
 
 
 def test_a_layer_that_the_file_lists_twice_is_one_layer(
@@ -1556,8 +1556,8 @@ def test_a_group_with_a_heading_written_twice_gives_nothing_and_the_others_are_r
             RECORD, ags_file, _naming("BH01"), default_parameters
         )
 
-    assert result.report.spt_measurements.empty
-    assert result.report.soil_measurements["soil_types"].tolist() == [{"SAND"}]
+    assert result.report.tests == ()
+    assert _soil_types(result.report) == [("SAND",)]
 
 
 def test_a_group_with_a_value_beyond_its_headings_gives_nothing_and_the_others_are_read(
@@ -1593,8 +1593,8 @@ def test_a_group_with_a_value_beyond_its_headings_gives_nothing_and_the_others_a
             RECORD, ags_file, _naming("BH01"), default_parameters
         )
 
-    assert result.report.soil_measurements.empty
-    assert result.report.spt_measurements["Depth"].tolist() == ["1.50"]
+    assert result.report.soil_layers == ()
+    assert _depths(result.report) == [1.5]
 
 
 def test_a_description_continued_on_a_continuation_line_is_read_whole(
@@ -1620,11 +1620,11 @@ def test_a_description_continued_on_a_continuation_line_is_read_whole(
         RECORD, ags_file, _naming("BH01"), default_parameters
     )
 
-    soil = result.report.soil_measurements
-    assert soil["top_depth"].tolist() == ["0.10", "1.20"]
-    assert soil["soil_types"].tolist() == [{"SILT", "CONCRETE"}, {"SAND"}]
-    density = result.report.density_measurements
-    assert sorted(zip(density["top_depth_m"], density["density_description"])) == [
+    soil = result.report.soil_layers
+    assert [layer.top_depth_m for layer in soil] == [0.1, 1.2]
+    assert _soil_types(result.report) == [("CONCRETE", "SILT"), ("SAND",)]
+    density = result.report.density_layers
+    assert sorted((layer.top_depth_m, layer.density_term) for layer in density) == [
         (0.1, "firm"),
         (0.1, "loose"),
         (1.2, "dense"),
@@ -1734,9 +1734,9 @@ def test_the_first_row_of_data_of_a_group_without_a_row_of_types_is_read(
     )
 
     report = result.report
-    assert list(report.spt_measurements["Depth"]) == ["1.50", "3.00"]
-    assert list(report.soil_measurements["top_depth"]) == ["0.00", "2.00"]
-    assert report.extracted_diameter == 100.0
+    assert _depths(report) == [1.5, 3.0]
+    assert [layer.top_depth_m for layer in report.soil_layers] == [0.0, 2.0]
+    assert report.borehole_diameter_mm == 100.0
     assert [row["depth_m"] for row in result.groundwater_rows] == [2.5, 3.5]
 
 
@@ -1745,14 +1745,28 @@ def _tests_of(
     parameters: BoreholeParameters,
     tests: Sequence[Sequence[str]],
     energy_ratios: Sequence[str] | None = None,
-) -> pd.DataFrame:
-    """Mine a file of the given SPTs and return the table of its tests."""
+) -> dict[str, list[Any]]:
+    """Mine a file of the given SPTs and return each column of its tests, as
+    the result holds them."""
     ags_file = synthetic.write_spt_ags(
         tmp_path / "Borehole_7.ags", tests, energy_ratios
     )
     name = _naming("BH01")
     result = ags_miner.process_borehole(RECORD, ags_file, name, parameters)
-    return result.report.spt_measurements.reset_index(drop=True)
+    return {
+        column: [getattr(test, column) for test in result.report.tests]
+        for column in results.TEST_COLUMNS
+    }
+
+
+def _depths(report: results.Report) -> list[float | None]:
+    """The depth of each test of a report."""
+    return [test.depth_m for test in report.tests]
+
+
+def _soil_types(report: results.Report) -> list[tuple[str, ...]]:
+    """The soil types of each layer of a report."""
+    return [layer.soil_types for layer in report.soil_layers]
 
 
 def test_the_totals_are_kept_as_written_beside_the_corrected_ones(
@@ -1761,10 +1775,10 @@ def test_the_totals_are_kept_as_written_beside_the_corrected_ones(
     tests = _tests_of(tmp_path, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS)
 
     # The totals of the file count increments; those stored are blows.
-    assert tests["ISPT_MAIN"].tolist()[:2] == ["7", "34"]
-    assert tests["main_as_written"].tolist() == ["4", "4", "3", "4", "0", "4"]
-    assert tests["nval_as_written"].tolist() == [None, None, None, "50", "50", None]
-    assert tests["reported_as_written"].tolist() == [
+    assert tests["main"][:2] == ["7", "34"]
+    assert tests["main_as_written"] == ["4", "4", "3", "4", "0", "4"]
+    assert tests["nval_as_written"] == [None, None, None, "50", "50", None]
+    assert tests["reported_as_written"] == [
         None,
         None,
         None,
@@ -1779,13 +1793,13 @@ def test_what_the_increments_say_is_kept_for_every_test_that_has_them(
 ) -> None:
     tests = _tests_of(tmp_path, default_parameters, _TOTALS_THAT_COUNT_INCREMENTS)
 
-    assert tests["increment_blows"].tolist()[:3] == [
+    assert tests["increment_blows"][:3] == [
         "1,1,2,2,1,2",
         "3,6,7,12,8,7",
         "10,15,20,21,9",
     ]
-    assert tests["increment_penetrations_mm"].tolist()[2] == "75,75,75,75,35"
-    assert tests["outcome"].tolist() == [
+    assert tests["increment_penetrations_mm"][2] == "75,75,75,75,35"
+    assert tests["outcome"] == [
         increments.COMPLETE,
         increments.COMPLETE,
         increments.SHORT,
@@ -1793,9 +1807,9 @@ def test_what_the_increments_say_is_kept_for_every_test_that_has_them(
         increments.NO_MAIN_DRIVE,
         increments.COMPLETE,
     ]
-    assert tests["main_drive_blows"].tolist()[:3] == [7, 34, 50]
-    assert tests["main_drive_penetration_mm"].tolist()[:3] == [300.0, 300.0, 185.0]
-    assert pd.isna(tests["main_drive_blows"].tolist()[4])
+    assert tests["main_drive_blows"][:3] == [7, 34, 50]
+    assert tests["main_drive_penetration_mm"][:3] == [300.0, 300.0, 185.0]
+    assert tests["main_drive_blows"][4] is None
 
 
 def test_increments_are_kept_for_a_test_whose_totals_are_right(
@@ -1808,11 +1822,11 @@ def test_increments_are_kept_for_a_test_whose_totals_are_right(
         [("1.50", "8", "28", "28", "N=28", "3", "5", "6", "7", "5", "10", *_SIX_OF_75)],
     )
 
-    assert tests["ISPT_MAIN"].tolist() == ["28"]
-    assert tests["main_as_written"].tolist() == ["28"]
-    assert tests["outcome"].tolist() == [increments.COMPLETE]
-    assert tests["main_drive_blows"].tolist() == [28]
-    assert tests["main_drive_penetration_mm"].tolist() == [300.0]
+    assert tests["main"] == ["28"]
+    assert tests["main_as_written"] == ["28"]
+    assert tests["outcome"] == [increments.COMPLETE]
+    assert tests["main_drive_blows"] == [28]
+    assert tests["main_drive_penetration_mm"] == [300.0]
 
 
 def test_a_test_without_increments_says_nothing_of_them(
@@ -1822,7 +1836,7 @@ def test_a_test_without_increments_says_nothing_of_them(
         tmp_path, default_parameters, [("1.50", "", "17", "17", "", *[""] * 12)]
     )
 
-    assert tests["main_as_written"].tolist() == ["17"]
+    assert tests["main_as_written"] == ["17"]
     for column in (
         "increment_blows",
         "increment_penetrations_mm",
@@ -1830,7 +1844,7 @@ def test_a_test_without_increments_says_nothing_of_them(
         "main_drive_penetration_mm",
         "outcome",
     ):
-        assert tests[column].isna().all(), column
+        assert tests[column] == [None], column
 
 
 def test_each_test_keeps_its_own_energy_ratio(
@@ -1851,11 +1865,10 @@ def test_each_test_keeps_its_own_energy_ratio(
         RECORD, ags_file, name, default_parameters
     ).report
 
-    ratios = report.spt_measurements["energy_ratio_percent"].tolist()
-    assert ratios[:2] == [72.0, 81.0]
-    assert pd.isna(ratios[2])
+    ratios = [test.energy_ratio_percent for test in report.tests]
+    assert ratios == [72.0, 81.0, None]
     # The figure of the borehole is the first, as before.
-    assert report.efficiency == 72.0
+    assert report.hammer_efficiency_percent == 72.0
 
 
 def test_an_energy_ratio_of_a_test_outside_the_bounds_is_not_kept(
@@ -1873,10 +1886,7 @@ def test_an_energy_ratio_of_a_test_outside_the_bounds_is_not_kept(
         energy_ratios=["6", "81", "600"],
     )
 
-    ratios = tests["energy_ratio_percent"].tolist()
-    assert pd.isna(ratios[0])
-    assert ratios[1] == 81.0
-    assert pd.isna(ratios[2])
+    assert tests["energy_ratio_percent"] == [None, 81.0, None]
 
 
 def test_blows_given_in_the_columns_of_the_penetrations_are_read(
@@ -1910,13 +1920,13 @@ def test_blows_given_in_the_columns_of_the_penetrations_are_read(
         ],
     )
 
-    assert tests["ISPT_MAIN"].tolist() == ["16", "50"]
+    assert tests["main"] == ["16", "50"]
     # A main drive that stopped short has no N value.
-    assert tests["ISPT_NVAL"].tolist() == ["16", ""]
-    assert tests["outcome"].tolist() == [increments.COMPLETE, increments.SHORT]
+    assert tests["nval"] == ["16", None]
+    assert tests["outcome"] == [increments.COMPLETE, increments.SHORT]
     # What is kept of the increments is the blows as blows.
-    assert tests["increment_blows"].tolist() == ["2,2,3,4,4,5", "11,13,15,15,16,4"]
-    assert tests["increment_penetrations_mm"].tolist()[1] == "75,75,75,75,75,50"
+    assert tests["increment_blows"] == ["2,2,3,4,4,5", "11,13,15,15,16,4"]
+    assert tests["increment_penetrations_mm"][1] == "75,75,75,75,75,50"
 
 
 @pytest.mark.parametrize(
@@ -2035,23 +2045,22 @@ def _mined_rows(
     borehole: str = "BH01",
 ) -> list[tuple[Any, ...]]:
     """Mine a file of these SPT rows for the record whose borehole is named;
-    give each test's depth as written, the blows and length of its main drive,
-    its N value as written and its reported result as written."""
+    give each test's depth, the blows and length of its main drive, its N
+    value as written and its reported result as written, as the result holds
+    them."""
     ags_file = _rows_file(tmp_path / "Borehole_7.ags", version, rows)
     report = ags_miner.process_borehole(
         RECORD, ags_file, _naming(borehole), parameters
     ).report
-    tests = report.spt_measurements
     return [
-        tuple(None if pd.isna(cell) else cell for cell in test)
-        for test in zip(
-            tests["Depth"],
-            tests["main_drive_blows"],
-            tests["main_drive_penetration_mm"],
-            tests["nval_as_written"],
-            tests["reported_as_written"],
-            strict=True,
+        (
+            test.depth_m,
+            test.main_drive_blows,
+            test.main_drive_penetration_mm,
+            test.nval_as_written,
+            test.reported_as_written,
         )
+        for test in report.tests
     ]
 
 
@@ -2068,25 +2077,25 @@ def _mined_ratios(
     """Mine a file of these SPT rows, each with its cells under
     ``_RATIO_HEADINGS``, for the record of BH01; give each test's depth as
     written, the blows of its main drive, its N value as written and its
-    energy ratio."""
+    energy ratio, as the result holds them."""
     ags_file = _rows_file(tmp_path / "Borehole_7.ags", version, rows, _RATIO_HEADINGS)
     report = ags_miner.process_borehole(
         RECORD, ags_file, _naming("BH01"), parameters
     ).report
-    tests = report.spt_measurements
     return [
-        tuple(None if pd.isna(cell) else cell for cell in test)
-        for test in zip(
-            tests["Depth"],
-            tests["main_drive_blows"],
-            tests["nval_as_written"],
-            tests["energy_ratio_percent"],
-            strict=True,
+        (
+            test.depth_m,
+            test.main_drive_blows,
+            test.nval_as_written,
+            test.energy_ratio_percent,
         )
+        for test in report.tests
     ]
 
 
-_WHOLE_AT_6 = ("6.00", 12, 300.0, "12", "2/1//2/3/3/4, N = 12")
+_WHOLE_AT_6 = (6.0, 12, 300.0, "12", "2/1//2/3/3/4, N = 12")
+_REMNANT_AT_6 = (6.0, None, None, "12", "2/1//2/3/3/4,")
+"""The tests that ``_whole_row`` and ``_remnant`` at 6 m give, as stored."""
 _PLAIN_AT_1_5 = ("1.50", "", "9", "", "N=9", *("",) * 12)
 _REFUSED_AT_6 = (
     "6.00", "50", "50", "450", "10/15//20/30 50 for 125mm",
@@ -2120,7 +2129,7 @@ def test_a_test_written_as_a_whole_row_and_its_remnant_is_stored_once(
 
     tests = _mined_rows(tmp_path, default_parameters, version, rows)
 
-    assert tests == [("1.50", None, None, "9", "N=9"), _WHOLE_AT_6]
+    assert tests == [(1.5, None, None, "9", "N=9"), _WHOLE_AT_6]
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2136,7 +2145,7 @@ def test_a_row_that_states_nothing_beside_a_refused_test_leaves_the_refused_test
 
     tests = _mined_rows(tmp_path, default_parameters, version, rows)
 
-    assert tests == [("1.55", None, None, None, "50 for 120mm N=50+")]
+    assert tests == [(1.55, None, None, None, "50 for 120mm N=50+")]
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2185,7 +2194,11 @@ def test_tests_at_one_depth_that_differ_are_each_stored(
         tmp_path, default_parameters, version, [("BH01", row) for row in rows]
     )
 
-    assert [test[0] for test in tests] == ["6.00", "6"]
+    # Each in its place: the N value and the result as the row writes them.
+    assert [test[0] for test in tests] == [6.0, 6.0]
+    assert [test[3:] for test in tests] == [
+        (row[2] or None, row[4] or None) for row in rows
+    ]
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2214,7 +2227,7 @@ def test_rows_of_a_test_that_state_the_same_leave_the_first_in_the_file(
 
     tests = _mined_rows(tmp_path, default_parameters, version, rows)
 
-    assert tests == [("6.00", None, None, "12", first)]
+    assert tests == [(6.0, None, None, "12", first)]
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2242,7 +2255,7 @@ def test_rows_of_a_test_that_do_not_state_one_energy_ratio_alike_are_each_stored
 
     tests = _mined_ratios(tmp_path, default_parameters, version, rows)
 
-    assert tests == [("6.00", 12, "12", stored[0]), ("6", None, "12", stored[1])]
+    assert tests == [(6.0, 12, "12", stored[0]), (6.0, None, "12", stored[1])]
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2274,7 +2287,7 @@ def test_a_test_written_twice_with_one_energy_ratio_is_stored_once_with_it(
         tmp_path, default_parameters, version, pair if whole_first else pair[::-1]
     )
 
-    assert tests == [("6.00", 12, "12", 60.0)]
+    assert tests == [(6.0, 12, "12", 60.0)]
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2291,8 +2304,8 @@ def test_a_main_drive_without_a_result_and_a_result_without_one_are_each_stored(
     # no N value, no refusal) and a remnant that states an N value of 18 and
     # no main drive. Neither row states all that the other states: each is
     # stored.
-    short = ("6.00", 18, 200.0, "18", "2/3//5/6/7")
-    remnant = ("6", None, None, "18", "2/3//5/6/7,")
+    short = (6.0, 18, 200.0, "18", "2/3//5/6/7")
+    remnant = (6.0, None, None, "18", "2/3//5/6/7,")
     pair = [("BH01", _SHORT_AT_6), ("BH01", _remnant("6", (2, 3, 5, 6, 7)))]
 
     tests = _mined_rows(
@@ -2332,7 +2345,11 @@ def test_three_rows_at_one_depth_of_which_one_differs_are_each_stored(
 
     tests = _mined_rows(tmp_path, default_parameters, version, rows)
 
-    assert [test[0] for test in tests] == ["6.00", "6", "6.0"]
+    assert tests == [
+        _WHOLE_AT_6,
+        _REMNANT_AT_6,
+        (6.0, None, None, "15", "2/1//2/3/3/4,"),
+    ]
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2372,7 +2389,8 @@ def test_rows_that_name_no_hole_are_not_one_test_with_rows_of_the_hole(
 
     tests = _mined_rows(tmp_path, default_parameters, version, rows)
 
-    assert [test[0] for test in tests] == ["6.00", "6.0"]
+    # The record's test once, then the test of no hole.
+    assert tests == [_WHOLE_AT_6, _WHOLE_AT_6]
 
 
 @pytest.mark.parametrize("version", [3, 4])
@@ -2393,11 +2411,11 @@ def test_a_file_without_a_test_written_twice_gives_every_test(
     tests = _mined_rows(tmp_path, default_parameters, version, rows)
 
     assert tests == [
-        ("1.50", None, None, "9", "N=9"),
-        ("1.55", 12, 300.0, "12", "2/1//2/3/3/4, N = 12"),
-        ("", None, None, None, "N=R"),
-        ("", None, None, None, "N=R"),
-        ("3.00", None, None, "12", "2/1//2/3/3/4,"),
+        (1.5, None, None, "9", "N=9"),
+        (1.55, 12, 300.0, "12", "2/1//2/3/3/4, N = 12"),
+        (None, None, None, None, "N=R"),
+        (None, None, None, None, "N=R"),
+        (3.0, None, None, "12", "2/1//2/3/3/4,"),
     ]
 
 
