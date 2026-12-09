@@ -979,6 +979,234 @@ def test_a_stage_whose_record_index_changes_while_it_runs_fails_and_says_so(
     assert not layout.statement("velocity").exists()
 
 
+_CPT_KINDS = ["cpt-traces", "cpt-supplemental"]
+_ONE_PASS = "geotech_extract.cpt.one_pass.extract_traces_and_values"
+"""The function that does the work of the two CPT kinds wanted together."""
+
+
+def _not_alone(*arguments: object, **options: object) -> None:
+    raise AssertionError("a CPT kind wanted with the other was run alone")
+
+
+def test_the_two_cpt_kinds_wanted_together_state_each_what_it_was_made_from(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from geotech_extract import provenance
+    from geotech_extract.fileio import sha256_file
+
+    layout = _ready_for_every_stage(workspace)
+    earlier_report = sha256_file(layout.cpt_sheets)
+    for kind in _CPT_KINDS:
+        layout.statement(kind).write_text("{}")
+        monkeypatch.setattr(_DONE_BY[kind], _not_alone)
+    given = []
+
+    def one_pass(*arguments: object, **options: object) -> None:
+        # Both were cleared before the pass: neither statement, no report.
+        assert not any(layout.statement(kind).exists() for kind in _CPT_KINDS)
+        assert not layout.cpt_sheets.exists()
+        given.append((arguments, options))
+        layout.cpt_sheets.write_text("nzgd_id,file_name\n1,made in the pass\n")
+
+    monkeypatch.setattr(_ONE_PASS, one_pass)
+    monkeypatch.setattr(provenance, "code_commit", lambda: "c" * 40)
+    _a_clock(monkeypatch)
+
+    pipeline.extract(workspace, config(), only=_CPT_KINDS[::-1], workers=3)
+
+    cpt = pipeline.parameters.cpt_parameters(config().parameters)
+    assert given == [
+        (
+            (
+                layout.record_index,
+                workspace.files_dir,
+                layout.cpt_trace_dir,
+                layout.failed_cpt_trace_dir,
+                layout.cpt_sheets,
+                layout.supplemental_values,
+                layout.supplemental_findings,
+                layout.supplemental_record_values,
+                layout.supplemental_unread,
+                cpt,
+            ),
+            {"workers": 3},
+        )
+    ]
+    stated = {
+        kind: json.loads(layout.statement(kind).read_text(encoding="utf-8"))
+        for kind in _CPT_KINDS
+    }
+    made_from = {
+        "record_index_sha256": sha256_file(layout.record_index),
+        "source": [],
+        "package_version": geotech_extract.__version__,
+        "git_commit": "c" * 40,
+    }
+    # Both began when the pass began, and each ended when it ended: what
+    # each states is what it states run alone, but for those times.
+    assert stated == {
+        "cpt-traces": {
+            "stage": "cpt-traces",
+            "started_at": "2026-12-05T00:00:00Z",
+            "ended_at": "2026-12-05T00:00:01Z",
+            "parameters": {"cpt": load_defaults()["parameters"]["cpt"]},
+            **made_from,
+        },
+        "cpt-supplemental": {
+            "stage": "cpt-supplemental",
+            "started_at": "2026-12-05T00:00:00Z",
+            "ended_at": "2026-12-05T00:00:02Z",
+            "parameters": {},
+            **made_from,
+            # The report the pass wrote, once it had its name.
+            "cpt_sheets_sha256": sha256_file(layout.cpt_sheets),
+        },
+    }
+    assert stated["cpt-supplemental"]["cpt_sheets_sha256"] != earlier_report
+
+
+@pytest.mark.parametrize("next_run", ["both", "each alone"])
+def test_a_pass_of_the_two_cpt_kinds_that_stops_leaves_what_the_next_run_clears(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, next_run: str
+) -> None:
+    """Neither kind states anything, and what a run killed in the pass leaves,
+    the next run of either kind clears."""
+    layout = _ready_for_every_stage(workspace)
+    for kind in _CPT_KINDS:
+        layout.statement(kind).write_text("{}")
+    earlier_values = layout.supplemental_values
+    earlier_values.parent.mkdir(parents=True)
+    earlier_values.write_text("nzgd_id\n99\n")
+    left = [
+        layout.cpt_sheets.with_name("cpt_sheets.csv.0123456789abcdef.part"),
+        layout.cpt_trace_dir / "1.parquet",
+        layout.failed_cpt_trace_dir / "1.parquet",
+        *(
+            path.with_name(f"{path.name}.0123456789abcdef.part")
+            for path in (
+                layout.supplemental_values,
+                layout.supplemental_findings,
+                layout.supplemental_record_values,
+            )
+        ),
+    ]
+
+    def killed(*arguments: object, **options: object) -> None:
+        # What a run killed in the pass leaves: the files of the records
+        # reached, and the reports under their temporary names.
+        for path in left:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"left by a run killed in the pass")
+        raise RuntimeError("the pass stopped")
+
+    monkeypatch.setattr(_ONE_PASS, killed)
+
+    with pytest.raises(RuntimeError, match="the pass stopped"):
+        pipeline.extract(workspace, config(), only=_CPT_KINDS)
+
+    assert [each.name for each in layout.statement("index").parent.iterdir()] == [
+        "index.json"
+    ]
+    assert not layout.cpt_sheets.exists()
+    assert not earlier_values.exists()
+    # As after a trace stage that stopped, the supplemental values alone are
+    # refused.
+    with pytest.raises(PipelineError, match="the report of the CPT sheets not found"):
+        pipeline.extract(workspace, config(), only=["cpt-supplemental"])
+
+    monkeypatch.undo()
+    if next_run == "both":
+        pipeline.extract(workspace, config(), only=_CPT_KINDS, workers=1)
+    else:
+        for kind in _CPT_KINDS:
+            pipeline.extract(workspace, config(), only=[kind], workers=1)
+
+    assert not any(path.exists() for path in left[:2] + left[3:])
+    # The record's file gives no trace: its failure is this run's.
+    assert left[2].read_bytes() != b"left by a run killed in the pass"
+    assert sorted(each.name for each in layout.statement("index").parent.iterdir()) == [
+        "cpt-supplemental.json",
+        "cpt-traces.json",
+        "index.json",
+    ]
+
+
+def test_a_pass_of_the_two_cpt_kinds_whose_record_index_changes_states_neither(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = _ready_for_every_stage(workspace)
+
+    def index_again(index: Path, *arguments: object, **options: object) -> None:
+        layout.cpt_sheets.write_text("nzgd_id\n")
+        pd.DataFrame({"nzgd_id": [1, 2], "Type": ["SCP", "SCP"]}).to_csv(
+            index, index=False
+        )
+
+    monkeypatch.setattr(_ONE_PASS, index_again)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.extract(workspace, config(), only=_CPT_KINDS)
+
+    assert str(raised.value) == (
+        f"the record index at {layout.record_index} changed while the stage "
+        "cpt-traces ran, so its results are of no one index: run `gex extract` again"
+    )
+    assert not any(layout.statement(kind).exists() for kind in _CPT_KINDS)
+
+
+def _a_workspace_of_cpt_records(root: Path) -> Workspace:
+    """Give a workspace CPT records of every kind of file, and their index."""
+    from tests.cpt import synthetic as cpt_files
+
+    workspace = Workspace(root)
+    workspace.create()
+    layout = Layout(workspace)
+    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
+    types = cpt_files.write_records_of_every_kind(workspace.files_dir)
+    pd.DataFrame({"nzgd_id": list(types), "Type": list(types.values())}).to_csv(
+        layout.record_index, index=False
+    )
+    _index_stated(layout)
+    return workspace
+
+
+def test_the_two_cpt_kinds_run_together_give_what_each_run_alone_gives(
+    tmp_path: Path,
+) -> None:
+    """Every file of both, to the byte; their statements but for their times."""
+    together = _a_workspace_of_cpt_records(tmp_path / "together")
+    alone = _a_workspace_of_cpt_records(tmp_path / "alone")
+
+    pipeline.extract(together, config(), only=_CPT_KINDS, workers=2)
+    for kind in _CPT_KINDS:
+        pipeline.extract(alone, config(), only=[kind], workers=2)
+
+    def results(workspace: Workspace) -> dict[str, bytes]:
+        return {
+            str(path.relative_to(workspace.results_dir)): path.read_bytes()
+            for path in sorted(workspace.results_dir.rglob("*"))
+            if path.is_file() and path.parent.name != "statements"
+        }
+
+    made = results(together)
+    assert made == results(alone)
+    assert {name.split("/")[0] for name in made} == {
+        "cpt_sheets.csv",
+        "cpt_trace",
+        "failed_cpt_trace",
+        "record_index.csv.gz",
+        "supplemental_values",
+    }
+    for kind in _CPT_KINDS:
+        stated = [
+            json.loads(Layout(each).statement(kind).read_text(encoding="utf-8"))
+            for each in (together, alone)
+        ]
+        for each in stated:
+            del each["started_at"], each["ended_at"]
+        assert stated[0] == stated[1]
+
+
 def _a_mirror_under_a_root(workspace: Workspace) -> tuple[RunConfig, Path]:
     """Give a workspace a source under a root: a mirror of one CPT record.
 
