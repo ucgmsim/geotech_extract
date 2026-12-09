@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from geotech_extract.config import load_defaults
-from geotech_extract.cpt import tables
+from geotech_extract.cpt import names, tables
 from geotech_extract.parameters import cpt_parameters
 
 RULES = tables.Rules.of(cpt_parameters(load_defaults()["parameters"]))
@@ -1263,3 +1263,342 @@ def test_the_notes_of_a_table_come_in_their_order() -> None:
         0,
         tuple(header),
     )
+
+
+# The parts of the reading of a table under a row of names, each alone.
+
+
+def _cell(text: str) -> names.HeaderCell:
+    return names.read_cell(text, RULES.names)
+
+
+def _parsed(grid: tables.Grid) -> dict[int, list[names.HeaderCell]]:
+    """What the cells of each row that holds text say, as find_table reads them."""
+    return {
+        index: [_cell(cell if isinstance(cell, str) else "") for cell in row]
+        for index, row in enumerate(grid)
+        if any(isinstance(cell, str) and cell.strip() for cell in row)
+    }
+
+
+def test_the_names_of_the_columns_are_those_of_the_names_row_then_those_above() -> None:
+    grid = [
+        [None, None, None, "u2"],
+        ["Depth", None, None, None],
+        [None, "qc", "fs", None],
+    ]
+
+    named, header_rows = tables._named_columns(_parsed(grid), 2)
+
+    assert [(index, cell.quantity) for index, cell in named.items()] == [
+        (1, "qc"),
+        (2, "fs"),
+        (0, "depth"),
+        (3, "u"),
+    ]
+    assert header_rows == [2, 1, 0]
+
+
+def test_a_names_row_at_the_top_has_no_names_above_it() -> None:
+    named, header_rows = tables._named_columns(_parsed([HEADER]), 0)
+
+    assert list(named) == [0, 1, 2, 3]
+    assert header_rows == [0]
+
+
+def test_the_units_below_the_names_and_the_first_row_of_data() -> None:
+    # Of two units for a column or a quantity, the first.
+    grid = [
+        HEADER,
+        ["m", "MPa", "kPa", "kPa"],
+        ["cm", "kPa", "MPa", "MPa"],
+        [None, None, None, "qc (kPa)"],
+        [None, None, None, "qc (MPa)"],
+        BLANK,
+        *_at(0.5, 1.0),
+    ]
+
+    below = tables._units_below(grid, _parsed(grid), 0, 0, {0}, [0])
+
+    assert below.first_data_row == 6
+    assert {index: cell.unit for index, cell in below.unit_of_column.items()} == {
+        0: "m",
+        1: "mpa",
+        2: "kpa",
+        3: "kpa",
+    }
+    assert {
+        quantity: cell.unit for quantity, cell in below.unit_of_quantity.items()
+    } == {"qc": "kpa"}
+    assert below.unit_rows == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize(
+    ("depth_columns", "first_data_row"), [([0, 1], 1), ([0], None)]
+)
+def test_the_first_row_of_data_holds_a_depth_in_any_column_named_for_it(
+    depth_columns: list[int], first_data_row: int | None
+) -> None:
+    grid = [HEADER, [None, 0.5, 0.05, 0.1]]
+
+    below = tables._units_below(grid, _parsed(grid), 0, 0, {0}, depth_columns)
+
+    assert below.first_data_row == first_data_row
+
+
+@pytest.mark.parametrize(
+    ("last_header_row", "first_data_row", "unit_rows"),
+    [
+        # A row of names below those that stand together ends the search.
+        (0, None, [1]),
+        # One that stands together with the names is read for its units.
+        (2, 3, [1, 2]),
+    ],
+)
+def test_a_row_of_names_under_the_names(
+    last_header_row: int, first_data_row: int | None, unit_rows: list[int]
+) -> None:
+    grid = [HEADER, ["m", "MPa", "kPa", "kPa"], ["z (m)", "qc (MPa)", "fs", "u2"]]
+    grid += _at(0.5, 1.0)
+
+    below = tables._units_below(grid, _parsed(grid), 0, last_header_row, {0, 2}, [0])
+
+    assert below.first_data_row == first_data_row
+    assert below.unit_rows == unit_rows
+
+
+@pytest.mark.parametrize(
+    ("grid", "first_data_row", "unit_rows"),
+    [
+        ([["Notes"], HEADER, *_at(0.5)], 2, []),  # right under the names
+        ([HEADER, *([["zero"]] * 6), *_at(0.5)], 7, []),
+        ([HEADER, *([["zero"]] * 7), *_at(0.5)], None, []),  # too far under them
+        ([HEADER, ["m", "MPa", "MPa", "MPa"]], None, [1]),  # the sheet ends
+    ],
+)
+def test_the_first_row_of_data_is_looked_for_down_to_seven_rows_under_the_names(
+    grid: list[list[Any]], first_data_row: int | None, unit_rows: list[int]
+) -> None:
+    names_row = grid.index(HEADER)
+
+    below = tables._units_below(grid, _parsed(grid), names_row, names_row, set(), [0])
+
+    assert below.first_data_row == first_data_row
+    assert below.unit_rows == unit_rows
+
+
+@pytest.mark.parametrize(
+    ("row", "depth_columns", "depth"),
+    [
+        ([None, "x", 2.0], [0, 1, 2], 2.0),
+        ([None, "x", 2.0], [0, 1], None),
+        ([1.0, None, 2.0], [2, 0], 2.0),
+        ([" 1.5 ", None], [0], 1.5),
+        ([1.0], [3], None),
+        ([], [0], None),
+    ],
+)
+def test_the_depth_of_a_row_is_in_the_first_depth_column_that_holds_one(
+    row: list[Any], depth_columns: list[int], depth: float | None
+) -> None:
+    assert tables._depth_in(row, depth_columns) == depth
+
+
+@pytest.mark.parametrize(
+    ("grid", "rows", "breaks", "left_below"),
+    [
+        # To the end of the sheet.
+        ([[0.5], [1.0], [1.5]], [0, 1, 2], 0, 0),
+        # A blank row, short or empty, ends it.
+        ([[0.5, 1], [1.0, 2], [], [None, None], [1.5, 3]], [0, 1, 4], 1, 0),
+        # A row of words beside an empty depth is passed over; words in the
+        # depth end the table.
+        (
+            [[0.5, "a"], [None, "rod change"], [1.0, "b"], ["end", None], [1.5]],
+            [0, 2, 4],
+            1,
+            0,
+        ),
+        # A row of numbers without a depth is passed over too.
+        ([[0.5, 1], [None, 2], [1.0, 3]], [0, 2], 0, 0),
+        # The steps are where the depth rises.
+        ([[2.0], [1.5], [1.0], [0.5], [1.0], [None], [2.0]], [0, 1, 2, 3, 4, 6], 1, 0),
+        # The rise over a break is a step: after a step of 0.5 and one of 5.0
+        # a break may end 27.5 m on.
+        ([[0.5], [1.0], [None], [6.0], [None], [26.0]], [0, 1, 3, 5], 2, 0),
+        # Once over, for good.
+        ([[0.5], [1.0], [None], [0.0], [1.5]], [0, 1], 0, 2),
+        # Without a step, only the last depth goes on.
+        ([[0.5], [None], [0.5], [None], [0.75]], [0, 2], 1, 1),
+        # Ten steps of 0.02 m are less than a quarter of a metre, which a
+        # short break may span.
+        ([[0.02], [0.04], [0.06], [0.08], [None], [0.31]], [0, 1, 2, 3, 5], 1, 0),
+        ([[0.02], [0.04], [0.06], [0.08], [None], [0.36]], [0, 1, 2, 3], 0, 1),
+        # After ten rows, eleven steps on, to within a step.
+        ([[0.5], [1.0], [1.5], *[[None]] * 10, [7.5]], [0, 1, 2, 13], 1, 0),
+        ([[0.5], [1.0], [1.5], *[[None]] * 10, [7.75]], [0, 1, 2], 0, 1),
+    ],
+)
+def test_the_rows_a_table_takes(
+    grid: list[list[Any]], rows: list[int], breaks: int, left_below: int
+) -> None:
+    assert tables._scan_data_rows(grid, 0, [0]) == (rows, breaks, left_below)
+
+
+@pytest.mark.parametrize(("words", "goes_on"), [(5, True), (6, False)])
+def test_rows_of_words_after_the_end_of_a_table_lengthen_its_break(
+    words: int, goes_on: bool
+) -> None:
+    # The blank row is the first of the break.
+    grid = [[0.5], [1.0], [1.5], [None], *([["note"]] * words), [2.0]]
+
+    scanned = tables._scan_data_rows(grid, 0, [0])
+
+    assert scanned == (([0, 1, 2, 4 + words], 1, 0) if goes_on else ([0, 1, 2], 0, 1))
+
+
+def test_the_rows_a_table_takes_begin_at_its_first_row_of_data() -> None:
+    grid = [["Depth"], ["m"], [0.5], [1.0]]
+
+    assert tables._scan_data_rows(grid, 2, [0]) == ([2, 3], 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("depth_columns", "scanned"),
+    [([0, 1], ([0, 1, 3], 1, 0)), ([1, 0], ([0, 1], 0, 1))],
+)
+def test_the_rows_a_table_takes_go_by_the_first_depth_column_that_holds_one(
+    depth_columns: list[int], scanned: tuple[list[int], int, int]
+) -> None:
+    grid = [[0.5, 10.0], [1.0, 10.5], [None, None], [1.5, 20.0]]
+
+    assert tables._scan_data_rows(grid, 0, depth_columns) == scanned
+
+
+def _below(
+    of_column: dict[int, str] | None = None, of_quantity: dict[str, str] | None = None
+) -> tables._UnitsBelow:
+    return tables._UnitsBelow(
+        0,
+        {index: _cell(text) for index, text in (of_column or {}).items()},
+        {
+            _cell(text).quantity or "": _cell(text)
+            for text in (of_quantity or {}).values()
+        },
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    ("header", "below", "unit"),
+    [
+        ("qc (MPa)", _below({1: "kPa"}, {"qc": "qc (kPa)"}), ("mpa", 1.0)),
+        ("qc", _below({1: "MPa"}, {"qc": "qc (kPa)"}), ("kpa", 0.001)),
+        ("qc", _below({1: "kPa"}), ("kpa", 0.001)),
+        ("qc", _below({1: "m"}), (None, None)),
+        ("qc", _below({2: "MPa"}), (None, None)),
+        ("qc", _below(), (None, None)),
+    ],
+)
+def test_the_unit_of_a_column(
+    header: str, below: tables._UnitsBelow, unit: tuple[str | None, float | None]
+) -> None:
+    column = tables._column(1, _cell(header), below)
+
+    assert column == tables.Column("qc", 1, "qc", header, *unit)
+
+
+def test_the_columns_that_hold_enough_numbers() -> None:
+    grid = [
+        HEADER,
+        [1.0, 1.5, 0.05, None],
+        [1.0, 1.6, 0.06, None],
+        [1.0, 1.7, 0.07, 0.1],
+        [1.0, 1.8, None, None],
+    ]
+    cells = _parsed(grid)[0]
+    named = {3: cells[3], 2: cells[2], 0: cells[0], 1: cells[1]}
+
+    usable, empty, unchanging = tables._usable_columns(
+        grid, named, [1, 2, 3, 4], _below(), 3
+    )
+
+    assert usable == [tables.Column("qc", 1, "qc", "qc", None, None)]
+    assert [cell.text for cell in empty] == ["Depth", "fs", "u2"]
+    assert unchanging
+
+
+@pytest.mark.parametrize(("min_numbers", "taken"), [(2, True), (3, False)])
+def test_a_depth_with_too_few_numbers_is_not_said_to_be_unchanging(
+    min_numbers: int, taken: bool
+) -> None:
+    grid = [HEADER, *_at(0.5, 1.0, 1.5)]
+    cells = _parsed(grid)[0]
+
+    usable, empty, unchanging = tables._usable_columns(
+        grid, dict(enumerate(cells)), [1, 2, 3], _below(), min_numbers
+    )
+
+    assert [column.quantity for column in usable] == (
+        ["depth", "qc", "fs", "u"] if taken else []
+    )
+    assert [cell.quantity for cell in empty] == (
+        [] if taken else ["depth", "qc", "fs", "u"]
+    )
+    assert not unchanging
+
+
+def _columns(*texts: str) -> list[tables.Column]:
+    return [
+        tables._column(index, _cell(text), _below()) for index, text in enumerate(texts)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("columns", "unchanging", "rules", "chosen"),
+    [
+        (_columns("Depth", "qc", "fs", "u2"), False, RULES, ("listed", 0, 1, 2, 3)),
+        (_columns("Depth", "Cone", "fs"), False, TAKING, ("unlisted", 0, 1, 2)),
+        (
+            _columns("Depth", "Cone", "fs"),
+            False,
+            RULES,
+            "the names 'depth', 'cone', 'fs' have not been seen together in a header",
+        ),
+        (
+            _columns("qc", "fs"),
+            True,
+            RULES,
+            "the depths do not change from row to row",
+        ),
+        (
+            _columns("qc", "fs"),
+            False,
+            RULES,
+            "the column of the depth holds too few numbers",
+        ),
+        (
+            _columns("Depth", "Cone"),
+            True,
+            TAKING,
+            "the column of the sleeve friction holds too few numbers",
+        ),
+    ],
+)
+def test_the_column_of_each_quantity(
+    columns: list[tables.Column],
+    unchanging: bool,
+    rules: tables.Rules,
+    chosen: tuple[Any, ...] | str,
+) -> None:
+    found = tables._chosen_columns(columns, unchanging, rules)
+
+    if isinstance(chosen, str):
+        assert found == chosen
+    else:
+        assert not isinstance(found, str)
+        by_quantity, listed = found
+        assert (
+            "listed" if listed else "unlisted",
+            *(c.index for c in by_quantity.values()),
+        ) == chosen
