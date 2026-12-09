@@ -317,8 +317,8 @@ _VALUES = (
 )
 
 
-def _extract_both(source: Path, out: Path) -> None:
-    one_pass.extract_traces_and_values(
+def _extract_soundings(source: Path, out: Path) -> None:
+    one_pass.extract_cpt_soundings(
         source.parent / "index.csv",
         source,
         out / "trace",
@@ -341,7 +341,7 @@ def _files(folder: Path) -> dict[str, bytes]:
 def test_the_pass_writes_the_files_of_the_traces_and_of_the_values(
     source: Path, tmp_path: Path
 ) -> None:
-    _extract_both(source, tmp_path / "once")
+    _extract_soundings(source, tmp_path / "once")
 
     written = _files(tmp_path / "once")
     # Every file of the traces and of the values, those of the records in
@@ -389,7 +389,7 @@ def test_a_file_that_cannot_be_opened_stops_the_pass_before_any_record_is_read(
     monkeypatch.setattr(supplemental_run, "writing_text", opening)
 
     with pytest.raises(PermissionError, match="made up: not opened"):
-        _extract_both(source, out)
+        _extract_soundings(source, out)
 
     assert marks_within(out / "trace", 0) == []
     # What was opened before it is gone with it.

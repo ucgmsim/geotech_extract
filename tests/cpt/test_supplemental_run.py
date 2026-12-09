@@ -124,7 +124,7 @@ def _run(
     values = out / "values"
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(one_pass, "record_soundings", read)
-        one_pass.extract_traces_and_values(
+        one_pass.extract_cpt_soundings(
             index_path=source.parent / "index.csv",
             source_dir=source,
             trace_dir=out / "trace",

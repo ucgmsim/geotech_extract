@@ -75,7 +75,7 @@ def extract(
     They are extracted by the pass that also reads the values beside them.
     """
     values = out / "values"
-    one_pass.extract_traces_and_values(
+    one_pass.extract_cpt_soundings(
         index_path=inputs.index_path,
         source_dir=inputs.source_dir,
         trace_dir=out / "trace",

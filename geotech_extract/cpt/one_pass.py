@@ -114,7 +114,7 @@ def record_soundings(
         read_once.clear()
 
 
-def extract_traces_and_values(
+def extract_cpt_soundings(
     index_path: Path,
     source_dir: Path,
     trace_dir: Path,

@@ -924,11 +924,11 @@ def extract(
     stating = functools.partial(_stating, layout, config, syncs)
 
     if "cpt" in wanted:
-        from geotech_extract.cpt.one_pass import extract_traces_and_values
+        from geotech_extract.cpt.one_pass import extract_cpt_soundings
 
         _clear(layout, "cpt")
         with stating("cpt"):
-            extract_traces_and_values(
+            extract_cpt_soundings(
                 layout.record_index,
                 source_dir,
                 layout.cpt_trace_dir,
