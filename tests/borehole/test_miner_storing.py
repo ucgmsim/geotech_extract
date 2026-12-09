@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from geotech_extract.borehole import miner, pdf_log
+from geotech_extract.borehole import miner, pdf_log, results
 from geotech_extract.parameters import BoreholeParameters
 
 RECORD = 9
@@ -502,3 +502,78 @@ def test_a_layer_that_two_parts_give_is_one_whether_its_bottom_is_missing_alike(
         (5.0, None, ["CLAY"]),
         (6.0, 7.0, ["SILT"]),
     ]
+
+
+@pytest.mark.parametrize(
+    ("value", "missing"),
+    [(None, True), (float("nan"), True), (0.0, False), ("", False), (12, False)],
+)
+def test_a_value_is_missing_where_it_is_none_or_not_a_number(
+    value: object, missing: bool
+) -> None:
+    assert miner._missing(value) is missing
+
+
+def test_rows_that_have_one_key_are_kept_once_in_their_first_order() -> None:
+    rows = [
+        (1.0, "a"),
+        (-0.0, "b"),
+        (1.0, "c"),
+        (0.0, "d"),
+        (None, "e"),
+        (float("nan"), "f"),
+    ]
+
+    kept = miner._each_once(rows, lambda row: (row[0],))
+
+    # Depths equal as numbers are one; a missing depth is one with another.
+    assert kept == [(1.0, "a"), (-0.0, "b"), (None, "e")]
+
+
+def test_a_report_without_its_repeated_rows() -> None:
+    report = miner.PdfReport(
+        record=RECORD,
+        file_name="log.pdf",
+        efficiency=None,
+        tests=(
+            miner.PdfTest(1.0, 12),
+            miner.PdfTest(2.0, 25, ""),
+            miner.PdfTest(1.0, 12, "12 for 50mm"),
+            miner.PdfTest(2.0, 25, "25 for 10mm"),
+        ),
+        layers=(_layer(1.0, "SAND", "CLAY"), _layer(1.0, "CLAY", "SAND")),
+    )
+
+    once = miner._without_repeated_rows(report)
+
+    assert once.tests == (
+        miner.PdfTest(1.0, 12, "12 for 50mm"),
+        miner.PdfTest(2.0, 25, ""),
+    )
+    assert once.layers == (_layer(1.0, "SAND", "CLAY"),)
+    assert (once.record, once.file_name) == (RECORD, "log.pdf")
+
+
+def test_the_result_of_a_pdf_report_holds_its_counts_and_refusals() -> None:
+    report = miner.PdfReport(
+        record=RECORD,
+        file_name="a.pdf; b.pdf",
+        efficiency=80.0,
+        tests=(miner.PdfTest(1.5, 12), miner.PdfTest(3.0, 50, " 50 for 75mm ")),
+        layers=(_layer(0.0, "SAND", "NOT A SOIL TYPE", bottom=1.0),),
+    )
+
+    result = miner._result_of(report)
+
+    assert (result.record, result.kind, result.source_file) == (
+        RECORD,
+        "PDF",
+        "a.pdf; b.pdf",
+    )
+    assert result.hammer_efficiency_percent == 80.0
+    assert result.tests == (
+        results.SptTest(1.5, "12"),
+        results.SptTest(3.0, "50 for 75mm", reported=results.REFUSED),
+    )
+    assert result.soil_layers == (results.SoilLayer(0.0, 1.0, ("SAND",)),)
+    assert result.density_layers == ()

@@ -12,14 +12,14 @@ alone. Of the PDF files of one borehole, one supplies its report (see
 import csv
 import dataclasses
 import functools
+import math
 import os
 import re
 import warnings
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
-import pandas as pd
 from pdfminer.converter import PDFPageAggregator
 from pdfminer.layout import (
     LAParams,
@@ -35,7 +35,6 @@ from pdfminer.pdfparser import PDFParser
 from pdfminer.psparser import KWD, PSKeyword
 
 from geotech_extract.borehole import pdf_log, results
-from geotech_extract.borehole.report import SPTReport, result_of
 from geotech_extract.borehole.text import hammer_label, nearest_percentage
 from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import BoreholeParameters
@@ -168,13 +167,65 @@ class _ParserOfUnendedObjects(PDFParser):
         super().do_keyword(pos, token)
 
 
+class PdfTest(NamedTuple):
+    """An SPT result of a PDF log."""
+
+    depth: float
+    """The depth of the top of the test, in metres."""
+
+    blows: int
+    """Its blow count."""
+
+    refusal_as_written: str | None = None
+    """The count as the log writes it if the log says that the test was
+    refused, else None."""
+
+
+@dataclasses.dataclass(frozen=True)
+class PdfReport:
+    """What a PDF file gives of the borehole of a record, or the files of one log.
+
+    Attributes
+    ----------
+    record : int
+        The record.
+    file_name : str
+        The name of the file; of a report put together from several files
+        (see :func:`reports_to_store`), their names in alphabetical order,
+        joined by ``"; "``.
+    efficiency : float or None
+        The hammer efficiency, in per cent.
+    tests : tuple[PdfTest, ...]
+        The SPT results of the log, in the order the reader gives them.
+    layers : tuple[pdf_log.SoilLayer, ...]
+        The soil descriptions of the log, in order of depth.
+    pages : tuple[pdf_log.PageNote, ...]
+        What became of each page of the file.
+    note : str
+        How the log was read, or why the file could not be.
+    """
+
+    record: int
+    file_name: str
+    efficiency: float | None
+    tests: tuple[PdfTest, ...] = ()
+    layers: tuple[pdf_log.SoilLayer, ...] = ()
+    pages: tuple[pdf_log.PageNote, ...] = ()
+    note: str = ""
+
+
+def _missing(value: object) -> bool:
+    """Say whether a value is missing: None, or a float that is not a number."""
+    return value is None or (isinstance(value, float) and math.isnan(value))
+
+
 def process_borehole(
     report: Path,
     borehole_id: int,
     efficiency_bounds: tuple[float, float],
     name: str | None = None,
     final_depth: float | None = None,
-) -> SPTReport:
+) -> PdfReport:
     """Process a borehole report to extract SPT values and soil types.
 
     Parameters
@@ -195,7 +246,7 @@ def process_borehole(
 
     Returns
     -------
-    SPTReport
+    PdfReport
         The extracted SPT report.
 
     Raises
@@ -299,7 +350,7 @@ def _analyze_text_objects(
     efficiency_bounds: tuple[float, float],
     name: str | None = None,
     final_depth: float | None = None,
-) -> SPTReport:
+) -> PdfReport:
     """Read a borehole's report from the text of the pages of one file.
 
     Parameters
@@ -325,7 +376,7 @@ def _analyze_text_objects(
 
     Returns
     -------
-    SPTReport
+    PdfReport
         The report of the file: the SPT results and the soil descriptions
         of the borehole's log, its hammer efficiency (see
         :func:`_hammer_efficiency`), what became of each page and how the
@@ -419,7 +470,7 @@ def _report_of(
     borehole_id: int,
     hammer_efficiency: float | None,
     read: pdf_log.LogReading,
-) -> SPTReport:
+) -> PdfReport:
     """Make the report of a PDF file from what was read of it.
 
     Parameters
@@ -435,51 +486,32 @@ def _report_of(
 
     Returns
     -------
-    SPTReport
-        The report of the file.
+    PdfReport
+        The report of the file. A reading that gives no refusals gives none
+        for any test.
 
     """
-    return SPTReport(
-        borehole_id=borehole_id,
-        nzgd_id=borehole_id,
+    refusals = read.refusals_as_written or [None] * len(read.tests)
+    return PdfReport(
+        record=borehole_id,
+        file_name=report.name,
         efficiency=hammer_efficiency,
-        extracted_gwl=None,
-        extracted_diameter=None,
-        extracted_casing_diameter=None,
-        source_file=report,
-        spt_measurements=pd.DataFrame(
-            {
-                "Depth": [depth for depth, _blows in read.tests],
-                "N": [blows for _depth, blows in read.tests],
-                "refusal_as_written": read.refusals_as_written
-                or [None] * len(read.tests),
-            }
+        tests=tuple(
+            PdfTest(depth, blows, refusal)
+            for (depth, blows), refusal in zip(read.tests, refusals, strict=True)
         ),
-        soil_measurements=pd.DataFrame(
-            {
-                "top_depth": [layer.top for layer in read.layers],
-                "bottom_depth": [layer.bottom for layer in read.layers],
-                "soil_types": [set(layer.soil_types) for layer in read.layers],
-            },
-        ),
-        density_measurements=pd.DataFrame(
-            columns=[
-                "top_depth_m",
-                "bottom_depth_m",
-                "density_description",
-            ]
-        ),
-        page_notes=tuple(read.pages),
+        layers=tuple(read.layers),
+        pages=tuple(read.pages),
         note=read.note,
     )
 
 
-def gives_nothing(report: SPTReport) -> bool:
+def gives_nothing(report: PdfReport) -> bool:
     """Say whether the report of a PDF file holds nothing to store.
 
     Parameters
     ----------
-    report : SPTReport
+    report : PdfReport
         The report of one file.
 
     Returns
@@ -493,17 +525,13 @@ def gives_nothing(report: SPTReport) -> bool:
         efficiency (a page of notes) gives something: its figure goes to the
         log of another file of the borehole that has none, or stands alone.
     """
-    return (
-        report.spt_measurements.empty
-        and report.soil_measurements.empty
-        and pd.isna(report.efficiency)
-    )
+    return not report.tests and not report.layers and _missing(report.efficiency)
 
 
 def process_borehole_no_exceptions(
     borehole_file: tuple[int, Path, str | None, float | None],
     efficiency_bounds: tuple[float, float],
-) -> SPTReport:
+) -> PdfReport:
     """Process a borehole report while suppressing exceptions.
 
     Parameters
@@ -517,7 +545,7 @@ def process_borehole_no_exceptions(
 
     Returns
     -------
-    SPTReport
+    PdfReport
         The report of the file. If the file cannot be read, a report that
         gives nothing (see :func:`gives_nothing`), whose note says why, so
         that the file is in the report of the pages.
@@ -541,7 +569,7 @@ def process_borehole_no_exceptions(
         )
 
 
-def _without_repeated_rows(report: SPTReport) -> SPTReport:
+def _without_repeated_rows(report: PdfReport) -> PdfReport:
     """Drop the rows of a report that repeat an earlier row of it.
 
     A log may print a reading twice, in its column and again in a summary.
@@ -551,47 +579,76 @@ def _without_repeated_rows(report: SPTReport) -> SPTReport:
 
     Parameters
     ----------
-    report : SPTReport
+    report : PdfReport
         The report mined from one file.
 
     Returns
     -------
-    SPTReport
+    PdfReport
         The report with each distinct SPT reading and each distinct soil
-        layer once, in their first order.
+        layer once, in their first order. A reading is its depth and its
+        blow count, a layer its top, its bottom and its soil types; depths
+        are equal as numbers (``-0.0`` is ``0.0``) and missing values are
+        alike. A test takes the refusal of the first of its printings that
+        writes one at all (an empty one standing for none); a test without
+        a depth or a count takes none.
     """
-    soil = report.soil_measurements
-    if not soil.empty:
-        hashable = soil.apply(
-            lambda column: column.map(
-                lambda cell: (
-                    tuple(sorted(cell))
-                    if isinstance(cell, (list, set, tuple))
-                    else cell
-                )
-            )
+    refusals: dict[tuple[float, int], str] = {}
+    for test in report.tests:
+        if not _missing(test.refusal_as_written) and not _a_key_is_missing(test):
+            refusals.setdefault((test.depth, test.blows), test.refusal_as_written)
+    tests = [
+        test._replace(
+            refusal_as_written=None
+            if _a_key_is_missing(test)
+            else refusals.get((test.depth, test.blows))
         )
-        soil = soil[~hashable.duplicated()].reset_index(drop=True)
-    spt = report.spt_measurements
-    test = ["Depth", "N"] if {"Depth", "N"} <= set(spt.columns) else None
-    if test is not None and "refusal_as_written" in spt and not spt.empty:
-        # A test printed twice was refused if one of its printings says so.
-        spt = spt.assign(
-            refusal_as_written=spt.groupby(test, sort=False)[
-                "refusal_as_written"
-            ].transform("first")
-        )
-    return dataclasses.replace(
-        report,
-        spt_measurements=spt.drop_duplicates(subset=test, ignore_index=True),
-        soil_measurements=soil,
+        for test in _each_once(report.tests, lambda test: (test.depth, test.blows))
+    ]
+    layers = _each_once(
+        report.layers,
+        lambda layer: (layer.top, layer.bottom, tuple(sorted(layer.soil_types))),
     )
+    return dataclasses.replace(report, tests=tuple(tests), layers=tuple(layers))
+
+
+def _a_key_is_missing(test: PdfTest) -> bool:
+    """Say whether a test lacks its depth or its blow count."""
+    return _missing(test.depth) or _missing(test.blows)
+
+
+def _each_once[Row](
+    rows: Iterable[Row], key: Callable[[Row], tuple[Any, ...]]
+) -> list[Row]:
+    """Keep the first of the rows that have one key.
+
+    Parameters
+    ----------
+    rows : Iterable[Row]
+        The rows, in their order.
+    key : Callable[[Row], tuple[Any, ...]]
+        What tells one row from another: rows whose keys are equal, their
+        missing values alike (see :func:`_missing`), are one.
+
+    Returns
+    -------
+    list[Row]
+        The first row of each key, in their order.
+    """
+    seen: set[tuple[Any, ...]] = set()
+    kept = []
+    for row in rows:
+        alike = tuple(None if _missing(value) else value for value in key(row))
+        if alike not in seen:
+            seen.add(alike)
+            kept.append(row)
+    return kept
 
 
 def reports_to_store(
-    reports: Iterable[SPTReport],
+    reports: Iterable[PdfReport],
     final_depths: Mapping[int, float] | None = None,
-) -> list[SPTReport]:
+) -> list[PdfReport]:
     """Choose the report to store for each borehole.
 
     A borehole has one report among the results. Storing the rows of all its
@@ -603,7 +660,7 @@ def reports_to_store(
 
     Parameters
     ----------
-    reports : Iterable[SPTReport]
+    reports : Iterable[PdfReport]
         The reports mined, one for each file.
     final_depths : Mapping[int, float] or None
         The depth at which each borehole ends, in metres, by borehole ID,
@@ -612,7 +669,7 @@ def reports_to_store(
 
     Returns
     -------
-    list[SPTReport]
+    list[PdfReport]
         One report for each borehole, in the order of the borehole IDs. It
         is the borehole's report with the most SPT readings, then with the
         most soil layers, then with the first file name, the numbers in the
@@ -629,9 +686,9 @@ def reports_to_store(
         borehole that gives nothing else. Each file left out that holds a
         reading or a soil layer the report does not is named in a warning.
     """
-    by_borehole: dict[int, list[SPTReport]] = {}
+    by_borehole: dict[int, list[PdfReport]] = {}
     for report in reports:
-        by_borehole.setdefault(report.borehole_id, []).append(report)
+        by_borehole.setdefault(report.record, []).append(report)
     return [
         _one_report_whatever_happens(
             by_borehole[borehole_id], (final_depths or {}).get(borehole_id)
@@ -641,8 +698,8 @@ def reports_to_store(
 
 
 def _one_report_whatever_happens(
-    reports: list[SPTReport], final_depth: float | None
-) -> SPTReport:
+    reports: list[PdfReport], final_depth: float | None
+) -> PdfReport:
     """Make the one report of a borehole, and never fail.
 
     The reports are written only after every file has been mined (over an
@@ -651,7 +708,7 @@ def _one_report_whatever_happens(
 
     Parameters
     ----------
-    reports : list[SPTReport]
+    reports : list[PdfReport]
         The reports of one borehole, one for each file. There is at least
         one.
     final_depth : float or None
@@ -659,17 +716,17 @@ def _one_report_whatever_happens(
 
     Returns
     -------
-    SPTReport
+    PdfReport
         What :func:`_one_report` gives; if that fails, the report with the
         most SPT readings as it was mined, with a warning.
     """
     try:
         return _one_report(list(map(_without_repeated_rows, reports)), final_depth)
     except Exception as error:
-        largest = max(reports, key=lambda report: len(report.spt_measurements))
+        largest = max(reports, key=lambda report: len(report.tests))
         warnings.warn(
             f"Could not choose among the PDF files of borehole "
-            f"{largest.borehole_id}; its largest report is kept: {error}"
+            f"{largest.record}; its largest report is kept: {error}"
         )
         return largest
 
@@ -680,12 +737,12 @@ def _one_report_whatever_happens(
 _PART_MAY_START_BELOW_THE_END_BY_M = 0.5
 
 
-def _one_report(reports: list[SPTReport], final_depth: float | None) -> SPTReport:
+def _one_report(reports: list[PdfReport], final_depth: float | None) -> PdfReport:
     """Make the one report of a borehole from the reports of its files.
 
     Parameters
     ----------
-    reports : list[SPTReport]
+    reports : list[PdfReport]
         The reports of one borehole, one for each file, without repeated
         rows. There is at least one.
     final_depth : float or None
@@ -693,7 +750,7 @@ def _one_report(reports: list[SPTReport], final_depth: float | None) -> SPTRepor
 
     Returns
     -------
-    SPTReport
+    PdfReport
         The largest report, with the reports that are further parts of the
         same log added to it (see :func:`reports_to_store`): those whose
         depths are apart from the depths of every part already taken, and
@@ -703,9 +760,9 @@ def _one_report(reports: list[SPTReport], final_depth: float | None) -> SPTRepor
     largest_first = sorted(
         reports,
         key=lambda report: (
-            -len(report.spt_measurements),
-            -len(report.soil_measurements),
-            _in_the_order_of_names(report.source_file.name),
+            -len(report.tests),
+            -len(report.layers),
+            _in_the_order_of_names(report.file_name),
         ),
     )
     first = largest_first[0]
@@ -738,17 +795,17 @@ def _one_report(reports: list[SPTReport], final_depth: float | None) -> SPTRepor
             # others.
             warnings.warn(
                 f"Could not put together the parts of the log of borehole "
-                f"{first.borehole_id}; its largest part is kept: {error}"
+                f"{first.record}; its largest part is kept: {error}"
             )
-    if pd.isna(stored.efficiency):
+    if _missing(stored.efficiency):
         stored = _with_the_efficiency_of_another_file(stored, members, largest_first)
-    used = set(stored.source_file.name.split("; "))
+    used = set(stored.file_name.split("; "))
     for report in largest_first:
-        if report.source_file.name not in used and _rows(report) - _rows(stored):
+        if report.file_name not in used and _rows(report) - _rows(stored):
             warnings.warn(
-                f"PDF file not stored: {report.source_file.name} holds readings "
-                f"or soil layers that the report of borehole {first.borehole_id}, "
-                f"from {stored.source_file.name}, does not"
+                f"PDF file not stored: {report.file_name} holds readings "
+                f"or soil layers that the report of borehole {first.record}, "
+                f"from {stored.file_name}, does not"
             )
     return stored
 
@@ -781,47 +838,47 @@ def _in_the_order_of_names(name: str) -> tuple[tuple[str | int, ...], str]:
 
 
 def _with_the_efficiency_of_another_file(
-    stored: SPTReport, members: list[SPTReport], reports: list[SPTReport]
-) -> SPTReport:
+    stored: PdfReport, members: list[PdfReport], reports: list[PdfReport]
+) -> PdfReport:
     """Give a report the hammer efficiency that another file of its borehole has.
 
     Parameters
     ----------
-    stored : SPTReport
+    stored : PdfReport
         The report of a borehole, without a hammer efficiency.
-    members : list[SPTReport]
+    members : list[PdfReport]
         The reports of the files it is put together from.
-    reports : list[SPTReport]
+    reports : list[PdfReport]
         The reports of all the files of the borehole, the largest first.
 
     Returns
     -------
-    SPTReport
+    PdfReport
         The report with the efficiency of the first of its parts that has
         one; or else of the first file of the borehole that gives nothing
         but an efficiency (a page of notes to the log), whose name is then
         added to the source file. Unchanged if neither has one.
     """
     for member in members:
-        if pd.notna(member.efficiency):
+        if not _missing(member.efficiency):
             return dataclasses.replace(stored, efficiency=member.efficiency)
     for report in reports:
-        if pd.notna(report.efficiency) and not any(_size(report)):
-            names = {*stored.source_file.name.split("; "), report.source_file.name}
+        if not _missing(report.efficiency) and not any(_size(report)):
+            names = {*stored.file_name.split("; "), report.file_name}
             return dataclasses.replace(
                 stored,
                 efficiency=report.efficiency,
-                source_file=Path("; ".join(sorted(names))),
+                file_name="; ".join(sorted(names)),
             )
     return stored
 
 
-def _rows(report: SPTReport) -> set[tuple[Any, ...]]:
+def _rows(report: PdfReport) -> set[tuple[Any, ...]]:
     """List what a report holds, to compare it with another report.
 
     Parameters
     ----------
-    report : SPTReport
+    report : PdfReport
         A report.
 
     Returns
@@ -832,70 +889,40 @@ def _rows(report: SPTReport) -> set[tuple[Any, ...]]:
         types: the depth of a layer is read from its place on the page, so
         two copies of a log can differ in it by a little.
     """
-    spt = report.spt_measurements
-    soil = report.soil_measurements
     return {
-        ("spt", float(depth), float(blows))
-        for depth, blows in zip(spt.get("Depth", ()), spt.get("N", ()))
-        if pd.notna(depth) and pd.notna(blows)
+        ("spt", float(test.depth), float(test.blows))
+        for test in report.tests
+        if not _a_key_is_missing(test)
     } | {
-        ("soil", round(float(top), 1), tuple(sorted(map(str, types))))
-        for top, types in zip(soil.get("top_depth", ()), soil.get("soil_types", ()))
-        if pd.notna(top)
+        ("soil", round(float(layer.top), 1), tuple(sorted(map(str, layer.soil_types))))
+        for layer in report.layers
+        if not _missing(layer.top)
     }
 
 
-def _joined(first: SPTReport, in_depth_order: list[SPTReport]) -> SPTReport:
+def _joined(first: PdfReport, in_depth_order: list[PdfReport]) -> PdfReport:
     """Join the parts of a log into one report.
 
     Parameters
     ----------
-    first : SPTReport
+    first : PdfReport
         The part whose other values (the hammer efficiency among them) the
         report takes.
-    in_depth_order : list[SPTReport]
+    in_depth_order : list[PdfReport]
         All the parts, ``first`` among them, in the order of their depths.
 
     Returns
     -------
-    SPTReport
+    PdfReport
         A report with the rows of the parts in that order, and all their
         file names as its source file.
     """
     return dataclasses.replace(
         first,
-        # The name of a path made of several file names is all of them.
-        source_file=Path(
-            "; ".join(sorted(part.source_file.name for part in in_depth_order))
-        ),
-        spt_measurements=_rows_of(
-            [part.spt_measurements for part in in_depth_order], first.spt_measurements
-        ),
-        soil_measurements=_rows_of(
-            [part.soil_measurements for part in in_depth_order],
-            first.soil_measurements,
-        ),
+        file_name="; ".join(sorted(part.file_name for part in in_depth_order)),
+        tests=tuple(test for part in in_depth_order for test in part.tests),
+        layers=tuple(layer for part in in_depth_order for layer in part.layers),
     )
-
-
-def _rows_of(tables: list[pd.DataFrame], if_none: pd.DataFrame) -> pd.DataFrame:
-    """Put the rows of the tables of several parts into one table.
-
-    Parameters
-    ----------
-    tables : list[pd.DataFrame]
-        The table of each part, in the order of the parts.
-    if_none : pd.DataFrame
-        The table to give when no part has a row: a log can be all soil
-        descriptions and no SPT reading, or the other way round.
-
-    Returns
-    -------
-    pd.DataFrame
-        The rows of the tables that have any, in order; or ``if_none``.
-    """
-    with_rows = [table for table in tables if not table.empty]
-    return pd.concat(with_rows, ignore_index=True) if with_rows else if_none
 
 
 # The depth of a soil layer is read from its place on the page, so the last
@@ -928,12 +955,12 @@ def _apart(depths: tuple[float, float], other: tuple[float, float]) -> bool:
     return above or below
 
 
-def _depth_range(report: SPTReport) -> tuple[float, float] | None:
+def _depth_range(report: PdfReport) -> tuple[float, float] | None:
     """Find the range of depths a report covers.
 
     Parameters
     ----------
-    report : SPTReport
+    report : PdfReport
         A report.
 
     Returns
@@ -944,23 +971,21 @@ def _depth_range(report: SPTReport) -> tuple[float, float] | None:
     """
     depths = [
         float(depth)
-        for frame, column in (
-            (report.spt_measurements, "Depth"),
-            (report.soil_measurements, "top_depth"),
+        for depth in (
+            *(test.depth for test in report.tests),
+            *(layer.top for layer in report.layers),
         )
-        if column in frame
-        for depth in frame[column]
-        if pd.notna(depth)
+        if not _missing(depth)
     ]
     return (min(depths), max(depths)) if depths else None
 
 
-def _size(report: SPTReport) -> tuple[int, int]:
+def _size(report: PdfReport) -> tuple[int, int]:
     """Say how much a report holds.
 
     Parameters
     ----------
-    report : SPTReport
+    report : PdfReport
         A report.
 
     Returns
@@ -968,7 +993,7 @@ def _size(report: SPTReport) -> tuple[int, int]:
     tuple[int, int]
         Its number of SPT readings, then its number of soil layers.
     """
-    return len(report.spt_measurements), len(report.soil_measurements)
+    return len(report.tests), len(report.layers)
 
 
 def _mine_files(
@@ -977,7 +1002,7 @@ def _mine_files(
     names: Mapping[int, str],
     final_depths: Mapping[int, float],
     workers: int | None = None,
-) -> list[SPTReport]:
+) -> list[PdfReport]:
     """Mine PDF files in worker processes.
 
     Parameters
@@ -997,7 +1022,7 @@ def _mine_files(
 
     Returns
     -------
-    list[SPTReport]
+    list[PdfReport]
         The report of each file, in the order given; one that could not be
         read has a report that gives nothing.
     """
@@ -1015,6 +1040,56 @@ def _mine_files(
         processes=os.cpu_count() if workers is None else workers,
     ) as mined:
         return list(mined)
+
+
+def _result_of(report: PdfReport) -> results.Report:
+    """Give the report of a borehole as its result holds it.
+
+    Parameters
+    ----------
+    report : PdfReport
+        The report stored for the borehole.
+
+    Returns
+    -------
+    results.Report
+        Its record, file name and hammer efficiency; each test with its
+        depth and its count as text, or, where the log says the test was
+        refused, the count as the log writes it and the result
+        ``results.REFUSED``; every layer, with its known soil types (see
+        :func:`geotech_extract.borehole.results.known_soil_types`). Each
+        value read as a number or as text (see
+        :func:`geotech_extract.borehole.results.number` and
+        :func:`geotech_extract.borehole.results.text`).
+    """
+    tests = []
+    for test in report.tests:
+        refused = results.text(test.refusal_as_written)
+        tests.append(
+            results.SptTest(
+                depth_m=results.number(test.depth),
+                main=results.text(test.blows) if refused is None else refused,
+                reported=None if refused is None else results.REFUSED,
+            )
+        )
+    return results.Report(
+        record=int(report.record),
+        kind="PDF",
+        source_file=report.file_name,
+        hammer_efficiency_percent=results.number(report.efficiency),
+        measured_gwl_m=None,
+        borehole_diameter_mm=None,
+        casing_diameter_mm=None,
+        tests=tuple(tests),
+        soil_layers=tuple(
+            results.SoilLayer(
+                top_depth_m=results.number(layer.top),
+                bottom_depth_m=results.number(layer.bottom),
+                soil_types=results.known_soil_types(layer.soil_types),
+            )
+            for layer in report.layers
+        ),
+    )
 
 
 PAGES_REPORT_COLUMNS = (
@@ -1036,7 +1111,7 @@ PAGES_REPORT_COLUMNS = (
 
 
 def write_pages_report(
-    path: Path, mined: Iterable[SPTReport], stored: Iterable[SPTReport]
+    path: Path, mined: Iterable[PdfReport], stored: Iterable[PdfReport]
 ) -> None:
     """Write what became of each page of each PDF file that was mined.
 
@@ -1044,9 +1119,9 @@ def write_pages_report(
     ----------
     path : Path
         The CSV file to write. Its parent folder is created.
-    mined : Iterable[SPTReport]
+    mined : Iterable[PdfReport]
         The report of each file that was mined.
-    stored : Iterable[SPTReport]
+    stored : Iterable[PdfReport]
         The report stored for each borehole.
 
     Notes
@@ -1063,23 +1138,23 @@ def write_pages_report(
     was taken and how the depths of the tests were settled.
     """
     in_the_report = {
-        (report.borehole_id, name)
+        (report.record, name)
         for report in stored
-        for name in report.source_file.name.split("; ")
+        for name in report.file_name.split("; ")
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with writing_text(path) as stream:
         writer = csv.writer(stream)
         writer.writerow(PAGES_REPORT_COLUMNS)
         for report in sorted(
-            mined, key=lambda report: (report.borehole_id, report.source_file.name)
+            mined, key=lambda report: (report.record, report.file_name)
         ):
             file = (
-                report.borehole_id,
-                report.source_file.name,
-                (report.borehole_id, report.source_file.name) in in_the_report,
+                report.record,
+                report.file_name,
+                (report.record, report.file_name) in in_the_report,
             )
-            with_a_scale = [page for page in report.page_notes if page.labels]
+            with_a_scale = [page for page in report.pages if page.labels]
             if not with_a_scale:
                 writer.writerow([*file, *[""] * 10, report.note])
             for page in with_a_scale:
@@ -1147,6 +1222,6 @@ def mine_borehole_log(
         [report for report in mined if not gives_nothing(report)], final_depths
     )
     for report in reports:
-        results.write(result_of(report, "PDF"), results_dir)
+        results.write(_result_of(report), results_dir)
     if pages_report_path is not None:
         write_pages_report(pages_report_path, mined, reports)

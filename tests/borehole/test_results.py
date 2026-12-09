@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from geotech_extract.borehole import ags_miner, increments, results
+from geotech_extract.borehole import ags_miner, increments, miner, pdf_log, results
 from geotech_extract.borehole.report import SPTReport, result_of
 
 
@@ -59,23 +59,19 @@ def _ags_report(record: int = 7) -> SPTReport:
     )
 
 
-def _pdf_report(record: int = 9) -> SPTReport:
-    """A report as the PDF miner makes it."""
-    return SPTReport(
-        borehole_id=record,
-        nzgd_id=record,
-        efficiency=None,
-        extracted_gwl=None,
-        extracted_diameter=None,
-        extracted_casing_diameter=None,
-        source_file=Path(f"Borehole_{record}_Rep01.pdf; Borehole_{record}_Rep02.pdf"),
-        spt_measurements=pd.DataFrame({"Depth": [1.5, 3.0], "N": [12.0, 50.0]}),
-        soil_measurements=pd.DataFrame(
-            {"top_depth": [0.0, 1.0], "soil_types": [["CLAY"], []]}
-        ),
-        density_measurements=pd.DataFrame(
-            columns=pd.Index(["top_depth_m", "bottom_depth_m", "density_description"])
-        ),
+def _pdf_report(record: int = 9) -> results.Report:
+    """The result of a report as the PDF miner makes it."""
+    return miner._result_of(
+        miner.PdfReport(
+            record=record,
+            file_name=f"Borehole_{record}_Rep01.pdf; Borehole_{record}_Rep02.pdf",
+            efficiency=None,
+            tests=(miner.PdfTest(1.5, 12), miner.PdfTest(3.0, 50)),
+            layers=(
+                pdf_log.SoilLayer(0.0, frozenset({"CLAY"})),
+                pdf_log.SoilLayer(1.0, frozenset()),
+            ),
+        )
     )
 
 
@@ -153,7 +149,7 @@ def test_the_layers_of_an_ags_report(tmp_path: Path) -> None:
 
 
 def test_a_pdf_report_keeps_its_counts_and_every_layer(tmp_path: Path) -> None:
-    path = _write(_pdf_report(), "PDF", tmp_path)
+    path = results.write(_pdf_report(), tmp_path)
 
     assert path == tmp_path / "pdf" / "9.json"
     result = _only(tmp_path, "PDF")
@@ -173,7 +169,7 @@ def test_a_pdf_report_keeps_its_counts_and_every_layer(tmp_path: Path) -> None:
 def test_results_come_in_order_of_record_and_by_kind(tmp_path: Path) -> None:
     for record in (10, 9, 100):
         _write(_ags_report(record), "AGS", tmp_path)
-    _write(_pdf_report(9), "PDF", tmp_path)
+    results.write(_pdf_report(9), tmp_path)
 
     assert [result.record for result in results.read(tmp_path, "AGS")] == [9, 10, 100]
     assert [result.record for result in results.read(tmp_path, "PDF")] == [9]
