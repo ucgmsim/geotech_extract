@@ -2,15 +2,18 @@
 
 import contextlib
 import csv
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 import openpyxl
 import pandas as pd
 import pytest
 
-from geotech_extract.cpt import grids, record, supplemental, supplemental_run
+from geotech_extract.config import load_defaults
+from geotech_extract.cpt import grids, one_pass, record, supplemental, supplemental_run
 from geotech_extract.cpt import supplemental_labels as labels
+from geotech_extract.parameters import cpt_parameters
 from geotech_extract.result_files import NO_TRACE, NOT_USED, TRACE
 from tests.cpt import synthetic
 from tests.test_pools import marks_within
@@ -81,10 +84,67 @@ def source(tmp_path: Path) -> Path:
     return source_dir
 
 
+_GIVEN = "traces_given.csv"
+"""Where ``_run`` puts the rows of the traces it is given, beside the traces."""
+
+
+def _beside_the_traces_given(
+    record_dir: Path, *, trace_dir: Path, **_: object
+) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    """Stand in for the reader of a record in the pass: its traces are those given.
+
+    The rows given for the record (in ``_GIVEN``) are its rows of the report
+    of the sheets, and the values beside them are read as the pass reads
+    them.
+    """
+    rows = [
+        row
+        for row in _read(trace_dir.parent / _GIVEN)
+        if row["nzgd_id"] == record_dir.name
+    ]
+    ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
+    return rows, supplemental_run.read_record(record_dir, ends)
+
+
 def _run(
+    source: Path,
+    out: Path,
+    trace_rows: list[tuple[int, str, str, float]],
+    read: Callable[..., tuple[list, dict]] = _beside_the_traces_given,
+) -> None:
+    """Read the values with two workers, given the sheets that gave a trace.
+
+    They are read by the pass that extracts the traces too, each record by
+    ``read`` in place of the pass's reader of a record: by default its
+    traces are those given, not those of its files.
+    """
+    out.mkdir()
+    pd.DataFrame(
+        trace_rows or [(0, "", "", 0.0)],
+        columns=pd.Index(["nzgd_id", "file_name", "outcome", "depth_to_m"]),
+    ).to_csv(out / _GIVEN, index=False)
+    values = out / "values"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(one_pass, "read_both", read)
+        one_pass.extract_traces_and_values(
+            index_path=source.parent / "index.csv",
+            source_dir=source,
+            trace_dir=out / "trace",
+            failed_dir=out / "failed",
+            sheets_path=out / "cpt_sheets.csv",
+            values_path=values / "cpt_supplemental_values.csv",
+            findings_path=values / "supplemental_findings.csv",
+            record_values_path=values / "supplemental_values.csv",
+            unread_path=values / "supplemental_unread.csv",
+            parameters=cpt_parameters(load_defaults()["parameters"]),
+            workers=2,
+        )
+
+
+def _run_alone(
     source: Path, out: Path, trace_rows: list[tuple[int, str, str, float]]
 ) -> None:
-    """Read the values with two workers, given the sheets that gave a trace."""
+    """Read the values with two workers by their runner alone, given the sheets that gave a trace."""
     sheets = out / "cpt_sheets.csv"
     out.mkdir()
     pd.DataFrame(
@@ -486,10 +546,10 @@ _MADE_UP_UNREAD = {
 }
 
 
-def _made_up_read(job: tuple[Path, object]) -> dict:
+def _made_up_read(record_dir: Path, **_: object) -> tuple[list, dict]:
     """Stand in for the reader of a record: give made-up cells not understood."""
-    record_id = job[0].name
-    return {
+    record_id = record_dir.name
+    return [], {
         "values": [],
         "findings": [],
         "record": {"nzgd_id": record_id},
@@ -498,7 +558,7 @@ def _made_up_read(job: tuple[Path, object]) -> dict:
 
 
 def test_the_cells_not_understood_are_counted_by_kind_records_and_examples(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     source = tmp_path / "source"
     for record_id in _MADE_UP_UNREAD:
@@ -506,9 +566,8 @@ def test_the_cells_not_understood_are_counted_by_kind_records_and_examples(
     synthetic.write_index(
         tmp_path / "index.csv", dict.fromkeys(map(int, _MADE_UP_UNREAD), "SCP")
     )
-    monkeypatch.setattr(supplemental_run, "_read_job", _made_up_read)
 
-    _run(source, tmp_path / "out", [])
+    _run(source, tmp_path / "out", [], read=_made_up_read)
 
     values = tmp_path / "out" / "values"
     assert [row["nzgd_id"] for row in _read(values / "supplemental_values.csv")] == [
@@ -611,6 +670,6 @@ def test_a_file_of_values_that_cannot_be_opened_stops_before_any_record_is_read(
     monkeypatch.setattr(supplemental_run, "writing_text", unopenable)
 
     with pytest.raises(PermissionError, match="made up: no values here"):
-        _run(source, tmp_path / "out", [])
+        _run_alone(source, tmp_path / "out", [])
 
     assert marks_within(marks, 0) == []
