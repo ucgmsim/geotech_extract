@@ -12,7 +12,7 @@ import math
 import numbers
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any, NamedTuple, Self
 
 import numpy as np
 
@@ -417,38 +417,14 @@ def _table_under(
         reason = "the header names no " + " and no ".join(_WORDS[q] for q in missing)
         return NoTable(reason, names_row, refusal_header)
     depth_columns = [index for index, cell in named.items() if cell.quantity == "depth"]
-
-    def holds_a_depth(row: Sequence[Any]) -> bool:
-        return any(number(cell_at(row, index)) is not None for index in depth_columns)
-
-    unit_of_column: dict[int, HeaderCell] = {}
-    unit_of_quantity: dict[str, HeaderCell] = {}
-    first = None
-    for below in range(names_row + 1, min(len(grid), names_row + 2 + _ROWS_BETWEEN)):
-        if holds_a_depth(grid[below]):
-            first = below
-            break
-        if below in headers and below > last_header_row:
-            break
-        gave = False
-        for index, cell in enumerate(parsed.get(below, ())):
-            if cell.unit is None:
-                continue
-            gave = True
-            if cell.quantity is None:
-                unit_of_column.setdefault(index, cell)
-            else:
-                # A cell that names a quantity and a unit says the unit of
-                # that quantity, in whichever column the names row has it.
-                unit_of_quantity.setdefault(cell.quantity, cell)
-        if gave:
-            header_rows.append(below)
-    if first is None:
+    below = _units_below(
+        grid, parsed, names_row, last_header_row, headers, depth_columns
+    )
+    if below.first_data_row is None:
         return NoTable(NO_DATA, names_row, refusal_header)
-
-    def depth_in(row: Sequence[Any]) -> float | None:
-        found = (number(cell_at(row, index)) for index in depth_columns)
-        return next((depth for depth in found if depth is not None), None)
+    first = below.first_data_row
+    unit_of_column, unit_of_quantity = below.unit_of_column, below.unit_of_quantity
+    header_rows += below.unit_rows
 
     data_rows: list[int] = []
     steps: list[float] = []
@@ -461,7 +437,7 @@ def _table_under(
     over = False
     for index in range(first, len(grid)):
         row = grid[index]
-        depth = depth_in(row)
+        depth = _depth_in(row, depth_columns)
         if depth is None:
             if since_the_end is not None:
                 since_the_end += 1
@@ -610,6 +586,115 @@ def _named_columns(
         if gave:
             header_rows.append(above)
     return named, header_rows
+
+
+class _UnitsBelow(NamedTuple):
+    """What the rows under a row of names say, down to the first row of data.
+
+    Attributes
+    ----------
+    first_data_row : int or None
+        The first row that holds a depth; None if none stands near enough
+        under the names.
+    unit_of_column : dict[int, HeaderCell]
+        For a column, the first cell under the names in it that states a
+        unit alone.
+    unit_of_quantity : dict[str, HeaderCell]
+        For a quantity, the first cell under the names that names it with a
+        unit, in whichever column.
+    unit_rows : list[int]
+        The rows that state a unit, downwards.
+    """
+
+    first_data_row: int | None
+    unit_of_column: dict[int, HeaderCell]
+    unit_of_quantity: dict[str, HeaderCell]
+    unit_rows: list[int]
+
+
+def _units_below(
+    grid: Grid,
+    parsed: Mapping[int, Sequence[HeaderCell]],
+    names_row: int,
+    last_header_row: int,
+    headers: set[int],
+    depth_columns: Sequence[int],
+) -> _UnitsBelow:
+    """Read the rows under a row of names, down to the first row of data.
+
+    The first row that holds a depth is the first row of data. At most
+    ``_ROWS_BETWEEN`` rows may stand between it and the names (rows of
+    units, blank rows and others), and none of them may be a row that could
+    be a row of names, below those that stand together with this one. A
+    cell of those rows that states a unit alone gives the unit of its
+    column; one that names a quantity and states a unit gives the unit of
+    that quantity.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    parsed : Mapping[int, Sequence[HeaderCell]]
+        What the cells of each row that holds text say.
+    names_row : int
+        The row of names.
+    last_header_row : int
+        The last of the rows of names that stand together with it.
+    headers : set[int]
+        Every row of the sheet that could be a row of names.
+    depth_columns : Sequence[int]
+        The columns named for the depth.
+
+    Returns
+    -------
+    _UnitsBelow
+        The first row of data, if there is one, and the units stated above
+        it, with the rows that state them.
+    """
+    unit_of_column: dict[int, HeaderCell] = {}
+    unit_of_quantity: dict[str, HeaderCell] = {}
+    unit_rows: list[int] = []
+    first = None
+    for below in range(names_row + 1, min(len(grid), names_row + 2 + _ROWS_BETWEEN)):
+        if _depth_in(grid[below], depth_columns) is not None:
+            first = below
+            break
+        if below in headers and below > last_header_row:
+            break
+        gave = False
+        for index, cell in enumerate(parsed.get(below, ())):
+            if cell.unit is None:
+                continue
+            gave = True
+            if cell.quantity is None:
+                unit_of_column.setdefault(index, cell)
+            else:
+                # A cell that names a quantity and a unit says the unit of
+                # that quantity, in whichever column the names row has it.
+                unit_of_quantity.setdefault(cell.quantity, cell)
+        if gave:
+            unit_rows.append(below)
+    return _UnitsBelow(first, unit_of_column, unit_of_quantity, unit_rows)
+
+
+def _depth_in(row: Sequence[Any], depth_columns: Sequence[int]) -> float | None:
+    """Give the depth of a row.
+
+    Parameters
+    ----------
+    row : Sequence[Any]
+        A row of the grid.
+    depth_columns : Sequence[int]
+        The columns named for the depth.
+
+    Returns
+    -------
+    float or None
+        The number in the first of those columns, in their order, that holds
+        one; None if none does.
+    """
+    found = (number(cell_at(row, index)) for index in depth_columns)
+    return next((depth for depth in found if depth is not None), None)
 
 
 def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column] | None:
