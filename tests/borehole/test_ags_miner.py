@@ -2156,8 +2156,21 @@ def test_a_row_that_states_nothing_beside_a_refused_test_leaves_the_refused_test
         # No N value in either, and two refusals: in the main drive, and a
         # refusal reported.
         [_REFUSED_AT_6, _reported_only("6", "50 for 125mm", nval="50")],
+        # An N value of 0 is stated: 0 and 5, in either order of the rows.
+        [_remnant("6.00", nval="0"), _remnant("6", nval="5")],
+        [_remnant("6.00", nval="5"), _remnant("6", nval="0")],
+        # The same 18 blows of a main drive, in 300 mm and in 200 mm.
+        [_whole_row("6.00", (2, 3, 4, 5, 4, 5)), ("6", *_SHORT_AT_6[1:])],
     ],
-    ids=["two N values", "two main drives", "a count and a refusal", "two refusals"],
+    ids=[
+        "two N values",
+        "two main drives",
+        "a count and a refusal",
+        "two refusals",
+        "an N value of 0 first",
+        "an N value of 0 last",
+        "two lengths of a main drive",
+    ],
 )
 def test_tests_at_one_depth_that_differ_are_each_stored(
     tmp_path: Path,
