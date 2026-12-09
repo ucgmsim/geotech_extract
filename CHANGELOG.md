@@ -6,21 +6,28 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
-- `gex extract`, where it extracts both the CPT traces and the CPT
-  supplemental values (as it does unless `--only` names one of them
-  without the other), reads each workbook and text file of a CPT record
-  once for both, where it read each twice: the two kinds run as one pass,
-  under one progress bar. On 7,776 CPT records of the source data, with
-  four workers, the pass took 332 s where the two stages took 550. What
-  they write is the same, to the byte. Each kind still states what its
-  results were made from (`results/statements/cpt-traces.json` and
-  `cpt-supplemental.json`), but both begin when the pass begins and end
-  when it ends, and a pass that stops states neither (a stop in the
-  supplemental values left the traces' statement before). The warnings
-  the workbook libraries give while they read a file, and the warning on
-  the types of the record index's columns, are printed once where they
-  were printed twice. `--only cpt-traces` and `--only cpt-supplemental`
-  each run as before.
+- `gex extract` extracts the CPT traces and the CPT supplemental values as
+  one stage, `cpt`, where they were two kinds, `cpt-traces` and
+  `cpt-supplemental`. The kinds are `cpt`, `spt`, `velocity` and
+  `dilatometer`: `--only cpt` runs the stage, and `--only cpt-traces` or
+  `--only cpt-supplemental` is refused as any unknown kind is. The stage
+  reads each workbook and text file of a CPT record once, where the two
+  kinds read each twice, under one progress bar: on 7,776 CPT records of
+  the source data, with four workers, it took 332 s where the two kinds
+  took 550. What it writes under `results/` is what the two kinds wrote,
+  to the byte, under the same names. It states what its results were made
+  from in one statement, `results/statements/cpt.json`, which holds what
+  the statement of every stage holds (the two kinds' statements were
+  `cpt-traces.json` and `cpt-supplemental.json`, and the second held the
+  SHA-256 of the report of the CPT sheets it read); a stage that stops
+  states nothing. `gex build-db` asks for that statement where it asked
+  for the two, so a workspace extracted by an earlier version is refused,
+  for want of the statement of the stage `cpt`, until
+  `gex extract --only cpt` is run; the two old statements are left where
+  they are, and nothing reads them. Every message that named one of the
+  two kinds names `cpt`. The warnings the workbook libraries give while
+  they read a file, and the warning on the types of the record index's
+  columns, are printed once where they were printed twice.
 - Every PDF file of a borehole record is mined. Where a record's folder had
   a PDF named in the form the old site gave its files
   (`<letters>_<id>_Raw|Rep<n>.pdf`), only the files so named were mined.

@@ -318,8 +318,8 @@ story). Among findings that rank alike, those of the files the trace was
 read from are taken, then the value that most files agree on, then the
 first.
 
-`gex extract` (kind `cpt-supplemental`, which needs the `cpt_sheets.csv` of
-the same workspace) writes four files in `results/supplemental_values/`:
+`gex extract` (the stage `cpt`, in the pass that extracts the traces)
+writes four files in `results/supplemental_values/`:
 
 - `cpt_supplemental_values.csv`: for each file and sheet that gives a
   value, the values chosen among its findings. The database is built from
@@ -786,8 +786,8 @@ database. `gex curate` keeps each test once under the record that stands
 (see "What curation decides").
 
 Each stage of `gex extract` states, when it ends, what its results were
-made from, in `results/statements/<stage>.json` (`cpt-traces.json`,
-`cpt-supplemental.json`, `spt.json`, `velocity.json`, `dilatometer.json`):
+made from, in `results/statements/<stage>.json` (`cpt.json`, `spt.json`,
+`velocity.json`, `dilatometer.json`):
 when it began and ended (UTC); the SHA-256 of the record index it read;
 `source`, the state of the files where they are the mirror of a sync (the
 sync's folder and its last run that moved a file of the mirror: a run that
@@ -796,11 +796,9 @@ earlier version; a run that planned nothing or marked files only, one
 planned only, one stopped before its apply, and a verify move none; empty
 for a plain folder);
 `parameters`, the settings it was run with (its sections of
-`[parameters]`: `cpt`, `borehole` or `velocity`; none for the other
-three); the version and commit of the package; and, for
-`cpt-supplemental`, the SHA-256 of the `results/cpt_sheets.csv` it read. A
-stage removes its statement when it begins, so a stage that stops leaves
-none. A stage whose record index is another file when it ends than when it
+`[parameters]`: `cpt`, `borehole` or `velocity`; none for `dilatometer`);
+and the version and commit of the package. A stage removes its statement
+when it begins, so a stage that stops leaves none. A stage whose record index is another file when it ends than when it
 began fails, and states nothing. `gex index` states beside the index, in
 `results/statements/index.json`, what the index was made from: the catalog's
 name and SHA-256, with `source` as above where it is a sync's catalog; each
@@ -830,13 +828,12 @@ after another run of it that moved a file of the mirror (`gex index`, then
 `gex extract`); stages that read
 the files of different syncs (a sync moved between two `--only` runs, a
 plain folder beside a mirror) or different states of the source
-(`gex extract`); supplemental values made from another `cpt_sheets.csv` than the one there
-(`gex extract --only cpt-supplemental`); and a stage run with other
-settings than the configuration's now, which are named by their keys,
-never their values (extract those stages again, or set the settings back).
-The CPT traces are owed with the supplemental values. Where several of the
-last four hold at once, the words name each, and one command that cures
-them all. A statement that is not the JSON of a statement, or whose values
+(`gex extract`); and a stage run with other settings than the
+configuration's now, which are named by their keys, never their values
+(extract those stages again, or set the settings back). Where several
+of these are owed at once (stages without their statement, of another
+record index, run with other settings), the words name each, and one
+command that cures them all. A statement that is not the JSON of a statement, or whose values
 are not of their kinds (one edited by hand), is no statement; one the
 filesystem refuses (a folder at its name, no leave to read it) ends the
 command with the filesystem's error. So `build_info.settings`
@@ -1759,7 +1756,7 @@ What an earlier version wrote is refused with a message that says what to
 run: `gex build-db` stops on a workspace indexed or extracted by a version
 that left no statements of what its results were made from (run
 `gex index`, then `gex extract`), on a `cpt_supplemental_values.csv` that lacks a
-column it reads (run `gex extract --only cpt-supplemental` again), and
+column it reads (run `gex extract --only cpt` again), and
 `gex curate`, `gex combine` and `gex summary` stop on a database of another
 version of the shape. A `config.toml` that still has a `parameters.dedup`
 table is refused with what to put under `parameters.curation` instead;
