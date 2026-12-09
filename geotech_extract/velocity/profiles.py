@@ -563,7 +563,11 @@ def _rejection_reason(
 
 
 def _bound_column(
-    headers: dict[int, str], wave_type: str, pattern: re.Pattern[str], column: int
+    headers: dict[int, str],
+    waves: dict[int, str | None],
+    wave_type: str,
+    pattern: re.Pattern[str],
+    column: int,
 ) -> int | None:
     """Find the lower or the upper bound column of one velocity column.
 
@@ -571,6 +575,9 @@ def _bound_column(
     ----------
     headers : dict[int, str]
         The header of every column of the band.
+    waves : dict[int, str or None]
+        The wave each of those headers names, as :func:`_wave_type` gives
+        it.
     wave_type : str
         The wave of the velocity column.
     pattern : re.Pattern[str]
@@ -587,9 +594,7 @@ def _bound_column(
         nothing but bounds between them, and otherwise to the one it comes
         before in the same way.
     """
-    of_the_wave = sorted(
-        other for other, text in headers.items() if _wave_type(text) == wave_type
-    )
+    of_the_wave = sorted(other for other, wave in waves.items() if wave == wave_type)
     bounds = {
         other
         for other in of_the_wave
@@ -841,10 +846,11 @@ def _column_under(
         "P": parameters.p_wave_bounds_m_per_s,
     }
     headers = _band_headers(grid, band)
-    velocity_like = {other for other, text in headers.items() if _wave_type(text)}
+    waves = {other: _wave_type(text) for other, text in headers.items()}
+    velocity_like = {other for other, wave in waves.items() if wave}
     depth_kind, depth_at = _depth_columns(headers, column, velocity_like)
-    lower_at = _bound_column(headers, wave_type, _LOWER_BOUND, column)
-    upper_at = _bound_column(headers, wave_type, _UPPER_BOUND, column)
+    lower_at = _bound_column(headers, waves, wave_type, _LOWER_BOUND, column)
+    upper_at = _bound_column(headers, waves, wave_type, _UPPER_BOUND, column)
     low, high = bounds[wave_type]
     kept, values, out_of_bounds, ignored_below = _down_to_the_turn(
         _rows_of_a_column(grid, band.stop, column, depth_at), low, high
