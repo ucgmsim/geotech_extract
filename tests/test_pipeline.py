@@ -547,18 +547,6 @@ def _one_cpt_record(workspace: Workspace) -> Layout:
     return layout
 
 
-def test_the_supplemental_values_need_the_report_of_the_cpt_stage_of_the_run(
-    workspace: Workspace,
-) -> None:
-    _one_cpt_record(workspace)
-
-    with pytest.raises(PipelineError) as raised:
-        pipeline.extract(workspace, config(), only=["cpt-supplemental"])
-
-    assert "the report of the CPT sheets not found" in str(raised.value)
-    assert "run `gex extract --only cpt-traces` first" in str(raised.value)
-
-
 def test_the_supplemental_values_replace_what_an_earlier_run_left(
     workspace: Workspace,
 ) -> None:
@@ -569,7 +557,7 @@ def test_the_supplemental_values_replace_what_an_earlier_run_left(
     earlier.parent.mkdir(parents=True)
     earlier.write_text("nzgd_id\n99\n")
 
-    pipeline.extract(workspace, config(), only=_CPT_KINDS, workers=1)
+    pipeline.extract(workspace, config(), only=["cpt"], workers=1)
 
     assert sorted(path.name for path in earlier.parent.iterdir()) == [
         "cpt_supplemental_values.csv",
@@ -593,7 +581,7 @@ def test_a_cpt_trace_run_removes_the_report_a_killed_run_left_half_written(
     other = layout.cpt_sheets.with_name("cpt_sheets.csv.notes.part")
     other.write_text("kept\n")
 
-    pipeline._clear(layout, "cpt-traces")
+    pipeline._clear(layout, "cpt")
 
     assert not killed.exists()
     assert other.exists()
@@ -614,19 +602,17 @@ def test_a_cpt_trace_run_that_stops_leaves_no_report_of_an_earlier_run(
         (trace_dir / "1.parquet").write_bytes(b"a trace of the records reached")
         raise RuntimeError("the stage stopped")
 
-    monkeypatch.setattr(_ONE_PASS, stop)
+    monkeypatch.setattr(_DONE_BY["cpt"], stop)
 
     with pytest.raises(RuntimeError, match="the stage stopped"):
-        pipeline.extract(workspace, config(), only=_CPT_KINDS)
+        pipeline.extract(workspace, config(), only=["cpt"])
 
     assert not layout.cpt_sheets.exists()
-    # A build is refused, and so are the supplemental values.
+    # A build is refused.
     with pytest.raises(
         PipelineError, match="the report of the CPT sheets not found.*`gex extract`"
     ):
         pipeline.build_databases(workspace, config())
-    with pytest.raises(PipelineError, match="the report of the CPT sheets not found"):
-        pipeline.extract(workspace, config(), only=["cpt-supplemental"])
 
 
 @pytest.mark.parametrize(
@@ -722,12 +708,20 @@ def _dilatometer_outputs(layout: Layout) -> tuple[Path, ...]:
 
 
 def test_the_kinds_of_extraction_are_run_in_this_order() -> None:
-    assert pipeline.EXTRACT_KINDS == (
-        "cpt-traces",
-        "cpt-supplemental",
-        "spt",
-        "velocity",
-        "dilatometer",
+    assert pipeline.EXTRACT_KINDS == ("cpt", "spt", "velocity", "dilatometer")
+
+
+@pytest.mark.parametrize("kind", ["cpt-traces", "cpt-supplemental"])
+def test_the_two_cpt_kinds_that_the_cpt_stage_replaced_are_refused(
+    workspace: Workspace, kind: str
+) -> None:
+    """As any unknown kind is, with the kinds there are; no alias is kept."""
+    with pytest.raises(ValueError) as raised:
+        pipeline.extract(workspace, config(), only=[kind])
+
+    assert str(raised.value) == (
+        f"unknown kind of extraction {kind!r}; expected one of cpt, spt, velocity, "
+        "dilatometer"
     )
 
 
@@ -858,10 +852,7 @@ def test_extract_checks_its_parameters_before_doing_any_work(
 # What each stage's results were made from.
 
 _DONE_BY = {
-    "cpt-traces": "geotech_extract.cpt.run.extract_traces",
-    "cpt-supplemental": (
-        "geotech_extract.cpt.supplemental_run.extract_supplemental_values"
-    ),
+    "cpt": "geotech_extract.cpt.one_pass.extract_traces_and_values",
     "spt": "geotech_extract.borehole.run.mine_boreholes",
     "velocity": "geotech_extract.velocity.run.extract_velocity_profiles",
     "dilatometer": "geotech_extract.dilatometer.run.extract_dilatometer_tests",
@@ -869,8 +860,7 @@ _DONE_BY = {
 """The function that does the work of each stage."""
 
 _SETTINGS_OF = {
-    "cpt-traces": ("cpt",),
-    "cpt-supplemental": (),
+    "cpt": ("cpt",),
     "spt": ("borehole",),
     "velocity": ("velocity",),
     "dilatometer": (),
@@ -908,11 +898,6 @@ def test_a_stage_that_ends_states_what_its_results_were_made_from(
     pipeline.extract(workspace, config(), only=[kind])
 
     stated = json.loads(layout.statement(kind).read_text(encoding="utf-8"))
-    read = (
-        {"cpt_sheets_sha256": sha256_file(layout.cpt_sheets)}
-        if kind == "cpt-supplemental"
-        else {}
-    )
     assert stated == {
         "stage": kind,
         "started_at": "2026-12-05T00:00:00Z",
@@ -926,7 +911,6 @@ def test_a_stage_that_ends_states_what_its_results_were_made_from(
         },
         "package_version": geotech_extract.__version__,
         "git_commit": "c" * 40,
-        **read,
     }
     assert sorted(each.name for each in layout.statement(kind).parent.iterdir()) == (
         sorted([f"{kind}.json", "index.json"])
@@ -976,47 +960,34 @@ def test_a_stage_whose_record_index_changes_while_it_runs_fails_and_says_so(
     assert not layout.statement("velocity").exists()
 
 
-_CPT_KINDS = ["cpt-traces", "cpt-supplemental"]
-_ONE_PASS = "geotech_extract.cpt.one_pass.extract_traces_and_values"
-"""The function that does the work of the two CPT kinds wanted together."""
-
-
-def _not_alone(*arguments: object, **options: object) -> None:
-    raise AssertionError("a CPT kind wanted with the other was run alone")
-
-
 @pytest.mark.parametrize(
     "only",
     [
-        pytest.param(_CPT_KINDS[::-1], id="the two kinds"),
+        pytest.param(["cpt"], id="the stage"),
         pytest.param(None, id="a whole run"),
-        pytest.param([*_CPT_KINDS, "dilatometer"], id="the two kinds and another"),
+        pytest.param(["cpt", "dilatometer"], id="the stage and another"),
     ],
 )
-def test_the_two_cpt_kinds_wanted_together_state_each_what_it_was_made_from(
+def test_a_run_that_wants_the_cpt_stage_runs_its_pass_once_and_states_what_it_was_made_from(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch, only: list[str] | None
 ) -> None:
     from geotech_extract import provenance
     from geotech_extract.fileio import sha256_file
 
     layout = _ready_for_every_stage(workspace)
-    earlier_report = sha256_file(layout.cpt_sheets)
-    for kind in _CPT_KINDS:
-        layout.statement(kind).write_text("{}")
-        monkeypatch.setattr(_DONE_BY[kind], _not_alone)
-    for kind in set(_DONE_BY) - set(_CPT_KINDS):
+    layout.statement("cpt").write_text("{}")
+    for kind in set(_DONE_BY) - {"cpt"}:
         # The other stages of a run that wants them: they do nothing here.
         monkeypatch.setattr(_DONE_BY[kind], lambda *arguments, **options: None)
     given = []
 
-    def one_pass(*arguments: object, **options: object) -> None:
-        # Both were cleared before the pass: neither statement, no report.
-        assert not any(layout.statement(kind).exists() for kind in _CPT_KINDS)
+    def the_pass(*arguments: object, **options: object) -> None:
+        # The stage was cleared before its pass: no statement, no report.
+        assert not layout.statement("cpt").exists()
         assert not layout.cpt_sheets.exists()
         given.append((arguments, options))
-        layout.cpt_sheets.write_text("nzgd_id,file_name\n1,made in the pass\n")
 
-    monkeypatch.setattr(_ONE_PASS, one_pass)
+    monkeypatch.setattr(_DONE_BY["cpt"], the_pass)
     monkeypatch.setattr(provenance, "code_commit", lambda: "c" * 40)
     _a_clock(monkeypatch)
 
@@ -1040,48 +1011,27 @@ def test_the_two_cpt_kinds_wanted_together_state_each_what_it_was_made_from(
             {"workers": 3},
         )
     ]
-    stated = {
-        kind: json.loads(layout.statement(kind).read_text(encoding="utf-8"))
-        for kind in _CPT_KINDS
-    }
-    made_from = {
+    # One statement, as every stage states what it was made from: of the
+    # result of no other stage.
+    assert json.loads(layout.statement("cpt").read_text(encoding="utf-8")) == {
+        "stage": "cpt",
+        "started_at": "2026-12-05T00:00:00Z",
+        "ended_at": "2026-12-05T00:00:01Z",
         "record_index_sha256": sha256_file(layout.record_index),
         "source": [],
+        "parameters": {"cpt": load_defaults()["parameters"]["cpt"]},
         "package_version": geotech_extract.__version__,
         "git_commit": "c" * 40,
     }
-    # Both began when the pass began, and each ended when it ended: what
-    # each states is what it states run alone, but for those times.
-    assert stated == {
-        "cpt-traces": {
-            "stage": "cpt-traces",
-            "started_at": "2026-12-05T00:00:00Z",
-            "ended_at": "2026-12-05T00:00:01Z",
-            "parameters": {"cpt": load_defaults()["parameters"]["cpt"]},
-            **made_from,
-        },
-        "cpt-supplemental": {
-            "stage": "cpt-supplemental",
-            "started_at": "2026-12-05T00:00:00Z",
-            "ended_at": "2026-12-05T00:00:02Z",
-            "parameters": {},
-            **made_from,
-            # The report the pass wrote, once it had its name.
-            "cpt_sheets_sha256": sha256_file(layout.cpt_sheets),
-        },
-    }
-    assert stated["cpt-supplemental"]["cpt_sheets_sha256"] != earlier_report
 
 
-@pytest.mark.parametrize("next_run", ["both", "each alone"])
-def test_a_pass_of_the_two_cpt_kinds_that_stops_leaves_what_the_next_run_clears(
-    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, next_run: str
+def test_a_cpt_stage_that_stops_leaves_what_the_next_run_clears(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Neither kind states anything, and what a run killed in the pass leaves,
-    the next run of either kind clears."""
+    """It states nothing, and what a run killed in its pass leaves, the next
+    run clears."""
     layout = _ready_for_every_stage(workspace)
-    for kind in _CPT_KINDS:
-        layout.statement(kind).write_text("{}")
+    layout.statement("cpt").write_text("{}")
     earlier_values = layout.supplemental_values
     earlier_values.parent.mkdir(parents=True)
     earlier_values.write_text("nzgd_id\n99\n")
@@ -1107,39 +1057,30 @@ def test_a_pass_of_the_two_cpt_kinds_that_stops_leaves_what_the_next_run_clears(
             path.write_bytes(b"left by a run killed in the pass")
         raise RuntimeError("the pass stopped")
 
-    monkeypatch.setattr(_ONE_PASS, killed)
+    monkeypatch.setattr(_DONE_BY["cpt"], killed)
 
     with pytest.raises(RuntimeError, match="the pass stopped"):
-        pipeline.extract(workspace, config(), only=_CPT_KINDS)
+        pipeline.extract(workspace, config(), only=["cpt"])
 
     assert [each.name for each in layout.statement("index").parent.iterdir()] == [
         "index.json"
     ]
     assert not layout.cpt_sheets.exists()
     assert not earlier_values.exists()
-    # As after a trace stage that stopped, the supplemental values alone are
-    # refused.
-    with pytest.raises(PipelineError, match="the report of the CPT sheets not found"):
-        pipeline.extract(workspace, config(), only=["cpt-supplemental"])
 
     monkeypatch.undo()
-    if next_run == "both":
-        pipeline.extract(workspace, config(), only=_CPT_KINDS, workers=1)
-    else:
-        for kind in _CPT_KINDS:
-            pipeline.extract(workspace, config(), only=[kind], workers=1)
+    pipeline.extract(workspace, config(), only=["cpt"], workers=1)
 
     assert not any(path.exists() for path in left[:2] + left[3:])
     # The record's file gives no trace: its failure is this run's.
     assert left[2].read_bytes() != b"left by a run killed in the pass"
     assert sorted(each.name for each in layout.statement("index").parent.iterdir()) == [
-        "cpt-supplemental.json",
-        "cpt-traces.json",
+        "cpt.json",
         "index.json",
     ]
 
 
-def test_a_pass_of_the_two_cpt_kinds_whose_record_index_changes_states_neither(
+def test_a_cpt_stage_whose_record_index_changes_states_nothing(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     layout = _ready_for_every_stage(workspace)
@@ -1150,69 +1091,16 @@ def test_a_pass_of_the_two_cpt_kinds_whose_record_index_changes_states_neither(
             index, index=False
         )
 
-    monkeypatch.setattr(_ONE_PASS, index_again)
+    monkeypatch.setattr(_DONE_BY["cpt"], index_again)
 
     with pytest.raises(PipelineError) as raised:
-        pipeline.extract(workspace, config(), only=_CPT_KINDS)
+        pipeline.extract(workspace, config(), only=["cpt"])
 
     assert str(raised.value) == (
         f"the record index at {layout.record_index} changed while the stage "
-        "cpt-traces ran, so its results are of no one index: run `gex extract` again"
+        "cpt ran, so its results are of no one index: run `gex extract` again"
     )
-    assert not any(layout.statement(kind).exists() for kind in _CPT_KINDS)
-
-
-def _a_workspace_of_cpt_records(root: Path) -> Workspace:
-    """Give a workspace CPT records of every kind of file, and their index."""
-    from tests.cpt import synthetic as cpt_files
-
-    workspace = Workspace(root)
-    workspace.create()
-    layout = Layout(workspace)
-    layout.record_index.parent.mkdir(parents=True, exist_ok=True)
-    types = cpt_files.write_records_of_every_kind(workspace.files_dir)
-    pd.DataFrame({"nzgd_id": list(types), "Type": list(types.values())}).to_csv(
-        layout.record_index, index=False
-    )
-    _index_stated(layout)
-    return workspace
-
-
-def test_the_two_cpt_kinds_run_together_give_what_each_run_alone_gives(
-    tmp_path: Path,
-) -> None:
-    """Every file of both, to the byte; their statements but for their times."""
-    together = _a_workspace_of_cpt_records(tmp_path / "together")
-    alone = _a_workspace_of_cpt_records(tmp_path / "alone")
-
-    pipeline.extract(together, config(), only=_CPT_KINDS, workers=2)
-    for kind in _CPT_KINDS:
-        pipeline.extract(alone, config(), only=[kind], workers=2)
-
-    def results(workspace: Workspace) -> dict[str, bytes]:
-        return {
-            str(path.relative_to(workspace.results_dir)): path.read_bytes()
-            for path in sorted(workspace.results_dir.rglob("*"))
-            if path.is_file() and path.parent.name != "statements"
-        }
-
-    made = results(together)
-    assert made == results(alone)
-    assert {name.split("/")[0] for name in made} == {
-        "cpt_sheets.csv",
-        "cpt_trace",
-        "failed_cpt_trace",
-        "record_index.csv.gz",
-        "supplemental_values",
-    }
-    for kind in _CPT_KINDS:
-        stated = [
-            json.loads(Layout(each).statement(kind).read_text(encoding="utf-8"))
-            for each in (together, alone)
-        ]
-        for each in stated:
-            del each["started_at"], each["ended_at"]
-        assert stated[0] == stated[1]
+    assert not layout.statement("cpt").exists()
 
 
 def _a_mirror_under_a_root(workspace: Workspace) -> tuple[RunConfig, Path]:
@@ -1703,9 +1591,8 @@ def test_a_build_of_a_sync_moved_between_index_and_extraction_is_refused(
     # Refused at the start of the extraction, as the build would refuse it.
     assert _extraction_refused(workspace) == (
         "Error: the record index was made from the catalog of another sync than "
-        "the one whose mirror the stages cpt-traces, cpt-supplemental, spt, "
-        "velocity, dilatometer read, or the sync was moved since: run `gex index`, "
-        "then `gex extract`"
+        "the one whose mirror the stages cpt, spt, velocity, dilatometer read, or "
+        "the sync was moved since: run `gex index`, then `gex extract`"
     )
     _gex("index", workspace.root)
     _gex("extract", workspace.root, "--workers", "1")
@@ -1847,45 +1734,66 @@ def test_a_build_of_results_without_statements_is_told_what_to_run(
     folder.mkdir()
     (folder / "index.json").write_bytes(kept["index.json"])
     assert _refused(workspace) == (
-        "there is no statement of what the results of the stages cpt-traces, "
-        "cpt-supplemental, spt, velocity, dilatometer were made from, in "
-        f"{folder}: the stage stopped before it ended, or was run by an earlier "
-        "version of gex; run `gex extract`"
+        "there is no statement of what the results of the stages cpt, spt, "
+        f"velocity, dilatometer were made from, in {folder}: the stage stopped "
+        "before it ended, or was run by an earlier version of gex; run "
+        "`gex extract`"
     )
 
-    for name in ("cpt-supplemental.json", "velocity.json", "dilatometer.json"):
+    for name in ("velocity.json", "dilatometer.json"):
         (folder / name).write_bytes(kept[name])
     assert _refused(workspace) == (
-        "there is no statement of what the results of the stages cpt-traces, spt "
+        "there is no statement of what the results of the stages cpt, spt "
         f"were made from, in {folder}: the stage stopped before it ended, or was "
-        "run by an earlier version of gex; run `gex extract --only cpt-traces "
-        "--only cpt-supplemental --only spt`"
+        "run by an earlier version of gex; run `gex extract --only cpt --only spt`"
     )
 
-    for name in ("cpt-traces.json", "spt.json"):
+    for name in ("cpt.json", "spt.json"):
         (folder / name).write_bytes(kept[name])
     _built(workspace)
 
 
-def test_a_build_after_the_cpt_traces_alone_were_extracted_again_is_refused(
+def test_a_workspace_extracted_with_the_two_cpt_kinds_is_told_to_extract_the_cpt_stage(
     tmp_path: Path,
 ) -> None:
-    """The supplemental values take where each trace ends, and which files gave one."""
+    """It has the statements of the two kinds the CPT stage replaced and none of
+    the stage: it is refused as after a stage that stopped. No step reads,
+    renames or removes the two."""
+    from geotech_extract import statements
+    from geotech_extract.fileio import sha256_file
+
     workspace, layout = _extracted(tmp_path)
-    with workspace.config_path.open("a", encoding="utf-8") as config_file:
-        config_file.write(
-            '\n[parameters.cpt.known_special_cases]\nCPT_2 = "corrupt_file - unusable"\n'
-        )
-    _gex("extract", workspace.root, "--only", "cpt-traces", "--workers", "1")
+    folder = layout.statement("index").parent
+    of_the_stage = json.loads(layout.statement("cpt").read_text(encoding="utf-8"))
+    layout.statement("cpt").unlink()
+    # As the version before the CPT stage wrote them.
+    for name, stated in (
+        ("cpt-traces.json", {**of_the_stage, "stage": "cpt-traces"}),
+        (
+            "cpt-supplemental.json",
+            {
+                **of_the_stage,
+                "stage": "cpt-supplemental",
+                "parameters": {},
+                "cpt_sheets_sha256": sha256_file(layout.cpt_sheets),
+            },
+        ),
+    ):
+        statements.write(folder / name, stated)
+    kept = {
+        name: (folder / name).read_bytes()
+        for name in ("cpt-traces.json", "cpt-supplemental.json")
+    }
 
     assert _refused(workspace) == (
-        "the CPT supplemental values were made from another report of the CPT "
-        f"sheets than the one at {layout.cpt_sheets} (the CPT traces were extracted "
-        "again since): run `gex extract --only cpt-supplemental`"
+        "there is no statement of what the results of the stage cpt were made "
+        f"from, in {folder}: the stage stopped before it ended, or was run by an "
+        "earlier version of gex; run `gex extract --only cpt`"
     )
 
-    _gex("extract", workspace.root, "--only", "cpt-supplemental", "--workers", "1")
+    _gex("extract", workspace.root, "--only", "cpt", "--workers", "1")
     _built(workspace)
+    assert {name: (folder / name).read_bytes() for name in kept} == kept
 
 
 def test_a_build_of_results_of_another_record_index_is_refused(
@@ -1900,15 +1808,13 @@ def test_a_build_of_results_of_another_record_index_is_refused(
     _gex("index", workspace.root)
 
     assert _refused(workspace) == (
-        "the results of the stages cpt-traces, cpt-supplemental, spt, velocity, "
-        "dilatometer were extracted from another record index than the one at "
+        "the results of the stages cpt, spt, velocity, dilatometer were extracted "
+        "from another record index than the one at "
         f"{layout.record_index} (it was made again since): run `gex extract`"
     )
 
     _gex("extract", workspace.root, "--only", "velocity", "--workers", "1")
-    assert "the stages cpt-traces, cpt-supplemental, spt, dilatometer were" in (
-        _refused(workspace)
-    )
+    assert "the stages cpt, spt, dilatometer were" in _refused(workspace)
     _gex("extract", workspace.root, "--workers", "1")
     _built(workspace)
 
@@ -1929,11 +1835,10 @@ def test_a_build_with_settings_changed_since_the_extraction_names_them_not_their
     words = _refused(workspace)
 
     assert words == (
-        "the stages cpt-traces, velocity were run with other settings than those of "
+        "the stages cpt, velocity were run with other settings than those of "
         "the configuration now (parameters.cpt.take_unlisted_column_name_combinations"
         ", parameters.velocity.min_reading_spacing_m): run `gex extract --only "
-        "cpt-traces --only cpt-supplemental --only velocity` to extract with these, "
-        "or set them back"
+        "cpt --only velocity` to extract with these, or set them back"
     )
     assert "0.5" not in words
     assert "true" not in words.lower()
@@ -2000,9 +1905,9 @@ def test_stages_that_read_different_states_of_the_source_are_refused(
     with pytest.raises(PipelineError) as raised:
         pipeline.build_databases(workspace, config(), first_build=True)
     assert str(raised.value) == (
-        "the results of the stages cpt-traces, cpt-supplemental, spt, velocity, "
-        "dilatometer were extracted from different states of the source files (a "
-        "run of the sync ended between them): run `gex extract`"
+        "the results of the stages cpt, spt, velocity, dilatometer were extracted "
+        "from different states of the source files (a run of the sync ended "
+        "between them): run `gex extract`"
     )
 
     for kind in pipeline.EXTRACT_KINDS:
@@ -2017,8 +1922,8 @@ def test_stages_that_read_different_states_of_the_source_are_refused(
         pipeline.build_databases(workspace, config(), first_build=True)
     assert str(raised.value) == (
         "the record index was made from the catalog of another run of the sync "
-        "than the one whose mirror the stages cpt-traces, cpt-supplemental, spt, "
-        "velocity, dilatometer read: run `gex index`, then `gex extract`"
+        "than the one whose mirror the stages cpt, spt, velocity, dilatometer "
+        "read: run `gex index`, then `gex extract`"
     )
     assert not layout.as_extracted_db.exists()
     assert not (workspace.root / "state").exists()
@@ -2075,9 +1980,8 @@ def test_stages_of_a_sync_that_the_index_does_not_name_are_refused(
 
     assert str(raised.value) == (
         "the record index was made from the catalog of another sync than the one "
-        "whose mirror the stages cpt-traces, cpt-supplemental, spt, velocity, "
-        "dilatometer read, or the sync was moved since: run `gex index`, then "
-        "`gex extract`"
+        "whose mirror the stages cpt, spt, velocity, dilatometer read, or the sync "
+        "was moved since: run `gex index`, then `gex extract`"
     )
     assert not layout.as_extracted_db.exists()
     assert not (workspace.root / "state").exists()
@@ -2098,8 +2002,7 @@ def test_stages_that_read_the_files_of_different_syncs_are_refused_for_that(
     _restate(
         layout,
         {
-            "cpt-traces": [{"sync": "/the sync", "last_run": _RUN}],
-            "cpt-supplemental": [{"sync": "/the sync", "last_run": _RUN}],
+            "cpt": [{"sync": "/the sync", "last_run": _RUN}],
             "spt": others,
             "velocity": others,
             "dilatometer": others,
@@ -2110,9 +2013,9 @@ def test_stages_that_read_the_files_of_different_syncs_are_refused_for_that(
         pipeline.build_databases(workspace, config(), first_build=True)
 
     assert str(raised.value) == (
-        "the results of the stages cpt-traces, cpt-supplemental, spt, velocity, "
-        "dilatometer were extracted from the files of different syncs, or of a "
-        "sync that was moved between them: run `gex extract`"
+        "the results of the stages cpt, spt, velocity, dilatometer were extracted "
+        "from the files of different syncs, or of a sync that was moved between "
+        "them: run `gex extract`"
     )
 
 
@@ -2126,23 +2029,23 @@ def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
     # The index made again, of another content, and one stage's statement gone.
     layout.record_index.write_bytes(b"nzgd_id\n1\n")
     _index_stated(layout)
-    layout.statement("cpt-supplemental").unlink()
+    layout.statement("cpt").unlink()
 
     with pytest.raises(PipelineError) as raised:
         pipeline.build_databases(workspace, config(), first_build=True)
 
     assert str(raised.value) == (
-        "there is no statement of what the results of the stage cpt-supplemental "
+        "there is no statement of what the results of the stage cpt "
         f"were made from, in {layout.statement('index').parent}: the stage stopped "
         "before it ended, or was run by an earlier version of gex; run "
-        "`gex extract`. The same command extracts again the stages cpt-traces, "
+        "`gex extract`. The same command extracts again the stages "
         "spt, velocity, dilatometer, extracted from another record index than the "
         f"one at {layout.record_index}"
     )
 
-    # The CPT traces' statement gone, and a setting of the velocity changed.
+    # The CPT stage's statement gone, and a setting of the velocity changed.
     _state(layout)
-    layout.statement("cpt-traces").unlink()
+    layout.statement("cpt").unlink()
     changed = copy.deepcopy(load_defaults()["parameters"])
     changed["velocity"]["min_reading_spacing_m"] = 0.5
     with pytest.raises(PipelineError) as raised:
@@ -2151,10 +2054,10 @@ def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
         )
 
     assert str(raised.value) == (
-        "there is no statement of what the results of the stage cpt-traces were "
+        "there is no statement of what the results of the stage cpt were "
         f"made from, in {layout.statement('index').parent}: the stage stopped before "
         "it ended, or was run by an earlier version of gex; run `gex extract --only "
-        "cpt-traces --only cpt-supplemental --only velocity`. The same command "
+        "cpt --only velocity`. The same command "
         "extracts again the stage velocity, run with other settings than those of "
         "the configuration now (parameters.velocity.min_reading_spacing_m)"
     )

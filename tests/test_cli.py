@@ -435,9 +435,9 @@ def ready_workspace(tmp_path: Path) -> Workspace:
         ),
         (["extract"], "extract", {"only": [], "workers": None}),
         (
-            ["extract", "--only", "spt", "--only", "cpt-traces", "--workers", "3"],
+            ["extract", "--only", "spt", "--only", "cpt", "--workers", "3"],
             "extract",
-            {"only": ["spt", "cpt-traces"], "workers": 3},
+            {"only": ["spt", "cpt"], "workers": 3},
         ),
         (
             ["extract", "--only", "velocity"],
@@ -502,6 +502,21 @@ def test_extract_refuses_an_unknown_kind(tmp_path: Path) -> None:
 
     assert result.exit_code == 2
     assert "spc" in result.output
+
+
+@pytest.mark.parametrize("kind", ["cpt-traces", "cpt-supplemental"])
+def test_extract_refuses_the_two_cpt_kinds_that_the_cpt_stage_replaced(
+    tmp_path: Path, kind: str
+) -> None:
+    """As any unknown kind, naming the kinds there are; no alias is kept."""
+    ws = ready_workspace(tmp_path)
+
+    result = runner.invoke(app, ["extract", str(ws.root), "--only", kind])
+
+    assert result.exit_code == 2
+    assert f"'{kind}' is not one of 'cpt', 'spt', 'velocity', 'dilatometer'" in (
+        " ".join(result.output.replace("│", " ").split())
+    )
 
 
 def test_a_step_that_cannot_run_exits_with_one_line(tmp_path: Path) -> None:

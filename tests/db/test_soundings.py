@@ -255,8 +255,8 @@ def test_a_values_file_of_an_earlier_version_is_refused(workspace: Workspace) ->
     assert str(raised.value) == (
         "values of sheets.csv lacks the columns assumed_ground_water_level, "
         "assumed_gwl_method, collapse_depth, termination_reason_as_written: it was "
-        "written by an earlier version of gex. Run `gex extract --only "
-        "cpt-supplemental` again."
+        "written by an earlier version of gex. Run `gex extract --only cpt` "
+        "again."
     )
 
 
@@ -510,4 +510,4 @@ def test_a_record_number_that_is_not_whole_stops_the_load(tmp_path: Path) -> Non
     path.write_text("nzgd_id,file_name,sheet_name\n7.5,a.xlsx,CPT-01\n")
 
     with pytest.raises(ValueError, match="not a whole number: '7.5'"):
-        soundings._by_sheet(path, [], "cpt-traces")
+        soundings._by_sheet(path, [], "cpt")

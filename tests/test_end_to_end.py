@@ -202,10 +202,7 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stag
     assert {each["record_index_sha256"] for each in stated.values()} == {
         sha256_file(layout.record_index)
     }
-    assert stated["cpt-supplemental"]["cpt_sheets_sha256"] == sha256_file(
-        layout.cpt_sheets
-    )
-    assert [each["source"] for each in stated.values()] == [[]] * 5
+    assert [each["source"] for each in stated.values()] == [[]] * 4
 
 
 @pytest.mark.parametrize("fault", ["a record listed twice", "a record gone"])
@@ -970,7 +967,7 @@ def test_results_that_a_build_cannot_use_are_refused_in_one_line(
 
     assert refused.exit_code == 1
     assert refused.output.startswith("Error: the databases were not built: ")
-    assert "gex extract --only cpt-supplemental" in refused.output
+    assert "Run `gex extract --only cpt` again." in refused.output
     assert "Traceback" not in refused.output
     assert not layout.as_extracted_db.exists()
     assert not layout.site_context_db.exists()

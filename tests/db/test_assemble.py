@@ -963,10 +963,10 @@ def test_results_of_a_record_that_the_index_does_not_hold_stop_the_build(
 @pytest.mark.parametrize(
     ("file", "column", "kind"),
     [
-        ("cpt_sheets", "outcome", "cpt-traces"),
-        ("cpt_sheets", "qc_factor", "cpt-traces"),
-        ("sheet_values", "collapse_depth", "cpt-supplemental"),
-        ("findings", "note", "cpt-supplemental"),
+        ("cpt_sheets", "outcome", "cpt"),
+        ("cpt_sheets", "qc_factor", "cpt"),
+        ("sheet_values", "collapse_depth", "cpt"),
+        ("findings", "note", "cpt"),
         ("groundwater_readings", "adoption_basis", "spt"),
         ("velocity_columns", "sounding_match", "velocity"),
         ("velocity_readings", "lower_bound_m_per_s", "velocity"),
