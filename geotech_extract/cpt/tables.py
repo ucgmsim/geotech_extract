@@ -410,26 +410,8 @@ def _table_under(
     Table or NoTable
         The table, or why there is none under this row.
     """
-    cells = parsed[names_row]
     refusal_header = written(grid[names_row])
-    named = {index: cell for index, cell in enumerate(cells) if cell.quantity}
-    header_rows = [names_row]
-    for above in range(names_row - 1, names_row - 1 - _ROWS_ABOVE, -1):
-        if above < 0 or above not in parsed:
-            break
-        gave = False
-        for index, cell in enumerate(parsed[above]):
-            taken = index in named or (index < len(cells) and cells[index].text)
-            if (
-                cell.quantity
-                and not taken
-                and cell.quantity not in _quantities(list(named.values()))
-            ):
-                named[index] = cell
-                gave = True
-        if gave:
-            header_rows.append(above)
-
+    named, header_rows = _named_columns(parsed, names_row)
     missing = [q for q in _REQUIRED if q not in _quantities(list(named.values()))]
     if missing:
         reason = "the header names no " + " and no ".join(_WORDS[q] for q in missing)
@@ -581,6 +563,53 @@ def _table_under(
         listed,
         tuple(notes),
     )
+
+
+def _named_columns(
+    parsed: Mapping[int, Sequence[HeaderCell]], names_row: int
+) -> tuple[dict[int, HeaderCell], list[int]]:
+    """Read the names of the columns from a row of names and the rows above it.
+
+    A cell of a row above names its column where the row of names holds
+    nothing there and no column yet has its quantity: "Depth" over an empty
+    cell of the row that holds "qc", "fs" and "u2". The rows above are read
+    upwards, at most ``_ROWS_ABOVE`` of them, up to the first that holds no
+    text.
+
+    Parameters
+    ----------
+    parsed : Mapping[int, Sequence[HeaderCell]]
+        What the cells of each row that holds text say.
+    names_row : int
+        The row of names.
+
+    Returns
+    -------
+    tuple[dict[int, HeaderCell], list[int]]
+        The cell that names each column, by the place of the column: those
+        of the row of names from the left, then those of the rows above,
+        the nearest row first; and the row of names with each row above
+        that names a column, upwards.
+    """
+    cells = parsed[names_row]
+    named = {index: cell for index, cell in enumerate(cells) if cell.quantity}
+    header_rows = [names_row]
+    for above in range(names_row - 1, names_row - 1 - _ROWS_ABOVE, -1):
+        if above < 0 or above not in parsed:
+            break
+        gave = False
+        for index, cell in enumerate(parsed[above]):
+            taken = index in named or (index < len(cells) and cells[index].text)
+            if (
+                cell.quantity
+                and not taken
+                and cell.quantity not in _quantities(list(named.values()))
+            ):
+                named[index] = cell
+                gave = True
+        if gave:
+            header_rows.append(above)
+    return named, header_rows
 
 
 def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column] | None:
