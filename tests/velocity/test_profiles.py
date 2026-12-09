@@ -1210,19 +1210,24 @@ def test_a_column_under_a_header_is_read_from_the_row_under_its_band() -> None:
 
 
 def test_a_column_under_a_header_is_judged_by_the_header_and_wave_given() -> None:
-    grid = [["Depth (m)", "Vs (m/s)"], [1, 150], [2, 180], [3, 90]]
+    estimate = [["Depth (m)", "Vs 1"], [1, 150], [2, 180], [3, 90]]
+    pressure = [["Depth (m)", "Vp (m/s)"], [1, 150], [2, 180], [3, 90], [4, 6000]]
 
-    named = under(grid, range(1), 1, "Vs 1")
-    pressure = under(grid, range(1), 1, "Vs (m/s)", "P")
+    named = under(estimate, range(1), 1, "Vs 1")
+    waves = under(pressure, range(1), 1, "Vp (m/s)", "P")
 
     assert named is not None
     assert named.header == "Vs 1"
     assert named.rejection_reason == "named as an estimate"
-    # The bounds are the pressure wave's: 90 m/s is below them.
-    assert pressure is not None
-    assert pressure.wave_type == "P"
-    assert pressure.readings == (point(1.0, 150.0), point(2.0, 180.0))
-    assert pressure.out_of_bounds == 1
+    # The bounds are the pressure wave's: 90 m/s is below them, 6000 within.
+    assert waves is not None
+    assert waves.wave_type == "P"
+    assert waves.readings == (
+        point(1.0, 150.0),
+        point(2.0, 180.0),
+        point(4.0, 6000.0),
+    )
+    assert waves.out_of_bounds == 1
 
 
 def test_a_column_under_a_header_without_a_number_is_none() -> None:
@@ -1285,16 +1290,18 @@ def test_readings_written_negative_are_made_positive_whole() -> None:
     ]
 
 
-def test_the_depths_given_alone_say_if_readings_are_written_negative() -> None:
-    readings = [point(1.0, 150.0), point(-2.0, 180.0)]
+def test_a_depth_of_minus_zero_or_a_single_reading_is_turned_like_the_rest() -> None:
+    zero = [point(-0.0, 150.0), point(-1.0, 180.0)]
+    single = [point(-1.0, 150.0)]
 
-    negated, made = profiles._made_positive(readings, [-1.0, -2.0])
-    kept, as_they_are = profiles._made_positive(readings, [1.0, -2.0])
+    negated, made = profiles._made_positive(zero, [-0.0, -1.0])
+    alone, made_alone = profiles._made_positive(single, [-1.0])
 
     assert negated
-    assert made == [point(1.0, 150.0), point(2.0, 180.0)]
-    assert not kept
-    assert as_they_are == readings
+    # ``==`` does not tell -0.0 from 0.0, ``repr`` does.
+    assert [repr(reading.depth_m) for reading in made] == ["0.0", "1.0"]
+    assert alone
+    assert made_alone == [point(1.0, 150.0)]
 
 
 def band_and_trace(
@@ -1342,14 +1349,15 @@ def test_any_cone_column_of_the_band_that_is_a_trace_will_do() -> None:
 
 
 def test_the_bound_of_a_velocity_is_of_the_wave_the_band_is_said_to_name() -> None:
-    headers = {0: "Depth", 1: "Vs", 2: "Vs lower", 3: "Vs upper"}
-    waves: dict[int, str | None] = {0: None, 1: "S", 2: "S", 3: "S"}
+    headers = {0: "Depth", 1: "Vs", 2: "Vp lower", 3: "Vs upper", 4: "Depth min"}
+    waves = {column: profiles._wave_type(text) for column, text in headers.items()}
     lower, upper = profiles._LOWER_BOUND, profiles._UPPER_BOUND
 
-    assert profiles._bound_column(headers, waves, "S", lower, 1) == 2
+    assert waves == {0: None, 1: "S", 2: "P", 3: "S", 4: None}
     assert profiles._bound_column(headers, waves, "S", upper, 1) == 3
-    assert profiles._bound_column(headers, waves | {2: "P"}, "S", lower, 1) is None
-    assert profiles._bound_column(headers, waves | {2: None}, "S", lower, 1) is None
+    # The lower bound is of the pressure wave, and a depth's is of no wave.
+    assert profiles._bound_column(headers, waves, "S", lower, 1) is None
+    assert profiles._bound_column(headers, waves, "P", lower, 2) is None
 
 
 def test_a_bound_goes_to_the_velocity_it_follows_and_else_to_the_one_after() -> None:
