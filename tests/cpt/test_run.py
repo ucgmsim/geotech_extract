@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from geotech_extract.cpt import record, run
+from geotech_extract.cpt import one_pass, record, run
 from geotech_extract.parameters import CptParameters
 from tests.cpt import synthetic
 from tests.test_pools import marks_within
@@ -73,13 +73,21 @@ def inputs(tmp_path: Path) -> Inputs:
 def extract(
     inputs: Inputs, out: Path, parameters: CptParameters
 ) -> dict[int, pd.DataFrame]:
-    """Extract the traces with two workers and read them back by record."""
-    run.extract_traces(
+    """Extract the traces with two workers and read them back by record.
+
+    They are extracted by the pass that also reads the values beside them.
+    """
+    values = out / "values"
+    one_pass.extract_traces_and_values(
         index_path=inputs.index_path,
         source_dir=inputs.source_dir,
         trace_dir=out / "trace",
         failed_dir=out / "failed",
         sheets_path=out / "reports" / "cpt_sheets.csv",
+        values_path=values / "cpt_supplemental_values.csv",
+        findings_path=values / "supplemental_findings.csv",
+        record_values_path=values / "supplemental_values.csv",
+        unread_path=values / "supplemental_unread.csv",
         parameters=parameters,
         workers=2,
     )
@@ -219,6 +227,14 @@ def test_a_report_that_cannot_be_opened_stops_the_stage_before_any_record_is_rea
     monkeypatch.setattr(run, "writing_text", unopenable)
 
     with pytest.raises(PermissionError, match="made up: no report here"):
-        extract(inputs, tmp_path / "out", defaults)
+        run.extract_traces(
+            inputs.index_path,
+            inputs.source_dir,
+            trace_dir,
+            tmp_path / "out" / "failed",
+            tmp_path / "out" / "reports" / "cpt_sheets.csv",
+            defaults,
+            workers=2,
+        )
 
     assert marks_within(trace_dir, 0) == []
