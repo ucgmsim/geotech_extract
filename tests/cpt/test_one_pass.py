@@ -2,7 +2,9 @@
 
 import contextlib
 import csv
+import gc
 import logging
+import weakref
 from collections import Counter
 from collections.abc import Generator
 from pathlib import Path
@@ -97,6 +99,35 @@ def test_a_file_is_read_once_and_its_sheets_or_its_error_given_each_time(
     assert raised[0] is raised[1]
     assert raised[0].category == "unreadable_file"
     assert asked == {good.name: 1, bad.name: 1}
+
+
+def test_the_memo_of_a_record_is_gone_when_read_both_returns_without_a_collection(
+    records: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memos: list[weakref.ref[one_pass._ReadOnce]] = []
+    usual_init = one_pass._ReadOnce.__init__
+
+    def keeping_track(self: one_pass._ReadOnce) -> None:
+        usual_init(self)
+        memos.append(weakref.ref(self))
+
+    monkeypatch.setattr(one_pass._ReadOnce, "__init__", keeping_track)
+    # Record 4 holds a workbook that cannot be read: its error is kept, with
+    # its traceback, which holds the memo.
+    unreadable = next(each for each in records if each.name == "4")
+    plain = next(each for each in records if each.name == "1")
+
+    gc.collect()
+    gc.disable()
+    try:
+        for record_dir in (plain, unreadable):
+            _read_both(record_dir, tmp_path / record_dir.name)
+        # No cycle is left to wait for the collector.
+        alive = [memo() is not None for memo in memos]
+    finally:
+        gc.enable()
+
+    assert alive == [False, False]
 
 
 def test_a_record_read_once_gives_what_the_two_readers_give_apart(
