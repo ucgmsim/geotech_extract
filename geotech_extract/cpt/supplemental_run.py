@@ -20,7 +20,7 @@ import csv
 import logging
 import os
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -203,15 +203,37 @@ def _traces(sheets_path: Path) -> dict[str, dict[str, list[float]]]:
         For each record that has a trace, the names of the files that gave
         one, each with the depths in metres at which its traces end.
     """
-    files: dict[str, dict[str, list[float]]] = {}
     with sheets_path.open(newline="", encoding="utf-8") as stream:
-        for row in csv.DictReader(stream):
-            if row["outcome"] == TRACE:
-                ends = files.setdefault(row["nzgd_id"], {}).setdefault(
-                    row["file_name"], []
-                )
-                if row.get("depth_to_m"):
-                    ends.append(float(row["depth_to_m"]))
+        return traces_of_rows(csv.DictReader(stream))
+
+
+def traces_of_rows(
+    rows: Iterable[Mapping[str, Any]],
+) -> dict[str, dict[str, list[float]]]:
+    """Give from which files the trace of each record was read, from rows of its report.
+
+    Parameters
+    ----------
+    rows : Iterable[Mapping[str, Any]]
+        Rows of the report of the sheets of the CPT stage: as its reader of
+        a record gives them (a depth a float, or empty), or as they are read
+        back from its file (every cell text, a cell that a row cut short
+        lacks None). Either gives the same depths, to the bit.
+
+    Returns
+    -------
+    dict[str, dict[str, list[float]]]
+        For each record that has a trace, the names of the files that gave
+        one, each with the depths in metres at which its traces end (a depth
+        of 0 among them).
+    """
+    files: dict[str, dict[str, list[float]]] = {}
+    for row in rows:
+        if row["outcome"] == TRACE:
+            ends = files.setdefault(row["nzgd_id"], {}).setdefault(row["file_name"], [])
+            # Only an empty cell is no depth: a depth of 0 is not empty text.
+            if row.get("depth_to_m") not in ("", None):
+                ends.append(float(row["depth_to_m"]))
     return files
 
 

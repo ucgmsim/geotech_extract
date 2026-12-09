@@ -9,8 +9,9 @@ import openpyxl
 import pandas as pd
 import pytest
 
-from geotech_extract.cpt import grids, supplemental, supplemental_run
+from geotech_extract.cpt import grids, record, supplemental, supplemental_run
 from geotech_extract.cpt import supplemental_labels as labels
+from geotech_extract.result_files import NO_TRACE, NOT_USED, TRACE
 from tests.cpt import synthetic
 from tests.test_pools import marks_within
 
@@ -426,6 +427,47 @@ def test_the_ends_of_the_traces_are_read_from_the_report_of_the_sheets(
             "2": {"d.csv": [1e-05]},
             "3": {"e.csv": []},
             "4": {"f.csv": []},
+        }
+    )
+
+
+def test_the_ends_of_the_traces_of_rows_in_memory_are_those_of_their_report(
+    tmp_path: Path,
+) -> None:
+    def row(record_id: str, file_name: str, outcome: str, depth: object) -> dict:
+        made: dict[str, object] = dict.fromkeys(record.REPORT_COLUMNS, "")
+        made.update(
+            nzgd_id=record_id, file_name=file_name, outcome=outcome, depth_to_m=depth
+        )
+        return made
+
+    # As the trace reader gives them: a depth a float, or empty.
+    rows = [
+        row("1", "a.csv", TRACE, 9.4),
+        row("1", "b.xlsx", TRACE, 0.0),
+        row("1", "b.xlsx", NO_TRACE, ""),
+        row("1", "b.xlsx", TRACE, -0.0),
+        row("1", "c.xlsx", TRACE, 0.1 + 0.2),
+        row("2", "d.ags", NOT_USED, ""),
+        row("2", "e.csv", TRACE, 1e-05),
+        row("2", "f.csv", TRACE, ""),
+        row("3", "g.csv", TRACE, float("nan")),
+    ]
+    report = tmp_path / "cpt_sheets.csv"
+    with report.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=record.REPORT_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    ends = supplemental_run.traces_of_rows(rows)
+
+    # What the report written of them gives, to the bit (a depth of 0 kept).
+    assert repr(ends) == repr(supplemental_run._traces(report))
+    assert repr(ends) == repr(
+        {
+            "1": {"a.csv": [9.4], "b.xlsx": [0.0, -0.0], "c.xlsx": [0.1 + 0.2]},
+            "2": {"e.csv": [1e-05], "f.csv": []},
+            "3": {"g.csv": [float("nan")]},
         }
     )
 
