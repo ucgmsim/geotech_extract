@@ -1,4 +1,4 @@
-"""Run the reading of the values beside the trace over the records of a source.
+"""Read the values beside the trace in the files of CPT records, and write them.
 
 Every sheet of every file of a CPT record is read
 (:mod:`geotech_extract.cpt.supplemental`). Four files are written: the
@@ -19,7 +19,6 @@ those of the database, by sounding.
 import contextlib
 import csv
 import logging
-import os
 import re
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -29,7 +28,6 @@ from typing import Any, TextIO
 from geotech_extract.cells import compared
 from geotech_extract.cpt import grids, supplemental
 from geotech_extract.cpt.record import record_files
-from geotech_extract.cpt.run import cpt_record_dirs
 from geotech_extract.cpt.supplemental import (
     ASSUMED_GROUNDWATER_LEVEL,
     COLLAPSE_DEPTH,
@@ -41,7 +39,6 @@ from geotech_extract.cpt.supplemental import (
 )
 from geotech_extract.cpt.supplemental_choice import Choice, choose
 from geotech_extract.fileio import writing_text
-from geotech_extract.pools import imap_with_progress
 from geotech_extract.result_files import FINDING_COLUMNS, TRACE
 
 _LOG = logging.getLogger(__name__)
@@ -79,63 +76,6 @@ _EXAMPLES = 3
 # The cells that were not understood are counted with their numbers as "#".
 _A_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 _LONGEST_COUNTED = 160
-
-
-def extract_supplemental_values(
-    index_path: Path,
-    source_dir: Path,
-    sheets_path: Path,
-    values_path: Path,
-    findings_path: Path,
-    record_values_path: Path,
-    unread_path: Path,
-    workers: int | None = None,
-) -> None:
-    """Read the values beside the trace of every CPT record that has source files.
-
-    Parameters
-    ----------
-    index_path : Path
-        The record index; its ``Type`` column says which records are CPTs
-        (``SCP``).
-    source_dir : Path
-        The folder of source files, one sub-folder for each record, named
-        with the record's number.
-    sheets_path : Path
-        The report of the sheets of the CPT stage of the same run: it says
-        from which files the trace of each record was read.
-    values_path : Path
-        Where to write the values of each sheet: a row for each sheet that
-        gives one, with ``VALUE_COLUMNS``.
-    findings_path : Path
-        Where to write every finding, with ``FINDING_COLUMNS``.
-    record_values_path : Path
-        Where to write the values chosen for each record from the findings
-        of all its files, with ``RECORD_COLUMNS``: the reader's choice for
-        the record as a whole, before curation (see the module's notes).
-    unread_path : Path
-        Where to write the cells that hold a word of the values and were not
-        understood, counted, with ``UNREAD_COLUMNS``.
-    workers : int, optional
-        How many processes to run; one for each processor if not given.
-    """
-    record_dirs = cpt_record_dirs(index_path, source_dir)
-    of_the_trace = _traces(sheets_path)
-    jobs = [(path, of_the_trace.get(path.name, {})) for path in record_dirs]
-    for path in (values_path, findings_path, record_values_path, unread_path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-    with (
-        imap_with_progress(
-            _read_job,
-            jobs,
-            processes=os.cpu_count() if workers is None else workers,
-            chunksize=8,
-        ) as reads,
-        writing_values(values_path, findings_path, record_values_path) as writers,
-    ):
-        for read in reads:
-            writers.write(read)
-    writers.write_unread(unread_path)
 
 
 @contextlib.contextmanager
@@ -262,24 +202,6 @@ class _Unread:
     examples: list[str] = field(default_factory=list)
 
 
-def _traces(sheets_path: Path) -> dict[str, dict[str, list[float]]]:
-    """Read from which files the trace of each record was read.
-
-    Parameters
-    ----------
-    sheets_path : Path
-        The report of the sheets of the CPT stage.
-
-    Returns
-    -------
-    dict[str, dict[str, list[float]]]
-        For each record that has a trace, the names of the files that gave
-        one, each with the depths in metres at which its traces end.
-    """
-    with sheets_path.open(newline="", encoding="utf-8") as stream:
-        return traces_of_rows(csv.DictReader(stream))
-
-
 def traces_of_rows(
     rows: Iterable[Mapping[str, Any]],
 ) -> dict[str, dict[str, list[float]]]:
@@ -326,23 +248,6 @@ def _counted(text: str) -> str:
         counted together.
     """
     return _A_NUMBER.sub("#", compared(text))[:_LONGEST_COUNTED]
-
-
-def _read_job(job: tuple[Path, Mapping[str, Sequence[float]]]) -> dict[str, Any]:
-    """Read one record: the task of a worker process.
-
-    Parameters
-    ----------
-    job : tuple[Path, Mapping[str, Sequence[float]]]
-        The folder of the record, and the files its trace was read from
-        with the depths at which their traces end.
-
-    Returns
-    -------
-    dict[str, Any]
-        What :func:`read_record` gives.
-    """
-    return read_record(job[0], job[1])
 
 
 def read_record(

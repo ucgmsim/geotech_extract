@@ -42,10 +42,10 @@ def records(source: Path) -> list[Path]:
 
 
 def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
-    """Read a record as the two stages do, each reading its files itself.
+    """Read a record as the two readers do apart, each reading its files itself.
 
-    The ends of the traces are read back from the report of the sheets as
-    the trace stage writes it.
+    The ends of the traces are read back from a report of the sheets written
+    of the rows the trace reader gives.
     """
     rows = record.process_one_record(
         record_dir, PARAMETERS, out / "trace", out / "failed"
@@ -55,8 +55,9 @@ def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]
         writer = csv.DictWriter(stream, fieldnames=record.REPORT_COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
-    ends = supplemental_run._traces(report).get(record_dir.name, {})
-    return rows, supplemental_run.read_record(record_dir, ends)
+    with report.open(newline="", encoding="utf-8") as stream:
+        ends = supplemental_run.traces_of_rows(csv.DictReader(stream))
+    return rows, supplemental_run.read_record(record_dir, ends.get(record_dir.name, {}))
 
 
 def _read_both(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
@@ -314,26 +315,6 @@ _VALUES = (
 )
 
 
-def _extract_apart(source: Path, out: Path) -> None:
-    """Run the two CPT stages one after the other, as they run alone."""
-    run.extract_traces(
-        source.parent / "index.csv",
-        source,
-        out / "trace",
-        out / "failed",
-        out / "cpt_sheets.csv",
-        PARAMETERS,
-        workers=2,
-    )
-    supplemental_run.extract_supplemental_values(
-        source.parent / "index.csv",
-        source,
-        out / "cpt_sheets.csv",
-        *(out / "values" / name for name in _VALUES),
-        workers=2,
-    )
-
-
 def _extract_both(source: Path, out: Path) -> None:
     one_pass.extract_traces_and_values(
         source.parent / "index.csv",
@@ -355,17 +336,14 @@ def _files(folder: Path) -> dict[str, bytes]:
     }
 
 
-def test_one_pass_writes_the_files_the_two_stages_write(
+def test_the_pass_writes_the_files_of_the_traces_and_of_the_values(
     source: Path, tmp_path: Path
 ) -> None:
-    _extract_apart(source, tmp_path / "apart")
-
     _extract_both(source, tmp_path / "once")
 
     written = _files(tmp_path / "once")
-    assert written == _files(tmp_path / "apart")
-    # Every file of both, those of the records in their order; not the
-    # borehole's.
+    # Every file of the traces and of the values, those of the records in
+    # their order; not the borehole's.
     assert sorted(written) == sorted(
         [
             "cpt_sheets.csv",

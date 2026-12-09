@@ -1,10 +1,9 @@
 """Extract the CPT traces and read the values beside them in one pass over the records.
 
 Reading a workbook or a text file into sheets is most of the work of the
-trace stage (:mod:`geotech_extract.cpt.run`) and of the stage of the values
-beside the trace (:mod:`geotech_extract.cpt.supplemental_run`). Where both
-are run together, each file of a record is read once and its sheets given to
-both readers, which write what each writes when it is run alone.
+reader of the traces (:mod:`geotech_extract.cpt.record`) and of the reader of
+the values beside them (:mod:`geotech_extract.cpt.supplemental_run`): each
+file of a record is read once and its sheets given to both readers.
 """
 
 import csv
@@ -131,10 +130,8 @@ def extract_traces_and_values(
     """Extract the CPT traces and read the values beside them, in one pass over the records.
 
     Every CPT record that has source files is read once (:func:`read_both`),
-    and the files of both stages written: those of
-    :func:`geotech_extract.cpt.run.extract_traces` and those of
-    :func:`geotech_extract.cpt.supplemental_run.extract_supplemental_values`,
-    as each writes them. The report of the sheets and the three files of
+    and the files of its traces, the report of the sheets and the files of
+    the values written. The report of the sheets and the three files of
     the values are open, under temporary names, before any record is read,
     and take their names when every record has been read; the report of the
     cells not understood is written after them.

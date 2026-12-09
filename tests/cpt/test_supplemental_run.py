@@ -1,8 +1,7 @@
 """Reading the values beside the trace of every CPT record, in worker processes."""
 
-import contextlib
 import csv
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,6 @@ from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.parameters import cpt_parameters
 from geotech_extract.result_files import NO_TRACE, NOT_USED, TRACE
 from tests.cpt import synthetic
-from tests.test_pools import marks_within
 
 HEADER_RECORD, ASSUMED_RECORD, BOREHOLE_RECORD, TWO_FILE_RECORD = 1, 2, 3, 4
 
@@ -139,28 +137,6 @@ def _run(
             parameters=cpt_parameters(load_defaults()["parameters"]),
             workers=2,
         )
-
-
-def _run_alone(
-    source: Path, out: Path, trace_rows: list[tuple[int, str, str, float]]
-) -> None:
-    """Read the values with two workers by their runner alone, given the sheets that gave a trace."""
-    sheets = out / "cpt_sheets.csv"
-    out.mkdir()
-    pd.DataFrame(
-        trace_rows or [(0, "", "", 0.0)],
-        columns=pd.Index(["nzgd_id", "file_name", "outcome", "depth_to_m"]),
-    ).to_csv(sheets, index=False)
-    supplemental_run.extract_supplemental_values(
-        index_path=source.parent / "index.csv",
-        source_dir=source,
-        sheets_path=sheets,
-        values_path=out / "values" / "cpt_supplemental_values.csv",
-        findings_path=out / "values" / "supplemental_findings.csv",
-        record_values_path=out / "values" / "supplemental_values.csv",
-        unread_path=out / "values" / "supplemental_unread.csv",
-        workers=2,
-    )
 
 
 def test_the_values_of_each_sheet_are_written_with_the_columns_the_database_takes(
@@ -458,6 +434,12 @@ def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_value
     ]
 
 
+def _ends_in(report: Path) -> dict[str, dict[str, list[float]]]:
+    """Give the ends of the traces of the rows of a report of the sheets, read back."""
+    with report.open(newline="", encoding="utf-8") as stream:
+        return supplemental_run.traces_of_rows(csv.DictReader(stream))
+
+
 def test_the_ends_of_the_traces_are_read_from_the_report_of_the_sheets(
     tmp_path: Path,
 ) -> None:
@@ -477,7 +459,7 @@ def test_the_ends_of_the_traces_are_read_from_the_report_of_the_sheets(
         encoding="utf-8",
     )
 
-    ends = supplemental_run._traces(report)
+    ends = _ends_in(report)
 
     # Every file that gave a trace, also one whose end is not given; a depth
     # of 0 is an end like any other, written as it was (-0.0 told by its repr).
@@ -522,7 +504,7 @@ def test_the_ends_of_the_traces_of_rows_in_memory_are_those_of_their_report(
     ends = supplemental_run.traces_of_rows(rows)
 
     # What the report written of them gives, to the bit (a depth of 0 kept).
-    assert repr(ends) == repr(supplemental_run._traces(report))
+    assert repr(ends) == repr(_ends_in(report))
     assert repr(ends) == repr(
         {
             "1": {"a.csv": [9.4], "b.xlsx": [0.0, -0.0], "c.xlsx": [0.1 + 0.2]},
@@ -644,32 +626,3 @@ def test_the_values_of_records_whose_writing_fails_take_no_name(tmp_path: Path) 
         raise RuntimeError("made up: the run stopped")
 
     assert list(tmp_path.iterdir()) == []
-
-
-def _mark_the_job(job: tuple[Path, object]) -> dict:
-    """Stand in for the reader of a record: leave a mark beside the source."""
-    marks = job[0].parent.parent / "marks"
-    marks.mkdir(exist_ok=True)
-    (marks / job[0].name).write_text("")
-    return {"values": [], "findings": [], "record": [], "unread": []}
-
-
-def test_a_file_of_values_that_cannot_be_opened_stops_before_any_record_is_read(
-    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    marks = tmp_path / "marks"
-
-    @contextlib.contextmanager
-    def unopenable(path: Path) -> Generator[None]:
-        # As long as a worker would need to read a record, had one begun.
-        marks_within(marks, 1.0)
-        raise PermissionError(13, "made up: no values here", str(path))
-        yield
-
-    monkeypatch.setattr(supplemental_run, "_read_job", _mark_the_job)
-    monkeypatch.setattr(supplemental_run, "writing_text", unopenable)
-
-    with pytest.raises(PermissionError, match="made up: no values here"):
-        _run_alone(source, tmp_path / "out", [])
-
-    assert marks_within(marks, 0) == []

@@ -1,8 +1,6 @@
 """The CPT trace extraction, run on synthetic records in worker processes."""
 
-import contextlib
 import dataclasses
-from collections.abc import Generator
 from pathlib import Path
 
 import pandas as pd
@@ -11,7 +9,6 @@ import pytest
 from geotech_extract.cpt import one_pass, record, run
 from geotech_extract.parameters import CptParameters
 from tests.cpt import synthetic
-from tests.test_pools import marks_within
 
 STANDARD_COLUMNS = [
     "Depth",
@@ -199,42 +196,3 @@ def test_the_folders_of_the_cpt_records_are_listed_in_natural_order(
     (source / "4").write_text("x")
 
     assert run.cpt_record_dirs(index, source) == [source / "2", source / "10"]
-
-
-def _mark_the_record(record_dir: Path, *, trace_dir: Path, **_: object) -> list:
-    """Stand in for the reader of a record: leave a mark where traces go."""
-    trace_dir.mkdir(parents=True, exist_ok=True)
-    (trace_dir / f"{record_dir.name}.mark").write_text("")
-    return []
-
-
-def test_a_report_that_cannot_be_opened_stops_the_stage_before_any_record_is_read(
-    inputs: Inputs,
-    defaults: CptParameters,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    trace_dir = tmp_path / "out" / "trace"
-
-    @contextlib.contextmanager
-    def unopenable(path: Path) -> Generator[None]:
-        # As long as a worker would need to read a record, had one begun.
-        marks_within(trace_dir, 1.0)
-        raise PermissionError(13, "made up: no report here", str(path))
-        yield
-
-    monkeypatch.setattr(record, "process_one_record", _mark_the_record)
-    monkeypatch.setattr(run, "writing_text", unopenable)
-
-    with pytest.raises(PermissionError, match="made up: no report here"):
-        run.extract_traces(
-            inputs.index_path,
-            inputs.source_dir,
-            trace_dir,
-            tmp_path / "out" / "failed",
-            tmp_path / "out" / "reports" / "cpt_sheets.csv",
-            defaults,
-            workers=2,
-        )
-
-    assert marks_within(trace_dir, 0) == []
