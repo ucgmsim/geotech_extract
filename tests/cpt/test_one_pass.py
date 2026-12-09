@@ -227,6 +227,40 @@ def test_the_sheets_given_to_the_readers_are_not_changed_by_them(
     assert len(given) == 16
 
 
+def test_the_sheets_of_untidy_files_are_not_changed_by_the_readers(
+    tmp_path: Path,
+) -> None:
+    source_dir = tmp_path / "source"
+    synthetic.write_index(
+        tmp_path / "index.csv", synthetic.write_untidy_records(source_dir)
+    )
+    given: dict[Path, list[grids.Sheet]] = {}
+
+    def keep(path: Path) -> list[grids.Sheet]:
+        if path not in given:
+            given[path] = grids.read_sheets(path)
+        return given[path]
+
+    traces = 0
+    for record_dir in run.cpt_record_dirs(tmp_path / "index.csv", source_dir):
+        rows = record.process_one_record(
+            record_dir,
+            PARAMETERS,
+            tmp_path / "trace",
+            tmp_path / "failed",
+            read_sheets=keep,
+        )
+        ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
+        supplemental_run.read_record(record_dir, ends, read_sheets=keep)
+        traces += sum(row["outcome"] == record.TRACE for row in rows)
+    for path, sheets in given.items():
+        assert repr(sheets) == repr(grids.read_sheets(path)), path.name
+
+    # The sheets passed through the readers' whole path: each gave a trace,
+    # whose header is read though its names have spaces round them.
+    assert (len(given), traces) == (3, 3)
+
+
 def test_a_file_whose_reading_fails_unforeseen_fails_once_for_both_readers(
     records: list[Path],
     tmp_path: Path,

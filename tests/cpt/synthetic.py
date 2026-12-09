@@ -373,3 +373,71 @@ def write_records_of_every_kind(source_dir: Path) -> dict[int, str]:
     )
     write_record(source_dir, BOREHOLE, trace_csv("qc (MPa)", qc))
     return {**dict.fromkeys(range(1, 14), "SCP"), BOREHOLE: "BH"}
+
+
+UNTIDY = {31: "SCP", 32: "SCP", 33: "SCP"}
+"""The records of :func:`write_untidy_records` and their types."""
+
+
+def write_untidy_records(source_dir: Path) -> dict[int, str]:
+    """Write records whose sheets hold what a change in place would plausibly touch.
+
+    Each record gives a trace, read from sheets with: header cells with
+    spaces before and after their names, numbers written as text, text
+    among numbers, rows shorter than the others, a blank row inside the
+    table and blank rows after it, and cells that are empty strings beside
+    cells that are missing.
+    Record 31 is a workbook, 32 a comma-delimited file and 33 a
+    semicolon-delimited one.
+
+    Returns
+    -------
+    dict[int, str]
+        The type of each record, as the index gives it.
+    """
+    qc = cone_resistances(1.0)
+    rows: list[list[object]] = []
+    for row, (depth, value) in enumerate(zip(depths(), qc, strict=True)):
+        fs = round(0.011 + 0.0007 * row, 4)
+        u = round(-0.004 + 0.0013 * row, 4)
+        cells: list[object] = [depth, value, fs, u]
+        if row % 5 == 1:
+            cells = [f" {depth} ", f"{value}", f"{fs} ", u]  # numbers as text
+        elif row % 7 == 3:
+            cells[1] = "n/a"  # text among numbers
+        elif row % 11 == 4:
+            cells = cells[:3]  # a row shorter than the others
+        elif row % 13 == 5:
+            cells[3] = ""  # an empty string beside a missing cell
+            cells.append(None)
+        elif row % 13 == 6:
+            cells[3] = None
+        rows.append(cells)
+    header = ["  Depth (m)  ", " qc (MPa)", "fs (MPa)   ", "\tu (MPa) "]
+    preamble: list[list[object]] = [
+        ["Predrill", " 0.5 "],
+        ["Water level", "-1.2"],
+        ["Remarks", "", None, "x"],
+        [],
+    ]
+    # A blank row inside the table, and blank rows after it.
+    table = [*rows[:20], [], *rows[20:], [], [None, ""], []]
+
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Data"
+    for each in (*preamble, header, *table):
+        worksheet.append(each)
+    (source_dir / "31").mkdir(parents=True)
+    workbook.save(source_dir / "31" / "CPT_31_Raw01.xlsx")
+
+    def written(delimiter: str) -> str:
+        lines = [
+            delimiter.join("" if cell is None else str(cell) for cell in each)
+            for each in (*preamble, header, *table)
+        ]
+        return "\n".join(lines) + "\n"
+
+    write_record(source_dir, 32, written(","))
+    write_record(source_dir, 33, written(";"), suffix=".txt")
+    return dict(UNTIDY)
