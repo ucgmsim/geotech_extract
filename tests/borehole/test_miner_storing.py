@@ -447,3 +447,58 @@ def test_the_reports_of_a_record_are_told_from_those_of_another(store: Store) ->
     assert stored.source(3) == "a.pdf"
     assert stored.tests(3) == [(1.0, "13", None)]
     assert stored.source(12) == "b.pdf"
+
+
+def test_a_test_at_a_depth_of_minus_zero_is_one_with_the_test_at_zero(
+    store: Store,
+) -> None:
+    stored = store(
+        _mined(
+            "log.pdf",
+            tests=[(0.0, 5), (-0.0, 5), (-0.0, 6)],
+            refusals=[None, "5 for 10mm", None],
+        )
+    )
+
+    # The test keeps the depth of its first printing and the refusal of the
+    # other; a test at -0.0 alone keeps its depth as it was read.
+    assert stored.tests() == [(0.0, "5 for 10mm", "refused"), (0.0, "6", None)]
+    assert [test["depth_m"] for test in stored.results[RECORD]["tests"]] == [0.0, 0.0]
+    assert '"depth_m": 0.0, "main": "5 for 10mm"' in stored.texts[RECORD]
+    assert '"depth_m": -0.0, "main": "6"' in stored.texts[RECORD]
+
+
+def test_tests_printed_twice_without_a_depth_are_one_test_without_a_refusal(
+    store: Store,
+) -> None:
+    nan = float("nan")
+    stored = store(
+        _mined(
+            "log.pdf",
+            tests=[(nan, 7), (nan, 7), (nan, 8), (1.0, 7)],
+            refusals=["7 for 20mm", None, None, None],
+        )
+    )
+
+    # Tests without a depth are one where their counts are; none of them
+    # takes a refusal, whatever its printings write.
+    assert stored.tests() == [(None, "7", None), (None, "8", None), (1.0, "7", None)]
+
+
+def test_a_layer_that_two_parts_give_is_one_whether_its_bottom_is_missing_alike(
+    store: Store,
+) -> None:
+    stored = store(
+        # Of this part no layer has a bottom; of the other, one has.
+        _mined("Rep01.pdf", layers=[_layer(0.0, "SAND"), _layer(5.0, "CLAY")]),
+        _mined(
+            "Rep02.pdf", layers=[_layer(5.0, "CLAY"), _layer(6.0, "SILT", bottom=7.0)]
+        ),
+    )
+
+    assert stored.source() == "Rep01.pdf; Rep02.pdf"
+    assert stored.layers() == [
+        (0.0, None, ["SAND"]),
+        (5.0, None, ["CLAY"]),
+        (6.0, 7.0, ["SILT"]),
+    ]
