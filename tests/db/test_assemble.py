@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.borehole import results
-from geotech_extract.borehole.report import SPTReport
+from geotech_extract.borehole.report import SPTReport, result_of
 from geotech_extract.db import assemble, boreholes, schema, shape
 from geotech_extract.db.registry import Reading, Registry, RegistryError
 from geotech_extract.dilatometer import run as dilatometer_stage
@@ -60,6 +60,11 @@ def _report(record: int, name: str, tests: pd.DataFrame) -> SPTReport:
             columns=pd.Index(["top_depth_m", "bottom_depth_m", "density_description"])
         ),
     )
+
+
+def _write(report: SPTReport, kind: str, folder: Path) -> Path:
+    """Write the result of a report of the given kind, as the miners do."""
+    return results.write(result_of(report, kind), folder)
 
 
 class Workspace:
@@ -148,7 +153,7 @@ class Workspace:
             ),
         ).to_csv(self.inputs.findings, index=False)  # fmt: skip
         tests = pd.DataFrame({"Depth": [1.5, 3.0], "N": [12.0, 50.0]})
-        results.write(
+        _write(
             _report(BOREHOLE, "Borehole_8.pdf", tests),
             "PDF",
             self.inputs.borehole_results,
@@ -161,7 +166,7 @@ class Workspace:
                 "ISPT_REP": [""],
             }
         )
-        results.write(
+        _write(
             _report(BOREHOLE, "Borehole_8.ags", ags),
             "AGS",
             self.inputs.borehole_results,

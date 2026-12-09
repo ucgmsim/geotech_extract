@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.borehole import ags_miner, increments, results
-from geotech_extract.borehole.report import SPTReport
+from geotech_extract.borehole.report import SPTReport, result_of
 
 
 def _ags_report(record: int = 7) -> SPTReport:
@@ -81,7 +81,7 @@ def _pdf_report(record: int = 9) -> SPTReport:
 
 def _write(report: Any, kind: str, folder: Path) -> Path:
     """Write the result of a report of the given kind, as the miners do."""
-    return results.write(report, kind, folder)
+    return results.write(result_of(report, kind), folder)
 
 
 def _only(folder: Path, kind: str) -> results.BoreholeResult:
@@ -217,8 +217,8 @@ def test_a_second_result_of_a_record_takes_the_place_of_the_first(
 
 @pytest.mark.parametrize("cell", [float("inf"), float("-inf")])
 def test_an_infinite_cell_is_no_text_as_it_is_no_number(cell: float) -> None:
-    assert results._text(cell) is None
-    assert results._number(cell) is None
+    assert results.text(cell) is None
+    assert results.number(cell) is None
 
 
 def _ags_report_of_every_kind_of_cell() -> SPTReport:
@@ -388,7 +388,7 @@ def test_the_result_of_an_ags_report_is_written_as_it_was(tmp_path: Path) -> Non
     ],
 )
 def test_a_cell_is_read_as_text(cell: object, text: str | None) -> None:
-    assert results._text(cell) == text
+    assert results.text(cell) == text
 
 
 @pytest.mark.parametrize(
@@ -411,6 +411,61 @@ def test_a_cell_is_read_as_text(cell: object, text: str | None) -> None:
     ],
 )
 def test_a_cell_is_read_as_a_number(cell: object, number: float | None) -> None:
-    read = results._number(cell)
+    read = results.number(cell)
     assert read == number
     assert read is None or type(read) is float
+
+
+def test_the_rows_of_a_report_have_the_columns_of_a_result() -> None:
+    assert results.SptTest._fields == results.TEST_COLUMNS
+    assert results.SoilLayer._fields == results.SOIL_LAYER_COLUMNS
+    assert results.DensityLayer._fields == results.DENSITY_LAYER_COLUMNS
+
+
+def test_the_soil_types_of_a_layer_are_the_known_ones_once_in_order() -> None:
+    assert results.known_soil_types(["SILT", "CLAY", "SILT", "NOT A TYPE"]) == (
+        "CLAY",
+        "SILT",
+    )
+    assert results.known_soil_types(frozenset()) == ()
+
+
+def test_a_report_is_written_as_it_is_given(tmp_path: Path) -> None:
+    report = results.Report(
+        record=12,
+        kind="PDF",
+        source_file="a.pdf; b.pdf",
+        hammer_efficiency_percent=None,
+        measured_gwl_m=None,
+        borehole_diameter_mm=None,
+        casing_diameter_mm=None,
+        tests=(results.SptTest(1.5, "12 for 50mm", reported=results.REFUSED),),
+        soil_layers=(results.SoilLayer(0.0, None, ("CLAY", "SAND")),),
+    )
+
+    path = results.write(report, tmp_path)
+
+    assert path == tmp_path / "pdf" / "12.json"
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert list(written) == [
+        "record",
+        "kind",
+        "source_file",
+        "hammer_efficiency_percent",
+        "measured_gwl_m",
+        "borehole_diameter_mm",
+        "casing_diameter_mm",
+        "tests",
+        "soil_layers",
+        "density_layers",
+    ]
+    assert written["tests"] == [
+        dict(zip(results.TEST_COLUMNS, report.tests[0], strict=True))
+    ]
+    assert written["soil_layers"] == [
+        {"top_depth_m": 0.0, "bottom_depth_m": None, "soil_types": ["CLAY", "SAND"]}
+    ]
+    assert written["density_layers"] == []
+    result = _only(tmp_path, "PDF")
+    assert (result.record, result.source_file) == (12, "a.pdf; b.pdf")
+    assert result.tests["main"].tolist() == ["12 for 50mm"]

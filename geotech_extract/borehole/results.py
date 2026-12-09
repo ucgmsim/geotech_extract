@@ -14,10 +14,10 @@ borehole as a whole.
 
 import json
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pandas as pd
 
@@ -66,15 +66,89 @@ its ``ISPT_NVAL`` alone would read as a complete N value."""
 SOIL_LAYER_COLUMNS = ("top_depth_m", "bottom_depth_m", "soil_types")
 DENSITY_LAYER_COLUMNS = ("top_depth_m", "bottom_depth_m", "density_term")
 
-_TEXT_COLUMNS = (
-    "main_as_written",
-    "nval_as_written",
-    "reported_as_written",
-    "increment_blows",
-    "increment_penetrations_mm",
-    "outcome",
-)
-_NUMBER_COLUMNS = ("main_drive_penetration_mm", "energy_ratio_percent")
+
+class SptTest(NamedTuple):
+    """A test of a report, as its result holds it: the columns ``TEST_COLUMNS``.
+
+    The totals and the words are text, the depth and the lengths numbers,
+    each None where the report gives none (see :func:`text` and
+    :func:`number`).
+    """
+
+    depth_m: float | None
+    main: str | None
+    nval: str | None = None
+    reported: str | None = None
+    main_as_written: str | None = None
+    nval_as_written: str | None = None
+    reported_as_written: str | None = None
+    increment_blows: str | None = None
+    increment_penetrations_mm: str | None = None
+    main_drive_blows: int | None = None
+    main_drive_penetration_mm: float | None = None
+    outcome: str | None = None
+    energy_ratio_percent: float | None = None
+
+
+class SoilLayer(NamedTuple):
+    """A layer of a report, as its result holds it: the columns ``SOIL_LAYER_COLUMNS``."""
+
+    top_depth_m: float | None
+    bottom_depth_m: float | None
+    soil_types: tuple[str, ...]
+    """The known types named in the layer (see :func:`known_soil_types`)."""
+
+
+class DensityLayer(NamedTuple):
+    """A stretch of a report with a term of density: the columns ``DENSITY_LAYER_COLUMNS``."""
+
+    top_depth_m: float
+    bottom_depth_m: float | None
+    density_term: str | None
+
+
+@dataclass(frozen=True)
+class Report:
+    """What one kind of file gives for the borehole of a record, to be written.
+
+    Its values and its rows are those its result holds (see :func:`write`);
+    :class:`BoreholeResult` is a result read back.
+
+    Attributes
+    ----------
+    record : int
+        The record's number in its source.
+    kind : str
+        The kind of file, from ``KINDS``.
+    source_file : str
+        The name of the file; of a PDF report that was put together from
+        several files, their names joined by ``"; "``.
+    hammer_efficiency_percent : float or None
+        The energy ratio of the hammer for the borehole.
+    measured_gwl_m : float or None
+        The depth of the groundwater adopted for the borehole.
+    borehole_diameter_mm : float or None
+        The diameter of the borehole.
+    casing_diameter_mm : float or None
+        The diameter of the casing.
+    tests : tuple[SptTest, ...]
+        The tests, in their order.
+    soil_layers : tuple[SoilLayer, ...]
+        The layers of the log, in their order.
+    density_layers : tuple[DensityLayer, ...]
+        The stretches of the log with a term of density, in their order.
+    """
+
+    record: int
+    kind: str
+    source_file: str
+    hammer_efficiency_percent: float | None
+    measured_gwl_m: float | None
+    borehole_diameter_mm: float | None
+    casing_diameter_mm: float | None
+    tests: tuple[SptTest, ...] = ()
+    soil_layers: tuple[SoilLayer, ...] = ()
+    density_layers: tuple[DensityLayer, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -140,7 +214,7 @@ def _given(cell: object) -> bool:
     return not (isinstance(cell, str) and not cell.strip())
 
 
-def _number(cell: object) -> float | None:
+def number(cell: object) -> float | None:
     """Read a cell as a number.
 
     Parameters
@@ -163,7 +237,7 @@ def _number(cell: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _text(cell: object) -> str | None:
+def text(cell: object) -> str | None:
     """Read a cell as text.
 
     Parameters
@@ -176,7 +250,7 @@ def _text(cell: object) -> str | None:
     str or None
         The text without the spaces around it, a whole number without a
         fraction (``12`` for 12.0); None for an empty cell, and for a float
-        that is no finite number, as :func:`_number` gives none for it.
+        that is no finite number, as :func:`number` gives none for it.
     """
     if not _given(cell):
         return None
@@ -187,103 +261,21 @@ def _text(cell: object) -> str | None:
     return str(cell).strip()
 
 
-def _tests(report: Any) -> list[dict[str, Any]]:
-    """Gather the tests of a report.
+def known_soil_types(named: Iterable[str]) -> tuple[str, ...]:
+    """Give the soil types of a layer as its result holds them.
 
     Parameters
     ----------
-    report : SPTReport
-        A report of either miner. The PDF miner gives each test a count
-        (``N``), and the count as the log writes it where the log says that
-        the test was refused (``refusal_as_written``); the AGS miner the
-        totals of the file and what it keeps of the test as written.
+    named : Iterable[str]
+        The soil types read in the layer.
 
     Returns
     -------
-    list[dict[str, Any]]
-        A row for each test, with the columns ``TEST_COLUMNS``.
-    """
-    rows = []
-    for _, test in report.spt_measurements.iterrows():
-        row: dict[str, Any] = dict.fromkeys(TEST_COLUMNS)
-        row["depth_m"] = _number(test.get("Depth"))
-        row["main"] = _text(test.get("N") if "N" in test else test.get("ISPT_MAIN"))
-        row["nval"] = _text(test.get("ISPT_NVAL"))
-        row["reported"] = _text(test.get("ISPT_REP"))
-        refused = _text(test.get("refusal_as_written"))
-        if "N" in test and refused is not None:
-            # A test that a PDF log says was refused.
-            row["main"], row["reported"] = refused, REFUSED
-        for column in _TEXT_COLUMNS:
-            row[column] = _text(test.get(column))
-        for column in _NUMBER_COLUMNS:
-            row[column] = _number(test.get(column))
-        blows = _number(test.get("main_drive_blows"))
-        row["main_drive_blows"] = None if blows is None else int(blows)
-        rows.append(row)
-    return rows
-
-
-def _soil_layers(report: Any, keep_layers_without_types: bool) -> list[dict[str, Any]]:
-    """Gather the soil layers of a report.
-
-    Parameters
-    ----------
-    report : SPTReport
-        A report of either miner.
-    keep_layers_without_types : bool
-        Whether a layer in which no soil type was read is a layer still.
-
-    Returns
-    -------
-    list[dict[str, Any]]
-        A row for each layer, with the columns ``SOIL_LAYER_COLUMNS``; of
-        the soil types only the known ones, each once and in alphabetical
+    tuple[str, ...]
+        Of the types named, the known ones, each once and in alphabetical
         order, so that the same report always gives the same rows.
     """
-    rows = []
-    for _, layer in report.soil_measurements.iterrows():
-        named = layer.get("soil_types")
-        named = [] if named is None or isinstance(named, float) else list(named)
-        if not named and not keep_layers_without_types:
-            continue
-        rows.append(
-            {
-                "top_depth_m": _number(layer.get("top_depth")),
-                "bottom_depth_m": _number(layer.get("bottom_depth")),
-                "soil_types": sorted(set(named) & SOIL_TYPES),
-            }
-        )
-    return rows
-
-
-def _density_layers(report: Any) -> list[dict[str, Any]]:
-    """Gather the stretches of a report that have a term of density.
-
-    Parameters
-    ----------
-    report : SPTReport
-        A report of either miner.
-
-    Returns
-    -------
-    list[dict[str, Any]]
-        A row for each stretch that has a top depth, with the columns
-        ``DENSITY_LAYER_COLUMNS``.
-    """
-    rows = []
-    for _, stretch in report.density_measurements.iterrows():
-        top = _number(stretch.get("top_depth_m"))
-        if top is None:
-            continue
-        rows.append(
-            {
-                "top_depth_m": top,
-                "bottom_depth_m": _number(stretch.get("bottom_depth_m")),
-                "density_term": _text(stretch.get("density_description")),
-            }
-        )
-    return rows
+    return tuple(sorted(set(named) & SOIL_TYPES))
 
 
 def _folder_of(folder: Path, kind: str) -> Path:
@@ -295,20 +287,13 @@ def _folder_of(folder: Path, kind: str) -> Path:
     return folder / kind.lower()
 
 
-def write(report: Any, kind: str, folder: Path) -> Path:
+def write(report: Report, folder: Path) -> Path:
     """Write the result of one report, whole or not at all.
-
-    What is written is what the miners stored before in their databases:
-    of an AGS report the layers in which a soil type was read, of a PDF
-    report every layer; of the soil types the known ones; of the terms of
-    density those with a top depth.
 
     Parameters
     ----------
-    report : SPTReport
-        The report of a miner.
-    kind : str
-        The kind of file it was read from, from ``KINDS``.
+    report : Report
+        The report of a miner, its values and rows as the result holds them.
     folder : Path
         The folder of the results of the stage. The result goes to a file
         named by the record in a sub-folder named by the kind, and takes
@@ -324,18 +309,18 @@ def write(report: Any, kind: str, folder: Path) -> Path:
     ValueError
         If the kind is not one of ``KINDS``.
     """
-    path = _folder_of(folder, kind) / f"{report.nzgd_id}.json"
+    path = _folder_of(folder, report.kind) / f"{report.record}.json"
     result = {
-        "record": int(report.nzgd_id),
-        "kind": kind,
-        "source_file": Path(report.source_file).name,
-        "hammer_efficiency_percent": _number(report.efficiency),
-        "measured_gwl_m": _number(report.extracted_gwl),
-        "borehole_diameter_mm": _number(report.extracted_diameter),
-        "casing_diameter_mm": _number(report.extracted_casing_diameter),
-        "tests": _tests(report),
-        "soil_layers": _soil_layers(report, keep_layers_without_types=kind == "PDF"),
-        "density_layers": _density_layers(report),
+        "record": report.record,
+        "kind": report.kind,
+        "source_file": report.source_file,
+        "hammer_efficiency_percent": report.hammer_efficiency_percent,
+        "measured_gwl_m": report.measured_gwl_m,
+        "borehole_diameter_mm": report.borehole_diameter_mm,
+        "casing_diameter_mm": report.casing_diameter_mm,
+        "tests": [test._asdict() for test in report.tests],
+        "soil_layers": [layer._asdict() for layer in report.soil_layers],
+        "density_layers": [layer._asdict() for layer in report.density_layers],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(path) as temporary, temporary.open("w", encoding="utf-8") as file:

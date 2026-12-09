@@ -35,7 +35,7 @@ from pdfminer.pdfparser import PDFParser
 from pdfminer.psparser import KWD, PSKeyword
 
 from geotech_extract.borehole import pdf_log, results
-from geotech_extract.borehole.report import SPTReport
+from geotech_extract.borehole.report import SPTReport, result_of
 from geotech_extract.borehole.text import hammer_label, nearest_percentage
 from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import BoreholeParameters
@@ -1147,6 +1147,6 @@ def mine_borehole_log(
         [report for report in mined if not gives_nothing(report)], final_depths
     )
     for report in reports:
-        results.write(report, "PDF", results_dir)
+        results.write(result_of(report, "PDF"), results_dir)
     if pages_report_path is not None:
         write_pages_report(pages_report_path, mined, reports)

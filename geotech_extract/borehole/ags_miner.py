@@ -28,7 +28,7 @@ import chardet
 import pandas as pd
 
 from geotech_extract.borehole import counts, groundwater, increments
-from geotech_extract.borehole.report import SPTReport
+from geotech_extract.borehole.report import SPTReport, result_of
 from geotech_extract.borehole.results import REFUSED
 from geotech_extract.borehole.results import write as write_result
 from geotech_extract.borehole.text import (
@@ -2204,7 +2204,7 @@ def mine_borehole_log(
     log_rows = [result.log_row for result in results]
 
     for report in reports:
-        write_result(report, "AGS", results_dir)
+        write_result(result_of(report, "AGS"), results_dir)
 
     log_df = pd.DataFrame(log_rows, columns=LOG_COLUMNS)
     log_df.sort_values(by=["nzgd_id", "AGS_file_name"], inplace=True, ignore_index=True)
