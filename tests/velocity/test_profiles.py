@@ -1,6 +1,6 @@
 """Finding the velocity columns of a sheet and telling measurements from estimates."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import pytest
 
@@ -1081,3 +1081,202 @@ def test_depths_that_fall_read_down_to_where_they_rise() -> None:
 
     assert [payload for _, _, payload in kept] == [1, 2, 3]
     assert (values, ignored_below) == (3, 1)
+
+
+def under(
+    grid: Sequence[Sequence[object]],
+    rows: range,
+    column: int,
+    header: str,
+    wave_type: str = "S",
+) -> VelocityColumn | None:
+    return profiles._column_under(grid, rows, column, header, wave_type, PARAMETERS)
+
+
+def test_a_column_under_a_header_is_read_from_the_row_under_its_band() -> None:
+    grid = [
+        ["Seismic test", NAN, NAN],
+        [NAN, "Vs", NAN],
+        ["Depth (m)", "(m/s)", "Vs upper"],
+        [1, 150, 160],
+        [2, 180, 190],
+    ]
+
+    column = under(grid, range(1, 3), 1, "Vs | (m/s)")
+
+    assert column is not None
+    assert (column.header_row, column.column_index) == (1, 1)
+    assert (column.header, column.wave_type) == ("Vs | (m/s)", "S")
+    assert column.depth_headers == ("Depth (m)",)
+    assert column.readings == (
+        Reading(None, None, 1.0, 150.0, None, 160.0),
+        Reading(None, None, 2.0, 180.0, None, 190.0),
+    )
+    assert column.accepted
+    # A band of one row: the depth's name is a row of the column's readings.
+    only_the_top = under(grid, range(1, 2), 1, "Vs")
+    assert only_the_top is not None
+    assert only_the_top.rejection_reason == "no depth column"
+    assert only_the_top.values == 2
+
+
+def test_a_column_under_a_header_is_judged_by_the_header_and_wave_given() -> None:
+    grid = [["Depth (m)", "Vs (m/s)"], [1, 150], [2, 180], [3, 90]]
+
+    named = under(grid, range(1), 1, "Vs 1")
+    pressure = under(grid, range(1), 1, "Vs (m/s)", "P")
+
+    assert named is not None
+    assert named.header == "Vs 1"
+    assert named.rejection_reason == "named as an estimate"
+    # The bounds are the pressure wave's: 90 m/s is below them.
+    assert pressure is not None
+    assert pressure.wave_type == "P"
+    assert pressure.readings == (point(1.0, 150.0), point(2.0, 180.0))
+    assert pressure.out_of_bounds == 1
+
+
+def test_a_column_under_a_header_without_a_number_is_none() -> None:
+    grid = [["Depth (m)", "Vs (m/s)"], [1, NAN], [2, "n/a"], [3, None]]
+
+    assert under(grid, range(1), 1, "Vs (m/s)") is None
+
+
+def test_a_column_under_a_header_turns_depths_written_negative() -> None:
+    grid = [["Top (m)", "Base (m)", "Vs (m/s)"], [0, -1, 150], [-1, -2, 180]]
+
+    column = under(grid, range(1), 2, "Vs (m/s)")
+
+    assert column is not None
+    assert column.depth_headers == ("Top (m)", "Base (m)")
+    assert column.depths_negated
+    assert column.readings == (
+        Reading(0.0, 1.0, None, 150.0, None, None),
+        Reading(1.0, 2.0, None, 180.0, None, None),
+    )
+
+
+@pytest.mark.parametrize(
+    ("depths", "negated"),
+    [
+        ([-1.0, -2.0], True),
+        ([0.0, -0.5], True),
+        ([0.0, 0.0], False),
+        ([-1.0, 0.5], False),
+        ([1.0, 2.0], False),
+        ([], False),
+    ],
+)
+def test_depths_written_negative_are_those_none_above_and_one_below_zero(
+    depths: list[float], negated: bool
+) -> None:
+    readings = [point(-depth, 150.0 + depth) for depth in depths]
+
+    turned, made = profiles._made_positive(readings, depths)
+
+    assert turned is negated
+    if not negated:
+        assert made == readings
+
+
+def test_readings_written_negative_are_made_positive_whole() -> None:
+    readings = [
+        Reading(-1.0, -1.5, None, 150.0, 140.0, 160.0),
+        Reading(None, None, -2.0, 180.0, None, 190.0),
+        Reading(0.0, None, None, 200.0, None, None),
+    ]
+
+    negated, made = profiles._made_positive(readings, [-1.0, -2.0, 0.0])
+
+    assert negated
+    assert made == [
+        Reading(1.0, 1.5, None, 150.0, 140.0, 160.0),
+        Reading(None, None, 2.0, 180.0, None, 190.0),
+        Reading(0.0, None, None, 200.0, None, None),
+    ]
+
+
+def test_the_depths_given_alone_say_if_readings_are_written_negative() -> None:
+    readings = [point(1.0, 150.0), point(-2.0, 180.0)]
+
+    negated, made = profiles._made_positive(readings, [-1.0, -2.0])
+    kept, as_they_are = profiles._made_positive(readings, [1.0, -2.0])
+
+    assert negated
+    assert made == [point(1.0, 150.0), point(2.0, 180.0)]
+    assert not kept
+    assert as_they_are == readings
+
+
+def band_and_trace(
+    trace_rows: int, velocity_rows: int, headers: Iterable[object]
+) -> list[list[object]]:
+    """A row of headers over a depth, a cone value and a velocity on some rows."""
+    body: list[list[object]] = [
+        [0.2 * (row + 1), 5.0, 150 + row if row < velocity_rows else NAN]
+        for row in range(trace_rows)
+    ]
+    return [list(headers), *body]
+
+
+def test_a_velocity_on_most_rows_of_a_cone_column_of_the_band_lies_on_a_trace() -> None:
+    headers = {0: "Depth (m)", 1: "qc (MPa)", 2: "Vs (m/s)"}
+    grid = band_and_trace(10, 5, headers.values())
+
+    assert profiles._on_a_cone_trace_in_band(grid, 1, 2, headers, {2})
+    # Short of half the trace's rows, or of ten rows of a trace.
+    assert not profiles._on_a_cone_trace_in_band(
+        band_and_trace(10, 4, headers.values()), 1, 2, headers, {2}
+    )
+    assert not profiles._on_a_cone_trace_in_band(grid, 2, 2, headers, {2})
+
+
+def test_a_column_of_velocities_or_not_named_for_the_cone_is_not_a_trace() -> None:
+    grid = band_and_trace(10, 10, ["Depth (m)", "qc (MPa)", "Vs (m/s)"])
+
+    assert not profiles._on_a_cone_trace_in_band(
+        grid, 1, 2, {0: "Depth (m)", 1: "qc (MPa)", 2: "Vs (m/s)"}, {1, 2}
+    )
+    assert not profiles._on_a_cone_trace_in_band(
+        grid, 1, 2, {0: "Depth (m)", 1: "Density", 2: "Vs (m/s)"}, {2}
+    )
+
+
+def test_any_cone_column_of_the_band_that_is_a_trace_will_do() -> None:
+    # A sleeve friction column with too few values, then cone resistance.
+    grid: list[list[object]] = [["Depth (m)", "fs (MPa)", "qc (MPa)", "Vs (m/s)"]]
+    grid += [[0.2 * (row + 1), 0.05 if row < 5 else NAN, 5.0, 150] for row in range(12)]
+    headers = {0: "Depth (m)", 1: "fs (MPa)", 2: "qc (MPa)", 3: "Vs (m/s)"}
+
+    assert profiles._on_a_cone_trace_in_band(grid, 1, 3, headers, {3})
+    assert not profiles._on_a_cone_trace_in_band(grid, 1, 3, headers, {2, 3})
+
+
+def test_the_bound_of_a_velocity_is_of_the_wave_the_band_is_said_to_name() -> None:
+    headers = {0: "Depth", 1: "Vs", 2: "Vs lower", 3: "Vs upper"}
+    waves: dict[int, str | None] = {0: None, 1: "S", 2: "S", 3: "S"}
+    lower, upper = profiles._LOWER_BOUND, profiles._UPPER_BOUND
+
+    assert profiles._bound_column(headers, waves, "S", lower, 1) == 2
+    assert profiles._bound_column(headers, waves, "S", upper, 1) == 3
+    assert profiles._bound_column(headers, waves | {2: "P"}, "S", lower, 1) is None
+    assert profiles._bound_column(headers, waves | {2: None}, "S", lower, 1) is None
+
+
+def test_a_bound_goes_to_the_velocity_it_follows_and_else_to_the_one_after() -> None:
+    headers = {
+        0: "Vs lower",
+        1: "Vs",
+        2: "Vs upper",
+        3: "Vs lower",
+        4: "Vs",
+        5: "Vs upper",
+    }
+    waves: dict[int, str | None] = dict.fromkeys(headers, "S")
+    lower, upper = profiles._LOWER_BOUND, profiles._UPPER_BOUND
+
+    assert profiles._bound_column(headers, waves, "S", lower, 1) == 0
+    assert profiles._bound_column(headers, waves, "S", upper, 1) == 2
+    # The lower bound at 3 follows the velocity at 1, over the bound at 2.
+    assert profiles._bound_column(headers, waves, "S", lower, 4) is None
+    assert profiles._bound_column(headers, waves, "S", upper, 4) == 5
