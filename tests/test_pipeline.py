@@ -1398,6 +1398,41 @@ def _state(layout: Layout, settings: RunConfig | None = None) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("name", "what"),
+    [
+        pytest.param("cpt_trace_dir", "the CPT traces", id="the-traces"),
+        pytest.param(
+            "cpt_sheets", "the report of the CPT sheets", id="the-report-of-the-sheets"
+        ),
+        pytest.param(
+            "supplemental_values",
+            "the CPT supplemental values",
+            id="the-supplemental-values",
+        ),
+        pytest.param(
+            "supplemental_findings",
+            "the findings of the CPT supplemental values",
+            id="the-findings-of-the-supplemental-values",
+        ),
+    ],
+)
+def test_a_build_without_a_result_of_the_cpt_stage_is_refused(
+    workspace: Workspace, name: str, what: str
+) -> None:
+    layout = _with_the_results_in_place(workspace)
+    path = getattr(layout, name)
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert str(raised.value) == f"{what} not found at {path}; run `gex extract` first"
+
+
 def test_what_a_build_refuses_of_its_inputs_is_one_line(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
