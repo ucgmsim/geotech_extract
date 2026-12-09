@@ -11,6 +11,7 @@ the units, where a trace of an AGS file is from, or why the sheet gave no
 trace.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -280,7 +281,11 @@ def record_files(record_dir: Path) -> list[Path]:
     return natsorted(path for path in record_dir.glob("*") if path.is_file())
 
 
-def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult]:
+def read_record(
+    record_dir: Path,
+    parameters: CptParameters,
+    read_sheets: Callable[[Path], list[grids.Sheet]] | None = None,
+) -> list[SheetResult]:
     """Read every sheet of the data files of a record.
 
     Parameters
@@ -289,6 +294,10 @@ def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult
         The folder of the record's files.
     parameters : CptParameters
         The parameters of the extraction.
+    read_sheets : Callable[[Path], list[grids.Sheet]], optional
+        What reads a file as sheets, as
+        :func:`geotech_extract.cpt.grids.read_sheets` does (and raises as
+        it does); that function if not given.
 
     Returns
     -------
@@ -313,7 +322,7 @@ def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult
     rules = tables.Rules.of(parameters)
     results: list[SheetResult] = []
     for path in sheet_files:
-        results.extend(_read_file(record_name, path, rules, parameters))
+        results.extend(_read_file(record_name, path, rules, parameters, read_sheets))
     if any(result.made is not None for result in results):
         for path in ags_files:
             row = _report_row(record_name, path.name, grids.ONLY_SHEET)
@@ -321,7 +330,7 @@ def read_record(record_dir: Path, parameters: CptParameters) -> list[SheetResult
             results.append(SheetResult(path.name, grids.ONLY_SHEET, None, "", row))
         return results
     for path in ags_files:
-        for result in _read_file(record_name, path, rules, parameters):
+        for result in _read_file(record_name, path, rules, parameters, read_sheets):
             # A trace that NZGD digitised, of a record that holds no workbook
             # and no text file, may have been read off a plot.
             if not sheet_files and result.report["source_note"] == (
@@ -337,6 +346,7 @@ def _read_file(
     path: Path,
     rules: tables.Rules,
     parameters: CptParameters,
+    read_sheets: Callable[[Path], list[grids.Sheet]] | None = None,
 ) -> list[SheetResult]:
     """Read every sheet of a data file of a record.
 
@@ -350,6 +360,9 @@ def _read_file(
         The names of the columns and what to do with them.
     parameters : CptParameters
         The parameters of the extraction.
+    read_sheets : Callable[[Path], list[grids.Sheet]], optional
+        What reads the file as sheets; :func:`grids.read_sheets` if not
+        given.
 
     Returns
     -------
@@ -371,7 +384,7 @@ def _read_file(
             )
         ]
     try:
-        sheets = grids.read_sheets(path)
+        sheets = (read_sheets or grids.read_sheets)(path)
     except grids.NotReadError as error:
         return [
             _failure(
@@ -389,6 +402,7 @@ def process_one_record(
     parameters: CptParameters,
     trace_dir: Path,
     failed_dir: Path,
+    read_sheets: Callable[[Path], list[grids.Sheet]] | None = None,
 ) -> list[dict[str, Any]]:
     """Extract the traces of a record and write them.
 
@@ -407,6 +421,8 @@ def process_one_record(
         The folder for what gave no trace: one file named after the record,
         if any of its sheets gave none. An AGS file that was not needed is
         not among them.
+    read_sheets : Callable[[Path], list[grids.Sheet]], optional
+        What reads a file as sheets, as :func:`read_record` takes it.
 
     Returns
     -------
@@ -414,7 +430,7 @@ def process_one_record(
         The rows of the report of the sheets for this record.
     """
     try:
-        results = read_record(record_dir, parameters)
+        results = read_record(record_dir, parameters, read_sheets)
     except Exception as error:  # noqa: BLE001 — one record must not stop the rest
         # A file that no one foresaw is reported as what gave no trace.
         details = f"{type(error).__name__}: {error}"

@@ -20,7 +20,7 @@ import csv
 import logging
 import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -251,7 +251,9 @@ def _read_job(job: tuple[Path, Mapping[str, Sequence[float]]]) -> dict[str, Any]
 
 
 def read_record(
-    record_dir: Path, traces: Mapping[str, Sequence[float]]
+    record_dir: Path,
+    traces: Mapping[str, Sequence[float]],
+    read_sheets: Callable[[Path], list[grids.Sheet]] | None = None,
 ) -> dict[str, Any]:
     """Read the values beside the trace in every sheet of a record.
 
@@ -263,6 +265,10 @@ def read_record(
         The names of the files the trace of the record was read from, each
         with the depths in metres at which its traces end: a value of a
         file that is the depth of its test is refused.
+    read_sheets : Callable[[Path], list[grids.Sheet]], optional
+        What reads a file as sheets, as
+        :func:`geotech_extract.cpt.grids.read_sheets` does (and raises as
+        it does); that function if not given.
 
     Returns
     -------
@@ -287,7 +293,7 @@ def read_record(
         if path.suffix.lower() not in grids.SHEET_SUFFIXES:
             continue
         try:
-            sheets = grids.read_sheets(path)
+            sheets = (read_sheets or grids.read_sheets)(path)
         except grids.NotReadError:
             continue
         except Exception as error:  # noqa: BLE001 - one file must not stop the rest

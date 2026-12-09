@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.config import load_defaults
-from geotech_extract.cpt import record
+from geotech_extract.cpt import grids, record
 from geotech_extract.parameters import CptParameters, cpt_parameters
 from tests.cpt import synthetic
 
@@ -702,6 +702,50 @@ def test_a_record_that_cannot_be_read_does_not_stop_the_run(
     )
     failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
     assert failed["category"].tolist() == ["error"]
+
+
+def test_the_files_of_a_record_are_read_by_the_reader_it_is_given(
+    tmp_path: Path,
+) -> None:
+    folder = synthetic.write_record(
+        tmp_path / "source", 7, synthetic.trace_csv("qc (MPa)", QC)
+    )
+    (folder / "CPT_7_Raw02.txt").write_text(synthetic.trace_csv("qc (MPa)", QC))
+    (folder / "CPT_7_AGS01.ags").write_text(synthetic.cpt_ags())
+    of_ags = tmp_path / "source" / "8"
+    of_ags.mkdir()
+    (of_ags / "CPT_8_AGS01.ags").write_text(synthetic.cpt_ags())
+    read: list[str] = []
+
+    def reader(path: Path) -> list[grids.Sheet]:
+        read.append(path.name)
+        if path.name == "CPT_7_Raw02.txt":
+            raise grids.NotReadError("made_up", "the reader given refused it")
+        return grids.read_sheets(path)
+
+    rows = [
+        row
+        for each in (folder, of_ags)
+        for row in record.process_one_record(
+            each,
+            PARAMETERS,
+            tmp_path / "trace",
+            tmp_path / "failed",
+            read_sheets=reader,
+        )
+    ]
+
+    # Each file that the reading of a record reads, in its order, and no
+    # other: an AGS file is not read where another file gives a trace.
+    assert read == ["CPT_7_Raw01.csv", "CPT_7_Raw02.txt", "CPT_8_AGS01.ags"]
+    assert [(row["file_name"], row["outcome"], row["reason"]) for row in rows] == [
+        ("CPT_7_Raw01.csv", "trace", ""),
+        ("CPT_7_Raw02.txt", "no trace", "the reader given refused it"),
+        ("CPT_7_AGS01.ags", "not used", record._AGS_NOT_NEEDED),
+        ("CPT_8_AGS01.ags", "trace", ""),
+    ]
+    failed = pd.read_parquet(tmp_path / "failed" / "7.parquet")
+    assert failed["category"].tolist() == ["made_up"]
 
 
 def test_the_report_gives_no_row_numbers_for_rows_of_pairs(tmp_path: Path) -> None:

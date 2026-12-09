@@ -9,7 +9,7 @@ import openpyxl
 import pandas as pd
 import pytest
 
-from geotech_extract.cpt import supplemental, supplemental_run
+from geotech_extract.cpt import grids, supplemental, supplemental_run
 from geotech_extract.cpt import supplemental_labels as labels
 from tests.cpt import synthetic
 from tests.test_pools import marks_within
@@ -314,6 +314,32 @@ def test_a_file_that_cannot_be_read_is_passed_over(
     rows = _read(tmp_path / "out" / "values" / "cpt_supplemental_values.csv")
     assert [row["file_name"] for row in rows if row["nzgd_id"] == "1"] == [
         "CPT_1_Raw01.csv"
+    ]
+
+
+def test_the_files_of_a_record_are_read_by_the_reader_it_is_given(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "7"
+    folder.mkdir()
+    (folder / "CPT_7_Raw01.csv").write_text("Predrill,0.5\n")
+    (folder / "CPT_7_Raw02.csv").write_text("Predrill,0.9\n")
+    (folder / "CPT_7_AGS01.ags").write_text(synthetic.cpt_ags())
+    (folder / "CPT_7_Rpt01.pdf").write_bytes(b"%PDF-1.4 not read")
+    read: list[str] = []
+
+    def reader(path: Path) -> list[grids.Sheet]:
+        read.append(path.name)
+        if path.name == "CPT_7_Raw02.csv":
+            raise grids.NotReadError("made_up", "the reader given refused it")
+        return grids.read_sheets(path)
+
+    given = supplemental_run.read_record(folder, {}, read_sheets=reader)
+
+    # Each workbook and text file, in order; not the AGS file, nor the PDF.
+    assert read == ["CPT_7_Raw01.csv", "CPT_7_Raw02.csv"]
+    assert [(row["file_name"], row["predrill_depth"]) for row in given["values"]] == [
+        ("CPT_7_Raw01.csv", 0.5)
     ]
 
 
