@@ -234,6 +234,41 @@ def _positive(depth: float | None) -> float | None:
     return None if depth is None else abs(depth)
 
 
+def _made_positive(
+    readings: list[Reading], depths: Sequence[float]
+) -> tuple[bool, list[Reading]]:
+    """Turn depths written as negative numbers into depths below ground.
+
+    Parameters
+    ----------
+    readings : list[Reading]
+        The readings of a column, in the order of the sheet.
+    depths : Sequence[float]
+        The depth of each reading: its one depth, or the top of its
+        interval.
+
+    Returns
+    -------
+    tuple[bool, list[Reading]]
+        Whether the depths are written as negative numbers, which they are
+        when none is above zero and one is below it; and the readings, with
+        each of their depths made its size if so, as they are if not.
+    """
+    # Depths written as negative numbers are metres below ground.
+    negated = bool(depths) and max(depths) <= 0 > min(depths)
+    if negated:
+        readings = [
+            dataclasses.replace(
+                reading,
+                top_depth_m=_positive(reading.top_depth_m),
+                bottom_depth_m=_positive(reading.bottom_depth_m),
+                depth_m=_positive(reading.depth_m),
+            )
+            for reading in readings
+        ]
+    return negated, readings
+
+
 def _is_header_text(cell: Any) -> bool:
     """Say whether a cell could be part of a header.
 
@@ -799,20 +834,7 @@ def _column_under(
     ]
     if not values:
         return None
-    # Depths written as negative numbers are metres below ground.
-    depths_negated = bool(reading_depths) and max(reading_depths) <= 0 > min(
-        reading_depths
-    )
-    if depths_negated:
-        readings = [
-            dataclasses.replace(
-                reading,
-                top_depth_m=_positive(reading.top_depth_m),
-                bottom_depth_m=_positive(reading.bottom_depth_m),
-                depth_m=_positive(reading.depth_m),
-            )
-            for reading in readings
-        ]
+    depths_negated, readings = _made_positive(readings, reading_depths)
     spacing = _median_spacing(reading_depths)
     return VelocityColumn(
         header_row=band.start,
