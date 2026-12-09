@@ -1,27 +1,42 @@
 """Extracting the traces of CPT records and reading the values beside them in one pass."""
 
+import contextlib
 import csv
 import logging
 from collections import Counter
+from collections.abc import Generator
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import pytest
 
+from geotech_extract import fileio
 from geotech_extract.config import load_defaults
-from geotech_extract.cpt import grids, one_pass, record, supplemental_run
+from geotech_extract.cpt import grids, one_pass, record, run, supplemental_run
 from geotech_extract.parameters import cpt_parameters
 from tests.cpt import synthetic
+from tests.test_pools import marks_within
 
 PARAMETERS = cpt_parameters(load_defaults()["parameters"])
 
 
 @pytest.fixture
-def records(tmp_path: Path) -> list[Path]:
-    """Write CPT records of every kind of file both stages read; give their folders."""
+def source(tmp_path: Path) -> Path:
+    """Write CPT records of every kind of file both stages read, and their index.
+
+    The index is ``index.csv`` beside the folder of the records.
+    """
     source_dir = tmp_path / "source"
-    types = synthetic.write_records_of_every_kind(source_dir)
-    return [source_dir / str(number) for number, kind in types.items() if kind == "SCP"]
+    synthetic.write_index(
+        tmp_path / "index.csv", synthetic.write_records_of_every_kind(source_dir)
+    )
+    return source_dir
+
+
+@pytest.fixture
+def records(source: Path) -> list[Path]:
+    """Give the folders of the CPT records of the source, in order."""
+    return run.cpt_record_dirs(source.parent / "index.csv", source)
 
 
 def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
@@ -193,3 +208,113 @@ def test_a_file_whose_reading_fails_unforeseen_fails_once_for_both_readers(
     assert [entry.getMessage() for entry in caplog.records] == warned_apart
     assert len(warned_apart) == 1
     assert asked == {"CPT_2_Raw01.xlsx": 1, "CPT_2_Raw02.txt": 1, "CPT_2_Raw03.csv": 1}
+
+
+_VALUES = (
+    "cpt_supplemental_values.csv",
+    "supplemental_findings.csv",
+    "supplemental_values.csv",
+    "supplemental_unread.csv",
+)
+
+
+def _extract_apart(source: Path, out: Path) -> None:
+    """Run the two CPT stages one after the other, as they run alone."""
+    run.extract_traces(
+        source.parent / "index.csv",
+        source,
+        out / "trace",
+        out / "failed",
+        out / "cpt_sheets.csv",
+        PARAMETERS,
+        workers=2,
+    )
+    supplemental_run.extract_supplemental_values(
+        source.parent / "index.csv",
+        source,
+        out / "cpt_sheets.csv",
+        *(out / "values" / name for name in _VALUES),
+        workers=2,
+    )
+
+
+def _extract_both(source: Path, out: Path) -> None:
+    one_pass.extract_traces_and_values(
+        source.parent / "index.csv",
+        source,
+        out / "trace",
+        out / "failed",
+        out / "cpt_sheets.csv",
+        *(out / "values" / name for name in _VALUES),
+        PARAMETERS,
+        workers=2,
+    )
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(folder)): path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_one_pass_writes_the_files_the_two_stages_write(
+    source: Path, tmp_path: Path
+) -> None:
+    _extract_apart(source, tmp_path / "apart")
+
+    _extract_both(source, tmp_path / "once")
+
+    written = _files(tmp_path / "once")
+    assert written == _files(tmp_path / "apart")
+    # Every file of both, those of the records in their order; not the
+    # borehole's.
+    assert sorted(written) == sorted(
+        [
+            "cpt_sheets.csv",
+            *(f"trace/{number}.parquet" for number in (1, 2, 3, 4, 5, 7, 8, 12, 13)),
+            *(f"failed/{number}.parquet" for number in (2, 3, 4, 5, 6, 8, 9, 10, 11)),
+            *(f"values/{name}" for name in _VALUES),
+        ]
+    )
+    report = (tmp_path / "once" / "cpt_sheets.csv").read_text(encoding="utf-8")
+    assert [line.split(",")[0] for line in report.splitlines()[1:]] == [
+        "1", "2", "2", "2", "3", "3", "4", "4", "4", "5", "5",
+        "6", "6", "6", "6", "7", "8", "8", "9", "10", "11", "12", "13",
+    ]  # fmt: skip
+
+
+def _mark_the_record(record_dir: Path, *, trace_dir: Path, **_: object) -> tuple:
+    """Stand in for the reader of a record: leave a mark where traces go."""
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    (trace_dir / f"{record_dir.name}.mark").write_text("")
+    return [], {"values": [], "findings": [], "record": {}, "unread": []}
+
+
+@pytest.mark.parametrize("unopenable", ["cpt_sheets.csv", *_VALUES[:3]])
+def test_a_file_that_cannot_be_opened_stops_the_pass_before_any_record_is_read(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unopenable: str
+) -> None:
+    out = tmp_path / "out"
+    usual = fileio.writing_text
+
+    @contextlib.contextmanager
+    def opening(path: Path) -> Generator[TextIO]:
+        if path.name == unopenable:
+            # As long as a worker would need to read a record, had one begun.
+            marks_within(out / "trace", 1.0)
+            raise PermissionError(13, "made up: not opened", str(path))
+        with usual(path) as stream:
+            yield stream
+
+    monkeypatch.setattr(one_pass, "read_both", _mark_the_record)
+    monkeypatch.setattr(one_pass, "writing_text", opening)
+    monkeypatch.setattr(supplemental_run, "writing_text", opening)
+
+    with pytest.raises(PermissionError, match="made up: not opened"):
+        _extract_both(source, out)
+
+    assert marks_within(out / "trace", 0) == []
+    # What was opened before it is gone with it.
+    assert [path for path in out.rglob("*") if path.is_file()] == []

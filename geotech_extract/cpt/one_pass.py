@@ -7,11 +7,16 @@ are run together, each file of a record is read once and its sheets given to
 both readers, which write what each writes when it is run alone.
 """
 
+import csv
+import functools
+import os
 from pathlib import Path
 from typing import Any
 
-from geotech_extract.cpt import grids, record, supplemental_run
+from geotech_extract.cpt import grids, record, run, supplemental_run
+from geotech_extract.fileio import writing_text
 from geotech_extract.parameters import CptParameters
+from geotech_extract.pools import imap_with_progress
 
 
 class _ReadOnce:
@@ -93,3 +98,90 @@ def read_both(
     )
     ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
     return rows, supplemental_run.read_record(record_dir, ends, read_sheets=read_once)
+
+
+def extract_traces_and_values(
+    index_path: Path,
+    source_dir: Path,
+    trace_dir: Path,
+    failed_dir: Path,
+    sheets_path: Path,
+    values_path: Path,
+    findings_path: Path,
+    record_values_path: Path,
+    unread_path: Path,
+    parameters: CptParameters,
+    workers: int | None = None,
+) -> None:
+    """Extract the CPT traces and read the values beside them, in one pass over the records.
+
+    Every CPT record that has source files is read once (:func:`read_both`),
+    and the files of both stages written: those of
+    :func:`geotech_extract.cpt.run.extract_traces` and those of
+    :func:`geotech_extract.cpt.supplemental_run.extract_supplemental_values`,
+    as each writes them. The report of the sheets and the three files of
+    the values are open, under temporary names, before any record is read,
+    and take their names when every record has been read; the report of the
+    cells not understood is written after them.
+
+    Parameters
+    ----------
+    index_path : Path
+        The record index; its ``Type`` column says which records are CPTs
+        (``SCP``).
+    source_dir : Path
+        The folder of source files, one sub-folder for each record, named
+        with the record's number.
+    trace_dir : Path
+        The folder for the traces: a file for each record that has one.
+    failed_dir : Path
+        The folder for what gave no trace: a file for each record that has
+        a sheet without one.
+    sheets_path : Path
+        Where to write the report of the sheets: a row for each sheet read,
+        which says how it was read or why it gave no trace.
+    values_path : Path
+        Where to write the values of each sheet, with
+        :data:`~geotech_extract.cpt.supplemental_run.VALUE_COLUMNS`.
+    findings_path : Path
+        Where to write every finding.
+    record_values_path : Path
+        Where to write the values chosen for each record from the findings
+        of all its files.
+    unread_path : Path
+        Where to write the cells that hold a word of the values and were not
+        understood, counted.
+    parameters : CptParameters
+        The parameters of the extraction.
+    workers : int, optional
+        How many processes to run; one for each processor if not given.
+    """
+    record_dirs = run.cpt_record_dirs(index_path, source_dir)
+    read = functools.partial(
+        read_both, parameters=parameters, trace_dir=trace_dir, failed_dir=failed_dir
+    )
+    for path in (
+        sheets_path,
+        values_path,
+        findings_path,
+        record_values_path,
+        unread_path,
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        imap_with_progress(
+            read,
+            record_dirs,
+            processes=os.cpu_count() if workers is None else workers,
+        ) as results,
+        writing_text(sheets_path) as report,
+        supplemental_run.writing_values(
+            values_path, findings_path, record_values_path
+        ) as values,
+    ):
+        sheets = csv.DictWriter(report, fieldnames=record.REPORT_COLUMNS)
+        sheets.writeheader()
+        for rows, of_values in results:
+            sheets.writerows(rows)
+            values.write(of_values)
+    values.write_unread(unread_path)
