@@ -24,7 +24,7 @@ def read_index(
         "N/A", "None", "null" and the others) is missing too: as the
         extraction stages read it.
     in_chunks : bool, optional
-        True to read the file in chunks, as the CPT stages do: the type of
+        True to read the file in chunks, as the CPT stage does: the type of
         a column is then guessed chunk by chunk, and pandas warns where the
         guesses differ. The file is read whole if not given.
 

@@ -24,7 +24,7 @@ PARAMETERS = cpt_parameters(load_defaults()["parameters"])
 
 @pytest.fixture
 def source(tmp_path: Path) -> Path:
-    """Write CPT records of every kind of file both stages read, and their index.
+    """Write CPT records of every kind of file the stage reads, and their index.
 
     The index is ``index.csv`` beside the folder of the records.
     """

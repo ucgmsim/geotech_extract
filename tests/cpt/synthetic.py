@@ -239,9 +239,9 @@ BOREHOLE = 20
 
 
 def write_records_of_every_kind(source_dir: Path) -> dict[int, str]:
-    """Write CPT records of each kind of file both CPT stages read, and their types.
+    """Write CPT records of each kind of file the CPT stage reads, and their types.
 
-    Each workbook and text file is read by both stages: values above a
+    Each workbook and text file is read by both its readers: values above a
     trace, a workbook beside a logger's file with decimal commas and a file
     of values alone, a logger's pairs, columns aligned by spaces, a workbook
     that cannot be read, worksheets of one name once their hyphens are
@@ -249,7 +249,7 @@ def write_records_of_every_kind(source_dir: Path) -> dict[int, str]:
     a header of the workbook's own, a logger's own file. An AGS file gives
     the trace of a record whose other file gives none, and is not used
     beside one that does. A file named for a record known to be unusable is
-    read by the stage of the values alone. One record holds only a report,
+    read by the reader of the values alone. One record holds only a report,
     one nothing, and one is a borehole's.
 
     Returns

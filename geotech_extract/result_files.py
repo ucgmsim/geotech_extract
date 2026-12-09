@@ -34,8 +34,8 @@ FINDING_COLUMNS = (
     "column",
     "note",
 )
-"""The columns of the CPT supplemental stage's report of every finding, in
-order."""
+"""The columns of the CPT stage's report of every finding of the
+supplemental values, in order."""
 
 DILATOMETER_FINDING_COLUMNS = (
     *FINDING_COLUMNS,
