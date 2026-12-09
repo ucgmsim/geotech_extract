@@ -210,9 +210,9 @@ def traces_of_rows(
     Parameters
     ----------
     rows : Iterable[Mapping[str, Any]]
-        Rows of the report of the sheets of the CPT stage: as its reader of
-        a record gives them (a depth a float, or empty), or as they are read
-        back from its file (every cell text, a cell that a row cut short
+        Rows of the report of the sheets of the CPT stage: as the pass's
+        worker has them in memory (a depth a float, or empty), or as text
+        read from the report (every cell text, a cell that a row cut short
         lacks None). Either gives the same depths, to the bit.
 
     Returns

@@ -94,7 +94,7 @@ def extract(
     }
 
 
-def test_extract_traces_writes_one_file_per_cpt_record(
+def test_the_cpt_stage_returns_one_trace_per_cpt_record(
     inputs: Inputs, defaults: CptParameters, tmp_path: Path
 ) -> None:
     traces = extract(inputs, tmp_path / "out", defaults)
@@ -110,7 +110,7 @@ def test_extract_traces_writes_one_file_per_cpt_record(
     }
 
 
-def test_extract_traces_writes_the_report_of_the_sheets(
+def test_the_cpt_stage_writes_the_report_of_the_sheets(
     inputs: Inputs, defaults: CptParameters, tmp_path: Path
 ) -> None:
     extract(inputs, tmp_path / "out", defaults)
