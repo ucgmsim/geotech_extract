@@ -703,10 +703,6 @@ def velocity_columns(
         The main velocity columns that hold at least one numeric value, in
         the order their headers are met, top to bottom and left to right.
     """
-    bounds = {
-        "S": parameters.s_wave_bounds_m_per_s,
-        "P": parameters.p_wave_bounds_m_per_s,
-    }
     found = []
     in_a_header: set[tuple[int, int]] = set()
     for row in range(min(len(grid), _HEADER_SEARCH_ROWS)):
@@ -724,79 +720,125 @@ def velocity_columns(
             in_a_header.update((row + below, column) for below in range(len(stack)))
             if _LOWER_BOUND.search(header) or _UPPER_BOUND.search(header):
                 continue
-            band = range(row, row + len(stack))
-            headers = _band_headers(grid, band)
-            velocity_like = {
-                other for other, text in headers.items() if _wave_type(text)
-            }
-            depth_kind, depth_at = _depth_columns(headers, column, velocity_like)
-            lower_at = _bound_column(headers, wave_type, _LOWER_BOUND, column)
-            upper_at = _bound_column(headers, wave_type, _UPPER_BOUND, column)
-            low, high = bounds[wave_type]
-            kept, values, out_of_bounds, ignored_below = _down_to_the_turn(
-                _rows_of_a_column(grid, band.stop, column, depth_at), low, high
+            velocity_column = _column_under(
+                grid,
+                range(row, row + len(stack)),
+                column,
+                header,
+                wave_type,
+                parameters,
             )
-            reading_depths = [first_depth for first_depth, _, _ in kept]
-            readings = [
-                Reading(
-                    top_depth_m=first_depth if depth_kind == "interval" else None,
-                    bottom_depth_m=depths[1] if depth_kind == "interval" else None,
-                    depth_m=first_depth if depth_kind == "point" else None,
-                    velocity_m_per_s=velocity,
-                    lower_bound_m_per_s=None
-                    if lower_at is None
-                    else _number(cell_at(grid[data_row], lower_at)),
-                    upper_bound_m_per_s=None
-                    if upper_at is None
-                    else _number(cell_at(grid[data_row], upper_at)),
-                )
-                for first_depth, velocity, (data_row, depths) in kept
-            ]
-            if not values:
-                continue
-            # Depths written as negative numbers are metres below ground.
-            depths_negated = bool(reading_depths) and max(reading_depths) <= 0 > min(
-                reading_depths
-            )
-            if depths_negated:
-                readings = [
-                    dataclasses.replace(
-                        reading,
-                        top_depth_m=_positive(reading.top_depth_m),
-                        bottom_depth_m=_positive(reading.bottom_depth_m),
-                        depth_m=_positive(reading.depth_m),
-                    )
-                    for reading in readings
-                ]
-            spacing = _median_spacing(reading_depths)
-            found.append(
-                VelocityColumn(
-                    header_row=row,
-                    column_index=column,
-                    header=header,
-                    wave_type=wave_type,
-                    depth_kind=depth_kind or None,
-                    depth_headers=tuple(headers[at] for at in depth_at),
-                    depths_negated=depths_negated,
-                    readings=tuple(readings),
-                    values=values,
-                    out_of_bounds=out_of_bounds,
-                    ignored_below=ignored_below,
-                    median_spacing_m=spacing,
-                    rejection_reason=_rejection_reason(
-                        header,
-                        depth_kind,
-                        spacing,
-                        any(
-                            _on_a_cone_trace(grid, band.stop, column, other)
-                            for other, text in headers.items()
-                            if other not in velocity_like and _CONE_TRACE.search(text)
-                        ),
-                        parameters,
-                    ),
-                )
-            )
+            if velocity_column is not None:
+                found.append(velocity_column)
     return found
+
+
+def _column_under(
+    grid: Grid,
+    band: range,
+    column: int,
+    header: str,
+    wave_type: str,
+    parameters: VelocityParameters,
+) -> VelocityColumn | None:
+    """Read the velocity column under a header and judge it.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    band : range
+        The rows of the column's header. Its depth columns, its bounds and
+        any cone trace beside it are found by their headers over these
+        rows, and its readings begin in the row under them.
+    column : int
+        The velocity column.
+    header : str
+        The cells of its header, top to bottom, joined by `` | ``.
+    wave_type : str
+        ``S`` or ``P``: the wave its header names.
+    parameters : VelocityParameters
+        The bounds of a usable velocity for each wave, and the reading
+        spacing below which a column is an estimate.
+
+    Returns
+    -------
+    VelocityColumn or None
+        The column, its readings and the decision made about it, as
+        :func:`velocity_columns` describes them; None if it holds no
+        numeric value down to where its depths turn back.
+    """
+    bounds = {
+        "S": parameters.s_wave_bounds_m_per_s,
+        "P": parameters.p_wave_bounds_m_per_s,
+    }
+    headers = _band_headers(grid, band)
+    velocity_like = {other for other, text in headers.items() if _wave_type(text)}
+    depth_kind, depth_at = _depth_columns(headers, column, velocity_like)
+    lower_at = _bound_column(headers, wave_type, _LOWER_BOUND, column)
+    upper_at = _bound_column(headers, wave_type, _UPPER_BOUND, column)
+    low, high = bounds[wave_type]
+    kept, values, out_of_bounds, ignored_below = _down_to_the_turn(
+        _rows_of_a_column(grid, band.stop, column, depth_at), low, high
+    )
+    reading_depths = [first_depth for first_depth, _, _ in kept]
+    readings = [
+        Reading(
+            top_depth_m=first_depth if depth_kind == "interval" else None,
+            bottom_depth_m=depths[1] if depth_kind == "interval" else None,
+            depth_m=first_depth if depth_kind == "point" else None,
+            velocity_m_per_s=velocity,
+            lower_bound_m_per_s=None
+            if lower_at is None
+            else _number(cell_at(grid[data_row], lower_at)),
+            upper_bound_m_per_s=None
+            if upper_at is None
+            else _number(cell_at(grid[data_row], upper_at)),
+        )
+        for first_depth, velocity, (data_row, depths) in kept
+    ]
+    if not values:
+        return None
+    # Depths written as negative numbers are metres below ground.
+    depths_negated = bool(reading_depths) and max(reading_depths) <= 0 > min(
+        reading_depths
+    )
+    if depths_negated:
+        readings = [
+            dataclasses.replace(
+                reading,
+                top_depth_m=_positive(reading.top_depth_m),
+                bottom_depth_m=_positive(reading.bottom_depth_m),
+                depth_m=_positive(reading.depth_m),
+            )
+            for reading in readings
+        ]
+    spacing = _median_spacing(reading_depths)
+    return VelocityColumn(
+        header_row=band.start,
+        column_index=column,
+        header=header,
+        wave_type=wave_type,
+        depth_kind=depth_kind or None,
+        depth_headers=tuple(headers[at] for at in depth_at),
+        depths_negated=depths_negated,
+        readings=tuple(readings),
+        values=values,
+        out_of_bounds=out_of_bounds,
+        ignored_below=ignored_below,
+        median_spacing_m=spacing,
+        rejection_reason=_rejection_reason(
+            header,
+            depth_kind,
+            spacing,
+            any(
+                _on_a_cone_trace(grid, band.stop, column, other)
+                for other, text in headers.items()
+                if other not in velocity_like and _CONE_TRACE.search(text)
+            ),
+            parameters,
+        ),
+    )
 
 
 NO_SHEET = -1
