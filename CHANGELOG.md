@@ -24,7 +24,14 @@ Changes that alter what the package produces or how it is used.
   for the two, so a workspace extracted by an earlier version is refused,
   for want of the statement of the stage `cpt`, until
   `gex extract --only cpt` is run; the two old statements are left where
-  they are, and nothing reads them. Every message that named one of the
+  they are, and nothing reads them. `gex build-db` no longer checks the
+  supplemental values against the report of the CPT sheets, and so no
+  longer gives the refusal "the CPT supplemental values were made from
+  another report of the CPT sheets": one run of the stage writes both, so
+  they cannot be of different runs. For that reason, do not run a version
+  of `gex` from before this change (`gex extract --only cpt-traces`) on a
+  workspace this version extracted: the build would take its report beside
+  this version's values without a word. Every message that named one of the
   two kinds names `cpt`. The warnings the workbook libraries give while
   they read a file, and the warning on the types of the record index's
   columns, are printed once where they were printed twice.
