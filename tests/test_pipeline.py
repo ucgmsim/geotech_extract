@@ -563,16 +563,13 @@ def test_the_supplemental_values_replace_what_an_earlier_run_left(
     workspace: Workspace,
 ) -> None:
     layout = _one_cpt_record(workspace)
-    pd.DataFrame(
-        {"nzgd_id": [1], "file_name": ["CPT_1_Raw01.csv"], "outcome": ["no_table"]}
-    ).to_csv(layout.cpt_sheets, index=False)
     earlier = layout.supplemental_values.with_name(
         "all_potential_cpt_supplemental_values.csv"
     )
     earlier.parent.mkdir(parents=True)
     earlier.write_text("nzgd_id\n99\n")
 
-    pipeline.extract(workspace, config(), only=["cpt-supplemental"], workers=1)
+    pipeline.extract(workspace, config(), only=_CPT_KINDS, workers=1)
 
     assert sorted(path.name for path in earlier.parent.iterdir()) == [
         "cpt_supplemental_values.csv",
@@ -617,10 +614,10 @@ def test_a_cpt_trace_run_that_stops_leaves_no_report_of_an_earlier_run(
         (trace_dir / "1.parquet").write_bytes(b"a trace of the records reached")
         raise RuntimeError("the stage stopped")
 
-    monkeypatch.setattr("geotech_extract.cpt.run.extract_traces", stop)
+    monkeypatch.setattr(_ONE_PASS, stop)
 
     with pytest.raises(RuntimeError, match="the stage stopped"):
-        pipeline.extract(workspace, config(), only=["cpt-traces"])
+        pipeline.extract(workspace, config(), only=_CPT_KINDS)
 
     assert not layout.cpt_sheets.exists()
     # A build is refused, and so are the supplemental values.
