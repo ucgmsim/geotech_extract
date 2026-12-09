@@ -52,9 +52,9 @@ API_KEY_VALUE = re.compile(
 
 # The tables of the databases of the shape before this one, as a database
 # names them, and the library they were made with. The package cannot make
-# that shape any more, so nothing of it names one. The class of a miner's
-# report (SPTReport) and the tables of the new shape (spt_test, soil_layer,
-# velocity_profile) are other names.
+# that shape any more, so nothing of it names one. The class that a miner's
+# report once had (SPTReport) and the tables of the new shape (spt_test,
+# soil_layer, velocity_profile) are other names.
 OLD_SHAPE_NAMES = (
     "nzgdrecord",
     "cptreport",

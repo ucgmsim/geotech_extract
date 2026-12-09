@@ -1,5 +1,6 @@
 """One result file for each borehole report: written whole, read back the same."""
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -9,11 +10,10 @@ import pandas as pd
 import pytest
 
 from geotech_extract.borehole import ags_miner, increments, miner, pdf_log, results
-from geotech_extract.borehole.report import SPTReport, result_of
 
 
-def _ags_report(record: int = 7) -> SPTReport:
-    """A report as the AGS miner makes it, with a test of each kind."""
+def _ags_report(record: int = 7) -> results.Report:
+    """The result of a report as the AGS miner makes it, with a test of each kind."""
     tests = pd.DataFrame(
         {
             "Depth": ["1.50", "3.00", ""],
@@ -38,24 +38,20 @@ def _ags_report(record: int = 7) -> SPTReport:
             "soil_types": [["SAND"], ["SILT", "MUD", "CLAY"], []],
         }
     )
-    density = pd.DataFrame(
-        {
-            "top_depth_m": [0.0, None],
-            "bottom_depth_m": [1.2, 2.0],
-            "density_description": ["loose", "dense"],
-        }
-    )
-    return SPTReport(
-        borehole_id=record,
-        nzgd_id=record,
+    density = [
+        results.DensityLayer(0.0, 1.2, "loose"),
+        results.DensityLayer(None, 2.0, "dense"),  # ty: ignore[invalid-argument-type]
+    ]
+    return ags_miner._result_of(
+        record,
+        Path(f"/somewhere/{record}/Borehole_{record}_AGS01.ags"),
         efficiency=72.0,
-        extracted_gwl=2.3,
-        extracted_diameter=100.0,
-        extracted_casing_diameter=None,
-        source_file=Path(f"/somewhere/{record}/Borehole_{record}_AGS01.ags"),
-        spt_measurements=tests,
-        soil_measurements=soil,
-        density_measurements=density,
+        groundwater_m=2.3,
+        diameter=100.0,
+        casing_diameter=None,
+        tests=tests,
+        layers=soil,
+        density_layers=density,
     )
 
 
@@ -75,11 +71,6 @@ def _pdf_report(record: int = 9) -> results.Report:
     )
 
 
-def _write(report: Any, kind: str, folder: Path) -> Path:
-    """Write the result of a report of the given kind, as the miners do."""
-    return results.write(result_of(report, kind), folder)
-
-
 def _only(folder: Path, kind: str) -> results.BoreholeResult:
     (result,) = results.read(folder, kind)
     return result
@@ -90,7 +81,7 @@ def test_the_columns_of_a_test_hold_what_the_ags_miner_keeps() -> None:
 
 
 def test_a_result_read_back_is_the_result_written(tmp_path: Path) -> None:
-    path = _write(_ags_report(), "AGS", tmp_path)
+    path = results.write(_ags_report(), tmp_path)
 
     assert path == tmp_path / "ags" / "7.json"
     result = _only(tmp_path, "AGS")
@@ -121,7 +112,7 @@ def test_a_result_read_back_is_the_result_written(tmp_path: Path) -> None:
 
 
 def test_a_depth_of_empty_text_is_read_back_as_not_given(tmp_path: Path) -> None:
-    _write(_ags_report(), "AGS", tmp_path)
+    results.write(_ags_report(), tmp_path)
 
     depths = _only(tmp_path, "AGS").tests["depth_m"].tolist()
     assert depths[:2] == [1.5, 3.0]
@@ -129,7 +120,7 @@ def test_a_depth_of_empty_text_is_read_back_as_not_given(tmp_path: Path) -> None
 
 
 def test_the_layers_of_an_ags_report(tmp_path: Path) -> None:
-    _write(_ags_report(), "AGS", tmp_path)
+    results.write(_ags_report(), tmp_path)
 
     result = _only(tmp_path, "AGS")
     # A layer without a soil type is not a layer of an AGS report, and a
@@ -168,7 +159,7 @@ def test_a_pdf_report_keeps_its_counts_and_every_layer(tmp_path: Path) -> None:
 
 def test_results_come_in_order_of_record_and_by_kind(tmp_path: Path) -> None:
     for record in (10, 9, 100):
-        _write(_ags_report(record), "AGS", tmp_path)
+        results.write(_ags_report(record), tmp_path)
     results.write(_pdf_report(9), tmp_path)
 
     assert [result.record for result in results.read(tmp_path, "AGS")] == [9, 10, 100]
@@ -181,7 +172,7 @@ def test_a_folder_without_results_gives_none(tmp_path: Path) -> None:
 
 def test_a_kind_that_does_not_exist_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="kind"):
-        _write(_ags_report(), "XLS", tmp_path)
+        results.write(dataclasses.replace(_ags_report(), kind="XLS"), tmp_path)
     with pytest.raises(ValueError, match="kind"):
         list(results.read(tmp_path, "XLS"))
 
@@ -195,7 +186,7 @@ def test_a_result_is_written_whole_or_not_at_all(
     monkeypatch.setattr(json, "dump", fail)
 
     with pytest.raises(OSError, match="the disk is full"):
-        _write(_ags_report(), "AGS", tmp_path)
+        results.write(_ags_report(), tmp_path)
 
     assert list(tmp_path.rglob("*.*")) == []
 
@@ -203,10 +194,9 @@ def test_a_result_is_written_whole_or_not_at_all(
 def test_a_second_result_of_a_record_takes_the_place_of_the_first(
     tmp_path: Path,
 ) -> None:
-    _write(_ags_report(), "AGS", tmp_path)
+    results.write(_ags_report(), tmp_path)
     again = _ags_report()
-    again.spt_measurements = again.spt_measurements.iloc[:1]
-    _write(again, "AGS", tmp_path)
+    results.write(dataclasses.replace(again, tests=again.tests[:1]), tmp_path)
 
     assert len(_only(tmp_path, "AGS").tests) == 1
 

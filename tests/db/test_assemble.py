@@ -9,7 +9,6 @@ import pandas as pd
 import pytest
 
 from geotech_extract.borehole import results
-from geotech_extract.borehole.report import SPTReport, result_of
 from geotech_extract.db import assemble, boreholes, schema, shape
 from geotech_extract.db.registry import Reading, Registry, RegistryError
 from geotech_extract.dilatometer import run as dilatometer_stage
@@ -43,28 +42,20 @@ def _trace(file: str, sheet: str, depths: list[float]) -> pd.DataFrame:
     )
 
 
-def _report(record: int, name: str, tests: pd.DataFrame) -> SPTReport:
-    return SPTReport(
-        borehole_id=record,
-        nzgd_id=record,
-        efficiency=72.0,
-        extracted_gwl=2.3,
-        extracted_diameter=None,
-        extracted_casing_diameter=None,
-        source_file=Path(name),
-        spt_measurements=tests,
-        soil_measurements=pd.DataFrame(
-            {"top_depth": [0.0], "bottom_depth": [1.5], "soil_types": [["SAND"]]}
-        ),
-        density_measurements=pd.DataFrame(
-            columns=pd.Index(["top_depth_m", "bottom_depth_m", "density_description"])
-        ),
+def _report(
+    record: int, kind: str, name: str, tests: list[results.SptTest]
+) -> results.Report:
+    return results.Report(
+        record=record,
+        kind=kind,
+        source_file=name,
+        hammer_efficiency_percent=72.0,
+        measured_gwl_m=2.3,
+        borehole_diameter_mm=None,
+        casing_diameter_mm=None,
+        tests=tuple(tests),
+        soil_layers=(results.SoilLayer(0.0, 1.5, ("SAND",)),),
     )
-
-
-def _write(report: SPTReport, kind: str, folder: Path) -> Path:
-    """Write the result of a report of the given kind, as the miners do."""
-    return results.write(result_of(report, kind), folder)
 
 
 class Workspace:
@@ -152,23 +143,14 @@ class Workspace:
                 ["nzgd_id", "file_name", "sheet_name", "quantity", "value", "kind", "label", "written", "row", "column", "note"]
             ),
         ).to_csv(self.inputs.findings, index=False)  # fmt: skip
-        tests = pd.DataFrame({"Depth": [1.5, 3.0], "N": [12.0, 50.0]})
-        _write(
-            _report(BOREHOLE, "Borehole_8.pdf", tests),
-            "PDF",
+        tests = [results.SptTest(1.5, "12"), results.SptTest(3.0, "50")]
+        results.write(
+            _report(BOREHOLE, "PDF", "Borehole_8.pdf", tests),
             self.inputs.borehole_results,
         )
-        ags = pd.DataFrame(
-            {
-                "Depth": ["1.5"],
-                "ISPT_MAIN": ["12"],
-                "ISPT_NVAL": ["12"],
-                "ISPT_REP": [""],
-            }
-        )
-        _write(
-            _report(BOREHOLE, "Borehole_8.ags", ags),
-            "AGS",
+        ags = [results.SptTest(1.5, "12", nval="12")]
+        results.write(
+            _report(BOREHOLE, "AGS", "Borehole_8.ags", ags),
             self.inputs.borehole_results,
         )
         pd.DataFrame(

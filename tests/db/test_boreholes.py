@@ -1,14 +1,13 @@
 """Boreholes go from the result files of the borehole stage into the new shape."""
 
 import sqlite3
+from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 
-import pandas as pd
 import pytest
 
 from geotech_extract.borehole import ags_miner, increments, miner, results
-from geotech_extract.borehole.report import SPTReport, result_of
 from geotech_extract.config import load_defaults
 from geotech_extract.db import boreholes, schema, shape
 from geotech_extract.db.records import RecordRef
@@ -22,49 +21,37 @@ BUILD = schema.BuildInfo(
 )
 RECORD = 7
 RECORDS = {RECORD: RecordRef(10_000_001, ("nzgd", "7", "2019-03-01T00:00:00Z"))}
-NO_DENSITY = pd.DataFrame(
-    columns=pd.Index(["top_depth_m", "bottom_depth_m", "density_description"])
-)
 
 
 def _report(
-    tests: pd.DataFrame,
-    soil: pd.DataFrame | None = None,
-    density: pd.DataFrame | None = None,
+    kind: str,
+    tests: Sequence[results.SptTest] = (),
+    soil: Sequence[results.SoilLayer] = (),
+    density: Sequence[results.DensityLayer] = (),
     name: str = "Borehole_7_AGS01.ags",
     efficiency: float | None = None,
-) -> SPTReport:
-    return SPTReport(
-        borehole_id=RECORD,
-        nzgd_id=RECORD,
-        efficiency=efficiency,
-        extracted_gwl=2.3,
-        extracted_diameter=100.0,
-        extracted_casing_diameter=150.0,
-        source_file=Path(name),
-        spt_measurements=tests,
-        soil_measurements=pd.DataFrame({"top_depth": [], "soil_types": []})
-        if soil is None
-        else soil,
-        density_measurements=NO_DENSITY if density is None else density,
+    record: int = RECORD,
+) -> results.Report:
+    return results.Report(
+        record=record,
+        kind=kind,
+        source_file=name,
+        hammer_efficiency_percent=efficiency,
+        measured_gwl_m=2.3,
+        borehole_diameter_mm=100.0,
+        casing_diameter_mm=150.0,
+        tests=tuple(tests),
+        soil_layers=tuple(soil),
+        density_layers=tuple(density),
     )
 
 
-def _ags_tests(**columns: list) -> pd.DataFrame:
-    """The table of tests of an AGS report, with what is not given left empty."""
-    length = len(columns["Depth"])
-    names = (
-        "Depth", "ISPT_MAIN", "ISPT_NVAL", "ISPT_REP", "main_as_written",
-        "nval_as_written", "reported_as_written", "increment_blows",
-        "increment_penetrations_mm", "main_drive_blows", "main_drive_penetration_mm",
-        "outcome", "energy_ratio_percent",
-    )  # fmt: skip
-    return pd.DataFrame({name: columns.get(name, [None] * length) for name in names})
-
-
-def _write(report: SPTReport, kind: str, folder: Path) -> Path:
-    """Write the result of a report of the given kind, as the miners do."""
-    return results.write(result_of(report, kind), folder)
+def _tests(**columns: list) -> list[results.SptTest]:
+    """The tests of a result, column by column, with what is not given left empty."""
+    return [
+        results.SptTest(**dict(zip(columns, cells, strict=True)))
+        for cells in zip(*columns.values(), strict=True)
+    ]
 
 
 class Workspace:
@@ -97,20 +84,20 @@ def workspace(tmp_path: Path) -> Workspace:
 
 
 def test_each_result_is_one_borehole_reading(workspace: Workspace) -> None:
-    _write(
+    results.write(
         _report(
-            _ags_tests(Depth=["1.5"], ISPT_MAIN=["12"], ISPT_NVAL=["12"]),
+            "AGS",
+            _tests(depth_m=[1.5], main=["12"], nval=["12"]),
             efficiency=72.0,
         ),
-        "AGS",
         workspace.results,
     )
-    _write(
+    results.write(
         _report(
-            pd.DataFrame({"Depth": [1.5], "N": [12.0]}),
+            "PDF",
+            _tests(depth_m=[1.5], main=["12"]),
             name="Borehole_7_Rep01.pdf; Borehole_7_Rep02.pdf",
         ),
-        "PDF",
         workspace.results,
     )
 
@@ -138,13 +125,14 @@ def test_each_result_is_one_borehole_reading(workspace: Workspace) -> None:
 def test_the_tests_carry_the_reconciled_count_and_the_files_own_words(
     workspace: Workspace,
 ) -> None:
-    _write(
+    results.write(
         _report(
-            _ags_tests(
-                Depth=["3.00", "1.50", "4.50"],
-                ISPT_MAIN=["28", "7", ""],
-                ISPT_NVAL=["28", "", "50"],
-                ISPT_REP=["", "", "N=50+"],
+            "AGS",
+            _tests(
+                depth_m=[3.0, 1.5, 4.5],
+                main=["28", "7", None],
+                nval=["28", None, "50"],
+                reported=[None, None, "N=50+"],
                 main_as_written=["4", "4", "0"],
                 nval_as_written=["28", None, "50"],
                 reported_as_written=[None, None, "N=50+"],
@@ -155,9 +143,8 @@ def test_the_tests_carry_the_reconciled_count_and_the_files_own_words(
                     increments.COMPLETE,
                     increments.NO_MAIN_DRIVE,
                 ],
-            )
+            ),
         ),
-        "AGS",
         workspace.results,
     )
 
@@ -178,16 +165,17 @@ def test_the_tests_carry_the_reconciled_count_and_the_files_own_words(
 def test_text_in_a_total_is_kept_as_written_and_is_no_number(
     workspace: Workspace,
 ) -> None:
-    _write(
+    results.write(
         _report(
-            _ags_tests(
-                Depth=["1.5"],
-                ISPT_NVAL=["50+"],
+            "AGS",
+            _tests(
+                depth_m=[1.5],
+                main=[None],
+                nval=["50+"],
                 nval_as_written=["50+"],
                 reported_as_written=["50+"],
-            )
+            ),
         ),
-        "AGS",
         workspace.results,
     )
 
@@ -202,9 +190,8 @@ def test_text_in_a_total_is_kept_as_written_and_is_no_number(
 def test_the_count_of_a_pdf_is_its_n_value_and_what_it_writes(
     workspace: Workspace,
 ) -> None:
-    _write(
-        _report(pd.DataFrame({"Depth": [1.5], "N": [23.0]}), name="log.pdf"),
-        "PDF",
+    results.write(
+        _report("PDF", _tests(depth_m=[1.5], main=["23"]), name="log.pdf"),
         workspace.results,
     )
 
@@ -834,9 +821,8 @@ def test_a_test_written_twice_with_two_energy_ratios_is_stored_twice(
 
 
 def test_a_test_without_a_depth_is_left_out_and_counted(workspace: Workspace) -> None:
-    _write(
-        _report(_ags_tests(Depth=["1.5", ""], ISPT_MAIN=["12", "9"])),
-        "AGS",
+    results.write(
+        _report("AGS", _tests(depth_m=[1.5, None], main=["12", "9"])),
         workspace.results,
     )
 
@@ -875,27 +861,17 @@ def test_the_layers_of_a_borehole_are_numbered_from_1_downward_by_depth(
     # each number is; each layer its own term, and the third layer two.
     soil_types = ["SAND", "SILT", "CLAY", "GRAVEL", "PEAT", "ASH", "TOPSOIL"]
     terms = ["loose", "soft", "firm", "stiff", "dense", "hard", "open"]
-    soil = pd.DataFrame(
-        {
-            "top_depth": tops,
-            "bottom_depth": bottoms,
-            "soil_types": [[name] for name in soil_types[: len(tops)]],
-        }
-    )
+    soil = [
+        results.SoilLayer(float(top), float(bottom) if bottom else None, (name,))
+        for top, bottom, name in zip(tops, bottoms, soil_types, strict=False)
+    ]
     density_rows = [
         (float(top), float(bottom) if bottom else None, term)
         for top, bottom, term in zip(tops, bottoms, terms, strict=False)
     ]
     density_rows.insert(3, (*density_rows[2][:2], "very stiff"))
-    density = pd.DataFrame(
-        density_rows,
-        columns=pd.Index(["top_depth_m", "bottom_depth_m", "density_description"]),
-    )
-    _write(
-        _report(_ags_tests(Depth=[]), soil=soil, density=density),
-        "AGS",
-        workspace.results,
-    )
+    density = [results.DensityLayer(*row) for row in density_rows]
+    results.write(_report("AGS", soil=soil, density=density), workspace.results)
 
     connection, _ = workspace.load()
 
@@ -927,25 +903,13 @@ def test_the_layers_of_a_borehole_are_numbered_from_1_downward_by_depth(
 def test_a_layer_with_two_soil_types_has_two_rows_of_types(
     workspace: Workspace,
 ) -> None:
-    soil = pd.DataFrame(
-        {
-            "top_depth": ["0.0", "1.2", "2.0"],
-            "bottom_depth": ["1.2", "2.0", ""],
-            "soil_types": [["SAND"], ["SILT", "CLAY", "SILT"], ["GRAVEL"]],
-        }
-    )
-    density = pd.DataFrame(
-        {
-            "top_depth_m": [0.0],
-            "bottom_depth_m": [1.2],
-            "density_description": ["loose"],
-        }
-    )
-    _write(
-        _report(_ags_tests(Depth=[]), soil=soil, density=density),
-        "AGS",
-        workspace.results,
-    )
+    soil = [
+        results.SoilLayer(0.0, 1.2, ("SAND",)),
+        results.SoilLayer(1.2, 2.0, ("CLAY", "SILT")),
+        results.SoilLayer(2.0, None, ("GRAVEL",)),
+    ]
+    density = [results.DensityLayer(0.0, 1.2, "loose")]
+    results.write(_report("AGS", soil=soil, density=density), workspace.results)
 
     connection, _ = workspace.load()
 
@@ -968,16 +932,16 @@ def test_a_layer_with_two_soil_types_has_two_rows_of_types(
 def test_the_holes_efficiency_is_empty_where_its_tests_give_two(
     workspace: Workspace,
 ) -> None:
-    _write(
+    results.write(
         _report(
-            _ags_tests(
-                Depth=["1.5", "3.0"],
-                ISPT_MAIN=["12", "14"],
+            "AGS",
+            _tests(
+                depth_m=[1.5, 3.0],
+                main=["12", "14"],
                 energy_ratio_percent=[72.0, 81.0],
             ),
             efficiency=72.0,
         ),
-        "AGS",
         workspace.results,
     )
 
@@ -992,14 +956,12 @@ def test_the_holes_efficiency_is_empty_where_its_tests_give_two(
 
 
 def test_two_builds_give_a_reading_the_same_id(workspace: Workspace) -> None:
-    tests = pd.DataFrame({"Depth": [1.5], "N": [12.0]})
-    _write(_report(tests, name="Borehole_7_Rep01.pdf"), "PDF", workspace.results)
+    tests = _tests(depth_m=[1.5], main=["12"])
+    results.write(_report("PDF", tests, name="Borehole_7_Rep01.pdf"), workspace.results)
     _, first = workspace.load("b1")
     # The source renames the PDF, and an AGS file arrives.
-    _write(_report(tests, name="BH_7_396417.pdf"), "PDF", workspace.results)
-    _write(
-        _report(_ags_tests(Depth=["1.5"], ISPT_MAIN=["12"])), "AGS", workspace.results
-    )
+    results.write(_report("PDF", tests, name="BH_7_396417.pdf"), workspace.results)
+    results.write(_report("AGS", tests), workspace.results)
     _, second = workspace.load("b2")
 
     assert second.ids[(RECORD, "PDF")] == first.ids[(RECORD, "PDF")] == 30_000_001
@@ -1009,9 +971,8 @@ def test_two_builds_give_a_reading_the_same_id(workspace: Workspace) -> None:
 def test_a_result_of_a_record_that_is_not_known_stops_the_load(
     workspace: Workspace,
 ) -> None:
-    report = _report(pd.DataFrame({"Depth": [1.5], "N": [12.0]}))
-    report.nzgd_id = 8
-    _write(report, "PDF", workspace.results)
+    report = _report("PDF", _tests(depth_m=[1.5], main=["12"]), record=8)
+    results.write(report, workspace.results)
 
     with pytest.raises(InputError, match="8"):
         workspace.load()
