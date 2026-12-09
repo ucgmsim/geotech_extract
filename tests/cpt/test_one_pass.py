@@ -68,6 +68,37 @@ def _same_files(one: Path, other: Path) -> None:
         assert (one / name).read_bytes() == (other / name).read_bytes(), name
 
 
+def test_a_file_is_read_once_and_its_sheets_or_its_error_given_each_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good, bad = tmp_path / "CPT_1_Raw01.csv", tmp_path / "CPT_1_Raw02.xlsx"
+    good.write_text(synthetic.trace_csv("qc (MPa)", synthetic.cone_resistances(1.0)))
+    bad.write_bytes(b"PK\x03\x04 broken")
+    usual = grids.read_sheets
+    asked: Counter[str] = Counter()
+
+    def counted(path: Path) -> list[grids.Sheet]:
+        asked[path.name] += 1
+        return usual(path)
+
+    monkeypatch.setattr(grids, "read_sheets", counted)
+    read_once = one_pass._ReadOnce()
+
+    first = read_once(good)
+    raised = []
+    for _ in range(2):
+        with pytest.raises(grids.NotReadError) as error:
+            read_once(bad)
+        raised.append(error.value)
+
+    # The very sheets, and the very error, again.
+    assert read_once(good) is first
+    assert repr(first) == repr(usual(good))
+    assert raised[0] is raised[1]
+    assert raised[0].category == "unreadable_file"
+    assert asked == {good.name: 1, bad.name: 1}
+
+
 def test_a_record_read_once_gives_what_the_two_readers_give_apart(
     records: list[Path], tmp_path: Path
 ) -> None:
