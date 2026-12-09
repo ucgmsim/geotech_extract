@@ -495,6 +495,22 @@ def test_each_command_runs_its_step_on_the_locked_workspace(
     assert calls == [(ws, load_config(ws.config_path), options)]
 
 
+@pytest.mark.parametrize("kind", pipeline.EXTRACT_KINDS)
+def test_extract_accepts_each_kind_of_extraction_as_it_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    ws = ready_workspace(tmp_path)
+    given = []
+    monkeypatch.setattr(
+        pipeline, "extract", lambda *args, **options: given.append(options["only"])
+    )
+
+    result = runner.invoke(app, ["extract", str(ws.root), "--only", kind])
+
+    assert result.exit_code == 0, result.output
+    assert given == [[kind]]
+
+
 def test_extract_refuses_an_unknown_kind(tmp_path: Path) -> None:
     ws = ready_workspace(tmp_path)
 
