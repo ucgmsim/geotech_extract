@@ -220,7 +220,7 @@ def _ags_report_of_every_kind_of_cell() -> results.Report:
             "ISPT_ERAT": ["72", pd.NA, pd.NA, "81.5"],
             "main_as_written": ["16", "7", None, "0"],
             "nval_as_written": ["16", None, None, "50"],
-            "reported_as_written": ["N=16", None, None, "N=50/75"],
+            "reported_as_written": ["N=16\u00b0", None, None, "N=50/75"],
             "increment_blows": ["2,2,3,4,4,5", None, None, "8,50"],
             "increment_penetrations_mm": ["75,75,75,75,75,75", None, None, "75,75"],
             "main_drive_blows": pd.Series([16, None, None, 50], dtype=object),
@@ -257,7 +257,8 @@ def _ags_report_of_every_kind_of_cell() -> results.Report:
             strict=True,
         )
     ]
-    # The stage gives a record its id as the index holds it: numpy's integer.
+    # The stage gives Python ints; a numpy integer is a defence, in case a
+    # caller other than the stage gives one.
     record = np.int64(7)
     return ags_miner._result_of(
         record,  # ty: ignore[invalid-argument-type]
@@ -281,7 +282,8 @@ def _test_row(depth: float | None, main: str | None, **cells: Any) -> dict[str, 
 def test_the_result_of_an_ags_report_is_written_as_it_was(tmp_path: Path) -> None:
     path = results.write(_ags_report_of_every_kind_of_cell(), tmp_path)
 
-    # Every byte: the order of the keys, how a number is written, the text
+    # Every byte: a character that is not ASCII (in a reported value) written
+    # as it is, not as an escape, the order of the keys, how a number is written, the text
     # of a cell without the spaces around it, an empty cell as none, a
     # number that is not finite as none; of the layers, those in which a
     # type was read, the known types in alphabetical order; of the terms of
@@ -304,7 +306,7 @@ def test_the_result_of_an_ags_report_is_written_as_it_was(tmp_path: Path) -> Non
                     reported="N=16",
                     main_as_written="16",
                     nval_as_written="16",
-                    reported_as_written="N=16",
+                    reported_as_written="N=16\u00b0",
                     increment_blows="2,2,3,4,4,5",
                     increment_penetrations_mm="75,75,75,75,75,75",
                     main_drive_blows=16,
