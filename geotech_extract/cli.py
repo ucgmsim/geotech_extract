@@ -161,7 +161,7 @@ def init(
 
 ExtractKind = enum.StrEnum(
     "ExtractKind",
-    {kind.replace("-", "_"): kind for kind in pipeline.EXTRACT_KINDS},
+    {kind: kind for kind in pipeline.EXTRACT_KINDS},
 )
 """The kinds of extraction that ``gex extract --only`` accepts: those of
 :data:`pipeline.EXTRACT_KINDS`, in their order."""
