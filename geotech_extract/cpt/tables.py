@@ -463,9 +463,11 @@ def _named_columns(
 
     A cell of a row above names its column where the row of names holds
     nothing there and no column yet has its quantity: "Depth" over an empty
-    cell of the row that holds "qc", "fs" and "u2". The rows above are read
-    upwards, at most ``_ROWS_ABOVE`` of them, up to the first that holds no
-    text.
+    cell of the row that holds "qc", "fs" and "u2". A number in the row of
+    names is not text: it leaves the cell above free to name. A column that
+    a row nearer the names has named is not named again by a farther row.
+    The rows above are read upwards, at most ``_ROWS_ABOVE`` of them, up to
+    the first that holds no text.
 
     Parameters
     ----------
@@ -509,8 +511,11 @@ class _UnitsBelow(NamedTuple):
     Attributes
     ----------
     first_data_row : int or None
-        The first row that holds a depth; None if none stands near enough
-        under the names.
+        The first row that holds a depth, even one that could be a row of
+        names (the depth is looked for before the row is taken for names);
+        None if none stands near enough under the names, or if a row that
+        could be a row of names, below those that stand together, comes
+        before any depth.
     unit_of_column : dict[int, HeaderCell]
         For a column, the first cell under the names in it that states a
         unit alone.
@@ -637,7 +642,8 @@ def _scan_data_rows(grid: Grid, first: int, depth_columns: Sequence[int]) -> _Da
     A row with a depth (see :func:`_depth_in`) is taken while the table goes
     on, whether or not its depth rises. A row without a depth ends the table
     if it is blank or if a column named for the depth holds something in it
-    (words); any other is passed over, and the table goes on.
+    (words, or any other cell that is not empty, a number that is not finite
+    among them); any other is passed over, and the table goes on.
 
     After its end, each row without a depth lengthens the break, and the
     next row with a depth goes on from the last depth taken (after a row of
