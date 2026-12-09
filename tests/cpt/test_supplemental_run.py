@@ -371,6 +371,98 @@ def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_value
     ]
 
 
+def test_the_ends_of_the_traces_are_read_from_the_report_of_the_sheets(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "cpt_sheets.csv"
+    report.write_text(
+        "nzgd_id,file_name,sheet_name,outcome,depth_to_m\n"
+        "1,a.csv,0,trace,9.4\n"
+        "1,b.xlsx,CPT_01,trace,0.0\n"
+        "1,b.xlsx,CPT_02,no trace,3.1\n"
+        "1,b.xlsx,CPT_03,trace,-0.0\n"
+        "1,b.xlsx,CPT_04,trace,\n"
+        "2,c.ags,0,not used,\n"
+        "2,d.csv,0,trace,1e-05\n"
+        "3,e.csv,0,trace,\n"
+        # A row cut short has no depth at all.
+        "4,f.csv,0,trace\n",
+        encoding="utf-8",
+    )
+
+    ends = supplemental_run._traces(report)
+
+    # Every file that gave a trace, also one whose end is not given; a depth
+    # of 0 is an end like any other, written as it was (-0.0 told by its repr).
+    assert repr(ends) == repr(
+        {
+            "1": {"a.csv": [9.4], "b.xlsx": [0.0, -0.0]},
+            "2": {"d.csv": [1e-05]},
+            "3": {"e.csv": []},
+            "4": {"f.csv": []},
+        }
+    )
+
+
+_MADE_UP_UNREAD = {
+    "1": [
+        ("1", "a.csv[0]", "Water level", "Dip 1.5 m"),
+        ("1", "a.csv[0]", "Water  LEVEL", "dip 2,5 m"),
+        ("1", "b.csv[0]", "", "Groundwater at:"),
+        ("1", "b.csv[0]", "", "x" * 200),
+    ],
+    "2": [("2", "a.csv[0]", "", " GROUNDWATER   at: ")],
+    "3": [("3", "c.xlsx[CPT_01]", "", "Groundwater at:")],
+    "4": [("4", "d.csv[0]", "", "Groundwater at:")],
+    "5": [("5", "e.csv[0]", "", "Groundwater at:")],
+}
+
+
+def _made_up_read(job: tuple[Path, object]) -> dict:
+    """Stand in for the reader of a record: give made-up cells not understood."""
+    record_id = job[0].name
+    return {
+        "values": [],
+        "findings": [],
+        "record": {"nzgd_id": record_id},
+        "unread": _MADE_UP_UNREAD[record_id],
+    }
+
+
+def test_the_cells_not_understood_are_counted_by_kind_records_and_examples(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    for record_id in _MADE_UP_UNREAD:
+        (source / record_id).mkdir(parents=True)
+    synthetic.write_index(
+        tmp_path / "index.csv", dict.fromkeys(map(int, _MADE_UP_UNREAD), "SCP")
+    )
+    monkeypatch.setattr(supplemental_run, "_read_job", _made_up_read)
+
+    _run(source, tmp_path / "out", [])
+
+    values = tmp_path / "out" / "values"
+    assert [row["nzgd_id"] for row in _read(values / "supplemental_values.csv")] == [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+    ]
+    # A kind is its label and text compared, with numbers as "#" and cut at
+    # 160 characters; the records that hold most come first, then by kind;
+    # a record is counted once however many of its cells are of the kind,
+    # and named once among the first three examples.
+    assert [
+        list(row.values()) for row in _read(values / "supplemental_unread.csv")
+    ] == [
+        ["5", "5", "", "groundwater at:", "1:b.csv[0] 2:a.csv[0] 3:c.xlsx[CPT_01]"],
+        ["1", "1", "", "x" * 160, "1:b.csv[0]"],
+        ["1", "2", "water level", "dip # m", "1:a.csv[0]"],
+    ]
+
+
 def _mark_the_job(job: tuple[Path, object]) -> dict:
     """Stand in for the reader of a record: leave a mark beside the source."""
     marks = job[0].parent.parent / "marks"
