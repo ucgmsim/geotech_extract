@@ -64,9 +64,6 @@ class _Stage:
     settings : tuple[str, ...]
         The sections of ``config.parameters`` it is run with, which its
         statement states.
-    read : tuple[str, ...]
-        The results of an earlier stage that it reads, which its statement
-        states by their SHA-256.
     """
 
     kind: str
@@ -77,7 +74,6 @@ class _Stage:
     owed: str = "gex extract"
     left_part_written: tuple[str, ...] = ()
     settings: tuple[str, ...] = ()
-    read: tuple[str, ...] = ()
 
 
 _STAGES = (
@@ -856,10 +852,9 @@ def extract(
     left in the workspace. When it ends it states what its results were
     made from (:meth:`Layout.statement`, :mod:`geotech_extract.statements`):
     the record index, the state of the source where it is a sync's mirror,
-    its settings, the code, and the results of an earlier kind it read. A
-    kind that stops leaves no statement. The CPT stage extracts the traces
-    and reads the values beside them in one pass, which reads each file of a
-    record once.
+    its settings, and the code. A kind that stops leaves no statement. The
+    CPT stage extracts the traces and reads the values beside them in one
+    pass, which reads each file of a record once.
 
     Parameters
     ----------
@@ -1029,11 +1024,7 @@ def _stating(
         began, or the store of a sync cannot be read.
     """
     stage = _STAGE[kind]
-    begun = statements.begin(
-        layout.record_index,
-        syncs,
-        {name: getattr(layout, name) for name in stage.read},
-    )
+    begun = statements.begin(layout.record_index, syncs)
     yield
     statements.end(
         begun,
@@ -1066,8 +1057,7 @@ def _extract_command(kinds: Collection[str]) -> str:
     Parameters
     ----------
     kinds : Collection[str]
-        The kinds owed. The supplemental values are owed with the CPT
-        traces: they are made from the report of the traces.
+        The kinds owed.
 
     Returns
     -------
@@ -1075,7 +1065,7 @@ def _extract_command(kinds: Collection[str]) -> str:
         ``gex extract`` where every kind is owed, else ``gex extract`` with
         an ``--only`` for each, in the order the kinds run.
     """
-    owed = {*kinds, *(("cpt-supplemental",) if "cpt-traces" in kinds else ())}
+    owed = set(kinds)
     if owed >= set(EXTRACT_KINDS):
         return "gex extract"
     return " ".join(
@@ -1258,9 +1248,8 @@ def _made_together(
     every stage-level cause, the first in words and the others after it,
     with one command that cures them all: a stage has no statement (it did
     not end, or an earlier version ran it); it read another record index
-    than the one there; the supplemental values read another report of the
-    CPT sheets than the one there; a stage was run with other settings than
-    the configuration's now (named by their keys, never their values).
+    than the one there; a stage was run with other settings than the
+    configuration's now (named by their keys, never their values).
 
     Parameters
     ----------
@@ -1282,8 +1271,6 @@ def _made_together(
     PipelineError
         If the results were not made together.
     """
-    from geotech_extract.fileio import sha256_file
-
     layout = Layout(workspace)
     of_the_index, index_sha256 = _the_index_stated(layout)
     _refuse_a_raster_the_index_did_not_sample(of_the_index, rasters)
@@ -1355,28 +1342,6 @@ def _made_together(
                 ),
                 "`",
                 f"{named}, extracted from another record index than the one at {index}",
-            )
-        )
-    # The supplemental values read where each trace ends, and which files
-    # gave one: of another report, they may hold a value the rules refuse.
-    supplemental = of_the_stages.get("cpt-supplemental")
-    report = layout.cpt_sheets
-    if supplemental is not None and supplemental.get(
-        "cpt_sheets_sha256"
-    ) != sha256_file(report):
-        owed.append(
-            (
-                ["cpt-supplemental"],
-                (
-                    "the CPT supplemental values were made from another report of"
-                    f" the CPT sheets than the one at {report} (the CPT traces were"
-                    " extracted again since): run `"
-                ),
-                "`",
-                (
-                    "the CPT supplemental values, made from another report of the"
-                    f" CPT sheets than the one at {report}"
-                ),
             )
         )
     changed = {

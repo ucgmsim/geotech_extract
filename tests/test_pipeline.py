@@ -1390,11 +1390,7 @@ def _state(layout: Layout, settings: RunConfig | None = None) -> None:
     _index_stated(layout)
     for stage in pipeline._STAGES:
         statements.end(
-            statements.begin(
-                layout.record_index,
-                [],
-                {name: getattr(layout, name) for name in stage.read},
-            ),
+            statements.begin(layout.record_index, []),
             layout.record_index,
             layout.statement(stage.kind),
             stage.kind,

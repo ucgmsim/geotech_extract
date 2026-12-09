@@ -209,20 +209,14 @@ class Begun:
         The SHA-256 of the record index.
     source : list[dict[str, Any]]
         The state of the source (:func:`source_state`).
-    read : dict[str, str]
-        The SHA-256 of each result of an earlier stage that it reads, by
-        the key it is stated under.
     """
 
     started_at: str
     record_index_sha256: str
     source: list[dict[str, Any]]
-    read: dict[str, str]
 
 
-def begin(
-    index: Path, syncs: Sequence[SourceLayout], read: Mapping[str, Path]
-) -> Begun:
+def begin(index: Path, syncs: Sequence[SourceLayout]) -> Begun:
     """Take what a stage reads, as it begins.
 
     Parameters
@@ -231,20 +225,16 @@ def begin(
         The record index.
     syncs : Sequence[SourceLayout]
         The syncs whose mirror the stage reads.
-    read : Mapping[str, Path]
-        Each result of an earlier stage that it reads, by the name it is
-        stated under (``<name>_sha256``).
 
     Returns
     -------
     Begun
-        The time, and the hash of the index and of each result read.
+        The time, the hash of the index and the state of the source.
     """
     return Begun(
         started_at=provenance.utc_now(),
         record_index_sha256=sha256_file(index),
         source=source_state(syncs),
-        read={f"{name}_sha256": sha256_file(path) for name, path in read.items()},
     )
 
 
@@ -293,7 +283,6 @@ def end(
             "parameters": dict(parameters),
             "package_version": made.package_version,
             "git_commit": made.git_commit,
-            **begun.read,
         },
     )
 
