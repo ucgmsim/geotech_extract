@@ -422,44 +422,13 @@ def _table_under(
     )
     if below.first_data_row is None:
         return NoTable(NO_DATA, names_row, refusal_header)
-    first = below.first_data_row
-    unit_of_column, unit_of_quantity = below.unit_of_column, below.unit_of_quantity
     header_rows += below.unit_rows
-    data_rows, breaks, left_below = _scan_data_rows(grid, first, depth_columns)
-
-    def column(index: int, cell: HeaderCell) -> Column:
-        stated = cell if cell.unit else unit_of_quantity.get(cell.quantity or "")
-        if stated is None:
-            below_it = unit_of_column.get(index)
-            if (
-                below_it is not None
-                and names.kind_of(below_it.unit) == names.KIND_OF[cell.quantity or ""]
-            ):
-                stated = below_it
-        return Column(
-            cell.quantity or "",
-            index,
-            cell.name or "",
-            cell.text,
-            None if stated is None else stated.unit,
-            None if stated is None else stated.factor,
-        )
-
-    usable: list[Column] = []
-    empty: list[HeaderCell] = []
-    unchanging = False
-    for index, cell in sorted(named.items()):
-        held = [number(cell_at(grid[row], index)) for row in data_rows]
-        numbers_held = [value for value in held if value is not None]
-        # A depth is a column that changes: one that holds the same number
-        # on every row is something else with a name like a depth's.
-        enough = len(set(numbers_held) if cell.quantity == "depth" else numbers_held)
-        if enough > rules.min_numbers:
-            usable.append(column(index, cell))
-        else:
-            empty.append(cell)
-            unchanging = unchanging or len(numbers_held) > rules.min_numbers
-
+    data_rows, breaks, left_below = _scan_data_rows(
+        grid, below.first_data_row, depth_columns
+    )
+    usable, empty, unchanging = _usable_columns(
+        grid, named, data_rows, below, rules.min_numbers
+    )
     chosen = _listed_columns(usable, rules)
     listed = chosen is not None
     if chosen is None:
@@ -752,6 +721,96 @@ def _scan_data_rows(grid: Grid, first: int, depth_columns: Sequence[int]) -> _Da
         last = depth
         data_rows.append(index)
     return _DataRows(data_rows, breaks, left_below)
+
+
+def _usable_columns(
+    grid: Grid,
+    named: Mapping[int, HeaderCell],
+    data_rows: Sequence[int],
+    below: _UnitsBelow,
+    min_numbers: int,
+) -> tuple[list[Column], list[HeaderCell], bool]:
+    """Tell the named columns that hold enough numbers from those that do not.
+
+    A column must hold more than ``min_numbers`` numbers on the rows of the
+    table. A depth must hold more than that many different numbers: a depth
+    is a column that changes, and one that holds the same number on every
+    row is something else with a name like a depth's.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    named : Mapping[int, HeaderCell]
+        The cell that names each column, by the place of the column.
+    data_rows : Sequence[int]
+        The rows of the table.
+    below : _UnitsBelow
+        What the rows under the names say.
+    min_numbers : int
+        The most numbers that are too few.
+
+    Returns
+    -------
+    tuple[list[Column], list[HeaderCell], bool]
+        The columns that hold enough, from the left, each with the unit
+        stated for it; the cells that name the others, from the left; and
+        whether one of the others holds more than ``min_numbers`` numbers,
+        too few of them different.
+    """
+    usable: list[Column] = []
+    empty: list[HeaderCell] = []
+    unchanging = False
+    for index, cell in sorted(named.items()):
+        held = [number(cell_at(grid[row], index)) for row in data_rows]
+        numbers_held = [value for value in held if value is not None]
+        enough = len(set(numbers_held) if cell.quantity == "depth" else numbers_held)
+        if enough > min_numbers:
+            usable.append(_column(index, cell, below))
+        else:
+            empty.append(cell)
+            unchanging = unchanging or len(numbers_held) > min_numbers
+    return usable, empty, unchanging
+
+
+def _column(index: int, cell: HeaderCell, below: _UnitsBelow) -> Column:
+    """Make a named column of a table, with the unit stated for it.
+
+    The unit is the one in the cell that names the column; else the first
+    stated with the column's quantity under the names; else the first
+    stated alone under the names in the column, if it is a unit of the
+    quantity's kind (a length or a pressure); else none.
+
+    Parameters
+    ----------
+    index : int
+        The place of the column in the grid.
+    cell : HeaderCell
+        The cell that names it.
+    below : _UnitsBelow
+        What the rows under the names say.
+
+    Returns
+    -------
+    Column
+        The column.
+    """
+    stated = cell if cell.unit else below.unit_of_quantity.get(cell.quantity or "")
+    if stated is None:
+        below_it = below.unit_of_column.get(index)
+        if (
+            below_it is not None
+            and names.kind_of(below_it.unit) == names.KIND_OF[cell.quantity or ""]
+        ):
+            stated = below_it
+    return Column(
+        cell.quantity or "",
+        index,
+        cell.name or "",
+        cell.text,
+        None if stated is None else stated.unit,
+        None if stated is None else stated.factor,
+    )
 
 
 def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column] | None:
