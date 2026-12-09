@@ -221,3 +221,155 @@ def write_xlsx_record(
     folder.mkdir(parents=True)
     workbook.save(folder / f"CPT_{record_id}_Raw01.xlsx")
     return folder
+
+
+def _workbook(path: Path, sheets: Mapping[str, Sequence[Sequence[object]]]) -> None:
+    """Write a workbook of named sheets, each of the rows given."""
+    workbook = openpyxl.Workbook()
+    for number, (title, rows) in enumerate(sheets.items()):
+        sheet = workbook.active if number == 0 else workbook.create_sheet()
+        sheet.title = title
+        for row in rows:
+            sheet.append(list(row))
+    workbook.save(path)
+
+
+BOREHOLE = 20
+"""The record of :func:`write_records_of_every_kind` that is not a CPT."""
+
+
+def write_records_of_every_kind(source_dir: Path) -> dict[int, str]:
+    """Write CPT records of each kind of file both CPT stages read, and their types.
+
+    Each workbook and text file is read by both stages: values above a
+    trace, a workbook beside a logger's file with decimal commas and a file
+    of values alone, a logger's pairs, columns aligned by spaces, a workbook
+    that cannot be read, worksheets of one name once their hyphens are
+    underscores, the workbook of a dilatometer test, a logger's pairs under
+    a header of the workbook's own, a logger's own file. An AGS file gives
+    the trace of a record whose other file gives none, and is not used
+    beside one that does. A file named for a record known to be unusable is
+    read by the stage of the values alone. One record holds only a report,
+    one nothing, and one is a borehole's.
+
+    Returns
+    -------
+    dict[int, str]
+        The type of each record, as the index gives it.
+    """
+    qc = cone_resistances(1.0)
+    write_record(
+        source_dir,
+        1,
+        trace_csv(
+            "qc (MPa)",
+            qc,
+            preamble=[
+                "Water level,-1.2",
+                "Predrill,0.5",
+                "Alpha Factor,0.81",
+                "Remarks,Refusal (AF)",
+                "Groundwater at:,7",
+            ],
+        ),
+    )
+    two = write_xlsx_record(
+        source_dir, 2, qc, preamble=[("Predrill", 0.9), ("Water level", -2.1)]
+    )
+    (two / "CPT_2_Raw02.txt").write_text(counter_logger_file(";", ","))
+    (two / "CPT_2_Raw03.csv").write_text("GWL,2.4\n")
+    three = write_record(
+        source_dir,
+        3,
+        "Predrill,0.4\nTest no,Depth(m),Blows\n"
+        + "".join(f"1,{0.1 * row:.1f},{row}\n" for row in range(1, 30)),
+    )
+    (three / "CPT_3_AGS01.ags").write_text(cpt_ags(remark=DISCLAIMER))
+    four = write_record(source_dir, 4, trace_csv("qc (MPa)", qc, preamble=["GWL,1.5"]))
+    (four / "CPT_4_Raw02.xlsx").write_bytes(b"PK\x03\x04 broken")
+    (four / "CPT_4_AGS01.ags").write_text(cpt_ags())
+    (four / "CPT_4_Rpt01.pdf").write_bytes(b"%PDF-1.4 not read")
+    (source_dir / "5").mkdir()
+    _workbook(
+        source_dir / "5" / "CPT_5_Raw01.xlsx",
+        {
+            title: [
+                ("Predrill", predrill),
+                ("Depth (m)", "qc (MPa)", "fs (MPa)", "u (MPa)"),
+                *((depth, value, 0.02, 0.01) for depth, value in zip(depths(), qc)),
+            ]
+            for title, predrill in (("CPT-01", 0.5), ("CPT_01", 0.9), ("CPT_02", 1.2))
+        },
+    )
+    (source_dir / "6").mkdir()
+    told = [
+        ("Hole Depth (m)", "Termination Reason", "Remarks Office", "Remarks Field"),
+        (4.6, None, "Field water measurement: Hole collapse, depth: 0.3 m", None),
+    ]
+    for name, readings in (
+        ("SCP_6_1.xlsx", ("CPT Data", ("Depth (m)", "qc (MPa)", "fs (MPa)"))),
+        ("SCP_6_2.xlsx", ("DMT Data", ("Depth (m)", "P0 (kPa)", "P1 (kPa)"))),
+    ):
+        _workbook(
+            source_dir / "6" / name,
+            {
+                readings[0]: [readings[1], (0.2, 1.5, 0.02)],
+                "Test Information": told,
+            },
+        )
+    write_record(
+        source_dir,
+        7,
+        "\n".join(
+            f"D,{0.01 * row:.2f},QC,{1.5 + row},FS,{4.3 + row},U,{-1.6 - row}"
+            for row in range(1, 31)
+        ),
+    )
+    eight = write_record(source_dir, 8, right_aligned_trace(), suffix=".txt")
+    (eight / "CPT_8_Raw02.csv").write_text("GWL,1.8\nPredrill,0\n")
+    (source_dir / "9").mkdir()
+    (source_dir / "9" / "CPT_9_Rpt01.pdf").write_bytes(b"%PDF-1.4 not read")
+    (source_dir / "10").mkdir()
+    (source_dir / "11").mkdir()
+    (source_dir / "11" / "CPT_59414_Raw01.csv").write_text(
+        trace_csv("qc (MPa)", qc, preamble=["Predrill,0.7"])
+    )
+    # A logger's pairs under a header of the workbook's own, in MPa, that
+    # the friction ratio of the values bears out.
+    (source_dir / "12").mkdir()
+    _workbook(
+        source_dir / "12" / "CPT_12_Raw01.xlsx",
+        {
+            "CPT01": [
+                ("HA", 1, "HB", 2, "HC", "-"),
+                ("#", "H [m]", None, "qc [MPa]", None, "fs [MPa]", None, "u2 [MPa]"),
+                *(
+                    ("D", round(0.01 * row, 2), "QC", round(1.0 + 0.1 * row, 4))
+                    + ("FS", round(0.01 + 0.001 * row, 4), "U", round(0.001 * row, 4))
+                    for row in range(30)
+                ),
+            ]
+        },
+    )
+    # A logger's own file, its values in the cells of their names.
+    write_record(
+        source_dir,
+        13,
+        "\r\n".join(
+            [
+                "$",
+                "HA=1,HB=3,HC=CPTLOG-2.00,HD=24/09/2014,HG=",
+                "#",
+                *(
+                    f"D={0.02 * row:.3f},QC={1.5 + row:.4f},FS={4.3 + row:.1f},"
+                    f"U={-1.6 - row:.1f},TA=1.49,B=17"
+                    for row in range(30)
+                ),
+                "15:End of test",
+                "",
+            ]
+        ),
+        ".cpt",
+    )
+    write_record(source_dir, BOREHOLE, trace_csv("qc (MPa)", qc))
+    return {**dict.fromkeys(range(1, 14), "SCP"), BOREHOLE: "BH"}
