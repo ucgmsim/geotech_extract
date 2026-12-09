@@ -1,4 +1,4 @@
-"""Extract the CPT traces and read the values beside them in one pass over the records.
+"""The CPT stage's runner: the traces and the values beside them, in one pass over the records.
 
 Reading a workbook or a text file into sheets is most of the work of the
 reader of the traces (:mod:`geotech_extract.cpt.record`) and of the reader of

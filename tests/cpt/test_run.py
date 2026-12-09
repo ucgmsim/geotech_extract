@@ -1,4 +1,4 @@
-"""Extracting the traces of CPT records and reading the values beside them in one pass."""
+"""The CPT stage, run on synthetic records: its pass over the files and its runner."""
 
 import contextlib
 import csv
@@ -16,7 +16,7 @@ import pytest
 
 from geotech_extract import fileio
 from geotech_extract.config import load_defaults
-from geotech_extract.cpt import grids, one_pass, record, supplemental_run
+from geotech_extract.cpt import grids, record, run, supplemental_run
 from geotech_extract.parameters import CptParameters, cpt_parameters
 from tests.cpt import synthetic
 from tests.test_pools import marks_within
@@ -40,7 +40,7 @@ def source(tmp_path: Path) -> Path:
 @pytest.fixture
 def records(source: Path) -> list[Path]:
     """Give the folders of the CPT records of the source, in order."""
-    return one_pass.cpt_record_dirs(source.parent / "index.csv", source)
+    return run.cpt_record_dirs(source.parent / "index.csv", source)
 
 
 def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
@@ -63,9 +63,7 @@ def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]
 
 
 def _record_soundings(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
-    return one_pass.record_soundings(
-        record_dir, PARAMETERS, out / "trace", out / "failed"
-    )
+    return run.record_soundings(record_dir, PARAMETERS, out / "trace", out / "failed")
 
 
 def _same_files(one: Path, other: Path) -> None:
@@ -89,7 +87,7 @@ def test_a_file_is_read_once_and_its_sheets_or_its_error_given_each_time(
         return usual(path)
 
     monkeypatch.setattr(grids, "read_sheets", counted)
-    read_once = one_pass._ReadOnce()
+    read_once = run._ReadOnce()
 
     first = read_once(good)
     raised = []
@@ -109,14 +107,14 @@ def test_a_file_is_read_once_and_its_sheets_or_its_error_given_each_time(
 def test_the_memo_of_a_record_is_gone_when_record_soundings_returns_without_a_collection(
     records: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    memos: list[weakref.ref[one_pass._ReadOnce]] = []
-    usual_init = one_pass._ReadOnce.__init__
+    memos: list[weakref.ref[run._ReadOnce]] = []
+    usual_init = run._ReadOnce.__init__
 
-    def keeping_track(self: one_pass._ReadOnce) -> None:
+    def keeping_track(self: run._ReadOnce) -> None:
         usual_init(self)
         memos.append(weakref.ref(self))
 
-    monkeypatch.setattr(one_pass._ReadOnce, "__init__", keeping_track)
+    monkeypatch.setattr(run._ReadOnce, "__init__", keeping_track)
     # Record 4 holds a workbook that cannot be read: its error is kept, with
     # its traceback, which holds the memo.
     unreadable = next(each for each in records if each.name == "4")
@@ -247,7 +245,7 @@ def test_the_sheets_of_untidy_files_are_not_changed_by_the_readers(
         return given[path]
 
     traces = 0
-    for record_dir in one_pass.cpt_record_dirs(tmp_path / "index.csv", source_dir):
+    for record_dir in run.cpt_record_dirs(tmp_path / "index.csv", source_dir):
         rows = record.process_one_record(
             record_dir,
             PARAMETERS,
@@ -320,7 +318,7 @@ _VALUES = (
 
 
 def _extract_soundings(source: Path, out: Path) -> None:
-    one_pass.extract_cpt_soundings(
+    run.extract_cpt_soundings(
         source.parent / "index.csv",
         source,
         out / "trace",
@@ -386,8 +384,8 @@ def test_a_file_that_cannot_be_opened_stops_the_pass_before_any_record_is_read(
         with usual(path) as stream:
             yield stream
 
-    monkeypatch.setattr(one_pass, "record_soundings", _mark_the_record)
-    monkeypatch.setattr(one_pass, "writing_text", opening)
+    monkeypatch.setattr(run, "record_soundings", _mark_the_record)
+    monkeypatch.setattr(run, "writing_text", opening)
     monkeypatch.setattr(supplemental_run, "writing_text", opening)
 
     with pytest.raises(PermissionError, match="made up: not opened"):
@@ -463,7 +461,7 @@ def extract(
     They are extracted by the pass that also reads the values beside them.
     """
     values = out / "values"
-    one_pass.extract_cpt_soundings(
+    run.extract_cpt_soundings(
         index_path=inputs.index_path,
         source_dir=inputs.source_dir,
         trace_dir=out / "trace",
@@ -583,4 +581,4 @@ def test_the_folders_of_the_cpt_records_are_listed_in_natural_order(
     # A file named as a record is not its folder; record 4 has none.
     (source / "4").write_text("x")
 
-    assert one_pass.cpt_record_dirs(index, source) == [source / "2", source / "10"]
+    assert run.cpt_record_dirs(index, source) == [source / "2", source / "10"]

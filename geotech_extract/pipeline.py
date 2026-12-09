@@ -924,7 +924,7 @@ def extract(
     stating = functools.partial(_stating, layout, config, syncs)
 
     if "cpt" in wanted:
-        from geotech_extract.cpt.one_pass import extract_cpt_soundings
+        from geotech_extract.cpt.run import extract_cpt_soundings
 
         _clear(layout, "cpt")
         with stating("cpt"):

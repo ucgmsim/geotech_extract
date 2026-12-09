@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.config import load_defaults
-from geotech_extract.cpt import grids, one_pass, record, supplemental, supplemental_run
+from geotech_extract.cpt import grids, record, run, supplemental, supplemental_run
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.parameters import cpt_parameters
 from geotech_extract.result_files import NO_TRACE, NOT_USED, TRACE
@@ -123,8 +123,8 @@ def _run(
     ).to_csv(out / _GIVEN, index=False)
     values = out / "values"
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(one_pass, "record_soundings", read)
-        one_pass.extract_cpt_soundings(
+        patch.setattr(run, "record_soundings", read)
+        run.extract_cpt_soundings(
             index_path=source.parent / "index.csv",
             source_dir=source,
             trace_dir=out / "trace",

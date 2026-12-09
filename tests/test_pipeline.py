@@ -852,7 +852,7 @@ def test_extract_checks_its_parameters_before_doing_any_work(
 # What each stage's results were made from.
 
 _DONE_BY = {
-    "cpt": "geotech_extract.cpt.one_pass.extract_cpt_soundings",
+    "cpt": "geotech_extract.cpt.run.extract_cpt_soundings",
     "spt": "geotech_extract.borehole.run.mine_boreholes",
     "velocity": "geotech_extract.velocity.run.extract_velocity_profiles",
     "dilatometer": "geotech_extract.dilatometer.run.extract_dilatometer_tests",
