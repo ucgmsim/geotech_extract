@@ -300,7 +300,7 @@ def load_cpt(
     ids = itertools.count(first)
     linked: set[tuple[int, str]] = set()
     for row in read_as_text(
-        findings_path, FINDING_COLUMNS, "cpt-supplemental", whole=("nzgd_id",)
+        findings_path, FINDING_COLUMNS, "cpt", whole=("nzgd_id",)
     ).to_dict("records"):
         number = int(row["nzgd_id"])
         finding = {

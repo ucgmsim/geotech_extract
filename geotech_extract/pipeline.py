@@ -7,7 +7,6 @@ optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
 import contextlib
-import dataclasses
 import functools
 import math
 import re
@@ -82,33 +81,25 @@ class _Stage:
 
 
 _STAGES = (
-    # A record gets a file in each folder only if it has something to put
-    # there, so what an earlier run wrote must not stay. The report is
-    # written when the stage ends, so that of an earlier run must not
-    # outlive a run that stops before then.
+    # A record gets a file in each folder of traces only if it has something
+    # to put there, so what an earlier run wrote must not stay. The report and
+    # the files of the values are written when the stage ends, so those of an
+    # earlier run must not outlive a run that stops before then.
     _Stage(
-        "cpt-traces",
-        emptied=("cpt_trace_dir", "failed_cpt_trace_dir"),
+        "cpt",
+        emptied=("cpt_trace_dir", "failed_cpt_trace_dir", "supplemental_dir"),
         removed=("cpt_sheets",),
         # The report is open under a temporary name from the stage's start: a
-        # run killed then leaves that file.
+        # run killed then leaves that file. The files of the values left so
+        # are in their folder.
         left_part_written=("cpt_sheets",),
         needed=(
             ("cpt_trace_dir", "the CPT traces"),
             ("cpt_sheets", "the report of the CPT sheets"),
-        ),
-        settings=("cpt",),
-    ),
-    _Stage(
-        "cpt-supplemental",
-        emptied=("supplemental_dir",),
-        needed=(
             ("supplemental_values", "the CPT supplemental values"),
             ("supplemental_findings", "the findings of the CPT supplemental values"),
         ),
-        # The choice among the files of a record takes the files its trace
-        # was read from, and where each trace ends.
-        read=("cpt_sheets",),
+        settings=("cpt",),
     ),
     # A record gets a result only if a file of it gives a report, so what an
     # earlier run wrote must not stay; the folder is there also where no file
@@ -173,8 +164,6 @@ _STAGES = (
 _STAGE = {stage.kind: stage for stage in _STAGES}
 
 EXTRACT_KINDS = tuple(stage.kind for stage in _STAGES)
-_CPT_PASS = ("cpt-traces", "cpt-supplemental")
-"""The kinds that run in one pass where both are wanted, in the order they state."""
 _BOUNDARY_KEYS = ("district_boundaries", "suburb_boundaries")
 _MODEL_KEYS = (
     "westerhoff_2018_gwl",
@@ -868,10 +857,9 @@ def extract(
     made from (:meth:`Layout.statement`, :mod:`geotech_extract.statements`):
     the record index, the state of the source where it is a sync's mirror,
     its settings, the code, and the results of an earlier kind it read. A
-    kind that stops leaves no statement. The two CPT kinds, wanted together,
-    run in one pass that reads each file once (:func:`_stating_the_cpt_pass`):
-    both are cleared and begin together, and each states what it would state
-    run alone when the pass ends; a pass that stops leaves neither statement.
+    kind that stops leaves no statement. The CPT stage extracts the traces
+    and reads the values beside them in one pass, which reads each file of a
+    record once.
 
     Parameters
     ----------
@@ -942,15 +930,11 @@ def extract(
     )
     stating = functools.partial(_stating, layout, config, syncs)
 
-    # Both CPT kinds read every workbook and text file of a CPT record: run
-    # together, they read each once.
-    cpt_pass = set(_CPT_PASS) <= wanted
-    if cpt_pass:
+    if "cpt" in wanted:
         from geotech_extract.cpt.one_pass import extract_traces_and_values
 
-        for kind in _CPT_PASS:
-            _clear(layout, kind)
-        with _stating_the_cpt_pass(layout, config, syncs):
+        _clear(layout, "cpt")
+        with stating("cpt"):
             extract_traces_and_values(
                 layout.record_index,
                 source_dir,
@@ -965,7 +949,7 @@ def extract(
                 **worker_option,
             )
 
-    if "cpt-traces" in wanted and not cpt_pass:
+    if "cpt-traces" in wanted:
         from geotech_extract.cpt.run import extract_traces
 
         _clear(layout, "cpt-traces")
@@ -980,7 +964,7 @@ def extract(
                 **worker_option,
             )
 
-    if "cpt-supplemental" in wanted and not cpt_pass:
+    if "cpt-supplemental" in wanted:
         from geotech_extract.cpt.supplemental_run import extract_supplemental_values
 
         # The choice among the files of a record takes the files its trace
@@ -1098,59 +1082,6 @@ def _stating(
         kind,
         {section: config.parameters[section] for section in stage.settings},
     )
-
-
-@contextlib.contextmanager
-def _stating_the_cpt_pass(
-    layout: Layout, config: RunConfig, syncs: Sequence[SourceLayout]
-) -> Generator[None]:
-    """Run the two CPT kinds in one pass, and state of each what its results were made from if it ends.
-
-    Both begin when the pass begins, and each states, when the pass ends,
-    what :func:`_stating` states of it run alone but for the times: the
-    supplemental values state the SHA-256 of the report of the CPT sheets
-    that the pass wrote, taken once the report has its name.
-
-    Parameters
-    ----------
-    layout : Layout
-        The places of the workspace's files.
-    config : RunConfig
-        The configuration it is run with.
-    syncs : Sequence[SourceLayout]
-        The syncs whose mirror the source files are
-        (:func:`~geotech_extract.statements.syncs_of_the_files`).
-
-    Yields
-    ------
-    None
-        Control, for the work of the pass. Where it raises, neither kind
-        states anything.
-
-    Raises
-    ------
-    PipelineError
-        If the record index is another file when the pass ends than when it
-        began (neither kind then states anything), or the store of a sync
-        cannot be read.
-    """
-    from geotech_extract.fileio import sha256_file
-
-    begun = statements.begin(layout.record_index, syncs, {})
-    yield
-    for kind in _CPT_PASS:
-        stage = _STAGE[kind]
-        # What a kind reads of the other was made in the pass, and is whole.
-        read = {
-            f"{name}_sha256": sha256_file(getattr(layout, name)) for name in stage.read
-        }
-        statements.end(
-            dataclasses.replace(begun, read=read),
-            layout.record_index,
-            layout.statement(kind),
-            kind,
-            {section: config.parameters[section] for section in stage.settings},
-        )
 
 
 def _stages_named(kinds: Collection[str]) -> str:

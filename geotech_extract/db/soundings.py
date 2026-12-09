@@ -292,11 +292,11 @@ def load(
     sheets = {
         key: row
         for key, row in _by_sheet(
-            sheets_path, ("outcome", *_SOURCE_COLUMNS.values()), "cpt-traces"
+            sheets_path, ("outcome", *_SOURCE_COLUMNS.values()), "cpt"
         ).items()
         if _given(row.get("outcome")) == TRACE
     }
-    values = _by_sheet(sheet_values_path, _VALUE_COLUMNS.values(), "cpt-supplemental")
+    values = _by_sheet(sheet_values_path, _VALUE_COLUMNS.values(), "cpt")
     for number, file, sheet, trace in _traces(trace_dir):
         cpt_id = ids[(number, file, sheet)]
         trace = trace[trace["Depth"].notna()]
