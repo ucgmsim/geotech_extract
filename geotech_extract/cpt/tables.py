@@ -425,51 +425,7 @@ def _table_under(
     first = below.first_data_row
     unit_of_column, unit_of_quantity = below.unit_of_column, below.unit_of_quantity
     header_rows += below.unit_rows
-
-    data_rows: list[int] = []
-    steps: list[float] = []
-    last: float | None = None
-    breaks = 0
-    left_below = 0
-    # How many rows that are not data have passed since the table ended;
-    # None while the table goes on, and for good once it cannot go on.
-    since_the_end: int | None = None
-    over = False
-    for index in range(first, len(grid)):
-        row = grid[index]
-        depth = _depth_in(row, depth_columns)
-        if depth is None:
-            if since_the_end is not None:
-                since_the_end += 1
-            elif not written(row) or any(
-                holds_something(cell_at(row, column)) for column in depth_columns
-            ):
-                # The table ends at a blank row and where its depth holds words.
-                since_the_end = 1
-            continue
-        if since_the_end is not None:
-            # A row of words or a header written again may stand inside a
-            # table: the table goes on if the depths go on where they were.
-            step = float(np.median(steps)) if steps else 0.0
-            gap = depth - last if last is not None else -1.0
-            reach = max(_STEPS_OVER_A_BREAK * step, 0.25) if steps else 0.0
-            # Rows emptied in place stand for the depths they held: the
-            # depths go on by one step for each of them.
-            stood_for = (since_the_end + 1) * step
-            goes_on = not over and (
-                (since_the_end <= _ROWS_OF_A_BREAK and 0 <= gap <= reach)
-                or (step > 0 and abs(gap - stood_for) <= _A_STEP_OR_SO * step)
-            )
-            if not goes_on:
-                over = True
-                left_below += 1
-                continue
-            since_the_end = None
-            breaks += 1
-        if last is not None and depth > last:
-            steps.append(depth - last)
-        last = depth
-        data_rows.append(index)
+    data_rows, breaks, left_below = _scan_data_rows(grid, first, depth_columns)
 
     def column(index: int, cell: HeaderCell) -> Column:
         stated = cell if cell.unit else unit_of_quantity.get(cell.quantity or "")
@@ -695,6 +651,107 @@ def _depth_in(row: Sequence[Any], depth_columns: Sequence[int]) -> float | None:
     """
     found = (number(cell_at(row, index)) for index in depth_columns)
     return next((depth for depth in found if depth is not None), None)
+
+
+class _DataRows(NamedTuple):
+    """The rows of a table, and what stands among and below them.
+
+    Attributes
+    ----------
+    rows : list[int]
+        The rows taken, in the order of the grid.
+    breaks : int
+        How many breaks the table goes on after.
+    left_below : int
+        How many rows with a depth stand below the end of the table, not
+        taken.
+    """
+
+    rows: list[int]
+    breaks: int
+    left_below: int
+
+
+def _scan_data_rows(grid: Grid, first: int, depth_columns: Sequence[int]) -> _DataRows:
+    """Take the rows of a table, from its first row of data down.
+
+    A row with a depth (see :func:`_depth_in`) is taken while the table goes
+    on, whether or not its depth rises. A row without a depth ends the table
+    if it is blank or if a column named for the depth holds something in it
+    (words); any other is passed over, and the table goes on.
+
+    After its end, each row without a depth lengthens the break, and the
+    next row with a depth goes on from the last depth taken (after a row of
+    averages, a blank row, the header written again for a new page) where:
+
+    - the break is of at most ``_ROWS_OF_A_BREAK`` rows, and the depth lies
+      at or beyond the last, by at most ``_STEPS_OVER_A_BREAK`` steps or a
+      quarter of a metre, whichever is more (at the last depth itself where
+      the table has no step); or
+    - the depth lies beyond the last by a step for each row of the break and
+      one more, to within ``_A_STEP_OR_SO`` steps: those rows were emptied
+      in place and stand for the depths they held.
+
+    A step is the median of the rises of the depth from row to row of the
+    rows taken so far, a break's included; a table whose depth has not
+    risen has none. Where the depth goes on, the row is taken and the break
+    counted. Where it does not, the table is over: that row and every row
+    with a depth below it are left below.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    first : int
+        The first row of data.
+    depth_columns : Sequence[int]
+        The columns named for the depth.
+
+    Returns
+    -------
+    _DataRows
+        The rows taken, the breaks and the rows left below.
+    """
+    data_rows: list[int] = []
+    steps: list[float] = []
+    last: float | None = None
+    breaks = 0
+    left_below = 0
+    # How many rows that are not data have passed since the table ended;
+    # None while the table goes on, and for good once it cannot go on.
+    since_the_end: int | None = None
+    over = False
+    for index in range(first, len(grid)):
+        row = grid[index]
+        depth = _depth_in(row, depth_columns)
+        if depth is None:
+            if since_the_end is not None:
+                since_the_end += 1
+            elif not written(row) or any(
+                holds_something(cell_at(row, column)) for column in depth_columns
+            ):
+                since_the_end = 1
+            continue
+        if since_the_end is not None:
+            step = float(np.median(steps)) if steps else 0.0
+            gap = depth - last if last is not None else -1.0
+            reach = max(_STEPS_OVER_A_BREAK * step, 0.25) if steps else 0.0
+            stood_for = (since_the_end + 1) * step
+            goes_on = not over and (
+                (since_the_end <= _ROWS_OF_A_BREAK and 0 <= gap <= reach)
+                or (step > 0 and abs(gap - stood_for) <= _A_STEP_OR_SO * step)
+            )
+            if not goes_on:
+                over = True
+                left_below += 1
+                continue
+            since_the_end = None
+            breaks += 1
+        if last is not None and depth > last:
+            steps.append(depth - last)
+        last = depth
+        data_rows.append(index)
+    return _DataRows(data_rows, breaks, left_below)
 
 
 def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column] | None:
