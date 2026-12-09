@@ -16,7 +16,7 @@ import pytest
 
 from geotech_extract import fileio
 from geotech_extract.config import load_defaults
-from geotech_extract.cpt import grids, record, run, supplemental_run
+from geotech_extract.cpt import grids, record, run, supplemental_record
 from geotech_extract.parameters import CptParameters, cpt_parameters
 from tests.cpt import synthetic
 from tests.test_pools import marks_within
@@ -58,8 +58,10 @@ def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]
         writer.writeheader()
         writer.writerows(rows)
     with report.open(newline="", encoding="utf-8") as stream:
-        ends = supplemental_run.traces_of_rows(csv.DictReader(stream))
-    return rows, supplemental_run.read_record(record_dir, ends.get(record_dir.name, {}))
+        ends = supplemental_record.traces_of_rows(csv.DictReader(stream))
+    return rows, supplemental_record.read_record(
+        record_dir, ends.get(record_dir.name, {})
+    )
 
 
 def _record_soundings(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
@@ -222,8 +224,8 @@ def test_the_sheets_given_to_the_readers_are_not_changed_by_them(
             read_sheets=keep,
         )
         as_read_afresh()
-        ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
-        supplemental_run.read_record(record_dir, ends, read_sheets=keep)
+        ends = supplemental_record.traces_of_rows(rows).get(record_dir.name, {})
+        supplemental_record.read_record(record_dir, ends, read_sheets=keep)
         as_read_afresh()
     # The sheets of every workbook and text file the readers read but the one
     # that cannot be read, and of the AGS file the trace reader read.
@@ -253,8 +255,8 @@ def test_the_sheets_of_untidy_files_are_not_changed_by_the_readers(
             tmp_path / "failed",
             read_sheets=keep,
         )
-        ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
-        supplemental_run.read_record(record_dir, ends, read_sheets=keep)
+        ends = supplemental_record.traces_of_rows(rows).get(record_dir.name, {})
+        supplemental_record.read_record(record_dir, ends, read_sheets=keep)
         traces += sum(row["outcome"] == record.TRACE for row in rows)
     for path, sheets in given.items():
         assert repr(sheets) == repr(grids.read_sheets(path)), path.name
@@ -386,7 +388,7 @@ def test_a_file_that_cannot_be_opened_stops_the_pass_before_any_record_is_read(
 
     monkeypatch.setattr(run, "record_soundings", _mark_the_record)
     monkeypatch.setattr(run, "writing_text", opening)
-    monkeypatch.setattr(supplemental_run, "writing_text", opening)
+    monkeypatch.setattr(supplemental_record, "writing_text", opening)
 
     with pytest.raises(PermissionError, match="made up: not opened"):
         _extract_soundings(source, out)

@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.config import load_defaults
-from geotech_extract.cpt import grids, record, run, supplemental, supplemental_run
+from geotech_extract.cpt import grids, record, run, supplemental, supplemental_record
 from geotech_extract.cpt import supplemental_labels as labels
 from geotech_extract.parameters import cpt_parameters
 from geotech_extract.result_files import NO_TRACE, NOT_USED, TRACE
@@ -100,8 +100,8 @@ def _beside_the_traces_given(
         for row in _read(trace_dir.parent / _GIVEN)
         if row["nzgd_id"] == record_dir.name
     ]
-    ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
-    return rows, supplemental_run.read_record(record_dir, ends)
+    ends = supplemental_record.traces_of_rows(rows).get(record_dir.name, {})
+    return rows, supplemental_record.read_record(record_dir, ends)
 
 
 def _run(
@@ -146,8 +146,8 @@ def test_the_values_of_each_sheet_are_written_with_the_columns_the_database_take
 
     rows = _read(tmp_path / "out" / "values" / "cpt_supplemental_values.csv")
 
-    assert list(rows[0]) == list(supplemental_run.VALUE_COLUMNS)
-    assert list(supplemental_run.VALUE_COLUMNS[:8]) == [
+    assert list(rows[0]) == list(supplemental_record.VALUE_COLUMNS)
+    assert list(supplemental_record.VALUE_COLUMNS[:8]) == [
         "nzgd_id",
         "file_name",
         "sheet_name",
@@ -184,7 +184,9 @@ def test_the_values_of_each_sheet_are_written_with_the_columns_the_database_take
 def test_one_record_is_read_into_its_rows_and_its_unread_cells(source: Path) -> None:
     # The work of one worker process, done here in this process.
     record_id = str(TWO_FILE_RECORD)
-    read = supplemental_run.read_record(source / record_id, {"CPT_4_Raw02.csv": [0.8]})
+    read = supplemental_record.read_record(
+        source / record_id, {"CPT_4_Raw02.csv": [0.8]}
+    )
 
     assert sorted(read) == ["findings", "record", "unread", "values"]
     assert [list(row.values())[:3] for row in read["values"]] == [
@@ -193,13 +195,14 @@ def test_one_record_is_read_into_its_rows_and_its_unread_cells(source: Path) -> 
     ]
     # Each row holds the columns of its file, in their order.
     assert all(
-        list(row) == list(supplemental_run.VALUE_COLUMNS) for row in read["values"]
+        list(row) == list(supplemental_record.VALUE_COLUMNS) for row in read["values"]
     )
     assert all(
-        list(row) == list(supplemental_run.FINDING_COLUMNS) for row in read["findings"]
+        list(row) == list(supplemental_record.FINDING_COLUMNS)
+        for row in read["findings"]
     )
     record = read["record"]
-    assert list(record) == list(supplemental_run.RECORD_COLUMNS)
+    assert list(record) == list(supplemental_record.RECORD_COLUMNS)
     # Two stated levels: the one of the file the trace was read from.
     assert record["nzgd_id"] == record_id
     assert record["groundwater_level"] == 1.8
@@ -266,7 +269,7 @@ def test_every_finding_is_reported_with_its_place(source: Path, tmp_path: Path) 
 
     findings = _read(tmp_path / "out" / "values" / "supplemental_findings.csv")
 
-    assert list(findings[0]) == list(supplemental_run.FINDING_COLUMNS)
+    assert list(findings[0]) == list(supplemental_record.FINDING_COLUMNS)
     of_the_second = [
         (row["quantity"], row["value"], row["kind"], row["label"], row["row"])
         for row in findings
@@ -288,7 +291,7 @@ def test_the_values_of_a_record_are_chosen_from_all_its_files(
 
     records = _read(tmp_path / "out" / "values" / "supplemental_values.csv")
 
-    assert list(records[0]) == list(supplemental_run.RECORD_COLUMNS)
+    assert list(records[0]) == list(supplemental_record.RECORD_COLUMNS)
     # A row for each CPT record that has files, whether or not it gives a value.
     assert [row["nzgd_id"] for row in records] == ["1", "2", "4"]
     two_files = records[2]
@@ -329,7 +332,7 @@ def test_cells_that_were_not_understood_are_counted_with_example_records(
 
     unread = _read(tmp_path / "out" / "values" / "supplemental_unread.csv")
 
-    assert list(unread[0]) == list(supplemental_run.UNREAD_COLUMNS)
+    assert list(unread[0]) == list(supplemental_record.UNREAD_COLUMNS)
     assert unread == [
         {
             "records": "2",
@@ -371,7 +374,7 @@ def test_the_files_of_a_record_are_read_by_the_reader_it_is_given(
             raise grids.NotReadError("made_up", "the reader given refused it")
         return grids.read_sheets(path)
 
-    given = supplemental_run.read_record(folder, {}, read_sheets=reader)
+    given = supplemental_record.read_record(folder, {}, read_sheets=reader)
 
     # Each workbook and text file, in order; not the AGS file, nor the PDF.
     assert read == ["CPT_7_Raw01.csv", "CPT_7_Raw02.csv"]
@@ -403,7 +406,7 @@ def test_the_workbook_of_a_dilatometer_test_is_not_read(tmp_path: Path) -> None:
             sheet.append(row)
         workbook.save(folder / name)
 
-    read = supplemental_run.read_record(folder, {})
+    read = supplemental_record.read_record(folder, {})
 
     assert [
         (row["file_name"], row["sheet_name"], row["quantity"])
@@ -427,7 +430,7 @@ def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_value
         sheet.append([0.2, 1.5, 0.02])
     workbook.save(folder / "CPT_7_Raw01.xlsx")
 
-    read = supplemental_run.read_record(folder, {})
+    read = supplemental_record.read_record(folder, {})
 
     assert [(row["sheet_name"], row["predrill_depth"]) for row in read["values"]] == [
         ("CPT_02", 1.2)
@@ -437,7 +440,7 @@ def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_value
 def _ends_in(report: Path) -> dict[str, dict[str, list[float]]]:
     """Give the ends of the traces of the rows of a report of the sheets, read back."""
     with report.open(newline="", encoding="utf-8") as stream:
-        return supplemental_run.traces_of_rows(csv.DictReader(stream))
+        return supplemental_record.traces_of_rows(csv.DictReader(stream))
 
 
 def test_the_ends_of_the_traces_are_read_from_the_report_of_the_sheets(
@@ -501,7 +504,7 @@ def test_the_ends_of_the_traces_of_rows_in_memory_are_those_of_their_report(
         writer.writeheader()
         writer.writerows(rows)
 
-    ends = supplemental_run.traces_of_rows(rows)
+    ends = supplemental_record.traces_of_rows(rows)
 
     # What the report written of them gives, to the bit (a depth of 0 kept).
     assert repr(ends) == repr(_ends_in(report))
@@ -587,7 +590,7 @@ def test_the_values_of_the_records_are_written_in_their_order_with_their_unread_
 ) -> None:
     paths = [tmp_path / name for name in ("values.csv", "findings.csv", "records.csv")]
 
-    with supplemental_run.writing_values(*paths) as writers:
+    with supplemental_record.writing_values(*paths) as writers:
         # Each file takes its name when the block ends.
         assert [path.exists() for path in paths] == [False] * 3
         writers.write(_read_of("1", ("1", "a.csv[0]", "GWL", "dry 2 m")))
@@ -595,14 +598,14 @@ def test_the_values_of_the_records_are_written_in_their_order_with_their_unread_
     writers.write_unread(tmp_path / "unread.csv")
 
     values, findings, records = (_read(path) for path in paths)
-    assert list(values[0]) == list(supplemental_run.VALUE_COLUMNS)
+    assert list(values[0]) == list(supplemental_record.VALUE_COLUMNS)
     assert [(row["nzgd_id"], row["predrill_depth"]) for row in values] == [
         ("1", "0.5"),
         ("2", "0.5"),
     ]
-    assert list(findings[0]) == list(supplemental_run.FINDING_COLUMNS)
+    assert list(findings[0]) == list(supplemental_record.FINDING_COLUMNS)
     assert [row["nzgd_id"] for row in findings] == ["1", "2"]
-    assert list(records[0]) == list(supplemental_run.RECORD_COLUMNS)
+    assert list(records[0]) == list(supplemental_record.RECORD_COLUMNS)
     assert [row["nzgd_id"] for row in records] == ["1", "2"]
     assert _read(tmp_path / "unread.csv") == [
         {
@@ -620,7 +623,7 @@ def test_the_values_of_records_whose_writing_fails_take_no_name(tmp_path: Path) 
 
     with (
         pytest.raises(RuntimeError, match="made up: the run stopped"),
-        supplemental_run.writing_values(*paths) as writers,
+        supplemental_record.writing_values(*paths) as writers,
     ):
         writers.write(_read_of("1"))
         raise RuntimeError("made up: the run stopped")

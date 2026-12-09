@@ -2,7 +2,7 @@
 
 Reading a workbook or a text file into sheets is most of the work of the
 reader of the traces (:mod:`geotech_extract.cpt.record`) and of the reader of
-the values beside them (:mod:`geotech_extract.cpt.supplemental_run`): each
+the values beside them (:mod:`geotech_extract.cpt.supplemental_record`): each
 file of a record is read once and its sheets given to both readers.
 """
 
@@ -14,7 +14,7 @@ from typing import Any
 
 from natsort import natsorted
 
-from geotech_extract.cpt import grids, record, supplemental_run
+from geotech_extract.cpt import grids, record, supplemental_record
 from geotech_extract.fileio import writing_text
 from geotech_extract.files.records import read_index
 from geotech_extract.parameters import CptParameters
@@ -100,7 +100,7 @@ def record_soundings(
     tuple[list[dict[str, Any]], dict[str, Any]]
         The rows of the report of the sheets for the record, as
         :func:`geotech_extract.cpt.record.process_one_record` gives them,
-        and what :func:`geotech_extract.cpt.supplemental_run.read_record`
+        and what :func:`geotech_extract.cpt.supplemental_record.read_record`
         gives of its values, told the files its trace was read from and
         where each of their traces ends.
     """
@@ -109,8 +109,8 @@ def record_soundings(
         rows = record.process_one_record(
             record_dir, parameters, trace_dir, failed_dir, read_sheets=read_once
         )
-        ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
-        return rows, supplemental_run.read_record(
+        ends = supplemental_record.traces_of_rows(rows).get(record_dir.name, {})
+        return rows, supplemental_record.read_record(
             record_dir, ends, read_sheets=read_once
         )
     finally:
@@ -185,7 +185,7 @@ def extract_cpt_soundings(
         which says how it was read or why it gave no trace.
     values_path : Path
         Where to write the values of each sheet, with
-        :data:`~geotech_extract.cpt.supplemental_run.VALUE_COLUMNS`.
+        :data:`~geotech_extract.cpt.supplemental_record.VALUE_COLUMNS`.
     findings_path : Path
         Where to write every finding.
     record_values_path : Path
@@ -221,7 +221,7 @@ def extract_cpt_soundings(
             processes=os.cpu_count() if workers is None else workers,
         ) as results,
         writing_text(sheets_path) as report,
-        supplemental_run.writing_values(
+        supplemental_record.writing_values(
             values_path, findings_path, record_values_path
         ) as values,
     ):
