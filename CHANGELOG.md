@@ -919,14 +919,14 @@ Changes that alter what the package produces or how it is used.
   none. The name is read for its labels (up to 6 letters, 1 to 4 digits,
   at most one letter: `CPTU001B` counts as `1b`, `HN22` as `hn22`) and its
   other words, less the generic words (`GENERIC_WORDS` of
-  `geotech_extract/curate/ties.py`, listed in the README) and
-  Excel's `Sheet2`; the sheet ties to the sounding whose name leaves the
-  same, else to the only one whose name leaves that and more. A tied
-  sheet goes with its sounding where that is folded into a
-  copy, and a predrill depth it states as a 0 and a depth is judged by
-  that sounding's trace. A sheet is tied among all the soundings of its
-  file, those the quality filter rejects too, and one place decides for
-  both the pass within a record and the predrill depth: a sheet tied to a
+  `geotech_extract/curate/ties.py`, listed in the README) and Excel's
+  `Sheet2`; the sheet ties to the sounding whose name leaves the same,
+  else to the only one whose name leaves that and more. A tied sheet
+  goes with its sounding where that is folded into a copy, and a
+  predrill depth it states as a 0 and a depth is judged by that
+  sounding's trace. A sheet is tied among all the soundings of its file,
+  those the quality filter rejects too, and one place decides for both
+  the pass within a record and the predrill depth: a sheet tied to a
   rejected sounding is left as the sheets of values of a file whose only
   sounding is rejected are (the pass within the record gives its values to
   no sounding, and its predrill depth is judged by the rejected sounding's
