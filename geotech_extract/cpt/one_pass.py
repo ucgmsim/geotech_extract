@@ -66,7 +66,7 @@ class _ReadOnce:
         return self._sheets[path]
 
 
-def read_both(
+def record_soundings(
     record_dir: Path,
     parameters: CptParameters,
     trace_dir: Path,
@@ -129,12 +129,13 @@ def extract_traces_and_values(
 ) -> None:
     """Extract the CPT traces and read the values beside them, in one pass over the records.
 
-    Every CPT record that has source files is read once (:func:`read_both`),
-    and the files of its traces, the report of the sheets and the files of
-    the values written. The report of the sheets and the three files of
-    the values are open, under temporary names, before any record is read,
-    and take their names when every record has been read; the report of the
-    cells not understood is written after them.
+    Every CPT record that has source files is read once
+    (:func:`record_soundings`), and the files of its traces, the report of
+    the sheets and the files of the values written. The report of the
+    sheets and the three files of the values are open, under temporary
+    names, before any record is read, and take their names when every record
+    has been read; the report of the cells not understood is written after
+    them.
 
     Parameters
     ----------
@@ -170,7 +171,10 @@ def extract_traces_and_values(
     """
     record_dirs = run.cpt_record_dirs(index_path, source_dir)
     read = functools.partial(
-        read_both, parameters=parameters, trace_dir=trace_dir, failed_dir=failed_dir
+        record_soundings,
+        parameters=parameters,
+        trace_dir=trace_dir,
+        failed_dir=failed_dir,
     )
     for path in (
         sheets_path,

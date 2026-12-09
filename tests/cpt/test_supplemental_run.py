@@ -123,7 +123,7 @@ def _run(
     ).to_csv(out / _GIVEN, index=False)
     values = out / "values"
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(one_pass, "read_both", read)
+        patch.setattr(one_pass, "record_soundings", read)
         one_pass.extract_traces_and_values(
             index_path=source.parent / "index.csv",
             source_dir=source,

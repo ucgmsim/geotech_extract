@@ -60,8 +60,10 @@ def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]
     return rows, supplemental_run.read_record(record_dir, ends.get(record_dir.name, {}))
 
 
-def _read_both(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
-    return one_pass.read_both(record_dir, PARAMETERS, out / "trace", out / "failed")
+def _record_soundings(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
+    return one_pass.record_soundings(
+        record_dir, PARAMETERS, out / "trace", out / "failed"
+    )
 
 
 def _same_files(one: Path, other: Path) -> None:
@@ -102,7 +104,7 @@ def test_a_file_is_read_once_and_its_sheets_or_its_error_given_each_time(
     assert asked == {good.name: 1, bad.name: 1}
 
 
-def test_the_memo_of_a_record_is_gone_when_read_both_returns_without_a_collection(
+def test_the_memo_of_a_record_is_gone_when_record_soundings_returns_without_a_collection(
     records: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     memos: list[weakref.ref[one_pass._ReadOnce]] = []
@@ -122,7 +124,7 @@ def test_the_memo_of_a_record_is_gone_when_read_both_returns_without_a_collectio
     gc.disable()
     try:
         for record_dir in (plain, unreadable):
-            _read_both(record_dir, tmp_path / record_dir.name)
+            _record_soundings(record_dir, tmp_path / record_dir.name)
         # No cycle is left to wait for the collector.
         alive = [memo() is not None for memo in memos]
     finally:
@@ -139,7 +141,7 @@ def test_a_record_read_once_gives_what_the_two_readers_give_apart(
 
     values = 0
     for record_dir in records:
-        both = _read_both(record_dir, once)
+        both = _record_soundings(record_dir, once)
         assert repr(both) == repr(_read_apart(record_dir, apart)), record_dir.name
         values += len(both[1]["values"])
 
@@ -169,7 +171,7 @@ def test_each_file_of_a_record_is_read_once_for_both_readers(
     read.clear()
 
     for record_dir in records:
-        _read_both(record_dir, tmp_path / "once")
+        _record_soundings(record_dir, tmp_path / "once")
 
     # Apart, each reader reads its files itself: the workbooks and text files
     # twice; an AGS file only the trace reader reads, where no other file of
@@ -287,7 +289,7 @@ def test_a_file_whose_reading_fails_unforeseen_fails_once_for_both_readers(
     asked.clear()
 
     with caplog.at_level(logging.WARNING):
-        once = _read_both(record_dir, tmp_path / "once")
+        once = _record_soundings(record_dir, tmp_path / "once")
 
     # The trace reader stops at the error and reports it for the record; the
     # reader of the values passes over the file and says so, and reads the
@@ -382,7 +384,7 @@ def test_a_file_that_cannot_be_opened_stops_the_pass_before_any_record_is_read(
         with usual(path) as stream:
             yield stream
 
-    monkeypatch.setattr(one_pass, "read_both", _mark_the_record)
+    monkeypatch.setattr(one_pass, "record_soundings", _mark_the_record)
     monkeypatch.setattr(one_pass, "writing_text", opening)
     monkeypatch.setattr(supplemental_run, "writing_text", opening)
 
