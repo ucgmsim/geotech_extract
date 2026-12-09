@@ -429,24 +429,14 @@ def _table_under(
     usable, empty, unchanging = _usable_columns(
         grid, named, data_rows, below, rules.min_numbers
     )
-    chosen = _listed_columns(usable, rules)
-    listed = chosen is not None
-    if chosen is None:
-        chosen = _columns_one_by_one(usable, rules)
-        missing = [q for q in _REQUIRED if q not in chosen]
-        if missing:
-            reason = f"the column of the {_WORDS[missing[0]]} holds too few numbers"
-            if missing[0] == "depth" and unchanging:
-                reason = SAME_DEPTH
-            return NoTable(reason, names_row, refusal_header)
-        if not rules.take_unlisted:
-            together = ", ".join(repr(column.name) for column in chosen.values())
-            reason = f"the names {together} have not been seen together in a header"
-            return NoTable(reason, names_row, refusal_header)
+    chosen = _chosen_columns(usable, unchanging, rules)
+    if isinstance(chosen, str):
+        return NoTable(chosen, names_row, refusal_header)
+    columns, listed = chosen
     notes = [
         f"the column {cell.text!r} holds too few numbers"
         for cell in empty
-        if cell.quantity not in chosen
+        if cell.quantity not in columns
     ]
     if not listed:
         notes.append(UNLISTED)
@@ -460,7 +450,7 @@ def _table_under(
         names_row,
         tuple(sorted(header_rows)),
         tuple(data_rows),
-        chosen,
+        columns,
         listed,
         tuple(notes),
     )
@@ -811,6 +801,49 @@ def _column(index: int, cell: HeaderCell, below: _UnitsBelow) -> Column:
         None if stated is None else stated.unit,
         None if stated is None else stated.factor,
     )
+
+
+def _chosen_columns(
+    usable: Sequence[Column], unchanging: bool, rules: Rules
+) -> tuple[dict[str, Column], bool] | str:
+    """Choose the column of each quantity of a table.
+
+    The columns are those of the first listed combination of names that the
+    table holds; where none fits, a column is chosen for each quantity one
+    by one, and the table is taken only if the depth, the cone resistance
+    and the sleeve friction each have one and the rules take names that
+    have not been seen together.
+
+    Parameters
+    ----------
+    usable : Sequence[Column]
+        The named columns that hold enough numbers, from the left.
+    unchanging : bool
+        Whether a named column that does not hold enough numbers holds more
+        than the least, too few of them different.
+    rules : Rules
+        The names of the columns and what to do with them.
+
+    Returns
+    -------
+    tuple[dict[str, Column], bool] or str
+        The column of each quantity, and whether their names are a listed
+        combination; or why the table is not taken.
+    """
+    chosen = _listed_columns(usable, rules)
+    if chosen is not None:
+        return chosen, True
+    chosen = _columns_one_by_one(usable, rules)
+    missing = [q for q in _REQUIRED if q not in chosen]
+    if missing:
+        reason = f"the column of the {_WORDS[missing[0]]} holds too few numbers"
+        if missing[0] == "depth" and unchanging:
+            reason = SAME_DEPTH
+        return reason
+    if not rules.take_unlisted:
+        together = ", ".join(repr(column.name) for column in chosen.values())
+        return f"the names {together} have not been seen together in a header"
+    return chosen, False
 
 
 def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column] | None:
