@@ -891,11 +891,9 @@ def extract(
         from the catalog of another sync than the one whose mirror the files
         are, or of that sync moved, or before a run of it that moved a file
         (:func:`_refuse_a_source_the_index_is_not_of`: what a build would
-        refuse, refused before anything is cleared), or the supplemental
-        values are asked for and the CPT traces of the workspace have not
-        been extracted; or if the record index changed while a kind ran (it
-        then states nothing), or the store of the sync whose mirror the
-        files are cannot be read.
+        refuse, refused before anything is cleared); or if the record index
+        changed while a kind ran (it then states nothing), or the store of
+        the sync whose mirror the files are cannot be read.
     """
     wanted = set(only or EXTRACT_KINDS)
     unknown = sorted(wanted - set(EXTRACT_KINDS))
@@ -946,44 +944,6 @@ def extract(
                 layout.supplemental_record_values,
                 layout.supplemental_unread,
                 cpt,
-                **worker_option,
-            )
-
-    if "cpt-traces" in wanted:
-        from geotech_extract.cpt.run import extract_traces
-
-        _clear(layout, "cpt-traces")
-        with stating("cpt-traces"):
-            extract_traces(
-                layout.record_index,
-                source_dir,
-                layout.cpt_trace_dir,
-                layout.failed_cpt_trace_dir,
-                layout.cpt_sheets,
-                cpt,
-                **worker_option,
-            )
-
-    if "cpt-supplemental" in wanted:
-        from geotech_extract.cpt.supplemental_run import extract_supplemental_values
-
-        # The choice among the files of a record takes the files its trace
-        # was read from, which the CPT stage of this run reports.
-        _require(
-            layout.cpt_sheets,
-            "the report of the CPT sheets",
-            "gex extract --only cpt-traces",
-        )
-        _clear(layout, "cpt-supplemental")
-        with stating("cpt-supplemental"):
-            extract_supplemental_values(
-                layout.record_index,
-                source_dir,
-                layout.cpt_sheets,
-                layout.supplemental_values,
-                layout.supplemental_findings,
-                layout.supplemental_record_values,
-                layout.supplemental_unread,
                 **worker_option,
             )
 
