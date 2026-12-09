@@ -112,7 +112,7 @@ def store(
 def test_the_result_of_a_report_is_written_as_it_was(store: Store) -> None:
     stored = store(
         _mined(
-            "Borehole_9_Rep01.pdf",
+            "Borehole_9_Rep01\u00e9.pdf",
             tests=[(1.5, 12), (3.0, 50), (4.5, 7)],
             refusals=[None, " 50 for 75mm ", ""],
             layers=[
@@ -125,14 +125,15 @@ def test_the_result_of_a_report_is_written_as_it_was(store: Store) -> None:
         )
     )
 
-    # Every byte: the order of the keys, how a number is written, a refusal's
+    # Every byte: a letter that is not ASCII written as it is, not as an
+    # escape (the file's name), the order of the keys, how a number is written, a refusal's
     # words as the log writes them, a word that is no soil type left out, the
     # types of a layer in alphabetical order, a layer without a type kept.
     assert stored.texts[RECORD] == json.dumps(
         {
             "record": 9,
             "kind": "PDF",
-            "source_file": "Borehole_9_Rep01.pdf",
+            "source_file": "Borehole_9_Rep01\u00e9.pdf",
             "hammer_efficiency_percent": 87.5,
             "measured_gwl_m": None,
             "borehole_diameter_mm": None,
@@ -406,14 +407,30 @@ def test_a_borehole_that_cannot_be_chosen_for_keeps_its_largest_report_as_mined(
 
     monkeypatch.setattr(miner, "_apart", fail)
     stored = store(
-        _mined("a.pdf", tests=[(1.0, 12), (1.0, 12)]),
-        _mined("b.pdf", tests=[(5.0, 30), (6.0, 31)]),
+        # First among the files, with more layers but fewer tests.
+        _mined(
+            "a.pdf",
+            tests=[(1.0, 12), (2.0, 13)],
+            layers=[_layer(0.0, "CLAY"), _layer(1.0, "SAND"), _layer(2.0, "SILT")],
+        ),
+        # Second, with the most tests (one repeated, kept as mined).
+        _mined(
+            "b.pdf",
+            tests=[(5.0, 30), (5.0, 30), (6.0, 31)],
+            layers=[_layer(5.0, "GRAVEL")],
+        ),
         _mined("c.pdf", tests=[(1.0, 12)], record=RECORD + 1),
     )
 
-    # The first of the largest, with its repeated rows.
-    assert stored.source() == "a.pdf"
-    assert stored.tests() == [(1.0, "12", None), (1.0, "12", None)]
+    # The report with the most tests, though it comes second and has the
+    # fewest layers, with its repeated rows.
+    assert stored.source() == "b.pdf"
+    assert stored.tests() == [
+        (5.0, "30", None),
+        (5.0, "30", None),
+        (6.0, "31", None),
+    ]
+    assert stored.layers() == [(5.0, None, ["GRAVEL"])]
     assert stored.tests(RECORD + 1) == [(1.0, "12", None)]
     assert stored.warnings == [
         (
