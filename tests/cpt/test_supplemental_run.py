@@ -531,6 +531,62 @@ def test_the_cells_not_understood_are_counted_by_kind_records_and_examples(
     ]
 
 
+def _read_of(record_id: str, *unread: tuple[str, str, str, str]) -> dict:
+    """Make up what the reader of a record gives: a value, a finding, the record."""
+    return {
+        "values": [{"nzgd_id": record_id, "file_name": "a.csv", "predrill_depth": 0.5}],
+        "findings": [{"nzgd_id": record_id, "file_name": "a.csv", "value": 0.5}],
+        "record": {"nzgd_id": record_id, "predrill_depth": 0.5},
+        "unread": list(unread),
+    }
+
+
+def test_the_values_of_the_records_are_written_in_their_order_with_their_unread_cells(
+    tmp_path: Path,
+) -> None:
+    paths = [tmp_path / name for name in ("values.csv", "findings.csv", "records.csv")]
+
+    with supplemental_run.writing_values(*paths) as writers:
+        # Each file takes its name when the block ends.
+        assert [path.exists() for path in paths] == [False] * 3
+        writers.write(_read_of("1", ("1", "a.csv[0]", "GWL", "dry 2 m")))
+        writers.write(_read_of("2", ("2", "a.csv[0]", "gwl", "Dry 3.5 m")))
+    writers.write_unread(tmp_path / "unread.csv")
+
+    values, findings, records = (_read(path) for path in paths)
+    assert list(values[0]) == list(supplemental_run.VALUE_COLUMNS)
+    assert [(row["nzgd_id"], row["predrill_depth"]) for row in values] == [
+        ("1", "0.5"),
+        ("2", "0.5"),
+    ]
+    assert list(findings[0]) == list(supplemental_run.FINDING_COLUMNS)
+    assert [row["nzgd_id"] for row in findings] == ["1", "2"]
+    assert list(records[0]) == list(supplemental_run.RECORD_COLUMNS)
+    assert [row["nzgd_id"] for row in records] == ["1", "2"]
+    assert _read(tmp_path / "unread.csv") == [
+        {
+            "records": "2",
+            "cells": "2",
+            "under_label": "gwl",
+            "text": "dry # m",
+            "examples": "1:a.csv[0] 2:a.csv[0]",
+        }
+    ]
+
+
+def test_the_values_of_records_whose_writing_fails_take_no_name(tmp_path: Path) -> None:
+    paths = [tmp_path / name for name in ("values.csv", "findings.csv", "records.csv")]
+
+    with (
+        pytest.raises(RuntimeError, match="made up: the run stopped"),
+        supplemental_run.writing_values(*paths) as writers,
+    ):
+        writers.write(_read_of("1"))
+        raise RuntimeError("made up: the run stopped")
+
+    assert list(tmp_path.iterdir()) == []
+
+
 def _mark_the_job(job: tuple[Path, object]) -> dict:
     """Stand in for the reader of a record: leave a mark beside the source."""
     marks = job[0].parent.parent / "marks"

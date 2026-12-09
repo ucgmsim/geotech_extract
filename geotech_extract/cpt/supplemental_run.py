@@ -16,14 +16,15 @@ Nothing reads the file of the records afterwards; the values to use are
 those of the database, by sounding.
 """
 
+import contextlib
 import csv
 import logging
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from geotech_extract.cells import compared
 from geotech_extract.cpt import grids, supplemental
@@ -123,7 +124,6 @@ def extract_supplemental_values(
     jobs = [(path, of_the_trace.get(path.name, {})) for path in record_dirs]
     for path in (values_path, findings_path, record_values_path, unread_path):
         path.parent.mkdir(parents=True, exist_ok=True)
-    unread: dict[tuple[str, str], _Unread] = {}
     with (
         imap_with_progress(
             _read_job,
@@ -131,40 +131,113 @@ def extract_supplemental_values(
             processes=os.cpu_count() if workers is None else workers,
             chunksize=8,
         ) as reads,
+        writing_values(values_path, findings_path, record_values_path) as writers,
+    ):
+        for read in reads:
+            writers.write(read)
+    writers.write_unread(unread_path)
+
+
+@contextlib.contextmanager
+def writing_values(
+    values_path: Path, findings_path: Path, record_values_path: Path
+) -> Generator["ValueWriters"]:
+    """Open the files of the values of the records, to write them in order.
+
+    Parameters
+    ----------
+    values_path : Path
+        Where to write the values of each sheet, with ``VALUE_COLUMNS``.
+    findings_path : Path
+        Where to write every finding, with ``FINDING_COLUMNS``.
+    record_values_path : Path
+        Where to write the values chosen for each record, with
+        ``RECORD_COLUMNS``.
+
+    Yields
+    ------
+    ValueWriters
+        The writers, each file's header written. The files are written
+        through :func:`~geotech_extract.fileio.writing_text`, opened in this
+        order: each takes its name when the block ends without an error,
+        and a block that fails leaves none of them.
+    """
+    with (
         writing_text(values_path) as values_file,
         writing_text(findings_path) as findings_file,
         writing_text(record_values_path) as records_file,
     ):
-        values = csv.DictWriter(values_file, fieldnames=VALUE_COLUMNS)
-        findings = csv.DictWriter(findings_file, fieldnames=FINDING_COLUMNS)
-        of_records = csv.DictWriter(records_file, fieldnames=RECORD_COLUMNS)
-        values.writeheader()
-        findings.writeheader()
-        of_records.writeheader()
-        for read in reads:
-            values.writerows(read["values"])
-            findings.writerows(read["findings"])
-            of_records.writerow(read["record"])
-            for record_id, where, label, text in read["unread"]:
-                counted = unread.setdefault(
-                    (_counted(label), _counted(text)), _Unread()
-                )
-                counted.cells += 1
-                # The records come in order, each once: a record met again
-                # is the last one counted.
-                if counted.last != record_id:
-                    counted.last = record_id
-                    counted.records += 1
-                    if len(counted.examples) < _EXAMPLES:
-                        counted.examples.append(f"{record_id}:{where}")
-    with writing_text(unread_path) as unread_file:
-        writer = csv.writer(unread_file)
-        writer.writerow(UNREAD_COLUMNS)
-        for key in sorted(unread, key=lambda key: (-unread[key].records, key)):
-            counted = unread[key]
-            writer.writerow(
-                [counted.records, counted.cells, *key, " ".join(counted.examples)]
+        yield ValueWriters(values_file, findings_file, records_file)
+
+
+class ValueWriters:
+    """Write what was read of each record, and count the cells not understood.
+
+    Parameters
+    ----------
+    values_file : TextIO
+        The file of the values of each sheet, open to write.
+    findings_file : TextIO
+        The file of every finding, open to write.
+    records_file : TextIO
+        The file of the values chosen for each record, open to write.
+    """
+
+    def __init__(
+        self, values_file: TextIO, findings_file: TextIO, records_file: TextIO
+    ) -> None:
+        """Write the header of each file."""
+        self._values = csv.DictWriter(values_file, fieldnames=VALUE_COLUMNS)
+        self._findings = csv.DictWriter(findings_file, fieldnames=FINDING_COLUMNS)
+        self._of_records = csv.DictWriter(records_file, fieldnames=RECORD_COLUMNS)
+        self._values.writeheader()
+        self._findings.writeheader()
+        self._of_records.writeheader()
+        self._unread: dict[tuple[str, str], _Unread] = {}
+
+    def write(self, read: Mapping[str, Any]) -> None:
+        """Write what was read of a record, after the record before it.
+
+        Parameters
+        ----------
+        read : Mapping[str, Any]
+            What :func:`read_record` gives of the record. The records come
+            in order, each once.
+        """
+        self._values.writerows(read["values"])
+        self._findings.writerows(read["findings"])
+        self._of_records.writerow(read["record"])
+        for record_id, where, label, text in read["unread"]:
+            counted = self._unread.setdefault(
+                (_counted(label), _counted(text)), _Unread()
             )
+            counted.cells += 1
+            # The records come in order, each once: a record met again
+            # is the last one counted.
+            if counted.last != record_id:
+                counted.last = record_id
+                counted.records += 1
+                if len(counted.examples) < _EXAMPLES:
+                    counted.examples.append(f"{record_id}:{where}")
+
+    def write_unread(self, unread_path: Path) -> None:
+        """Write the cells not understood of the records written, counted.
+
+        Parameters
+        ----------
+        unread_path : Path
+            Where to write them, with ``UNREAD_COLUMNS``: a row for each
+            kind of cell, those that most records hold first.
+        """
+        unread = self._unread
+        with writing_text(unread_path) as unread_file:
+            writer = csv.writer(unread_file)
+            writer.writerow(UNREAD_COLUMNS)
+            for key in sorted(unread, key=lambda key: (-unread[key].records, key)):
+                counted = unread[key]
+                writer.writerow(
+                    [counted.records, counted.cells, *key, " ".join(counted.examples)]
+                )
 
 
 @dataclass
