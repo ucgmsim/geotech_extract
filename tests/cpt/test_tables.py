@@ -754,3 +754,512 @@ def test_a_table_does_not_go_on_into_numbers_that_only_nearly_follow() -> None:
     ]
 
     assert _table(grid).data_rows == tuple(range(1, 31))
+
+
+# The rows of a table under its header, row by row: where the table ends, where
+# it goes on after a break and what is left below it. The depths are every half
+# metre, so that a step, ten steps and a step for each row of a break are exact.
+HEADER = ["Depth", "qc", "fs", "u2"]
+BLANK = [None, None, None, None]
+FIVE = (0.5, 1.0, 1.5, 2.0, 2.5)
+
+
+def _at(*depths: float) -> list[list[Any]]:
+    """A row of readings at each depth."""
+    return [[depth, 1.5, 0.05, 0.1] for depth in depths]
+
+
+def _units(table: tables.Table) -> dict[str, tuple[str | None, float | None]]:
+    return {
+        quantity: (column.unit, column.factor)
+        for quantity, column in table.columns.items()
+    }
+
+
+def test_a_table_ends_at_a_blank_row_and_words_below_it_are_not_counted() -> None:
+    grid = [
+        HEADER,
+        *_at(*FIVE),
+        BLANK,
+        ["Notes", None, None, None],
+        [None, None, "end of the test", None],
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 0
+    assert table.header_rows == (0,)
+    assert table.data_rows == (1, 2, 3, 4, 5)
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+    assert table.listed
+    assert table.notes == ()
+
+
+def test_one_row_of_numbers_below_the_end_of_a_table_is_counted() -> None:
+    # The table ends where its depth holds words, and the depths below start
+    # again.
+    grid = [HEADER, *_at(*FIVE), ["Dissipation test", None, None, None], *_at(0.0)]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 5)
+    assert table.notes == (
+        "1 rows of numbers below the end of the table were not taken",
+    )
+
+
+def test_a_row_without_a_depth_that_is_not_blank_is_passed_over_without_a_break() -> (
+    None
+):
+    grid = [
+        [*HEADER, "Remarks"],
+        *[[*row, None] for row in _at(0.5, 1.0, 1.5)],
+        [None, None, None, None, "rod change"],
+        [None, 2.0, 0.05, 0.1, None],
+        *[[*row, None] for row in _at(2.0, 2.5, 3.0)],
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 6, 7, 8)
+    assert table.notes == ()
+
+
+def test_a_table_goes_on_after_two_breaks_and_says_so() -> None:
+    grid = [
+        HEADER,
+        *_at(0.5, 1.0, 1.5, 2.0),
+        BLANK,
+        *_at(2.5, 3.0),
+        ["AVERAGE", 1.5, None, None],
+        *_at(3.5, 4.0),
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 6, 7, 9, 10)
+    assert table.notes == ("the table goes on after 2 breaks",)
+
+
+def test_a_table_goes_on_after_its_names_and_units_are_written_again() -> None:
+    header = [HEADER, ["m", "MPa", "MPa", "MPa"]]
+    grid = [*header, *_at(*FIVE), BLANK, *header, *_at(3.0, 3.5, 4.0)]
+
+    table = _table(grid)
+
+    assert table.names_row == 0
+    assert table.header_rows == (0, 1)
+    assert table.data_rows == (2, 3, 4, 5, 6, 10, 11, 12)
+    assert table.notes == ("the table goes on after 1 break",)
+    assert _units(table) == {
+        "depth": ("m", 1.0),
+        "qc": ("mpa", 1.0),
+        "fs": ("mpa", 1.0),
+        "u": ("mpa", 1.0),
+    }
+
+
+def test_a_table_whose_depth_stops_rising_takes_every_row_until_it_ends() -> None:
+    grid = [HEADER, *_at(0.5, 1.0, 1.5, 1.0, 1.5, 2.0), BLANK]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 5, 6)
+    assert table.notes == ()
+
+
+def test_the_steps_of_a_table_are_where_its_depth_rises() -> None:
+    # One rise of half a metre: a break may end a metre on. Were the falls
+    # steps too, the usual step would be a fall.
+    grid = [HEADER, *_at(2.0, 1.5, 1.0, 0.5, 1.0), BLANK, *_at(2.0)]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 5, 7)
+    assert table.notes == ("the table goes on after 1 break",)
+
+
+def test_rows_below_a_table_that_is_over_are_never_taken() -> None:
+    # Once a row of numbers does not go on from the table, no row below does,
+    # not even one whose depth would go on from it.
+    grid = [HEADER, *_at(*FIVE), BLANK, *_at(0.0), BLANK, *_at(3.0, 3.5)]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 5)
+    assert table.notes == (
+        "3 rows of numbers below the end of the table were not taken",
+    )
+
+
+@pytest.mark.parametrize(
+    ("depth", "goes_on"),
+    [
+        (7.5, True),  # ten steps on
+        (7.75, False),
+        (2.5, True),  # the last depth again
+        (2.25, False),
+    ],
+)
+def test_after_a_short_break_the_depths_must_go_on_within_ten_steps(
+    depth: float, goes_on: bool
+) -> None:
+    grid = [HEADER, *_at(*FIVE), BLANK, *_at(depth)]
+
+    table = _table(grid)
+
+    if goes_on:
+        assert table.data_rows == (1, 2, 3, 4, 5, 7)
+        assert table.notes == ("the table goes on after 1 break",)
+    else:
+        assert table.data_rows == (1, 2, 3, 4, 5)
+        assert table.notes == (
+            "1 rows of numbers below the end of the table were not taken",
+        )
+
+
+@pytest.mark.parametrize(("depth", "goes_on"), [(0.47, True), (0.52, False)])
+def test_a_short_break_reaches_a_quarter_of_a_metre_where_ten_steps_are_less(
+    depth: float, goes_on: bool
+) -> None:
+    # Steps of 0.02 m: ten of them are 0.2 m.
+    grid = [HEADER, *_data(4), BLANK, [depth, 1.0, 2.0, 3.0]]
+
+    table = _table(grid)
+
+    assert table.data_rows == (
+        (*range(1, 1 + ROWS), ROWS + 2) if goes_on else tuple(range(1, 1 + ROWS))
+    )
+
+
+@pytest.mark.parametrize(("blank_rows", "goes_on"), [(6, True), (7, False)])
+def test_a_break_of_six_rows_is_short_and_one_of_seven_is_not(
+    blank_rows: int, goes_on: bool
+) -> None:
+    grid = [HEADER, *_at(*FIVE), *([BLANK] * blank_rows), *_at(3.0)]
+
+    table = _table(grid)
+
+    if goes_on:
+        assert table.data_rows == (1, 2, 3, 4, 5, 6 + blank_rows)
+        assert table.notes == ("the table goes on after 1 break",)
+    else:
+        assert table.data_rows == (1, 2, 3, 4, 5)
+        assert table.notes == (
+            "1 rows of numbers below the end of the table were not taken",
+        )
+
+
+@pytest.mark.parametrize(
+    ("depth", "goes_on"),
+    [
+        (8.0, True),  # a step for each of the ten rows of the break, and one
+        (8.5, True),  # a step further
+        (7.5, True),  # a step short
+        (8.75, False),
+        (7.25, False),
+    ],
+)
+def test_after_a_long_break_the_depths_go_on_by_a_step_a_row_to_within_a_step(
+    depth: float, goes_on: bool
+) -> None:
+    grid = [HEADER, *_at(*FIVE), *([BLANK] * 10), *_at(depth)]
+
+    table = _table(grid)
+
+    if goes_on:
+        assert table.data_rows == (1, 2, 3, 4, 5, 16)
+        assert table.notes == ("the table goes on after 1 break",)
+    else:
+        assert table.data_rows == (1, 2, 3, 4, 5)
+        assert table.notes == (
+            "1 rows of numbers below the end of the table were not taken",
+        )
+
+
+def test_a_table_of_one_row_goes_on_after_a_break_only_at_its_depth() -> None:
+    # One row gives no step: only the same depth goes on from it.
+    over = [HEADER, *_at(0.5), BLANK, *_at(1.0, 1.5, 2.0, 2.5)]
+    again = [HEADER, *_at(0.5), BLANK, *_at(0.5, 1.0, 1.5, 2.0)]
+
+    refused = _no_table(over)
+    table = _table(again)
+
+    assert refused.reason == "the column of the depth holds too few numbers"
+    assert refused.names_row == 0
+    assert refused.header == tuple(HEADER)
+    assert table.data_rows == (1, 3, 4, 5, 6)
+    assert table.notes == ("the table goes on after 1 break",)
+
+
+def test_a_row_holds_a_depth_where_any_column_named_for_the_depth_holds_one() -> None:
+    # The depth of a row is that of the first such column that holds one: the
+    # left one after the break goes on, the right one would not.
+    grid = [
+        [
+            "Penetration Depth (m)",
+            "Corrected Depth (m)",
+            "qc (MPa)",
+            "fs (MPa)",
+            "u (MPa)",
+        ],
+        *[
+            [left, right, 1.5, 0.05, 0.1]
+            for left, right in [
+                (None, 0.5),
+                (1.0, 1.0),
+                (1.5, 1.5),
+                (2.0, 2.0),
+                (2.5, None),
+                (3.0, 3.0),
+            ]
+        ],
+        [None] * 5,
+        [3.5, 9.0, 1.5, 0.05, 0.1],
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 5, 6, 8)
+    assert _places(table) == {"depth": 1, "qc": 2, "fs": 3, "u": 4}
+    assert table.notes == ("the table goes on after 1 break",)
+
+
+@pytest.mark.parametrize(("rows_between", "found"), [(6, True), (7, False)])
+def test_the_data_may_begin_seven_rows_under_the_names_and_no_further(
+    rows_between: int, found: bool
+) -> None:
+    grid = [HEADER, *([["zero", None, None, None]] * rows_between), *_at(*FIVE)]
+
+    outcome = tables.find_table(grid, RULES)
+
+    if found:
+        assert isinstance(outcome, tables.Table)
+        assert outcome.data_rows == tuple(range(7, 12))
+        assert outcome.header_rows == (0,)
+    else:
+        assert outcome == tables.NoTable(
+            "no rows of numbers under the header", 0, tuple(HEADER)
+        )
+
+
+def test_a_header_under_the_names_before_the_data_is_the_one_taken() -> None:
+    grid = [
+        HEADER,
+        ["cm", "kPa", "kPa", "kPa"],
+        ["Depth (m)", "qc (MPa)", "fs (kPa)", "u2 (kPa)"],
+        *_at(*FIVE),
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 2
+    assert table.header_rows == (2,)
+    assert table.data_rows == (3, 4, 5, 6, 7)
+    assert _units(table) == {
+        "depth": ("m", 1.0),
+        "qc": ("mpa", 1.0),
+        "fs": ("kpa", 0.001),
+        "u": ("kpa", 0.001),
+    }
+
+
+def test_units_are_read_from_a_row_of_names_that_stands_under_the_names() -> None:
+    grid = [
+        ["Depth", "Cone resistance", "Sleeve friction", "Pore pressure"],
+        ["z (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"],
+        *_at(*FIVE),
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 0
+    assert table.header_rows == (0, 1)
+    assert table.data_rows == (2, 3, 4, 5, 6)
+    assert _units(table) == {
+        "depth": (None, None),
+        "qc": ("mpa", 1.0),
+        "fs": ("mpa", 1.0),
+        "u": ("mpa", 1.0),
+    }
+
+
+def test_of_units_under_the_names_the_first_is_taken_if_it_is_of_the_right_kind() -> (
+    None
+):
+    grid = [
+        HEADER,
+        ["m", "MPa", "kPa", "m"],
+        ["cm", "kPa", "MPa", "kPa"],
+        *_at(*FIVE),
+    ]
+
+    table = _table(grid)
+
+    assert table.header_rows == (0, 1, 2)
+    assert table.data_rows == (3, 4, 5, 6, 7)
+    assert _units(table) == {
+        "depth": ("m", 1.0),
+        "qc": ("mpa", 1.0),
+        "fs": ("kpa", 0.001),
+        "u": (None, None),
+    }
+
+
+def test_a_unit_under_the_names_with_a_name_goes_to_the_column_of_that_name() -> None:
+    # The unit in the cell of the names comes first, then the first unit
+    # named with the quantity, then a unit alone under the column. A unit
+    # named with a quantity is no unit of the column it stands in.
+    grid = [
+        ["Depth (m)", "qc (MPa)", "fs", "u2"],
+        ["cm", "kPa", "kPa", "fs (MPa)"],
+        [None, None, None, "fs (kPa)"],
+        ["qc (kPa)", None, None, None],
+        *_at(*FIVE),
+    ]
+
+    table = _table(grid)
+
+    assert table.header_rows == (0, 1, 2, 3)
+    assert table.data_rows == (4, 5, 6, 7, 8)
+    assert _units(table) == {
+        "depth": ("m", 1.0),
+        "qc": ("mpa", 1.0),
+        "fs": ("mpa", 1.0),
+        "u": (None, None),
+    }
+
+
+def test_of_two_names_above_the_names_for_one_quantity_the_left_is_taken() -> None:
+    grid = [
+        ["Depth", "Depth", None, None, None],
+        [None, None, "qc", "fs", "u2"],
+        *[[depth, 10 + depth, 1.5, 0.05, 0.1] for depth in FIVE],
+    ]
+
+    table = _table(grid)
+
+    assert table.names_row == 1
+    assert table.header_rows == (0, 1)
+    assert _places(table) == {"depth": 0, "qc": 2, "fs": 3, "u": 4}
+    assert table.listed
+
+
+def test_names_are_read_from_two_rows_above_the_names_and_not_from_three() -> None:
+    note = ["Sounding 1", None, None, None]
+    names = [None, "qc", "fs", "u2"]
+    two = [["Depth", None, None, None], note, names, *_at(*FIVE)]
+    three = [["Depth", None, None, None], note, note, names, *_at(*FIVE)]
+
+    table = _table(two)
+
+    assert table.names_row == 2
+    assert table.header_rows == (0, 2)
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2, "u": 3}
+    assert tables.find_table(three, RULES) == tables.NoTable(
+        "the header names no depth", 3, ("qc", "fs", "u2")
+    )
+
+
+@pytest.mark.parametrize(
+    ("between", "names"),
+    [
+        # Not over a cell of the names that holds words.
+        ([], ["Test", "qc", "fs", "u2"]),
+        # Not beyond a row that holds no words.
+        ([[0.0, 0.0, 0.0, 0.0]], [None, "qc", "fs", "u2"]),
+    ],
+)
+def test_a_name_above_the_names_that_is_not_read(
+    between: list[list[Any]], names: list[Any]
+) -> None:
+    grid = [["Depth", None, None, None], *between, names, *_at(*FIVE)]
+
+    assert tables.find_table(grid, RULES) == tables.NoTable(
+        "the header names no depth",
+        1 + len(between),
+        tables.written(names),
+    )
+
+
+def test_a_header_that_names_no_sleeve_friction_is_refused_before_its_data() -> None:
+    assert tables.find_table([["Depth", "qc", "u2"]], RULES) == tables.NoTable(
+        "the header names no sleeve friction", 0, ("Depth", "qc", "u2")
+    )
+
+
+@pytest.mark.parametrize(
+    ("depths", "reason"),
+    [
+        ((5.0,) * 6, "the depths do not change from row to row"),
+        ((1.0, 1.0, 2.0, 2.0, 3.0, 3.0), "the depths do not change from row to row"),
+        ((0.5, 1.0, 1.5), "the column of the depth holds too few numbers"),
+    ],
+)
+def test_a_depth_needs_more_numbers_that_differ_than_the_least(
+    depths: tuple[float, ...], reason: str
+) -> None:
+    assert tables.find_table([HEADER, *_at(*depths)], RULES) == tables.NoTable(
+        reason, 0, tuple(HEADER)
+    )
+
+
+@pytest.mark.parametrize(("held", "taken"), [(4, True), (3, False)])
+def test_a_column_needs_more_numbers_than_the_least(held: int, taken: bool) -> None:
+    grid = [
+        HEADER,
+        *[
+            [depth, 1.5, 0.05, 0.1 if place < held else None]
+            for place, depth in enumerate((0.5, 1.0, 1.5, 2.0, 2.5, 3.0))
+        ],
+    ]
+
+    table = _table(grid)
+
+    assert ("u" in table.columns) is taken
+    assert table.listed
+    assert table.notes == (() if taken else ("the column 'u2' holds too few numbers",))
+
+
+def test_a_column_of_a_quantity_that_another_column_gives_has_no_note() -> None:
+    grid = [
+        ["Depth (m)", "D", "qc", "fs", "u"],
+        *[[row[0], 20.0, *row[1:]] for row in _data(4)],
+    ]
+
+    table = _table(grid)
+
+    assert _places(table) == {"depth": 0, "qc": 2, "fs": 3, "u": 4}
+    assert table.notes == ()
+
+
+def test_the_notes_of_a_table_come_in_their_order() -> None:
+    # A column with too few numbers, names not seen together, a break and rows
+    # left below.
+    header = ["Depth", "Cone", "fs", "u2"]
+    rows = [[depth, 1.5, 0.05, None] for depth in (*FIVE, 3.0, 3.5, 4.0, 0.5, 1.0)]
+    grid = [
+        header,
+        *rows[:5],
+        ["AVERAGE", 1.5, None, None],
+        *rows[5:8],
+        BLANK,
+        *rows[8:],
+    ]
+
+    table = _table(grid, TAKING)
+
+    assert table.data_rows == (1, 2, 3, 4, 5, 7, 8, 9)
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2}
+    assert not table.listed
+    assert table.notes == (
+        "the column 'u2' holds too few numbers",
+        "this combination of names has not been seen before",
+        "the table goes on after 1 break",
+        "2 rows of numbers below the end of the table were not taken",
+    )
+    assert tables.find_table(grid, RULES) == tables.NoTable(
+        "the names 'depth', 'cone', 'fs' have not been seen together in a header",
+        0,
+        tuple(header),
+    )
