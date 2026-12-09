@@ -2,7 +2,9 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -77,6 +79,11 @@ def _pdf_report(record: int = 9) -> SPTReport:
     )
 
 
+def _write(report: Any, kind: str, folder: Path) -> Path:
+    """Write the result of a report of the given kind, as the miners do."""
+    return results.write(report, kind, folder)
+
+
 def _only(folder: Path, kind: str) -> results.BoreholeResult:
     (result,) = results.read(folder, kind)
     return result
@@ -87,7 +94,7 @@ def test_the_columns_of_a_test_hold_what_the_ags_miner_keeps() -> None:
 
 
 def test_a_result_read_back_is_the_result_written(tmp_path: Path) -> None:
-    path = results.write(_ags_report(), "AGS", tmp_path)
+    path = _write(_ags_report(), "AGS", tmp_path)
 
     assert path == tmp_path / "ags" / "7.json"
     result = _only(tmp_path, "AGS")
@@ -118,7 +125,7 @@ def test_a_result_read_back_is_the_result_written(tmp_path: Path) -> None:
 
 
 def test_a_depth_of_empty_text_is_read_back_as_not_given(tmp_path: Path) -> None:
-    results.write(_ags_report(), "AGS", tmp_path)
+    _write(_ags_report(), "AGS", tmp_path)
 
     depths = _only(tmp_path, "AGS").tests["depth_m"].tolist()
     assert depths[:2] == [1.5, 3.0]
@@ -126,7 +133,7 @@ def test_a_depth_of_empty_text_is_read_back_as_not_given(tmp_path: Path) -> None
 
 
 def test_the_layers_of_an_ags_report(tmp_path: Path) -> None:
-    results.write(_ags_report(), "AGS", tmp_path)
+    _write(_ags_report(), "AGS", tmp_path)
 
     result = _only(tmp_path, "AGS")
     # A layer without a soil type is not a layer of an AGS report, and a
@@ -146,7 +153,7 @@ def test_the_layers_of_an_ags_report(tmp_path: Path) -> None:
 
 
 def test_a_pdf_report_keeps_its_counts_and_every_layer(tmp_path: Path) -> None:
-    path = results.write(_pdf_report(), "PDF", tmp_path)
+    path = _write(_pdf_report(), "PDF", tmp_path)
 
     assert path == tmp_path / "pdf" / "9.json"
     result = _only(tmp_path, "PDF")
@@ -165,8 +172,8 @@ def test_a_pdf_report_keeps_its_counts_and_every_layer(tmp_path: Path) -> None:
 
 def test_results_come_in_order_of_record_and_by_kind(tmp_path: Path) -> None:
     for record in (10, 9, 100):
-        results.write(_ags_report(record), "AGS", tmp_path)
-    results.write(_pdf_report(9), "PDF", tmp_path)
+        _write(_ags_report(record), "AGS", tmp_path)
+    _write(_pdf_report(9), "PDF", tmp_path)
 
     assert [result.record for result in results.read(tmp_path, "AGS")] == [9, 10, 100]
     assert [result.record for result in results.read(tmp_path, "PDF")] == [9]
@@ -178,7 +185,7 @@ def test_a_folder_without_results_gives_none(tmp_path: Path) -> None:
 
 def test_a_kind_that_does_not_exist_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="kind"):
-        results.write(_ags_report(), "XLS", tmp_path)
+        _write(_ags_report(), "XLS", tmp_path)
     with pytest.raises(ValueError, match="kind"):
         list(results.read(tmp_path, "XLS"))
 
@@ -192,7 +199,7 @@ def test_a_result_is_written_whole_or_not_at_all(
     monkeypatch.setattr(json, "dump", fail)
 
     with pytest.raises(OSError, match="the disk is full"):
-        results.write(_ags_report(), "AGS", tmp_path)
+        _write(_ags_report(), "AGS", tmp_path)
 
     assert list(tmp_path.rglob("*.*")) == []
 
@@ -200,10 +207,10 @@ def test_a_result_is_written_whole_or_not_at_all(
 def test_a_second_result_of_a_record_takes_the_place_of_the_first(
     tmp_path: Path,
 ) -> None:
-    results.write(_ags_report(), "AGS", tmp_path)
+    _write(_ags_report(), "AGS", tmp_path)
     again = _ags_report()
     again.spt_measurements = again.spt_measurements.iloc[:1]
-    results.write(again, "AGS", tmp_path)
+    _write(again, "AGS", tmp_path)
 
     assert len(_only(tmp_path, "AGS").tests) == 1
 
@@ -212,3 +219,198 @@ def test_a_second_result_of_a_record_takes_the_place_of_the_first(
 def test_an_infinite_cell_is_no_text_as_it_is_no_number(cell: float) -> None:
     assert results._text(cell) is None
     assert results._number(cell) is None
+
+
+def _ags_report_of_every_kind_of_cell() -> SPTReport:
+    """A report as the AGS miner makes it, its cells of every kind it holds."""
+    tests = pd.DataFrame(
+        {
+            "LOCA_ID": ["BH01"] * 4,
+            "Depth": ["1.50", " 3.0 ", "", "nan"],
+            "ISPT_MAIN": ["16", " 7 ", pd.NA, "0"],
+            "ISPT_NVAL": ["16", "", None, "50"],
+            "ISPT_REP": ["N=16", pd.NA, "  ", results.REFUSED],
+            "ISPT_WAT": [pd.NA] * 4,
+            "ISPT_ERAT": ["72", pd.NA, pd.NA, "81.5"],
+            "main_as_written": ["16", "7", None, "0"],
+            "nval_as_written": ["16", None, None, "50"],
+            "reported_as_written": ["N=16", None, None, "N=50/75"],
+            "increment_blows": ["2,2,3,4,4,5", None, None, "8,50"],
+            "increment_penetrations_mm": ["75,75,75,75,75,75", None, None, "75,75"],
+            "main_drive_blows": pd.Series([16, None, None, 50], dtype=object),
+            "main_drive_penetration_mm": pd.Series(
+                [300.0, None, None, 75], dtype=object
+            ),
+            "outcome": [increments.COMPLETE, None, None, increments.SHORT],
+            "energy_ratio_percent": [72.0, float("nan"), float("nan"), 81.5],
+        }
+    )
+    soil = pd.DataFrame(
+        {
+            "LOCA_ID": ["BH01"] * 7,
+            "top_depth": ["0.00", "1.20", "2.00", "3.5", "4.0", "", "6.0"],
+            "bottom_depth": ["1.20", "2.00", "", "4", "5", "5.5", pd.NA],
+            "soil_types": [
+                {"SAND", "NOT A SOIL TYPE"},
+                {"SILT", "CLAY", "SAND"},
+                set(),
+                None,
+                float("nan"),
+                {"GRAVEL"},
+                {"NOT A SOIL TYPE"},
+            ],
+            "GEOL_NAME": [pd.NA] * 7,
+        }
+    )
+    density = pd.DataFrame(
+        {
+            "top_depth_m": [0.0, None, float("nan"), float("inf"), 2.0, 3.0],
+            "bottom_depth_m": [1.2, 2.0, 3.0, 4.0, None, float("nan")],
+            "density_description": ["loose", "dense", "x", "y", " ", " medium dense "],
+        }
+    )
+    # The stage gives a record its id as the index holds it: numpy's integer.
+    record = np.int64(7)
+    return SPTReport(
+        borehole_id=record,  # ty: ignore[invalid-argument-type]
+        nzgd_id=record,  # ty: ignore[invalid-argument-type]
+        efficiency=np.float64(72.0),
+        extracted_gwl=2.3,
+        extracted_diameter=np.float64(100.0),
+        extracted_casing_diameter=float("nan"),
+        source_file=Path("/somewhere/7/Borehole_7_AGS01.ags"),
+        spt_measurements=tests,
+        soil_measurements=soil,
+        density_measurements=density,
+    )
+
+
+def _test_row(depth: float | None, main: str | None, **cells: Any) -> dict[str, Any]:
+    return {"depth_m": depth, "main": main} | {
+        column: cells.get(column) for column in results.TEST_COLUMNS[2:]
+    }
+
+
+def test_the_result_of_an_ags_report_is_written_as_it_was(tmp_path: Path) -> None:
+    path = _write(_ags_report_of_every_kind_of_cell(), "AGS", tmp_path)
+
+    # Every byte: the order of the keys, how a number is written, the text
+    # of a cell without the spaces around it, an empty cell as none, a
+    # number that is not finite as none; of the layers, those in which a
+    # type was read, the known types in alphabetical order; of the terms of
+    # density, those with a top.
+    assert path == tmp_path / "ags" / "7.json"
+    assert path.read_text(encoding="utf-8") == json.dumps(
+        {
+            "record": 7,
+            "kind": "AGS",
+            "source_file": "Borehole_7_AGS01.ags",
+            "hammer_efficiency_percent": 72.0,
+            "measured_gwl_m": 2.3,
+            "borehole_diameter_mm": 100.0,
+            "casing_diameter_mm": None,
+            "tests": [
+                _test_row(
+                    1.5,
+                    "16",
+                    nval="16",
+                    reported="N=16",
+                    main_as_written="16",
+                    nval_as_written="16",
+                    reported_as_written="N=16",
+                    increment_blows="2,2,3,4,4,5",
+                    increment_penetrations_mm="75,75,75,75,75,75",
+                    main_drive_blows=16,
+                    main_drive_penetration_mm=300.0,
+                    outcome=increments.COMPLETE,
+                    energy_ratio_percent=72.0,
+                ),
+                _test_row(3.0, "7", main_as_written="7"),
+                _test_row(None, None),
+                _test_row(
+                    None,
+                    "0",
+                    nval="50",
+                    reported="refused",
+                    main_as_written="0",
+                    nval_as_written="50",
+                    reported_as_written="N=50/75",
+                    increment_blows="8,50",
+                    increment_penetrations_mm="75,75",
+                    main_drive_blows=50,
+                    main_drive_penetration_mm=75.0,
+                    outcome=increments.SHORT,
+                    energy_ratio_percent=81.5,
+                ),
+            ],
+            "soil_layers": [
+                {"top_depth_m": 0.0, "bottom_depth_m": 1.2, "soil_types": ["SAND"]},
+                {
+                    "top_depth_m": 1.2,
+                    "bottom_depth_m": 2.0,
+                    "soil_types": ["CLAY", "SAND", "SILT"],
+                },
+                {"top_depth_m": None, "bottom_depth_m": 5.5, "soil_types": ["GRAVEL"]},
+                {"top_depth_m": 6.0, "bottom_depth_m": None, "soil_types": []},
+            ],
+            "density_layers": [
+                {"top_depth_m": 0.0, "bottom_depth_m": 1.2, "density_term": "loose"},
+                {"top_depth_m": 2.0, "bottom_depth_m": None, "density_term": None},
+                {
+                    "top_depth_m": 3.0,
+                    "bottom_depth_m": None,
+                    "density_term": "medium dense",
+                },
+            ],
+        },
+        ensure_ascii=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("cell", "text"),
+    [
+        (" 12 ", "12"),
+        ("N=50/75", "N=50/75"),
+        (12, "12"),
+        (np.int64(12), "12"),
+        (12.0, "12"),
+        (np.float64(12.0), "12"),
+        (-0.0, "0"),
+        (1e20, "100000000000000000000"),
+        (72.5, "72.5"),
+        (np.float64(0.1), "0.1"),
+        ("", None),
+        ("  ", None),
+        (None, None),
+        (pd.NA, None),
+        (float("nan"), None),
+    ],
+)
+def test_a_cell_is_read_as_text(cell: object, text: str | None) -> None:
+    assert results._text(cell) == text
+
+
+@pytest.mark.parametrize(
+    ("cell", "number"),
+    [
+        ("1.50", 1.5),
+        (" 2 ", 2.0),
+        (12, 12.0),
+        (np.int64(3), 3.0),
+        (np.float64(0.1), 0.1),
+        (-0.0, -0.0),
+        ("abc", None),
+        ("", None),
+        (None, None),
+        (pd.NA, None),
+        (float("nan"), None),
+        ("nan", None),
+        ("inf", None),
+        ("1e400", None),
+    ],
+)
+def test_a_cell_is_read_as_a_number(cell: object, number: float | None) -> None:
+    read = results._number(cell)
+    assert read == number
+    assert read is None or type(read) is float
