@@ -737,6 +737,287 @@ def test_widely_spaced_readings_beside_averaged_cone_values_are_measurements() -
     assert column.accepted
 
 
+def test_headers_are_met_row_by_row_from_the_left() -> None:
+    grid = [
+        [NAN, NAN, "Depth (m)", "Vp (m/s)"],
+        [NAN, NAN, 1, 1500],
+        ["Depth (m)", "Vs (m/s)", 2, 1600],
+        [1, 150, 3, 1700],
+        [2, 180, NAN, NAN],
+    ]
+
+    columns = find(grid)
+
+    assert [(c.header_row, c.column_index, c.wave_type) for c in columns] == [
+        (0, 3, "P"),
+        (2, 1, "S"),
+    ]
+    assert columns[0].readings == (
+        point(1.0, 1500.0),
+        point(2.0, 1600.0),
+        point(3.0, 1700.0),
+    )
+    assert columns[1].readings == (point(1.0, 150.0), point(2.0, 180.0))
+
+
+def test_the_cells_of_a_velocity_header_do_not_begin_another() -> None:
+    grid = [
+        ["Depth", "Shear wave velocity"],
+        [NAN, "Vs"],
+        ["(m)", "(m/s)"],
+        [1, 150],
+        [2, 180],
+    ]
+
+    (column,) = find(grid)
+
+    assert (column.header_row, column.column_index) == (0, 1)
+    assert column.header == "Shear wave velocity | Vs | (m/s)"
+    assert column.depth_headers == ("Depth | (m)",)
+    assert column.readings == (point(1.0, 150.0), point(2.0, 180.0))
+
+
+def test_the_cells_of_a_bound_header_do_not_begin_a_velocity_header() -> None:
+    grid = [
+        ["Depth (m)", "Vs (m/s)", "Vs lower"],
+        [NAN, NAN, "Vs (m/s)"],
+        [1, 150, 140],
+        [2, 180, 170],
+    ]
+
+    (column,) = find(grid)
+
+    assert (column.header_row, column.column_index) == (0, 1)
+    assert column.readings == (
+        Reading(None, None, 1.0, 150.0, 140.0, None),
+        Reading(None, None, 2.0, 180.0, 170.0, None),
+    )
+
+
+def test_the_cells_of_a_header_that_names_no_velocity_may_begin_one() -> None:
+    grid = [
+        [NAN, "Source offset"],
+        ["Depth (m)", "Vs (m/s)"],
+        [1, 150],
+        [2, 180],
+    ]
+
+    (column,) = find(grid)
+
+    assert (column.header_row, column.column_index) == (1, 1)
+    assert column.header == "Vs (m/s)"
+    assert column.readings == (point(1.0, 150.0), point(2.0, 180.0))
+    assert column.accepted
+
+
+def test_a_header_begins_in_a_cell_of_at_most_sixty_characters() -> None:
+    def grid(first: str, second: str | float = NAN) -> list[list[object]]:
+        return [["Depth (m)", first], [NAN, second], [1, 150], [2, 180]]
+
+    sixty = "Vs (m/s) " + "a" * 51
+    assert [column.header for column in find(grid(sixty))] == [sixty]
+    assert find(grid(sixty + "a")) == []
+    # A long cell stacked under the first is part of the header.
+    (column,) = find(grid("Vs", sixty + "a"))
+    assert column.header == f"Vs | {sixty}a"
+
+
+def test_a_header_is_looked_for_in_the_first_hundred_rows() -> None:
+    def grid(rows_above: int) -> list[list[object]]:
+        above: list[list[object]] = [[NAN, NAN] for _ in range(rows_above)]
+        return [*above, ["Depth (m)", "Vs (m/s)"], [1, 150], [2, 180]]
+
+    (column,) = find(grid(99))
+    assert column.header_row == 99
+    assert column.readings == (point(1.0, 150.0), point(2.0, 180.0))
+    assert find(grid(100)) == []
+
+
+def test_a_header_stacked_over_two_rows_takes_depths_and_bounds_from_both() -> None:
+    grid = [
+        [NAN, "Vs", "Vs", NAN],
+        ["Depth (m)", "(m/s)", "lower", "Vs upper"],
+        [1, 150, 140, 160],
+        [2, 180, 170, 190],
+    ]
+
+    (column,) = find(grid)
+
+    assert (column.header_row, column.header) == (0, "Vs | (m/s)")
+    assert column.depth_headers == ("Depth (m)",)
+    assert column.readings == (
+        Reading(None, None, 1.0, 150.0, 140.0, 160.0),
+        Reading(None, None, 2.0, 180.0, 170.0, 190.0),
+    )
+
+
+def test_the_rows_under_a_velocity_header_are_not_its_band() -> None:
+    # The depth is named in the row under the velocity's header, which is
+    # already a reading of the velocity: it is not a header of the band.
+    grid = [[NAN, "Vs (m/s)"], ["Depth (m)", 150], [1, 180], [2, 210]]
+
+    (column,) = find(grid)
+
+    assert column.depth_kind is None
+    assert (column.values, column.readings) == (3, ())
+    assert column.rejection_reason == "no depth column"
+
+
+def test_a_bound_between_two_velocities_of_a_wave_goes_to_the_one_it_follows() -> None:
+    grid = [
+        ["Depth (m)", "Vs min", "Vs (m/s)", "Vs max", "Vs (m/s)"],
+        [1, 140, 150, 160, 410],
+        [2, 170, 180, 190, 420],
+    ]
+
+    first, second = find(grid)
+
+    assert first.column_index == 2
+    assert first.readings == (
+        Reading(None, None, 1.0, 150.0, 140.0, 160.0),
+        Reading(None, None, 2.0, 180.0, 170.0, 190.0),
+    )
+    assert second.column_index == 4
+    assert second.readings == (point(1.0, 410.0), point(2.0, 420.0))
+
+
+def test_the_one_velocity_of_a_wave_takes_every_bound_of_the_wave() -> None:
+    grid = [
+        ["Depth (m)", "Vs (m/s)", "Vp (m/s)", "Vs lower", "Vp upper", "Vs upper"],
+        [1, 150, 1500, 140, 1600, 160],
+        [2, 180, 1550, 170, 1650, 190],
+    ]
+
+    shear, pressure = find(grid)
+
+    assert shear.readings == (
+        Reading(None, None, 1.0, 150.0, 140.0, 160.0),
+        Reading(None, None, 2.0, 180.0, 170.0, 190.0),
+    )
+    assert pressure.readings == (
+        Reading(None, None, 1.0, 1500.0, None, 1600.0),
+        Reading(None, None, 2.0, 1550.0, None, 1650.0),
+    )
+
+
+def test_point_depths_of_zero_and_below_are_turned_with_their_bounds_kept() -> None:
+    grid = [
+        ["Depth (m)", "Vs (m/s)", "Vs lower", "Vs upper"],
+        [0, 150, 140, 160],
+        [-0.5, 180, 170, 190],
+        [-1, 210, 200, 220],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.depths_negated
+    assert column.readings == (
+        Reading(None, None, 0.0, 150.0, 140.0, 160.0),
+        Reading(None, None, 0.5, 180.0, 170.0, 190.0),
+        Reading(None, None, 1.0, 210.0, 200.0, 220.0),
+    )
+    assert column.median_spacing_m == 0.5
+    assert column.accepted
+
+
+def test_depths_all_at_zero_or_some_above_it_are_not_turned() -> None:
+    (at_zero,) = find([["Depth (m)", "Vs (m/s)"], [0, 150], [0, 180]])
+    (across,) = find([["Depth (m)", "Vs (m/s)"], [-1, 150], [1, 180], [2, 200]])
+
+    assert not at_zero.depths_negated
+    assert at_zero.readings == (point(0.0, 150.0), point(0.0, 180.0))
+    assert not across.depths_negated
+    assert across.readings == (point(-1.0, 150.0), point(1.0, 180.0), point(2.0, 200.0))
+
+
+def test_only_the_depths_of_the_readings_kept_say_if_they_are_negative() -> None:
+    # Above ground only where the velocity is out of bounds, and after the
+    # depths have turned back.
+    grid = [
+        ["Depth (m)", "Vs (m/s)"],
+        [1, 99999],
+        [-1, 150],
+        [-2, 180],
+        [-3, 200],
+        [5, 210],
+    ]
+
+    (column,) = find(grid)
+
+    assert column.depths_negated
+    assert column.readings == (point(1.0, 150.0), point(2.0, 180.0), point(3.0, 200.0))
+    assert (column.values, column.out_of_bounds, column.ignored_below) == (4, 1, 1)
+
+
+def test_a_cone_trace_named_in_the_second_row_of_the_header_counts() -> None:
+    body = [[round(0.2 * (row + 1), 1), 5.0, 150 + row] for row in range(40)]
+    grid = [["Depth", NAN, "Vs"], ["(m)", "qc (MPa)", "(m/s)"], *body]
+
+    (column,) = find(grid)
+
+    assert column.median_spacing_m == pytest.approx(0.2)
+    assert column.rejection_reason == "a value on nearly every CPT row: an estimate"
+
+
+def test_a_velocity_column_named_for_the_cone_is_not_a_cone_trace() -> None:
+    body = [[round(0.2 * (row + 1), 1), 150 + row, 160 + row] for row in range(40)]
+    grid = [["Depth (m)", "Vs (m/s)", "Vs cone (m/s)"], *body]
+
+    columns = find(grid)
+
+    assert [column.column_index for column in columns] == [1, 2]
+    assert all(column.accepted for column in columns)
+
+
+def test_the_rows_of_a_cone_trace_are_counted_from_under_the_header() -> None:
+    def grid(rows: int) -> list[list[object]]:
+        body: list[list[object]] = [
+            [round(0.2 * (row + 1), 1), 5.0, 150 + row] for row in range(rows)
+        ]
+        return [["Depth", "qc", "Vs"], ["(m)", 5.0, "(m/s)"], *body]
+
+    # Nine rows under the header are too few for a trace, with the cone
+    # value beside the header's second row or without it.
+    assert find(grid(9))[0].accepted
+    assert (
+        find(grid(10))[0].rejection_reason
+        == "a value on nearly every CPT row: an estimate"
+    )
+
+
+def test_readings_as_far_apart_as_the_spacing_given_are_a_profile() -> None:
+    wide = VelocityParameters(0.5, (10.0, 5000.0), (100.0, 10000.0))
+
+    (apart,) = velocity_columns(
+        [["Depth (m)", "Vs (m/s)"], [1, 150], [1.5, 180], [2, 200]], wide
+    )
+    (closer,) = velocity_columns(
+        [["Depth (m)", "Vs (m/s)"], [1, 150], [1.25, 180], [1.5, 200]], wide
+    )
+
+    assert apart.accepted
+    assert closer.rejection_reason == "a value on nearly every CPT row: an estimate"
+
+
+def test_the_reasons_a_column_is_not_a_profile_come_in_their_order() -> None:
+    body = [[round(0.02 * (row + 1), 2), 5.0, 150 + row] for row in range(40)]
+
+    (no_depth,) = find([["Test", "Estimated Vs (m/s)"], ["a", 150], ["b", 180]])
+    (one,) = find([["Depth (m)", "Estimated Vs (m/s)"], [1, 150], [NAN, 180]])
+    (named,) = find([["Depth (m)", "qc (MPa)", "Estimated Vs (m/s)"], *body])
+
+    assert no_depth.rejection_reason == "no depth column"
+    assert one.rejection_reason == "fewer than two readings"
+    assert named.rejection_reason == "named as an estimate"
+
+
+def test_a_column_whose_values_are_all_out_of_bounds_is_reported() -> None:
+    (column,) = find([["Depth (m)", "Vs (m/s)"], [1, 0], [2, 99999]])
+
+    assert (column.values, column.out_of_bounds, column.readings) == (2, 2, ())
+    assert column.rejection_reason == "fewer than two readings"
+
+
 def test_the_comment_of_a_sheet_is_the_text_beside_its_comments_label() -> None:
     grid = [
         ["TABULATED CROSS-HOLE VELOCITY DATA", NAN, NAN],
