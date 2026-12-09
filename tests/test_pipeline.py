@@ -988,8 +988,16 @@ def _not_alone(*arguments: object, **options: object) -> None:
     raise AssertionError("a CPT kind wanted with the other was run alone")
 
 
+@pytest.mark.parametrize(
+    "only",
+    [
+        pytest.param(_CPT_KINDS[::-1], id="the two kinds"),
+        pytest.param(None, id="a whole run"),
+        pytest.param([*_CPT_KINDS, "dilatometer"], id="the two kinds and another"),
+    ],
+)
 def test_the_two_cpt_kinds_wanted_together_state_each_what_it_was_made_from(
-    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, only: list[str] | None
 ) -> None:
     from geotech_extract import provenance
     from geotech_extract.fileio import sha256_file
@@ -999,6 +1007,9 @@ def test_the_two_cpt_kinds_wanted_together_state_each_what_it_was_made_from(
     for kind in _CPT_KINDS:
         layout.statement(kind).write_text("{}")
         monkeypatch.setattr(_DONE_BY[kind], _not_alone)
+    for kind in set(_DONE_BY) - set(_CPT_KINDS):
+        # The other stages of a run that wants them: they do nothing here.
+        monkeypatch.setattr(_DONE_BY[kind], lambda *arguments, **options: None)
     given = []
 
     def one_pass(*arguments: object, **options: object) -> None:
@@ -1012,7 +1023,7 @@ def test_the_two_cpt_kinds_wanted_together_state_each_what_it_was_made_from(
     monkeypatch.setattr(provenance, "code_commit", lambda: "c" * 40)
     _a_clock(monkeypatch)
 
-    pipeline.extract(workspace, config(), only=_CPT_KINDS[::-1], workers=3)
+    pipeline.extract(workspace, config(), only=only, workers=3)
 
     cpt = pipeline.parameters.cpt_parameters(config().parameters)
     assert given == [
