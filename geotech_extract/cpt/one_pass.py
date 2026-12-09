@@ -33,6 +33,16 @@ class _ReadOnce:
         self._sheets: dict[Path, list[grids.Sheet]] = {}
         self._errors: dict[Path, Exception] = {}
 
+    def clear(self) -> None:
+        """Forget every file read and every error kept.
+
+        A kept error holds its traceback, whose frames hold this memo: until
+        it is emptied the memo and the sheets of the record are a cycle that
+        waits for the collector.
+        """
+        self._sheets.clear()
+        self._errors.clear()
+
     def __call__(self, path: Path) -> list[grids.Sheet]:
         """Give the sheets of a file, as :func:`grids.read_sheets` gives them.
 
@@ -93,11 +103,16 @@ def read_both(
         where each of their traces ends.
     """
     read_once = _ReadOnce()
-    rows = record.process_one_record(
-        record_dir, parameters, trace_dir, failed_dir, read_sheets=read_once
-    )
-    ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
-    return rows, supplemental_run.read_record(record_dir, ends, read_sheets=read_once)
+    try:
+        rows = record.process_one_record(
+            record_dir, parameters, trace_dir, failed_dir, read_sheets=read_once
+        )
+        ends = supplemental_run.traces_of_rows(rows).get(record_dir.name, {})
+        return rows, supplemental_run.read_record(
+            record_dir, ends, read_sheets=read_once
+        )
+    finally:
+        read_once.clear()
 
 
 def extract_traces_and_values(
