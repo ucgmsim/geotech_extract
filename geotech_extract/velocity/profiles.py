@@ -488,6 +488,39 @@ def _on_a_cone_trace(grid: Grid, first_row: int, column: int, cone_at: int) -> b
     )
 
 
+def _on_a_cone_trace_in_band(
+    grid: Grid, first_row: int, column: int, headers: dict[int, str], taken: set[int]
+) -> bool:
+    """Say whether a velocity column lies on a cone trace beside it.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    first_row : int
+        The first row under the header band.
+    column : int
+        The velocity column.
+    headers : dict[int, str]
+        The header of every column of the band.
+    taken : set[int]
+        The columns that hold velocities, which are never a cone trace.
+
+    Returns
+    -------
+    bool
+        True if a column of the band headed as cone resistance or sleeve
+        friction, and not among ``taken``, is a cone trace on most of whose
+        rows the velocity column has a number, as :func:`_on_a_cone_trace`
+        judges it.
+    """
+    return any(
+        _on_a_cone_trace(grid, first_row, column, other)
+        for other, text in headers.items()
+        if other not in taken and _CONE_TRACE.search(text)
+    )
+
+
 def _rejection_reason(
     header: str,
     depth_kind: str,
@@ -853,11 +886,7 @@ def _column_under(
             header,
             depth_kind,
             spacing,
-            any(
-                _on_a_cone_trace(grid, band.stop, column, other)
-                for other, text in headers.items()
-                if other not in velocity_like and _CONE_TRACE.search(text)
-            ),
+            _on_a_cone_trace_in_band(grid, band.stop, column, headers, velocity_like),
             parameters,
         ),
     )
