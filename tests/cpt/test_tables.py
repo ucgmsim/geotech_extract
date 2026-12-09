@@ -6,7 +6,8 @@ from typing import Any
 import pytest
 
 from geotech_extract.config import load_defaults
-from geotech_extract.cpt import names, tables
+from geotech_extract.cpt import names as cpt_names
+from geotech_extract.cpt import tables
 from geotech_extract.parameters import cpt_parameters
 
 RULES = tables.Rules.of(cpt_parameters(load_defaults()["parameters"]))
@@ -1182,6 +1183,83 @@ def test_a_name_above_the_names_that_is_not_read(
     )
 
 
+def test_a_column_named_by_a_row_above_is_not_named_again_by_a_farther_row() -> None:
+    # The nearer row above says the depth for the first column; the cell of
+    # the farther row, u2, does not name it again.
+    grid = [
+        ["u2", None, None],
+        ["Depth", None, None],
+        [None, "qc", "fs"],
+        *[[depth, 1.5, 0.05] for depth in FIVE],
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows == (3, 4, 5, 6, 7)
+    assert _places(table) == {"depth": 0, "qc": 1, "fs": 2}
+
+
+def test_a_row_under_the_names_that_holds_a_depth_is_the_first_of_the_data() -> None:
+    # Its words could be names too, but a depth stands in it: the depth is
+    # looked for before the row is taken for names.
+    grid = [
+        HEADER,
+        ["m", "MPa", "MPa", "MPa"],
+        [0.5, "qc", "fs", None],
+        *_at(1.0, 1.5, 2.0, 2.5),
+    ]
+
+    table = _table(grid)
+
+    assert table.data_rows == (2, 3, 4, 5, 6)
+
+
+def test_a_step_is_the_median_of_the_rises_and_not_their_mean() -> None:
+    # Rises of 0.5, 0.5, 0.5 and 5.0: the median is 0.5 (the mean 1.625), so
+    # a row 5.5 on after a break is not near enough to go on.
+    grid = [HEADER, *_at(0.5, 1.0, 1.5, 2.0, 7.0), BLANK, *_at(12.5)]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 5)
+    assert table.notes == (
+        "1 rows of numbers below the end of the table were not taken",
+    )
+
+
+def test_a_table_without_a_step_does_not_go_on_after_a_long_break() -> None:
+    # Its one row gives no rise, so no step: a row at the same depth seven
+    # rows on is not taken as a step a row.
+    grid = [HEADER, *_at(0.5), *[BLANK] * 7, *_at(0.5, 1.0, 1.5, 2.0)]
+
+    assert tables.find_table(grid, RULES) == tables.NoTable(
+        "the column of the depth holds too few numbers", 0, tuple(HEADER)
+    )
+
+
+def test_a_row_a_step_and_a_hundredth_on_goes_on_after_a_break() -> None:
+    # Steps of 100, a break of seven rows, then a row 901 on: the far edge of
+    # what goes on, a step a row and a hundredth of a step (1.01 * 100.0 is
+    # exactly 101.0), so the comparison must allow equality.
+    grid = [HEADER, *_at(100.0, 200.0, 300.0, 400.0), *[BLANK] * 7, *_at(1301.0)]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 12)
+    assert table.notes == ("the table goes on after 1 break",)
+
+
+def test_after_a_fall_a_break_goes_on_from_the_last_depth_and_not_the_deepest() -> None:
+    # The depth falls from 2.5 to 0.5 and rises to 1.0; the row after the
+    # break goes on from 1.0 (a row 0.5 on), not from the deepest depth 2.5.
+    grid = [HEADER, *_at(0.5, 1.0, 1.5, 2.0, 2.5, 0.5, 1.0), BLANK, *_at(1.5)]
+
+    table = _table(grid)
+
+    assert table.data_rows == (1, 2, 3, 4, 5, 6, 7, 9)
+    assert table.notes == ("the table goes on after 1 break",)
+
+
 def test_a_header_that_names_no_sleeve_friction_is_refused_before_its_data() -> None:
     assert tables.find_table([["Depth", "qc", "u2"]], RULES) == tables.NoTable(
         "the header names no sleeve friction", 0, ("Depth", "qc", "u2")
@@ -1268,11 +1346,11 @@ def test_the_notes_of_a_table_come_in_their_order() -> None:
 # The parts of the reading of a table under a row of names, each alone.
 
 
-def _cell(text: str) -> names.HeaderCell:
-    return names.read_cell(text, RULES.names)
+def _cell(text: str) -> cpt_names.HeaderCell:
+    return cpt_names.read_cell(text, RULES.names)
 
 
-def _parsed(grid: tables.Grid) -> dict[int, list[names.HeaderCell]]:
+def _parsed(grid: tables.Grid) -> dict[int, list[cpt_names.HeaderCell]]:
     """What the cells of each row that holds text say, as find_table reads them."""
     return {
         index: [_cell(cell if isinstance(cell, str) else "") for cell in row]
