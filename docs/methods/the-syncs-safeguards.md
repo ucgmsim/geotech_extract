@@ -11,8 +11,9 @@
 
 A run lists every record of NZGD with its files, compares, plans, checks the plan against the
 safeguards, then fetches and moves ([The phases](../how-the-sync-works.md#2-the-phases)).
-The counts below are of NZGD's listing of 30 November 2026, of the mirror when it was first
-brought into line with the listing (1 December 2026), and of the first real run (3 December 2026).
+Most counts below are of NZGD's listing of 30 November 2026, of the mirror on 1 December and when
+it was first brought into line with the listing (2 December), and of the first real run
+(3 December). Dates are New Zealand time.
 
 ## The rules, and why
 
@@ -57,20 +58,22 @@ brought into line with the listing (1 December 2026), and of the first real run 
    - **Why:** each stops one harm: many files leaving the mirror at once; a broken listing taking
      records away; a full download begun by accident; a typo in `types` sending a whole type's
      files to the archive, or passing in silence; a file lost with no copy, which must be seen
-     once and then let the run go on; a listing that may be wrong; a disk that fills.
+     once and then let the run go on; a listing that may be wrong; too little room on the disk
+     (no reason for the factor 2 is recorded).
    - **Evidence:** the three settable limits were chosen by hand, far above a week of NZGD's
      changes and far below a change of the whole source. No study is recorded, and no week of
      changes was counted. What was counted: on 30 November, 43 records modified since 27 November
-     and 110 new since 25 November; the first real run, two days after the listing of
-     1 December, met 86 new records and 3 new files, and nothing to archive or rename.
+     and 110 new since 25 November; the first real run, about a day after the listing that
+     brought the mirror into line, met 86 new records and 3 new files, and nothing to archive.
    - **Where:** `geotech_extract/sync/plan.py::Limits`; the table of [How the plan is made, and the
      safeguards](../how-the-sync-works.md#how-the-plan-is-made-and-the-safeguards).
 5. **A file leaves the mirror only into the archive, with a line of `manifest.tsv` that says
-   why. The sync deletes nothing.**
+   why. The sync deletes no file of the mirror or the archive; it removes only empty folders, and
+   what the sweep clears from staging.**
    - **Why:** the author's rules: nothing of the mirror is replaced or removed unless a copy is
      kept first; and the databases hold only what NZGD lists now. So a file NZGD no longer lists
      leaves the mirror, which feeds the builds, and the archive keeps it.
-   - **Evidence:** bringing the mirror into line (1 to 2 December 2026) archived 96,401 files:
+   - **Evidence:** bringing the mirror into line (2 December 2026) archived 96,401 files:
      89,190 not listed for their record, 7,020 second copies of a file id, 157 of records gone or
      in no catalog, 28 of one file for two file ids, 6 empty. Of them, 92,126 (73.6 GB) hold bytes
      that the mirror has nowhere; 4,275 (2.3 GB) are byte for byte a held file (3 December).
@@ -78,7 +81,8 @@ brought into line with the listing (1 December 2026), and of the first real run 
      promises](../how-the-sync-works.md#what-the-sync-promises-and-the-tests-that-hold-it-to-it).
 6. **A known record that the listing lacks is asked for directly. If it does not answer, it is
    first missed, and only when the next run misses it too is it no longer listed. If it answers,
-   it is kept and stops the run at its plan. More missing than `max_records_gone` ends the run.**
+   it is kept and stops the run at its plan. More missing than `max_records_gone` ends the run.
+   A record NZGD refuses (401 or 403, the key accepted) is kept, and trips nothing.**
    - **Why:** a record is taken as gone only after two listings miss it and a direct request
      confirms: the rule the author followed by hand. A record that answers but is not listed means
      the listing may be wrong; a person reads the plan before the listing is accepted.
@@ -91,8 +95,8 @@ brought into line with the listing (1 December 2026), and of the first real run 
    - **Why:** in one call the sync cannot tell NZGD down from one broken record; over two calls it
      can. With NZGD down each call passes one record by and stops at the next, so nothing is lost
      and every run still ends. Without the rule, one broken record would stop every call.
-   - **Evidence:** the review of 3 December 2026 tried 12 kinds of failure in a run and a verify:
-     only failures in a row passed a record by. No count from a real run is recorded.
+   - **Evidence:** tests on made-up data (3 December 2026) tried 12 kinds of failure in a run and
+     a verify: only failures in a row passed a record by. No count from a real run is recorded.
    - **Where:** `geotech_extract/sync/stops.py::once`, `geotech_extract/sync/blobs.py::_MOST_TRIES`;
      [A record stops a run once](../how-the-sync-works.md#a-record-stops-a-run-once).
 8. **A run that stops is taken up where it stopped: before its fetch only within 24 hours of its
@@ -100,11 +104,20 @@ brought into line with the listing (1 December 2026), and of the first real run 
    - **Why:** a run must stop anywhere and go on with no loss and nothing done twice. A listing
      older than a day may no longer describe NZGD. Other `types` mean a person mended a typo: the
      run lists again. A plan half carried out can only be finished.
-   - **Evidence:** in the review of 3 December 2026, with a kill at each of 258 points on a store at
-     the real size, the run fetched what was left, wrote only the records its plan named, and lost
-     and doubled nothing.
+   - **Evidence:** in tests on made-up data (3 December 2026), with a kill at each of 258 points,
+     the run fetched what was left, wrote only the records its plan named, and lost and doubled
+     nothing.
    - **Where:** `geotech_extract/sync/take_up.py::current_run`,
      `geotech_extract/sync/model.py::TAKEN_UP_WITHIN`.
+9. **`gex sync run` and `gex sync verify` refuse the source's folders (`<root>/nzgd/` and its
+   `state/`, `mirror/`, `archive/` and `staging/`, among others) if another account owns one or
+   its group or others can write it. What they make, only their caller can write.**
+   - **Why:** an account that could write there could put a symbolic link where the sync is
+     about to write or delete, and have it write or delete files elsewhere.
+   - **Evidence:** on 3 December 2026, before the first real run, 490,276 entries under the real
+     `root` could be written by their group; none could after. No harm is recorded.
+   - **Where:** `geotech_extract/sync/layout.py::refuse_others`,
+     `geotech_extract/sync/layout.py::UMASK`.
 
 ## Tried and not kept
 
@@ -119,15 +132,17 @@ brought into line with the listing (1 December 2026), and of the first real run 
 
 ## What it cannot do
 
-- **It counts only its own requests.** The count and the lock are kept under `root`: a second
-  `root`, or another program with the same key, is a second client. One `root` a key is a rule
-  of people, not of the code. Downloads from NZGD's file store are not counted by the limit.
+- **It counts only its own requests.** The count and the lock are kept under `root`: a sync
+  under a second `root`, or any other program that asks NZGD, is a second client whose requests
+  it does not see. Never two clients at once (rule 1 of AGENTS.md) is a rule of people, not of
+  the code. Downloads from NZGD's file store are not counted by the limit.
 - **The limits rest on no study.** A limit too low stops a run for a person; one too high lets
   a plan pass unread. The room on the disk is judged by the sizes the listing gives.
-- **A known record that answers but is not listed stops every run at its plan** until a person
+- **A known record that answers but is not listed stops each run at its plan** until a person
   reads the plan and gives the flag; a run left unattended waits.
 - **The third request to slow down stops one process, not a run:** something that restarted the
-  sync by itself could meet them three at a time. Nothing should restart it after a stop.
+  sync by itself could meet three in each process, again and again. Nothing should restart it
+  after a stop.
 - **The archive only grows.** What it keeps, and for how long, is the work of people.
 
 ## Decisions
@@ -137,15 +152,22 @@ brought into line with the listing (1 December 2026), and of the first real run 
   (before 30 November 2026); a record gone only after two listings miss it (11 November 2026);
   the databases only from what NZGD lists now; a file known by NZGD's file id, names taken by
   renaming (30 November 2026); the design of the sync (1 December 2026); the files NZGD no
-  longer lists kept; the root's permissions tightened before the first real run (3 December).
+  longer lists kept (3 December 2026).
 - **Decided during the work by the coding assistant, and accepted by the author:** a full listing
   with files every run, a store, a plan before the fetch; the limits 100 and 20, 0 for records
-  that left the types, twice the bytes (30 November 2026); the 24 hours (1 December);
-  `max_fetched_files`; a type with no record; 0 held files lost; the wait kept across a restart;
-  the third 429 per process; a run under other `types` ended; a file known by its record and its
-  file id (2 December 2026); the plan final from the fetch on; the flag only for an earlier
-  call's plan; a record that answers a safeguard; a record stops a run once; a file given up at
-  its fifth failure; the margin of 2 s; the first real run stopped and read (3 December 2026).
+  that left the types, twice the bytes (30 November 2026); the 24 hours, `max_fetched_files`
+  (1 December); a type with no record; 0 held files lost; the wait kept across a restart; the
+  third 429 per process; a run under other `types` ended; a file known by its record and its file
+  id; the plan final from the fetch on; the first real run stopped at its plan and read
+  (2 December); the flag only for an earlier call's plan; a record that answers a safeguard; a
+  record stops a run once; a file given up at its fifth failure; the margin of 2 s; rule 9, and
+  the real root's permissions tightened before the first real run (3 December 2026).
 - **Decided by the coding assistant and weighed by nobody:** the reasons written beside the
   constants of the client and the take-up, and beside `Limits` (10 and 11 December 2026); no
   request and no key for a practice data folder (10 December 2026).
+- **Carried over from the earlier code** (the author wrote that code before this package; nobody
+  weighed the rule again when this package was made; the author has said that the earlier code's
+  rules are not decisions to preserve, so a maintainer may change them with less fear): pages of
+  50 records, a wait of 300 s after a request to slow down, and a timeout of 120 s for a request
+  to the API. `geotech_extract/sync/client.py` records for each only that the group's earlier
+  downloader did the same.
