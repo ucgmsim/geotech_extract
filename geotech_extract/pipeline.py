@@ -1237,6 +1237,28 @@ def _refuse_a_source_the_index_is_not_of(
         )
 
 
+@dataclass(frozen=True)
+class _Owed:
+    """A cause for which a build is refused, which extracting some stages again cures.
+
+    Parameters
+    ----------
+    kinds : list[str]
+        The kinds of extraction it owes.
+    before : str
+        The words before the command that cures it, where it is named first.
+    after : str
+        The words after that command, where it is named first.
+    clause : str
+        The words that name it after the first.
+    """
+
+    kinds: list[str]
+    before: str
+    after: str
+    clause: str
+
+
 def _made_together(
     workspace: Workspace, config: RunConfig, rasters: Mapping[str, Path]
 ) -> list[str]:
@@ -1290,15 +1312,11 @@ def _made_together(
     _refuse_a_source_the_index_is_not_of(
         of_the_index, {kind: each["source"] for kind, each in of_the_stages.items()}
     )
-    if (
-        len(
-            {
-                canonical_json(sorted(sync["sync"] for sync in each["source"]))
-                for each in of_the_stages.values()
-            }
-        )
-        > 1
-    ):
+    syncs_of_the_stages = {
+        tuple(sorted(sync["sync"] for sync in each["source"]))
+        for each in of_the_stages.values()
+    }
+    if len(syncs_of_the_stages) > 1:
         raise PipelineError(
             f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from the"
             " files of different syncs, or of a sync that was moved between them:"
@@ -1312,23 +1330,21 @@ def _made_together(
         )
     # Then what extracting some stages again cures: every cause is named, and
     # one command that cures them all, so that it leads to a build.
-    # Each cause: the kinds it owes; the words before the command and after
-    # it, where it is the first; the words that name it after the first.
-    owed: list[tuple[list[str], str, str, str]] = []
+    owed: list[_Owed] = []
     missing = [kind for kind, each in stated.items() if each is None]
     if missing:
         named = _stages_named(missing)
         folder = layout.statement(missing[0]).parent
         owed.append(
-            (
-                missing,
-                (
+            _Owed(
+                kinds=missing,
+                before=(
                     f"there is no statement of what the results of {named} were"
                     f" made from, in {folder}: the stage stopped before it ended, or"
                     " was run by an earlier version of gex; run `"
                 ),
-                "`",
-                f"{named}, which have no statement",
+                after="`",
+                clause=f"{named}, which have no statement",
             )
         )
     of_another_index = [
@@ -1340,14 +1356,17 @@ def _made_together(
         named = _stages_named(of_another_index)
         index = layout.record_index
         owed.append(
-            (
-                of_another_index,
-                (
+            _Owed(
+                kinds=of_another_index,
+                before=(
                     f"the results of {named} were extracted from another record"
                     f" index than the one at {index} (it was made again since): run `"
                 ),
-                "`",
-                f"{named}, extracted from another record index than the one at {index}",
+                after="`",
+                clause=(
+                    f"{named}, extracted from another record index than the one"
+                    f" at {index}"
+                ),
             )
         )
     changed = {
@@ -1364,27 +1383,27 @@ def _made_together(
             sorted({name for each in changed.values() for name in each})
         )
         owed.append(
-            (
-                run_with_others,
-                (
+            _Owed(
+                kinds=run_with_others,
+                before=(
                     f"{named} {were} run with other settings than those of the"
                     f" configuration now ({settings}): run `"
                 ),
-                "` to extract with these, or set them back",
-                (
+                after="` to extract with these, or set them back",
+                clause=(
                     f"{named}, run with other settings than those of the"
                     f" configuration now ({settings})"
                 ),
             )
         )
     if owed:
-        command = _extract_command([kind for kinds, *_ in owed for kind in kinds])
-        (_, before, after, _), *others = owed
+        command = _extract_command([kind for each in owed for kind in each.kinds])
+        first, *others = owed
         raise PipelineError(
-            f"{before}{command}{after}"
+            f"{first.before}{command}{first.after}"
             + (
                 ". The same command extracts again "
-                + "; and ".join(clause for *_, clause in others)
+                + "; and ".join(each.clause for each in others)
                 if others
                 else ""
             )
