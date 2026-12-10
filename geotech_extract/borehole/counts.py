@@ -24,6 +24,10 @@ from geotech_extract.borehole import increments
 from geotech_extract.cells import holds_something
 from geotech_extract.db import shape
 
+# _A_LENGTH and _A_REFUSAL_NAMED in geotech_extract/borehole/pdf_log.py copy
+# parts of this pattern, for the other lines of a test in a PDF log: change
+# them together, or a new word of refusal is read in one place and missed in
+# the other.
 _SAYS_REFUSED = re.compile(
     r"refus|\bref\b|=\s*r\b|^\s*r\s*$"
     r"|bounc|\d\s*\+(?!\s*\d)|[>≥]\s*=?\s*\d(?!\d*(?:\.\d+)?\s*%)"

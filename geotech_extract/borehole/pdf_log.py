@@ -3,6 +3,58 @@
 A log page is a drawing: the depth of a test or of a soil layer is where it
 stands on the page, against the labels of the depth scale. Nothing here
 reads a PDF file; the functions work on lines of text with their places.
+
+Where it sits in a run: the PDF miner of the borehole stage
+(:mod:`geotech_extract.borehole.miner`) reads each page of a PDF file with
+pdfminer, gives its lines of text as :class:`TextLine`, and calls
+:func:`read_log`. That function finds the depth scale of each page
+(:func:`depth_scales`, :func:`_scale_of_the_page`), reads the tests and the
+soil descriptions of the page against it (:func:`_read_against`), puts the
+pages into logs, takes the record's log (:func:`_log_of_the_record`) and
+settles the depths of its tests (:func:`depths_of_tests`).
+
+When you would change it: when a log writes a count, a refusal, a depth or
+the end of the borehole in a form that is not read. Each form is one
+pattern:
+
+- a blow count: ``_COUNT``; the blows of six increments after it:
+  ``_INCREMENTS`` (both read by :func:`blow_count`);
+- a refusal on the line of the count: ``_OR_MORE``, ``_FOR_A_LENGTH`` and
+  ``_LENGTH_WITHOUT_A_UNIT`` after its figure; on the other lines of the
+  test: ``_A_LENGTH`` and ``_A_REFUSAL_NAMED``, which copy parts of
+  ``_SAYS_REFUSED`` in :mod:`geotech_extract.borehole.counts` (change them
+  together);
+- the blows of a test on its other lines: ``_BLOWS``, ``_PART_OF_A_DRIVE``,
+  ``_A_TOTAL`` and ``_BLOWS_UP_THE_PAGE``;
+- the depth of a test: ``_DEPTH_BESIDE_THE_COUNT``, ``_DEPTH_OF_THE_TEST``
+  and ``_DEPTH_ALONE``; the other words of a test: ``_WORDS_OF_A_TEST``;
+- the end of the borehole: ``_END_OF_THE_BOREHOLE``;
+- a depth label: ``_LABEL``; the heading of a depth column:
+  ``_DEPTH_HEADING``;
+- a description that begins with the depths of its layer: ``_LISTED``;
+- the soil types of a description:
+  :func:`geotech_extract.borehole.text.extract_soil_report`.
+
+Write the test first: :func:`blow_count` takes one line of text, and the
+tests of ``tests/borehole/test_pdf_log.py`` build pages of made-up lines
+(its helpers ``labels`` and ``text_at``).
+
+Be careful:
+
+- A tidier pattern changes which lines match. The look-behind at the start
+  of ``_COUNT`` keeps "Northing=42" from being read as a count.
+- The tolerances, the constants in points and in metres, move the depths of
+  many tests at once. They were set when this reader was written (commit
+  00b216d), and the reader as a whole was measured against the 6,542
+  boreholes that have an AGS file beside their PDF log (see the entry "The
+  reading of PDF borehole logs is reworked" of ``CHANGELOG.md``). Where a
+  comment says "Set by hand", the value is a judgement: no study of that
+  value alone is recorded.
+- The ``how`` and ``why`` texts of :func:`depths_of_tests`,
+  :func:`_settled_by_their_places`, :func:`_log_of_the_record` and
+  :func:`read_log` are stored, in the column ``note`` of
+  ``results/spt/pdf_pages.csv``: a change of their words changes a result
+  file.
 """
 
 import dataclasses
@@ -136,33 +188,42 @@ class DepthScale:
 # A depth label: a number, with or without its unit.
 _LABEL = re.compile(r"\s*(\d{1,3}(?:\.\d{1,3})?)\s*m?\s*")
 # How far apart, in points, the edges or the middles of two labels of one
-# column may stand.
+# column may stand. Set by hand.
 _SAME_COLUMN_PT = 2.5
-# How far, in points, a label may stand from the line of the scale.
+# How far, in points, a label may stand from the line of the scale. Set by
+# hand.
 _ON_THE_LINE_PT = 2.0
 # Two labels closer than this, in points, do not fix a line between them.
+# Set by hand.
 _LABELS_APART_PT = 5.0
-# The least number of different labels on a line that make a scale.
+# The least number of different labels on a line that make a scale. Set by
+# hand.
 _FEWEST_LABELS = 3
 # A column of this many numbers is a scale if a page beside it is drawn alike.
+# Set by hand.
 _FEWEST_LABELS_WITH_SUPPORT = 2
 # A line is tried through a label and each of this many labels below it.
+# Set by hand.
 _LABELS_TRIED_BELOW = 12
 # A column drawn like the depths whose numbers are greater by this, in
-# metres, or more counts from another datum; one nearer is other depths.
+# metres, or more counts from another datum; one nearer is other depths. Set
+# by hand.
 _ANOTHER_DATUM_M = 5.0
-# A scale of this many labels or more is not a chance.
+# A scale of this many labels or more is not a chance. Set by hand.
 _LABELS_OF_A_SURE_SCALE = 5
 # Two scales whose slopes differ by no more than this share are drawn alike.
+# Set by hand.
 _SAME_SLOPE = 0.02
 # The labels of one column may be set this far, in points, above or below
 # the line of another column of the same scale (about half a line of text).
+# Set by hand.
 _COLUMNS_SET_APART_PT = 5.0
 # Steps between labels that differ by no more than this, in metres, are
-# the same step.
+# the same step. Set by hand.
 _SAME_STEP_M = 0.011
 # Text may begin this far, in metres, above the line it belongs to: a
 # description of the soil at the ground begins a little above the ground.
+# Set by hand.
 _TEXT_ABOVE_ITS_LINE_M = 0.1
 
 
@@ -627,7 +688,7 @@ def _read_against(
 # The blows of a test set up the page: a run of figures, "010000".
 _BLOWS_UP_THE_PAGE = re.compile(r"[\d/,]{2,}")
 # Blows set up the page stand no further than this, in points, above the
-# line of their count.
+# line of their count. Set by hand.
 _BLOWS_ABOVE_THEIR_COUNT_PT = 6.0
 # Where a log says that its borehole ends, with the depth after the words:
 # "EOH @ 15.70 m", "End of borehole at 15.65mbgl", "End of hole (15mbgl)".
@@ -641,7 +702,8 @@ _END_OF_THE_BOREHOLE = re.compile(
 # The words of the end of a borehole stand within this, in metres, of the
 # depth they give; and a description may begin this far under them. The
 # text of a test stands up to some 0.6 m below the top of the test, so a
-# test at the end of the borehole may stand further under them.
+# test at the end of the borehole may stand further under them. All three
+# set by hand.
 _END_STANDS_WITHIN_M = 1.0
 _UNDER_THE_END_M = 0.3
 _TEST_UNDER_THE_END_M = 0.75
@@ -738,6 +800,9 @@ _SIGN_OF_A_COUNT = re.compile(r"(?<![A-Za-z])(?:[Nn]c?|Sc?)\*?\s*(?:>=|=>|=|>)")
 # line of a test may give: blows for a length in millimetres that is not the
 # 300 mm of a main drive nor the 450 mm of a whole test, and the refusal
 # named. A plus or a sign "more than" there is not of the test's count.
+# The two copy parts of _SAYS_REFUSED in geotech_extract/borehole/counts.py:
+# change them together, or a new word of refusal is read in one place and
+# missed in the other.
 _A_LENGTH = re.compile(r"(?:for|/)\s*(?!(?:300|450)\s*mm)\d+\s*mm", re.IGNORECASE)
 _A_REFUSAL_NAMED = re.compile(r"refus|\bref\b|bounc", re.IGNORECASE)
 # The total of a drive with its length: "50 blows for 160mm".
@@ -752,7 +817,8 @@ _PART_OF_A_DRIVE = re.compile(
     re.IGNORECASE,
 )
 # The logs write a seating drive before "//" as one figure (its whole 150
-# mm), two (75 mm each) or six (25 mm each).
+# mm), two (75 mm each) or six (25 mm each); another number gives a drive
+# that cannot be read (commit d731563).
 _FIGURES_OF_A_SEATING_DRIVE = (1, 2, 6)
 # A line of words that belong to a test: "SOLID", "SPT", "450mm penetration",
 # "Self Pen." (a test that sank under the weight of the rods).
@@ -841,15 +907,20 @@ def _refusal_as_written(
     str or None
         The count as the line writes it, from a ``>`` before its figure to
         what follows the figure (``>50``, ``50+``, ``50/75mm``, ``50 for 75
-        mm``, ``50/75``), if the test was refused: the line of its count
-        says so in the words that tell a refusal in an AGS file (see
-        :func:`geotech_extract.borehole.counts.says_refused`), or the count
-        is 50 or more and the figure after a slash, without a unit, is less
-        than the 300 mm of a main drive, or the test's lines give the total
-        of its main drive short of 300 mm (see
-        :func:`_the_total_of_the_main_drive_is_short`), or the test's other
-        lines say so (see :func:`_the_other_lines_tell_a_refusal`). None
-        otherwise: a count of 50 or more without such words is kept as
+        mm``, ``50/75``), if the test was refused. The test was refused if
+        one of these holds, tried in this order:
+
+        1. the count is 50 or more and the figure after a slash, without a
+           unit, is less than the 300 mm of a main drive;
+        2. the line of its count says so in the words that tell a refusal
+           in an AGS file (see
+           :func:`geotech_extract.borehole.counts.says_refused`);
+        3. the test's lines give the total of its main drive short of
+           300 mm (see :func:`_the_total_of_the_main_drive_is_short`);
+        4. the test's other lines say so (see
+           :func:`_the_other_lines_tell_a_refusal`).
+
+        None otherwise: a count of 50 or more without such words is kept as
         written.
     """
     match = _COUNT.search(count_line)
@@ -914,18 +985,21 @@ def _the_other_lines_tell_a_refusal(
     bool
         Of the words that tell a refusal (see
         :func:`geotech_extract.borehole.counts.says_refused`), another line
-        gives two. Blows for a length in millimetres, on a line that is not
-        the seating drive's (one that ends ``//`` says nothing of the main
-        drive): the test's blows by increment (see :func:`_drive_of`) are
-        read as those of an AGS file are. Its count is kept where they make
-        a whole main drive whose blows are the count, where the count and
-        the blows are 0 (a test with no blows was not stopped by the
-        ground), and where they cannot be read as one drive and the count
-        is below the 50 blows that stop a test; a drive they show stopped
-        short, or stopped before its main drive, is no complete N value,
-        whatever its blows, and the test is told refused (the result of a
-        PDF log has no other way to say it). A refusal named: if its count
-        reaches 50, or the line of its count gives a short length.
+        gives two, read in this order:
+
+        1. Blows for a length in millimetres, on a line that is not the
+           seating drive's (one that ends ``//`` says nothing of the main
+           drive): the test's blows by increment (see :func:`_drive_of`)
+           are read as those of an AGS file are. Its count is kept where
+           they make a whole main drive whose blows are the count, where
+           the count and the blows are 0 (a test with no blows was not
+           stopped by the ground), and where they cannot be read as one
+           drive and the count is below the 50 blows that stop a test; a
+           drive they show stopped short, or stopped before its main drive,
+           is no complete N value, whatever its blows, and the test is told
+           refused (the result of a PDF log has no other way to say it).
+        2. A refusal named: the test is told refused if its count reaches
+           50, or the line of its count gives a short length.
     """
     said = [line for line in others if says_refused(line)]
     lengths = [
@@ -1229,26 +1303,28 @@ def _layer_depths(text: str) -> tuple[float, float] | None:
 # three in four, and in those 98 of 100 tests.
 _REGULAR_DEPTHS_M = 0.5
 # How far, in metres, a test may stand from a half metre and count as on it,
-# once the tests of its log are moved as one.
+# once the tests of its log are moved as one. Set by hand.
 _ON_A_REGULAR_DEPTH_M = 0.03
 # The least number of tests on half metres, and the least share of the tests
 # of a log, for the log to be moved onto them. A borehole tested at other
 # regular depths (1.2, 2.7, 4.2 m ...) can have a few tests that seem to
 # stand on half metres; one tested on half metres has nearly all there.
+# Both set by hand.
 _FEWEST_TESTS_ON_REGULAR_DEPTHS = 3
 _SHARE_ON_REGULAR_DEPTHS = 0.8
-# The offsets tried, in metres, are this far apart.
+# The offsets tried, in metres, are this far apart. Set by hand.
 _OFFSET_STEP_M = 0.005
 # A depth printed beside a test further than this, in metres, from where the
-# test stands is another figure (a penetration).
+# test stands is another figure (a penetration). Set by hand.
 _STATED_DEPTH_WITHIN_M = 1.0
 # A log prints the depths of its tests if at least half its tests have one,
 # and these lie one same distance from where the tests stand: within this
 # of the usual distance, in metres, for this share of them. One figure in
-# metres beside one test is not the log's way of giving depths.
+# metres beside one test is not the log's way of giving depths. Both set by
+# hand.
 _PRINTED_DEPTHS_AGREE_M = 0.1
 _SHARE_OF_PRINTED_DEPTHS_THAT_AGREE = 0.8
-# Depths read off a page are given to this, in metres.
+# Depths read off a page are given to this, in metres. Set by hand.
 _READ_TO_M = 0.05
 
 
@@ -1563,12 +1639,13 @@ class LogReading:
 
 # A log may show rows this far, in metres, below the depth at which the
 # record says its borehole ends: final depths are rounded, and a depth is
-# read from a place on the page.
+# read from a place on the page. Set by hand.
 _BELOW_THE_END_M = 1.0
 # A test of a copy of a log stands within this, in metres, of where it
-# stands in the log.
+# stands in the log. Set by hand.
 _COPIES_STAND_WITHIN_M = 0.5
-# A name shorter than this is too common on a page to tell logs apart.
+# A name shorter than this is too common on a page to tell logs apart. Set
+# by hand.
 _SHORTEST_NAME = 3
 
 
@@ -1593,31 +1670,36 @@ def read_log(
     Returns
     -------
     LogReading
-        The tests and the soil descriptions of one log. A page is read
-        against its depth scale; a scale of fewer than five labels counts
-        only if its labels are three or more at even steps, or it is drawn
-        like a scale of the page before or after (see
-        :func:`_scale_of_the_page`). The pages that give a test or a
-        description are put into logs: a page goes on with the
-        log of the page before it if its depth labels begin in the lower
-        half of that page's or deeper and end deeper than they do, or if it
-        is another sheet of the depths of that page (see
-        :func:`_shows_its_depths_again`), and begins another log if they
-        start again.
-        Of several logs the one taken is the only one with soil
-        descriptions (a plot or a table of counts has none; where some logs
-        have descriptions, the others take no further part); or else the
-        only one with the record's name on a page; or else the only one
-        that fits the depth of the borehole (no row more than a metre below
-        its end, and pages that reach its end); or else the largest of
-        those that are left, by its tests and then its descriptions, if they
-        alone carry the record's name or the others are copies of it. If
-        they are other logs, none is taken and the file gives nothing: the
-        largest may be the log of another borehole. The depths of the tests
-        are settled together (see :func:`depths_of_tests`); the top of a
-        description read from its place on the page is given to the nearest
-        0.05 m. A test that the log says was refused comes with its count
-        as the log writes it (see :func:`_refusal_as_written`).
+        The tests and the soil descriptions of one log, read in these
+        steps, in the order of the code:
+
+        1. A page is read against its depth scale; a scale of fewer than
+           five labels counts only if its labels are three or more at even
+           steps, or it is drawn like a scale of the page before or after
+           (see :func:`_scale_of_the_page`).
+        2. The pages that give a test or a description are put into logs: a
+           page goes on with the log of the page before it if its depth
+           labels begin in the lower half of that page's or deeper and end
+           deeper than they do, or if it is another sheet of the depths of
+           that page (see :func:`_shows_its_depths_again`), and begins
+           another log if they start again.
+        3. Of several logs the one taken is the only one with soil
+           descriptions (a plot or a table of counts has none; where some
+           logs have descriptions, the others take no further part); or
+           else the only one with the record's name on a page; or else the
+           only one that fits the depth of the borehole (no row more than a
+           metre below its end, and pages that reach its end); or else the
+           largest of those that are left, by its tests and then its
+           descriptions, if they alone carry the record's name or the
+           others are copies of it. If they are other logs, none is taken
+           and the file gives nothing: the largest may be the log of
+           another borehole.
+        4. The depths of the tests are settled together (see
+           :func:`depths_of_tests`). A test that the log says was refused
+           comes with its count as the log writes it (see
+           :func:`_refusal_as_written`).
+        5. The top of a description read from its place on the page is
+           given to the nearest 0.05 m.
     """
     may_be = [depth_scales(lines) for lines in pages]
     headed = [any(_DEPTH_HEADING.match(line.text) for line in lines) for lines in pages]
@@ -1742,6 +1824,7 @@ def _goes_on(scale: DepthScale, of_the_last_page: DepthScale) -> bool:
 # The first description of the second sheet of a stretch of depths may
 # begin a little above the last description of the first: of the mirror's
 # second sheets, by 0.29 m at most (the one other log so joined, by 0.95 m).
+# Set in commit b1f4ab9.
 _SHEETS_CROSS_BY_M = 0.3
 
 
@@ -1860,7 +1943,7 @@ def _at_the_size_of(scale: DepthScale, other: DepthScale) -> DepthScale:
 
 
 # Two labels that nothing but a heading speaks for are a scale only if they
-# stand this far apart, in points.
+# stand this far apart, in points. Set by hand.
 _TWO_LABELS_APART_PT = 100.0
 # The heading of a depth column: "Depth", "DEPTH (m)", "Length".
 _DEPTH_HEADING = re.compile(r"\s*(?:depth|length)\b", re.IGNORECASE)
