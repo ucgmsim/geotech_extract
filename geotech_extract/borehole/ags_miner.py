@@ -750,7 +750,8 @@ def _filter_by_investigation(
     investigation_id : str | None
         The record's investigation name (InvestigationId). The matching is
         already done (see ``diagnostics``): the name only decides which
-        warning is given, and is quoted in it.
+        warning is given. No warning prints it, since it can hold a
+        person's name.
     diagnostics : LocaDiagnostics
         Diagnostics object containing the matched hole, and which of
         its warnings were given.

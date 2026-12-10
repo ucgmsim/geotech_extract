@@ -635,7 +635,10 @@ Changes that alter what the package produces or how it is used.
   what the record lost and where to read on. They go to the terminal alone,
   so nothing stored changes. Each begins with the record id, and none prints
   the name of the file or the record's investigation name any more: either
-  can hold a person's name, and one AGS file is mined for a record.
+  can hold a person's name, and one AGS file is mined for a record. One
+  case is left: the warning of a file that could not be mined still prints
+  the text of the error, and that text names the file where the file could
+  not be read.
   - `Failed to process <file>: <error>` is now `Record <id>: its AGS file
     could not be mined (<kind of error>: <error>)`, then that nothing of the
     file is kept and that the flags of its row of the extraction status are
