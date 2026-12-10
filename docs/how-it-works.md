@@ -102,6 +102,13 @@ nothing in the mirror, the archive or `staging/`. Its report and its log
 are in `state/runs/<verify>/`. Code:
 `geotech_extract/sync/verify.py::verify`.
 
+`gex sync status` says how the sync stands: the newest run, whether it
+ended, stopped or was interrupted and why, what the next `gex sync run`
+will do with it, and whether a person must look first. It reads the store
+and `config.toml`, asks NZGD nothing, needs no key and never changes the
+store; with `--json`, it gives the same to a program. Code:
+`geotech_extract/sync/status.py::read_status`.
+
 The README explains the sync in its section
 [Keeping a mirror of NZGD](../README.md#keeping-a-mirror-of-nzgd).
 
@@ -229,7 +236,7 @@ section [Reading the databases](../README.md#reading-the-databases).
 | The mirror: the files of NZGD | `<root>/nzgd/mirror/<NZGD id>/` | `gex sync run` | `gex extract` |
 | The archive | `<root>/nzgd/archive/<run>/` | `gex sync run` | a person |
 | Staging | `<root>/nzgd/staging/` | `gex sync run` | `gex sync run` |
-| The store of the sync | `<root>/nzgd/state/sync.sqlite` | `gex sync run`, `gex sync verify` | `gex sync run`, `gex sync verify`, `gex index`, `gex extract` |
+| The store of the sync | `<root>/nzgd/state/sync.sqlite` | `gex sync run`, `gex sync verify` | `gex sync run`, `gex sync verify`, `gex sync status`, `gex index`, `gex extract` |
 | The plan, report and log of a run | `<root>/nzgd/state/runs/<run>/` | `gex sync run`, `gex sync verify` | a person |
 | The catalog | `<root>/nzgd/state/investigation_catalog.csv.gz`, or the file `investigation_catalog` names | `gex sync run` | `gex index` |
 | The registry of ids | `<root>/nzgd/state/id_registry.db`, or `state/id_registry.db` in the workspace, or the file `id_registry` names | `gex build-db`, `gex restore-registry` | `gex build-db` |
@@ -255,7 +262,7 @@ Which of these to hand to a researcher is in
 | --- | --- |
 | `geotech_extract/cli.py` | The `gex` command: one function for each command and its options. |
 | `geotech_extract/pipeline.py` | The steps of a build, and where each step puts its files. |
-| `geotech_extract/sync/` | The sync: `gex sync run` and `gex sync verify`. |
+| `geotech_extract/sync/` | The sync: `gex sync run`, `gex sync verify` and `gex sync status`. |
 | `geotech_extract/context/` | The record index: place names and model values. |
 | `geotech_extract/cpt/` | The `cpt` stage: traces and their supplemental values. |
 | `geotech_extract/borehole/` | The `spt` stage: boreholes from AGS files and PDF logs. |
@@ -300,4 +307,4 @@ Which of these to hand to a researcher is in
 | What does a column of a database mean? | The table `data_dictionary` of the database. Code: `geotech_extract/db/shape.py`, and `geotech_extract/vs30/shape.py` for the Vs30 estimates. |
 | Which ids did a build give, and which did it retire? | The tables `id_registry` and `retired_id`. Code: `geotech_extract/db/registry.py::Registry`. |
 | How does the sync read a record of NZGD's API? | `geotech_extract/sync/listing.py::parse_record`, and the fields in `geotech_extract/catalog_columns.py::CATALOG_FIELDS`. |
-| Why did a run of the sync stop? | `report.txt` in the folder of the run. Code of the safeguards: `geotech_extract/sync/plan.py::findings`. |
+| Why did a run of the sync stop? | `gex sync status`, its line `Why:`; then `report.txt` in the folder of the run. Code of the safeguards: `geotech_extract/sync/plan.py::findings`. |
