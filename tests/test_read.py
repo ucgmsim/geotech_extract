@@ -610,10 +610,14 @@ _WHAT_BECAME_OF: dict[str, dict[str, object]] = {
     [("cpt_id", "cpt"), ("borehole_id", "borehole"), ("dilatometer_id", "dilatometer")],
 )
 @pytest.mark.parametrize("status", list(_WHAT_BECAME_OF))
+@pytest.mark.parametrize("test_id", [7, 0])
 def test_the_query_of_the_findings_of_a_test_is_this(
-    monkeypatch: pytest.MonkeyPatch, asked: str, kind: str, status: str
+    monkeypatch: pytest.MonkeyPatch, asked: str, kind: str, status: str, test_id: int
 ) -> None:
-    """The SQL of read.findings and its arguments, for each kind and what became of the id."""
+    """The SQL of read.findings and its arguments, for each kind and what became of the id.
+
+    The id 0 is given as any other id: it is asked of read.resolve.
+    """
     asked_of_resolve = []
     queried = []
 
@@ -629,22 +633,26 @@ def test_the_query_of_the_findings_of_a_test_is_this(
     monkeypatch.setattr(read, "_frame", frame)
     con = object()
 
-    assert read.findings(con, **{asked: 7}) == "the table"  # ty: ignore[invalid-argument-type]
+    assert read.findings(con, **{asked: test_id}) == "the table"  # ty: ignore[invalid-argument-type]
 
     stands = {"merged": 9}.get(status, 7)
     record_id = 3 if status in ("row", "merged") else None
-    assert asked_of_resolve == [(con, kind, 7)]
+    assert asked_of_resolve == [(con, kind, test_id)]
     assert queried == [
         (con, _FINDINGS_OF_A_TEST, (kind, stands, record_id, record_id, kind))
     ]
 
 
 @pytest.mark.parametrize("holding", [3, None])
-@pytest.mark.parametrize("number", ["12", 12, 12.0])
+@pytest.mark.parametrize("number", ["12", 12, 12.0, 0, ""])
 def test_the_query_of_the_findings_of_a_record_is_this(
     monkeypatch: pytest.MonkeyPatch, holding: int | None, number: object
 ) -> None:
-    """The SQL of read.findings and its arguments, for a record that has data or none."""
+    """The SQL of read.findings and its arguments, for a record that has data or none.
+
+    The number 0 and an empty number are given as any other: they are asked
+    of the record that holds the data.
+    """
     asked_of_holding = []
     queried = []
 
