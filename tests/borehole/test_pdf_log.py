@@ -1240,6 +1240,27 @@ def test_a_total_of_the_main_drive_with_its_length_tells_a_drive_stopped_short(
     assert [test.refusal_as_written for test in page.tests] == [as_written]
 
 
+def test_each_test_of_a_log_keeps_its_own_refusal() -> None:
+    # Two tests, of which only the second is refused: once their depths are
+    # settled and they are put in order, each still comes with what its own
+    # lines say.
+    read = pdf_log.read_log(
+        [
+            log_page(
+                1,
+                5,
+                soil(1.0),
+                count(1.5, 14),
+                text_at(3.0, "N = 50+", x=200.0, block=5300),
+            )
+        ]
+    )
+
+    assert [
+        (test.depth, test.blows, test.refusal_as_written) for test in read.tests
+    ] == [(1.5, 14, None), (3.0, 50, "50+")]
+
+
 @pytest.mark.parametrize(
     ("lines", "read"),
     [

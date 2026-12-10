@@ -2642,3 +2642,122 @@ def test_a_layer_bottom_with_a_separator_after_it_is_no_bottom_of_its_layer_or_t
     assert [tuple(layer) for layer in result.report.density_layers] == [
         (2.0, None, "dense")
     ]
+
+
+# What the miner reads of a main drive with what its file states of it (see
+# _drive_of_the_test), as the result holds it, through process_borehole: the
+# tests of the database (tests/db/test_boreholes.py) read the same rows
+# after loading them.
+
+_HEADINGS_OF_A_DRIVE = (
+    "ISPT_TOP", "ISPT_SEAT", "ISPT_MAIN", "ISPT_NVAL", "ISPT_NPEN", "ISPT_REP",
+    *(f"ISPT_INC{place}" for place in range(1, 7)),
+    *(f"ISPT_PEN{place}" for place in range(1, 7)),
+)  # fmt: skip
+
+
+def _drives(
+    tmp_path: Path, parameters: BoreholeParameters, rows: Sequence[tuple[str, ...]]
+) -> list[tuple[Any, ...]]:
+    """Mine a file of BH01 whose SPT rows hold these cells under
+    ``_HEADINGS_OF_A_DRIVE``; give each test's depth, what its main drive
+    was read as, and the blows and the length of the main drive, as the
+    result holds them."""
+    ags_file = _rows_file(
+        tmp_path / "Borehole_7.ags",
+        4,
+        [("BH01", row) for row in rows],
+        _HEADINGS_OF_A_DRIVE,
+    )
+    return [
+        (
+            test.depth_m,
+            test.outcome,
+            test.main_drive_blows,
+            test.main_drive_penetration_mm,
+        )
+        for test in _mined(ags_file, parameters).report.tests
+    ]
+
+
+def test_a_main_drive_read_as_stopped_short_that_the_file_gives_as_complete_is_complete(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The file writes the lengths of the increments in the columns of the
+    # blows (ISPT_INC) and the blows in those of the lengths (ISPT_PEN), in
+    # the two forms that increments.complete_as_the_file_states knows: blows
+    # in four increments under 75 mm in all six columns, and a first
+    # increment of 0 blows given 0 mm. Read by the first 150 mm of
+    # penetration, each main drive stopped short; the file's seating, totals
+    # and main drive of 300 mm (ISPT_NPEN) say that it was complete. Where
+    # the file gives the main drive as 150 mm, it stopped short.
+    rows = [
+        ("1.50", "5", "16", "16", "300", "16", *_SIX_OF_75, "2", "3", "7", "9", "", ""),
+        ("6.00", "1", "12", "12", "300", "12", "0", "75", "75", "75", "75", "75",
+         "0", "1", "3", "3", "3", "3"),
+        ("7.50", "5", "16", "16", "150", "16", *_SIX_OF_75, "2", "3", "7", "9", "", ""),
+    ]  # fmt: skip
+
+    assert _drives(tmp_path, default_parameters, rows) == [
+        (1.5, increments.COMPLETE, 16, 300.0),
+        (6.0, increments.COMPLETE, 12, 300.0),
+        (7.5, increments.SHORT, 16, 150.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("row", "drive"),
+    [
+        (
+            ("1.50", "", "", "", "", "9,12//13,14,11,6 for 20mm",
+             "9", "12", "13", "14", "11", "6", *_SIX_OF_75),
+            (increments.SHORT, 44, 245.0),
+        ),
+        (
+            ("1.50", "", "", "50", "", "N > 50",
+             "9", "14", "12", "13", "11", "14", *_SIX_OF_75),
+            (increments.STOPPED_AT_50, None, None),
+        ),
+        (
+            ("1.50", "", "", "40", "", "4,4,9,9,11,11 for 75mm N>50",
+             "4", "4", "9", "9", "11", "11", *_SIX_OF_75),
+            (increments.COUNT_NOT_TOLD, None, None),
+        ),
+        (
+            ("1.50", "4", "46", "46", "", "bouncing N=50+",
+             "1", "3", "7", "8", "12", "19", *_SIX_OF_75),
+            (increments.COUNT_NOT_TOLD, None, None),
+        ),
+        (
+            ("1.50", "15", "50", "50", "", "N=50+ (14 for 75mm)",
+             "6", "9", "11", "11", "14", "14", *_SIX_OF_75),
+            (increments.COMPLETE, 50, 300.0),
+        ),
+        (
+            ("1.50", "5", "22", "22", "", "not bouncing",
+             "2", "3", "4", "5", "6", "7", *_SIX_OF_75),
+            (increments.COMPLETE, 22, 300.0),
+        ),
+    ],
+    ids=[
+        "a length short of an increment",
+        "a count above 50 beside 50 blows",
+        "50 or more beside fewer blows",
+        "a bouncing beside fewer blows",
+        "50 or more beside 50 blows",
+        "a bouncing denied",
+    ],
+)  # fmt: skip
+def test_words_of_refusal_beside_a_main_drive_read_as_complete_are_read_against_it(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    row: tuple[str, ...],
+    drive: tuple[Any, ...],
+) -> None:
+    # Six increments under 75 mm in every column, read as a complete main
+    # drive, beside a reported result that says otherwise: a length short of
+    # an increment (the last went that far), a count above 50 beside exactly
+    # 50 blows (stopped at 50 blows, how far not told), or 50 or more or a
+    # bouncing beside fewer blows (the count is not told). Words that say
+    # none of these leave the main drive complete.
+    assert _drives(tmp_path, default_parameters, [row]) == [(1.5, *drive)]
