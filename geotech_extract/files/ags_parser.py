@@ -190,14 +190,12 @@ def _parse_nonstandard_ags(
                 current_rows.insert(1, ["TYPE"] + [""] * len(current_headings))
 
             columns = ["HEADING"] + current_headings
-            twice = next(
-                (
-                    heading
-                    for place, heading in enumerate(current_headings)
-                    if heading in current_headings[:place]
-                ),
-                None,
-            )
+            # The first heading that the group writes a second time, if any.
+            twice = None
+            for place, heading in enumerate(current_headings):
+                if heading in current_headings[:place]:
+                    twice = heading
+                    break
             if twice is not None:
                 group = _not_read(
                     f"the heading {twice} is written twice in the group {current_group}"
