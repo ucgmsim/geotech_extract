@@ -1,34 +1,54 @@
-"""The one client of NZGD's API that a sync uses: sequential, rate limited, careful.
+"""The client of NZGD's API: it asks for the records, their files and their links.
 
-:class:`NzgdApi` asks the API what a run needs: how many records it has
-(:meth:`NzgdApi.count`), a page of records with their files
-(:meth:`NzgdApi.page`), whether a record still answers
-(:meth:`NzgdApi.record_exists`), and a record's files with the signed links
-to their blobs (:meth:`NzgdApi.files`). It asks one request at a time, through a
+The sync asks NZGD's API four things, all through :class:`NzgdApi`: how many
+records there are (:meth:`NzgdApi.count`), a page of 50 records with their
+files (:meth:`NzgdApi.page`), whether one record is still there
+(:meth:`NzgdApi.record_exists`), and the signed links to the blobs of a
+record's files (:meth:`NzgdApi.files`). It sends one request at a time,
+keeps to the rate limit, and checks the shape of each answer. An answer of
+another shape stops the run, with words that say what was expected.
+
+Where it sits in a run: ``common.make_client`` makes the client. The listing
+(``listing.list_all``) asks for the count and the pages; ``run.py`` asks
+whether a record that the listing lacks is still there; and
+``record_links.Links`` asks for a record's links, in the fetch of a run and
+in ``gex sync verify``.
+
+When to change it: when NZGD wants another request, such as a new
+parameter, a new path or a new header. Read the recipe
+``docs/tasks/adapt-to-an-api-change.md`` first, and teach the fake API of
+the tests (``tests/sync/fake_api.py``) a new parameter or path too. Be
+careful: the words of every stop are stored, in a run's ``report.txt`` and
+``run.log``. Keep them as they are.
+
+The details follow. The client sends one request at a time, through a
 :class:`~geotech_extract.sync.transport.Transport` (the standard library's in
 a run, :class:`~geotech_extract.sync.transport.UrllibTransport`; a made-up
-one in tests), and every request it makes, a request asked again
-included, first waits on a :class:`~geotech_extract.sync.limiter.Limiter`
-(``sync/limiter.py``): at most 250 requests in any
-300 s, and a margin of 2 s, counted in the sync's store, so that the limit
-holds across a restart.
+one in tests). Every request it makes, a request asked again included,
+first waits on a :class:`~geotech_extract.sync.limiter.Limiter`
+(``sync/limiter.py``): at most 250 requests in any 300 s, and a margin of
+2 s, counted in the sync's store, so that the limit holds across a restart.
+Why 250 in 300 s: it is the rule that the group keeps towards NZGD, with one
+client at a time, and it held over about 104,600 requests to NZGD in
+November 2026.
 
 What an answer means:
 
-- 200 is the answer; a body that is not JSON, or not of the shape asked for,
-  or longer than :data:`MOST_BODY_BYTES` (64 MB; nothing of it is kept), is
-  :class:`UnexpectedAnswer`.
+- 200 is the answer. A body that is not JSON, or not of the shape asked
+  for, or longer than :data:`MOST_BODY_BYTES` (64 MB; nothing of it is
+  kept), is :class:`UnexpectedAnswer`.
 - 404 is :class:`NotFound`: a record that has left NZGD, or never was. Where
   an answer must be found (the count, a page) it is :class:`UnexpectedAnswer`.
-- 401 and 403 are :class:`Refused`: the key is refused. Nothing more is
-  asked by that client. But for one record asked for directly
-  (:meth:`NzgdApi.record_exists`) and a record's links
-  (:meth:`NzgdApi.files`): there the client first asks for the count, which
-  any accepted key may read; if it answers, the key is accepted and it is
-  that record that is refused: :class:`RecordRefused` and
-  :class:`UnexpectedAnswer`, nothing remembered.
+- 401 and 403 are :class:`Refused`: NZGD refuses the key, and that client
+  asks nothing more. There are two exceptions: one record asked for
+  directly (:meth:`NzgdApi.record_exists`), and a record's links
+  (:meth:`NzgdApi.files`). For these, the client first asks for the count,
+  which NZGD gives to any key that it accepts. If the count answers, the key
+  is good, and only that record is refused: ``record_exists`` raises
+  :class:`RecordRefused`, and ``files`` raises :class:`UnexpectedAnswer`.
+  The client remembers nothing of it.
 - 429 waits 300 s, or what ``Retry-After`` says in whole seconds if that is
-  longer, and asks again; the third 429 of one client is :class:`SyncStop`,
+  longer, and asks again. The third 429 of one client is :class:`SyncStop`,
   and so is a 429 that asks for more than an hour (the run holds the
   source's lock, so it does not wait that long). No person need look: the
   wait is the limiter's (``Limiter.hold_off``), kept in the store, so that
@@ -36,15 +56,18 @@ What an answer means:
   again. A ``Retry-After`` of more than 20 digits is
   :class:`UnexpectedAnswer` (the 300 s kept first).
 - A 5xx, or no answer at all
-  (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8, ...
-  seconds (at most 300) and asks again; the tenth such failure in a row is
-  :class:`~geotech_extract.sync.errors.FailuresInARow`, the one stop a record
-  stops a run once for (``sync/stops.py``). A 200 or a 404 ends the row; a
-  429 neither counts in it nor ends it, so failures on both sides of a 429
-  are one row (every other answer stops the client).
+  (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8,
+  ... seconds (at most 300) and asks again. The tenth such failure in a row
+  is :class:`~geotech_extract.sync.errors.FailuresInARow`. It is the only
+  stop that stops a run at a record just once: the next call of the run
+  passes that record by (``sync/stops.py``). A 200 or a 404 ends the
+  failures in a row. A 429 neither counts as a failure nor ends them, so the
+  failures before and after a 429 are counted together. Every other answer
+  stops the client.
 - Any other status (a redirect among them) is :class:`UnexpectedAnswer`.
-- A request the transport cannot send at all (its
-  :class:`~geotech_extract.sync.transport.Unsendable`: an address of a proxy in the environment that cannot be read, say) is
+- A request that the transport cannot send at all (its
+  :class:`~geotech_extract.sync.transport.Unsendable`; for example, the
+  address of a proxy in the environment that cannot be read) is
   :class:`SyncStop` at once: it would be the same at every try.
 
 The key goes into one request header,
@@ -379,6 +402,9 @@ class NzgdApi:
             ),
         )
         answer = _json(request, body)
+        # A page is an object whose field "value" holds the list of records.
+        # The words of the stop below name that field too. They are stored in
+        # a run's report.txt, so keep them as they are.
         rows = answer.get("value") if isinstance(answer, dict) else None
         if (
             not isinstance(rows, list)
