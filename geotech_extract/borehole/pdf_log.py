@@ -48,7 +48,7 @@ Be careful:
   form of a count to both.
 - The tolerances, the constants in points and in metres, move the depths of
   many tests at once. They were set when this reader was written (commit
-  00b216d), and the reader as a whole was measured against the 6,542
+  2509b52), and the reader as a whole was measured against the 6,542
   boreholes that have an AGS file beside their PDF log (see the entry "The
   reading of PDF borehole logs is reworked" of ``CHANGELOG.md``). Where a
   comment says "Set by hand", the value is a judgement: no study of that
@@ -836,7 +836,7 @@ _PART_OF_A_DRIVE = re.compile(
 )
 # The logs write a seating drive before "//" as one figure (its whole 150
 # mm), two (75 mm each) or six (25 mm each); another number gives a drive
-# that cannot be read (commit d731563).
+# that cannot be read (commit fe3e56e).
 _FIGURES_OF_A_SEATING_DRIVE = (1, 2, 6)
 # A line of words that belong to a test: "SOLID", "SPT", "450mm penetration",
 # "Self Pen." (a test that sank under the weight of the rods).
@@ -2030,7 +2030,7 @@ def _goes_on(scale: DepthScale, of_the_last_page: DepthScale) -> bool:
 # The first description of the second sheet of a stretch of depths may
 # begin a little above the last description of the first: of the mirror's
 # second sheets, by 0.29 m at most (the one other log so joined, by 0.95 m).
-# Set in commit b1f4ab9.
+# Set in commit 4ab408e.
 _SHEETS_CROSS_BY_M = 0.3
 
 

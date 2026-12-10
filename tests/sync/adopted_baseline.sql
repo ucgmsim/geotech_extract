@@ -1,5 +1,5 @@
 -- The sync store that gex sync baseline left, at the tag
--- last-with-sync-baseline of this repository (commit adf6a18, for as long as
+-- last-with-sync-baseline of this repository (commit ee3c5f4, for as long as
 -- the history that holds it is kept), the last version that had the command:
 -- the folder of every outcome of that version's tests
 -- (tests/sync/test_baseline_run.py, _every_outcome) adopted by its dry run,

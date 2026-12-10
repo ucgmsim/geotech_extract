@@ -112,7 +112,7 @@ _ROD_LENGTH_FACTORS = (0.75, 0.8, 0.85, 0.95, 1.0)
 # no factor between these sizes. The package gives a diameter the factor of
 # the nearest of the three, each limit about halfway between two sizes:
 # under 133 mm 1.0, from 133 to under 175 mm 1.05, from 175 mm 1.15 (a
-# choice of commit d835b0d, 3 December 2026; no study is recorded).
+# choice of commit b80385e, 3 December 2026; no study is recorded).
 _BOREHOLE_DIAMETER_FROM_MM = (133.0, 175.0)
 _BOREHOLE_DIAMETER_FACTORS = (1.0, 1.05, 1.15)
 
@@ -406,7 +406,7 @@ def n60(
     depth: 0.75 under 3 m, 0.8 from 3 m, 0.85 from 4 m, 0.95 from 6 m, 1.0
     from 10 m. The table gives no CB between its three borehole diameters;
     the package gives a diameter the factor of the nearest of the three (a
-    choice of commit d835b0d): 1.0 under 133 mm, 1.05 from 133 mm, 1.15 from
+    choice of commit b80385e): 1.0 under 133 mm, 1.05 from 133 mm, 1.15 from
     175 mm. There is no sampler
     correction and no overburden correction, and the result is not rounded.
 

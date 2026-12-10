@@ -827,7 +827,7 @@ share one build id.
 
 Also written as: `build_info.build_id`, made of the time of the build and
 the first seven characters of the commit (for example
-`2026-12-10T01:38:36Z-5f766b8`).
+`2026-12-10T01:38:36Z-2864cb9`).
 
 ### as-extracted database
 

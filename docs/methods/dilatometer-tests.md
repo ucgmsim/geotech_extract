@@ -140,7 +140,7 @@ MPa, the pressures in kPa. No document of the package records their source.
   (`a depth is less than the one before`). **A number under a table,** at a depth not less than
   the last, becomes a reading.
 - **An exchange that keeps p1 below B is not seen.** An AGS test headed bar whose columns are
-  exchanged is refused, not read (none exists; commit 9022cd1).
+  exchanged is refused, not read (none exists; commit 05aa70f).
 - **Odd values are kept as given:** 29 negative C readings, 11 negative p2, one p1 not above p0,
   single-precision depths (0.2 m held as 0.20000000298023224). The test's notes count p1 not
   above p0 (`geotech_extract/dilatometer/setup.py::remarks`); negative C and p2 are counted
@@ -166,7 +166,7 @@ MPa, the pressures in kPa. No document of the package records their source.
   they were built. During the work: the short row of units listed; the name inside the sheet
   asked; the AGS file read for the whole record; two readings at one depth kept; the 1 kPa.
 - 5 December 2026: in an AGS file, an exchange is looked for before the unit is judged, and one
-  reading of p1 above B refuses a test (commits 9022cd1, 61c0607, 435dbe1).
+  reading of p1 above B refuses a test (commits 05aa70f, fcd1e4a, 81164a9).
 
 **Decided by the coding assistant and weighed by nobody** (each still waits for the author):
 - Record 152579 refused; two records with the same test not merged.

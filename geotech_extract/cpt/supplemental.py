@@ -29,7 +29,7 @@ docs/tasks/add-a-column-name-or-layout.md shows. Change this file only for
 a new layout, or a new kind of value.
 
 Be careful: some names that begin with an underscore are shared between
-files since this file was split in commit 7c68993. This file uses twelve
+files since this file was split in commit cac6e9b. This file uses twelve
 of ``supplemental_words.py``, and ``supplemental_choice.py`` uses
 ``_DECIMALS`` of this file and ``_number`` of ``supplemental_words.py``. A
 change to one of them changes those files too. The notes of the findings
@@ -152,7 +152,7 @@ TOO_DEEP = "deeper than any sounding"
 
 # What a field of a logging program holds, in metres, until something is
 # entered. The older extraction code took the same values, written
-# negative, as "no water" (commit 901eba4); commit 0afb999 kept them. No
+# negative, as "no water" (commit 901eba4); commit 77b94fb kept them. No
 # study is recorded.
 _DEFAULTS_M = (30.0, 60.0, 100.0)
 # A level under the field of a logger, or a predrill, that is not less than
@@ -174,7 +174,7 @@ _NEAR_THE_END = 0.95
 # between 3 and 6 m.
 _SHALLOW_PREDRILL_M = 5.0
 # The area ratio of a cone lies between these. Set by hand in commit
-# 0afb999; no study is recorded.
+# 77b94fb; no study is recorded.
 _AREA_RATIO_FROM, _AREA_RATIO_TO = 0.3, 1.0
 # A label that the columns of a text file cut up lies in at most this many
 # cells, with its value.
@@ -187,7 +187,7 @@ _MOST_ENTRIES = 400
 _LONGEST_REPORTED = 300
 # Of a cell of text no more than this many characters are read.
 _LONGEST_READ = 2000
-# The five limits above were set by hand in commit 0afb999; no study is
+# The five limits above were set by hand in commit 77b94fb; no study is
 # recorded.
 # Values equal when rounded to this many decimals are one value.
 # supplemental_choice.py uses it too.
@@ -1110,7 +1110,7 @@ class _Reader:
         """
         if value is not None:
             # Every value kept is rounded to six decimals, and is stored so.
-            # Set by hand in commit 0afb999; no study is recorded.
+            # Set by hand in commit 77b94fb; no study is recorded.
             value = round(value, 6)
         row, column = at.place
         self.findings.append(

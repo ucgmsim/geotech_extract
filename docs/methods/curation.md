@@ -174,7 +174,7 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
   file also where the PDF has more; the two readings are always folded, giving the one that stands
   what a folded copy states and it lacks (both put to the author on 26 November 2026; no answer is
   recorded). An estimated level before an assumed one (who decided is not recorded). The coding
-  assistant wrote the code and its words in one commit (f765684, 5 December 2026). The code takes
+  assistant wrote the code and its words in one commit (ea45701, 5 December 2026). The code takes
   a trace that does not reach 0.1 m below a depth as ending above it. The words, which the author
   was shown, said "more than 0.1 m above". Which was meant is not recorded. On the build of 10
   December 2026 the trace's end decided the predrill depth of 7 soundings; in 4 of them the rule

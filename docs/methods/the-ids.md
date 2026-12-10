@@ -96,7 +96,7 @@ that a build no longer finds is retired. What to do when a build refuses is in
      could be left behind it by a failure between the two.
    - **Evidence:** no count is recorded. A review by the coding assistant found that a new
      folder without the registry of the last build would have numbered everything afresh
-     without a word: this came with commit 59673cd.
+     without a word: this came with commit 6aa8ccc.
    - **Where:** `geotech_extract/db/assemble.py::refuse_to_number`,
      `geotech_extract/db/registry.py::Registry.standing`. `gex restore-registry` makes a lost
      registry again from the copy in the workspace's `as_extracted.db`, and never writes over a
@@ -113,7 +113,7 @@ that a build no longer finds is retired. What to do when a build refuses is in
      folder of files is wrong, or the code now knows readings by other keys. The clock of a
      computer can be set back.
    - **Evidence:** no count is recorded behind one in twenty: the coding assistant set it by
-     hand, and it came with commit 59673cd. A review by the coding assistant found that a clock
+     hand, and it came with commit 6aa8ccc. A review by the coding assistant found that a clock
      set back let a mass retirement through (5 December 2026).
    - **Where:** `geotech_extract/db/assemble.py::MOST_RETIRED_SHARE` (0.05, not a setting),
      `geotech_extract/db/registry.py::Registry.newly_retired`.
@@ -124,11 +124,11 @@ that a build no longer finds is retired. What to do when a build refuses is in
 - **Ids in low ranges, or equal to the source's numbers:** see rule 2.
 - **A time without an offset taken as UTC:** a guess at the record. It stops the load now.
 - **The registry written after the database,** and **a build with no registry that numbers
-  afresh unasked:** both could give an id twice. Both ended with commit 59673cd.
+  afresh unasked:** both could give an id twice. Both ended with commit 6aa8ccc.
 - **The last build taken by the clock alone:** a build whose clock was set back let the next build
-  retire nearly all its ids. Ended with commit 9742510. After a build allowed to retire many
+  retire nearly all its ids. Ended with commit 7cf8134. After a build allowed to retire many
   ids, the next was refused for retiring every id of the build before: ended with commit
-  2f09754.
+  2d3d967.
 - **A way out offered for more registries that disagree with a database:** three reviews each
   found one more state in which it would give an id twice. The refusal now gives a way out only
   in the one case whose mark the code can see, and says the condition that a person must check.
@@ -149,6 +149,29 @@ that a build no longer finds is retired. What to do when a build refuses is in
 - A workspace of your own numbers with a copy of the registry: the ids it gives are
   [provisional](../glossary.md#provisional-id).
 
+## Four builds named with a commit that the repository no longer holds
+
+A build id ends with the first seven digits of the commit that built it. On 11 December 2026
+the history of this repository was rewritten, before it was first shared, to take personal
+details out of old versions of test files. Every commit but the first few got a new id. The
+code of the package is the same in an old commit and in the commit that took its place: only
+files of the tests differ.
+
+Four builds had given ids before that day. The registry of ids keeps their build ids for good,
+in `first_build_id` and `last_build_id`, and so does the copy of the registry in every
+database. The package reads a build id as a name and never asks git for its commit. If you
+want the code that made one of these builds, this is the commit that took its place:
+
+| Build id | The commit now |
+| --- | --- |
+| `2026-11-26T18:21:47Z-4c8dcdc` | b875477 |
+| `2026-11-27T09:12:04Z-5d31865` | 744a7ff |
+| `2026-12-02T23:17:55Z-ed9d8b6` | 7510a0c |
+| `2026-12-09T20:48:05Z-bac1125` | ed33106 |
+
+A database of one of these four builds names the old commit in `git_commit` and in
+`package_version` too.
+
 ## Decisions
 
 - **Decided by the author:** ids that never change, and the ranges of records, soundings and
@@ -164,4 +187,4 @@ that a build no longer finds is retired. What to do when a build refuses is in
   December).
 - **Decided by the coding assistant and weighed by nobody:** a registry that this account
   cannot write is refused at once, with the way out (10 December 2026; came with commits
-  706c3b1 and fbb93e0).
+  464180a and cda4c23).

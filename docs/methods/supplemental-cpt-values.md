@@ -45,7 +45,7 @@ rules that were given up.
      limits that guarded a search that guessed; an exact label needs no such guard.
    - **Evidence:** the labels of the newer records were listed from that report: over the cells
      of 60,398 CPT records, 281 of 154,092 findings changed, each of a kind named in the
-     CHANGELOG, and the value chosen for 124 records (commit b79f3ff, 26 November 2026).
+     CHANGELOG, and the value chosen for 124 records (commit aef2def, 26 November 2026).
    - **Where:** `geotech_extract/cpt/supplemental_labels.py::as_listed`.
 3. **Each value says what kind of figure it is, and an estimated or assumed level is never the
    groundwater level.** A level is `measured`, `derived` or `stated`; the investigator's own
@@ -63,7 +63,7 @@ rules that were given up.
      value; the program that writes an origin of `unknown` puts the depth of the hole in the level.
    - **Evidence:** 7,175 sheets no longer hold a 0 as their level, and 29 no longer hold a number
      where the sheet gives no level (CHANGELOG). Beside an origin of `unknown`, all 9 levels equal
-     the depth of the hole (commit b79f3ff).
+     the depth of the hole (commit aef2def).
    - **Where:** `geotech_extract/cpt/supplemental.py::_DEFAULTS_M`;
      `geotech_extract/cpt/supplemental_labels.py::ORIGIN_UNKNOWN`.
 5. **The depth at which a hole collapsed is a value of its own, not a groundwater level.**

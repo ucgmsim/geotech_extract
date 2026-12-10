@@ -18,7 +18,7 @@ in a form that is not read, as ``supplemental_unread.csv`` of
 ``supplemental_labels.py`` (docs/tasks/add-a-column-name-or-layout.md).
 
 Be careful: most names here begin with an underscore, but other files use
-them since ``supplemental.py`` was split in commit 7c68993.
+them since ``supplemental.py`` was split in commit cac6e9b.
 ``supplemental.py`` imports twelve of them, and ``supplemental_choice.py``
 imports ``_number``. A change to one of them changes what those files read.
 """

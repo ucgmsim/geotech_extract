@@ -51,22 +51,22 @@ PORE_PRESSURE_AS_THE_FRICTION = (
 
 # A depth this little below zero is the surface. It is in the unit of the
 # sheet, before any conversion: the depths are compared with it as written.
-# Set by hand in commit 12dd4fd; no study is recorded.
+# Set by hand in commit 444e01b; no study is recorded.
 _A_HAIR = 0.005
 # The parts of a table are soundings of their own if, put in order of depth
 # together, more than this share of the rows stand at a depth that another
 # part had. Of at most this many such soundings the longest is taken; a
-# table of more is not read. The share was set by hand in commit 6851766.
-# The count came in commit 12dd4fd, where a table of more parts was read as
-# one sounding out of order; commit 5221da0 refused such a table again,
+# table of more is not read. The share was set by hand in commit c7da437.
+# The count came in commit 444e01b, where a table of more parts was read as
+# one sounding out of order; commit f208afa refused such a table again,
 # after records 5447, 24174 and 22456 had each stored two soundings as one.
 # No study of the values is recorded.
 _MOST_DEPTHS_MET_AGAIN = 0.1
 _MOST_SOUNDINGS_IN_A_TABLE = 5
 # Depths that are met by more rows than this each, on average, have been
 # rounded: a sounding logged by time has two to four rows a depth. The rule
-# came in commit 12dd4fd, against AGS files whose depths were divided by 100,
-# with 10 rows; commit 5221da0 set it to 6. Both set by hand; no study is
+# came in commit 444e01b, against AGS files whose depths were divided by 100,
+# with 10 rows; commit f208afa set it to 6. Both set by hand; no study is
 # recorded.
 _MOST_ROWS_A_DEPTH = 6
 
@@ -160,7 +160,7 @@ def _scaled(values: Any, factor: float) -> Any:
     inverse = 1.0 / factor
     # rel_tol is tight: it allows for the rounding error of the division
     # 1.0 / factor only. So the inverse of 0.001 is taken as 1000, and that
-    # of 0.3048 (feet) is not a whole number. Set by hand in commit 6851766;
+    # of 0.3048 (feet) is not a whole number. Set by hand in commit c7da437;
     # no study is recorded.
     if inverse > 1.0 and math.isclose(inverse, round(inverse), rel_tol=1e-12):
         return values / round(inverse)

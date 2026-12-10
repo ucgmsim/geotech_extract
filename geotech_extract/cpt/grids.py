@@ -68,15 +68,15 @@ _SAYS_IT_IS_DIGITISED = re.compile(
 _NAMED_VALUE = re.compile(r"^\s*([A-Za-z]+)\s*=\s*(\S+)\s*$")
 
 # Rows of pairs are a table if a row holds this many pairs and this many rows
-# hold the same names. Set by hand in commit 12dd4fd; no study is recorded.
+# hold the same names. Set by hand in commit 444e01b; no study is recorded.
 _FEWEST_PAIRS = 3
 _FEWEST_ROWS_OF_PAIRS = 10
 # The names of that logger are codes of a letter or two (D, QC, FS, U, TA).
-# Codes of at most three letters since commit 5221da0.
+# Codes of at most three letters since commit f208afa.
 _LONGEST_NAME_OF_A_PAIR = 3
 # The units in which that logger writes the values of a trace: none stands
 # in its files, and a small pore pressure in kilopascals cannot be told
-# from one in megapascals. Given in commit 5221da0, after three sheets
+# from one in megapascals. Given in commit f208afa, after three sheets
 # whose small pore pressure in kilopascals was read as megapascals.
 _UNITS_OF_THE_PAIRS = {"D": "m", "QC": "MPa", "FS": "kPa", "U": "kPa"}
 # Where a header of the file's own gives the sleeve friction of the pairs
@@ -84,12 +84,12 @@ _UNITS_OF_THE_PAIRS = {"D": "m", "QC": "MPa", "FS": "kPa", "U": "kPa"}
 # the friction to the cone resistance, over the rows whose cone resistance is
 # above this many MPa, lies in this band. It holds the friction ratio of any
 # soil, and is 150 times wide: it never holds both of two units 1,000 times
-# apart. Set by hand in commit 0fac1cd, for six workbooks of one form; no
+# apart. Set by hand in commit 0bdd82e, for six workbooks of one form; no
 # study is recorded.
 _LEAST_QC_FOR_A_RATIO = 0.2
 _FRICTION_RATIOS_OF_A_SOIL = (0.001, 0.15)
 # A unit is borne out only by the median of at least this many such rows: a
-# few rows say nothing of a sounding. Set by hand in commit a9b2cf2, where
+# few rows say nothing of a sounding. Set by hand in commit c858f43, where
 # one row had decided; no study is recorded.
 _FEWEST_ROWS_FOR_A_RATIO = 10
 HEADER_BORNE_OUT = (
@@ -100,7 +100,7 @@ HEADER_BORNE_OUT = (
 # Decimal commas are read as such if the numbers written with one are this
 # many times those written with a decimal point: a file writes its numbers
 # one way, but a preamble may hold a coordinate written the other. Set by
-# hand in commit 12dd4fd; no study is recorded.
+# hand in commit 444e01b; no study is recorded.
 _COMMAS_TO_POINTS = 10
 
 # The name given to the one sheet of a text file and of an AGS file. The
@@ -113,7 +113,7 @@ _WORD = re.compile(r"\S+")
 # A line with this many numbers is a line of a table.
 _NUMBERS_OF_A_TABLE_LINE = 3
 # How many lines of a table are looked at to find where its columns stand.
-# Both set by hand in commit 6851766; no study is recorded.
+# Both set by hand in commit c7da437; no study is recorded.
 _LINES_FOR_THE_COLUMNS = 500
 # The columns of the SCPT table of an AGS file that make a trace, with the
 # names they are given in the header of the grid.

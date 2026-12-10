@@ -839,7 +839,7 @@ Write a test that shows what the code should do. Run it, and see it fail.
 Then change the code until it passes. The test then keeps the change
 from being undone later.
 
-An example from the history of the package: commit 1229bfc. A unit of a
+An example from the history of the package: commit 76d76af. A unit of a
 CPT header written `kN/mÂ²` was read as no unit. The two bytes of "²" in
 UTF-8 had been read as two characters, "Â²". First, a test of three
 cases was added in
@@ -867,7 +867,7 @@ The test passed, and so did the other tests of `tests/cpt`. The commit
 holds the test, the change and an entry in the CHANGELOG. To see it whole:
 
 ```bash
-git show 1229bfc
+git show 76d76af
 ```
 
 ### Show that nothing stored changed

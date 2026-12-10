@@ -332,7 +332,7 @@ def test_the_first_step_is_eq_2c_as_printed() -> None:
     q1n, ic = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
 
     assert q1n[-1] == pytest.approx((1000.0 - total) / effective, rel=1e-12)
-    # The value of commit 5300806, to its printed digits.
+    # The value of commit 1af5de3, to its printed digits.
     assert q1n[-1] == pytest.approx(13.756677, abs=5e-7)
     assert ic[-1] > 2.6
 

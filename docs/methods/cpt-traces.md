@@ -25,9 +25,9 @@ rules that were given up.
      of fixing defects in it found some twenty faults that stored wrong data or lost data.
    - **Evidence:** on a sample of 3,270 CPT records kept for comparisons (the reference sample),
      16 traces no longer hold a friction ratio as their sleeve friction and 38 no longer hold an
-     inclination as their pore pressure (commit 6851766, 24 November 2026). Over all 55,894 CPT
+     inclination as their pore pressure (commit c7da437, 24 November 2026). Over all 55,894 CPT
      records, 721 traces no longer hold another channel as their pore pressure and 352 take
-     another sleeve friction column (commit 8f81766 and the CHANGELOG, 24 November 2026).
+     another sleeve friction column (commit d530871 and the CHANGELOG, 24 November 2026).
    - **Where:** `geotech_extract/cpt/names.py::read_cell`; the units are `_UNITS` of that file.
 2. **Names are listed as combinations seen together; an unseen combination is refused.** A table
    whose names are each known, but not listed together, gives no trace, and its row of the report
@@ -42,7 +42,7 @@ rules that were given up.
      `take_unlisted_column_name_combinations`.
 3. **Of two combinations that one header holds, the first listed is taken.** The list puts the
    "clean" readings before those as logged, a depth before a length along the rods, and `u`
-   before `u2`. A workspace's combinations come after the package's (commit ca09fa2).
+   before `u2`. A workspace's combinations come after the package's (commit dfe5922).
    - **Why:** a clean sleeve friction is set at the depth of the sleeve; a length along the rods is
      not corrected for the inclination of the cone; a table with both `u` and `u2` is the output
      of an interpretation program, whose `u2` is a normalised value.
@@ -66,9 +66,9 @@ rules that were given up.
    - **Evidence:** on the 5,000 traces of the reference sample that state their units, the older
      limits changed a stated unit in 30 columns, 7 of them wrongly; the new rules make every right
      change and none of the 7. Read blind, they know 373 of 374 sleeve frictions and 359 of 363
-     pore pressures that state kPa (commit 20a3443). A pore pressure with no unit beside a sleeve
+     pore pressures that state kPa (commit fda5112). A pore pressure with no unit beside a sleeve
      friction in kPa (not in an AGS file) is in kPa too: 20 soundings had stored it a thousand
-     times too large (commit 5bd2ac8, 5 December 2026).
+     times too large (commit 9bc5898, 5 December 2026).
    - **Where:** `geotech_extract/cpt/trace.py::_in_megapascals`; `[parameters.cpt.unit_judgement]`.
 6. **The unit of the depths is judged from the median step between the distinct depths**, which
    overrules a header that says metres.
@@ -76,7 +76,7 @@ rules that were given up.
      does not tell: a count of centimetres to 45 m reads as millimetres.
    - **Evidence:** over the 83,589 traces of the older extraction of the mirror, the rule leaves
      83,535 as stored, reads in metres the 51 that an older rule made ten times too shallow, and
-     reads one count of centimetres as 14.68 m (commit 820cdcd). Record 219611 has a header of
+     reads one count of centimetres as 14.68 m (commit 21d66ed). Record 219611 has a header of
      metres over a count of centimetres.
    - **Where:** `geotech_extract/cpt/depth_scale.py::depth_factor`; `[parameters.cpt.depth_scale]`.
 7. **A placeholder is stored as an empty value.** Each form that files write is listed, and is
@@ -84,7 +84,7 @@ rules that were given up.
    - **Why:** stored as written, a placeholder such as -9999 reads as a measurement.
    - **Evidence:** 615 of the 3,270 records of the reference sample held one, most often as the
      sleeve friction of the first rows (November 2026). The list came from the older code;
-     commit c540ddc added four forms that 4 + 3 soundings had stored as readings.
+     commit c9865a1 added four forms that 4 + 3 soundings had stored as readings.
    - **Where:** `geotech_extract/cpt/trace.py::_rows_without_placeholders`; the setting
      `known_missing_value_placeholders`.
 8. **Rows are put in order of depth, and several soundings are not stored as one.** Where, put
@@ -97,7 +97,7 @@ rules that were given up.
    - **Evidence:** on the reference sample, 131 traces had been stored in the order of the file. A
      review of a run over the mirror found 124 AGS traces of rounded depths (November 2026).
      Three records had stored two soundings as one; one record kept 27 of its readings and
-     dropped 937 (commit 5221da0).
+     dropped 937 (commit f208afa).
    - **Where:** `geotech_extract/cpt/trace.py::read_trace`.
 9. **An AGS file is read only where no workbook and no text file of the record gives a trace, and
    such a trace says so** (`cpt.trace_origin`; `source_note` in the report of the sheets).
@@ -107,7 +107,7 @@ rules that were given up.
      Beside their originals the copies hold a pore pressure of zero in every row (2,091 records), or
      a sleeve friction and a pore pressure divided by 1000 twice (10). After the change, 27,914 AGS
      files that gave a trace are not read, and 2,985 traces still come from AGS files, unchanged
-     (commit 2456ad6). Of the 278 from files that NZGD made, 143 are in records with no other file
+     (commit 24b4dc2). Of the 278 from files that NZGD made, 143 are in records with no other file
      of readings; a quarter of their readings lie on straight lines between their neighbours, as
      readings taken off a plot do (CHANGELOG).
    - **Where:** `geotech_extract/cpt/record.py::read_record`.
@@ -118,11 +118,11 @@ rules that were given up.
   77 of them seen once; the 50 commonest reach 91% of the tables and leave 237 of 2,780 records
   without one.
 - **Guards against cases seen only on made-up sheets.** Three broke real files and were undone:
-  one took the names away from the headers of four records (commit d90f9a8); one cut a real
+  one took the names away from the headers of four records (commit 127e3ca); one cut a real
   sounding in half, and one stopped a header with a word for every column being read in order
-  (both commit 5221da0). None of these cases had an instance in the mirror.
+  (both commit f208afa). None of these cases had an instance in the mirror.
 - **A unit that a logger's file states, over the unit of the logger's format:** five such files
-  state MPa over values in kPa. The friction ratio of the values decides instead (commit 0fac1cd).
+  state MPa over values in kPa. The friction ratio of the values decides instead (commit 0bdd82e).
 - **The package's tolerant reader for the AGS files of CPT records:** 10 records would gain a
   sounding, one plainly wrong and nine that nothing can check (measured in December 2026).
 
@@ -168,7 +168,7 @@ rules that were given up.
 - Up to 5 December 2026: each limit that a comment says was set by hand (no study of its value).
 
 **Decided by the coding assistant and weighed by nobody:**
-- A name listed for two quantities stops `gex extract` before it reads a record (commit 946c934,
+- A name listed for two quantities stops `gex extract` before it reads a record (commit 523be32,
   10 December 2026).
 - A unit in doubt is stored, not emptied; record 72689 is kept. Both are questions to the author.
 
@@ -176,7 +176,7 @@ rules that were given up.
 weighed the rule again when this package was made; the author asked on 24 November 2026 that the
 earlier code be overhauled wherever it was found wanting, so a maintainer may change these with less
 fear), all from 901eba4:
-- The list of placeholders (commit c540ddc added four forms) and `min_num_data_points_per_column`
+- The list of placeholders (commit c9865a1 added four forms) and `min_num_data_points_per_column`
   (3): no reason recorded. `qc_kpa_threshold` (100) and its share of three quarters: the comment
   only restates the rule. `max_plausible_fs_mpa` (5): a sleeve friction rarely exceeds 2 MPa, its
   comment says. The two records of `known_special_cases`: its entries call each file corrupt.

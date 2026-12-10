@@ -62,12 +62,12 @@ _ROWS_BETWEEN = 6
 _ROWS_OF_A_BREAK = 6
 _STEPS_OVER_A_BREAK = 10
 # After a longer break the depths must go on by a step for each row of the
-# break, to within this many steps (commit 5221da0).
+# break, to within this many steps (commit f208afa).
 _A_STEP_OR_SO = 1.01
 # Where _ROWS_ABOVE, _ROWS_BETWEEN, _ROWS_OF_A_BREAK and _STEPS_OVER_A_BREAK
-# come from: they came with the reading of tables by names (commit 6851766),
+# come from: they came with the reading of tables by names (commit c7da437),
 # which was compared with the extraction before it on the 3,270 records of
-# the reference sample. Commit 12dd4fd made _ROWS_BETWEEN 6, where it was 4.
+# the reference sample. Commit 444e01b made _ROWS_BETWEEN 6, where it was 4.
 # They were set by hand; no study of each value is recorded.
 
 
@@ -816,7 +816,7 @@ def _scan_data_rows(grid: Grid, first: int, depth_columns: Sequence[int]) -> _Da
             step = float(np.median(steps)) if steps else 0.0
             gap = depth - last if last is not None else -1.0
             # At least a quarter of a metre, in the unit of the sheet: set by
-            # hand in commit 6851766; no study is recorded.
+            # hand in commit c7da437; no study is recorded.
             reach = max(_STEPS_OVER_A_BREAK * step, 0.25) if steps else 0.0
             stood_for = (since_the_end + 1) * step
             goes_on = not over and (

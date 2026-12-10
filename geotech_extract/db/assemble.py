@@ -261,7 +261,7 @@ def records_with_data(inputs: Inputs) -> set[int]:
     return found | {int(whole_number_text(number)) for number in accepted if number}
 
 
-# One in twenty. The limit was set by hand in commit 59673cd (26 November
+# One in twenty. The limit was set by hand in commit 6aa8ccc (26 November
 # 2026): when so many readings go at once, the results are likely
 # incomplete, or the key of the readings changed. No study of the share is
 # recorded. The README and the glossary (*mass retirement*) state it.

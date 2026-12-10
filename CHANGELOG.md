@@ -48,6 +48,15 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
 
 ### Changed
 
+- The history of this repository was rewritten on 11 December 2026, before
+  it was first shared, to take personal details out of old versions of
+  test files. Every commit but the first few got a new id; no file of the
+  newest commit changed. The commits that the guides and the comments
+  cite are given by their new ids. Four builds had given ids before that
+  day, and their build ids keep the old commit for good:
+  [the page on ids](docs/methods/the-ids.md#four-builds-named-with-a-commit-that-the-repository-no-longer-holds)
+  gives the commit that took the place of each. A database built before
+  that day names an old commit in `git_commit`.
 - What commands print. Each line below is a message whose words changed,
   or a line added; no check, limit or exit status changed. These words are
   printed. The sync also keeps some of them: the words of a stop of
@@ -3005,7 +3014,7 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   that adoption has been carried out, and a new mirror is made by
   `gex sync run`, which fetches every file. The last version that had the
   command is the tag `last-with-sync-baseline` of the repository (today
-  commit `adf6a18`, for as long as the history that holds it is kept): a
+  commit `ee3c5f4`, for as long as the history that holds it is kept): a
   store with an adoption not ended is finished, or abandoned, with that
   version. A sync store whose run of kind `baseline` has ended is read and
   used as before. One whose baseline has not ended is refused, as before,

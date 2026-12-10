@@ -46,7 +46,7 @@ profiles. The README tells how the stage works; this page tells why.
    bounds go with the velocity column beside them. Depths none of which is above 0, and at least
    one below 0, are stored positive (`depths_negated`).
    - **Why:** the first version took the first depth-like column; a review found it could give a
-     velocity another column's depth (commit f86a554). The Vs30 step expects metres below ground.
+     velocity another column's depth (commit 6461d7d). The Vs30 step expects metres below ground.
    - **Evidence:** record 110010, a downhole test to 112.5 m written as -1, -1.5, ..., gives 76
      readings since 23 November 2026. A reader written apart from the package compared 81 of the
      324 profiles of 27 November 2026 with their workbooks: all readings were equal.
@@ -75,7 +75,7 @@ profiles. The README tells how the stage works; this page tells why.
      (27 November 2026), the first number of a code alone took 185 profiles, 30 wrong (25 sheets
      of other soundings, 4 named by a number alone, a column of repeatability); the whole code
      takes 155, of the same 152 records. No sheet of the build of 27 November 2026 changes its
-     relation by it (commit f5c06d5).
+     relation by it (commit 08efc0f).
    - **Where:** `geotech_extract/sounding_names.py::sheet_relation`.
 6. **Every profile carries its workbook's comment, word for word.** It is the first cell with
    words to the right of a cell that reads `Comments:` or `Comment:`, in the first 100 rows of
@@ -103,7 +103,7 @@ profiles. The README tells how the stage works; this page tells why.
 
 - **A reader for each known layout:** exact for the 99 records, silent on a new one. **The reader
   of CPT traces of that time:** it kept a sheet only with a cone's channels. **CPT records
-  only:** it missed the 72 crosshole tests (commit 16e6913).
+  only:** it missed the 72 crosshole tests (commit fa34b39).
 - **A spacing limit of 0.25 m,** set in a review to catch an estimate on a mechanical cone's rows;
   withdrawn the same day for the cone trace rule, as crosshole readings are 0.15 to 0.2 m apart.
   Cost if wrong: an estimate 0.1 to 0.25 m apart, in a table with no cone channel, is taken.
@@ -127,7 +127,7 @@ profiles. The README tells how the stage works; this page tells why.
 - **A profile in a neighbour's workbook is lost,** also where that sounding has no workbook:
   three, of records 156308, 156310 and 104387, are in no record (check of 27 November 2026).
 - **A record's own sheet with a letter or a date after its number is rejected** by rule 5; none
-  was in the build of 27 November 2026 (commit f5c06d5).
+  was in the build of 27 November 2026 (commit 08efc0f).
 - **The same profile under two records stands twice** (records 35232 and 35251, a copy in the
   source); `reports/curation/not_merged.csv` lists such pairs. **`only` also covers a name the
   rule cannot read** (record 234403).

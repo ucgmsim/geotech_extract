@@ -47,7 +47,7 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
      increments wrong (see "Tried and not kept").
    - **Evidence:** 89 of the 6,639 borehole AGS files, 1,082 tests (25 November 2026). Of 630 of
      these tests with a PDF test at their depth, 611 have the blows of the increments there.
-   - **Where:** `geotech_extract/borehole/increments.py::counts_increments` (commit b069235).
+   - **Where:** `geotech_extract/borehole/increments.py::counts_increments` (commit 1e6f9df).
 5. **An `ISPT_MAIN` of 0 is not stored for a refused test:** an `ISPT_NVAL` of 50 or more tells
    it; without one, a reported result written as 50 or more with a plus (`N* = 50+`), or
    increments of at least ten blows and no main drive. Every other 0 is stored.
@@ -57,7 +57,7 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
      are such refusals, 190 of them with no `ISPT_NVAL`. The PDF logs give 50 or more at all 238
      that they hold. Ten is from the coding assistant's memory that ASTM D1586 stops a test at
      ten blows without advance, not checked against the standard; 4 to 50 give the same tests.
-   - **Where:** `geotech_extract/borehole/increments.py::is_zero_for_a_refusal` (commit c160338).
+   - **Where:** `geotech_extract/borehole/increments.py::is_zero_for_a_refusal` (commit 1157fd0).
 6. **The N value and the refusal** (`n_value`, `refusal`) are settled from all the cells of a
    test: the blows of a complete main drive where a total agrees or there is none, else the
    total, `ISPT_MAIN` first. [Usage](../../README.md#usage) gives the cases of a refusal.
