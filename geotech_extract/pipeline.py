@@ -1,9 +1,34 @@
-"""The pipeline's steps, bound to a workspace and its configuration.
+"""The steps of a build, each bound to a workspace and its configuration.
 
 Each step reads its inputs from the workspace and writes its outputs there,
-at the places `Layout` names. The code that does the work is imported inside
-each step: it pulls in large libraries, and the record index needs the
-optional geospatial ones, so nothing here is paid for until a step runs.
+at the places :class:`Layout` names. The steps run in this order:
+:func:`build_index` (``gex index``), :func:`extract` (``gex extract``),
+:func:`build_databases` (``gex build-db``), :func:`curate`
+(``gex curate``), :func:`vs30` (``gex vs30``, optional), :func:`combine`
+(``gex combine``) and :func:`summarise` (``gex summary``).
+:func:`extract_chosen_records` tries a change on a few records, and
+:func:`restore_registry` makes the registry of ids again. The code that
+does the work is imported inside each step: it pulls in large libraries,
+and the record index needs the optional geospatial ones, so nothing here is
+paid for until a step runs.
+
+Where it sits in a run: each command of :mod:`geotech_extract.cli` calls
+one step here, through ``cli._run_step``, which holds the locks. A step
+reads what the step before it wrote; the statements
+(:mod:`geotech_extract.statements`) say what the results were made from,
+and ``gex build-db`` refuses results that were not made together.
+
+When you would change it: a new result file of a stage is a property of
+:class:`Layout`, named in that stage's entry of ``_STAGES``. A new stage is
+an entry of ``_STAGES``, a branch of :func:`extract`, and a field of
+``db.assemble.Inputs``.
+
+Be careful: the folders that a stage names in ``emptied``, and the files it
+names in ``removed``, are deleted each time the stage runs. A new entry in
+``needed`` makes ``gex build-db`` refuse every workspace extracted before
+it, until the stage runs again. The headings of
+``docs/tasks/run-a-sync-and-a-build.md`` quote the first words of the
+refusals here: a change to those words changes the page too.
 """
 
 import contextlib
@@ -65,14 +90,16 @@ class _Stage:
         The folders it then makes anew, which are there also where it puts
         nothing into them.
     removed : tuple[str, ...]
-        The files it then removes, each with what a run killed while it
-        wrote the file left of it: the file under its temporary name
+        The files it then removes. With each goes what a run killed while
+        it wrote that file left behind: the file under its temporary name
         (``<name>.<16 hex>.part``, :func:`~geotech_extract.fileio.atomic_path`).
     needed : tuple[tuple[str, str], ...]
-        What a build needs of it, each with the words that a build refused
-        without it names it by, in the order a build looks for them.
+        The results of the stage that a build needs, in the order a build
+        looks for them. Each is a pair: the property of :class:`Layout`,
+        and the words that name it when it is missing.
     owed : str
-        The command that a build refused without them is told to run.
+        The command that a build tells you to run when one of the results
+        in ``needed`` is missing.
     settings : tuple[str, ...]
         The sections of ``config.parameters`` it is run with, which its
         statement states.
@@ -1968,20 +1995,30 @@ def _made_together(
 ) -> list[str]:
     """Refuse results that were not made together, as their statements say.
 
-    Nothing is written. Each refusal names what is owed, in this order. The
-    index has no statement of itself (made by an earlier version, a
-    ``gex index`` that did not end, or a statement of another index); a
-    raster named now is not the file, by its SHA-256, that the index
-    sampled. A stage read the files of another sync than the one whose
-    catalog the index was made from, or of a sync moved since, or of
-    another run of it (:func:`_refuse_a_source_the_index_is_not_of`), or
-    the files of another sync than another stage, or of another state of
-    the source: these owe ``gex index`` or ``gex extract``. Then, together,
-    every stage-level cause, the first in words and the others after it,
-    with one command that cures them all: a stage has no statement (it did
-    not end, or an earlier version ran it); it read another record index
-    than the one there; a stage was run with other settings than the
-    configuration's now (named by their keys, never their values).
+    Nothing is written. The checks run in this order, and the first that
+    fails refuses the build:
+
+    1. The index has a statement of itself (:func:`_the_index_stated`). It
+       has none where an earlier version made it, where ``gex index`` did
+       not end, or where the statement is of another index.
+    2. Each raster named now is the file, by its SHA-256, that the index
+       sampled (:func:`_refuse_a_raster_the_index_did_not_sample`).
+    3. Every stage read the source that the index was made from, and the
+       same source as the other stages: the files of the same sync, not
+       moved since, at the same run of it
+       (:func:`_refuse_stages_of_other_sources`). These owe ``gex index``
+       or ``gex extract``.
+    4. Then every cause that extracting some stages again cures is named
+       in one refusal, the first in words and the others after it, with
+       one command that cures them all (:func:`_refuse_owed`):
+
+       - a stage has no statement: it did not end, or an earlier version
+         ran it (:func:`_owed_without_a_statement`);
+       - a stage read another record index than the one there
+         (:func:`_owed_of_another_index`);
+       - a stage was run with other settings than the configuration's now,
+         named by their keys, never their values
+         (:func:`_owed_of_other_settings`).
 
     Parameters
     ----------
@@ -2162,6 +2199,9 @@ def _assemble_as_extracted(
 
     layout = Layout(workspace)
     try:
+        # A registry of 0 bytes may be one that another command, holding the
+        # lock, is beginning: it is judged only under the lock, when the
+        # assembly reads it. Any other is judged now, by which files exist.
         if not being_begun(registry):
             assemble.refuse_to_number(layout.as_extracted_db, registry, first_build)
         # The assembly reads the registry first and writes it last.
@@ -2194,9 +2234,10 @@ def _assemble_as_extracted(
         # No command mends it: none is named.
         raise PipelineError(str(error)) from error
     except RegistryError as error:
-        # Only where there is neither a registry nor a database may the
-        # build be the first; only where the registry is missing or behind
-        # is making it again a remedy.
+        # The first words of each message come from db/assemble.py; the
+        # command that mends it is added here. Only where there is neither
+        # a registry nor a database may the build be the first; only where
+        # the registry is missing or behind is making it again a remedy.
         first = ""
         if isinstance(error, assemble.NoRegistryYetError):
             first = " For the first build ever: `gex build-db --first-build`."
