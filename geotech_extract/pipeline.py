@@ -1843,6 +1843,50 @@ def _owed_without_a_statement(
     )
 
 
+def _owed_of_another_index(
+    layout: Layout,
+    of_the_index: Mapping[str, Any],
+    of_the_stages: Mapping[str, Mapping[str, Any]],
+) -> _Owed | None:
+    """Give what is owed for the stages that read another record index, if any.
+
+    Parameters
+    ----------
+    layout : Layout
+        Where the workspace's results are.
+    of_the_index : Mapping[str, Any]
+        The statement of the index.
+    of_the_stages : Mapping[str, Mapping[str, Any]]
+        The statement of each stage that has one, by its kind.
+
+    Returns
+    -------
+    _Owed | None
+        What extracting those stages again cures; None if every stage read
+        the record index that is there, by its SHA-256.
+    """
+    of_another_index = [
+        kind
+        for kind, each in of_the_stages.items()
+        if each["record_index_sha256"] != of_the_index["record_index_sha256"]
+    ]
+    if not of_another_index:
+        return None
+    named = _stages_named(of_another_index)
+    index = layout.record_index
+    return _Owed(
+        kinds=of_another_index,
+        before=(
+            f"the results of {named} were extracted from another record"
+            f" index than the one at {index} (it was made again since): run `"
+        ),
+        after="`",
+        clause=(
+            f"{named}, extracted from another record index than the one at {index}"
+        ),
+    )
+
+
 def _made_together(
     workspace: Workspace, config: RunConfig, rasters: Mapping[str, Path]
 ) -> list[str]:
@@ -1900,28 +1944,9 @@ def _made_together(
     without_a_statement = _owed_without_a_statement(layout, stated)
     if without_a_statement is not None:
         owed.append(without_a_statement)
-    of_another_index = [
-        kind
-        for kind, each in of_the_stages.items()
-        if each["record_index_sha256"] != of_the_index["record_index_sha256"]
-    ]
-    if of_another_index:
-        named = _stages_named(of_another_index)
-        index = layout.record_index
-        owed.append(
-            _Owed(
-                kinds=of_another_index,
-                before=(
-                    f"the results of {named} were extracted from another record"
-                    f" index than the one at {index} (it was made again since): run `"
-                ),
-                after="`",
-                clause=(
-                    f"{named}, extracted from another record index than the one"
-                    f" at {index}"
-                ),
-            )
-        )
+    of_another_index = _owed_of_another_index(layout, of_the_index, of_the_stages)
+    if of_another_index is not None:
+        owed.append(of_another_index)
     changed = {
         kind: statements.changed_settings(
             each["parameters"], _settings_of(config, kind), "parameters"
