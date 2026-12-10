@@ -216,8 +216,8 @@ Keys of the file not printed: 0
 
 A count of keys not printed above 0, or a line that says that `Files` or
 a file is not what it should be, is a change of the answer too. The
-script then prints only the kind of the thing (`dict` for an object,
-`str` for a text), never the thing.
+script then prints only the kind of the thing ("dict" for an object,
+"str" for a text), never the thing.
 
 If the script stops, its last line says why:
 
