@@ -4,6 +4,21 @@ The reader of the package (:func:`geotech_extract.files.ags_parser.load_ags_tabl
 gives a group as a frame with a column ``HEADING`` that says what each row
 is, and each unit under its own heading (an AGS file of version 3 writes
 ``<UNITS>`` in the place of the unit of its first heading, which has none).
+:func:`rows_and_units` gives the rows of data of a group as text, with the
+unit of each heading; :func:`data_rows` and :func:`location_column` give the
+rows of data and the column that names the hole of each row.
+
+Where it sits in a run: the dilatometer and velocity stages read their
+groups with :func:`rows_and_units` (through ``dilatometer.ags.read_tests``).
+The borehole stage (``borehole.ags_miner``, ``borehole.groundwater``) and the
+CPT stage (``grids._ags_grid``) use :func:`data_rows` and
+:func:`location_column`.
+
+When you would change it: when the rows or the units of a group are given
+wrongly to the stages.
+
+Be careful: the words of :class:`AgsError` are stored, as the reason of the
+file in the results of the dilatometer and velocity stages.
 """
 
 import pandas as pd

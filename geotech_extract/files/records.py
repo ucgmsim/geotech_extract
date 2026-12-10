@@ -1,4 +1,14 @@
-"""The records of the record index, as the stages and the build read them."""
+"""The records of the record index, as the stages and the build read them.
+
+:func:`read_index` reads the record index, ``results/record_index.csv.gz``.
+Each stage of ``gex extract`` calls it, and so do ``gex index`` (to compare
+with the index it replaces), ``gex build-db`` and ``gex summary``.
+
+Be careful: the build and the summary read only an empty cell as missing, so
+that an investigation named "NA" keeps its name; the stages read pandas'
+words for a missing value as missing too. ``tests/files/test_records.py``
+pins both.
+"""
 
 from collections.abc import Hashable
 from pathlib import Path

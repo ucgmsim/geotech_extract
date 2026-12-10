@@ -1,8 +1,25 @@
 """Read the cells of spreadsheet and text files as grids.
 
-What a file holds is decided from its first bytes, not from its name: source
-files include workbooks in the newer format named ``.xls`` and delimited text
+:func:`read_grids` gives the rows of cells of each sheet of a workbook, or
+the cells of a delimited text file as one grid. What a file holds is decided
+from its first bytes, not from its name (:func:`is_workbook`): source files
+include workbooks in the newer format named ``.xls`` and delimited text
 saved with a spreadsheet extension.
+
+Where it sits in a run: three stages of ``gex extract`` call
+:func:`read_grids`: the CPT stage for a workbook (``grids.read_sheets``),
+the velocity stage (``velocity.run.record_profiles``) and the dilatometer
+stage (``dilatometer.run.record_tests``). The CPT stage reads a text file
+itself (``grids.text_grid``), with :func:`decoded` and ``DELIMITERS`` from
+here.
+
+When you would change it: when a workbook or a text file is read wrongly,
+or a new kind of file comes (docs/changing-the-code.md, section 6).
+
+Be careful: the words of :class:`UnreadableFileError` are stored, as the
+reason of the file in the results of those three stages. A change here can
+change the results of all three: run the tests of ``tests/files`` and of
+each stage, then compare their results.
 """
 
 import csv
