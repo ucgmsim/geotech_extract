@@ -258,6 +258,33 @@ def test_the_head_of_a_run_that_did_all_says_the_next_lists_again(
     assert "0 carried out; 0 held back" in text
 
 
+@pytest.mark.parametrize(
+    ("phase", "stopped", "words"),
+    [
+        (model.DONE, None, "ended as done."),
+        (model.FETCH, None, "is under way at phase fetch."),
+        (model.FETCH, "KeyboardInterrupt", "stopped in phase fetch:"),
+    ],
+)
+def test_the_head_keeps_the_words_a_recipe_searches_for_on_one_line(
+    store: Store, layout: SourceLayout, phase: str, stopped: str | None, words: str
+) -> None:
+    """Section 1, step 3 of docs/tasks/recover-a-stopped-sync.md looks for them.
+
+    The run's name has one digit after its time, so that the head is as long
+    as it is for the first runs, where a line broke between the words.
+    """
+    taken_to = model.CATALOG if phase == model.DONE else phase
+    run = _run(store, layout, taken_to, [_fetch(1, 1)])
+    run = dataclasses.replace(run, phase=phase)
+    assert run.name.endswith("-1")
+
+    lines = report.run_report(store, run, layout, stopped=stopped).splitlines()
+
+    assert any(words in line for line in lines[:2]), lines[:2]
+    assert all(len(line) <= 79 for line in lines[:2]), lines[:2]
+
+
 # Tally.
 
 

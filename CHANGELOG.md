@@ -130,6 +130,10 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     `Only if every action of the plan is right, give gex sync run
     --allow-large-plan until <time> ...`. Its first sentence, which
     `gex sync status` shows after `Why:`, is the same.
+  - The head of a run's `report.txt` no longer breaks `ended as done`,
+    `is under way at phase <phase>` or `stopped in phase <phase>` over two
+    lines, so that a search for them, as the recover recipe asks, finds
+    them. The words are the same.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of

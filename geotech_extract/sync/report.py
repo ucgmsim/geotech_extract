@@ -102,6 +102,12 @@ _WHY_NOT_FETCHED = (fetch.EVENT_NOT_FETCHED, apply_run.EVENT_FETCH_LOST)
 """The kinds of event that say why one file was not fetched."""
 _WHY_RECORD = (fetch.EVENT_NO_LINKS, apply_run.EVENT_RECORD_LEFT)
 """The kinds of event that say why no file of a record was fetched."""
+# The words of the head that section 1, step 3 of
+# docs/tasks/recover-a-stopped-sync.md has a person look for: never broken
+# over two lines.
+_DONE = "ended as done"
+_UNDER_WAY = "is under way at phase"
+_STOPPED = "stopped in phase"
 _REFUSED = "Records refused but not listed, the key accepted"
 """The heading of the known records the listing lacked that NZGD refuses when
 asked for directly while it accepts the key."""
@@ -162,7 +168,8 @@ def plan_report(
         else f"gex sync run: {begun}, is under way at phase {model.PLAN}: its plan"
         " is written, and it carries it out next unless a safeguard stops it. If"
         f" no {model.RUN_COMMAND} is running now, the run was cut off (a crash, a"
-        f" kill, a closed terminal): {take_up.what_next(model.PLAN)}"
+        f" kill, a closed terminal): {take_up.what_next(model.PLAN)}",
+        whole=[f"{_UNDER_WAY} {model.PLAN}"],
     )
     lines += [""]
     lines += common.count_lines(store, run_id, listed_of_type)
@@ -492,7 +499,7 @@ class _Report:
             f"gex sync run: run {run.name} of {common.SOURCE}, begun {run.started_at},"
         )
         if self.done:
-            lines = common.wrapped(f"{begun} ended as done.")
+            lines = common.wrapped(f"{begun} ended as done.", whole=[_DONE])
             not_done = self.tally.not_done()
             if not_done:
                 return lines + common.wrapped(
@@ -504,9 +511,13 @@ class _Report:
             return common.wrapped(
                 f"{begun} is under way at phase {run.phase}. If no"
                 f" {model.RUN_COMMAND} is running now, the run was cut off (a crash,"
-                f" a kill, a closed terminal): {take_up.what_next(run.phase)}"
+                f" a kill, a closed terminal): {take_up.what_next(run.phase)}",
+                whole=[f"{_UNDER_WAY} {run.phase}"],
             )
-        lines = common.wrapped(f"{begun} stopped in phase {run.phase}: {self.stopped}")
+        lines = common.wrapped(
+            f"{begun} stopped in phase {run.phase}: {self.stopped}",
+            whole=[f"{_STOPPED} {run.phase}"],
+        )
         # current_phase gives None when the store has ended the run: a run
         # whose listing is in doubt, or one abandoned by hand.
         if self.store.current_phase(run) is None:

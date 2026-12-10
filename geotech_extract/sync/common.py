@@ -129,6 +129,12 @@ module's last resort from writing it there)."""
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _WIDTH = 79
 """The longest line of a report, but for a path or a word longer than it."""
+_NO_BREAK = "\ue000"
+"""Holds the words of ``wrapped(whole=...)`` together while the lines are made.
+
+A character of private use: textwrap breaks only at the spaces of ASCII,
+and no text of a report holds it.
+"""
 
 
 def default_transport() -> Transport:
@@ -857,7 +863,7 @@ def bytes_words(count: int) -> str:
     return f"{count} bytes"
 
 
-def wrapped(text: str, indent: str = "") -> list[str]:
+def wrapped(text: str, indent: str = "", *, whole: Collection[str] = ()) -> list[str]:
     """Break a paragraph into the lines of a report.
 
     Parameters
@@ -867,13 +873,18 @@ def wrapped(text: str, indent: str = "") -> list[str]:
     indent : str
         What each line begins with. An indented paragraph is an item of a
         list: its lines after the first are indented two spaces more.
+    whole : Collection[str]
+        Words that are not broken over two lines, such as those that a
+        recipe tells the reader to search for (``ended as done``).
 
     Returns
     -------
     list[str]
         Its lines.
     """
-    return textwrap.wrap(
+    for words in whole:
+        text = text.replace(words, words.replace(" ", _NO_BREAK))
+    lines = textwrap.wrap(
         text,
         width=_WIDTH,
         initial_indent=indent,
@@ -881,6 +892,7 @@ def wrapped(text: str, indent: str = "") -> list[str]:
         break_long_words=False,
         break_on_hyphens=False,
     )
+    return [line.replace(_NO_BREAK, " ") for line in lines]
 
 
 def id_lines(title: str, record_ids: Collection[int]) -> list[str]:
