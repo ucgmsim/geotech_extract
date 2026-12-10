@@ -6,6 +6,20 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- `gex build-db` and `gex restore-registry` refuse at once, before any
+  work, in one line, a registry of ids that this account cannot write: the
+  registry, its folder, its lock or the folder of its lock's notes, of
+  those that are there. The line names it, and the way out: a copy of the
+  registry in a workspace of your own, named by `id_registry`. Before, the
+  build ended with the lock's `[Errno 13] Permission denied`, or, with a
+  writable lock, after the whole build (about 15 minutes on the real data)
+  with a traceback at the registry's commit. The owner's build is as
+  before.
+- `gex index` and `gex extract` no longer leave `sync.sqlite-wal` and
+  `sync.sqlite-shm` beside the store of a sync they read: they open it as
+  `gex sync status` does, `immutable` where no log with changes is beside
+  it. They hold the sync's lock shared while they read it, so no sync
+  writes it meanwhile.
 - A few cells of a depth in an AGS borehole file are read otherwise, each
   now as the result of the record reads a depth (a figure, with nothing but
   spaces around it), and the status of each file
@@ -2065,6 +2079,31 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- A researcher under an account of their own can now read a sync's data
+  folder that another account owns, and may not write in. `gex index` and
+  `gex extract` hold the sync's lock shared with the lock file open to read
+  only, and with no note where none can be written; and they read the
+  sync's store as `gex sync status` does, writing nothing beside it.
+  Before, both ended with `[Errno 13] Permission denied` on `state/lock`,
+  or could not read the store (`attempt to write a readonly database`). A
+  `gex sync run` is still refused while such a reader holds the lock: its
+  refusal names a process that left no note, and `gex sync status` does not
+  list the reader among `readers`. A lock file that is not there and that
+  this account cannot make, and a store with changes that a command cut off
+  left and that this account cannot take in, are each refused in one line,
+  which says what the owner does. Such a researcher builds in a workspace
+  of their own, with a copy of the registry of ids: the new recipe
+  [A workspace of your own on the shared data](docs/tasks/a-workspace-of-your-own.md)
+  shows how. Their builds give every test that the shared registry knows
+  the id of the shared build; the ids they give to other tests are
+  provisional, so their databases are for checking a change, never to hand
+  over. Nothing that the package stores changes.
+- `gex build-db` removes, once the refusals that need no work have passed,
+  what a build killed outright left of its own two databases under their
+  temporary names (`as_extracted.db.<16 hex>.part`, `site_context.db.<16
+  hex>.part` and their journals), as `gex curate` already did for its own.
+  Nothing removed them before, and on the real data they are gigabytes.
+  No other file is removed, and no folder of such a name.
 - `gex sync status` says how the sync stands, and what the next
   `gex sync run` will do: the last run, its phase, whether it ended, stopped
   or was interrupted and why, where its report, plan and log are, and the

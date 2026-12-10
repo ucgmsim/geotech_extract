@@ -1197,9 +1197,25 @@ catalog. The catalog is a sync's when it is the one under `source.root`
 `state/investigation_catalog.csv.gz` with a `state/lock` beside it; the
 index needs no mirror. Each of the two, where it reads a sync, leaves in
 the sync's `state/` the folder of the lock's holders (`lock.holders/`,
-its own note removed) and, from its read of the store, `sync.sqlite-wal`
-and `sync.sqlite-shm`; it writes nothing else there, but that `gex extract`
-makes `state/` and its `lock` where they are not there.
+its own note removed). It reads the store as `gex sync status` does, and
+writes nothing beside it (but where a command cut off left changes in a
+log beside it, which SQLite then reads, as status does). It writes nothing
+else there, but that `gex extract` makes `state/` and its `lock` where they
+are not there.
+
+Neither needs to write in the sync's folder. An account that may read it
+and not write in it, such as a researcher's beside the account that owns
+the folder and runs the sync, holds the lock shared all the same: the lock
+file is opened to read only, and no note is written. A `gex sync run` is
+refused while it holds it, as beside any reader; its refusal then names a
+process that left no note. Where the lock file is not there and this
+account cannot make it, the step is refused in one line: the account that
+owns the folder makes it with any `gex index` or `gex sync run` there.
+Where a command cut off left changes beside the store that this account
+cannot take in without writing, the step is refused in one line: the next
+`gex sync run` of the account that owns the folder takes them in. Such an
+account builds in a workspace of its own, with a copy of the registry of
+ids ([Ids](#ids)).
 
 ### How the sync stands: `gex sync status`
 
@@ -1332,7 +1348,7 @@ one is added.
 | `needs_a_person` | `true` if a person must look before the next run can get on. |
 | `working_now` | `true` if a `gex sync` command holds the source's lock alone now. |
 | `held_by` | The commands that hold it, a list (maybe empty) of objects: `command`, the command without its options or workspace (`gex sync run`); `pid`, its process; `since`, since when it holds the lock. `null` when none does. |
-| `readers` | The commands that hold the source's lock shared now, by their notes: a `gex index` or a `gex extract` that reads the mirror or the catalog. A list (maybe empty) of objects as in `held_by`; `null` where the folder of the notes cannot be read. A reader whose note cannot be read, or is not yet written, is not listed: so an empty list does not promise that a `gex sync run` given now is not refused. They change neither `state` nor `working_now`, but a `gex sync run` given now is refused until they end: a program tries again later, as the rules for a program, below, say. The text says so in a line `Readers:`, and says there that they are not known where the value is `null`. |
+| `readers` | The commands that hold the source's lock shared now, by their notes: a `gex index` or a `gex extract` that reads the mirror or the catalog. A list (maybe empty) of objects as in `held_by`; `null` where the folder of the notes cannot be read. A reader whose note cannot be read, or is not yet written, is not listed: so an empty list does not promise that a `gex sync run` given now is not refused. Nor is a reader that could not write a note, such as one under an account that may read the folder and not write in it. They change neither `state` nor `working_now`, but a `gex sync run` given now is refused until they end: a program tries again later, as the rules for a program, below, say. The text says so in a line `Readers:`, and says there that they are not known where the value is `null`. |
 | `next_action` | What the next `gex sync run` will do, one of those above. |
 | `next` | The same, in words for a person. |
 | `run` | The run of kind `run` that has not ended, else the last that ended; its keys are `null` if there is none, and while the state is `working` (the store is not read then). |
@@ -1542,7 +1558,13 @@ Step by step: which files to hand over, and which never leave the group, in
 [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md#what-to-hand-over-and-what-never-leaves-the-group).
 
 `gex build-db` and `gex curate` write three SQLite files into `databases/`.
-They are of one build: `build_info.build_id` is the same in each.
+They are of one build: `build_info.build_id` is the same in each. Each is
+written under a temporary name (`<name>.<16 hex>.part`) and takes its own
+name only when it is whole. A command killed outright cleans nothing up,
+and leaves that file and its journal: `gex build-db` removes what is left
+so of `as_extracted.db` and `site_context.db`, once the refusals that need
+no work have passed, and `gex curate` what is left so of its own files.
+Neither removes another file, nor a folder of such a name.
 
 - `curated.db` has one row for each physical test: a sounding (`cpt`, with
   its readings in `cpt_reading`), a borehole (`borehole`, with `spt_test`,
@@ -1633,6 +1655,15 @@ or a file that is not a registry, is refused in one line that names the
 setting and the path. A build refused for what needs no lock (no registry
 without `--first-build`, one with it, such a place, or the workspace's own
 registry passed by) makes nothing, not the lock nor its folder.
+A registry that this account cannot write is refused too, at once, before
+any work, in one line that names it and the way out: the registry, its
+folder, its lock or the folder of its lock's notes, of those that are
+there. A build writes the registry at its end, and it would otherwise fail
+there. So an account that may read the data folder of another, and not
+write in it, numbers with a copy of the registry in a workspace of its
+own, which `id_registry` names:
+[A workspace of your own on the shared data](docs/tasks/a-workspace-of-your-own.md)
+shows how. `gex restore-registry` is refused in the same way.
 
 - The first build, which begins the registry, is told that it is the first:
   `gex build-db my-workspace --first-build`. Every later build needs the

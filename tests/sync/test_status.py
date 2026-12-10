@@ -1945,6 +1945,30 @@ def test_a_reader_whose_note_cannot_be_read_is_not_listed(
     ) in words
 
 
+@needs_permissions
+def test_a_reader_that_could_not_write_a_note_is_not_listed(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # As for a reader under an account that may read the sync's folder and
+    # not write in it: it holds the lock shared with no note.
+    workspace, config = copy("done")
+    layout = _layout(workspace, config)
+    with (
+        _read_only(layout.state),
+        _held_shared(layout.lock, f"gex extract {workspace.root}"),
+    ):
+        assert list(locks._notes_folder(layout.lock).glob("*.json")) == []
+        found = _read(workspace, config)
+
+    assert found["readers"] == []
+    assert found["working_now"] is False
+    words = " ".join(README.read_text(encoding="utf-8").split())
+    assert (
+        "Nor is a reader that could not write a note, such as one under an account"
+        " that may read the folder and not write in it."
+    ) in words
+
+
 def _as_gex_index_states(workspace: Workspace, config: RunConfig) -> dict[str, Any]:
     """What gex index would state now of the sync: its catalog and last run."""
     layout = _layout(workspace, config)
