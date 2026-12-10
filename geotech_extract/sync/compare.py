@@ -1,10 +1,39 @@
 """The comparison of a run's listing with what the store knows and the mirror holds.
 
-:func:`compare` reads a run's listing, the records and files the store
-knows, the misses the run noted, and the names in the mirror, and gives the
-actions that would bring the mirror and the store to what the listing says.
-It changes nothing: it only reads the store and the mirror's folders. Each
-action has one of the reasons below, and no other text is a reason.
+This file decides what a run must do. It compares what NZGD lists now
+with what the store knew before and what is in the mirror, and gives the
+actions that bring the mirror up to date: files to fetch, to rename and to
+take to the archive, and records to mark. Each action has one reason, such
+as ``new file`` or ``renamed at the source``. It reads, and changes
+nothing.
+
+Where it sits in a run: at the end of phase ``COMPARE``, and again for a run
+taken up at ``PLAN``, ``_Running.carry_out`` in ``sync/run.py`` calls
+:func:`compare`. The actions it gives are the plan, which ``_Running._plan``
+stores and ``sync/plan.py`` checks and writes. ``sync/rows.py``, the plan's
+summary and the report use its reasons. It reads the store and the names in
+the mirror (``folder.scan``), and asks ``names.stored_names`` for the name each
+file is to have.
+
+When you would change it: when NZGD can change a record or a file in a way
+that a plan must act on and does not yet. A new reason goes into
+:data:`REASONS`, into ``sync/rows.py`` (which must write the rows that make
+the next comparison plan nothing more), and into the list "The reasons in a
+plan" of ``docs/tasks/recover-a-stopped-sync.md``.
+
+Be careful: the reasons are stored, in the store, in ``plan.tsv`` and in
+the archive's ``manifest.tsv``, and the recipe explains each one: never
+rename one (section 8 of ``docs/how-the-sync-works.md``). The same listing,
+mirror and store must always give the same plan, for
+``--allow-large-plan`` makes the plan again and compares. The tests are in
+``tests/sync/test_compare.py``.
+
+The details follow. :func:`compare` reads a run's listing, the records and
+files the store knows, the misses the run noted, and the names in the mirror,
+and gives the actions that would bring the mirror and the store to what the
+listing says. It changes nothing: it only reads the store and the mirror's
+folders. Each action has one of the reasons below, and no other text is a
+reason.
 
 For records:
 

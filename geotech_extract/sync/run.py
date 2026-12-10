@@ -22,7 +22,8 @@ safe, and comments say why at each step. The words of every
 ``report.txt`` and in the store's events, and ``sync/status.py`` reads some
 of them back: do not change them. Run ``tests/sync`` whole after a change.
 The recipe ``docs/tasks/recover-a-stopped-sync.md`` says what a person does
-with each stop.
+with each stop. The guide ``docs/how-the-sync-works.md`` tells the story of
+a run and of a call, step by step; read it before you change this file.
 
 **The phases**, in order. A run taken up goes on from the phase it stopped
 in.

@@ -1,9 +1,38 @@
 """Phase ``FETCH`` of a run: each file to fetch put whole into staging, and noted.
 
-A run at phase ``FETCH`` has its plan final (the run's command sets the
-phases; nothing here changes a phase or the plan). :func:`fetch_all` fetches
-the file of each pending ``FETCH`` of the plan into its place in staging,
-``staging/<record>/<name>``
+In phase ``FETCH`` the run downloads each file that its plan fetches. Each
+file goes into staging, a folder beside the mirror, and the store notes it;
+the apply then moves it into the mirror. A file that cannot be had now is
+noted as not fetched, and the next run plans it again. The same phase also
+checks the held files of these records that were never checked against
+NZGD's file store.
+
+Where it sits in a run: ``_Running.carry_out`` in ``sync/run.py`` calls
+:func:`sweep` at the start of each call (but a plan-only one), and
+:func:`fetch_all` in phase ``FETCH``. ``sync/apply_run.py`` and
+``sync/backing.py`` use :func:`staged`; ``gex sync verify`` and the reports
+use its events. It asks NZGD for a record's links through
+``sync/record_links.py``, downloads each blob with ``Blobs.download``
+(``sync/blobs.py``), checks held files with ``check.check_held``, and
+applies the rule of ``sync/stops.py`` to a record that fails.
+
+When you would change it: when each file fetched must be handled in a new
+way. That is rare: a change in how NZGD answers goes into
+``sync/client.py`` or ``sync/blobs.py`` instead
+(``docs/tasks/adapt-to-an-api-change.md``).
+
+Be careful: the store notes a file before it is moved into its place in
+staging, so that a stop between the two costs at most one more download;
+keep that order
+(``test_a_stop_after_the_note_and_before_the_rename_costs_one_more_download``
+in ``tests/sync/test_fetch.py``). The kinds of its events are stored and
+read by the reports: never rename one (section 8 of
+``docs/how-the-sync-works.md``).
+
+The details follow. A run at phase ``FETCH`` has its plan final (the run's
+command sets the phases; nothing here changes a phase or the plan).
+:func:`fetch_all` fetches the file of each pending ``FETCH`` of the plan into
+its place in staging, ``staging/<record>/<name>``
 (:func:`~geotech_extract.sync.folder.staged_place` of the action's target),
 where phase ``APPLY`` finds it and moves it into the mirror.
 

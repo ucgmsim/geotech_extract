@@ -1,9 +1,11 @@
 """How an event of a run is noted: said in the log, then added to the store.
 
-The engine (the check of a held file, phase ``FETCH``, the look before the
-apply, the rule of a record that stops a run once) and ``gex sync verify``
-note what happens to a record or a file so. The log line is the caller's,
-by its own logger, since a run's log names the logger of each line.
+The check of a held file (``sync/check.py``), phase ``FETCH``
+(``sync/fetch.py``), the look before the apply (``sync/apply_run.py``), the
+rule of a record that stops a run once (``sync/stops.py``) and
+``gex sync verify`` note what happens to a record or a file with
+:func:`note_event`. The log line is the caller's, by its own logger, since a
+run's log names the logger of each line.
 """
 
 import logging

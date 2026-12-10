@@ -2,8 +2,19 @@
 
 ``gex index`` reads a catalog of the investigations (a gzipped CSV, one row a
 record, 26 columns, the first ``Id``). :func:`write_catalog` writes one from
-the store's known records, so the sync no longer needs a script outside the
+the store's known records, so that the sync needs no script outside the
 package for it.
+
+Where it sits in a run: in phase ``CATALOG``, ``_Running.carry_out`` in
+``sync/run.py`` calls :func:`write_catalog`, which writes
+``state/investigation_catalog.csv.gz``. The columns are ``CATALOG_FIELDS``
+of ``catalog_columns.py``. When you would change it: when ``gex index``
+needs the catalog written in another way.
+
+Be careful: ``gex index`` reads this file, and ``db/records.py`` reads the
+``State`` ``no_longer_in_nzgd`` (:data:`NO_LONGER_LISTED_STATE`) by its
+words. The same content gives the same bytes. The tests are in
+``tests/sync/test_catalog.py``.
 """
 
 import csv

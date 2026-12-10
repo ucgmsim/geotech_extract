@@ -7,12 +7,30 @@ and notes it. Both phase ``FETCH`` of a run (``sync/fetch.py``: each held
 file never checked of a record whose links it asked for) and ``gex sync
 verify`` check a file so.
 
+Where it sits in a run: phase ``FETCH`` (``sync/fetch.py``) and
+``gex sync verify`` (``sync/verify.py``) call :func:`check_held`; the
+reports count its events. It asks the file store with ``Blobs.head``
+(``sync/blobs.py``), and marks a file that differs with
+``Store.mark_to_fetch``.
+
+When you would change it: when the verdict must change, such as the rule
+of an upload as it was (section 5 of ``docs/how-the-sync-works.md`` says
+why such a copy is kept).
+
+Be careful: a file that differs is only marked to fetch, and nothing is
+fetched here: the next run plans its archive and its fetch. The kinds of
+its events are stored, and the reports count them by kind: never rename one
+(section 8 of ``docs/how-the-sync-works.md``). The tests are in
+``tests/sync/test_check.py``.
+
+The details follow.
+
 **The verdict** (:func:`judge`): :data:`SAME` if the blob's length is our
 copy's and it gives no MD5, or gives ours; else :data:`UPLOAD` if our copy
 is a PDF (its stored name ends ``.pdf``, in any case) of exactly the size
 NZGD lists and the blob is of another length: NZGD wrote its PDFs anew in
-November 2024, and such a copy is the report as it was uploaded (P1 of the
-design); else :data:`DIFFERS`. Our copy's length is the ``bytes`` of its
+November 2024, and such a copy is the report as it was uploaded; else
+:data:`DIFFERS`. Our copy's length is the ``bytes`` of its
 row; where the row has none, its length at its place when it is checked.
 
 **What is noted** (:func:`check_held`), by event of the run, with the file's

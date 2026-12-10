@@ -1,11 +1,37 @@
 """What ``gex sync run`` and ``gex sync verify`` share.
 
-The one source the sync knows and where its key is read from; the names of
-the files in a run's folder and the kinds of event the commands write; how
-the configuration's source is checked, the key read and the client made; a
-run's log and the record of a stop; how a run is begun after one that ended
-as stopped; and the pieces of a report for a person (lines wrapped to its
-width, lists of records, the counts of a listing, the events).
+The two commands do many of the same things: they check the configuration,
+read the API key, make the client of the API, open a run's log, note why a
+call stopped, and write a report for a person. Each of these is here once,
+so that both commands do it the same way. The names of a run's files
+(``plan.tsv``, ``report.txt``, ``run.log``) and many kinds of event are
+here too.
+
+Where it sits in a run: ``sync/run.py`` and ``sync/verify.py`` call it at
+each step of a call; ``sync/take_up.py``, ``sync/stops.py``, the reports
+(``sync/report.py``, ``sync/verify_report.py``) and ``gex sync status``
+(``sync/status.py``) use its names and its pieces of a report. It calls
+the client (``sync/client.py``), the limiter, the store, the plan's file
+(``plan.write_plan``), and ``credentials.get_secret`` to read the key.
+
+When you would change it: when both commands need a new step done the same
+way, or when the words of a refusal before a run must change (then change
+the recipe that quotes them, ``docs/tasks/recover-a-stopped-sync.md``).
+
+Be careful: the kinds of event here are stored, and ``gex sync status``
+reads them by kind: never rename one (section 8 of
+``docs/how-the-sync-works.md``). :func:`note_stop` stores the name of the
+class of a stop with its words, and ``gex sync status`` reads it back.
+:func:`read_key` reads the key only from the environment variable
+:data:`KEY_VARIABLE`. Where the call would ask NZGD itself, it refuses a
+practice data folder (:data:`PRACTICE_MARKER`) before it reads the key.
+
+The details follow. The one source the sync knows and where its key is read
+from; the names of the files in a run's folder and the kinds of event the
+commands write; how the configuration's source is checked, the key read and the
+client made; a run's log and the record of a stop; how a run is begun after one
+that ended as stopped; and the pieces of a report for a person (lines wrapped
+to its width, lists of records, the counts of a listing, the events).
 """
 
 import errno
