@@ -295,7 +295,9 @@ While it runs, the last line is a progress bar, which begins with the
 name of its stage, or a message. When it has
 ended, the last line is `ended with status <n>`. Status 0 means that it
 went well. Any other number means that it failed: the lines before it say
-why.
+why. The log of `gex extract` on the real data also holds many thousands
+of warnings that are not faults: step 10 of Part 2 says which, and how to
+find the package's own lines among them.
 The first line of the log may be `nohup: ignoring input`. It is not a fault.
 
 ## Part 1: bring the mirror up to date
@@ -536,16 +538,28 @@ nohup bash -c 'gex extract "$1"; echo "ended with status $?"' _ "$NEW" > "$NEW/l
 
    The log gets a progress bar for each part of each stage. Each bar
    begins with the name of its stage, such as `cpt:` or
-   `spt (AGS files):`. In December
-   2026 it also got about 124,000 lines with `WARNING` (most of them
-   `Cannot set gray non-stroke color`, `No diameter data found in` or
-   `Data Validation extension is not supported`), and 12 lines with
-   `ERROR python_ags4`. Each comes from one source file that could not be
-   read completely. The step goes on with the other files. They are not
-   faults of the step.
+   `spt (AGS files):`. The log also gets many lines from the libraries
+   that read the source files. A run on the real data that went well, in
+   December 2026, gave about these:
+   - about a hundred thousand lines with `WARNING` from pdfminer, the
+     library that reads PDF files, most of them
+     `Cannot set gray non-stroke color`;
+   - some fifteen thousand Python warnings, lines with
+     `WARNING py.warnings`, each followed by the line of code that gave
+     it. Most of them are `No diameter data found in`, from the package,
+     or `Data Validation extension is not supported`, from openpyxl, the
+     library that reads workbooks;
+   - about ten lines with `ERROR python_ags4`, from the library that reads
+     AGS files.
+
+   Each is about one source file: a part of it that could not be read, or
+   a value that it lacks, such as the diameter of a borehole. The step
+   goes on with the other files. They are not faults of the step, and
+   their numbers change as the files of NZGD change.
 
    The step went well if the last line of the log is
-   `ended with status 0`, and each stage left its statement:
+   `ended with status 0` (the exit status of `gex extract`), and each
+   stage left its statement:
 
 ```bash
 ls "$NEW/results/statements"
@@ -554,6 +568,23 @@ ls "$NEW/results/statements"
 ```text
 cpt.json  dilatometer.json  index.json  spt.json  velocity.json
 ```
+
+   If the log ends with another status, the step failed: the lines
+   before it say why. To read only the lines of the package itself, its
+   own warnings and errors without those of the libraries, search the
+   log for the package's name:
+
+```bash
+grep -a -E 'geotech_extract(\.|/[a-z_/]+\.py:)' "$NEW/logs/extract.log" | less -S
+```
+
+   `-a` makes grep show the lines even where the log holds characters
+   that grep does not take for text. A line found holds the time (at
+   times after a progress bar), then the level, INFO, WARNING or ERROR,
+   then where in the package it was written: the name of a module, such
+   as geotech_extract.cpt.supplemental_record, or, for a Python warning,
+   the file of the package and the line in it, such as
+   geotech_extract/borehole/ags_miner.py:2612.
 
 11. Make the as-extracted database and the site context. On the real data,
     never add an option to this command.
