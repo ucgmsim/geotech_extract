@@ -45,7 +45,8 @@ it was first brought into line with the listing (2 December), and of the first r
      and the flag never causes a listing.
    - **Evidence:** the first real run was given a limit of 0 files to fetch, so that it stopped at
      its plan: 204 actions (115 files left to fetch, 3 new files of 2 new records, 86 new records;
-     nothing to archive or rename). It was read, then carried out with the flag: 118 files fetched
+     nothing to archive or rename). It was read by the coding assistant, with the author's leave to
+     go on if it held only what was expected, then carried out with the flag: 118 files fetched
      (108.8 MB). After it, all 210,853 files the store knows were in the mirror at their place
      and length, and a second comparison planned nothing.
    - **Where:** `geotech_extract/sync/plan.py::findings`; see [Carrying out a plan that a
@@ -110,7 +111,7 @@ it was first brought into line with the listing (2 December), and of the first r
    - **Where:** `geotech_extract/sync/take_up.py::current_run`,
      `geotech_extract/sync/model.py::TAKEN_UP_WITHIN`.
 9. **`gex sync run` and `gex sync verify` refuse the source's folders (`<root>/nzgd/` and its
-   `state/`, `mirror/`, `archive/` and `staging/`, among others) if another account owns one or
+   `state/`, `mirror/`, `archive/`, `staging/` and `state/runs/`) if another account owns one or
    its group or others can write it. What they make, only their caller can write.**
    - **Why:** an account that could write there could put a symbolic link where the sync is
      about to write or delete, and have it write or delete files elsewhere.
@@ -158,10 +159,11 @@ it was first brought into line with the listing (2 December), and of the first r
   that left the types, twice the bytes (30 November 2026); the 24 hours, `max_fetched_files`
   (1 December); a type with no record; 0 held files lost; the wait kept across a restart; the
   third 429 per process; a run under other `types` ended; a file known by its record and its file
-  id; the plan final from the fetch on; the first real run stopped at its plan and read
-  (2 December); the flag only for an earlier call's plan; a record that answers a safeguard; a
-  record stops a run once; a file given up at its fifth failure; the margin of 2 s; rule 9, and
-  the real root's permissions tightened before the first real run (3 December 2026).
+  id; the plan final from the fetch on; the first real run stopped at its plan for the coding
+  assistant to read (2 December); the flag only for an earlier call's plan; a record that
+  answers a safeguard; a record stops a run once; a file given up at its fifth failure; the
+  margin of 2 s; rule 9, and the real root's permissions tightened before the first real run
+  (3 December 2026).
 - **Decided by the coding assistant and weighed by nobody:** the reasons written beside the
   constants of the client and the take-up, and beside `Limits` (10 and 11 December 2026); no
   request and no key for a practice data folder (10 December 2026).
@@ -169,5 +171,5 @@ it was first brought into line with the listing (2 December), and of the first r
   weighed the rule again when this package was made; the author has said that the earlier code's
   rules are not decisions to preserve, so a maintainer may change them with less fear): pages of
   50 records, a wait of 300 s after a request to slow down, and a timeout of 120 s for a request
-  to the API. `geotech_extract/sync/client.py` records for each only that the group's earlier
-  downloader did the same.
+  to the API. `geotech_extract/sync/client.py` records for each that the group's earlier
+  downloader did the same (for 50, that it called 50 the most that the API gives).
