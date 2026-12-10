@@ -11,19 +11,36 @@
   installed. For the files themselves you need the workspace of the build,
   or a mirror of NZGD.
 
-**The commands on this page.** "python" is the Python of the environment
-where the package is installed, and `gex` its command. If you work in a
-clone of the repository, write "uv run python" and `uv run gex` in their
-place, in the folder of the clone, and write the full path of each
-database in the scripts: a short path starts at the folder where you run
-the command. In each script, change the lines that begin with a name in
-capitals (such as `DATABASE`) to your workspace and your ids. The scripts
-open the databases read-only, and change nothing.
+**Where you work.** Work in a folder of your own, outside the folder of
+the repository, so that nothing you make on this page lands in the
+repository. The commands `gex` and python on this page are those of the
+environment where the package is installed. If you work from a clone of
+the repository, activate its environment once in your terminal:
 
-The examples use the practice workspace of the repository's tests
-(`tests/synthetic_workspace.py`). Its records are made up. Your ids and
-values will differ. To make it and its databases, follow steps 2 and 3 of
-[Getting started](../getting-started.md#2-make-the-practice-workspace).
+```bash
+source /path/to/the/clone/.venv/bin/activate
+```
+
+Then `gex` and python work in any folder, as this page writes them. In
+each script, change the lines that begin with a name in capitals (such as
+`DATABASE`) to your workspace and your ids. The scripts open the
+databases read-only, and change nothing.
+
+The examples use a copy of the practice workspace, built, named
+`my-workspace`. Its records are made up. Your ids and values will differ.
+To try them, make the practice workspace and build it, as sections 2 and
+3 of [Getting started](../getting-started.md#2-make-the-practice-workspace)
+show. Then go into its folder, copy its workspace there, and run the
+scripts of this page in that folder:
+
+```bash
+cd ~/gex-practice
+cp -r workspace my-workspace
+```
+
+If a folder `my-workspace` is there from an earlier try, or from another
+page, delete it first: in `~/gex-practice` it is only your own copy of the
+practice workspace, nothing else.
 
 ## What kind of value is it?
 

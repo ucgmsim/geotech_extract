@@ -14,12 +14,18 @@
   a copy of its `results/`, `databases/` and `reports/`, and the Python of
   the environment where the package is installed.
 
-**The commands on this page.** `gex` and "python" are the commands of the
-environment where the package is installed. If you work in a clone of the
-repository, write `uv run gex` and "uv run python" in place of them, in
-the folder of the clone. Then give the workspace by its full path, and
-write the full path of the workspace in each script, because a short path
-starts at the folder where you run the command.
+**Where you work.** Work in a folder of your own, outside the folder of
+the repository, so that nothing you make on this page lands in the
+repository. The commands `gex` and python on this page are those of the
+environment where the package is installed. If you work from a clone of
+the repository, activate its environment once in your terminal:
+
+```bash
+source /path/to/the/clone/.venv/bin/activate
+```
+
+Then `gex` and python work in any folder, as this page writes them. A
+step that must run in the folder of the repository says so.
 
 A table of a sounding is read only if its header names a listed
 [column name combination](../glossary.md#column-name-combination): the
@@ -43,14 +49,21 @@ Practice depth (m) | Practice cone resistance (MPa) | Practice sleeve friction (
 
 The first three names are made up, and no combination lists the four
 together, so the sheet gives no trace. The outputs on this page come from
-a copy of the practice workspace, built, in a folder named `my-workspace`.
-To try the steps on it, make the practice workspace and build it as
-[Getting started](../getting-started.md) shows. Then copy it, and run the
-steps in the folder that holds the copy:
+a copy of the practice workspace, built, named `my-workspace`. To try the
+steps on it, make the practice workspace and build it as
+[Getting started](../getting-started.md) shows. Then go into its folder,
+copy its workspace there, and run every step of this page in that
+folder:
 
 ```bash
-cp -r ~/gex-practice/workspace my-workspace
+cd ~/gex-practice
+cp -r workspace my-workspace
 ```
+
+The folders `my-workspace` and `my-workspace-before` (step 3) must not be
+there before you copy. If they are there from an earlier try, delete them
+first: in `~/gex-practice` they are only your own copies of the practice
+workspace, nothing else.
 
 On your own workspace, your records and numbers will differ.
 
@@ -217,7 +230,7 @@ write a file name or a person's name in the comment: they can hold
 personal data. Put the combination last. If a header fits two
 combinations, the package takes the one higher in the list. At the end,
 yours is used only when no other fits. Then run the tests of the CPT
-stage and of the settings, in the repository:
+stage and of the settings, in the folder of the repository:
 
 ```bash
 uv run pytest tests/cpt tests/test_parameters.py tests/test_config.py
@@ -468,8 +481,8 @@ new `record_id`. A sheet that now gives a trace can also give its
 supplemental values to the new sounding: then `value_source` has new rows
 too.
 
-`as_extracted.db` shows the same five tables, with more rows before and
-after, because it holds every reading before curation.
+`as_extracted.db` shows the same five tables. Its tables of soundings
+have more rows, because it holds every reading before curation.
 
 Under each line, up to three of the rows are printed: they are rows of
 the new sounding (its `cpt_id`) or of its record (its `record_id`). A row
@@ -537,8 +550,10 @@ for its quantity. The labels are not a setting: they are the table
    records,cells,under_label,text,examples
    1,1,,groundwater at:,9:CPT_9_Raw01.xlsx[Data]
    ```
-2. Keep a copy of the results, the databases and the reports (step 3
-   above).
+2. On the practice workspace, start again from a new copy, without the
+   combination: delete `my-workspace` and `my-workspace-before`, and copy
+   the workspace again, as at the top of this page. Then keep a copy of
+   the results, the databases and the reports (step 3 above).
 3. Add an entry to `LABELS`: the label in lower case, without a closing
    colon, and the entry of a label of the same kind. Copy an entry near
    it in the table. The class
@@ -552,19 +567,23 @@ for its quantity. The labels are not a setting: they are the table
        "groundwater at": _groundwater(),
    ```
 
-4. Run the tests: `uv run pytest tests/cpt`. A test may expect that
-   label to be not understood: read it, and change it only if the label
-   is right. For `groundwater at`, four of the repository's tests expect
-   it to be not understood, so four tests fail.
+4. Run the tests of the CPT stage, in the folder of the repository:
+   `uv run pytest tests/cpt`. A test may expect that label to be not
+   understood: read it, and change it only if the label is right. For
+   `groundwater at`, four of the repository's tests expect it to be not
+   understood, so four tests fail.
 5. Run steps 5 to 8 above. Run step 5 yourself: `gex build-db my-workspace` does not
    ask for it, because a change of the code is not a change of the
-   settings. In step 8, the first `diff -rq` lists `statements/cpt.json`
-   and the files of `supplemental_values/`. `compare_databases.py` lists
-   the new rows of `finding`. It lists rows of `value_source` and of the
-   table of the test only where the new value was chosen. On the practice
-   workspace, it also lists a new row of `record` and of `id_registry`:
-   record 9 had nothing in the databases before. When you have tried it
-   there, take the two lines out of `LABELS` again.
+   settings. No sheet gets a trace by a label: the list of step 1 stays
+   as it was, and step 8 has no new sheet and no columns to check. In
+   step 8, the first `diff -rq` lists `statements/cpt.json` and the files
+   of `supplemental_values/`. `compare_databases.py` lists the new rows of
+   `finding`. It lists rows of `value_source` and of the table of the test
+   only where the new value was chosen. On the practice workspace, it also
+   lists a new row of `record` and of `id_registry`: record 9 had nothing
+   in the databases before. When you have tried it there, take the two
+   lines out of `LABELS` again, and undo any change you made to the tests
+   (git diff, in the folder of the repository, shows them).
 
 ## If it refuses
 
