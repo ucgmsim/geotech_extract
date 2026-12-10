@@ -11,6 +11,21 @@ stands or the quality filter rejected it; else with the first sounding of
 its file that stands, and where none stands, with the first. A sheet tied
 to a sounding that does not stand is so weighed with no sounding that
 stands, as are the sheets of a file none of whose soundings stands.
+
+Where it sits in a run: pass 2 (``values.predrill_by_the_trace``) and pass 3
+(``soundings.consolidate``) of ``gex curate`` each call :func:`weighed_with`,
+after the quality filter and before any sounding is folded. It reads only
+the sheets of the picture and the state; it calls nothing else of the
+package.
+
+When you would change it: when the name of a sheet of values names its
+sounding in a way that :func:`residual` does not read, or names it with a
+word that names no sounding: add such a word to ``GENERIC_WORDS``. Why a
+sheet of values goes by its name: docs/methods/curation.md, rule 7.
+
+Be careful: the README lists the generic words one by one (in "What
+curation decides"), and no test keeps that list equal to
+``GENERIC_WORDS``: change both.
 """
 
 import re

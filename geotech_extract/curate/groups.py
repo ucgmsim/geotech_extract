@@ -1,4 +1,12 @@
-"""Put things that are joined, directly or through others, into groups."""
+"""Put things that are joined, directly or through others, into groups.
+
+Where it sits in a run: the passes that merge records (``curate/identical.py``
+and ``curate/near.py``) give :func:`connected_components_from_edges` the
+pairs of records that hold one test, and merge each group it gives into
+one record (or leave a group of boreholes alone, whole). Be careful:
+``tests/curate/test_small_pieces.py`` holds that the groups are numbered
+from 1, in the order of the least thing of each group.
+"""
 
 from collections.abc import Iterable
 

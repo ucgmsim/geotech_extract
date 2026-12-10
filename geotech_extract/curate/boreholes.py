@@ -8,6 +8,23 @@ reading: from the AGS file where it has the part, else from the PDF. After
 a merge of records a record also holds the readings of the records merged
 into it; they are the same hole, and what one of them has and the others
 lack (a groundwater level, the density terms) is not lost.
+
+Where it sits in a run: pass 6 of ``gex curate`` (``run._run_the_passes``)
+calls :func:`consolidate`, after the merges of records, so that a record
+also holds the readings of the records merged into it. It records each fold
+and the :class:`Parts` of each borehole in the state; ``curate/write.py``
+then takes each part from the reading that the parts name, and
+``borehole.spt_source_file`` and ``borehole.soil_source_file`` say which.
+
+When you would change it: to take a part of a borehole from another reading
+first (:func:`consolidate` orders the readings, :func:`_parts` takes the
+first that has each part). Why the AGS reading comes first, and the counts
+above: docs/methods/curation.md, rule 5.
+
+Be careful: the rule ``AGS and PDF of one borehole`` and the typical gap
+(``typical_gap_m``) are stored in ``merged_test``. A reading whose tests lie
+more than ``GAP_LIMIT_M`` from those of the borehole is a row of
+``reports/curation/borehole_readings_apart.csv`` (``APART_COLUMNS``).
 """
 
 import statistics

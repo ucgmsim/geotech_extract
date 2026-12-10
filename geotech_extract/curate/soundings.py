@@ -5,6 +5,25 @@ text export, in the logger's file and in a cleaned copy. The sheets of a
 record are put into clusters of copies; of each cluster one sounding
 stands, the others that it covers are folded into it, and it takes its
 values from the sheets of its cluster.
+
+Where it sits in a run: pass 3 of ``gex curate`` (``run._run_the_passes``)
+calls :func:`consolidate`. It takes the sounding each sheet of values is
+weighed with from ``ties.weighed_with``, compares two traces by their
+fingerprints (``picture.Readings.fingerprint``) and by
+``traces.trace_score``, has ``values.of_the_cluster`` choose the values of
+the sounding that stands, and records each fold in the state. Pass 7 puts
+the soundings into clusters again with :func:`clusters`, and
+``curate/identical.py`` uses :func:`lies_within`.
+
+When you would change it: to fold other copies, or fewer. Which traces
+match is set by ``trace_score_max`` and ``trace_resample_step_m`` under
+``[parameters.curation.near_identical]``; why a copy is folded as it is:
+docs/methods/curation.md, rule 3.
+
+Be careful: how a folded sounding is like the one that stands
+(``IDENTICAL`` or ``NEAR_IDENTICAL``) is stored, under ``match`` in the
+``evidence`` of its row of ``merged_test``, with the rule
+``same sounding in one record``.
 """
 
 import math

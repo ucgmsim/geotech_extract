@@ -1,4 +1,30 @@
-"""Compare two traces by their readings, depth for depth."""
+"""Compare two traces by their readings, depth for depth.
+
+Two copies of one sounding, or of one log of SPT tests, need not hold
+exactly the same readings: one may be an export that rounds, or a log typed
+twice.
+:func:`trace_score` brings two traces onto one grid of depths and adds up,
+channel by channel, the root mean square difference divided by the mean
+size of the channel: 0 for two traces that agree. :func:`paired_score` does
+the same for two logs of SPT tests, test against test, paired by depth
+within ``SPT_PAIRING_M``.
+
+Where it sits in a run: ``curate/soundings.py`` (the copies within a record,
+pass 3) and ``curate/near.py`` (records with near-identical readings, passes
+4 and 5) hold the score against the setting ``trace_score_max``.
+``curate/picture.py`` takes ``coerce_to_float`` and ``trace_depth_extent``
+from here. This file calls nothing else of the package.
+
+When you would change it: when two copies that should match do not, or two
+tests that are not one match. Read docs/methods/curation.md first: its rule
+3 and its list "Tried and not kept" say why the rule on rounding
+(``CPT_ROUNDED``) and the pairing of SPT tests are as they are.
+
+Be careful: the score of a merge of near-identical readings is stored, as
+``trace_score`` in the ``evidence`` of ``merged_record`` and
+``merged_test``, and in the reports
+``reports/curation/near_identical_calibration_<kind>.csv``.
+"""
 
 import math
 from collections.abc import Collection

@@ -1,4 +1,13 @@
-"""Choose which of the records that hold one test stands for them."""
+"""Choose which of the records that hold one test stands for them.
+
+Where it sits in a run: the passes that merge records call :func:`choose`
+through ``identical.apply``, once for each group of records that hold one
+test; the other records of the group are merged into the one it gives.
+When you would change it: to weigh the records in another order; why the
+order is as it is: docs/methods/curation.md, rule 4. Be careful: a tie is
+broken by the order of the source (``picture.source_order``), never by our
+own ids, which depend on the history of builds.
+"""
 
 from collections.abc import Collection, Mapping, Sequence
 

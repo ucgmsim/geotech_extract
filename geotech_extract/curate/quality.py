@@ -7,6 +7,24 @@ one value was not measured (a cone without that sensor, written as zeros):
 the channel is held empty and the sounding stands. This comes before every
 other pass, so that a flat trace is never the one that stands for a
 sounding nor compared with another.
+
+Where it sits in a run: ``run.curate`` calls :func:`check` before anything
+is read, and pass 1 of ``run._run_the_passes`` calls :func:`apply`. It finds
+the flat columns of every sounding with one query of ``as_extracted.db``
+(:func:`constant_columns`), and records its decisions in the state
+(``State.reject``, ``State.emptied``). The later passes read a channel held
+empty as empty (``picture.Readings``).
+
+When you would change it: to judge other columns, or with another least
+count of values, change the settings
+``[parameters.curation.quality_filter]`` (in
+``geotech_extract/resources/defaults.toml``), not this file. Why the rule is
+so: docs/methods/curation.md, rule 2.
+
+Be careful: only the pore pressure (``u2_mpa``) may be held empty.
+``emptied_if_constant`` may name another column, but ``curate/write.py``
+then refuses the database (``_CHANNEL_OF``). The reason of a rejected
+sounding, ``constant column``, is stored in ``rejected_test.reason``.
 """
 
 import sqlite3

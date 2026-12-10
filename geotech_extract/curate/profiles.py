@@ -4,6 +4,13 @@ A velocity profile belongs to its record and moves with it when the record
 is merged into another. The record that stands may then hold the same
 profile twice: its own and the merged record's. The same profile found
 twice in one record's files is one profile too.
+
+Where it sits in a run: pass 8 of ``gex curate`` (``run._run_the_passes``)
+calls :func:`consolidate`, then :func:`same_in_two_records` for the rows of
+``reports/curation/not_merged.csv``. Both work through
+``identical.fold_copies`` and ``identical.same_in_two_records``. When you
+would change it: to take two profiles for one by other things than their
+wave, their depths and their readings (``_content``).
 """
 
 from geotech_extract.curate import identical

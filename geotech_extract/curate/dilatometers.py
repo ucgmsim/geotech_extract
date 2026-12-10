@@ -5,6 +5,13 @@ is merged into another. The record that stands may then hold the same test
 twice: its own and the merged record's. The same test found twice in one
 record's files is one test too. No record is merged because its dilatometer
 tests are those of another, and no test is left out for its data.
+
+Where it sits in a run: pass 9 of ``gex curate`` (``run._run_the_passes``)
+calls :func:`consolidate`, then :func:`same_in_two_records` for the rows of
+``reports/curation/not_merged.csv``. Both work through
+``identical.fold_copies`` and ``identical.same_in_two_records``. When you
+would change it: to take two tests for one by other things than their
+readings (``_content``).
 """
 
 from geotech_extract.curate import identical

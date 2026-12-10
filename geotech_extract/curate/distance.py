@@ -1,4 +1,12 @@
-"""Distance between two records."""
+"""Distance between two records.
+
+:func:`haversine_m` gives how far apart two places are, in metres, on a
+sphere of the Earth's mean radius. Where it sits in a run: ``State.distance_m``
+(``curate/state.py``) uses it for the distance kept with a merge
+(``merged_record.distance_m``) and for the limit ``max_distance_m`` of two
+borehole records; the pass of near-identical readings (``curate/near.py``)
+uses it, and ``EARTH_RADIUS_M`` for its search within a radius.
+"""
 
 import math
 
