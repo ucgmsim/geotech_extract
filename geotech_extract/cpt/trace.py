@@ -21,7 +21,7 @@ traces and stored words: compare the results before and after.
 """
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -502,6 +502,233 @@ def _too_little(data: pd.DataFrame, fewest: int) -> str | None:
     return None
 
 
+def _rows_without_placeholders(
+    grid: Grid, table: Table, listed: Sequence[float]
+) -> pd.DataFrame:
+    """Read the rows of a table as numbers, with its placeholders made empty.
+
+    The rules of the placeholders are those of :func:`read_trace`.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    table : Table
+        The table of the sounding found in it.
+    listed : Sequence[float]
+        The placeholders of the settings.
+
+    Returns
+    -------
+    pd.DataFrame
+        The columns ``Depth``, ``qc``, ``fs`` and ``u``, as written, a row
+        for each row of the table that has a depth, in the order of the
+        table. A cell that is empty, not a number or a placeholder is NaN.
+    """
+    placeholders = with_single_precision(listed)
+    of_megapascals = with_single_precision(_PLACEHOLDERS_OF_MEGAPASCALS)
+
+    def as_written(quantity: str) -> set[float]:
+        # The placeholders matched as written in a column. It reads table,
+        # placeholders and of_megapascals from _rows_without_placeholders.
+        column = table.columns.get(quantity)
+        if (
+            quantity in _MEASURED
+            and column is not None
+            and _stated_factor(column) != 1.0
+        ):
+            return placeholders - of_megapascals
+        return placeholders
+
+    written_placeholders = {quantity: as_written(quantity) for quantity in COLUMN_OF}
+
+    def value(row: int, quantity: str) -> float:
+        # The number of a cell, or NaN where it is empty or a placeholder. It
+        # reads grid, table and written_placeholders from
+        # _rows_without_placeholders.
+        column = table.columns.get(quantity)
+        if column is None:
+            return math.nan
+        read = number(cell_at(grid[row], column.index))
+        if read is None or read in written_placeholders[quantity]:
+            return math.nan
+        return read
+
+    # On a row whose cone resistance is a placeholder, a sleeve friction or a
+    # pore pressure of the size of a placeholder or of its thousandth, either
+    # sign, is the logger's "no reading" in that channel's own scale (-9999
+    # beside 9.999 MPa). Beside a reading of the cone it may be a reading.
+    sizes = {
+        abs(form)
+        for form in with_single_precision([*listed, *(v / 1000 for v in listed)])
+    }
+
+    def a_placeholder_of_the_cone(row: int) -> bool:
+        # Whether the cone resistance of a row is a placeholder. It reads
+        # grid, table, written_placeholders and placeholders from
+        # _rows_without_placeholders.
+        column = table.columns["qc"]
+        read = number(cell_at(grid[row], column.index))
+        if read is None:
+            return False
+        if read in written_placeholders["qc"]:
+            return True
+        factor = _stated_factor(column)
+        if factor == 1.0:
+            return False
+        return _scaled(read, factor) in placeholders
+
+    rows = []
+    for row in table.data_rows:
+        values = [value(row, quantity) for quantity in COLUMN_OF]
+        if math.isnan(values[0]):
+            continue
+        if a_placeholder_of_the_cone(row):
+            values[2:] = [
+                math.nan if abs(read) in sizes else read for read in values[2:]
+            ]
+        rows.append(values)
+    return pd.DataFrame(rows, columns=list(COLUMN_OF.values()), dtype=float)
+
+
+def _with_negative_depths_mended(
+    data: pd.DataFrame,
+) -> tuple[pd.DataFrame, str | None]:
+    """Make depths written negative positive, or leave out a few negative rows.
+
+    Depths written negative are depths. A few negative ones among the others
+    are not: readings above the ground, or a zero set late.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        The rows of a table, as written. Its column ``Depth`` may be changed
+        in place.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, str | None]
+        The rows: with every depth made positive where most depths that are
+        not zero are negative; else with a depth just below zero (less than
+        ``_A_HAIR``) made zero, and the rows still at a negative depth left
+        out. And the note for the report, if a depth was changed or a row
+        left out; else None.
+    """
+    negative = data["Depth"] < 0
+    if negative.sum() > (data["Depth"] != 0).sum() / 2:
+        data["Depth"] = data["Depth"].abs()
+        return data, NEGATIVE_DEPTHS
+    if negative.any():
+        data.loc[negative & (data["Depth"] > -_A_HAIR), "Depth"] = 0.0
+        above = data["Depth"] < 0
+        if above.any():
+            data = data[~above].reset_index(drop=True)
+            return data, f"{int(above.sum())} rows at negative depths were left out"
+    return data, None
+
+
+def _with_stated_units(
+    data: pd.DataFrame, table: Table
+) -> tuple[pd.DataFrame, list[str], dict[str, float]]:
+    """Bring each pressure to megapascals by the unit that its header states.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        The rows of a table. Its columns of pressures are changed in place.
+    table : Table
+        The table, for the units its columns state.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, list[str], dict[str, float]]
+        The rows; the note of each conversion made, in the order cone
+        resistance, sleeve friction, pore pressure; and, for each quantity
+        that has a column, the factor its values were multiplied by (1.0
+        where none).
+    """
+    factors = {quantity: 1.0 for quantity in table.columns}
+    stated: list[str] = []
+    for quantity in _MEASURED:
+        column = table.columns.get(quantity)
+        # _stated_factor covers a column with no unit too: the unit is asked
+        # here so that the type checker knows it is text in the note below.
+        if column is None or column.unit is None:
+            continue
+        factor = _stated_factor(column)
+        if factor == 1.0:
+            continue
+        name = COLUMN_OF[quantity]
+        data[name] = _scaled(data[name], factor)
+        factors[quantity] = factor
+        stated.append(f"{column.header} {names.conversion_note(column.unit, 'MPa')}")
+    return data, stated, factors
+
+
+def _readings_of_the_ground(
+    data: pd.DataFrame, listed: Sequence[float]
+) -> pd.DataFrame:
+    """Keep the rows that are readings of the ground, their placeholders made empty.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        The rows of a table, its pressures in megapascals where a header
+        states their unit.
+    listed : Sequence[float]
+        The placeholders of the settings.
+
+    Returns
+    -------
+    pd.DataFrame
+        The rows that have a cone resistance or a sleeve friction once a
+        pressure that is a placeholder in megapascals is made empty.
+    """
+    placeholders = with_single_precision(listed)
+    # A placeholder may be written in the unit of its column: -9999 MPa as
+    # -9999000 in a column of kilopascals.
+    measured = [COLUMN_OF[quantity] for quantity in _MEASURED]
+    data[measured] = data[measured].where(~data[measured].isin(placeholders))
+    # A row is a reading of the ground if it has a cone resistance or a
+    # sleeve friction: a pore pressure alone is logged in a pre-drilled hole.
+    return data[data[["qc", "fs"]].notna().any(axis=1)].reset_index(drop=True)
+
+
+def _tidied(data: pd.DataFrame) -> tuple[pd.DataFrame, list[str]] | str:
+    """Leave out rows of zeros and repeats, and put the rows in order of depth.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        The readings of a table, in its order.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, list[str]] or str
+        The rows and the notes for the report: without the rows of zeros
+        under the table, in order of depth (see
+        :func:`_one_sounding_in_order`), and with each row that repeats
+        another left out. Or why there is no trace: the table holds too
+        many soundings.
+    """
+    notes: list[str] = []
+    data, zeros = _without_rows_of_zeros_under_it(data)
+    if zeros:
+        notes.append(f"{zeros} rows of zeros under the table were left out")
+    in_order, note = _one_sounding_in_order(data)
+    if in_order is None:
+        return note or STARTS_AGAIN
+    data = in_order
+    if note is not None:
+        notes.append(note)
+    # A row written twice says its reading once.
+    repeats = data.duplicated()
+    if repeats.any():
+        data = data[~repeats].reset_index(drop=True)
+        notes.append(f"{int(repeats.sum())} rows that repeat another row were left out")
+    return data, notes
+
+
 def read_trace(
     grid: Grid,
     table: Table,
@@ -544,123 +771,19 @@ def read_trace(
         once the placeholders are taken out, or its depths do not change or
         are met by too many rows each.
     """
-    placeholders = with_single_precision(parameters.known_missing_value_placeholders)
-    of_megapascals = with_single_precision(_PLACEHOLDERS_OF_MEGAPASCALS)
-
-    def as_written(quantity: str) -> set[float]:
-        # The placeholders matched as written in a column. It reads table,
-        # placeholders and of_megapascals from read_trace.
-        column = table.columns.get(quantity)
-        if (
-            quantity in _MEASURED
-            and column is not None
-            and _stated_factor(column) != 1.0
-        ):
-            return placeholders - of_megapascals
-        return placeholders
-
-    written_placeholders = {quantity: as_written(quantity) for quantity in COLUMN_OF}
-
-    def value(row: int, quantity: str) -> float:
-        # The number of a cell, or NaN where it is empty or a placeholder.
-        # It reads grid, table and written_placeholders from read_trace.
-        column = table.columns.get(quantity)
-        if column is None:
-            return math.nan
-        read = number(cell_at(grid[row], column.index))
-        if read is None or read in written_placeholders[quantity]:
-            return math.nan
-        return read
-
-    # On a row whose cone resistance is a placeholder, a sleeve friction or a
-    # pore pressure of the size of a placeholder or of its thousandth, either
-    # sign, is the logger's "no reading" in that channel's own scale (-9999
-    # beside 9.999 MPa). Beside a reading of the cone it may be a reading.
     listed = parameters.known_missing_value_placeholders
-    sizes = {
-        abs(form)
-        for form in with_single_precision([*listed, *(v / 1000 for v in listed)])
-    }
-
-    def a_placeholder_of_the_cone(row: int) -> bool:
-        # Whether the cone resistance of a row is a placeholder. It reads
-        # grid, table, written_placeholders and placeholders from read_trace.
-        column = table.columns["qc"]
-        read = number(cell_at(grid[row], column.index))
-        if read is None:
-            return False
-        if read in written_placeholders["qc"]:
-            return True
-        factor = _stated_factor(column)
-        if factor == 1.0:
-            return False
-        return _scaled(read, factor) in placeholders
-
-    rows = []
-    for row in table.data_rows:
-        values = [value(row, quantity) for quantity in COLUMN_OF]
-        if math.isnan(values[0]):
-            continue
-        if a_placeholder_of_the_cone(row):
-            values[2:] = [
-                math.nan if abs(read) in sizes else read for read in values[2:]
-            ]
-        rows.append(values)
-    data = pd.DataFrame(rows, columns=list(COLUMN_OF.values()), dtype=float)
-    notes: list[str] = []
-    factors = {quantity: 1.0 for quantity in table.columns}
-
-    # Depths written negative are depths. A few negative ones among the
-    # others are not: readings above the ground, or a zero set late.
-    negative = data["Depth"] < 0
-    if negative.sum() > (data["Depth"] != 0).sum() / 2:
-        data["Depth"] = data["Depth"].abs()
-        notes.append(NEGATIVE_DEPTHS)
-    elif negative.any():
-        data.loc[negative & (data["Depth"] > -_A_HAIR), "Depth"] = 0.0
-        above = data["Depth"] < 0
-        if above.any():
-            data = data[~above].reset_index(drop=True)
-            notes.append(f"{int(above.sum())} rows at negative depths were left out")
-
-    stated: list[str] = []
-    for quantity in _MEASURED:
-        column = table.columns.get(quantity)
-        # _stated_factor covers a column with no unit too: the unit is asked
-        # here so that the type checker knows it is text in the note below.
-        if column is None or column.unit is None:
-            continue
-        factor = _stated_factor(column)
-        if factor == 1.0:
-            continue
-        name = COLUMN_OF[quantity]
-        data[name] = _scaled(data[name], factor)
-        factors[quantity] = factor
-        stated.append(f"{column.header} {names.conversion_note(column.unit, 'MPa')}")
-
-    # A placeholder may be written in the unit of its column: -9999 MPa as
-    # -9999000 in a column of kilopascals.
-    measured = [COLUMN_OF[quantity] for quantity in _MEASURED]
-    data[measured] = data[measured].where(~data[measured].isin(placeholders))
-    # A row is a reading of the ground if it has a cone resistance or a
-    # sleeve friction: a pore pressure alone is logged in a pre-drilled hole.
-    data = data[data[["qc", "fs"]].notna().any(axis=1)].reset_index(drop=True)
+    data = _rows_without_placeholders(grid, table, listed)
+    data, negative_note = _with_negative_depths_mended(data)
+    notes = [] if negative_note is None else [negative_note]
+    data, stated, factors = _with_stated_units(data, table)
+    data = _readings_of_the_ground(data, listed)
     if data.empty:
         return NO_READINGS
-    data, zeros = _without_rows_of_zeros_under_it(data)
-    if zeros:
-        notes.append(f"{zeros} rows of zeros under the table were left out")
-    in_order, note = _one_sounding_in_order(data)
-    if in_order is None:
-        return note or STARTS_AGAIN
-    data = in_order
-    if note is not None:
-        notes.append(note)
-    # A row written twice says its reading once.
-    repeats = data.duplicated()
-    if repeats.any():
-        data = data[~repeats].reset_index(drop=True)
-        notes.append(f"{int(repeats.sum())} rows that repeat another row were left out")
+    tidied = _tidied(data)
+    if isinstance(tidied, str):
+        return tidied
+    data, tidy_notes = tidied
+    notes.extend(tidy_notes)
 
     in_metres, factors["depth"], stated_note, judged_note = _depths_in_metres(
         data["Depth"], table.columns["depth"], parameters.depth_scale
