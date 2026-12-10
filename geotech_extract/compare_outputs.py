@@ -173,6 +173,24 @@ BATCH = 10_000
 SQLITE_HEADER = b"SQLite format 3\x00"
 """The first 16 bytes of every SQLite database."""
 
+SQLITE_ERRORS = {
+    "SQLITE_CORRUPT": "the file is damaged",
+    "SQLITE_NOTADB": "the file is not a database",
+    "SQLITE_CANTOPEN": "the file cannot be opened",
+    "SQLITE_IOERR": "the file cannot be read from the disk",
+    "SQLITE_BUSY": "another command holds a lock on it",
+}
+"""Plain words for the errors of SQLite met most, by the name of the error.
+
+The words of an error that SQLite or Python's ``sqlite3`` gives are never
+printed: they can quote a value of a row (a text that is not UTF-8 is
+quoted whole). Only these words, and the name of the error, are printed."""
+
+READ_ERRORS = (sqlite3.Error, ValueError, OverflowError)
+"""The errors that reading a database can raise: those of SQLite and of
+Python's ``sqlite3``, and those of Python where a value cannot be made of
+what a cell holds."""
+
 
 class CompareError(RuntimeError):
     """Two folders that cannot be compared. The words say why."""
@@ -1860,18 +1878,22 @@ def _open_database(path: Path) -> sqlite3.Connection:
         )
     try:
         connection = sql.connect_writing_nothing(path, timeout=5.0)
-    except sqlite3.Error as error:
-        raise CompareError(_cannot_be_read(path, None, error)) from error
+    except READ_ERRORS as error:
+        raise CompareError(_cannot_be_read(path, None, error)) from None
     try:
         connection.execute("PRAGMA temp_store = MEMORY")
-    except sqlite3.Error as error:
+    except READ_ERRORS as error:
         connection.close()
-        raise CompareError(_cannot_be_read(path, None, error)) from error
+        raise CompareError(_cannot_be_read(path, None, error)) from None
     return connection
 
 
-def _cannot_be_read(path: Path, table: str | None, error: sqlite3.Error) -> str:
-    """Say that a database, or a table of it, cannot be read, and what SQLite said.
+def _cannot_be_read(path: Path, table: str | None, error: Exception) -> str:
+    """Say that a database, or a table of it, cannot be read, and why, in fixed words.
+
+    The words of the error itself are never given: SQLite and Python's
+    ``sqlite3`` can quote a value of a row in them. So the words name no
+    value of a row, whatever the database holds.
 
     Parameters
     ----------
@@ -1879,17 +1901,29 @@ def _cannot_be_read(path: Path, table: str | None, error: sqlite3.Error) -> str:
         The database.
     table : str or None
         The table; None for the database as a whole.
-    error : sqlite3.Error
-        What SQLite said. Its words name no value of a row.
+    error : Exception
+        The error, one of ``READ_ERRORS``.
 
     Returns
     -------
     str
         The words of the error.
     """
+    name = getattr(error, "sqlite_errorname", None)
+    if name is not None:
+        # An error of SQLite: its name, such as SQLITE_CORRUPT, and plain
+        # words for those met most. An extended name, such as
+        # SQLITE_IOERR_SHORT_READ, has the words of its first two parts.
+        plain = SQLITE_ERRORS.get("_".join(name.split("_")[:2]))
+        why = f"{plain} ({name})" if plain else f"SQLite's error {name}"
+    elif str(error).startswith("Could not decode to UTF-8"):
+        # Python's sqlite3 quotes the text it could not read: only say so.
+        why = "a text in it is not written in UTF-8"
+    else:
+        why = f"Python's error {type(error).__name__}"
     if table is None:
-        return f"{path} cannot be read: {error}"
-    return f"the table {table} of {path} cannot be read: {error}"
+        return f"{path} cannot be read: {why}"
+    return f"the table {table} of {path} cannot be read: {why}"
 
 
 def _execute(
@@ -1920,8 +1954,8 @@ def _execute(
     """
     try:
         return connection.execute(statement)
-    except sqlite3.Error as error:
-        raise CompareError(_cannot_be_read(path, table, error)) from error
+    except READ_ERRORS as error:
+        raise CompareError(_cannot_be_read(path, table, error)) from None
 
 
 def _reader(
@@ -1978,10 +2012,10 @@ def _next_batch(reader: dict) -> list[tuple]:
     """
     try:
         return reader["cursor"].fetchmany(BATCH)
-    except sqlite3.Error as error:
+    except READ_ERRORS as error:
         raise CompareError(
             _cannot_be_read(reader["path"], reader["table"], error)
-        ) from error
+        ) from None
 
 
 def _next_row(reader: dict) -> tuple | None:
@@ -2122,12 +2156,15 @@ def _schema(connection: sqlite3.Connection, path: Path) -> dict:
             statement = f"PRAGMA table_info({_quoted(name)})"
             columns[name] = []
             # Each row: its place, name, type, NOT NULL, default, place in the key.
-            for row in _execute(connection, path, statement, name).fetchall():
+            reader = _reader(connection, path, statement, name)
+            row = _next_row(reader)
+            while row is not None:
                 columns[name].append((row[1], row[2], row[5]))
+                row = _next_row(reader)
     schema = {"entries": entries, "columns": columns}
     for number in ("user_version", "application_id"):
-        cursor = _execute(connection, path, f"PRAGMA {number}", None)
-        schema[number] = cursor.fetchone()[0]
+        row = _next_row(_reader(connection, path, f"PRAGMA {number}", None))
+        schema[number] = 0 if row is None else row[0]
     return schema
 
 

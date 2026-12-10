@@ -1052,7 +1052,11 @@ def test_a_database_and_a_folder_cannot_be_compared(
         (database, before, f"{database} is a file and {before} is a folder: {give}"),
         (before, text, f"{before} is a folder and {text} is a file: {give}"),
         (text, database, f"{text} is not a SQLite database: {give}"),
-        (database, broken, f"{broken} cannot be read: file is not a database"),
+        (
+            database,
+            broken,
+            f"{broken} cannot be read: the file is not a database (SQLITE_NOTADB)",
+        ),
         (database, text, f"{text} is not a SQLite database: {give}"),
         (
             database,
@@ -1853,9 +1857,104 @@ def test_a_table_that_cannot_be_read_is_refused(
         assert result.exit_code == 2, result.output
         assert result.stdout == ""
         assert result.stderr == (
-            f"Error: the table finding of {after} cannot be read: database disk image"
-            " is malformed\n"
+            f"Error: the table finding of {after} cannot be read: the file is damaged"
+            " (SQLITE_CORRUPT)\n"
         )
+
+
+MARKER = "MARKERQUIBBLE"
+"""A made-up value, which no output of gex compare may hold, in part or whole."""
+
+NOT_UTF_8 = f"CAST(x'{MARKER.encode().hex()}ff' AS TEXT)"
+"""SQL of a text that is not valid UTF-8: the marker, then a byte that no UTF-8 text holds."""
+
+REGISTRY = (
+    "CREATE TABLE id_registry (kind TEXT, id INTEGER, source TEXT,"
+    " source_record_id TEXT, source_created_at TEXT, first_build_id TEXT,"
+    " PRIMARY KEY (kind, id))"
+)
+
+
+@pytest.mark.parametrize(
+    ("statements_a", "statements_b", "table"),
+    [
+        pytest.param(
+            [
+                "CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT)",
+                "INSERT INTO t VALUES (1, 'x')",
+            ],
+            [
+                "CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT)",
+                f"INSERT INTO t VALUES (1, {NOT_UTF_8})",
+            ],
+            "t",
+            id="a cell of B",
+        ),
+        pytest.param(
+            [
+                "CREATE TABLE t (k TEXT PRIMARY KEY, v)",
+                f"INSERT INTO t VALUES ({NOT_UTF_8}, 1)",
+            ],
+            [
+                "CREATE TABLE t (k TEXT PRIMARY KEY, v)",
+                f"INSERT INTO t VALUES ({NOT_UTF_8}, 2)",
+            ],
+            "t",
+            id="a key",
+        ),
+        pytest.param(
+            [
+                "CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT)",
+                f"INSERT INTO t VALUES (1, {NOT_UTF_8})",
+            ],
+            [
+                "CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT)",
+                f"INSERT INTO t VALUES (1, {NOT_UTF_8})",
+            ],
+            "t",
+            id="two equal tables",
+        ),
+        pytest.param(
+            [
+                REGISTRY,
+                f"INSERT INTO id_registry VALUES ('cpt', 1, 'nzgd', {NOT_UTF_8}, NULL, 'b')",
+            ],
+            [
+                REGISTRY,
+                f"INSERT INTO id_registry VALUES ('cpt', 1, 'nzgd', {NOT_UTF_8}, NULL, 'b')",
+            ],
+            "id_registry",
+            id="the registry",
+        ),
+    ],
+)
+def test_no_words_of_an_error_give_a_value_of_a_row(
+    statements_a: list[str], statements_b: list[str], table: str, tmp_path: Path
+) -> None:
+    """An error of SQLite or of Python, raised while a table is read, can quote a value.
+
+    So its words are never printed: fixed words say why the table cannot be
+    read, with or without --no-values, and under --ids-only.
+    """
+    before = _made_up_database(tmp_path / "a.db", statements_a)
+    after = _made_up_database(tmp_path / "b.db", statements_b)
+    runs = [[], ["--no-values"]]
+    if table == "id_registry":
+        runs.append(["--ids-only"])
+
+    for options in runs:
+        result = _compare(before, after, *options)
+
+        assert result.exit_code == 2, result.output
+        assert result.stdout == ""
+        assert MARKER[:6] not in result.output
+        assert MARKER[6:] not in result.output
+        (line,) = result.stderr.splitlines()
+        assert line in (
+            f"Error: the table {table} of {path} cannot be read: a text in it is not"
+            " written in UTF-8"
+            for path in (before, after)
+        ), line
 
 
 def test_the_ids_not_kept_are_counted_by_the_rule_of_the_recipes(

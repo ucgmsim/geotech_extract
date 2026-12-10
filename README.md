@@ -1084,7 +1084,10 @@ not a SQLite database; the same database is given twice, also through a
 link; one is a folder and the other a file; a log or a journal with
 changes in it is beside a database (a command writes it now, or was cut
 off: SQLite could read it only by writing beside it); neither holds a
-table; or a table cannot be read.
+table; or a table cannot be read. Its line says why in fixed words, such
+as `the file is damaged (SQLITE_CORRUPT)` or `a text in it is not written
+in UTF-8`, and never in the words of SQLite, which can quote a value of a
+row. This holds with or without `--no-values`.
 
 **`--no-values`** prints no key of a table that holds text, such as
 `('cpt', 20000003)`, as a value of a source file can be a key: the line
