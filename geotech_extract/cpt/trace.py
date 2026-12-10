@@ -227,13 +227,208 @@ def _too_large_for_megapascals(
     return float(np.mean(too_large))
 
 
+@dataclass(frozen=True)
+class _InMegapascals:
+    """The trace with its pressures in megapascals, and what was judged on the way.
+
+    The three steps of :func:`_in_megapascals` add to the lists and to the
+    mapping, and change the columns of ``data``, as they judge each pressure.
+
+    Attributes
+    ----------
+    data : pd.DataFrame
+        The trace.
+    judged : list[str]
+        The conversions made, in the order cone resistance, sleeve friction,
+        pore pressure.
+    notes : list[str]
+        Notes for the report, where a header's unit is overruled or a unit
+        is in doubt.
+    factors : dict[str, float]
+        What each converted column was multiplied by.
+    """
+
+    data: pd.DataFrame
+    judged: list[str]
+    notes: list[str]
+    factors: dict[str, float]
+
+
+def _divide_by_1000(found: _InMegapascals, table: Table, quantity: str) -> None:
+    """Bring a column of pressures from kilopascals to megapascals.
+
+    The column of ``found.data`` is divided by 1000. ``found.judged`` gets
+    the note of the conversion and ``found.factors`` the factor 0.001. Where
+    the header states a unit, ``found.notes`` first gets a note that the
+    values overrule it.
+
+    Parameters
+    ----------
+    found : _InMegapascals
+        The trace and what was judged so far. It is changed in place.
+    table : Table
+        The table, for the unit that the column's header states.
+    quantity : str
+        ``qc``, ``fs`` or ``u``.
+    """
+    name = COLUMN_OF[quantity]
+    unit = table.columns[quantity].unit
+    if unit is not None:
+        found.notes.append(
+            f"the header gives the {_ALL_WORDS[quantity]} in {unit}, but its "
+            "values are a thousand times too large for that"
+        )
+    found.data[name] = found.data[name] / 1000.0
+    found.factors[quantity] = 0.001
+    found.judged.append(f"{name} {names.conversion_note('kpa', 'MPa')}")
+
+
+def _in_kilopascals(found: _InMegapascals, table: Table, quantity: str) -> bool:
+    """Say whether a column is in kilopascals, by its header or by its values.
+
+    Parameters
+    ----------
+    found : _InMegapascals
+        The trace and what was judged so far.
+    table : Table
+        The table, for the unit that the column's header states.
+    quantity : str
+        ``qc``, ``fs`` or ``u``.
+
+    Returns
+    -------
+    bool
+        True if the unit its header states, or the division by 1000 judged
+        so far, makes the factor of the column 0.001.
+    """
+    stated = _stated_factor(table.columns[quantity])
+    return math.isclose(stated * found.factors.get(quantity, 1.0), 0.001)
+
+
+def _judge_the_cone_resistance(
+    found: _InMegapascals, table: Table, rules: Mapping[str, Any]
+) -> None:
+    """Bring the cone resistance to megapascals where its size says kilopascals.
+
+    Parameters
+    ----------
+    found : _InMegapascals
+        The trace and what was judged so far. It is changed in place.
+    table : Table
+        The table, for the unit that the column's header states.
+    rules : Mapping[str, Any]
+        The thresholds (``parameters.cpt.unit_judgement``).
+    """
+    held = found.data["qc"].dropna().to_numpy()
+    beyond = _too_large_for_megapascals("qc", found.data, rules)
+    if beyond is not None and (
+        np.mean(held > rules["qc_kpa_threshold"])
+        > rules["max_share_above_qc_kpa_threshold"]
+        or beyond > rules["max_share_above_plausible_qc"]
+    ):
+        _divide_by_1000(found, table, "qc")
+
+
+def _judge_the_sleeve_friction(
+    found: _InMegapascals, table: Table, rules: Mapping[str, Any]
+) -> None:
+    """Bring the sleeve friction to megapascals where its ratio to the cone says kilopascals.
+
+    Where much of it is too large for megapascals, it is in kilopascals if
+    those readings would then be a friction ratio, or if the column is
+    beyond what any sleeve can measure. If neither, the column is something
+    else and is left as it is, with a note that its unit is in doubt.
+
+    Parameters
+    ----------
+    found : _InMegapascals
+        The trace, its cone resistance in megapascals, and what was judged
+        so far. It is changed in place.
+    table : Table
+        The table, for the unit that the column's header states.
+    rules : Mapping[str, Any]
+        The thresholds (``parameters.cpt.unit_judgement``).
+    """
+    data = found.data
+    share = _too_large_for_megapascals("fs", data, rules)
+    if share is not None and share > rules["max_share_above_friction_ratio"]:
+        qc, fs = data["qc"].to_numpy(), data["fs"].to_numpy()
+        use = np.isfinite(fs) & (qc > rules["min_qc_for_friction_ratio_mpa"])
+        ratios = fs[use] / qc[use]
+        ratios = ratios[ratios > rules["max_friction_ratio"]]
+        in_megapascals = fs[np.isfinite(fs)]
+        if (
+            np.median(ratios) >= rules["least_friction_ratio_of_kpa"]
+            or np.percentile(in_megapascals, 95) > rules["max_plausible_fs_mpa"]
+        ):
+            _divide_by_1000(found, table, "fs")
+        else:
+            found.notes.append(
+                "the sleeve friction is too large beside the cone resistance to be "
+                "in megapascals, and too small to be in kilopascals: its unit is "
+                "in doubt"
+            )
+    elif share is not None and share > rules["share_above_friction_ratio_in_doubt"]:
+        found.notes.append(
+            "the sleeve friction is more than a friction ratio allows in "
+            f"{share:.0%} of its readings: its unit is in doubt"
+        )
+
+
+def _judge_the_pore_pressure(
+    found: _InMegapascals,
+    table: Table,
+    rules: Mapping[str, Any],
+    of_an_ags_file: bool,
+) -> None:
+    """Bring the pore pressure to megapascals where the water column says kilopascals.
+
+    Parameters
+    ----------
+    found : _InMegapascals
+        The trace, its cone resistance and sleeve friction judged, and what
+        was judged so far. It is changed in place.
+    table : Table
+        The table, which has a column of the pore pressure.
+    rules : Mapping[str, Any]
+        The thresholds (``parameters.cpt.unit_judgement``).
+    of_an_ags_file : bool
+        Whether the table is of an AGS file (see :func:`_in_megapascals`).
+    """
+    share = _too_large_for_megapascals("u", found.data, rules)
+    if share is not None and share > rules["max_share_above_pore_pressure_bound"]:
+        _divide_by_1000(found, table, "u")
+        share = _too_large_for_megapascals("u", found.data, rules)
+    elif (
+        not of_an_ags_file
+        and table.columns["u"].unit is None
+        and _in_kilopascals(found, table, "fs")
+    ):
+        # A pore pressure of a few kPa, above the water table, passes the
+        # test of size as megapascals. Where its header states no unit,
+        # the sleeve friction of the same table, in kPa by its header or
+        # by its values, gives it its unit.
+        _divide_by_1000(found, table, "u")
+        found.notes.append(PORE_PRESSURE_AS_THE_FRICTION)
+        share = _too_large_for_megapascals("u", found.data, rules)
+    if share is not None and share > rules["share_above_pore_pressure_bound_in_doubt"]:
+        found.notes.append(
+            "the pore pressure is above what the water column and the cone "
+            f"resistance allow in {share:.0%} of its readings: its unit is in doubt"
+        )
+
+
 def _in_megapascals(
     data: pd.DataFrame,
     table: Table,
     rules: Mapping[str, Any],
     of_an_ags_file: bool = False,
-) -> tuple[pd.DataFrame, list[str], list[str], dict[str, float]]:
+) -> _InMegapascals:
     """Bring the pressures that are in kilopascals to megapascals.
+
+    The cone resistance is judged first, by its size. Then the sleeve
+    friction, by its ratio to the cone resistance. Then the pore pressure,
+    by the water column and the cone resistance.
 
     Parameters
     ----------
@@ -251,98 +446,17 @@ def _in_megapascals(
 
     Returns
     -------
-    tuple[pd.DataFrame, list[str], list[str], dict[str, float]]
-        The trace; the conversions made; notes for the report, where a
-        header's unit is overruled or a unit is in doubt; and what each
-        converted column was multiplied by.
+    _InMegapascals
+        A copy of the trace in megapascals; the conversions made; notes for
+        the report, where a header's unit is overruled or a unit is in
+        doubt; and what each converted column was multiplied by.
     """
-    data = data.copy()
-    judged: list[str] = []
-    notes: list[str] = []
-    factors: dict[str, float] = {}
-
-    def convert(quantity: str) -> None:
-        name = COLUMN_OF[quantity]
-        unit = table.columns[quantity].unit
-        if unit is not None:
-            notes.append(
-                f"the header gives the {_ALL_WORDS[quantity]} in {unit}, but its "
-                "values are a thousand times too large for that"
-            )
-        data[name] = data[name] / 1000.0
-        factors[quantity] = 0.001
-        judged.append(f"{name} {names.conversion_note('kpa', 'MPa')}")
-
-    def in_kilopascals(quantity: str) -> bool:
-        stated = _stated_factor(table.columns[quantity])
-        return math.isclose(stated * factors.get(quantity, 1.0), 0.001)
-
-    # Cone resistance: by its size.
-    held = data["qc"].dropna().to_numpy()
-    beyond = _too_large_for_megapascals("qc", data, rules)
-    if beyond is not None and (
-        np.mean(held > rules["qc_kpa_threshold"])
-        > rules["max_share_above_qc_kpa_threshold"]
-        or beyond > rules["max_share_above_plausible_qc"]
-    ):
-        convert("qc")
-
-    # Sleeve friction: by its ratio to the cone resistance. Where much of it
-    # is too large for megapascals, it is in kilopascals if those readings
-    # would then be a friction ratio, or if the column is beyond what any
-    # sleeve can measure; if neither, the column is something else and is
-    # left as it is.
-    share = _too_large_for_megapascals("fs", data, rules)
-    if share is not None and share > rules["max_share_above_friction_ratio"]:
-        qc, fs = data["qc"].to_numpy(), data["fs"].to_numpy()
-        use = np.isfinite(fs) & (qc > rules["min_qc_for_friction_ratio_mpa"])
-        ratios = fs[use] / qc[use]
-        ratios = ratios[ratios > rules["max_friction_ratio"]]
-        in_megapascals = fs[np.isfinite(fs)]
-        if (
-            np.median(ratios) >= rules["least_friction_ratio_of_kpa"]
-            or np.percentile(in_megapascals, 95) > rules["max_plausible_fs_mpa"]
-        ):
-            convert("fs")
-        else:
-            notes.append(
-                "the sleeve friction is too large beside the cone resistance to be "
-                "in megapascals, and too small to be in kilopascals: its unit is "
-                "in doubt"
-            )
-    elif share is not None and share > rules["share_above_friction_ratio_in_doubt"]:
-        notes.append(
-            "the sleeve friction is more than a friction ratio allows in "
-            f"{share:.0%} of its readings: its unit is in doubt"
-        )
-
-    # Pore pressure: by the water column and the cone resistance.
+    found = _InMegapascals(data.copy(), judged=[], notes=[], factors={})
+    _judge_the_cone_resistance(found, table, rules)
+    _judge_the_sleeve_friction(found, table, rules)
     if "u" in table.columns:
-        share = _too_large_for_megapascals("u", data, rules)
-        if share is not None and share > rules["max_share_above_pore_pressure_bound"]:
-            convert("u")
-            share = _too_large_for_megapascals("u", data, rules)
-        elif (
-            not of_an_ags_file
-            and table.columns["u"].unit is None
-            and in_kilopascals("fs")
-        ):
-            # A pore pressure of a few kPa, above the water table, passes the
-            # test of size as megapascals. Where its header states no unit,
-            # the sleeve friction of the same table, in kPa by its header or
-            # by its values, gives it its unit.
-            convert("u")
-            notes.append(PORE_PRESSURE_AS_THE_FRICTION)
-            share = _too_large_for_megapascals("u", data, rules)
-        if (
-            share is not None
-            and share > rules["share_above_pore_pressure_bound_in_doubt"]
-        ):
-            notes.append(
-                "the pore pressure is above what the water column and the cone "
-                f"resistance allow in {share:.0%} of its readings: its unit is in doubt"
-            )
-    return data, judged, notes, factors
+        _judge_the_pore_pressure(found, table, rules, of_an_ags_file)
+    return found
 
 
 def _without_rows_of_zeros_under_it(data: pd.DataFrame) -> tuple[pd.DataFrame, int]:
@@ -417,9 +531,31 @@ def _one_sounding_in_order(
     return data.iloc[longest].reset_index(drop=True), note
 
 
+@dataclass(frozen=True)
+class _DepthsInMetres:
+    """The depths of a trace in metres, and how they were brought there.
+
+    Attributes
+    ----------
+    depths : pd.Series or None
+        The depths in metres, or None where they are stored as written.
+    factor : float
+        What brought them to metres.
+    stated_note : str or None
+        The note of the conversion that the header states, if any.
+    judged_note : str or None
+        The note of the conversion that the step says, if any.
+    """
+
+    depths: pd.Series | None
+    factor: float
+    stated_note: str | None
+    judged_note: str | None
+
+
 def _depths_in_metres(
     depths: pd.Series, depth_column: Column, thresholds: Mapping[str, Any]
-) -> tuple[pd.Series | None, float, str | None, str | None]:
+) -> _DepthsInMetres:
     """Bring the depths of a trace to metres.
 
     The depths are in the unit their header states, then in the unit their
@@ -438,14 +574,11 @@ def _depths_in_metres(
 
     Returns
     -------
-    tuple[pd.Series | None, float, str | None, str | None]
-        The depths in metres, or None where they are stored as written; the
-        factor that brought them to metres; the note of the conversion the
-        header states, if any; and the note of the one the step says, if
-        any. Where the step says that depths whose header states another
-        unit were in metres all along, they are stored as written, not
-        divided and multiplied back. Depths are multiplied only to undo
-        what a header made of them.
+    _DepthsInMetres
+        The depths in metres, the factor, and the notes. Where the step says
+        that depths whose header states another unit were in metres all
+        along, they are stored as written, not divided and multiplied back.
+        Depths are multiplied only to undo what a header made of them.
     """
     stated_factor = depth_column.factor if depth_column.unit is not None else None
     as_stated = depths
@@ -459,11 +592,13 @@ def _depths_in_metres(
     judged = f"Depth {depth_scale.NOTES[scale]}" if scale != 1.0 else None
     if stated_factor is not None and math.isclose(scale * stated_factor, 1.0):
         # The step says that the depths were in metres all along.
-        return None, 1.0, stated_note, judged
+        return _DepthsInMetres(None, 1.0, stated_note, judged)
     factor = 1.0 if stated_factor is None else stated_factor
     if scale < 1.0:
-        return _scaled(as_stated, scale), factor * scale, stated_note, judged
-    return as_stated, factor, stated_note, None
+        return _DepthsInMetres(
+            _scaled(as_stated, scale), factor * scale, stated_note, judged
+        )
+    return _DepthsInMetres(as_stated, factor, stated_note, None)
 
 
 def _too_little(data: pd.DataFrame, fewest: int) -> str | None:
@@ -785,26 +920,31 @@ def read_trace(
     data, tidy_notes = tidied
     notes.extend(tidy_notes)
 
-    in_metres, factors["depth"], stated_note, judged_note = _depths_in_metres(
+    in_metres = _depths_in_metres(
         data["Depth"], table.columns["depth"], parameters.depth_scale
     )
-    if in_metres is not None:
-        data["Depth"] = in_metres
-    if stated_note is not None:
-        stated.insert(0, stated_note)
-    judged = [] if judged_note is None else [judged_note]
+    factors["depth"] = in_metres.factor
+    if in_metres.depths is not None:
+        data["Depth"] = in_metres.depths
+    if in_metres.stated_note is not None:
+        stated.insert(0, in_metres.stated_note)
+    judged = [] if in_metres.judged_note is None else [in_metres.judged_note]
 
     too_little = _too_little(data, parameters.min_num_data_points_per_column)
     if too_little is not None:
         return too_little
 
-    data, converted, doubts, by = _in_megapascals(
+    in_megapascals = _in_megapascals(
         data, table, parameters.unit_judgement, of_an_ags_file
     )
-    judged.extend(converted)
-    notes.extend(doubts)
-    for quantity, factor in by.items():
+    judged.extend(in_megapascals.judged)
+    notes.extend(in_megapascals.notes)
+    for quantity, factor in in_megapascals.factors.items():
         factors[quantity] *= factor
     return Trace(
-        data, "_AND_".join(stated), "_AND_".join(judged), factors, tuple(notes)
+        in_megapascals.data,
+        "_AND_".join(stated),
+        "_AND_".join(judged),
+        factors,
+        tuple(notes),
     )
