@@ -9,12 +9,12 @@ of the site context.
 # These names are two things at once: the fields of a record in NZGD's API,
 # and the columns of the stored catalog (and of the record index, through
 # RAW_CATALOG_COLUMNS). Renaming one here changes both. A local source's
-# catalog must use these names too. Some code names fields by hand and would
-# not follow a rename: db/records.py (Latitude, Longitude, EndDate, CreatedOn,
-# LastModifiedOn) and summary.py (CARRIED). tests/test_catalog_columns.py
-# spells out the 26 names, so a rename fails a test. When NZGD renames a
-# field, read the new name in sync/listing.py and keep the name here: see
-# docs/tasks/adapt-to-an-api-change.md.
+# catalog must use these names too. Code names fields by hand in many places
+# (db/records.py, summary.py CARRIED, context/, the stages that pick records
+# by Type or TypeDisplay): search for a name in quotes before any change.
+# tests/test_catalog_columns.py spells out the 26 names, so a rename fails a
+# test. When NZGD renames a field, read the new name in sync/listing.py and
+# keep the name here: see docs/tasks/adapt-to-an-api-change.md.
 CATALOG_FIELDS = (
     "Id",
     "State",

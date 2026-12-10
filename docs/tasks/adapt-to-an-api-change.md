@@ -2,7 +2,7 @@
 
 - **What this page is for:** it helps you change the package when NZGD's
   API answers in a shape that the [sync](../glossary.md#sync) was not
-  built for, so that the sync runs again and the catalog keeps its
+  made for, so that the sync runs again and the catalog keeps its
   columns.
 - **When you need it:** a run of `gex sync run my-workspace` stopped with
   `UnexpectedAnswer` in its report: an answer of NZGD lacks a field, has
@@ -112,7 +112,7 @@ list.
 ### 3. Compare with the fake API of the tests, and with NZGD today
 
 The tests never ask NZGD. They ask a made-up API, in
-`tests/sync/fake_api.py`, that answers in the shape the sync was built
+`tests/sync/fake_api.py`, that answers in the shape the sync was made
 for. Its first lines say what it answers to each request. `record` makes a
 record of the listing, `file_entry` an entry of its files, and
 `FakeNzgd._files` the answer with the links. In the folder of the
@@ -131,6 +131,7 @@ record, and of a file of a record, never their values. Values hold
 personal data. Save it as `field_names.py`:
 
 ```python
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -139,39 +140,66 @@ from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.sync.common import make_client, read_key
 from geotech_extract.sync.store import Store
 
+# A name of a field of NZGD is letters and digits. Any other key could be data,
+# such as the name of a file: it is counted, and not printed.
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,39}")
+
 # The client counts its requests in a store of the sync. Give it a new, empty
 # store in a folder that is deleted at the end: the sync's own store is not used.
-with tempfile.TemporaryDirectory() as folder:
-    with Store(Path(folder) / "sync.sqlite") as store:
-        api = make_client(store, read_key(), None, time.time, time.sleep)
-        # One request to NZGD: the first page of the listing, up to 50 records.
-        rows = api.page(0)
+with tempfile.TemporaryDirectory() as folder, Store(Path(folder) / "s.sqlite") as store:
+    api = make_client(store, read_key(), None, time.time, time.sleep)
+    # The first page of the listing, up to 50 records.
+    rows = api.page(0)
 
-# Print the names of the fields only, never their values: values hold personal data.
+# From here on, print names and kinds only, never a value: values hold personal data.
+if not rows:
+    raise SystemExit("NZGD gave an empty page: see Where this page ends.")
 record = rows[0]
+if not isinstance(record, dict):
+    raise SystemExit(f"A record is not an object, but a {type(record).__name__}.")
+names = sorted(key for key in record if NAME.fullmatch(key))
+print("The fields of a record:", names)
+print("Keys of the record not printed:", len(record) - len(names))
 lacks = [name for name in CATALOG_FIELDS if name not in record]
-not_kept = sorted(set(record) - set(CATALOG_FIELDS))
-print("The fields of a record:", sorted(record))
+not_kept = [name for name in names if name not in CATALOG_FIELDS]
 print("Fields of the catalog that it lacks:", lacks)
 print("Its fields that the catalog does not keep:", not_kept)
-with_files = [row for row in rows if row.get("Files")]
-if with_files:
-    print("The fields of a file of a record:", sorted(with_files[0]["Files"][0]))
+
+# The files of the first record that has any.
+files = next((row["Files"] for row in rows if row.get("Files")), None)
+if files is None:
+    print("No record of the page has files.")
+elif not isinstance(files, list):
+    print("Files is not a list, but a", type(files).__name__)
+elif not isinstance(files[0], dict):
+    print("A file is not an object, but a", type(files[0]).__name__)
+else:
+    names = sorted(key for key in files[0] if NAME.fullmatch(key))
+    print("The fields of a file of a record:", names)
+    print("Keys of the file not printed:", len(files[0]) - len(names))
 ```
 
 Before you run it:
 
-- It sends one request to NZGD, with the API key. Put the key in
-  `NZGD_API_KEY` as the README says in
+- It sends one request to NZGD, with the API key. If NZGD does not
+  answer, or answers with an error of its server (a status of 500 or
+  more), it waits and asks again, as the sync does: 2 s, then 4 s, 8 s
+  and so on, at most ten requests in all. If NZGD asks it to slow down
+  (429), it waits five minutes and asks again, and stops at the third
+  time.
+- Put the key in `NZGD_API_KEY` as the README says in
   [Keeping a mirror of NZGD](../../README.md#keeping-a-mirror-of-nzgd).
   Never type the key on a command line.
-- Never run it while a sync runs. The sync does not count this request,
-  so wait five minutes after it before you start a sync.
+- Never run it while a sync runs. The sync does not count these
+  requests, so wait five minutes after the script before you start a
+  sync.
 - Never paste an answer of the API into an issue, a chat or an
   assistant. Paste only the names that the script prints.
+- Save it outside the clone, such as in your home folder. Then the
+  checks of step 6 do not read it, and git does not see it.
 
 ```bash
-python field_names.py
+python ~/field_names.py
 ```
 
 Against the made-up API of the example, it prints (the lists are cut
@@ -179,13 +207,33 @@ here):
 
 ```text
 The fields of a record: ['CreatedOn', 'Eastings', ..., 'InvestigationEndDate', ...]
+Keys of the record not printed: 0
 Fields of the catalog that it lacks: ['EndDate']
 Its fields that the catalog does not keep: ['Files', 'InvestigationEndDate', 'MadeUpExtra']
 The fields of a file of a record: ['CreatedOn', 'EntityKey', ..., 'OriginalFileName']
+Keys of the file not printed: 0
 ```
 
-If the script stops with `UnexpectedAnswer`, the page itself has another
-shape: see [Where this page ends](#where-this-page-ends).
+A count of keys not printed above 0, or a line that says that `Files` or
+a file is not what it should be, is a change of the answer too. The
+script then prints only the kind of the thing (`dict` for an object,
+`str` for a text), never the thing.
+
+If the script stops, its last line says why:
+
+- `UnexpectedAnswer: GET ...: 200, but the body is not a page ...`, or
+  `... is not JSON`: the page itself has another shape.
+- `UnexpectedAnswer: GET ...: 400, an answer this client does not expect`,
+  or the same with 301 or another status: NZGD wants another request, or
+  the API has moved.
+- `UnexpectedAnswer: GET ...: 404, where an answer must be found`: the
+  address of the API has changed.
+- `Refused: GET ...: 401, the API refuses the key`: the key is wrong, or
+  NZGD wants the key given in another way.
+- `NZGD gave an empty page: see Where this page ends.`: NZGD lists no
+  record on the first page.
+
+For each of these, see [Where this page ends](#where-this-page-ends).
 
 The names do not say what a field holds. Find out from NZGD what the new
 field holds before you change anything. A field with a new name can hold
@@ -461,8 +509,9 @@ the links answer too: its reader is
 - **A field written in another form,** such as a date as `02/01/2020`.
   Nothing stops. `investigation_date` is left empty
   (`geotech_extract/db/records.py::day`), or, for the time of a file,
-  every file looks changed and is archived and fetched again (step 7
-  shows it). Look at the readers of step 2 and at `db/records.py`.
+  every file looks changed: the plan archives and fetches every file, a
+  safeguard trips, and the run stops at its plan; do not carry it out.
+  Look at the readers of step 2 and at `db/records.py`.
 - **A new parameter that the API needs.** You see
   `UnexpectedAnswer: GET ...: 400, an answer this client does not expect`.
   The requests are made in `geotech_extract/sync/client.py::NzgdApi`.
