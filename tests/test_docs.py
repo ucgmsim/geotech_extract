@@ -12,6 +12,9 @@ its reader. The tests here check, in every document:
   name it takes from a module of the package or of its tests
   (``from geotech_extract.sync.common import read_key``) is in that module;
   each ``read.<name>(`` in it is in ``read``. The scripts are not run;
+- each ``py`` block is an excerpt of the code, not a script: it has at most
+  six lines, and the pointer nearest above it, in its section, names the
+  definition that holds its lines, together and as they are;
 - each pointer ``path/to/file.py::name``, wherever it stands in a piece of
   code, names a file and a name defined at the top of that file or in a
   class of it;
@@ -34,7 +37,10 @@ its reader. The tests here check, in every document:
   that the code of the package or of its tests defines (a function, a
   class, a constant, a field), or a script that the page tells its reader
   to save, just before the script (``run_query.py``); a name that ends with
-  ``_`` begins one of these (``model_``). Words in lower case with spaces
+  ``_`` begins one of these (``model_``). It may also be a name of Python
+  itself: a keyword (``yield``), a built-in name (``help``), a module that is
+  installed (``fcntl``), or a name in such a module (``functools.partial``),
+  which the page on changing the code explains. Words in lower case with spaces
   are among these or inside a string of the code. A section,
   ``[parameters.cpt]``, is a section of ``config.toml``. A path that begins
   with a folder of a workspace or of the sync's folder (``results/``,
@@ -64,16 +70,19 @@ sentence says in words.
 """
 
 import ast
+import builtins
 import functools
 import importlib
 import importlib.util
 import inspect
 import json
+import keyword
 import os
 import re
 import shlex
 import shutil
 import sqlite3
+import textwrap
 import tomllib
 from datetime import datetime
 from pathlib import Path
@@ -157,6 +166,11 @@ _PHRASE = re.compile(r"[a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)+")
 _SCRIPT_NAME = re.compile(r"`([\w-]+\.py)`")
 _SHELL_LANGUAGES = {"bash", "shell", "sh", "console"}
 _SHELL_JOINS = {"|", "||", "&&", ";", "&"}
+EXCERPT = "py"
+"""The word that marks a fenced block as an excerpt of the code: ```py. A
+``python`` block is a script that a reader copies and runs."""
+MOST_EXCERPT_LINES = 6
+"""The most lines an excerpt of the code may have."""
 
 
 class Block(NamedTuple):
@@ -313,20 +327,26 @@ def _definition(statements: list[ast.stmt], name: str) -> ast.stmt | None:
     return None
 
 
-def _defines(file: Path, name: str) -> bool:
-    """Say whether a Python file defines a name.
+def _defining(file: Path, name: str) -> ast.stmt | None:
+    """Find the statement of a Python file that defines a name, or None.
 
     The name is a def, a class or an assignment at the top of the file
     (``build_databases``), or such a name inside a class of the file
     (``Layout.record_index``).
     """
     statements = ast.parse(file.read_text()).body
+    found = None
     for part in name.split("."):
         found = _definition(statements, part)
         if found is None:
-            return False
+            return None
         statements = found.body if isinstance(found, ast.ClassDef) else []
-    return True
+    return found
+
+
+def _defines(file: Path, name: str) -> bool:
+    """Say whether a Python file defines a name (see _defining)."""
+    return _defining(file, name) is not None
 
 
 def _command_lines(block: Block) -> list[tuple[int, str]]:
@@ -736,6 +756,36 @@ def _is_a_known_path(path: str, known: set[str]) -> bool:
     return False
 
 
+def _is_a_name_of_python(name: str) -> bool:
+    """Say whether a name is one of Python itself, or of a module that is installed.
+
+    It is a keyword (``yield``, ``with``), a built-in name (``help``), a
+    module (``fcntl``), or a name in a module, found through it
+    (``functools.partial``, ``pytest.mark.parametrize``). The module is
+    imported to look. The page on changing the code names these.
+    """
+    if keyword.iskeyword(name) or keyword.issoftkeyword(name):
+        return True
+    if hasattr(builtins, name):
+        return True
+    parts = name.split(".")
+    try:
+        if importlib.util.find_spec(parts[0]) is None:
+            return False
+        found: object = importlib.import_module(parts[0])
+    except ImportError:
+        return False
+    for number, part in enumerate(parts[1:], start=2):
+        if hasattr(found, part):
+            found = getattr(found, part)
+            continue
+        try:  # a module under the one before, which is not imported with it
+            found = importlib.import_module(".".join(parts[:number]))
+        except ImportError:
+            return False
+    return True
+
+
 def _unknown(
     kind: str, code: str, practice: SimpleNamespace, scripts: set[str]
 ) -> str | None:
@@ -765,7 +815,12 @@ def _unknown(
     begins = code.endswith("_") and any(
         name.startswith(code) for name in practice.names
     )
-    if kind == "name" and code not in practice.names | scripts and not begins:
+    if (
+        kind == "name"
+        and code not in practice.names | scripts
+        and not begins
+        and not _is_a_name_of_python(code)
+    ):
         return (
             "no table, column, word of the vocabulary, file, column of a result"
             " file, setting, name or string of the code, or script of the page"
@@ -939,6 +994,75 @@ def test_a_pointer_to_code_names_something_that_exists() -> None:
                     problems.append(f"{where}: there is no file {path}")
                 elif not _defines(ROOT / path, name):
                     problems.append(f"{where}: {path} defines no {name}")
+    assert not problems, "\n".join(problems)
+
+
+def _pointer_above(block: Block) -> tuple[str, str] | None:
+    """Give the pointer nearest above a fenced block, in the same section.
+
+    The lines above the block's fence are read upward, up to the heading of
+    their section; the fenced blocks among them are passed over.
+
+    Returns
+    -------
+    tuple[str, str] or None
+        The file and the name of the pointer; None if there is none.
+    """
+    lines = _prose(block.document).split("\n")
+    above: list[str] = []
+    for line in reversed(lines[: block.line - 2]):  # the lines above the fence
+        if _HEADING.match(line):
+            break
+        above.insert(0, line)
+    found = _POINTER.findall(" ".join(above))
+    return found[-1] if found else None
+
+
+def _excerpt_problem(block: Block) -> str | None:
+    """Say what is wrong with an excerpt of the code, if anything.
+
+    An excerpt has at most MOST_EXCERPT_LINES lines. The pointer nearest
+    above it, in its section, names a definition of a file (a function, a
+    class or a name given a value), and the excerpt's lines stand in that
+    definition, its decorators included, together and as they are. Only the
+    indent of the lines may differ: an excerpt of a method can begin at the
+    left.
+    """
+    pointer = _pointer_above(block)
+    if pointer is None:
+        return "no pointer `path/to/file.py::name` stands above it in its section"
+    path, name = pointer
+    file = ROOT / path
+    definition = _defining(file, name) if file.is_file() else None
+    if definition is None:
+        return f"{path}::{name} is not a definition of a file"
+    shown = block.text.rstrip("\n").split("\n")
+    if len(shown) > MOST_EXCERPT_LINES:
+        return f"it has {len(shown)} lines, more than {MOST_EXCERPT_LINES}"
+    decorators = getattr(definition, "decorator_list", [])
+    first = min([definition.lineno, *(node.lineno for node in decorators)])
+    lines = file.read_text().split("\n")[first - 1 : definition.end_lineno]
+    wanted = textwrap.dedent("\n".join(shown))
+    for start in range(len(lines) - len(shown) + 1):
+        if textwrap.dedent("\n".join(lines[start : start + len(shown)])) == wanted:
+            return None
+    return f"its lines do not stand together, as they are, in {path}::{name}"
+
+
+def test_an_excerpt_of_the_code_is_in_the_definition_it_points_to() -> None:
+    """A ``py`` block is an excerpt of the code, held to the file (see _excerpt_problem).
+
+    An excerpt may be a part of a function, so it is not compiled, as a
+    ``python`` block is.
+    """
+    problems = []
+    for document in DOCUMENTS:
+        for block in _fenced_blocks(document):
+            if block.language != EXCERPT:
+                continue
+            problem = _excerpt_problem(block)
+            if problem is not None:
+                problems.append(f"{_name(document)}, line {block.line}: {problem}")
     assert not problems, "\n".join(problems)
 
 
