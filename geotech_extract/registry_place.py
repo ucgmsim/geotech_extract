@@ -9,6 +9,7 @@ alone, by one rule, while it is read and written.
 """
 
 import contextlib
+import os
 import sqlite3
 from collections.abc import Generator
 from pathlib import Path
@@ -162,11 +163,66 @@ def _refuse_to_pass_by_the_own_registry(workspace: Workspace, registry: Path) ->
         )
 
 
+A_WORKSPACE_OF_YOUR_OWN = "docs/tasks/a-workspace-of-your-own.md"
+"""The recipe for a build on data this account may read and not write: in a
+workspace of its own, with a copy of the registry of ids."""
+
+
+def _refuse_what_this_account_cannot_write(registry: Path, config: RunConfig) -> None:
+    """Refuse a registry of ids that this account cannot write, before any work.
+
+    A build reads the registry first and writes it last, under its lock, so
+    a registry that cannot be written would end a build of many minutes in a
+    traceback. A researcher whose ``root`` is the data folder of another
+    account may read the registry there and not write it. Only what is there
+    is looked at: the registry, its folder, its lock and the folder of the
+    lock's notes. A folder that is not there yet is made with the lock, and
+    a missing registry is refused by the build in its own words.
+
+    Parameters
+    ----------
+    registry : Path
+        The place of the registry.
+    config : RunConfig
+        The configuration that names it, for the words.
+
+    Raises
+    ------
+    PipelineError
+        If this account cannot write one of these. The words name it, and
+        the way out: a copy of the registry in a workspace of one's own
+        (:data:`A_WORKSPACE_OF_YOUR_OWN`).
+    """
+    lock = registry_lock(registry)
+    notes = lock.with_name(f"{lock.name}.holders")
+    folder = registry.resolve().parent
+    for path, which in (
+        (registry, "which this account cannot write"),
+        (folder, f"and this account cannot write its folder, {folder}"),
+        (lock, f"and this account cannot write its lock, {lock}"),
+        (
+            notes,
+            f"and this account cannot write the folder of its lock's notes, {notes}",
+        ),
+    ):
+        if path.exists() and not os.access(path, os.W_OK):
+            raise PipelineError(
+                f"{_named_by(config)} {registry}, {which}. A build writes the"
+                " registry and its lock. To build in a workspace of your own,"
+                " number with a copy of the registry: name a file of your"
+                " workspace with id_registry in config.toml, and copy the"
+                f" registry there, as {A_WORKSPACE_OF_YOUR_OWN} says"
+            )
+
+
 def checked_registry(workspace: Workspace, config: RunConfig) -> Path:
     """Locate the registry of ids, refusing at once what no lock would mend.
 
     What is refused here is refused before the lock's file and folder are
-    made, so that a refused command makes nothing.
+    made, so that a refused command makes nothing; and before any work, so
+    that a registry this account cannot write
+    (:func:`_refuse_what_this_account_cannot_write`) does not end a build of
+    many minutes.
 
     Parameters
     ----------
@@ -189,11 +245,14 @@ def checked_registry(workspace: Workspace, config: RunConfig) -> Path:
         lock).
     PipelineError
         If the workspace's own registry is there and another is in use
-        (:func:`_refuse_to_pass_by_the_own_registry`).
+        (:func:`_refuse_to_pass_by_the_own_registry`); or if this account
+        cannot write the registry, its folder or its lock
+        (:func:`_refuse_what_this_account_cannot_write`).
     """
     registry = id_registry(workspace, config)
     _refuse_what_is_not_a_registry(registry, config, under_the_lock=False)
     _refuse_to_pass_by_the_own_registry(workspace, registry)
+    _refuse_what_this_account_cannot_write(registry, config)
     return registry
 
 

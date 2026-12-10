@@ -3090,6 +3090,64 @@ def test_a_lock_of_the_registry_that_cannot_be_made_stops_the_build_in_words(
     assert given == []
 
 
+@pytest.mark.skipif(
+    os.geteuid() == 0, reason="root writes whatever the permissions say"
+)
+@pytest.mark.parametrize("first_build", [False, True])
+@pytest.mark.parametrize(
+    "cannot_write", ["the registry", "its folder", "its lock", "its lock's notes"]
+)
+def test_a_registry_this_account_cannot_write_stops_the_build_at_once_in_words(
+    workspace: Workspace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cannot_write: str,
+    first_build: bool,
+) -> None:
+    # As for a researcher whose root is the data folder of another account,
+    # which they may read and not write.
+    place = tmp_path / "root" / "local" / "state" / "id_registry.db"
+    _a_registry(place)
+    lock = registry_place.registry_lock(place)
+    with locks.hold(lock, shared=False, holder="the owner's build"):
+        pass
+    notes = lock.with_name("id_registry.lock.holders")
+    folder = place.parent.resolve()
+    read_only, which = {
+        "the registry": (place, "which this account cannot write"),
+        "its folder": (folder, f"and this account cannot write its folder, {folder}"),
+        "its lock": (lock, f"and this account cannot write its lock, {lock}"),
+        "its lock's notes": (
+            notes,
+            f"and this account cannot write the folder of its lock's notes, {notes}",
+        ),
+    }[cannot_write]
+    _with_the_results_in_place(workspace)
+    given = _stop_the_build(monkeypatch)
+    before = _under(tmp_path)
+    mode = read_only.stat().st_mode
+    read_only.chmod(mode & ~0o222)
+    try:
+        with pytest.raises(PipelineError) as raised:
+            pipeline.build_databases(
+                workspace,
+                config({"root": str(tmp_path / "root")}),
+                first_build=first_build,
+            )
+    finally:
+        read_only.chmod(mode)
+
+    assert str(raised.value) == (
+        f"source.root puts the registry of ids at {place}, {which}. A build writes"
+        " the registry and its lock. To build in a workspace of your own, number"
+        " with a copy of the registry: name a file of your workspace with"
+        " id_registry in config.toml, and copy the registry there, as"
+        " docs/tasks/a-workspace-of-your-own.md says"
+    )
+    assert given == []
+    assert _under(tmp_path) == before
+
+
 def test_summarise_names_the_first_missing_input(workspace: Workspace) -> None:
     layout = Layout(workspace)
     assert layout.record_summary == workspace.reports_dir / "record_summary.csv"
