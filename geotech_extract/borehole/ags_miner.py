@@ -1811,35 +1811,48 @@ def _geology(
             extract_soil_report,
         )
 
-        # If GEOL_NAME exists, also extract soil types from it and combine with GEOL_DESC results
+        # Where the group has GEOL_NAME, the soil types it names are added to
+        # those of GEOL_DESC, layer by layer.
         if "GEOL_NAME" in geology_table.columns:
-
-            def extract_from_both(
-                desc_soil_types: set[str], geol_name: Any
-            ) -> set[str]:
-                """Extract soil types from both GEOL_DESC and GEOL_NAME."""
-                # Start with soil types from GEOL_DESC
-                combined_soil_types = (
-                    desc_soil_types.copy() if desc_soil_types else set()
+            geology_table["soil_types"] = [
+                _soil_types_of_both(desc_soil_types, geol_name)
+                for desc_soil_types, geol_name in zip(
+                    geology_table["soil_types"],
+                    geology_table["GEOL_NAME"],
+                    strict=True,
                 )
-
-                # Also extract from GEOL_NAME if it exists and is not empty
-                if pd.notna(geol_name) and str(geol_name).strip():
-                    name_soil_types = extract_soil_report(str(geol_name))
-                    combined_soil_types.update(name_soil_types)
-
-                return combined_soil_types
-
-            # Combine soil types from both columns
-            geology_table["soil_types"] = geology_table.apply(
-                lambda row: extract_from_both(
-                    row["soil_types"], row.get("GEOL_NAME", "")
-                ),
-                axis=1,
-            )
+            ]
 
         density_layers = _density_layers(geol_df, density_related_keywords)
     return _stored_soil_layers(geology_table), density_layers
+
+
+def _soil_types_of_both(desc_soil_types: set[str], geol_name: Any) -> set[str]:
+    """Give the soil types that a layer's GEOL_DESC and GEOL_NAME name.
+
+    Parameters
+    ----------
+    desc_soil_types : set[str]
+        The soil types of the layer's ``GEOL_DESC`` (see
+        :func:`geotech_extract.borehole.text.extract_soil_report`).
+    geol_name : Any
+        The layer's ``GEOL_NAME`` as written.
+
+    Returns
+    -------
+    set[str]
+        Those soil types and the ones that ``GEOL_NAME`` names, if it is
+        not empty; a new set.
+    """
+    # Start with soil types from GEOL_DESC
+    combined_soil_types = desc_soil_types.copy() if desc_soil_types else set()
+
+    # Also extract from GEOL_NAME if it exists and is not empty
+    if pd.notna(geol_name) and str(geol_name).strip():
+        name_soil_types = extract_soil_report(str(geol_name))
+        combined_soil_types.update(name_soil_types)
+
+    return combined_soil_types
 
 
 def _one_row_a_layer(geol_df: pd.DataFrame) -> pd.DataFrame:
