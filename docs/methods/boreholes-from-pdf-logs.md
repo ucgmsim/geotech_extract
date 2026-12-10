@@ -173,7 +173,7 @@ The reader was measured against the 6,542 boreholes that have an AGS file beside
 - **Carried over from the earlier code** (the author's, from before this package; weighed again by
   nobody; the author said they are not decisions to preserve, so change them with less fear):
   - Soil types as names in capitals of a fixed list: the code says a log writes them so.
-  - The pattern of a percentage, `RATIO_RE`: the code says it allows a space after the decimal
-    point for a figure that one record's file writes so.
+  - The pattern of a percentage, `RATIO_RE`: the code gives a reason only for the space it
+    allows after the decimal point, which one record's file writes.
   - With no reason recorded: the words of a hammer's label ("ratio", "efficiency", "hammer
     energy") and of a depth heading ("Depth", "Length"); the first percentage of the row (above).

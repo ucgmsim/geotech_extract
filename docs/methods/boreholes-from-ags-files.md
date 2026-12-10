@@ -141,8 +141,8 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
     total as the N value (103 tests in 85 boreholes, counted on the last build before).
 - **Decided during the work by the coding assistant, and accepted by the author:**
   - 23 November 2026: the water readings (rule 9). A reading made during drilling comes before a
-    standpipe reading (23 boreholes have both): the author let it stand in passing, without
-    weighing it. This rule and the earliest dated reading still wait to be put to researchers.
+    standpipe reading (23 boreholes have both): asked, the author let it stand without having
+    weighed it. This rule and the earliest dated reading still wait to be put to researchers.
   - 23 November 2026: the whole name of a hole; one AGS file a record. A name found anywhere
     inside, from the earlier code, was kept on purpose as the last resort; the three records that
     needed it then (124623 to 124625) are now found by the name that ends where a word ends, and
@@ -157,8 +157,8 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
     records); the total where the increments agree with neither (132 tests of 62 records);
     blows of 0 beside a positive N value give way to the N value (2 tests).
   - The tests are taken whole from the AGS file also where the PDF log has more: on the trial
-    build of 26 November 2026, 80 PDF readings had more tests than the AGS reading, and 57
-    reached more than 0.5 m deeper.
+    build of 26 November 2026 in the present layout, 80 PDF readings had more tests than the AGS
+    reading, and 57 reached more than 0.5 m deeper.
   - Counts above 100 are kept as written and wait for the author: on a build of 26 November 2026
     in the old layout of the releases up to v0.9.0, 21 tests of 21 records in `ISPT_MAIN`, up to
     320, and 7 tests of 5 records in `ISPT_NVAL`, up to 1,510.
