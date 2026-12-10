@@ -13,7 +13,7 @@ import functools
 import math
 import random
 from collections import defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from itertools import combinations
 from typing import Any
 
@@ -81,8 +81,7 @@ def features(
     traces: Mapping[int, np.ndarray],
     other_traces: Mapping[int, np.ndarray],
     step: float,
-    rounded: Collection[int] = (),
-    paired: bool = False,
+    kind: str,
 ) -> tuple[dict[str, float | None], tuple[int, int] | None]:
     """Say how alike two records are.
 
@@ -98,15 +97,15 @@ def features(
     other_traces : Mapping[int, np.ndarray]
         The tests of the other.
     step : float
-        The step of the grid of depths on which two tests are compared.
-    rounded : Collection[int], optional
-        The columns of the channels of the tests whose differences of
-        rounding count nothing
-        (:func:`geotech_extract.curate.traces.trace_score`).
-    paired : bool, optional
-        Whether the tests are logs of SPT tests, compared test against test
-        by depth (:func:`geotech_extract.curate.traces.paired_score`)
-        rather than as traces on a grid.
+        The step of the grid of depths on which two soundings are compared.
+    kind : str
+        ``cpt`` or ``borehole``: the kind of the tests. Soundings are
+        compared as traces on a grid, where a sleeve friction or a pore
+        pressure that differs only by the rounding of one copy counts
+        nothing (:func:`geotech_extract.curate.traces.trace_score` with
+        ``traces.CPT_ROUNDED``); the logs of SPT tests of boreholes test
+        against test by depth
+        (:func:`geotech_extract.curate.traces.paired_score`).
 
     Returns
     -------
@@ -119,11 +118,12 @@ def features(
         nearest tests that lies within the depths of the other). Then the
         ids of those two tests; None if no two can be compared.
     """
-    score, best = (
-        best_paired_score(dict(traces), dict(other_traces))
-        if paired
-        else best_trace_score(dict(traces), dict(other_traces), step, rounded)
-    )
+    if kind == BOREHOLE:
+        score, best = best_paired_score(dict(traces), dict(other_traces))
+    else:
+        score, best = best_trace_score(
+            dict(traces), dict(other_traces), step, CPT_ROUNDED
+        )
     depth_difference = None
     deepest = [
         [trace[:, 0].max() for trace in of.values() if trace.shape[0] > 0]
@@ -314,8 +314,7 @@ def merge(
             held_in_pairs(one),
             held_in_pairs(other),
             step,
-            CPT_ROUNDED if kind == CPT else (),
-            paired=kind == BOREHOLE,
+            kind,
         )
         if (
             best is not None
