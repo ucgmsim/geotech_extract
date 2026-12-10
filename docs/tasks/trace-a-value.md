@@ -11,8 +11,8 @@
   installed. For the files themselves you need the workspace of the build,
   or a mirror of NZGD. If a column is not clear to you, read the tables
   `data_dictionary` (a sentence and the unit of every column) and
-  `vocabulary` (the meaning of every word that a column can hold): every
-  database has them.
+  `vocabulary` (the meaning of each word of a column that holds a fixed
+  set of words): every database has them.
 
 **Where you work.** Work in a folder of your own, outside the folder of
 the repository, so that nothing you make on this page lands in the
@@ -735,8 +735,11 @@ look for that file and sheet in the table `cpt` of `as_extracted.db`:
   `same test in a merged record` is
   `geotech_extract/curate/values.py::fill_from`. A value can pass through
   more than one copy: read the rows of each sounding folded into yours.
-  If `into_test_id` is not your sounding, `record_wide` then gave the
-  value to yours from that sounding, which stands beside it.
+  If `into_test_id` names another sounding of your record, `record_wide`
+  gave the value from it to yours. A row whose `rule` is
+  `same sounding in one record`, but whose `into_test_id` is a sounding
+  of another record than the copy's: the copy was folded into a sounding
+  of its own record, and a merge then folded that sounding into yours.
 - Otherwise, the sheet is a sheet of values (it gave no trace), or a
   sounding that stands beside yours. `of_the_cluster` or `record_wide`
   gave the value: to your sounding, or first to a copy that was then
@@ -850,16 +853,27 @@ the site context, and takes most columns from them:
 **The values beside a sounding** (`measured_gwl_m`, `predrill_depth_m`, and
 the others of section 1) are chosen again, once for each record.
 `geotech_extract/summary.py::_chosen` chooses each value among all the
-sheets of the record: its soundings, and its sheets of values. It uses
-`geotech_extract/curate/values.py::among`, with the order of section 9:
-the rank, then the sheet of the trace, then the value most sheets state,
-then the first sheet. Two things differ. It gives `among` no labels, so
-a value ranks by its kind alone (a measured level before a stated one).
-It gives `among` no trace, so a predrill depth that is not 0 comes before
-a 0, as at extraction. So, in a record with more than one sounding, the
-summary's value can differ from the value of one sounding in `cpt`. To
-trace it, find the record's soundings ([Find the test](#find-the-test)),
-and run the query of section 1 for each of them.
+sheets of the record: its soundings, its sheets of values, and the sheets
+of the copies that curation folded into one of its soundings. A folded
+copy has no row in `cpt`, so its sheet comes in as a sheet with no trace.
+It uses `geotech_extract/curate/values.py::among`, with the order of
+section 9: the rank, then the sheet of the trace, then the value most
+sheets state, then the first sheet. Two things differ. It gives `among`
+no labels, so a value ranks by its kind alone (a measured level before a
+stated one). It gives `among` no trace, so a predrill depth that is not 0
+comes before a 0, as at extraction.
+
+So the summary's value can differ from the value in `cpt`, also in a
+record of one sounding. The summary takes the best-ranked value among all
+the record's sheets, also the sheets of copies that curation folded.
+Curation chooses among the sheets of one sounding (section 9), and a sheet
+of values counts there only if it is weighed with that sounding. It fills
+a value from the record's other sheets only where they agree, and it
+judges a predrill depth by the trace. To trace a value of the summary,
+list every finding of the record with `geotech_extract/read.py::findings`
+(give it `source_record_id`): the value is one of them.
+`value_conflicts.csv` has a row where the sheets disagree, with what
+curation kept and why.
 
 A record that was merged into another has `merged` in `availability`, and
 none of the values beside a sounding: look for them under the record
@@ -993,6 +1007,7 @@ made the database (`git_commit` in its table `build_info`).
 - `geotech_extract/db/records.py::described`: makes the values of a
   record from its row of the record index.
 - `geotech_extract/summary.py::write_summary`: writes
-  `reports/record_summary.csv`, one row of each record.
+  `reports/record_summary.csv`, one row for each record of the record
+  index.
 
 Each section above names the code of its own route too.
