@@ -95,7 +95,6 @@ DOCUMENTS = [
     ),
 ]
 PAGES_NOT_YET_WRITTEN = {
-    "docs/tasks/add-a-column-name-or-layout.md",
     "docs/tasks/run-a-sync-and-a-build.md",
     "docs/tasks/recover-a-stopped-sync.md",
     "docs/tasks/adapt-to-an-api-change.md",
