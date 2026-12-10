@@ -75,7 +75,7 @@ from geotech_extract.db.records import RecordRefs
 from geotech_extract.db.registry import Registry, RegistryError, Standing
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.records import read_index
-from geotech_extract.inputs import columns_of
+from geotech_extract.inputs import columns_of, refusing_a_damaged_file, run_again
 from geotech_extract.result_files import ACCEPTED, FINDING_COLUMNS
 
 
@@ -323,7 +323,8 @@ def refuse_first_results_of_an_earlier_version(inputs: Inputs) -> None:
         lacks a column, or it is not a whole result
         (:func:`geotech_extract.borehole.results.read`); or if the first
         file of traces lacks a column that is read
-        (:func:`geotech_extract.db.soundings.refuse_a_file_of_traces_that_lacks_a_column`).
+        (:func:`geotech_extract.db.soundings.refuse_a_file_of_traces_that_lacks_a_column`),
+        or is not a whole parquet file.
     """
     for kind in results.KINDS:
         # Reading the first result refuses it as the loader would.
@@ -335,9 +336,9 @@ def refuse_first_results_of_an_earlier_version(inputs: Inputs) -> None:
     )
     if first is not None:
         # The names of the columns, without the rows.
-        soundings.refuse_a_file_of_traces_that_lacks_a_column(
-            first, parquet.read_schema(first).names
-        )
+        with refusing_a_damaged_file(first, run_again("cpt")):
+            names = parquet.read_schema(first).names
+        soundings.refuse_a_file_of_traces_that_lacks_a_column(first, names)
 
 
 _LOST = (

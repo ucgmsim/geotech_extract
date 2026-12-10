@@ -12,7 +12,9 @@ and the dilatometer tests read its cells with :func:`read_as_text`.
 ``borehole.results`` raises :class:`InputError` too, and
 ``pipeline.build_databases`` turns it into the refusal
 ``the databases were not built: ...``, which the command prints after
-``Error:``.
+``Error:``. A file that is damaged (of 0 bytes, cut short, or not of its
+format) is refused as it is read, in the block of
+:func:`refusing_a_damaged_file`.
 
 Be careful: :func:`read_as_text` keeps each cell as the text it holds
 ("0", "2.30", "007", "NA"), where pandas would make a number of it or
@@ -21,18 +23,95 @@ again, as whole numbers. ``tests/test_inputs.py`` pins both.
 :func:`refuse_lacking_columns` holds the words of every refusal of a result
 file that lacks a column. The README ("Earlier versions") quotes them, and
 tests compare the whole line: change them in all three places together.
+:data:`_WHAT_IS_WRONG` holds what the refusal of a damaged file says is
+wrong; ``tests/test_end_to_end.py`` compares the whole line.
 """
 
-from collections.abc import Collection, Sequence
+import contextlib
+import gzip
+import zlib
+from collections.abc import Collection, Generator, Sequence
 from pathlib import Path
 
 import pandas as pd
+from pyarrow import ArrowInvalid
 
 from geotech_extract.cells import whole_number_text
 
 
 class InputError(ValueError):
     """Raised when a file handed to a step is not one that it can use."""
+
+
+def run_again(kind: str) -> str:
+    """Say what writes the results of a stage again.
+
+    Parameters
+    ----------
+    kind : str
+        The stage, as ``gex extract --only`` names it.
+
+    Returns
+    -------
+    str
+        The sentence that ends a refusal of one of its results.
+    """
+    return f"Run `gex extract --only {kind}` again."
+
+
+_CUT_SHORT = "it is cut short or damaged."
+_WHAT_IS_WRONG: dict[type[Exception], str] = {
+    pd.errors.EmptyDataError: f"is empty: {_CUT_SHORT}",
+    EOFError: f"is not a whole gzip file: {_CUT_SHORT}",
+    gzip.BadGzipFile: f"is not a whole gzip file: {_CUT_SHORT}",
+    zlib.error: f"is not a whole gzip file: {_CUT_SHORT}",
+    pd.errors.ParserError: f"is not a whole CSV file: {_CUT_SHORT}",
+    UnicodeDecodeError: "holds bytes that are not text (UTF-8): it is damaged.",
+    ArrowInvalid: f"is not a whole parquet file: {_CUT_SHORT}",
+}
+"""The errors that reading a damaged file gives, and what the line says is
+wrong with the file. gzip gives ``EOFError`` for a file cut short."""
+
+
+@contextlib.contextmanager
+def refusing_a_damaged_file(path: Path, what_to_do: str) -> Generator[None]:
+    """Refuse in one line a file that the block cannot read because it is damaged.
+
+    A file of 0 bytes, cut short, or not of its format makes pandas, gzip or
+    pyarrow raise an error that names no file, and Click shows a gzip file
+    cut short only as "Aborted.". In the block, such an error becomes an
+    :class:`InputError` that names the file by its folder and its name, says
+    what is wrong, and ends with what to do. Put only the reading of the
+    file in the block, so that an error of the code keeps its traceback. An
+    error of the disk (``OSError``) passes through.
+
+    Parameters
+    ----------
+    path : Path
+        The file that the block reads.
+    what_to_do : str
+        What the person is to do, as one or more sentences.
+
+    Yields
+    ------
+    None
+        Control, for the reading of the file.
+
+    Raises
+    ------
+    InputError
+        If the file is empty, is not a whole gzip, CSV or parquet file, or
+        holds bytes that are not text.
+    """
+    try:
+        yield
+    except tuple(_WHAT_IS_WRONG) as error:
+        wrong = next(
+            words for kind, words in _WHAT_IS_WRONG.items() if isinstance(error, kind)
+        )
+        raise InputError(
+            f"{path.parent.name}/{path.name} {wrong} {what_to_do}"
+        ) from error
 
 
 def refuse_lacking_columns(

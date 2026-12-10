@@ -43,7 +43,13 @@ from geotech_extract.cells import whole_number_text
 from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
-from geotech_extract.inputs import InputError, columns_of, refuse_lacking_columns
+from geotech_extract.inputs import (
+    InputError,
+    columns_of,
+    refuse_lacking_columns,
+    refusing_a_damaged_file,
+    run_again,
+)
 from geotech_extract.result_files import TRACE
 from geotech_extract.sounding_names import stored_sheet_name
 
@@ -291,10 +297,11 @@ def _traces(trace_dir: Path) -> Iterator[tuple[int, str, str, pd.DataFrame]]:
     ------
     InputError
         If a file lacks a column of ``_OF_A_TRACE``: an earlier version of
-        the stage wrote it.
+        the stage wrote it; or it is not a whole parquet file.
     """
     for path in sorted(trace_dir.glob("*.parquet"), key=lambda found: int(found.stem)):
-        rows = pd.read_parquet(path)
+        with refusing_a_damaged_file(path, run_again("cpt")):
+            rows = pd.read_parquet(path)
         refuse_a_file_of_traces_that_lacks_a_column(path, rows.columns)
         groups: dict[tuple[Hashable, ...], pd.DataFrame] = {
             (str(file), as_stored(sheet)): trace

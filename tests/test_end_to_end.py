@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from typer.testing import CliRunner
+from typer.testing import CliRunner, Result
 
 import geotech_extract
 from geotech_extract import locks, parameters, pipeline, provenance, read, times
@@ -1110,6 +1110,79 @@ def test_a_result_that_lacks_what_its_stage_writes_now_is_refused_before_a_datab
     )
     assert not list(layout.as_extracted_db.parent.glob("*"))
     assert not (workspace.root / "state" / "id_registry.db").exists()
+
+
+_DAMAGED = {
+    "empty": "is empty: it is cut short or damaged.",
+    "cut short": "is not a whole gzip file: it is cut short or damaged.",
+    "not gzip": "is not a whole gzip file: it is cut short or damaged.",
+    "not parquet": "is not a whole parquet file: it is cut short or damaged.",
+    "not UTF-8": "holds bytes that are not text (UTF-8): it is damaged.",
+    "open quote": "is not a whole CSV file: it is cut short or damaged.",
+}
+"""What the line says is wrong with a file damaged in each way, as a gzipped
+CSV file is damaged; a file of traces cut short is not a whole parquet file."""
+
+
+def _damage(path: Path, how: str) -> None:
+    """Damage a file as a copy cut short, or a file of another format, leaves it."""
+    data = path.read_bytes()
+    if how == "empty":
+        path.write_bytes(b"")
+    elif how == "cut short":
+        path.write_bytes(data[: len(data) // 2])
+    elif how == "not gzip":
+        path.write_bytes(gzip.decompress(data))
+    elif how == "not parquet":
+        path.write_text("Depth,qc,fs,u\n1,2,3,4\n", encoding="utf-8")
+    elif how == "not UTF-8":
+        header, rows = data.split(b"\n", 1)
+        path.write_bytes(header + b"\n\xff\xfe" + rows)
+    else:
+        # A last row cut inside a quoted cell.
+        path.write_bytes(data + b'1,"a cell that does not end')
+
+
+def _refusal(result: Result) -> str:
+    """Give the one line of a refusal, after checking how the command ended.
+
+    It ended with the status 1 and no error of the code; not with Click's
+    "Aborted.", which names no cause; and the line is the last it printed.
+    """
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "Aborted" not in result.output
+    refused = [line for line in result.output.splitlines() if line.startswith("Error:")]
+    assert len(refused) == 1, result.output
+    assert result.output.endswith(f"{refused[0]}\n")
+    return refused[0]
+
+
+@pytest.mark.parametrize("how", ["empty", "not parquet", "cut short"])
+@pytest.mark.parametrize("record", [CPT, CPT_COPY])
+def test_a_damaged_file_of_traces_is_refused_in_one_line(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, record: int, how: str
+) -> None:
+    """The first file is looked at before a database is begun, a later one when
+    the build comes to it. Before, a traceback of pyarrow that named no file."""
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+    _damage(layout.cpt_trace_dir / f"{record}.parquet", how)
+    if record == CPT:
+
+        def never(*arguments: object, **options: object) -> None:
+            raise AssertionError("a database was begun")
+
+        monkeypatch.setattr(schema, "create", never)
+
+    refused = runner.invoke(app, ["build-db", str(workspace.root), "--first-build"])
+
+    assert _refusal(refused) == (
+        f"Error: the databases were not built: cpt_trace/{record}.parquet "
+        f"{_DAMAGED['not parquet']} Run `gex extract --only cpt` again."
+    )
+    assert not list(layout.as_extracted_db.parent.glob("*"))
 
 
 def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(
