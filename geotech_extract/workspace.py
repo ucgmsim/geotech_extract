@@ -1,4 +1,26 @@
-"""The directory layout of a workspace and its exclusive run lock."""
+"""A workspace: the folder of one configuration, its results and databases, and its lock.
+
+A workspace holds ``config.toml`` and the folders that ``gex init`` makes:
+``files``, ``results``, ``databases``, ``reports`` and ``logs``. Each
+property of :class:`Workspace` names one of them; ``pipeline.Layout`` names
+the files inside them. Nothing is read or written until a method is called.
+
+Where it sits in a run: every command of ``gex`` makes a :class:`Workspace`
+of the folder it is given (:mod:`geotech_extract.cli`). ``gex init`` calls
+:meth:`Workspace.create`, and every step of a build holds
+:meth:`Workspace.lock` while it runs (``cli._run_step``).
+
+Be careful: three locks keep commands apart, and this module holds only the
+first. The workspace's ``.lock`` lets one step of a build run in a workspace
+at a time. The sync's lock, ``state/lock`` in the folder of the source
+(``sync.layout.SourceLayout.lock``), is held shared by ``gex index`` and
+``gex extract`` while they read the mirror or its catalog, and alone by
+``gex sync run`` and ``gex sync verify``. The lock of the registry of ids,
+the file beside the registry with the suffix ``.lock``
+(``registry_place.registry_lock``), is held alone by ``gex build-db`` and
+``gex restore-registry``. ``tests/test_workspace.py`` tests the workspace's
+lock.
+"""
 
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -39,7 +61,13 @@ class Workspace:
 
     @property
     def files_dir(self) -> Path:
-        """The directory of downloaded source files.
+        """The workspace's own folder of source files, one folder for each record.
+
+        It is read only where the configuration sets neither
+        ``source.files_dir`` nor ``source.root``
+        (``source_places.source_files_dir``). With ``source.root`` set, the
+        files are read from the sync's mirror, and the folder that
+        ``gex init`` makes here stays empty.
 
         Returns
         -------
@@ -50,7 +78,11 @@ class Workspace:
 
     @property
     def results_dir(self) -> Path:
-        """The directory of cached extraction results.
+        """The folder of the results of ``gex index`` and ``gex extract``.
+
+        It holds the record index, the results of each stage and their
+        statements. ``gex build-db`` builds the databases from them, so they
+        are kept: they are not a cache.
 
         Returns
         -------
@@ -72,7 +104,10 @@ class Workspace:
 
     @property
     def reports_dir(self) -> Path:
-        """The directory of run reports.
+        """The folder of the reports of curation and of the summary.
+
+        ``gex curate`` writes its reports into ``reports/curation``, and
+        ``gex summary`` writes ``reports/record_summary.csv``.
 
         Returns
         -------
