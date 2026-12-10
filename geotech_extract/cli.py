@@ -371,6 +371,12 @@ def _run_step(
 ) -> None:
     """Run one pipeline step on a workspace, holding the workspace's lock.
 
+    Every command of a build runs its step here: this function reads the
+    configuration, holds the locks, calls the step, and turns a refusal into
+    one line ``Error: ...``. A command whose step takes options of its own
+    binds them with ``functools.partial``, so that every step is called the
+    same way.
+
     Parameters
     ----------
     workspace : Path
@@ -409,6 +415,15 @@ def _run_step(
     target = Workspace(workspace)
     try:
         config = load_config(target.config_path)
+        # gex extract reads a sync's mirror, and gex index its catalog: each
+        # holds that sync's lock, shared, so that no gex sync command moves
+        # the files under it. A lock that cannot be made or opened ends the
+        # command with one line (cannot_hold=_fail). The other steps hold no
+        # lock of a sync: gex build-db, curate, combine and the rest read the
+        # results of the workspace, not the mirror, and the statements of
+        # those results say which state of the source they were made from.
+        # gex build-db and gex restore-registry hold the lock of the registry
+        # of ids themselves (registry_place.holding_the_registry).
         sync_locks: contextlib.AbstractContextManager[None]
         if reads_source:
             sync_locks = reading.holding_the_mirrors_read(
