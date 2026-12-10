@@ -16,10 +16,10 @@ the loaders of ``db/``, curation, :mod:`geotech_extract.read` and
 from it.
 
 Be careful: the descriptions and meanings in this file look like comments,
-but they are data. Every description of a table or a column is stored in
-the table ``data_dictionary`` of every database, and every meaning of a
-word in the table ``vocabulary``. So a change of one word here changes what
-every new database holds: it needs a CHANGELOG entry and the proof that
+but they are data. Every description of a column is stored in the table
+``data_dictionary`` of every database, and every meaning of a word in the
+table ``vocabulary``. The description of a table is not stored. So a change
+of one word here changes what every new database holds: it needs a CHANGELOG entry and the proof that
 AGENTS.md (rule 8) asks for. A change of a table or a column (a name, a
 type, one added or taken away) is also a new version of the shape: raise
 ``SCHEMA_VERSION`` in :mod:`geotech_extract.db.schema`. The order of

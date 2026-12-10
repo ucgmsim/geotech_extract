@@ -29,7 +29,10 @@ of ``as_extracted.db`` is written, look here:
 - ``finding``, ``value_source``: :func:`geotech_extract.db.findings.load_cpt`,
   then ``load_borehole``, then ``load_dilatometer``;
 - ``retired_id``: here, from the registry (``Registry.retired``);
-- ``id_registry``: a copy of the registry of ids (``Registry.copy_into``).
+- ``id_registry``: a copy of the registry of ids (``Registry.copy_into``);
+- ``curation_run``, ``merged_record``, ``merged_test``, ``rejected_test``,
+  ``rejected_record``, ``emptied_channel``: empty here; curation fills these
+  six in ``curated.db`` (:func:`geotech_extract.curate.write.write`).
 
 You would change this file to add a kind of test or a new result file to
 the build. Be careful: the order of the loaders sets the numbers of the
@@ -228,8 +231,8 @@ def records_with_data(inputs: Inputs) -> set[int]:
 
 
 # One in twenty. The limit was set by hand in commit 59673cd (26 November
-# 2026), because so many readings gone at once mean results that are not
-# whole, or a changed key of the readings. No study of the share is
+# 2026): when so many readings go at once, the results are likely
+# incomplete, or the key of the readings changed. No study of the share is
 # recorded. The README and the glossary (*mass retirement*) state it.
 MOST_RETIRED_SHARE = 0.05
 """The share of the ids of a kind that one build may retire unasked."""
