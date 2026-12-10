@@ -6,12 +6,14 @@ its own files, must be the same in each run: the text of each cell, and the
 bytes of each file. A run over fewer records must write every file of many
 records that the whole run writes, with the same header.
 
-The workspace is the practice workspace and four more boreholes. Two have
+The workspace is the practice workspace and five more boreholes. Two have
 investigations named ``01`` and ``1.50``: names that pandas would read as
-numbers in an index of their rows alone. One has SPTs by increment, which
-give rows of ``spt/ags_spt_increments.csv``; one has water readings, one of
-them with no depth (``dry``). Records 7 and 8 are dilatometer tests: the
-table of 7 reports whole numbers where 8 reports nothing.
+numbers in an index of their rows alone. Two have SPTs by increment, which
+give rows of ``spt/ags_spt_increments.csv``: the one has a main drive
+stopped short, the other a whole one, so that a fault that makes the file's
+columns depend on all its rows is seen; one has water readings, one of them
+with no depth (``dry``). Records 7 and 8 are dilatometer tests: the table of
+7 reports whole numbers where 8 reports nothing.
 
 Left out: the record index (the input of a run), the statements (a run of
 fewer records writes none here), and the two files of no record: the cells
@@ -44,16 +46,19 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 LEADING_ZERO, LOOKS_DECIMAL, BY_INCREMENT, WATER = 10, 11, 12, 13
+WHOLE_INCREMENTS = 14
 RECORDS = {
     **synthetic_workspace.PRACTICE_RECORDS,
     LEADING_ZERO: ("BH", "Rotary Cored borehole", "01", INSIDE),
     LOOKS_DECIMAL: ("BH", "Rotary Cored borehole", "1.50", INSIDE),
     BY_INCREMENT: ("BH", "Rotary Cored borehole", "Site C [BH01]", INSIDE),
     WATER: ("BH", "Rotary Cored borehole", "Site D [BH01]", INSIDE),
+    WHOLE_INCREMENTS: ("BH", "Rotary Cored borehole", "Site E [BH01]", INSIDE),
 }
 """The records of the workspace: the practice records; two boreholes whose
-AGS files name their boreholes as the index names the investigation; one
-with SPTs by increment; and one with water readings."""
+AGS files name their boreholes as the index names the investigation; two
+with SPTs by increment, the second with one whole main drive alone; and one
+with water readings."""
 
 
 def _extract(workspace: Workspace, records: list[int], folder: Path) -> None:
@@ -143,6 +148,12 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
     borehole_files.write_water_ags(
         workspace.files_dir / str(WATER) / f"Borehole_{WATER}.ags"
     )
+    borehole_files.write_spt_ags(
+        workspace.files_dir
+        / str(WHOLE_INCREMENTS)
+        / f"Borehole_{WHOLE_INCREMENTS}.ags",
+        [("1.50", "", "", "", "", "2", "2", "3", "4", "4", "5", *("75",) * 6)],
+    )
     runner = CliRunner()
     for arguments in (["index", "--new-location-assignments"], ["extract"]):
         result = runner.invoke(app, [arguments[0], str(workspace.root), *arguments[1:]])
@@ -188,7 +199,8 @@ def test_the_workspace_reaches_the_cases_it_is_made_for(runs: SimpleNamespace) -
     }
     increments = "spt/ags_spt_increments.csv"
     assert {record for record, files in whole.of.items() if increments in files} == {
-        BY_INCREMENT
+        BY_INCREMENT,
+        WHOLE_INCREMENTS,
     }
     water = "spt/ags_groundwater_readings.csv"
     columns = whole.headers[water]
