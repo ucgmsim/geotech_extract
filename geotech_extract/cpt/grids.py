@@ -579,30 +579,32 @@ def _table_of_pairs(
 
     pairs = grid if apart is None else apart
     names_by_row = [names_of(row) for row in pairs]
-    counted = Counter(names for names in names_by_row if len(names) >= _FEWEST_PAIRS)
+    counted = Counter(
+        pair_names for pair_names in names_by_row if len(pair_names) >= _FEWEST_PAIRS
+    )
     if not counted:
         return None
-    names, rows = counted.most_common(1)[0]
-    if rows < _FEWEST_ROWS_OF_PAIRS:
+    pair_names, row_count = counted.most_common(1)[0]
+    if row_count < _FEWEST_ROWS_OF_PAIRS:
         return None
     header = [
         f"{name} ({_UNITS_OF_THE_PAIRS[name]})" if name in _UNITS_OF_THE_PAIRS else name
-        for name in names
+        for name in pair_names
     ]
     table: list[list[Any]] = []
     header_row = None
     for row, of_pairs, found in zip(grid, pairs, names_by_row, strict=True):
         # A row with more pairs than the others is a row of the table too.
-        if found[: len(names)] != names:
+        if found[: len(pair_names)] != pair_names:
             table.append(row)
             continue
         if header_row is None:
             header_row = len(table)
             table.append(header)
-        table.append([of_pairs[2 * place + 1] for place in range(len(names))])
+        table.append([of_pairs[2 * place + 1] for place in range(len(pair_names))])
     if header_row is None:
         return None
-    return table, header_row, len(names)
+    return table, header_row, len(pair_names)
 
 
 def _rows_and_numbers_of_a_table(grid: list[list[Any]]) -> tuple[int, int]:
