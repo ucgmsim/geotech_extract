@@ -545,15 +545,16 @@ again.
 
 #### `cannot be stored`
 
-For example `record <n>: the listed name <name> cannot be stored`, or
-`file <id> cannot be stored: its name <name> is taken`.
+For example
+`record <n>: file <id> cannot be stored: both its cleaned name and ...`, or
+`record <n>: file <id> cannot be stored: its name <name> is taken`.
 
-Usual cause: NZGD lists a file whose name the sync cannot keep: it is too
-long, or the rule for names leaves too little of it.
+Usual cause: two files of one record whose names, once cleaned, are the
+same even with their ids.
 
 What to do: change nothing in the store or the mirror. Keep `report.txt`
 and `run.log`. The sync cannot go on until its code keeps such a name.
-The rule for names is in `geotech_extract/sync/names.py::cleaned`. Start
+The rule for names is in `geotech_extract/sync/names.py::stored_names`. Start
 with the text at the top of that file.
 
 ### Two stops end the run instead
@@ -646,6 +647,17 @@ What to do:
    `geotech_extract/sync/apply_run.py::_Call.engines`.
 4. When the folder of that record is as the message asks, run
    `gex sync run "$SYNC"`.
+
+#### `record <n> is refused (<why>), and cannot be held back`
+
+The message goes on `its moves have begun`, and ends
+`a person must mend its folder before the run can go on`.
+
+Usual cause: the run stopped while it moved the files of that record, and
+the record is now refused. `<why>` says why.
+
+What to do: as for the heading before this one. The stop is made in
+`geotech_extract/sync/apply_run.py::_Call.hold_back`.
 
 #### `the file at <path> is not the file fetched for action <n>`
 
