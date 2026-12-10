@@ -1764,10 +1764,13 @@ def test_a_command_that_reads_the_mirror_is_a_reader_and_a_dead_one_is_not(
     # A reader killed: its note stays, and is passed over.
     with _held_shared(lock, f"gex index {workspace.root}") as dead:
         dead.kill()
-    assert list(locks._notes_folder(lock).glob("*.json"))
+    (dead_note,) = locks._notes_folder(lock).glob("*.json")
+    left = dead_note.read_bytes()
 
     with _held_shared(lock, f"gex extract {workspace.root}") as reader:
         found = _read(workspace, config)
+        # Status writes nothing: the dead reader's note stays where it is.
+        assert dead_note.read_bytes() == left
         # A gex sync run given now is refused, as the line says.
         clock = FakeTime(NOW + HOUR)
         with pytest.raises(LockHeldError):
