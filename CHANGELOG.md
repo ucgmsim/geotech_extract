@@ -19,7 +19,12 @@ Changes that alter what the package produces or how it is used.
   registry of its own takes it too. The progress bar of each stage of
   `gex extract` begins with the name of its stage (`cpt`, `spt (AGS
   files)`, `spt (PDF logs)`, `velocity`, `dilatometer`), so that the last
-  lines of a log say which stage is running.
+  lines of a log say which stage is running. The refusal of a build where
+  no registry of ids is (`no registry of ids is at <path>`) no longer says
+  to put the registry of the last build there, which invites a copy of an
+  older registry: unless the build is the first with that registry, it
+  says to stop and tell the person who looks after the data, and names the
+  section "The registry of ids is missing" of the run recipe.
 - `gex build-db` and `gex restore-registry` refuse at once, before any
   work, in one line, a registry of ids that this account cannot write: the
   registry, its folder, its lock or the folder of its lock's notes, of

@@ -724,11 +724,14 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     assert refused.output.startswith(
         f"Error: no registry of ids is at {workspace.root / 'state' / 'id_registry.db'}:"
     )
-    # Where the registry of the last build is to be found, wherever it was kept.
+    # It asks for no copy of a registry: it says to stop, and where to read.
     assert (
-        "(its file id_registry.db, in the state/ folder of its workspace or of the "
-        "source under source.root, or one made again from its as_extracted.db)"
-    ) in refused.output
+        "Unless this is the first build that gives ids with this registry, stop "
+        "and tell the person who looks after the data: the registry is lost, or "
+        "the configuration names the wrong place (read The registry of ids is "
+        "missing, in docs/tasks/run-a-sync-and-a-build.md)"
+    ) in " ".join(refused.output.split())
+    assert "Put the registry" not in refused.output
     assert "gex build-db --first-build" in refused.output
     assert "Traceback" not in refused.output
     # Nor can anything later run before it.

@@ -334,11 +334,11 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
             raise NoRegistryYetError(
                 f"no registry of ids is at {registry_path}: a build would number "
                 "every record and reading afresh, and the ids of every earlier "
-                "database would mean something else. Put the registry of the "
-                "last build there (its file id_registry.db, in the state/ "
-                "folder of its workspace or of the source under source.root, "
-                "or one made again from its as_extracted.db), or say that this "
-                "is the first build"
+                "database would mean something else. Unless this is the first "
+                "build that gives ids with this registry, stop and tell the "
+                "person who looks after the data: the registry is lost, or the "
+                "configuration names the wrong place (read The registry of ids "
+                "is missing, in docs/tasks/run-a-sync-and-a-build.md)"
             )
     elif first_build:
         raise RegistryError(
