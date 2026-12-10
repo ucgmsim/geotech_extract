@@ -1359,6 +1359,23 @@ def test_a_recipe_of_the_sync_practises_it_with_the_practice_command(
         assert set(PRACTICE_STATES) <= named
 
 
+NEVER_COPY_OR_DELETE_THE_MARKER = (
+    "Never delete the file practice-folder.txt, and never copy it into another"
+    " folder: it is the only thing that keeps gex sync from asking NZGD for this"
+    " folder, and a copy makes another folder look like one for practice."
+)
+"""What the pages say of the marker of a practice data folder."""
+
+
+@pytest.mark.parametrize(
+    "page",
+    [RECOVER_RECIPE, ROOT / "docs" / "glossary.md"],
+    ids=lambda page: page.name,
+)
+def test_a_page_says_never_to_copy_or_delete_the_marker_and_why(page: Path) -> None:
+    assert NEVER_COPY_OR_DELETE_THE_MARKER in " ".join(_prose(page).split())
+
+
 def _line_pattern(shown: str) -> re.Pattern:
     """Give the pattern of a line that a page shows: ``...`` in it stands for any text."""
     return re.compile(

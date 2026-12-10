@@ -1185,7 +1185,10 @@ the tests. The data folder holds the file practice-folder.txt, beside
 it: they are refused there, and python -m tests.sync.practice run gives
 their runs against the made-up NZGD. Its files are made-up bytes, which
 no step of a build can read. To practise a build, use the
-[practice workspace](#practice-workspace).
+[practice workspace](#practice-workspace). Never delete the file
+practice-folder.txt, and never copy it into another folder: it is the
+only thing that keeps gex sync from asking NZGD for this folder, and a
+copy makes another folder look like one for practice.
 
 Also written as: practice sync (the folder that the command makes, with
 its workspace and its data folder); `practice` in the output of

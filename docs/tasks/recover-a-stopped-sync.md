@@ -125,6 +125,12 @@ gex sync run "$SYNC"
 Error: .../nzgd is a practice data folder (it holds practice-folder.txt): gex sync never reads NZGD_API_KEY for it, so nothing is asked of NZGD. Practise this step with the practice command, from the repository: python -m tests.sync.practice run <the practice folder>. Nothing was asked, and no run was changed
 ```
 
+The file practice-folder.txt in the practice data folder marks it as one
+for practice. Never delete the file practice-folder.txt, and never copy it
+into another folder: it is the only thing that keeps gex sync from asking
+NZGD for this folder, and a copy makes another folder look like one for
+practice.
+
 So where this page gives `gex sync run "$SYNC"` with the network and the
 key, give the practice command in its place, in the folder of the
 repository. It runs the sync against the made-up NZGD, and takes
@@ -527,8 +533,9 @@ What to do: to practise the step, give the practice command in its place,
 in the folder of the repository, as [Practise first](#practise-first)
 shows. If you meant the real sync, set `SYNC` to its workspace: the first
 line of `gex sync status "$SYNC"` names its data folder. Never delete
-practice-folder.txt from a practice sync, and never copy it into a real
-one.
+the file practice-folder.txt, and never copy it into another folder: it is
+the only thing that keeps gex sync from asking NZGD for this folder, and a
+copy makes another folder look like one for practice.
 
 #### `knows only the source 'nzgd'`
 
@@ -1025,11 +1032,17 @@ and no key: python -m tests.sync.practice run, as
 
 The outputs below are those of a made-up sync folder of the package's
 tests (`tests/sync/states.py`), its root shown as `/srv/geotech_data`.
-To play this example, make a practice sync in that state, as
-[Practise first](#practise-first) shows, with the state stopped-at-plan:
+To play this example, you need a practice sync in the state
+stopped-at-plan. If you made this state in Practise first, go on with that
+folder: you need not make it again. Otherwise make it now, as
+[Practise first](#practise-first) shows. If the folder gex-practice-sync is
+there from another try, the command refuses: give another name in the
+three lines, or delete your own practice folder first.
 
 ```bash
 python -m tests.sync.practice make ~/gex-practice-sync --state stopped-at-plan
+PRACTICE_SYNC=~/gex-practice-sync
+SYNC=~/gex-practice-sync/workspace
 ```
 
 Then follow the steps below. In steps 5 and 6, give

@@ -919,11 +919,23 @@ def test_section_5_of_the_recover_recipe_is_what_the_practice_sync_prints(
     """
     blocks = _blocks_of_section_5()
     play, stop, types, mended, state, abandon, abandoned, *runs = blocks
-    ((_, made),) = _command_lines(play)
+    (_, made), *given = _command_lines(play)
     assert _practice_words(made) == (
         practice.__name__,
         ["make", "~/gex-practice-sync", "--state", "stopped-at-plan"],
     )
+    # The names that the steps below use, as Practise first gives them.
+    assert [command for _, command in given] == [
+        "PRACTICE_SYNC=~/gex-practice-sync",
+        "SYNC=~/gex-practice-sync/workspace",
+    ]
+    before_the_make = " ".join(
+        _prose(RECOVER_RECIPE).split("\n")[: play.line - 1][-12:]
+    ).split()
+    assert (
+        "If you made this state in Practise first, go on with that folder: you need"
+        " not make it again."
+    ) in " ".join(before_the_make)
     assert [block.language for block in (stop, types, state, abandoned)] == ["text"] * 4
     assert (mended.language, abandon.language) == ("toml", "bash")
     assert [block.text for block in runs] == [
