@@ -834,8 +834,9 @@ files has no table to read. The others need a change of the code.
 
 Many reasons hold a number or a name, so a search of the code for the
 whole reason finds nothing. Search for these words instead. Each line
-gives words of a reason, as the code writes them, and the function that
-gives the reason:
+gives words of a reason, as the code writes them, and a function that
+gives it. Two reasons are given by two functions, and have a line for each.
+The table holds every reason that the code writes out:
 
 | Words of the reason | The function that gives it |
 | --- | --- |
@@ -843,8 +844,10 @@ gives the reason:
 | `the header names no` | `geotech_extract/cpt/tables.py::_table_under` |
 | `no rows of numbers under the header` | `geotech_extract/cpt/tables.py::_table_under` |
 | `two rows of names over the table give the` | `geotech_extract/cpt/tables.py::other_columns` |
+| `two rows of names over the table give the` | `geotech_extract/cpt/grids.py::in_the_units_its_values_bear_out` |
 | `the column of the` | `geotech_extract/cpt/tables.py::_chosen_columns` |
 | `the depths do not change from row to row` | `geotech_extract/cpt/tables.py::_chosen_columns` |
+| `the depths do not change from row to row` | `geotech_extract/cpt/trace.py::_too_little` |
 | `have not been seen together in a header` | `geotech_extract/cpt/tables.py::_chosen_columns` |
 | `no row holds a cone resistance or a sleeve friction` | `geotech_extract/cpt/trace.py::read_trace` |
 | `the depths start again and again` | `geotech_extract/cpt/trace.py::_one_sounding_in_order` |
@@ -853,6 +856,20 @@ gives the reason:
 | `holds too few numbers once the placeholders are taken out` | `geotech_extract/cpt/trace.py::_too_little` |
 | `have one name once hyphens are underscores` | `geotech_extract/cpt/grids.py::_one_name` |
 | `own header gives the sleeve friction` | `geotech_extract/cpt/grids.py::_why_neither_unit` |
+| `AGS file contains duplicate headers` | `geotech_extract/cpt/grids.py::_ags_grid` |
+| `no data tables found in the AGS file` | `geotech_extract/cpt/grids.py::_ags_grid` |
+| `AGS file is missing the required SCPT table` | `geotech_extract/cpt/grids.py::_ags_grid` |
+| `AGS file is missing` | `geotech_extract/cpt/grids.py::_ags_grid` |
+| `the SCPT table of the AGS file has no rows` | `geotech_extract/cpt/grids.py::_ags_grid` |
+| `the SCPT table holds the rows of` | `geotech_extract/cpt/grids.py::_ags_grid` |
+| `no files in the record directory` | `geotech_extract/cpt/record.py::read_record` |
+| `no data files` | `geotech_extract/cpt/record.py::read_record` |
+| `another file of the record gives a trace` | `geotech_extract/cpt/record.py::read_record` |
+
+The last is not a failure: the report gives it to an AGS file that was not
+read, with the outcome `not used`. A record listed under
+`known_special_cases` in `geotech_extract/resources/defaults.toml` gives
+the category and the words listed there.
 
 A file that cannot be read gives the words of its error, with a category
 such as `unreadable_file`: see `geotech_extract/cpt/grids.py::read_sheets`.

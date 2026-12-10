@@ -1127,6 +1127,50 @@ COLUMN_RECIPE = ROOT / "docs" / "tasks" / "add-a-column-name-or-layout.md"
 # A line of the table of reasons of the column recipe: the words of a reason,
 # then the function that gives it.
 _REASON_ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+\.py)::(\w+)` \|$", re.MULTILINE)
+# The files of the CPT stage whose code writes the reasons that it stores.
+_REASON_FILES = ("tables.py", "trace.py", "grids.py", "record.py")
+
+
+def _texts_named_in(function: ast.AST, module: object) -> list[str]:
+    """Give the constants of a module, of text or of texts, that a function names.
+
+    ``NO_NAMES`` is one text; ``_NO_FILES`` is a category with its words.
+    """
+    texts = []
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Name):
+            continue
+        value = getattr(module, node.id, None)
+        if isinstance(value, str):
+            texts.append(value)
+        elif isinstance(value, tuple) and all(isinstance(item, str) for item in value):
+            texts.extend(value)
+    return texts
+
+
+def _texts_of(file: Path, function: ast.FunctionDef) -> list[str]:
+    """Give the texts in which a function may write the words of a reason.
+
+    The text of its code, the constants of text that it names, and the same
+    of each function that it calls by name: ``other_columns`` writes the
+    reason that ``in_the_units_its_values_bear_out`` gives.
+    """
+    module = importlib.import_module(
+        file.relative_to(ROOT).with_suffix("").as_posix().replace("/", ".")
+    )
+    texts = [
+        ast.get_source_segment(file.read_text(), function) or "",
+        *_texts_named_in(function, module),
+    ]
+    for node in ast.walk(function):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+            continue
+        called = getattr(module, node.func.id, None)
+        if inspect.isfunction(called):
+            source = textwrap.dedent(inspect.getsource(called))
+            texts.append(source)
+            texts.extend(_texts_named_in(ast.parse(source), inspect.getmodule(called)))
+    return texts
 
 
 def test_the_words_of_each_reason_of_the_column_recipe_are_in_its_function() -> None:
@@ -1134,8 +1178,8 @@ def test_the_words_of_each_reason_of_the_column_recipe_are_in_its_function() -> 
 
     The words that the page gives for a reason stand in the function that
     the page names: in the text of its code (as the fixed part of an
-    f-string), or in a constant of text that the function uses
-    (``NO_NAMES``).
+    f-string), in a constant of text that the function uses (``NO_NAMES``),
+    or in a function that it calls.
     """
     rows = _REASON_ROW.findall(COLUMN_RECIPE.read_text())
     assert len(rows) >= 10, "the table of reasons of the column recipe is not found"
@@ -1146,17 +1190,162 @@ def test_the_words_of_each_reason_of_the_column_recipe_are_in_its_function() -> 
         if not isinstance(found, ast.FunctionDef):
             problems.append(f"{path}::{name}: no such function")
             continue
-        source = ast.get_source_segment(file.read_text(), found) or ""
-        module = importlib.import_module(path.removesuffix(".py").replace("/", "."))
-        constants = [
-            getattr(module, node.id)
-            for node in ast.walk(found)
-            if isinstance(node, ast.Name)
-            and isinstance(getattr(module, node.id, None), str)
-        ]
-        if words not in source and not any(words in text for text in constants):
+        if not any(words in text for text in _texts_of(file, found)):
             problems.append(f"{path}::{name}: {words!r} is not in its code")
     assert not problems, "\n".join(problems)
+
+
+def _returns_text(function: ast.FunctionDef) -> bool:
+    """Say whether a function may return a text, by the type it is marked to return.
+
+    ``str``, ``str | None`` and ``Trace | str`` are; ``tuple[str, str]`` is not.
+    """
+    members: list[ast.expr] = []
+    waiting = [] if function.returns is None else [function.returns]
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, ast.BinOp):
+            waiting += [node.left, node.right]
+        else:
+            members.append(node)
+    return any(
+        isinstance(member, ast.Name) and member.id == "str" for member in members
+    )
+
+
+def _ways_of_writing(
+    expression: ast.expr, function: ast.FunctionDef, module: object
+) -> list[list[str]]:
+    """Give the fixed parts of each text that an expression of a function may be.
+
+    Each item is one way of making the text: the parts that the code writes
+    out (a text, the fixed parts of an f-string, a constant of text of the
+    module, a text joined to another with +). A name is followed to each
+    value that the function gives it, but not to a value made from the name
+    itself. What cannot be followed has no part.
+    """
+    if isinstance(expression, ast.Constant) and isinstance(expression.value, str):
+        return [[expression.value]]
+    if isinstance(expression, ast.JoinedStr):
+        parts = [
+            part.value for part in expression.values if isinstance(part, ast.Constant)
+        ]
+        return [[str(part) for part in parts]]
+    if isinstance(expression, ast.Name):
+        value = getattr(module, expression.id, None)
+        if isinstance(value, str):
+            return [[value]]
+        given = [
+            node.value
+            for node in ast.walk(function)
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == expression.id
+                for target in node.targets
+            )
+            and not any(
+                isinstance(used, ast.Name) and used.id == expression.id
+                for used in ast.walk(node.value)
+            )
+        ]
+        ways = [
+            way for value in given for way in _ways_of_writing(value, function, module)
+        ]
+        return ways or [[]]
+    if isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Add):
+        return [
+            left + right
+            for left in _ways_of_writing(expression.left, function, module)
+            for right in _ways_of_writing(expression.right, function, module)
+        ]
+    if isinstance(expression, ast.BoolOp):
+        return [
+            way
+            for value in expression.values
+            for way in _ways_of_writing(value, function, module)
+        ]
+    if (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Attribute)
+        and expression.func.attr == "format"
+    ):
+        return _ways_of_writing(expression.func.value, function, module)
+    return [[]]
+
+
+def _reasons_written_in_the_cpt_stage() -> list[tuple[str, list[str]]]:
+    """Give each reason that the code of the CPT stage writes out, with where.
+
+    A reason is taken where the code gives one: a category of a failure with
+    its words (``_NO_FILES``), the first value of ``NoTable``, the words of
+    ``NotReadError``, a value given as ``reason=``, and what a function marked
+    to return a text returns. Each reason is given as the fixed parts of its
+    text. A reason with no letter in its fixed parts, such as the words of an
+    error that a reader raised, is left out: the page says where those come
+    from.
+    """
+    found = []
+    for file_name in _REASON_FILES:
+        path = ROOT / "geotech_extract" / "cpt" / file_name
+        module = importlib.import_module(f"geotech_extract.cpt.{path.stem}")
+        tree = ast.parse(path.read_text())
+        for node in tree.body:
+            if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Tuple)):
+                continue
+            items = [
+                item.value
+                for item in node.value.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            ]
+            if len(items) == len(node.value.elts) == 2 and re.fullmatch(
+                r"[a-z_]+", str(items[0])
+            ):
+                where = f"{file_name}::{ast.unparse(node.targets[0])}"
+                found.append((where, [str(items[1])]))
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            given: list[ast.expr] = []
+            if _returns_text(function):
+                given += [
+                    node.value
+                    for node in ast.walk(function)
+                    if isinstance(node, ast.Return) and node.value is not None
+                ]
+            for call in ast.walk(function):
+                if not isinstance(call, ast.Call):
+                    continue
+                called = ast.unparse(call.func)
+                if called == "NoTable" and call.args:
+                    given.append(call.args[0])
+                if called == "NotReadError" and len(call.args) > 1:
+                    given.append(call.args[1])
+                given += [word.value for word in call.keywords if word.arg == "reason"]
+            for expression in given:
+                for parts in _ways_of_writing(expression, function, module):
+                    if any(re.search("[a-z]", part) for part in parts):
+                        found.append((f"{file_name}::{function.name}", parts))
+    return found
+
+
+def test_the_table_of_reasons_of_the_column_recipe_holds_every_reason() -> None:
+    """Each reason that the code of the CPT stage writes out has a line of the table.
+
+    A line holds the reason if its words stand in one fixed part of the
+    reason's text. A reason added to the code without a line makes this
+    test fail.
+    """
+    rows = _REASON_ROW.findall(COLUMN_RECIPE.read_text())
+    written = _reasons_written_in_the_cpt_stage()
+    assert len(written) >= 15, "the reasons of the code are not found"
+    missing = sorted(
+        {
+            f"{where}: {' ... '.join(parts)!r}"
+            for where, parts in written
+            if not any(words in part for words, _, _ in rows for part in parts)
+        }
+    )
+    assert not missing, "no line of the table of reasons for:\n" + "\n".join(missing)
 
 
 def test_changing_the_code_shows_excerpts_of_the_code() -> None:
