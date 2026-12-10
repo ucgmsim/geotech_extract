@@ -73,8 +73,8 @@ def load_ags_tables(
     `AGS4.AGS4_to_dataframe` implementation first.
     If that returns empty results (common when GROUP headers are missing) or
     raises an error, a more tolerant parser is used that can handle AGS-like
-    files that omit the ``GROUP``/``HEADING`` rows, such as
-    ``Borehole_127920_AGS01.ags``. That parser reads the files of AGS 3,
+    files that omit the ``GROUP``/``HEADING`` rows, such as the AGS file of
+    record 127920. That parser reads the files of AGS 3,
     whose continuation lines (``<CONT>``) it joins to the row of data each
     continues: a cell of such a line is added, as written, to the end of the
     cell of the same heading in that row. A continuation line below no row
