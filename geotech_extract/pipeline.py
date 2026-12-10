@@ -1784,6 +1784,12 @@ def _refuse_stages_of_other_sources(
     they are refused before any cause that extracting some stages again
     cures.
 
+    Each stage is checked against the index first. Then the stages are
+    checked against each other twice: by the syncs they read, their
+    folders alone; then by the whole source, with the run of each sync.
+    Stages that read the same syncs, but before and after a run of the
+    sync ended, pass the first check and are refused by the second.
+
     Parameters
     ----------
     of_the_index : Mapping[str, Any]
@@ -2203,6 +2209,10 @@ def _assemble_as_extracted(
     from geotech_extract.inputs import InputError
 
     layout = Layout(workspace)
+    # The order of the excepts below matters: RegistryDisagreesError is a
+    # RegistryError, and MassRetirementError a BuildError, so each comes
+    # before the one it is a kind of, which would word it otherwise (a mass
+    # retirement would not name the option that lets it through).
     try:
         # A registry of 0 bytes may be one that another command, holding the
         # lock, is beginning: it is judged only under the lock, when the
@@ -2327,9 +2337,9 @@ def build_databases(
         Whether this is the first build that gives ids with the registry of
         ids that the configuration names (at the place
         :func:`~geotech_extract.source_places.id_registry` names): no registry
-        is there yet, and this build begins it. Every later build needs that
-        registry, and is refused without it: it would give every record and
-        reading another id.
+        was ever made for these data, and this build begins it. Every later
+        build needs that registry, and is refused without it: it would give
+        every record and reading another id.
         Every build, a first one or not, is refused while the workspace's own
         registry (``state/id_registry.db``) is there and another is in use: the
         ids of the one would be passed by for those of the other.
@@ -2342,24 +2352,19 @@ def build_databases(
     Raises
     ------
     PipelineError
-        If an extraction result the database needs is missing (for the
-        results of the dilatometer stage, which an earlier version of the
-        extraction did not write, the error names the kind to extract), or
-        the borehole stage did not end; if the results were not made
-        together, as their statements say (:func:`_made_together`: the
-        words name what is owed); in either case no database is begun and
-        nothing is written. If the build
-        cannot number its readings as the builds before it did (there is
-        no registry of ids and this is not said to be the first build, a
-        registry is there and it is, the workspace's own is there and
-        another is in use, or the registry is behind the database or
-        disagrees with it, which names no command); if the
-        build would retire more ids than is allowed; or if the database
-        that was built does not hold to its shape; or if a result is one
-        that a build cannot use (written by an earlier version of the
-        extraction, or of a record that the index does not hold); or if
-        the lock of the registry cannot be made or opened. The databases
-        and the registry that were there stay.
+        Each part says when, in its own Raises:
+
+        - a result is missing (:func:`_require_the_results`), or the
+          results were not made together (:func:`_made_together`): no
+          database is begun, and nothing is written;
+        - the workspace's own registry is there and another is in use, or
+          this account cannot write the registry
+          (:func:`~geotech_extract.registry_place.checked_registry`);
+        - the registry or the assembly refuses the build, a result is one
+          that a build cannot use, or the lock of the registry cannot be
+          made or opened (:func:`_assemble_as_extracted`).
+
+        The databases and the registry that were there stay.
     ConfigError
         If ``context.models`` is not a table, or names a raster that is
         not there, or the place of the registry cannot be found or holds a

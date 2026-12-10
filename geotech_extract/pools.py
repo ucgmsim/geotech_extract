@@ -135,10 +135,11 @@ def imap_with_progress[T, R](
     Yields
     ------
     Iterator[R]
-        The results, in the order of the items, under a ``tqdm`` bar. The workers are started when the block begins, but no
-        item is handed to them, and no bar is shown, before the first result
-        is asked for: what the block opens before then (the files a stage
-        writes) is open before any worker runs. The pool is that of
+        The results, in the order of the items, under a ``tqdm`` bar. The
+        workers are started when the block begins, but no item is handed to
+        them, and no bar is shown, before the first result is asked for:
+        what the block opens before then (the files a stage writes) is open
+        before any worker runs. The pool is that of
         :func:`worker_pool`: when the block ends without an error its
         workers are waited for, also if not every result was taken; when it
         fails, by the error of a worker or of the block, they are terminated
