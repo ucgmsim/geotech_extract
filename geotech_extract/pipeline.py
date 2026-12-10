@@ -1949,18 +1949,16 @@ def _refuse_owed(owed: Sequence[_Owed]) -> None:
     PipelineError
         If anything is owed.
     """
-    if owed:
-        command = _extract_command([kind for each in owed for kind in each.kinds])
-        first, *others = owed
-        raise PipelineError(
-            f"{first.before}{command}{first.after}"
-            + (
-                ". The same command extracts again "
-                + "; and ".join(each.clause for each in others)
-                if others
-                else ""
-            )
+    if not owed:
+        return
+    command = _extract_command([kind for each in owed for kind in each.kinds])
+    first, *others = owed
+    words = f"{first.before}{command}{first.after}"
+    if others:
+        words += ". The same command extracts again " + "; and ".join(
+            each.clause for each in others
         )
+    raise PipelineError(words)
 
 
 def _made_together(
