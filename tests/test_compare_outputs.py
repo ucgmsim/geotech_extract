@@ -1962,6 +1962,43 @@ def test_a_database_cut_short_is_refused(
         shutil.copyfile(before, after)
 
 
+def test_a_journal_beside_a_database_cut_short_is_said_before_the_cut(
+    tmp_path: Path,
+) -> None:
+    """A database that a command writes now can look cut short: the journal is said.
+
+    While a command writes a database in the mode of a rollback journal, its
+    header can already name pages that are not yet written. Such a state
+    could not be made on made-up data at will: a writer cut off before its
+    commit leaves the header as it was, and a file longer than its pages.
+    So both faults are made by hand, and the words must be those of the
+    journal, which tell the person to wait.
+    """
+    statements = [
+        "CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT)",
+        (
+            "WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n"
+            " WHERE k < 100) INSERT INTO t SELECT k, printf('%.500c', 'x') FROM n"
+        ),
+    ]
+    before = _made_up_database(tmp_path / "a.db", statements)
+    after = _made_up_database(tmp_path / "b.db", statements)
+    (size,) = _values(after, "PRAGMA page_size")
+    _cut(after, _length(after) - size)
+    Path(f"{after}-journal").write_bytes(b"made up")
+
+    for options in ([], ["--no-values"], ["--ids-only"]):
+        result = _compare(before, after, *options)
+
+        assert result.exit_code == 2, result.output
+        assert result.stderr == (
+            f"Error: {after} cannot be read without writing: {after}-journal beside it"
+            " holds changes of a command that writes the database now or was cut"
+            " off; wait for that command to end, or, if none runs, ask the owner of"
+            " the database to open it once\n"
+        )
+
+
 def test_a_header_that_cannot_be_trusted_asks_for_whole_pages(tmp_path: Path) -> None:
     """Where its size in pages cannot be trusted, the length must be whole pages.
 
@@ -2468,6 +2505,33 @@ def test_no_words_of_an_error_give_a_value_of_a_row(
             " written in UTF-8"
             for path in (before, after)
         ), line
+
+
+def test_a_table_name_that_is_not_utf_8_is_said_in_fixed_words(tmp_path: Path) -> None:
+    """Python's own error on such a name, UnicodeDecodeError, quotes its bytes."""
+    table = "CREATE TABLE t (k INTEGER PRIMARY KEY, v)"
+    before = _made_up_database(tmp_path / "a.db", [table])
+    after = _made_up_database(
+        tmp_path / "b.db",
+        [
+            table,
+            "PRAGMA writable_schema = ON",
+            (
+                f"UPDATE sqlite_master SET name = {NOT_UTF_8}, tbl_name = {NOT_UTF_8}"
+                " WHERE name = 't'"
+            ),
+        ],
+    )
+
+    for options in ([], ["--no-values"]):
+        result = _compare(before, after, *options)
+
+        assert result.exit_code == 2, result.output
+        assert MARKER[:6] not in result.output
+        assert MARKER[6:] not in result.output
+        assert result.stderr == (
+            f"Error: {after} cannot be read: a text in it is not written in UTF-8\n"
+        )
 
 
 def test_the_ids_not_kept_are_counted_by_the_rule_of_the_recipes(

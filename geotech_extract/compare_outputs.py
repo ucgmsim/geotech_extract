@@ -1894,9 +1894,8 @@ def _open_database(path: Path) -> sqlite3.Connection:
             f"{path} is not a SQLite database: give two folders of results, or two"
             " databases"
         )
-    cut_short = _cut_short(header, length)
-    if cut_short:
-        raise CompareError(f"{path} {cut_short}")
+    # The journal first: while a command writes the database, its header can
+    # name pages not yet written, and the file would look cut short.
     beside = sql.beside_with_changes(path)
     if beside is not None:
         raise CompareError(
@@ -1905,6 +1904,9 @@ def _open_database(path: Path) -> sqlite3.Connection:
             " command to end, or, if none runs, ask the owner of the database to open"
             " it once"
         )
+    cut_short = _cut_short(header, length)
+    if cut_short:
+        raise CompareError(f"{path} {cut_short}")
     try:
         connection = sql.connect_writing_nothing(path, timeout=5.0)
     except READ_ERRORS as error:
@@ -2002,8 +2004,11 @@ def _cannot_be_read(path: Path, table: str | None, error: Exception) -> str:
         # SQLITE_IOERR_SHORT_READ, has the words of its first two parts.
         plain = SQLITE_ERRORS.get("_".join(name.split("_")[:2]))
         why = f"{plain} ({name})" if plain else f"SQLite's error {name}"
-    elif str(error).startswith("Could not decode to UTF-8"):
-        # Python's sqlite3 quotes the text it could not read: only say so.
+    elif isinstance(error, UnicodeDecodeError) or str(error).startswith(
+        "Could not decode to UTF-8"
+    ):
+        # Python's sqlite3 quotes the text it could not read, and Python
+        # gives the bytes of a name it could not read: only say so.
         why = "a text in it is not written in UTF-8"
     else:
         why = f"Python's error {type(error).__name__}"
