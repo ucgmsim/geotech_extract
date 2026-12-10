@@ -913,16 +913,17 @@ shows what it prints. It writes nothing, and holds no lock: run it when no
 `gex extract` writes in either folder.
 
 The files are paired by their names under `results/`. Two files are equal
-when their bytes are equal. The record index is compared decompressed,
-because a gzip file records when it was written. A statement is compared
-value by value, without `started_at`, `ended_at`, `git_commit` and
-`package_version`, which differ in every run: a stage extracted again with
-the same code and settings gives an equal statement. Nothing else is left
-out.
+when their bytes are equal. A `.gz` file, such as the record index, is
+compared decompressed, because a gzip file records when it was written. A
+statement is compared as JSON, without the keys `started_at`, `ended_at`,
+`git_commit` and `package_version` at its top, which differ in every run:
+a stage extracted again with the same code and settings gives an equal
+statement. Nothing else is left out. A link to a file is followed: the file
+it leads to is compared.
 
 What it prints, line by line:
 
-- `A:` and `B:`, the two folders of results.
+- `A (before):` and `B (after):`, the two folders of results.
 - A line for each kind of result, with the files in both (equal, or
   different) and those on one side only. The kinds are `cpt`
   (`cpt_trace/`, `failed_cpt_trace/`, `supplemental_values/` and
@@ -934,38 +935,58 @@ What it prints, line by line:
   file with a column `nzgd_id` is compared record by record: the rows of
   each record, in their order.
 - Then a line for each file that differs. A Parquet or CSV file: its rows
-  on each side, the columns on one side only, and the first three cells
-  that differ, such as `row 5, qc: 13.95 -> 14.95`, or
-  `record 9, row 0, outcome: 'no trace' -> 'trace'` in a CSV file of
-  records. Rows are counted from 0, as pandas counts them; in a CSV file of
-  records, among the rows of the record. A JSON file: the first three values
-  that differ, by their path in the file, such as `/tests/0/nval: "12" -> "13"`.
-  Any other file: its size in bytes on each side. At most 20 files of a kind
-  are described, and a line names at most 20 records or files; the others
-  are counted (`and 5 more`).
+  on each side (`6 rows in A, 6 in B`), the columns on one side only, and
+  the first three cells that differ, such as `row 5, qc: 13.95 -> 14.95`,
+  or `record 9, row 0, outcome: 'no trace' -> 'trace'` in a CSV file of
+  records. A row is counted from 0, as pandas counts it, in the order of
+  the file; in a CSV file of records, among the rows of that record only:
+  `record 9, row 0` is the first row of record 9. A JSON file: the first
+  three values that differ, by their path in the file, such as
+  `/tests/0/nval: "12" -> "13"`; a value on one side only is followed by
+  `(only in A)` or `(only in B)`. Any other file: its size in bytes on each
+  side. At most 20 files of a kind are described, and a line names at most
+  20 records or files; the others are counted (`and 5 more`, `and 22 more
+  cells`).
 - Last, `Equal.`, or `Different:` with the numbers of files that differ
   and that are on one side only.
 
 The exit status is 0 if the two are equal, 1 if they differ, and 2 if they
-cannot be compared, after one line `Error: ...`: a path that is not there
-or is not a folder, a folder that holds no results, or a gzip file that is
-not whole. So a script can tell "they differ" from "they cannot be
-compared".
+cannot be compared, after one line `Error: ...` that names the place. What
+it cannot read, or did not compare, is never `Equal.`: it ends with the
+exit status 2. So it refuses a path that is not there or is not a folder;
+an empty text in place of a folder (a shell variable that is not set); a
+folder that holds no results; the same folder twice; two folders that hold
+no file; a folder or a file under `results/` that cannot be read; a link to
+a folder under `results/`, which `gex extract` never writes; a link that
+leads to nothing; and a gzip file that is not whole. A Parquet file that
+cannot be read as one differs by its bytes. So a script can tell "they
+differ" from "they cannot be compared".
 
 **`--no-values`** prints no value taken from a file: only counts, record
 ids, the names of result files and of columns, and the paths in a JSON
 file. Give it whenever what the command prints will leave the computer or
 be read by an assistant: in a report, an issue or a message. A value of a
 result file can be a file name or a sheet name, and such a name can hold a
-person's name.
+person's name. A CSV file written without its header line is read with its
+first row as the header, so with `--no-values` the columns on one side only
+are counted, not named, and a column is named only when its name is in both
+headers and is written as the package writes one (letters, digits and `_`);
+else by its place, counted from 0 (`row 2, column 4`). No key of a JSON
+file of the results is taken from a source file.
 
-A folder that holds `chosen_records.json` holds the results of some records
-only. Beside it, only the files of those records, and their rows of the CSV
-files, are compared; the statements, the record index and the other files
-of no record are left out, and a line names them. A note says when the
-record index of the other folder is not the one those records were
-extracted from. A folder whose extraction of chosen records did not end, or
-two folders of other chosen records, cannot be compared.
+**A folder of chosen records.** A folder that holds `chosen_records.json`
+holds the results of some records only, of the kinds of extraction it
+names. Beside it, only these are compared: the files of those records, and
+their rows of the CSV files of records, of those kinds. Left out: the
+statements, the record index, the other files of no record (a line names
+them), and the files and rows of the other records and kinds. The rows of
+a CSV file are compared as they are read, so there a change of the line
+ends or of the quotes alone is not seen. A note says when the record index
+of the other folder is not the one those records were extracted from. It
+cannot be compared, with the exit status 2, if its extraction did not end,
+if it names no records or no kinds, if the other folder holds other chosen
+records or other kinds, or if neither side holds a file or a row of the
+chosen records.
 
 ## Keeping a mirror of NZGD
 

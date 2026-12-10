@@ -105,8 +105,8 @@ def test_a_copy_of_the_results_is_equal(
 
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
-    assert lines[0] == f"A: {before / 'results'}"
-    assert lines[1] == f"B: {after / 'results'}"
+    assert lines[0] == f"A (before): {before / 'results'}"
+    assert lines[1] == f"B (after): {after / 'results'}"
     assert lines[-1] == "Equal."
     cpt = _files_of(before / "results", "cpt")
     assert (
@@ -124,7 +124,7 @@ def test_a_copy_of_the_results_is_equal(
         before / "results", practice_built.workspace.root
     )
     assert equal is True
-    assert lines[1] == f"B: {practice_built.workspace.results_dir}"
+    assert lines[1] == f"B (after): {practice_built.workspace.results_dir}"
     assert lines[-1] == "Equal."
 
 
@@ -201,7 +201,7 @@ def test_a_file_changed_with_its_size_and_its_time_kept_differs(
 
     assert result.exit_code == 1, result.output
     size = len(content)
-    assert f"  spt/records/complete: bytes differ (A {size}, B {size})" in (
+    assert f"  spt/records/complete: bytes differ ({size} in A, {size} in B)" in (
         result.output.splitlines()
     )
 
@@ -241,8 +241,8 @@ def test_a_csv_file_whose_line_ends_or_quotes_alone_changed_differs(
     assert result.exit_code == 1, result.output
     (line,) = [line for line in result.output.splitlines() if "cpt_sheets.csv" in line]
     assert line.startswith(
-        f"  cpt_sheets.csv: rows A {len(sheets)}, B {len(sheets)}; the rows of each"
-        " record are the same; bytes differ (A "
+        f"  cpt_sheets.csv: {len(sheets)} rows in A, {len(sheets)} in B; the rows of each"
+        " record are the same; bytes differ ("
     )
 
 
@@ -305,9 +305,9 @@ def test_a_changed_trace_is_named_by_record_with_its_first_changed_values(
     assert "  records whose results differ: 1" in lines
     rows = len(trace)
     assert (
-        f"  cpt_trace/1.parquet: rows A {rows}, B {rows};"
+        f"  cpt_trace/1.parquet: {rows} rows in A, {rows} in B;"
         f" row 5, qc: {old[5]} -> 100.5; row 6, qc: {old[6]} -> 101.5;"
-        f" row 7, qc: {old[7]} -> 102.5; and 1 more"
+        f" row 7, qc: {old[7]} -> 102.5; and 1 more cell"
     ) in lines
 
 
@@ -364,7 +364,7 @@ def test_rows_of_one_record_in_a_report_are_named_by_record(
     lines = result.output.splitlines()
     assert "  records whose results differ: 6" in lines
     assert (
-        f"  cpt_sheets.csv: rows A {len(sheets)}, B {len(sheets)};"
+        f"  cpt_sheets.csv: {len(sheets)} rows in A, {len(sheets)} in B;"
         f" record 6, row 0, reason: {old!r} -> 'a made-up reason'"
     ) in lines
 
@@ -401,8 +401,8 @@ def test_the_record_index_is_compared_decompressed(
     assert lines[at + 1 : at + 3] == [
         "  records only in A: 5",
         (
-            f"  record_index.csv.gz: rows A {len(index)}, B {len(index) - 1};"
-            " record 5: rows A 1, B 0"
+            f"  record_index.csv.gz: {len(index)} rows in A, {len(index) - 1} in B;"
+            " record 5: 1 row in A, 0 in B"
         ),
     ]
 
@@ -510,7 +510,7 @@ def test_no_values_prints_no_value_of_a_file(
         "a-made-up-file.ags",
     ):
         assert value in with_values.output
-    assert "made-up depth" in with_values.output
+    assert '/0 (only in B): "made-up depth"' in with_values.output
 
     result = _compare(before, after, "--no-values")
 
@@ -520,14 +520,14 @@ def test_no_values_prints_no_value_of_a_file(
     assert " -> " not in result.output
     lines = result.output.splitlines()
     rows = len(pd.read_parquet(after / "results" / "cpt_trace" / "1.parquet"))
-    assert f"  cpt_trace/1.parquet: rows A {rows}, B {rows}; row 5, qc" in lines
+    assert f"  cpt_trace/1.parquet: {rows} rows in A, {rows} in B; row 5, qc" in lines
     sheets = len(pd.read_csv(after / "results" / "cpt_sheets.csv"))
     assert (
-        f"  cpt_sheets.csv: rows A {sheets}, B {sheets}; record 6, row 0, reason"
+        f"  cpt_sheets.csv: {sheets} rows in A, {sheets} in B; record 6, row 0, reason"
         in lines
     )
     assert (
-        "  supplemental_values/supplemental_unread.csv: rows A 1, B 1; row 0, text"
+        "  supplemental_values/supplemental_unread.csv: 1 row in A, 1 in B; row 0, text"
     ) in lines
     assert "  spt/records/ags/3.json: /source_file" in lines
     assert (
@@ -536,7 +536,7 @@ def test_no_values_prints_no_value_of_a_file(
     )
     assert "(only in B)" in result.output
     size = (before / "results" / "spt" / "records" / "complete").stat().st_size
-    assert f"  spt/records/complete: bytes differ (A {size}, B 14)" in lines
+    assert f"  spt/records/complete: bytes differ ({size} in A, 14 in B)" in lines
     # The same lines as with the values, but for the values.
     assert len(lines) == len(with_values.output.splitlines())
 
@@ -1110,20 +1110,21 @@ def test_other_columns_rows_and_types_of_a_table_are_said(
         if line.startswith("  cpt_trace/1.parquet: ")
     ]
     assert line.startswith(
-        f"  cpt_trace/1.parquet: rows A {rows}, B {rows - 1}; columns only in A: u;"
+        f"  cpt_trace/1.parquet: {rows} rows in A, {rows - 1} in B; columns only in A: u;"
         f" columns only in B: made_up; the columns stand in another order;"
         f" type of qc: float64 -> object; row 0, qc: "
     )
     lines = result.output.splitlines()
     (line,) = [line for line in lines if line.startswith("  cpt_trace/1.parquet: ")]
     assert line.startswith(
-        f"  cpt_trace/1.parquet: rows A {rows}, B {rows - 1}; 1 column only in A;"
+        f"  cpt_trace/1.parquet: {rows} rows in A, {rows - 1} in B; 1 column only in A;"
         f" 1 column only in B; the columns stand in another order;"
         f" type of qc: float64 -> object; row 0, qc; "
     )
     (line,) = [line for line in lines if line.startswith("  cpt_trace/2.parquet: ")]
-    assert line.startswith("  cpt_trace/2.parquet: rows A ")
-    assert "; the values are the same; bytes differ (A " in line
+    assert line.startswith("  cpt_trace/2.parquet: ")
+    assert " rows in A, " in line
+    assert "; the values are the same; bytes differ (" in line
 
 
 def test_a_file_that_cannot_be_read_as_its_form_is_compared_by_its_bytes(
@@ -1148,23 +1149,21 @@ def test_a_file_that_cannot_be_read_as_its_form_is_compared_by_its_bytes(
     assert result.exit_code == 1, result.output
     lines = result.output.splitlines()
     size = (before / "results" / "cpt_trace" / "1.parquet").stat().st_size
-    assert f"  cpt_trace/1.parquet: bytes differ (A {size}, B 11)" in lines
+    assert f"  cpt_trace/1.parquet: bytes differ ({size} in A, 11 in B)" in lines
     assert any(
-        line.startswith("  statements/spt.json: bytes differ (A ") for line in lines
+        line.startswith("  statements/spt.json: bytes differ (") for line in lines
     )
     assert any(
         line.startswith(
-            "  spt/records/pdf/4.json: the leaves are the same; bytes differ"
+            "  spt/records/pdf/4.json: the values are the same; bytes differ"
         )
         for line in lines
     )
-    assert any(
-        line.startswith("  spt/pdf_pages.csv: bytes differ (A ") for line in lines
-    )
+    assert any(line.startswith("  spt/pdf_pages.csv: bytes differ (") for line in lines)
     assert (
         "other: 1 file in both: 0 equal, 1 differs; 0 only in A; 0 only in B" in lines
     )
-    assert "  notes.txt: bytes differ (A 12, B 8)" in lines
+    assert "  notes.txt: bytes differ (12 in A, 8 in B)" in lines
 
 
 def test_a_gzip_file_that_is_not_whole_cannot_be_compared(
@@ -1201,6 +1200,6 @@ def test_a_parquet_file_broken_inside_differs_by_its_bytes(
 
     assert result.exit_code == 1, result.output
     size = len(content)
-    assert f"  cpt_trace/1.parquet: bytes differ (A {size}, B {size})" in (
+    assert f"  cpt_trace/1.parquet: bytes differ ({size} in A, {size} in B)" in (
         result.output.splitlines()
     )

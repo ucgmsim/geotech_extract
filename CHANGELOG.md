@@ -2116,12 +2116,15 @@ Changes that alter what the package produces or how it is used.
 - `gex compare BEFORE AFTER` compares two folders of results (or folders
   that hold `results/`) and says what differs: for each kind of result, the
   files that differ and those on one side only, the records whose results
-  differ, and the first values that changed. A statement is compared
-  without its times, commit and version, and the record index decompressed.
-  It writes nothing. The exit status is 0 if the two are equal, 1 if they
-  differ and 2 if they cannot be compared. With `--no-values` it prints no
-  value taken from a file, for what will leave the computer or be read by
-  an assistant. The recipe Add a column name or a layout shows that nothing
+  differ, and the first values that changed. A statement is compared as
+  JSON without its times, commit and version, and a `.gz` file
+  decompressed. It writes nothing. The exit status is 0 if the two are
+  equal, 1 if they differ and 2 if they cannot be compared: what it cannot
+  read or did not compare is never `Equal.`, such as a folder it cannot
+  read, a link to a folder, the same folder twice, or a folder of chosen
+  records of other kinds. With `--no-values` it prints no value taken from
+  a file, for what will leave the computer or be read by an assistant. The
+  recipe Add a column name or a layout shows that nothing
   else changed with it, in place of `diff -rq`. Nothing that a build stores
   changes.
 - `gex sync status` says how the sync stands, and what the next

@@ -9,7 +9,7 @@ How two folders of results are compared (:func:`compare_results`):
 - The files are paired by their names under ``results/``. Two files are
   equal when their bytes are equal. A ``.gz`` file is compared decompressed,
   because a gzip file records when it was written. A statement is compared
-  leaf by leaf, without its times, commit and version
+  as JSON, without the times, commit and version at its top
   (``LEFT_OUT_OF_STATEMENTS``).
 - Each file is of a kind (``KIND_OF``): ``cpt``, ``spt``, ``velocity``, ...
   The report has one line for each kind, with its counts.
@@ -17,12 +17,17 @@ How two folders of results are compared (:func:`compare_results`):
   that record (``cpt_trace/9.parquet``). A CSV file with a column
   ``nzgd_id`` holds rows of many records: it is compared record by record.
   So the report names the records whose results differ.
-- Only a file that differs is opened, to say how it differs, and only the
-  first ``SHOWN`` files of each kind are described.
+- A file is read only to say how it differs, and only the first ``SHOWN``
+  files of each kind are described. A CSV file of records that is equal is
+  read only when a record seems to have results on one side only: its rows
+  may show that the record has results on both.
+- What cannot be read, or was not compared, is never ``Equal.``: a
+  ``CompareError`` names it, and ``gex compare`` ends with the exit status 2.
 
 When one folder holds the results of chosen records only (it holds the file
 ``result_files.CHOSEN_RECORDS``), only the files and the rows of those
-records are compared.
+records, of the kinds of extraction it names, are compared; the rows of a
+CSV file as they are read.
 
 With ``values=False`` no value taken from a file is printed: only counts,
 record ids, the names of result files, of columns, and of the keys of a JSON
@@ -206,7 +211,7 @@ def compare_results(
             " compare"
         )
     names = sorted(set(files_a) | set(files_b), key=_order)
-    lines = [f"A: {folder_a}", f"B: {folder_b}"]
+    lines = [f"A (before): {folder_a}", f"B (after): {folder_b}"]
 
     chosen_a = _chosen_records(folder_a)
     chosen_b = _chosen_records(folder_b)
@@ -740,9 +745,25 @@ def _bytes_differ(path_a: Path, path_b: Path) -> str:
     Returns
     -------
     str
-        ``bytes differ (A <size>, B <size>)``, the sizes in bytes.
+        ``bytes differ (25 in A, 14 in B)``, the sizes in bytes.
     """
-    return f"bytes differ (A {path_a.stat().st_size}, B {path_b.stat().st_size})"
+    return f"bytes differ ({path_a.stat().st_size} in A, {path_b.stat().st_size} in B)"
+
+
+def _rows_on_each_side(rows_a: int, rows_b: int) -> str:
+    """Say how many rows each side has.
+
+    Parameters
+    ----------
+    rows_a, rows_b : int
+        The number of rows in A and in B.
+
+    Returns
+    -------
+    str
+        Such as ``6 rows in A, 5 in B``.
+    """
+    return f"{_count(rows_a, 'row', 'rows')} in A, {rows_b} in B"
 
 
 def _read_parquet(path: Path) -> pd.DataFrame | None:
@@ -837,20 +858,24 @@ def _rows(frame: pd.DataFrame, columns: list) -> list[list]:
     return rows
 
 
-def _add(found: dict, item: str) -> None:
-    """Count a difference, and keep its words if fewer than ``VALUES_SHOWN`` are kept.
+def _add(found: dict, item: str, noun: tuple[str, str]) -> None:
+    """Keep the words of a difference if fewer than ``VALUES_SHOWN`` are kept, else count it.
 
     Parameters
     ----------
     found : dict
-        The count: ``count``, how many differences were found, and
-        ``shown``, the words of the first ``VALUES_SHOWN`` of them.
+        What was found: ``shown``, the words of the first ``VALUES_SHOWN``
+        differences, and ``more``, how many more of each noun (such as
+        ``("cell", "cells")``) there are.
     item : str
         The words of the difference, such as ``row 5, qc: 1.2 -> 1.3``.
+    noun : tuple of str
+        What differs, for one and for many: ``("cell", "cells")``.
     """
-    found["count"] += 1
     if len(found["shown"]) < VALUES_SHOWN:
         found["shown"].append(item)
+    else:
+        found["more"][noun] = found["more"].get(noun, 0) + 1
 
 
 def _found_parts(found: dict) -> list[str]:
@@ -859,18 +884,19 @@ def _found_parts(found: dict) -> list[str]:
     Parameters
     ----------
     found : dict
-        The count: ``count``, how many differences were found, and
-        ``shown``, the words of the first ``VALUES_SHOWN`` of them.
+        What was found: ``shown``, the words of the first ``VALUES_SHOWN``
+        differences, and ``more``, how many more of each noun (such as
+        ``("cell", "cells")``) there are.
 
     Returns
     -------
     list[str]
-        The words of each difference kept, and ``and <n> more`` if there are
-        more.
+        The words of each difference kept, then, for each noun, such as
+        ``and 22 more cells``.
     """
     parts = list(found["shown"])
-    if found["count"] > len(found["shown"]):
-        parts.append(f"and {found['count'] - len(found['shown'])} more")
+    for (one, many), number in found["more"].items():
+        parts.append(f"and {_count(number, f'more {one}', f'more {many}')}")
     return parts
 
 
@@ -891,8 +917,9 @@ def _add_cells(
     Parameters
     ----------
     found : dict
-        The count: ``count``, how many differences were found, and
-        ``shown``, the words of the first ``VALUES_SHOWN`` of them.
+        What was found: ``shown``, the words of the first ``VALUES_SHOWN``
+        differences, and ``more``, how many more of each noun (such as
+        ``("cell", "cells")``) there are.
     rows_a, rows_b : list of list
         The rows of A and of B, each the values of ``columns``.
     columns : list
@@ -910,7 +937,7 @@ def _add_cells(
                 item = f"{where}row {row}, {column}"
                 if values:
                     item += f": {_shown(value_a)} -> {_shown(value_b)}"
-                _add(found, item)
+                _add(found, item, ("cell", "cells"))
 
 
 def _column_words(columns_a: list, common: list, values: bool) -> list[str]:
@@ -1006,14 +1033,14 @@ def _describe_frame(
     columns_b = list(frame_b.columns)
     common = [column for column in columns_a if column in columns_b]
     words = _column_words(columns_a, common, values)
-    parts = [f"rows A {len(frame_a)}, B {len(frame_b)}"]
+    parts = [_rows_on_each_side(len(frame_a), len(frame_b))]
     parts += _column_parts(columns_a, columns_b, values)
     for column, word in zip(common, words, strict=True):
         type_a = str(frame_a[column].dtype)
         type_b = str(frame_b[column].dtype)
         if type_a != type_b:
             parts.append(f"type of {word}: {type_a} -> {type_b}")
-    found = {"count": 0, "shown": []}
+    found = {"shown": [], "more": {}}
     _add_cells(found, _rows(frame_a, common), _rows(frame_b, common), words, "", values)
     parts += _found_parts(found)
     if len(parts) == 1 and len(frame_a) == len(frame_b):
@@ -1135,15 +1162,22 @@ def _compare_rows(
         if rows_a.get(record) != rows_b.get(record):
             changed.add(record)
 
-    parts = [f"rows A {len(table_a)}, B {len(table_b)}"]
+    parts = [_rows_on_each_side(len(table_a), len(table_b))]
     parts += _column_parts(columns_a, columns_b, values)
     words = _column_words(columns_a, common, values)
-    found = {"count": 0, "shown": []}
+    found = {"shown": [], "more": {}}
     for record in sorted(changed):
         of_a = rows_a.get(record, [])
         of_b = rows_b.get(record, [])
         if len(of_a) != len(of_b):
-            _add(found, f"record {record}: rows A {len(of_a)}, B {len(of_b)}")
+            _add(
+                found,
+                f"record {record}: {_rows_on_each_side(len(of_a), len(of_b))}",
+                (
+                    "record with another number of rows",
+                    "records with other numbers of rows",
+                ),
+            )
         _add_cells(found, of_a, of_b, words, f"record {record}, ", values)
     parts += _found_parts(found)
     if len(parts) == 1 and path_a is not None and path_b is not None:
@@ -1254,9 +1288,9 @@ def _describe_json(
     Returns
     -------
     str
-        Such as ``/tests/0/n_value: 12 -> 13``; a leaf on one side only is
-        shown beside ``(none)``, or followed by ``(only in A)`` without
-        values. A file that is not JSON is described by its size.
+        Such as ``/tests/0/nval: "12" -> "13"``; a value on one side only
+        is followed by ``(only in A)``, then by the value unless values are
+        not shown. A file that is not JSON is described by its size.
     """
     text_a = _json_text(path_a, left_out)
     text_b = _json_text(path_b, left_out)
@@ -1266,26 +1300,23 @@ def _describe_json(
     leaves_b = {}
     _leaves(json.loads(text_a), "", leaves_a)
     _leaves(json.loads(text_b), "", leaves_b)
-    found = {"count": 0, "shown": []}
+    found = {"shown": [], "more": {}}
+    noun = ("value", "values")
     for path, leaf in leaves_a.items():
         if path not in leaves_b:
-            _add(
-                found, f"{path}: {leaf} -> (none)" if values else f"{path} (only in A)"
-            )
+            _add(found, f"{path} (only in A)" + (f": {leaf}" if values else ""), noun)
         elif leaf != leaves_b[path]:
-            _add(found, f"{path}: {leaf} -> {leaves_b[path]}" if values else path)
+            _add(found, f"{path}: {leaf} -> {leaves_b[path]}" if values else path, noun)
     for path, leaf in leaves_b.items():
         if path not in leaves_a:
-            _add(
-                found, f"{path}: (none) -> {leaf}" if values else f"{path} (only in B)"
-            )
+            _add(found, f"{path} (only in B)" + (f": {leaf}" if values else ""), noun)
     parts = _found_parts(found)
     if not parts and text_a != text_b:
         # A list made an object with the keys "0", "1", ..., or a key that
         # holds a /: the same paths, but not the same document.
         return "the values are the same at the same paths, nested otherwise"
     if not parts:
-        return f"the leaves are the same; {_bytes_differ(path_a, path_b)}"
+        return f"the values are the same; {_bytes_differ(path_a, path_b)}"
     return "; ".join(parts)
 
 

@@ -637,8 +637,13 @@ def restore_registry(workspace: WorkspaceArgument) -> None:
     "what differs: for each kind of result, the files that differ and those on "
     "one side only, the records whose results differ, and the first values that "
     "changed. It writes nothing. Left out: the times, commit and version in the "
-    "statements. Exit status 0 if they are equal, 1 if they differ, 2 if they "
-    "cannot be compared.",
+    "statements. A .gz file is compared decompressed. A folder that holds "
+    "chosen_records.json is compared for its records and kinds only: the "
+    "statements, the record index, the files of no record and those of other "
+    "records are left out, and the rows of a CSV file are compared as read, so a "
+    "change of line ends alone is not seen there. Exit status 0 if they are "
+    "equal, 1 if they differ, 2 if they cannot be compared: what it cannot read "
+    "or did not compare is never equal.",
 )
 def compare_command(
     before: Annotated[
@@ -654,9 +659,10 @@ def compare_command(
         typer.Option(
             "--no-values",
             help="Print no value taken from a file: only counts, record ids, the "
-            "names of result files and of columns. Give it whenever what is "
-            "printed will leave the computer or be read by an assistant: a value "
-            "can be a file name or a sheet name, which can hold a person's name.",
+            "names of result files and of columns (a column that one side only "
+            "has is counted, not named). Give it whenever what is printed will "
+            "leave the computer or be read by an assistant: a value can be a file "
+            "name or a sheet name, which can hold a person's name.",
         ),
     ] = False,
 ) -> None:

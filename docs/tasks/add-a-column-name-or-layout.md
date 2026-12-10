@@ -392,29 +392,34 @@ For the example, it prints these lines. Two long lines are cut short here
 at `...`:
 
 ```text
-A: my-workspace-before/results
-B: my-workspace/results
+A (before): my-workspace-before/results
+B (after): my-workspace/results
 cpt: 10 files in both: 9 equal, 1 differs; 1 only in A; 1 only in B
   records whose results differ: 9
   files only in A: failed_cpt_trace/9.parquet
   files only in B: cpt_trace/9.parquet
-  cpt_sheets.csv: rows A 6, B 6; record 9, row 0, outcome: 'no trace' -> 'trace'; ...
+  cpt_sheets.csv: 6 rows in A, 6 in B; record 9, row 0, outcome: 'no trace' -> 'trace'; ...
 spt: 8 files in both: 8 equal, 0 differ; 0 only in A; 0 only in B
 velocity: 2 files in both: 2 equal, 0 differ; 0 only in A; 0 only in B
 dilatometer: 5 files in both: 5 equal, 0 differ; 0 only in A; 0 only in B
 statements: 5 files in both: 4 equal, 1 differs; 0 only in A; 0 only in B (times, commit and version left out)
-  statements/cpt.json: /parameters/cpt/column_name_combinations/...: (none) -> "practice depth"; ...
+  statements/cpt.json: /parameters/cpt/column_name_combinations/... (only in B): "practice depth"; ...
 index: 1 file in both: 1 equal, 0 differ; 0 only in A; 0 only in B
 Different: 2 files differ, 1 only in A, 1 only in B (of 33 files).
 ```
 
 What the lines say:
 
-- `A:` and `B:` name the two folders of results that were compared.
+- `A (before):` and `B (after):` name the two folders of results that
+  were compared.
 - The line `cpt:` and the lines under it: of the CPT results, only those of
-  record 9 changed. Its trace is gone from `failed_cpt_trace/` and new in
-  `cpt_trace/`, and its row of the report of the sheets changed: its
-  outcome is now `trace`, and the next cells name your combination.
+  record 9 changed. Its file in `failed_cpt_trace/`, which said why no
+  trace was taken, is gone, and its trace is new in `cpt_trace/`. Its row
+  of the report of the sheets changed: its outcome is now `trace`, and the
+  next cells name your combination. A row is counted from 0 among the rows
+  of its record, as
+  [the README](../../README.md#comparing-two-extractions-gex-compare)
+  says.
 - The line `statements:` and the line under it: the statement of the stage
   `cpt` names one more combination in its settings, yours. The times, the
   commit and the version of a statement differ in every run, and are not
@@ -614,7 +619,8 @@ for its quantity. The labels are not a setting: they are the table
    as it was, and step 8 has no new sheet and no columns to check. In
    step 8, `gex compare` names record 9 and four files of
    `supplemental_values/`. The statements are equal: the settings did not
-   change. Among its lines on the practice workspace:
+   change. Its lines of `cpt` and of `statements`, on the practice
+   workspace:
 
    ```bash
    gex compare my-workspace-before my-workspace
@@ -623,13 +629,16 @@ for its quantity. The labels are not a setting: they are the table
    ```text
    cpt: 11 files in both: 7 equal, 4 differ; 0 only in A; 0 only in B
      records whose results differ: 9
-     supplemental_values/supplemental_unread.csv: rows A 1, B 0
-     supplemental_values/supplemental_values.csv: rows A 4, B 4; record 9, row 0, groundwater_level: '' -> '7.0'; ...
+     supplemental_values/cpt_supplemental_values.csv: 2 rows in A, 3 in B; record 9: 0 rows in A, 1 in B
+     supplemental_values/supplemental_findings.csv: 6 rows in A, 7 in B; record 9: 0 rows in A, 1 in B
+     supplemental_values/supplemental_unread.csv: 1 row in A, 0 in B
+     supplemental_values/supplemental_values.csv: 4 rows in A, 4 in B; record 9, row 0, groundwater_level: '' -> '7.0'; ...
    statements: 5 in both, equal (times, commit and version left out)
    ```
 
    The label of record 9 is now read: the record has a groundwater level,
-   and the label is no longer in `supplemental_unread.csv`.
+   and a row in each of the first two files, and the label is no longer in
+   `supplemental_unread.csv`.
    `compare_databases.py` lists the new rows of `finding`. It lists rows
    of `value_source` and of the table of the test
    only where the new value was chosen. On the practice workspace, it also
