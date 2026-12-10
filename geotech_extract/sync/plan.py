@@ -25,7 +25,7 @@ by tabs, under the header ``seq kind record file_id from to reason``; a field
 that is None is empty. :func:`write_plan` writes it whole or not at all, and
 :func:`read_plan` reads it back.
 
-**When you would change this file:** to add a safeguard, or a field of the
+When you would change it: to add a safeguard, or a field of the
 plan. A new safeguard also needs its words in the README and a heading in
 section 2 of ``docs/tasks/recover-a-stopped-sync.md``; a new limit that can
 be set also goes into ``_SYNC_LIMITS`` of ``config.py``, which checks the

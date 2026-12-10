@@ -10,9 +10,11 @@ rest. Start at :func:`carry_out`.
 Where it sits in a run: in phase ``PLAN``, ``sync/run.py`` calls
 :func:`check_plan`, so that a plan the engine would refuse stops the run
 before any download. In phase ``APPLY``, ``apply_run.apply_run`` calls
-:func:`carry_out`; before it, ``apply_run.look`` calls :func:`check_plan`,
-:func:`look_plan`, :func:`held_back_now` and :func:`begun_now`, which move
-nothing. ``sync/rows.py``, ``sync/backing.py`` and the report use
+:func:`carry_out`; before it, the look of ``sync/apply_run.py`` calls
+:func:`begun_now`, :func:`look_plan` and, if the store's checks then held a
+record back, :func:`check_plan`; these move nothing. :func:`held_back_now`
+gives what :func:`look_plan` holds back; only the tests call it.
+``sync/rows.py``, ``sync/backing.py`` and the report use
 :func:`archive_place`. This file moves files only with
 ``fileio.move_new``, reads the mirror's names with ``sync/folder.py``, and
 writes to the store only the marks of actions done and two kinds of event.
@@ -26,7 +28,9 @@ What it guarantees:
 - No file of the mirror is deleted or written over without a copy in the
   archive. Every move is made by ``fileio.move_new``, which refuses a name
   that exists. A file leaves the mirror only into the archive. The only
-  thing removed is a record's folder left empty.
+  things removed are a record's folder left empty, and the old name of a
+  file whose move was cut between its link and its unlink (the file stays
+  at its new name).
 - A plan that cannot be carried out safely is refused before its first
   move, with :class:`ApplyStop`, whose words name the action.
 - A stop at any move can be taken up, and the next call ends as a call
@@ -38,14 +42,14 @@ The tests that pin it, in ``tests/sync/test_apply.py``:
 and ``test_a_stop_at_any_move_is_taken_up``; also
 ``test_move_new_refuses_an_existing_target`` in ``tests/test_fileio.py`` and
 ``test_a_run_killed_anywhere_and_run_again_ends_as_an_untouched_run`` in
-``tests/sync/test_run_whole.py``. Be careful: the archive's
-``manifest.tsv`` (:data:`MANIFEST_HEADER`) and the events
-:data:`RING_BROKEN` and :data:`MANIFEST_MENDED` are stored; never rename a
-kind of event (section 8 of ``docs/how-the-sync-works.md``). The words of an
-:class:`ApplyStop` (``action <n> (<kind> <path>): ...``) are a heading of
-the recipe ``docs/tasks/recover-a-stopped-sync.md``. Before you change this
-file, read
-"What the sync promises, and the tests that hold it to it" in
+``tests/sync/test_run_whole.py``.
+
+Be careful: the archive's ``manifest.tsv`` (:data:`MANIFEST_HEADER`) and the
+events :data:`RING_BROKEN` and :data:`MANIFEST_MENDED` are stored; never rename
+a kind of event (section 8 of ``docs/how-the-sync-works.md``). The words of an
+:class:`ApplyStop` (``action <n> (<kind> <path>): ...``) are a heading of the
+recipe ``docs/tasks/recover-a-stopped-sync.md``. Before you change this file,
+read "What the sync promises, and the tests that hold it to it" in
 ``docs/how-the-sync-works.md``, and run ``tests/sync/test_apply.py``,
 ``tests/sync/test_apply_run.py`` and ``tests/sync/test_run_whole.py``.
 

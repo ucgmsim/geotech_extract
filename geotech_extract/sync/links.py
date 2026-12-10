@@ -7,8 +7,9 @@ This file holds two things:
    file. ``NzgdApi.files`` (``sync/client.py``) asks for that answer and
    calls it. Change it when NZGD changes the shape of that answer: the
    recipe ``docs/tasks/adapt-to-an-api-change.md`` says how. An answer of
-   another shape is :class:`UnexpectedAnswer`: the fetch of a run then notes
-   the event ``links not had`` for the record, and goes on.
+   another shape is :class:`UnexpectedAnswer`: the fetch of a run, or
+   ``gex sync verify``, then notes the event ``links not had`` for the
+   record, and goes on.
 2. :class:`SignedLink` keeps one link. The API gives each file of a record
    a signed link to its blob in Azure's storage: the blob's URL with a
    signature in its query (``sig=``), good for a few minutes, that lets

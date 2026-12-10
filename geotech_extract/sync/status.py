@@ -5,7 +5,7 @@ and says, in one dict, how the sync stands: the last run, its phase, whether
 it ended, stopped or was interrupted and why, what the next ``gex sync run``
 will do with it, where its report is, and the configured types beside those
 of the last run that ended as done. ``gex sync status`` prints that dict as
-JSON (``--json``, for a program such as the unattended runner) or as the
+JSON (``--json``, for a program that reads it) or as the
 lines of :func:`status_lines` (for a person). The README's section "How the
 sync stands" lists every key.
 

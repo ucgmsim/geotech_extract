@@ -9,12 +9,12 @@ NZGD's file store.
 
 Where it sits in a run: ``_Running.carry_out`` in ``sync/run.py`` calls
 :func:`sweep` at the start of each call (but a plan-only one), and
-:func:`fetch_all` in phase ``FETCH``. ``sync/apply_run.py`` and
-``sync/backing.py`` use :func:`staged`; ``gex sync verify`` and the reports
-use its events. It asks NZGD for a record's links through
+:func:`fetch_all` in phase ``FETCH``. ``sync/apply_run.py`` uses :func:`staged`
+and hands what it gives to ``backing.judge``; ``gex sync verify`` and the
+reports use its events. It asks NZGD for a record's links through
 ``sync/record_links.py``, downloads each blob with ``Blobs.download``
-(``sync/blobs.py``), checks held files with ``check.check_held``, and
-applies the rule of ``sync/stops.py`` to a record that fails.
+(``sync/blobs.py``), checks held files with ``check.check_held``, and applies
+the rule of ``sync/stops.py`` to a record that fails.
 
 When you would change it: when each file fetched must be handled in a new
 way. That is rare: a change in how NZGD answers goes into

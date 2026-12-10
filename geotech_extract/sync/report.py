@@ -57,7 +57,7 @@ it was, passed by, is a copy that the check of held files checked and kept,
 rather than marking it to fetch (``check.EVENT_UPLOAD``; not with
 ``gex sync verify --replace-uploads``).
 
-**When you would change this file:** to add a part or a line to the report.
+When you would change it: to add a part or a line to the report.
 **Be careful:** ``report.txt`` is stored, and people read it after a stop.
 The recipe ``docs/tasks/recover-a-stopped-sync.md`` finds the reports of runs
 by their first words, ``gex sync run``, and ``tests/sync/test_report.py`` and

@@ -17,7 +17,7 @@ whether a record that the listing lacks is still there; and
 ``record_links.Links`` asks for a record's links, in the fetch of a run and
 in ``gex sync verify``.
 
-When to change it: when NZGD wants another request, such as a new
+When you would change it: when NZGD wants another request, such as a new
 parameter, a new path or a new header. Read the recipe
 ``docs/tasks/adapt-to-an-api-change.md`` first, and teach the fake API of
 the tests (``tests/sync/fake_api.py``) a new parameter or path too. Be

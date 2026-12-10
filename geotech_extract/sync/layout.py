@@ -1,12 +1,11 @@
 """Where a data source's mirror, archive and state live under one root, and whose they are.
 
 The sync keeps everything in one folder, ``<root>/nzgd/``: the mirror, the
-archive, staging, and ``state/`` with the store, the catalog, the lock and
-the folder of each run. The registry of ids of ``gex build-db`` is in
-``state/`` too. :class:`SourceLayout` names each of these places.
-This file also checks that those folders belong to the account that runs
-the sync, and that no other account can write in them. Start at
-:class:`SourceLayout`.
+archive, staging, and ``state/`` with the store, the catalog, the lock and the
+folder of each run. By default, the registry of ids of ``gex build-db`` is in
+``state/`` too. :class:`SourceLayout` names each of these places. This file
+also checks that those folders belong to the account that runs the sync, and
+that no other account can write in them. Start at :class:`SourceLayout`.
 
 Where it sits in a run: nearly every module of the sync, and the steps of
 a build that read the mirror or the catalog, find their places through

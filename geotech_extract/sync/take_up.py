@@ -84,7 +84,8 @@ and the tests whose names begin ``test_the_flag_``; in
 which checks that ``gex sync status`` and the run agree. Before you change
 this file, read section 3 of ``docs/how-the-sync-works.md`` (the rule and
 why) and ``docs/tasks/recover-a-stopped-sync.md`` (what a person is told
-to do in each case), and after it run ``tests/sync`` whole.
+to do in each case), and after it run ``tests/sync`` whole (it takes over ten
+minutes).
 """
 
 import geotech_extract

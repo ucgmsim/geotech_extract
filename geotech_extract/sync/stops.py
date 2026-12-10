@@ -48,7 +48,7 @@ records by would only hide it. These stops are:
   record whose links could not be got, or as a record refused while the key
   is accepted (``NzgdApi.files``).
 
-**When you would change this file:** to let another kind of stop pass a
+When you would change it: to let another kind of stop pass a
 record by. **Be careful:** the rule reads the events by kind and record,
 never by their words; and ``gex sync status`` says that the next run gets
 past ``FailuresInARow`` by itself because of this rule

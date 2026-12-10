@@ -1,10 +1,10 @@
 """Phase ``APPLY`` of a run: the look before it, then the plan carried out.
 
-Before a run moves any file, :func:`look` checks that each file the fetch
-noted is really there (in staging, or already moved into the mirror), and
-that the store will take each record's new rows. A file that is not there
-is forgotten, and a record that the store would refuse is held back: what
-is not done now, the next run plans again. Then :func:`apply_run` has the
+Before a run moves any file, :func:`look` checks that each file the fetch noted
+is really there (in staging, or already moved into the mirror), and that the
+store will take each record's new rows. The note of a file that is not there is
+forgotten, and a record that the store or the engine would refuse is held back:
+what is not done now, the next run plans again. Then :func:`apply_run` has the
 engine (``sync/apply.py``) carry the plan out, and writes, for each record,
 what the store now knows of it and its files. Start at :func:`apply_run`.
 
@@ -35,10 +35,11 @@ The tests that pin it, in ``tests/sync/test_apply_run.py``:
 ``test_an_old_copy_of_the_same_bytes_whose_archive_was_cut_does_not_back_a_note``,
 ``test_rows_and_marks_of_a_record_come_together_after_a_kill_in_the_settle``,
 ``test_a_stop_anywhere_then_a_second_call_ends_as_an_uninterrupted_call`` and
-``test_a_second_call_on_a_finished_apply_writes_nothing``. Be careful: the
-kinds of its events are stored and read back by the report; never rename
-one (section 8 of ``docs/how-the-sync-works.md``). The words of its stops
-are headings of the recipe ``docs/tasks/recover-a-stopped-sync.md``.
+``test_a_second_call_on_a_finished_apply_writes_nothing``.
+
+Be careful: the kinds of its events are stored and read back by the report;
+never rename one (section 8 of ``docs/how-the-sync-works.md``). The words of
+its stops are headings of the recipe ``docs/tasks/recover-a-stopped-sync.md``.
 Before you change this file, read ``docs/how-the-sync-works.md``, and run
 ``tests/sync/test_apply_run.py``, ``tests/sync/test_apply.py`` and
 ``tests/sync/test_run_whole.py``.

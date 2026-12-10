@@ -14,16 +14,17 @@ have modules of their own: the listing, the comparison, the plan, the fetch
 (:mod:`~geotech_extract.sync.report`). What a run shares with ``gex sync
 verify`` is in :mod:`geotech_extract.sync.common`.
 
-**When you would change this file:** to add a step to a run, or to change
-what a call checks before it begins. **Be careful:** the order of the checks
-in :func:`run` and of the steps in :meth:`_Running.carry_out` keeps the sync
-safe, and comments say why at each step. The words of every
+When you would change it: to add a step to a run, or to change what a call
+checks before it begins. **Be careful:** the order of the checks in :func:`run`
+and of the steps in :meth:`_Running.carry_out` keeps the sync safe, and
+comments say why at each step. The words of every
 :class:`~geotech_extract.sync.errors.SyncStop` raised here are stored, in
-``report.txt`` and in the store's events, and ``sync/status.py`` reads some
-of them back: do not change them. Run ``tests/sync`` whole after a change.
-The recipe ``docs/tasks/recover-a-stopped-sync.md`` says what a person does
-with each stop. The guide ``docs/how-the-sync-works.md`` tells the story of
-a run and of a call, step by step; read it before you change this file.
+``report.txt`` and in the store's events, and ``sync/status.py`` reads some of
+them back: do not change them. Run ``tests/sync`` whole after a change (it
+takes over ten minutes). The recipe ``docs/tasks/recover-a-stopped-sync.md``
+says what a person does with each stop. The guide
+``docs/how-the-sync-works.md`` tells the story of a run and of a call, step by
+step; read it before you change this file.
 
 **The phases**, in order. A run taken up goes on from the phase it stopped
 in.

@@ -6,11 +6,12 @@ what name, and which are still to fetch. :func:`after` works this out from
 the listing, the rows the store has, and the plan's actions that were
 carried out. It only computes: it reads no store, folder or clock.
 
-Where it sits in a run: in phase ``APPLY``, ``sync/apply_run.py`` calls
-:func:`after` for each record, first in the look (to put the rows to the
-store's checks before anything moves), then when it writes the record's
-rows with ``Store.settle``. This file uses the reasons of
-``sync/compare.py``, ``apply.archive_place`` and ``times.utc_of_listed``.
+Where it sits in a run: at the end of phase ``FETCH`` and in phase ``APPLY``,
+``sync/apply_run.py`` calls :func:`after` for each record: first in the look
+(to put the rows to the store's checks before anything moves), then, in
+``APPLY``, when it writes the record's rows with ``Store.settle``. This file
+uses the reasons of ``sync/compare.py``, ``apply.archive_place`` and
+``times.utc_of_listed``.
 
 When you would change it: together with ``sync/compare.py``. A new rule of
 the comparison needs the rows that make the next comparison plan nothing

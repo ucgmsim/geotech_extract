@@ -20,11 +20,11 @@ report is written by ``sync/verify_report.py``.
 When you would change it: when the pass over the records must go in another
 way. How one file is judged is in ``sync/check.py``, not here.
 
-Be careful: a verify asks NZGD, as a run does: never give it without the
-word of the person you work for (rule 1 of ``AGENTS.md``). It waits for an
-unfinished run, but a run does not wait for it. The words of its refusals
-are headings of the recipe ``docs/tasks/recover-a-stopped-sync.md``. The
-tests are in ``tests/sync/test_verify.py``.
+Be careful: a verify asks NZGD, as a run does: never give it without the word
+of the person you work for (rule 1 of ``AGENTS.md``). It is refused while a run
+has not ended; a run is never refused because of a verify. The words of its
+refusals are headings of the recipe ``docs/tasks/recover-a-stopped-sync.md``.
+The tests are in ``tests/sync/test_verify.py``.
 
 The details follow. A file adopted into the mirror from a folder held before
 the sync (by ``gex sync baseline``, which an earlier version had) was never

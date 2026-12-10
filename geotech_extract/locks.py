@@ -1,11 +1,11 @@
 """A lock on a file that many may hold shared, or one alone.
 
 Two things have such a lock: the folder of a sync, by its file
-``<root>/nzgd/state/lock``, and a registry of ids, by the file beside it
-whose name ends ``.lock``. A command that changes what a lock keeps holds
-it alone; a command that only reads holds it shared, beside other readers.
-A command takes the lock at once, or is refused with :class:`LockHeldError`,
-whose words name who holds it: it never waits. Start at :func:`hold`.
+``<root>/nzgd/state/lock``, and a registry of ids, by the file beside it whose
+name ends ``.lock``. A command that writes holds it alone; a command that only
+reads holds it shared, beside other readers. A command takes the lock at once,
+or is refused with :class:`LockHeldError`, whose words name who holds it: it
+never waits. Start at :func:`hold`.
 
 Where it sits in a run: ``gex sync run`` and ``gex sync verify``, with
 ``--abandon`` too, hold the sync's lock alone for the whole call
@@ -28,18 +28,23 @@ What it guarantees:
 
 - A hold never waits: it is taken at once, or refused.
 - Many may hold the lock shared, or one alone, never both at once.
-- The lock is let go when its holder's process ends, however it ends,
-  once any child that the process made by fork has ended too.
+- The lock is let go when its holder's process ends, however it ends. A
+  child made by fork shares the hold; this is how ``flock`` works, and no
+  test holds it.
 - A shared hold needs no right to write, and :func:`held_alone` and
   :func:`noted_holders` write nothing.
 
-The tests that pin it are in ``tests/test_locks.py``. How the sync uses it
-is pinned by ``tests/sync/test_reading.py``, ``tests/sync/test_status.py``
-and ``test_a_second_run_while_the_lock_is_held_is_refused`` in
-``tests/sync/test_run.py``. Be careful: the words of a refusal, such as
+The tests that pin the rest are in ``tests/test_locks.py``, among them
+``test_noted_holders_reads_the_notes_and_writes_nothing``. How the sync
+uses the lock is pinned by ``tests/sync/test_reading.py``,
+``tests/sync/test_status.py`` and
+``test_a_second_run_while_the_lock_is_held_is_refused`` in
+``tests/sync/test_run.py``.
+
+Be careful: the words of a refusal, such as
 ``the lock <path> cannot be held exclusively now`` and
-``a process that left no note``, are quoted by the guides, some as
-headings of the recipes ``docs/tasks/recover-a-stopped-sync.md`` and
+``a process that left no note``, are quoted by the guides, some as headings
+of the recipes ``docs/tasks/recover-a-stopped-sync.md`` and
 ``docs/tasks/run-a-sync-and-a-build.md``: change the guides with them.
 Before you change this file, read "The lock and the sweep" in
 ``docs/how-the-sync-works.md``, and run the tests named here.

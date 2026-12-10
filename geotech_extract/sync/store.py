@@ -35,14 +35,20 @@ The tests that pin it are in ``tests/sync/test_store.py``, among them
 ``test_the_store_is_written_safely``,
 ``test_a_kind_has_one_unfinished_run_at_a_time``,
 ``test_no_signed_link_or_key_is_written_into_the_store``,
-``test_a_plan_is_not_replaced_once_carrying_it_out_has_begun`` and
+``test_no_column_can_hold_a_link``,
+``test_a_plan_is_not_replaced_once_carrying_it_out_has_begun``,
+``test_a_run_that_reached_apply_is_not_taken_back`` (some of its cases
+begin at ``FETCH``) and
 ``test_a_settlement_killed_in_its_process_is_there_whole_or_not_at_all``;
 and ``test_a_run_killed_anywhere_and_run_again_ends_as_an_untouched_run``
-in ``tests/sync/test_run_whole.py``. Be careful: never change a row of a
-real store by hand. A phase, a status or a kind that the store holds is
-renamed only with a new schema version (section 8 of
-``docs/how-the-sync-works.md``). Before you change
-this file, read "The store" in ``docs/how-the-sync-works.md``, and run
+in ``tests/sync/test_run_whole.py``. That the store never reads a clock
+(see below) is pinned by ``test_the_store_reads_no_clock``.
+
+Be careful: never change a row of a real store by hand. A phase, a status,
+a kind of run or a kind of action that the store holds is renamed only with
+a new schema version, and a kind of event is never renamed (section 8 of
+``docs/how-the-sync-works.md``). Before you change this file, read "The
+store" in ``docs/how-the-sync-works.md``, and run
 ``tests/sync/test_store.py`` and ``tests/sync/test_run_whole.py``.
 
 The details follow. The store keeps what a run needs from the runs before it
