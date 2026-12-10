@@ -782,8 +782,9 @@ def _refuse_location_assignments_not_as_asked(
     if new_location_assignments and assignments.exists():
         raise PipelineError(
             "--new-location-assignments was given, but there are already location "
-            f"assignments at {assignments}. Leave the option out to keep them, or "
-            "move that file away to start afresh."
+            f"assignments at {assignments}. Leave the option out to keep them. "
+            "Start afresh only if the assignments of the last build are lost "
+            "(docs/tasks/run-a-sync-and-a-build.md)."
         )
     if not new_location_assignments and not assignments.exists():
         raise PipelineError(

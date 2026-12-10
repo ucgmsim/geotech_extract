@@ -318,7 +318,8 @@ def test_every_step_can_be_run_again_in_the_same_workspace(
     assert refused.output == (
         "Error: --new-location-assignments was given, but there are already "
         f"location assignments at {layout.location_assignments}. Leave the option "
-        "out to keep them, or move that file away to start afresh.\n"
+        "out to keep them. Start afresh only if the assignments of the last "
+        "build are lost (docs/tasks/run-a-sync-and-a-build.md).\n"
     )
     assert layout.location_assignments.read_bytes() == assignments
     # Each database took the place of the one before it: nothing is left

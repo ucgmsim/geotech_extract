@@ -1071,6 +1071,11 @@ What to do: leave the option out. With a file that holds no record,
 `gex index` then places every record anew from the boundary files, as
 the option does.
 
+The message also says to start afresh only if the assignments of the last
+build are lost. If they are, read
+[there are no location assignments at](#there-are-no-location-assignments-at),
+and tell the person who looks after the data before you go on.
+
 #### `there is no catalog of the source at <path>, where source.root puts it`
 
 Usual cause: `root` is wrong, or no sync has run under it.
