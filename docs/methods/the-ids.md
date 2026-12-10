@@ -11,7 +11,7 @@
 Each build numbers what it holds through the registry of ids, one file of every id ever given.
 A record or a test the registry knows keeps its id; a new one takes the next id of its kind; one
 that a build no longer finds is retired. What to do when a build refuses is in
-[Run a sync and a build](../tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing).
+[Run a sync and a build](../tasks/run-a-sync-and-a-build.md#if-it-refuses).
 
 ## The rules, and why
 
@@ -49,8 +49,12 @@ that a build no longer finds is retired. What to do when a build refuses is in
    and sheet. A borehole reading: the kind of its file, AGS or PDF. A velocity profile: its
    file, sheet, column and header row (of an AGS file: file, group, location and test). A
    dilatometer test: its file, sheet, name and push.
-   - **Why:** these are what tell two tests of one record apart. A borehole has at most one
-     reading of each kind, and its PDF reading can come from several files whose names change.
+   - **Why:** a borehole has at most one reading of each kind, and its PDF reading can come from
+     several files whose names change. For the other kinds no reason is recorded but that the
+     ids were first given by these keys, so they must stay
+     (`geotech_extract/db/velocities.py` says so of its own).
+     That they tell the tests of a record apart is the coding assistant's reason, from general
+     knowledge; nothing measured it.
    - **Evidence:** no count is recorded for the choice of the keys.
    - **Where:** `geotech_extract/db/soundings.py::load`, `geotech_extract/db/boreholes.py::load`,
      `geotech_extract/db/velocities.py::load`, `geotech_extract/db/dilatometers.py::load`.
@@ -67,8 +71,9 @@ that a build no longer finds is retired. What to do when a build refuses is in
      `geotech_extract/db/soundings.py::fingerprint`. A borehole reading and a record have no
      fingerprint.
 6. **An id that a build does not hold is retired, never deleted.** It stays in the registry
-   and is listed in `retired_id` with its `reason`. A test that comes back under the same key
-   takes its old id again; no other test is ever given it.
+   and is listed in `retired_id` with its `reason`. A test that comes back under the same key,
+   or under a new key with the same readings (rule 5), takes its old id again; no other test is
+   ever given it.
    - **Why:** an id that someone kept must still say what it was.
    - **Evidence:** a build of 5 December 2026 held again 3 retired ids: a mended reader read
      their records again. The build of 10 December 2026 took the registry from 166,025 to
@@ -77,9 +82,15 @@ that a build no longer finds is retired. What to do when a build refuses is in
      of `retired_id` is in `as_extracted.db` and `curated.db`, so an id that is not a row can be
      looked up in either.
 7. **A registry is never begun anew, and is written before the database.** A build with no
-   registry is refused unless it is told it is the first, with `--first-build`; a first build
-   with a registry is refused. A build beside a database first checks that the registry holds
-   what that database holds, and refuses one that is behind it or disagrees with it.
+   registry is refused. Beside a database it is refused even with `--first-build`, and its words
+   say to make the registry again. Elsewhere `--first-build` begins a new registry: that is
+   right only where no registry exists for the data yet, as in the practice workspace. On the
+   real data the refusal means that the registry is lost or `root` is wrong: do not give the
+   option, and read [The registry of ids is
+   missing](../tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing). A first build
+   with a registry is refused. A build beside a database checks that the registry holds what
+   that database holds, and refuses one that is behind it or disagrees with it. A registry that
+   this account cannot write is refused at once, before any work.
    - **Why:** a new registry gives every record and test a new id, and the ids of every earlier
      database then mean something else. A registry put back from an older copy lacks the ids
      given since, and would give them to other tests. A registry written after the database
@@ -89,12 +100,16 @@ that a build no longer finds is retired. What to do when a build refuses is in
      commit 59673cd.
    - **Where:** `geotech_extract/db/assemble.py::refuse_to_number`,
      `geotech_extract/db/registry.py::Registry.standing`. `gex restore-registry` makes a lost
-     registry again from the copy in the last build's `as_extracted.db`, and never writes over
-     a registry (`geotech_extract/db/registry.py::Registry.restore`).
+     registry again from the copy in the workspace's `as_extracted.db`, and never writes over a
+     registry (`geotech_extract/db/registry.py::Registry.restore`). That is right only where
+     that build was the last one made with the registry: the recipe tells how to find out.
 8. **A build that would retire more than one in twenty of the ids of a kind is refused,** unless
-   it is given `--allow-mass-retirement`. The share is of the ids that the last build held;
-   exactly one in twenty passes. The last build is the one the registry knows came last (a
-   build that held an id another gave came after it), not the one the clock says.
+   it is given `--allow-mass-retirement`. That option is right only when those tests have truly
+   left the source: the tests the build does not find leave its databases, and their ids are
+   listed as retired. The share is of the ids that the last build held; exactly one in twenty
+   passes. The last build is the one the registry knows came last (a build that held an id
+   another gave came after it); only between builds whose order it does not know does the time
+   in the build id decide.
    - **Why:** so many tests gone at once mean that the results of a stage are not whole, the
      folder of files is wrong, or the code now knows readings by other keys. The clock of a
      computer can be set back.
@@ -111,7 +126,7 @@ that a build no longer finds is retired. What to do when a build refuses is in
 - **A time without an offset taken as UTC:** a guess at the record. It stops the load now.
 - **The registry written after the database,** and **a build with no registry that numbers
   afresh unasked:** both could give an id twice. Both ended with commit 59673cd.
-- **The last build taken by the clock:** a build whose clock was set back let the next build
+- **The last build taken by the clock alone:** a build whose clock was set back let the next build
   retire nearly all its ids. Ended with commit 9742510. After a build allowed to retire many
   ids, the next was refused for retiring every id of the build before: ended with commit
   2f09754.
@@ -121,6 +136,8 @@ that a build no longer finds is retired. What to do when a build refuses is in
 
 ## What it cannot do
 
+- An id follows its key within a record: content that moves to another key keeps that key's
+  id, the wrong one. No id of 90,458 changed content between two builds (4 December 2026).
 - Two copies of one reading, renamed in one build, can swap ids: the lowest id goes to the first.
 - A reading renamed and changed in the same build gets a new id, and its old id is retired.
 - A change, in the code, of what a record or a borehole reading is known by retires their ids
