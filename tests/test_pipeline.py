@@ -2229,6 +2229,29 @@ def test_a_build_owed_for_three_reasons_names_the_two_after_the_first_with_and(
     assert not layout.as_extracted_db.exists()
 
 
+@pytest.mark.parametrize("refused_by", ["its statements", "the place of its registry"])
+def test_a_build_refused_by_a_check_takes_no_stamp(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, refused_by: str
+) -> None:
+    """The build's stamp is taken only once its results and its registry pass."""
+    from geotech_extract import provenance
+
+    layout = _with_the_results_in_place(workspace)
+    stamped: list[str] = []
+    monkeypatch.setattr(provenance, "stamp", lambda: stamped.append("stamp"))
+    if refused_by == "its statements":
+        layout.statement("cpt").unlink()
+        with pytest.raises(PipelineError, match="there is no statement"):
+            pipeline.build_databases(workspace, config(), first_build=True)
+    else:
+        with pytest.raises(ConfigError, match="which is a folder"):
+            pipeline.build_databases(
+                workspace, config({"id_registry": "results"}), first_build=True
+            )
+
+    assert stamped == []
+
+
 @pytest.mark.parametrize(
     ("stage", "key", "value"),
     [
