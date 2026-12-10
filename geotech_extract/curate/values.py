@@ -242,8 +242,8 @@ def among(
     holds = {str(place): held(sheet) for place, sheet in enumerate(sheets)}
     key_of = {str(place): sheet.key for place, sheet in enumerate(sheets)}
     findings: dict[str, list[supplemental.Finding]] = {place: [] for place in holds}
-    # The findings of each group, by the place of their sheet.
-    of_group: dict[str, dict[str, list[supplemental.Finding]]] = {}
+    # The value of each group that each sheet holds, by the place of the sheet.
+    held_by: dict[str, dict[str, object]] = {}
     candidates: dict[str, list[tuple[object, SheetKey]]] = {}
     for (place, values), sheet in zip(holds.items(), sheets, strict=True):
         named = {} if labels is None else labels(sheet)
@@ -252,12 +252,11 @@ def among(
                 continue
             if values.get(group.kind or "") in group.never:
                 continue
-            of_the_value = [
+            findings[place].extend(
                 _finding(group, values, label)
                 for label in named.get(group.value) or ("",)
-            ]
-            findings[place].extend(of_the_value)
-            of_group.setdefault(group.value, {})[place] = of_the_value
+            )
+            held_by.setdefault(group.value, {})[place] = values[group.value]
             candidates.setdefault(group.value, []).append(
                 (values[group.value], key_of[place])
             )
@@ -271,64 +270,23 @@ def among(
         if choice is None or group.value not in candidates:
             continue
         source = holds[choice.file]
-        held_by = {place: holds[place][group.value] for place in of_group[group.value]}
+        why = ""
+        if len(set(held_by[group.value].values())) > 1:
+            why = _why(group, held_by[group.value], choice, with_a_trace, trace)
         chosen[group.value] = Chosen(
             {column: source.get(column) for column in group.columns},
             key_of[choice.file],
             choice.distinct,
             candidates[group.value],
-            _why(
-                group, of_group[group.value], held_by, choice.file, with_a_trace, trace
-            )
-            if len(set(held_by.values())) > 1
-            else "",
+            why,
         )
     return chosen
 
 
-def _before(
-    group: _Group,
-    findings: Sequence[supplemental.Finding],
-    others: Sequence[supplemental.Finding],
-    rank: Callable[[supplemental.Finding], int | None] | None = None,
-) -> bool:
-    """Say whether the findings of one sheet rank before those of another.
-
-    Parameters
-    ----------
-    group : _Group
-        The group of columns the findings are of.
-    findings : Sequence[supplemental.Finding]
-        The findings of one sheet.
-    others : Sequence[supplemental.Finding]
-        Those of another sheet, of another value.
-    rank : Callable[[supplemental.Finding], int or None] or None, optional
-        What ranks a predrill depth (:func:`among`); None for the reader's
-        rank.
-
-    Returns
-    -------
-    bool
-        Whether :func:`geotech_extract.cpt.supplemental_choice.choose`
-        takes the first sheet's whichever of the two comes first: then its
-        rank is the better, as nothing else tells two sheets apart that
-        hold one value each and neither of which is of the trace.
-    """
-    for in_order in (
-        {"one": findings, "other": others},
-        {"other": others, "one": findings},
-    ):
-        choice = supplemental_choice.choose(in_order, (), rank)[group.chosen_as]
-        if choice is None or choice.file != "one":
-            return False
-    return True
-
-
 def _why(
     group: _Group,
-    findings: Mapping[str, Sequence[supplemental.Finding]],
     held_by: Mapping[str, object],
-    kept: str,
+    choice: supplemental_choice.Choice,
     with_a_trace: Sequence[str],
     trace: np.ndarray | None = None,
 ) -> str:
@@ -338,12 +296,14 @@ def _why(
     ----------
     group : _Group
         The group of columns.
-    findings : Mapping[str, Sequence[supplemental.Finding]]
-        The findings of the group, by the place of their sheet.
     held_by : Mapping[str, object]
-        The value each of those sheets holds, by its place.
-    kept : str
-        The place of the sheet whose value was chosen.
+        The value of the group that each sheet holds, by the place of the
+        sheet.
+    choice : supplemental_choice.Choice
+        What :func:`geotech_extract.cpt.supplemental_choice.choose` chose:
+        the place of the sheet whose value was kept (``file``), and the
+        places of the sheets whose findings rank best
+        (``files_ranked_best``).
     with_a_trace : Sequence[str]
         The places of the sheets with a trace.
     trace : np.ndarray or None, optional
@@ -356,17 +316,13 @@ def _why(
         from every other value: its rank (in the words of its column; of a
         predrill depth where the trace contradicts one of the depths,
         :func:`by_the_trace`), the sheet of the trace, the most sheets, else
-        the order of the sheets.
+        the order of the sheets. The values are compared as the sheets hold
+        them, not rounded as the choice compares them.
     """
+    kept = choice.file
     value = held_by[kept]
-    rank = None if trace is None else predrill.rank_by(trace)
-    alike = [
-        place
-        for place in findings
-        if place != kept
-        and not _before(group, findings[kept], findings[place], rank)
-        and not _before(group, findings[place], findings[kept], rank)
-    ]
+    # The other sheets whose findings rank as well as those of the sheet kept.
+    alike = [place for place in choice.files_ranked_best if place != kept]
     if all(held_by[place] == value for place in alike):
         if group.value == "predrill_depth_m" and any(
             predrill.contradiction(float(depth), trace)  # ty: ignore[invalid-argument-type]

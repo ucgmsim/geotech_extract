@@ -227,6 +227,27 @@ def test_of_sheets_that_rank_alike_the_value_most_state_is_kept_and_said_so() ->
     ]
 
 
+def test_a_sheet_that_states_its_value_under_two_labels_counts_once() -> None:
+    """Two findings of one sheet are one sheet: 0.75 is still the value most state."""
+    stands = a_sheet(A, "a.xls", "Data", 1)
+    twice = a_sheet(A, "a.xls", "S1", cone_area_ratio=0.8)
+    twice = replace(
+        twice, labels={"cone_area_ratio": ("cone area ratio", "net area ratio")}
+    )
+    sheets = [
+        twice,
+        a_sheet(A, "a.xls", "S2", cone_area_ratio=0.75),
+        a_sheet(A, "a.xls", "S3", cone_area_ratio=0.75),
+    ]
+    state = State(a_picture([a_record(A)], [stands, *sheets]))
+
+    values.of_the_cluster(state, stands, [stands, *sheets])
+
+    assert [(row["kept"], row["why"]) for row in rows_as_decided(state)] == [
+        (0.75, "the value most sheets state")
+    ]
+
+
 def test_a_reason_under_a_label_of_its_own_is_taken_before_one_in_a_remark() -> None:
     """The label of the finding that gives a sheet its value ranks it, as the reader does."""
     stands = a_sheet(A, "a.xls", "Data", 1)

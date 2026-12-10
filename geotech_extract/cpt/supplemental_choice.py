@@ -42,6 +42,12 @@ class Choice:
     distinct : int
         How many distinct values the findings that could have been chosen
         hold (classes, for a reason).
+    files_ranked_best : tuple[str, ...]
+        The files with a finding of the best rank, each once, in the order
+        of the files: those the choice was made among, before the files of
+        the trace were taken. Curation says from them why a value was kept
+        (:func:`geotech_extract.curate.values.among`); the stage writes
+        nothing of them. Empty for a choice without a value.
     """
 
     value: float | None
@@ -49,6 +55,7 @@ class Choice:
     written: str
     file: str
     distinct: int
+    files_ranked_best: tuple[str, ...] = ()
 
 
 def choose(
@@ -265,6 +272,9 @@ def _choose(
     distinct = len({_same(finding) for _, _, finding in able})
     best = min(place for place, _, _ in able)
     among = [(file, finding) for place, file, finding in able if place == best]
+    # Each file once, in the order of the files (a dict keeps the order in
+    # which its keys were first given).
+    files_ranked_best = tuple(dict.fromkeys(file for file, _ in among))
     of_the_trace = [entry for entry in among if entry[0] in trace_files]
     among = of_the_trace or among
     files: Counter[float | str] = Counter()
@@ -272,7 +282,9 @@ def _choose(
         files[value] += 1
     most = max(files.values())
     file, finding = next(entry for entry in among if files[_same(entry[1])] == most)
-    return Choice(finding.value, finding.kind, finding.written, file, distinct)
+    return Choice(
+        finding.value, finding.kind, finding.written, file, distinct, files_ranked_best
+    )
 
 
 def _is_a_number_but_zero(written: str) -> bool:
