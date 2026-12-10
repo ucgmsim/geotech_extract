@@ -7,7 +7,11 @@ renamed and split over time, and a guide that names what is gone misleads
 its reader. The tests here check, in every document:
 
 - each query of an ``sql`` block runs on the practice build, and names only
-  its tables; each ``read.<name>(`` of a ``python`` block is in ``read``;
+  its tables;
+- each ``python`` block compiles; each module it imports is there, and each
+  name it takes from a module of the package or of its tests
+  (``from geotech_extract.sync.common import read_key``) is in that module;
+  each ``read.<name>(`` in it is in ``read``. The scripts are not run;
 - each pointer ``path/to/file.py::name``, wherever it stands in a piece of
   code, names a file and a name defined at the top of that file or in a
   class of it;
@@ -26,14 +30,21 @@ its reader. The tests here check, in every document:
   (see ``_kind``) is one the package has. A name in lower case, with ``_``
   and ``.``, is a table, a column (alone or as ``table.column``), a word of
   the vocabulary, a file or folder, a column of a result file, a setting
-  (its key, alone or dotted, or its text) or a string of the code; words in
-  lower case with spaces are among these or inside a string of the code. A
-  section, ``[parameters.cpt]``, is a section of ``config.toml``. A path
-  that begins with a folder of a workspace or of the sync's folder
-  (``results/``, ``mirror/``, ``state/``, ...) or with a placeholder
-  (``<root>/``) is a path of the practice build or of the layouts of the
-  package. ``read.<name>`` is in ``read``. The names and words of the note
-  on the old database are not checked: they are those of that database;
+  (its key, alone or dotted, or its text), a string of the code, a name
+  that the code of the package or of its tests defines (a function, a
+  class, a constant, a field), or a script that the page tells its reader
+  to save, just before the script (``run_query.py``); a name that ends with
+  ``_`` begins one of these (``model_``). Words in lower case with spaces
+  are among these or inside a string of the code. A section,
+  ``[parameters.cpt]``, is a section of ``config.toml``. A path that begins
+  with a folder of a workspace or of the sync's folder (``results/``,
+  ``mirror/``, ``state/``, ...) or with a placeholder (``<root>/``) is a
+  path of the practice build or of the layouts of the package; the name of
+  a run in it, such as ``20261209T224704Z-2``, stands for ``<run>``.
+  ``read.<name>`` is in ``read``. A line of Python, ``import sqlite3``,
+  imports what is there, as in a ``python`` block. The names and words of
+  the note on the old database are not checked: they are those of that
+  database;
 - the Python example of ``docs/getting-started.md`` makes the practice
   workspace, each ``gex`` command of that page runs on it, and each line
   the page shows of what a command prints is in what it printed;
@@ -46,11 +57,16 @@ it stands (a column of the table the sentence names); a name in a fenced
 block other than ``sql``, ``python`` and a shell block, such as ``toml``;
 that a command a guide shows is not refused when it runs, though it parses
 (``--abandon`` with ``--plan-only``); a command of another program, such as
-``uv`` or ``git``; and anything a sentence says in words.
+``uv`` or ``git``; what a script of a guide does when it runs (only the
+example of ``docs/getting-started.md`` is run), and whether a name a script
+uses, other than one it imports or ``read.<name>``, is there; and anything a
+sentence says in words.
 """
 
 import ast
 import functools
+import importlib
+import importlib.util
 import inspect
 import json
 import os
@@ -59,6 +75,7 @@ import shlex
 import shutil
 import sqlite3
 import tomllib
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -74,6 +91,7 @@ from typer.testing import CliRunner
 from geotech_extract import config, read
 from geotech_extract.cli import app
 from geotech_extract.pipeline import Layout
+from geotech_extract.sync import model
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.workspace import Workspace
 
@@ -134,6 +152,9 @@ _NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)*")
 # Words in lower case, as the vocabulary of the databases has many of them:
 # not given, same sounding in one record, near-identical readings.
 _PHRASE = re.compile(r"[a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)+")
+# The name of a script that a page gives, in the words before the script:
+# "Save this script as `run_query.py`".
+_SCRIPT_NAME = re.compile(r"`([\w-]+\.py)`")
 _SHELL_LANGUAGES = {"bash", "shell", "sh", "console"}
 _SHELL_JOINS = {"|", "||", "&&", ";", "&"}
 
@@ -497,6 +518,119 @@ def _strings_of_the_code() -> frozenset[str]:
     return frozenset(strings)
 
 
+@functools.cache
+def _names_of_the_code() -> frozenset[str]:
+    """Give every name the code of the package and of its tests defines.
+
+    A name is that of a function, a method or a class, wherever it stands,
+    or one given a value at the top of a file or of a class (a constant,
+    or a field such as ``Summary.tests_without_a_depth``).
+    """
+    names = set()
+    for folder in ("geotech_extract", "tests"):
+        for file in (ROOT / folder).rglob("*.py"):
+            tree = ast.parse(file.read_text())
+            bodies = [tree.body] + [
+                node.body for node in ast.walk(tree) if isinstance(node, ast.ClassDef)
+            ]
+            names |= {
+                node.name
+                for node in ast.walk(tree)
+                if isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                )
+            }
+            for body in bodies:
+                for statement in body:
+                    targets = (
+                        statement.targets
+                        if isinstance(statement, ast.Assign)
+                        else [statement.target]
+                        if isinstance(statement, ast.AnnAssign)
+                        else []
+                    )
+                    names |= {
+                        target.id for target in targets if isinstance(target, ast.Name)
+                    }
+    return frozenset(names)
+
+
+def _import_problems(tree: ast.AST) -> list[str]:
+    """Say what a piece of Python imports that is not there.
+
+    A module of the package or of its tests (``geotech_extract.sync.common``,
+    ``tests.synthetic_workspace``) is imported, and each name taken from it
+    must be in it, or be a module under it. Any other module (``sqlite3``,
+    ``pandas``) must be found; it is not imported.
+    """
+    problems = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            wanted = [(alias.name, []) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            wanted = [(node.module, [alias.name for alias in node.names])]
+        else:
+            continue
+        for module, names in wanted:
+            if module.split(".")[0] not in ("geotech_extract", "tests"):
+                if importlib.util.find_spec(module.split(".")[0]) is None:
+                    problems.append(f"no module {module}")
+                continue
+            try:
+                found = importlib.import_module(module)
+            except ImportError:
+                problems.append(f"no module {module}")
+                continue
+            for name in names:
+                if name == "*" or hasattr(found, name):
+                    continue
+                try:
+                    importlib.import_module(f"{module}.{name}")
+                except ImportError:
+                    problems.append(f"{module} has no {name}")
+    return problems
+
+
+def _scripts_of(document: Path) -> set[str]:
+    """Give the names of the scripts a page tells its reader to save.
+
+    The name is in the paragraph just before a ``python`` block:
+    "Save this script as `run_query.py`:", then the script.
+    """
+    lines = document.read_text().splitlines()
+    names = set()
+    for block in _fenced_blocks(document):
+        if block.language != "python":
+            continue
+        number = block.line - 3  # the line above the fence, counted from 0
+        while number >= 0 and not lines[number].strip():
+            number -= 1
+        paragraph = []
+        while (
+            number >= 0
+            and lines[number].strip()
+            and not lines[number].lstrip().startswith("```")
+        ):
+            paragraph.append(lines[number])
+            number -= 1
+        names |= set(_SCRIPT_NAME.findall(" ".join(paragraph)))
+    return names
+
+
+def _is_a_run_name(name: str) -> bool:
+    """Say whether a name is that of a run of the sync, such as 20261209T224704Z-2.
+
+    It is one if ``sync.model.run_name`` makes it of a time and a number.
+    """
+    stamp, _, number = name.rpartition("-")
+    try:
+        began = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ")
+    except ValueError:
+        return False
+    started_at = began.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return number.isdigit() and model.run_name(started_at, int(number)) == name
+
+
 def _texts(value: object) -> list[str]:
     """Give the strings in a value of a setting, which may be a list of lists."""
     if isinstance(value, str):
@@ -529,13 +663,14 @@ def _kind(code: str) -> str:
     str
         ``command`` (it runs gex), ``option`` (it begins --), ``repository``
         (a pointer, or a path of the repository), ``read`` (read.<name>),
-        ``section`` ([source]), ``path`` (it holds a / and begins with a
-        folder of a workspace or of the sync's folder, or with a placeholder),
-        ``name`` (as _NAME), ``phrase`` (as _PHRASE), or ``text``: anything
-        else, such as a word with capitals, a number or a label as a file
-        writes it, which is not checked. A command of another program in a
-        sentence, such as uv run python, has the form of a phrase: write it
-        in a fenced shell block instead.
+        ``section`` ([source]), ``import`` (import sqlite3, from x import
+        y), ``path`` (it holds a / and begins with a folder of a workspace or
+        of the sync's folder, or with a placeholder), ``name`` (as _NAME),
+        ``phrase`` (as _PHRASE), or ``text``: anything else, such as a word
+        with capitals, a number or a label as a file writes it, which is not
+        checked. A command of another program, such as uv run python, has the
+        form of a phrase: write it without backticks, or in a fenced shell
+        block.
     """
     if _gex_words(code) is not None:
         return "command"
@@ -547,6 +682,8 @@ def _kind(code: str) -> str:
         return "read"
     if _SECTION.fullmatch(code):
         return "section"
+    if code.startswith(("import ", "from ")):
+        return "import"
     unnamed = _PLACEHOLDER.sub("x", code)
     first = code.split("/")[0]
     if (
@@ -575,9 +712,13 @@ def _is_a_known_path(path: str, known: set[str]) -> bool:
     begins with a placeholder (``<root>/nzgd/mirror``) is also tried
     without it. Below a known folder, the names may all be placeholders
     (``mirror/<NZGD id>/<file>``), and the last one may be the name of a
-    file that the code writes (``state/runs/<run>/report.txt``).
+    file that the code writes (``state/runs/<run>/report.txt``). The name
+    of a run, such as ``20261209T224704Z-2``, stands for ``<run>``.
     """
-    names = path.rstrip("/").split("/")
+    names = [
+        "<run>" if _is_a_run_name(name) else name
+        for name in path.rstrip("/").split("/")
+    ]
     tries = [names, names[1:]] if _PLACEHOLDER.fullmatch(names[0]) else [names]
     for parts in tries:
         for cut in range(len(parts), 0, -1):
@@ -595,8 +736,20 @@ def _is_a_known_path(path: str, known: set[str]) -> bool:
     return False
 
 
-def _unknown(kind: str, code: str, practice: SimpleNamespace) -> str | None:
-    """Say what is wrong with a name of a guide, if it is not one the package has."""
+def _unknown(
+    kind: str, code: str, practice: SimpleNamespace, scripts: set[str]
+) -> str | None:
+    """Say what is wrong with a name of a guide, if it is not one the package has.
+
+    ``scripts`` are the names of the scripts that the page tells its reader
+    to save (see _scripts_of): they are names too, on that page.
+    """
+    if kind == "import":
+        try:
+            problems = _import_problems(ast.parse(code))
+        except SyntaxError:
+            return "it is not a line of Python: write it without backticks"
+        return "; ".join(problems) or None
     if kind == "read":
         name = code.removeprefix("read.").partition("(")[0]
         return None if hasattr(read, name) else f"read has no {name}"
@@ -608,11 +761,15 @@ def _unknown(kind: str, code: str, practice: SimpleNamespace) -> str | None:
         return (
             None if known else "it is not a path of a workspace or of the sync's folder"
         )
-    if kind == "name" and code not in practice.names:
+    # A name that ends with _ is the beginning of names: model_ of model_gwl_...
+    begins = code.endswith("_") and any(
+        name.startswith(code) for name in practice.names
+    )
+    if kind == "name" and code not in practice.names | scripts and not begins:
         return (
             "no table, column, word of the vocabulary, file, column of a result"
-            " file, setting or string of the code has this name: fix the name,"
-            " or write it without backticks"
+            " file, setting, name or string of the code, or script of the page"
+            " has this name: fix the name, or write it without backticks"
         )
     in_the_code = any(code in string for string in _strings_of_the_code())
     if kind == "phrase" and code not in practice.names and not in_the_code:
@@ -650,7 +807,7 @@ def practice(
         command = [arguments[0], str(workspace), *arguments[1:]]
         result = CliRunner().invoke(app, command)
         assert result.exit_code == 0, result.output
-    names: set[str] = set(_strings_of_the_code())
+    names: set[str] = set(_strings_of_the_code()) | _names_of_the_code()
     vocabulary: set[str] = set()
     for database in sorted((workspace / "databases").glob("*.db")):
         con = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
@@ -723,6 +880,30 @@ def test_a_python_example_names_what_the_read_module_has(
 ) -> None:
     for name in re.findall(r"\bread\.(\w+)\(", code):
         assert hasattr(read, name), f"{document.name}, line {line}: read.{name}"
+
+
+@pytest.mark.parametrize(("document", "line", "code"), _blocks("python"))
+def test_a_python_block_compiles(document: Path, line: int, code: str) -> None:
+    """A script of a guide is Python, as a reader would copy it. It is not run."""
+    try:
+        compile(code, "<python block>", "exec")
+    except SyntaxError as error:
+        pytest.fail(
+            f"{_name(document)}, line {line + (error.lineno or 1) - 1}: {error.msg}"
+        )
+
+
+@pytest.mark.parametrize(("document", "line", "code"), _blocks("python"))
+def test_a_python_block_imports_what_is_there(
+    document: Path, line: int, code: str
+) -> None:
+    """Each module and name a script of a guide imports exists (see _import_problems)."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        pytest.skip("it does not compile: the test of compiling says why")
+    problems = _import_problems(tree)
+    assert not problems, f"{_name(document)}, line {line}: " + "; ".join(problems)
 
 
 def test_the_note_names_no_command_or_table_that_is_not_there(
@@ -853,11 +1034,12 @@ def test_a_name_of_a_guide_is_one_the_package_has(practice: SimpleNamespace) -> 
     """
     problems = []
     for document in DOCUMENTS:
+        scripts = _scripts_of(document)
         for line, code in _code_spans(document):
             kind = _kind(code)
             if document == NOTE and kind in ("name", "phrase"):
                 continue
-            problem = _unknown(kind, code, practice)
+            problem = _unknown(kind, code, practice, scripts)
             if problem is not None:
                 problems.append(f"{_name(document)}, line {line}: `{code}`: {problem}")
     assert not problems, "\n".join(problems)
