@@ -4,6 +4,47 @@ Changes that alter what the package produces or how it is used.
 
 ## Unreleased
 
+### In brief
+
+What a user of the databases must know, one item for each change. Each is a short form of entries
+below, which give the whole rule and its numbers. Changes of the commands, the sync and the code
+alone are left out.
+
+- The databases have a new shape: `curated.db`, one row for each physical test, is the one to use;
+  `as_extracted.db` holds every reading of every file; `site_context.db` the place names and model
+  values. The old single database is gone: [Moving from the old
+  database](docs/migrating-from-the-old-shape.md) says where each table went.
+- Each record and test keeps its id from one build to the next; a dilatometer test has an id from
+  50,000,001.
+- A value read beside a test is linked to the cell it came from (`finding`, `value_source`), and
+  each decision of curation is a row of a table, such as `merged_test` and `rejected_test`.
+- The shape is version 3 (`build_info.schema_version`): `gex curate`, `gex combine` and
+  `geotech_extract.read` refuse a database of version 2, and the one file of the old layout.
+- New tests: measured velocity profiles (`velocity_profile`) and flat dilatometer tests
+  (`dilatometer`), each with its readings.
+- A borehole record has one borehole: it takes each part from its AGS file before its PDF log.
+- An SPT test has `n_value` and `refusal` beside what the file wrote. An `ISPT_MAIN` of 0 is no
+  longer stored for a refused test, and a test that an AGS file writes in two rows at one depth is
+  stored once.
+- The values beside a CPT trace are read by label and layout, not by a search for words: a cell
+  that is not understood is reported, not guessed at.
+- CPT traces are read by the exact names of their columns. A trace read from an AGS file says so
+  (`cpt.trace_origin`). A placeholder for no measurement, such as -9999, is stored empty.
+- PDF borehole logs: a row's depth is where it stands on its page, more tests are found, and each
+  test and soil layer is stored once, not twice.
+- A borehole's groundwater depth is read from more water readings of its AGS file; the earliest
+  dated one is adopted.
+- The layers of a borehole (`soil_layer`, `density_layer`) are numbered from 1 downward by depth.
+- Records listed with latitude and longitude 0, those made since November 2024, are placed by their
+  northing and easting, and so get place names and model values.
+- Place names are written as the boundary files write them ("Hawkes Bay"), and a model value is
+  that of the record's own place.
+- Curation fills a sounding's missing values only from copies of the same sounding. It merges
+  boreholes with the same readings only within 1 km, and near-identical records only where their
+  investigations ended within 90 days of each other.
+- Vs30 estimates come from an optional step, `gex vs30`, into a file of their own: they are not
+  part of the published databases.
+
 ### Changed
 
 - Some words that `gex` prints are plainer, and no longer ask for what
@@ -1562,27 +1603,34 @@ Changes that alter what the package produces or how it is used.
   and 25440 at 1.0 m and 28242 at 8.0 m theirs (12 and 5, the N their PDF
   logs print), each over 300 mm; nothing else changes.
 - An SPT of an AGS file that writes the lengths of the increments in the
-  columns of the blows, whose lengths are not 75 or 150 mm in every
-  increment (a first of 60, or 0 and 25, then 75), is read with each in its
-  place where the file's totals say so and most of the borehole's other
-  tests are written so: `ISPT_SEAT` and `ISPT_MAIN` are the blows of the
-  first two and of the last four cells of the columns of the penetrations,
-  none of the totals is those of the columns of the blows, these make no
-  more than the 450 mm of a whole test, and the columns of the
-  penetrations do not hold 75 or 150 in every increment (lengths, which
-  totals written as lengths, 150 and 300, add up to: the blows of a dense
-  gravel under such totals stay where they are). Its lengths were read as
-  blows.
-  On the mirror's AGS files 17 tests of 11 records are so read: 8 that
-  stored nothing have the N that their totals and PDF logs give (28242 at
-  1.0, 2.0, 4.0, 5.0, 6.0 and 9.0 m: 2, 4, 10, 5, 20 and 9; 28249 at 2.0
-  and 16.0 m: 3 and 16); 3 lose an N for a refusal (14306 at 14.0 m, 50,
-  in the seating drive; 27480 at 12.16 m, 67, and 28303 at 5.0 m, 150, in
-  the main drive, which their own lengths make 150 and 295 mm); 2 store a
-  main drive stopped short and no N (25378 at 2.5 m, 3 blows over 282 mm;
-  28261 at 1.0 m, 6 over 232 mm); 4 keep their N and gain a main drive of
-  300 mm (25383, 25403, 26474, 38083). The 8,778 tests read so before stay
-  as they were; nothing else changes.
+  columns of the blows, and the blows in the columns of the penetrations,
+  is read with each in its place, also where its lengths are not 75 or
+  150 mm in every increment (a first of 60, or 0 and 25, then 75). Its
+  lengths were read as blows. It is so read only where the file's totals
+  say so, and most of the borehole's other tests are written so. The
+  totals say so when all of these hold:
+  - `ISPT_SEAT` and `ISPT_MAIN` are the blows of the first two and of the
+    last four cells of the columns of the penetrations;
+  - none of the totals is those of the columns of the blows;
+  - the columns of the blows make no more than the 450 mm of a whole test;
+  - the columns of the penetrations do not hold 75 or 150 in every
+    increment. Those are lengths, which totals written as lengths, 150 and
+    300, add up to: the blows of a dense gravel under such totals stay
+    where they are.
+
+  On the mirror's AGS files, 17 tests of 11 records are so read:
+  - 8 that stored nothing have the N that their totals and PDF logs give:
+    28242 at 1.0, 2.0, 4.0, 5.0, 6.0 and 9.0 m (2, 4, 10, 5, 20 and 9), and
+    28249 at 2.0 and 16.0 m (3 and 16);
+  - 3 lose an N for a refusal: 14306 at 14.0 m (50, in the seating drive);
+    27480 at 12.16 m (67) and 28303 at 5.0 m (150), in the main drive,
+    which their own lengths make 150 and 295 mm;
+  - 2 store a main drive stopped short and no N: 25378 at 2.5 m (3 blows
+    over 282 mm) and 28261 at 1.0 m (6 over 232 mm);
+  - 4 keep their N and gain a main drive of 300 mm: 25383, 25403, 26474 and
+    38083.
+
+  The 8,778 tests read so before stay as they were. Nothing else changes.
 - An SPT of an AGS file read as a complete main drive from six increments
   under no lengths of the file's own (none, or one figure in all six),
   whose reported result gives a length short of it, stopped short: a length
