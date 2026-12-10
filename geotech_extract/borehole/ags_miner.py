@@ -1994,6 +1994,67 @@ def _as_the_file_writes_them(
     return kept
 
 
+def _drive_of_the_test(
+    test: pd.Series,
+    blows: Sequence[object],
+    penetrations: Sequence[object],
+    exchanged: bool,
+) -> increments.Drive | None:
+    """Read what the increments of one SPT say, with what its file states of it.
+
+    Parameters
+    ----------
+    test : pd.Series
+        The SPT row, with the columns of the file.
+    blows, penetrations : Sequence[object]
+        The cells of the test's increments, each in its place.
+    exchanged : bool
+        Whether the file writes the two in each other's columns.
+
+    Returns
+    -------
+    increments.Drive or None
+        What the increments say (see
+        :func:`geotech_extract.borehole.increments.read_drive`); None for a
+        test without increments. Then, in this order: a main drive read as
+        stopped short, which the file gives as complete in one of two forms,
+        is read as the file states it (see
+        :func:`geotech_extract.borehole.increments.complete_as_the_file_states`);
+        and a main drive read as complete beside words of refusal is read as
+        the words say where they give a length that it stopped short (see
+        :func:`geotech_extract.borehole.increments.short_by_a_stated_length`)
+        or a count above the 50 blows it took (see
+        :func:`geotech_extract.borehole.increments.stopped_at_50`), and not
+        read where they give 50 or more beside fewer blows (see
+        :func:`geotech_extract.borehole.increments.count_not_told`).
+    """
+    drive = increments.read_drive(blows, penetrations)
+    as_stated = increments.complete_as_the_file_states(
+        test.get("ISPT_SEAT", ""),
+        test.get("ISPT_MAIN", ""),
+        test.get("ISPT_NVAL", ""),
+        test.get("ISPT_NPEN", ""),
+        test.get("ISPT_REP", ""),
+        blows,
+        penetrations,
+        exchanged,
+        drive,
+    )
+    if as_stated is not None:
+        drive = as_stated
+    words = _cell_as_written(test.get("ISPT_REP"))
+    if words is None or not counts.says_refused(words):
+        return drive
+    as_the_words_say = (
+        increments.short_by_a_stated_length(words, blows, penetrations, drive)
+        or increments.stopped_at_50(words, penetrations, drive)
+        or increments.count_not_told(words, blows, drive)
+    )
+    if as_the_words_say is not None:
+        drive = as_the_words_say
+    return drive
+
+
 def _with_counts_from_increments(
     ispt_df: pd.DataFrame,
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
@@ -2078,44 +2139,12 @@ def _with_counts_from_increments(
         ):
             placed[at] = (penetrations, blows, True)
     cells = [(blows, penetrations) for blows, penetrations, _exchanged in placed]
-    # What the increments of each test say, read once for every rule below.
+    # What the increments of each test say, with what its file states of it,
+    # read once for every rule below.
     drives = [
-        increments.read_drive(blows, penetrations) for blows, penetrations in cells
+        _drive_of_the_test(test, blows, penetrations, exchanged)
+        for test, (blows, penetrations, exchanged) in zip(tests, placed, strict=True)
     ]
-    # A main drive read as stopped short, which the file gives as complete in
-    # one of two forms, is read as the file states it.
-    for at, (test, (blows, penetrations, exchanged)) in enumerate(
-        zip(tests, placed, strict=True)
-    ):
-        as_stated = increments.complete_as_the_file_states(
-            test.get("ISPT_SEAT", ""),
-            test.get("ISPT_MAIN", ""),
-            test.get("ISPT_NVAL", ""),
-            test.get("ISPT_NPEN", ""),
-            test.get("ISPT_REP", ""),
-            blows,
-            penetrations,
-            exchanged,
-            drives[at],
-        )
-        if as_stated is not None:
-            drives[at] = as_stated
-    # A main drive read as complete beside words of refusal is read as the
-    # words say where they give a length that it stopped short, or a count
-    # above the 50 blows it took; and not read where they give 50 or more
-    # beside fewer blows.
-    for at, (test, (blows, penetrations)) in enumerate(zip(tests, cells, strict=True)):
-        words = _cell_as_written(test.get("ISPT_REP"))
-        if words is None or not counts.says_refused(words):
-            continue
-        as_the_words_say = increments.short_by_a_stated_length(
-            words, blows, penetrations, drives[at]
-        ) or increments.stopped_at_50(words, penetrations, drives[at])
-        as_the_words_say = as_the_words_say or increments.count_not_told(
-            words, blows, drives[at]
-        )
-        if as_the_words_say is not None:
-            drives[at] = as_the_words_say
     as_the_file_writes_them = _as_the_file_writes_them(tests, cells, drives)
     of_the_borehole = None
     if increments.counts_increments(
