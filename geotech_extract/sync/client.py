@@ -32,7 +32,7 @@ first waits on a :class:`~geotech_extract.sync.limiter.Limiter`
 (``sync/limiter.py``): at most 250 requests in any 300 s, and a margin of
 2 s, counted in the sync's store, so that the limit holds across a restart.
 Why 250 in 300 s: it is the rule that the group keeps towards NZGD, with one
-client at a time, and it held over about 104,600 requests to NZGD in
+client at a time, and it worked for about 104,600 requests to NZGD in
 November 2026.
 
 What an answer means:
@@ -62,11 +62,11 @@ What an answer means:
   (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8,
   ... seconds (at most 300) and asks again. The tenth such failure in a row
   is :class:`~geotech_extract.sync.errors.FailuresInARow`. It is the only
-  stop that stops a run at a record just once: the next call of the run
-  passes that record by (``sync/stops.py``). A 200 or a 404 ends the
-  failures in a row. A 429 neither counts as a failure nor ends them, so the
-  failures before and after a 429 are counted together. Every other answer
-  stops the client.
+  stop that a record stops a run for just once: if a later call of the same
+  run meets it again at that record, the record is passed by
+  (``sync/stops.py``). A 200 or a 404 ends the failures in a row. A 429
+  neither counts as a failure nor ends them, so the failures before and
+  after a 429 are counted together. Every other answer stops the client.
 - Any other status (a redirect among them) is :class:`UnexpectedAnswer`.
 - A request that the transport cannot send at all (its
   :class:`~geotech_extract.sync.transport.Unsendable`; for example, the
@@ -124,9 +124,8 @@ _RATE_LIMIT_WAIT = 300.0
 """How long to wait after a 429, in seconds, unless ``Retry-After`` says
 longer: 300. Why: the group's earlier downloader waited as long."""
 _MOST_RATE_LIMITS = 3
-"""How many 429s a client may get before it stops: the third stops it. Why:
-set by hand in the design of the sync (December 2026); no study is
-recorded."""
+"""The third 429 of one client stops it. Why: set by hand in the design of
+the sync (December 2026); no study is recorded."""
 _LONGEST_RETRY_AFTER = 3600.0
 """The longest wait that a 429 may ask for, in seconds: 3600, an hour; a
 longer one stops the run. Why: set by hand in the design of the sync
@@ -590,8 +589,9 @@ class NzgdApi:
         path : str
             The path after the API's address.
         query : Sequence[tuple[str, str]]
-            The parameters, by name, in order. Each value is percent-encoded;
-            a name is sent as it is.
+            The parameters, by name, in order. Each value is percent-encoded,
+            but for the characters of :data:`_SAFE`; a name is sent as it
+            is.
 
         Returns
         -------
@@ -620,8 +620,9 @@ class NzgdApi:
         path : str
             The path after the API's address.
         query : Sequence[tuple[str, str]]
-            The parameters, by name, in order. Each value is percent-encoded;
-            a name is sent as it is.
+            The parameters, by name, in order. Each value is percent-encoded,
+            but for the characters of :data:`_SAFE`; a name is sent as it
+            is.
         keep_refusal : bool
             Whether a refusal of this request (401, 403) is the key's,
             remembered and :class:`Refused`; else it is :class:`_Refusal`,
