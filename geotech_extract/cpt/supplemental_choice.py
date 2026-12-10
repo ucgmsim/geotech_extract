@@ -47,7 +47,9 @@ class Choice:
         of the files: those the choice was made among, before the files of
         the trace were taken. Curation says from them why a value was kept
         (:func:`geotech_extract.curate.values.among`); the stage writes
-        nothing of them. Empty for a choice without a value.
+        nothing of them. Empty only for a groundwater level of which the
+        files only say why there is none (a reason, whose value is None
+        too, has its files).
     """
 
     value: float | None
