@@ -732,7 +732,7 @@ def test_the_whole_chain_from_source_files_to_the_summary(
         "missing, in docs/tasks/run-a-sync-and-a-build.md)"
     ) in " ".join(refused.output.split())
     assert "Put the registry" not in refused.output
-    assert "gex build-db --first-build" in refused.output
+    assert "gex build-db <workspace> --first-build" in refused.output
     assert "Traceback" not in refused.output
     # Nor can anything later run before it.
     refused = runner.invoke(app, ["curate", str(workspace.root)])
@@ -1030,7 +1030,7 @@ def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(
 
     assert refused.exit_code == 1
     assert "the dilatometer tests not found" in refused.output
-    assert "`gex extract --only dilatometer` first" in refused.output
+    assert "`gex extract <workspace> --only dilatometer` first" in refused.output
     assert "Traceback" not in refused.output
 
     kept.rename(layout.dilatometer_tests.parent)

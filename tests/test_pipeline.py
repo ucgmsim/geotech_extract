@@ -711,7 +711,8 @@ def test_a_cpt_trace_run_that_stops_leaves_no_report_of_an_earlier_run(
     assert not layout.cpt_sheets.exists()
     # A build is refused.
     with pytest.raises(
-        PipelineError, match="the report of the CPT sheets not found.*`gex extract`"
+        PipelineError,
+        match="the report of the CPT sheets not found.*`gex extract <workspace>`",
     ):
         pipeline.build_databases(workspace, config())
 
@@ -1410,7 +1411,7 @@ def test_build_databases_names_the_first_missing_input(workspace: Workspace) -> 
     ):
         with pytest.raises(
             PipelineError,
-            match=f"{what} not found.*`gex extract --only dilatometer` first",
+            match=f"{what} not found.*`gex extract <workspace> --only dilatometer` first",
         ):
             pipeline.build_databases(workspace, config())
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -1531,7 +1532,10 @@ def test_a_build_without_a_result_of_the_cpt_stage_is_refused(
     with pytest.raises(PipelineError) as raised:
         pipeline.build_databases(workspace, config(), first_build=True)
 
-    assert str(raised.value) == f"{what} not found at {path}; run `gex extract` first"
+    assert (
+        str(raised.value)
+        == f"{what} not found at {path}; run `gex extract <workspace>` first"
+    )
 
 
 def test_what_a_build_refuses_of_its_inputs_is_one_line(
@@ -1869,7 +1873,7 @@ def test_a_build_of_results_without_statements_is_told_what_to_run(
         "there is no statement of what the results of the stages cpt, spt, "
         f"velocity, dilatometer were made from, in {folder}: the stage stopped "
         "before it ended, or was run by an earlier version of gex; run "
-        "`gex extract`"
+        "`gex extract <workspace>`"
     )
 
     for name in ("velocity.json", "dilatometer.json"):
@@ -1877,7 +1881,7 @@ def test_a_build_of_results_without_statements_is_told_what_to_run(
     assert _refused(workspace) == (
         "there is no statement of what the results of the stages cpt, spt "
         f"were made from, in {folder}: the stage stopped before it ended, or was "
-        "run by an earlier version of gex; run `gex extract --only cpt --only spt`"
+        "run by an earlier version of gex; run `gex extract <workspace> --only cpt --only spt`"
     )
 
     for name in ("cpt.json", "spt.json"):
@@ -1920,7 +1924,7 @@ def test_a_workspace_extracted_with_the_two_cpt_kinds_is_told_to_extract_the_cpt
     assert _refused(workspace) == (
         "there is no statement of what the results of the stage cpt were made "
         f"from, in {folder}: the stage stopped before it ended, or was run by an "
-        "earlier version of gex; run `gex extract --only cpt`"
+        "earlier version of gex; run `gex extract <workspace> --only cpt`"
     )
 
     _gex("extract", workspace.root, "--only", "cpt", "--workers", "1")
@@ -1942,7 +1946,7 @@ def test_a_build_of_results_of_another_record_index_is_refused(
     assert _refused(workspace) == (
         "the results of the stages cpt, spt, velocity, dilatometer were extracted "
         "from another record index than the one at "
-        f"{layout.record_index} (it was made again since): run `gex extract`"
+        f"{layout.record_index} (it was made again since): run `gex extract <workspace>`"
     )
 
     _gex("extract", workspace.root, "--only", "velocity", "--workers", "1")
@@ -1969,7 +1973,7 @@ def test_a_build_with_settings_changed_since_the_extraction_names_them_not_their
     assert words == (
         "the stages cpt, velocity were run with other settings than those of "
         "the configuration now (parameters.cpt.take_unlisted_column_name_combinations"
-        ", parameters.velocity.min_reading_spacing_m): run `gex extract --only "
+        ", parameters.velocity.min_reading_spacing_m): run `gex extract <workspace> --only "
         "cpt --only velocity` to extract with these, or set them back"
     )
     assert "0.5" not in words
@@ -2056,7 +2060,7 @@ def test_stages_that_read_different_states_of_the_source_are_refused(
     assert str(raised.value) == (
         "the results of the stages cpt, spt, velocity, dilatometer were extracted "
         "from different states of the source files (a run of the sync ended "
-        "between them): run `gex extract`"
+        "between them): run `gex extract <workspace>`"
     )
 
     for kind in pipeline.EXTRACT_KINDS:
@@ -2164,7 +2168,7 @@ def test_stages_that_read_the_files_of_different_syncs_are_refused_for_that(
     assert str(raised.value) == (
         "the results of the stages cpt, spt, velocity, dilatometer were extracted "
         "from the files of different syncs, or of a sync that was moved between "
-        "them: run `gex extract`"
+        "them: run `gex extract <workspace>`"
     )
 
 
@@ -2187,7 +2191,7 @@ def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
         "there is no statement of what the results of the stage cpt "
         f"were made from, in {layout.statement('index').parent}: the stage stopped "
         "before it ended, or was run by an earlier version of gex; run "
-        "`gex extract`. The same command extracts again the stages "
+        "`gex extract <workspace>`. The same command extracts again the stages "
         "spt, velocity, dilatometer, extracted from another record index than the "
         f"one at {layout.record_index}"
     )
@@ -2205,7 +2209,7 @@ def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
     assert str(raised.value) == (
         "there is no statement of what the results of the stage cpt were "
         f"made from, in {layout.statement('index').parent}: the stage stopped before "
-        "it ended, or was run by an earlier version of gex; run `gex extract --only "
+        "it ended, or was run by an earlier version of gex; run `gex extract <workspace> --only "
         "cpt --only velocity`. The same command "
         "extracts again the stage velocity, run with other settings than those of "
         "the configuration now (parameters.velocity.min_reading_spacing_m)"
@@ -2237,7 +2241,7 @@ def test_a_build_owed_for_three_reasons_names_the_two_after_the_first_with_and(
         "there is no statement of what the results of the stage cpt "
         f"were made from, in {layout.statement('index').parent}: the stage stopped "
         "before it ended, or was run by an earlier version of gex; run "
-        "`gex extract`. The same command extracts again the stages "
+        "`gex extract <workspace>`. The same command extracts again the stages "
         "spt, velocity, dilatometer, extracted from another record index than the "
         f"one at {layout.record_index}; and the stage velocity, run with other "
         "settings than those of the configuration now "
@@ -3814,7 +3818,7 @@ def test_only_a_registry_that_a_command_can_mend_is_refused_with_the_command(
 
     words = str(raised.value)
     assert words.startswith("the words of the assembly")
-    assert ("`gex restore-registry`" in words) is named
+    assert ("`gex restore-registry <workspace>`" in words) is named
     assert ("--first-build" in words) is first
 
 
@@ -3844,7 +3848,7 @@ def test_a_build_lets_a_mass_retirement_through_only_where_asked_and_names_the_o
 
     assert given == [None if allowed else assemble.MOST_RETIRED_SHARE]
     assert str(raised.value) == (
-        "the words of the assembly: `gex build-db --allow-mass-retirement`."
+        "the words of the assembly: `gex build-db <workspace> --allow-mass-retirement`."
     )
 
 

@@ -756,7 +756,7 @@ before anything else.
 You see:
 
 ```text
-Error: the stage cpt was run with other settings than those of the configuration now (parameters.cpt.column_name_combinations): run `gex extract --only cpt` to extract with these, or set them back
+Error: the stage cpt was run with other settings than those of the configuration now (parameters.cpt.column_name_combinations): run `gex extract <workspace> --only cpt` to extract with these, or set them back
 ```
 
 The cause: you changed the list and did not extract again.
@@ -768,7 +768,7 @@ What to do: run step 5, then step 6.
 You see:
 
 ```text
-Error: this build would retire 2 of the 2 ids of kind cpt that the last build held, more than 5%: the results of a stage are not whole, or what a reading is known by has changed. If the readings are truly gone, build again and allow it: `gex build-db --allow-mass-retirement`.
+Error: this build would retire 2 of the 2 ids of kind cpt that the last build held, more than 5%: the results of a stage are not whole, or what a reading is known by has changed. If the readings are truly gone, build again and allow it: `gex build-db <workspace> --allow-mass-retirement`.
 ```
 
 The cause: the extraction lost tests.

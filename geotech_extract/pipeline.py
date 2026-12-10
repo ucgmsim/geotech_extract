@@ -110,7 +110,7 @@ class _Stage:
     made: tuple[str, ...] = ()
     removed: tuple[str, ...] = ()
     needed: tuple[tuple[str, str], ...] = ()
-    owed: str = "gex extract"
+    owed: str = "gex extract <workspace>"
     settings: tuple[str, ...] = ()
 
 
@@ -190,7 +190,7 @@ _STAGES = (
             ("dilatometer_readings", "the readings of the dilatometer tests"),
             ("dilatometer_findings", "the findings of the dilatometer tests"),
         ),
-        owed="gex extract --only dilatometer",
+        owed="gex extract <workspace> --only dilatometer",
     ),
 )
 """The kinds of extraction, in the order they run."""
@@ -1610,14 +1610,17 @@ def _extract_command(kinds: Collection[str]) -> str:
     Returns
     -------
     str
-        ``gex extract`` where every kind is owed, else ``gex extract`` with
-        an ``--only`` for each, in the order the kinds run.
+        ``gex extract <workspace>`` where every kind is owed, else the same
+        with an ``--only`` for each, in the order the kinds run.
     """
     owed = set(kinds)
     if owed >= set(EXTRACT_KINDS):
-        return "gex extract"
+        return "gex extract <workspace>"
     return " ".join(
-        ["gex extract", *(f"--only {kind}" for kind in EXTRACT_KINDS if kind in owed)]
+        [
+            "gex extract <workspace>",
+            *(f"--only {kind}" for kind in EXTRACT_KINDS if kind in owed),
+        ]
     )
 
 
@@ -1805,13 +1808,13 @@ def _refuse_stages_of_other_sources(
         raise PipelineError(
             f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from the"
             " files of different syncs, or of a sync that was moved between them:"
-            " run `gex extract`"
+            " run `gex extract <workspace>`"
         )
     if len({canonical_json(each["source"]) for each in of_the_stages.values()}) > 1:
         raise PipelineError(
             f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from"
             " different states of the source files (a run of the sync ended between"
-            " them): run `gex extract`"
+            " them): run `gex extract <workspace>`"
         )
 
 
@@ -2242,18 +2245,18 @@ def _assemble_as_extracted(
         if isinstance(error, assemble.NoRegistryYetError):
             first = (
                 " For the first build that gives ids with this registry: "
-                "`gex build-db --first-build`."
+                "`gex build-db <workspace> --first-build`."
             )
         restore = ""
         if isinstance(error, assemble.RestorableRegistryError):
             restore = (
                 " To make the registry again from the as-extracted database of the "
-                "last build: `gex restore-registry`."
+                "last build: `gex restore-registry <workspace>`."
             )
         raise PipelineError(f"{error}.{first}{restore}") from error
     except assemble.MassRetirementError as error:
         raise PipelineError(
-            f"{error}: `gex build-db --allow-mass-retirement`."
+            f"{error}: `gex build-db <workspace> --allow-mass-retirement`."
         ) from error
     except assemble.BuildError as error:
         raise PipelineError(str(error)) from error
