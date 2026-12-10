@@ -993,6 +993,9 @@ plan names. If not, it writes the new plan and stops again.
 
 `gex sync status` shows a run stopped at a safeguard as
 `waits_for_a_person`, and the first sentence of the stop after `Why:`.
+Once `types` is changed, or 24 hours after the run began, it shows
+`next_run_ends_it`: the next `gex sync run` ends the run and lists NZGD
+again.
 
 Also written as: `max_archived_files`, `max_records_gone` and
 `max_fetched_files` under `[source.sync]`.
