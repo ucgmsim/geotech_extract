@@ -52,7 +52,7 @@ Be careful:
   value alone is recorded.
 - The ``how`` and ``why`` texts of :func:`depths_of_tests`,
   :func:`_settled_by_their_places`, :func:`_log_of_the_record` and
-  :func:`read_log` are stored, in the column ``note`` of
+  :func:`_why_no_log` are stored, in the column ``note`` of
   ``results/spt/pdf_pages.csv``: a change of their words changes a result
   file.
 """
@@ -1673,12 +1673,12 @@ def read_log(
         The tests and the soil descriptions of one log, read in these
         steps, in the order of the code:
 
-        1. A page is read against its depth scale; a scale of fewer than
-           five labels counts only if its labels are three or more at even
-           steps, or it is drawn like a scale of the page before or after
-           (see :func:`_scale_of_the_page`).
-        2. The pages that give a test or a description are put into logs: a
-           page goes on with the log of the page before it if its depth
+        1. A page is read against its depth scale (see :func:`_pages_read`);
+           a scale of fewer than five labels counts only if its labels are
+           three or more at even steps, or it is drawn like a scale of the
+           page before or after (see :func:`_scale_of_the_page`).
+        2. The pages that give a test or a description are put into logs
+           (see :func:`_logs_of`): a page goes on with the log of the page before it if its depth
            labels begin in the lower half of that page's or deeper and end
            deeper than they do, or if it is another sheet of the depths of
            that page (see :func:`_shows_its_depths_again`), and begins
@@ -1686,7 +1686,8 @@ def read_log(
         3. Of several logs the one taken is the only one with soil
            descriptions (a plot or a table of counts has none; where some
            logs have descriptions, the others take no further part); or
-           else the only one with the record's name on a page; or else the
+           else the only one with the record's name on a page (see
+           :func:`_pages_that_name_the_record`); or else the
            only one that fits the depth of the borehole (no row more than a
            metre below its end, and pages that reach its end); or else the
            largest of those that are left, by its tests and then its
@@ -1702,55 +1703,15 @@ def read_log(
            given to the nearest 0.05 m.
     """
     may_be = [depth_scales(lines) for lines in pages]
-    headed = [any(_DEPTH_HEADING.match(line.text) for line in lines) for lines in pages]
-    read = []
-    for number, lines in enumerate(pages, start=1):
-        scale, on_the_word_of_a_heading = _scale_of_the_page(number - 1, may_be, headed)
-        page = _read_against(number, lines, scale)
-        if (
-            on_the_word_of_a_heading
-            and final_depth is not None
-            and final_depth > 0
-            and not _fits([page], final_depth, reaches_the_end=False)
-        ):
-            # Nothing but a heading says these few numbers are depths, and
-            # they put rows below the end of the borehole.
-            page = _read_against(number, lines, None)
-        read.append(page)
-    logs: list[list[Page]] = []
-    for page in read:
-        if page.scale is None or not (page.tests or page.layers):
-            continue
-        of_the_last_page = logs[-1][-1].scale if logs else None
-        if of_the_last_page is not None and (
-            _goes_on(page.scale, of_the_last_page)
-            or _shows_its_depths_again(page, logs[-1])
-        ):
-            logs[-1].append(page)
-        else:
-            logs.append([page])
-    named: set[int] = set()
-    for known_as in (name, _end_of_the_name(name)):
-        # A log may print its borehole's name without the number of the job
-        # that the record puts before it.
-        named = named or {
-            page.number
-            for page, lines in zip(read, pages)
-            if _names_the_record(lines, known_as)
-        }
+    read = _pages_read(pages, may_be, final_depth)
+    logs = _logs_of(read)
+    named = _pages_that_name_the_record(read, pages, name)
     with_soils = [
         place for place, log in enumerate(logs) if any(page.layers for page in log)
     ]
     taken, why = _log_of_the_record(logs, named, final_depth, with_soils)
     if not logs:
-        why = (
-            "no page with a depth scale holds a test or a soil description"
-            if any(page.scale is not None for page in read)
-            else "no page has a depth scale (a few numbers on a line were not "
-            "taken for one)"
-            if any(may_be)
-            else "no page has a depth scale"
-        )
+        why = _why_no_log(read, may_be)
     of_the_log = logs[taken] if logs and taken is not None else []
     tests = [test for page in of_the_log for test in page.tests]
     depths, how = depths_of_tests(tests)
@@ -1770,32 +1731,192 @@ def read_log(
             for page in of_the_log
             for layer in page.layers
         ],
-        pages=[
-            PageNote(
-                number=page.number,
-                labels=page.scale.labels if page.scale else None,
-                shallowest=page.scale.shallowest if page.scale else None,
-                deepest=page.scale.deepest if page.scale else None,
-                log=log_of_page.get(page.number),
-                taken=any(page is of_the_log_page for of_the_log_page in of_the_log),
-                tests=len(page.tests),
-                layers=len(page.layers),
-                left_out=page.left_out,
-                below_the_end=(
-                    None
-                    if final_depth is None or not final_depth > 0
-                    else sum(
-                        depth > final_depth + _BELOW_THE_END_M
-                        for depth in (
-                            *(test.depth for test in page.tests),
-                            *(layer.top for layer in page.layers),
-                        )
-                    )
-                ),
-            )
-            for page in read
-        ],
+        pages=[_page_note(page, of_the_log, log_of_page, final_depth) for page in read],
         note="; ".join(part for part in (why, how) if part),
+    )
+
+
+def _pages_read(
+    pages: Sequence[Sequence[TextLine]],
+    may_be: list[list[DepthScale]],
+    final_depth: float | None,
+) -> list[Page]:
+    """Read each page of a file against its depth scale.
+
+    Parameters
+    ----------
+    pages : Sequence[Sequence[TextLine]]
+        The lines of text of each page of the file, in the order of the
+        pages.
+    may_be : list[list[DepthScale]]
+        The scales that the numbers of each page may make, the likeliest
+        first (see :func:`depth_scales`).
+    final_depth : float or None
+        The depth at which the record's borehole ends, in metres, if it is
+        known.
+
+    Returns
+    -------
+    list[Page]
+        What each page gives, read against the scale of
+        :func:`_scale_of_the_page`. A page whose scale nothing but a depth
+        heading speaks for gives nothing where its rows would stand below
+        the end of the borehole.
+    """
+    headed = [any(_DEPTH_HEADING.match(line.text) for line in lines) for lines in pages]
+    read = []
+    for number, lines in enumerate(pages, start=1):
+        scale, on_the_word_of_a_heading = _scale_of_the_page(number - 1, may_be, headed)
+        page = _read_against(number, lines, scale)
+        if (
+            on_the_word_of_a_heading
+            and final_depth is not None
+            and final_depth > 0
+            and not _fits([page], final_depth, reaches_the_end=False)
+        ):
+            # Nothing but a heading says these few numbers are depths, and
+            # they put rows below the end of the borehole.
+            page = _read_against(number, lines, None)
+        read.append(page)
+    return read
+
+
+def _logs_of(read: list[Page]) -> list[list[Page]]:
+    """Put the pages of a file that give a test or a description into logs.
+
+    Parameters
+    ----------
+    read : list[Page]
+        What each page of the file gives, in the order of the pages.
+
+    Returns
+    -------
+    list[list[Page]]
+        The logs, each as its pages. A page goes on with the log of the page
+        before it if :func:`_goes_on` or :func:`_shows_its_depths_again`
+        says so, and begins another log otherwise.
+    """
+    logs: list[list[Page]] = []
+    for page in read:
+        if page.scale is None or not (page.tests or page.layers):
+            continue
+        of_the_last_page = logs[-1][-1].scale if logs else None
+        if of_the_last_page is not None and (
+            _goes_on(page.scale, of_the_last_page)
+            or _shows_its_depths_again(page, logs[-1])
+        ):
+            logs[-1].append(page)
+        else:
+            logs.append([page])
+    return logs
+
+
+def _pages_that_name_the_record(
+    read: list[Page], pages: Sequence[Sequence[TextLine]], name: str | None
+) -> set[int]:
+    """Give the numbers of the pages that print the name of the record's borehole.
+
+    Parameters
+    ----------
+    read : list[Page]
+        What each page of the file gives, in the order of the pages.
+    pages : Sequence[Sequence[TextLine]]
+        The lines of text of each page.
+    name : str or None
+        The name of the record's borehole, if it has one.
+
+    Returns
+    -------
+    set[int]
+        The pages that print the whole name; if none does, those that print
+        its end without the number of the job before it (see
+        :func:`_end_of_the_name`).
+    """
+    named: set[int] = set()
+    for known_as in (name, _end_of_the_name(name)):
+        # A log may print its borehole's name without the number of the job
+        # that the record puts before it.
+        named = named or {
+            page.number
+            for page, lines in zip(read, pages)
+            if _names_the_record(lines, known_as)
+        }
+    return named
+
+
+def _why_no_log(read: list[Page], may_be: list[list[DepthScale]]) -> str:
+    """Say why a file gives no log, in the words of the report of the pages.
+
+    Parameters
+    ----------
+    read : list[Page]
+        What each page of the file gives.
+    may_be : list[list[DepthScale]]
+        The scales that the numbers of each page may make.
+
+    Returns
+    -------
+    str
+        Why, as stored in the note of ``results/spt/pdf_pages.csv``.
+    """
+    why = (
+        "no page with a depth scale holds a test or a soil description"
+        if any(page.scale is not None for page in read)
+        else "no page has a depth scale (a few numbers on a line were not "
+        "taken for one)"
+        if any(may_be)
+        else "no page has a depth scale"
+    )
+    return why
+
+
+def _page_note(
+    page: Page,
+    of_the_log: list[Page],
+    log_of_page: dict[int, int],
+    final_depth: float | None,
+) -> PageNote:
+    """Say what became of one page of a file, for the report of the pages.
+
+    Parameters
+    ----------
+    page : Page
+        What the page gives.
+    of_the_log : list[Page]
+        The pages of the log that was taken; empty if none was.
+    log_of_page : dict[int, int]
+        The number of the log of each page that belongs to one, by the
+        number of the page.
+    final_depth : float or None
+        The depth at which the record's borehole ends, in metres, if it is
+        known.
+
+    Returns
+    -------
+    PageNote
+        The page's row of the report.
+    """
+    return PageNote(
+        number=page.number,
+        labels=page.scale.labels if page.scale else None,
+        shallowest=page.scale.shallowest if page.scale else None,
+        deepest=page.scale.deepest if page.scale else None,
+        log=log_of_page.get(page.number),
+        taken=any(page is of_the_log_page for of_the_log_page in of_the_log),
+        tests=len(page.tests),
+        layers=len(page.layers),
+        left_out=page.left_out,
+        below_the_end=(
+            None
+            if final_depth is None or not final_depth > 0
+            else sum(
+                depth > final_depth + _BELOW_THE_END_M
+                for depth in (
+                    *(test.depth for test in page.tests),
+                    *(layer.top for layer in page.layers),
+                )
+            )
+        ),
     )
 
 
