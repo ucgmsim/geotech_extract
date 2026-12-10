@@ -54,7 +54,7 @@ def test_the_file_is_read_whole_unless_asked_in_chunks(
         return read_csv(path, **options)
 
     monkeypatch.setattr(records.pd, "read_csv", reading)
-    chunks = {} if in_chunks is None else {"in_chunks": in_chunks}
+    chunks: dict[str, Any] = {} if in_chunks is None else {"in_chunks": in_chunks}
 
     records.read_index(_index(tmp_path), empty_only=empty_only, **chunks)
 

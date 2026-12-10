@@ -1273,14 +1273,15 @@ _AGAIN_FROM_THE_CATALOG = (
 
 
 @pytest.mark.parametrize("how", ["empty", "not gzip", "cut short", "garbled"])
-@pytest.mark.parametrize("command", ["index", "extract", "extract --record", "summary"])
+@pytest.mark.parametrize("command", ["extract", "extract --record", "summary"])
 def test_a_damaged_record_index_is_refused_in_one_line(
     workspace: Workspace, command: str, how: str
 ) -> None:
-    """gex index reads the index it replaces; gex extract --record reads the
-    rows of the chosen records. gex build-db refuses it already: it is not the
-    index that its statement names. Before, a traceback, or for a file cut
-    short the bare "Aborted." of Click."""
+    """gex extract --record reads the rows of the chosen records. gex index
+    reads the index it replaces, and says more (the test below). gex build-db
+    refuses it already: it is not the index that its statement names.
+    Before, a traceback, or for a file cut short the bare "Aborted." of
+    Click."""
     _gex("index", workspace.root, "--new-location-assignments")
     if command == "summary":
         _gex("extract", workspace.root)
@@ -1298,13 +1299,28 @@ def test_a_damaged_record_index_is_refused_in_one_line(
     )
 
 
-@pytest.mark.parametrize("how", ["empty", "not gzip", "cut short"])
-@pytest.mark.parametrize("which", ["catalog", "location assignments"])
+@pytest.mark.parametrize("how", ["empty", "not gzip", "cut short", "garbled"])
+@pytest.mark.parametrize(
+    ("which", "option"),
+    [
+        ("catalog", False),
+        ("catalog", True),
+        # With the option, damaged assignments are refused before they are
+        # read: they are there (test_every_step_can_be_run_again_...).
+        ("location assignments", False),
+        ("record index", False),
+        ("record index", True),
+    ],
+)
 def test_a_damaged_input_of_gex_index_is_refused_in_one_line(
-    workspace: Workspace, which: str, how: str
+    workspace: Workspace, which: str, option: bool, how: str
 ) -> None:
-    """Neither is made again lightly: the line says whom to tell. Before, a
-    traceback, or for a file cut short the bare "Aborted." of Click."""
+    """The line says what to do with the file. Neither the catalog nor the
+    location assignments is made again lightly: the line says whom to tell.
+    Then, as every refusal of gex index that comes while it makes the index,
+    it says what the run removed and began. Before, a traceback, or for a
+    file cut short the bare "Aborted." of Click."""
+    layout = Layout(workspace)
     _gex("index", workspace.root, "--new-location-assignments")
     if which == "catalog":
         path = workspace.root.parent / "inputs" / "catalog.csv.gz"
@@ -1312,20 +1328,50 @@ def test_a_damaged_input_of_gex_index_is_refused_in_one_line(
             "Tell the person who looks after the data: where `gex sync` wrote "
             "it, its next run that ends as done writes it anew."
         )
-    else:
-        path = Layout(workspace).location_assignments
+    elif which == "location assignments":
+        path = layout.location_assignments
         what_to_do = (
             "Keep it as it is, stop, and tell the person who looks after the "
             "data: a whole copy may be in the workspace of the last build "
             "(docs/tasks/run-a-sync-and-a-build.md)."
         )
+    else:
+        path = layout.record_index
+        what_to_do = (
+            "Move it out of the folder results: `gex index` then writes it anew."
+        )
     _damage(path, how)
+    damaged = path.read_bytes()
+    assignments = layout.location_assignments.read_bytes()
+    words = ["index", str(workspace.root)]
+    if option:
+        # The option is for a workspace without location assignments.
+        layout.location_assignments.unlink()
+        words.append("--new-location-assignments")
 
-    refused = runner.invoke(app, ["index", str(workspace.root)])
+    refused = runner.invoke(app, words)
 
+    removed = (
+        " Any statement of an earlier record index was removed: run `gex index`"
+        " again when this is fixed, before `gex extract`."
+    )
+    begun = (
+        f" This run began the location assignments at {layout.location_assignments},"
+        " which hold no record: move that file away before you give `gex"
+        " index` again with --new-location-assignments."
+    )
     assert _refusal(refused) == (
         f"Error: {path.parent.name}/{path.name} {_DAMAGED[how]} {what_to_do}"
+        f"{removed}{begun if option else ''}"
     )
+    # What the line says it left: the statement is gone, the damaged file is
+    # as it was, and the option began location assignments with no record.
+    assert not layout.statement("index").exists()
+    assert path.read_bytes() == damaged
+    if option:
+        assert len(pd.read_csv(layout.location_assignments)) == 0
+    else:
+        assert layout.location_assignments.read_bytes() == assignments
 
 
 def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(

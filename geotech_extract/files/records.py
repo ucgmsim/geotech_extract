@@ -8,7 +8,8 @@ Be careful: the build and the summary read only an empty cell as missing, so
 that an investigation named "NA" keeps its name; the stages read pandas'
 words for a missing value as missing too. ``tests/files/test_records.py``
 pins both. A damaged index is refused in one line that ends with
-:data:`MADE_AGAIN`, whatever step reads it (``tests/test_end_to_end.py``).
+:data:`MADE_AGAIN`, but in ``gex index``, which replaces the index and says
+its own words (``tests/test_end_to_end.py``).
 """
 
 from collections.abc import Hashable
@@ -34,14 +35,19 @@ MADE_AGAIN = (
     "Move it out of the folder results, then run `gex index` again, which "
     "writes it anew."
 )
-"""What to do with a damaged record index. ``gex index`` reads the index it
-replaces, so it refuses a damaged one too: once that is moved away, it
-writes the index anew from the catalog and the location assignments, and
-the same inputs give the same bytes."""
+"""What to do with a damaged record index, as the steps after ``gex index``
+say it. ``gex index`` reads the index it replaces, so it refuses a damaged
+one too, in words of its own: once that is moved away, it writes the index
+anew from the catalog and the location assignments, and the same inputs
+give the same bytes."""
 
 
 def read_index(
-    path: Path, *, empty_only: bool, in_chunks: bool = False
+    path: Path,
+    *,
+    empty_only: bool,
+    in_chunks: bool = False,
+    what_to_do: str = MADE_AGAIN,
 ) -> pd.DataFrame:
     """Read the record index.
 
@@ -62,6 +68,9 @@ def read_index(
         True to read the file in chunks, as the CPT stage does: the type of
         a column is then guessed chunk by chunk, and pandas warns where the
         guesses differ. The file is read whole if not given.
+    what_to_do : str, optional
+        What the line of a damaged index says to do: :data:`MADE_AGAIN` if
+        not given. ``gex index`` gives its own.
 
     Returns
     -------
@@ -75,7 +84,7 @@ def read_index(
         (:func:`~geotech_extract.inputs.refusing_a_damaged_file`).
     """
     as_text: dict[Hashable, Any] = dict.fromkeys(NAMES_AS_TEXT, str)
-    with refusing_a_damaged_file(path, MADE_AGAIN):
+    with refusing_a_damaged_file(path, what_to_do):
         if empty_only:
             return pd.read_csv(
                 path,

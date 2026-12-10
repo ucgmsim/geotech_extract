@@ -837,7 +837,9 @@ def build_index(
     PipelineError
         If the workspace has no location assignments and none were asked
         for, if new ones were asked for and it has some, or if the index is
-        not built.
+        not built: also where the catalog, the location assignments or the
+        index it replaces is damaged. The words say what the run removed
+        and began.
     """
     layout = Layout(workspace)
     catalog = source_catalog(workspace, config)
@@ -874,6 +876,7 @@ def build_index(
     from geotech_extract.context.location import LOCATION_COLUMNS
     from geotech_extract.context.rasters import ModelRasters
     from geotech_extract.context.record_index import build_record_index
+    from geotech_extract.inputs import InputError
 
     # Whatever index is there, a making of one has begun: the statement says
     # that it ended.
@@ -899,9 +902,10 @@ def build_index(
             boundaries["suburb_boundaries"],
             ModelRasters(**rasters),
         )
-    except PipelineError as error:
+    except (PipelineError, InputError) as error:
         # What a refusal leaves: the statement is gone, and the assignments
-        # begun above hold no record.
+        # begun above hold no record. A damaged catalog, location
+        # assignments or record index (InputError) leaves the same.
         said = str(error)
         words = (
             f"{said}{'' if said.endswith('.') else '.'} Any statement of an earlier"

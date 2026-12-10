@@ -80,6 +80,13 @@ lightly: made anew, an old record may get other place names than in the
 last build. A new workspace is given a copy of those of the last build,
 and that workspace is kept as it is."""
 
+INDEX_DAMAGED = "Move it out of the folder results: `gex index` then writes it anew."
+"""What to do with a damaged record index that ``gex index`` would replace.
+The line goes on as every refusal of ``gex index`` does: the statement of
+the index was removed, and ``gex index`` is to be run again
+(``pipeline.build_index``). The steps after ``gex index`` say
+:data:`~geotech_extract.files.records.MADE_AGAIN` instead."""
+
 
 def build_record_index(
     catalog_path: Path,
@@ -159,7 +166,7 @@ def build_record_index(
     added_ids: list = []
     changed: dict = {}
     if index_path.exists():
-        prev = read_index(index_path, empty_only=False)
+        prev = read_index(index_path, empty_only=False, what_to_do=INDEX_DAMAGED)
         build.check_id_superset(prev["nzgd_id"], index_df["nzgd_id"])
         added_ids = sorted(set(index_df["nzgd_id"]) - set(prev["nzgd_id"]))
         changed = build.diff_raw_columns(prev, index_df)

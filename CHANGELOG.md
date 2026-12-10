@@ -927,12 +927,14 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     in its first quarter of a megabyte, and a damaged first file of traces
     are refused before a database is begun; the others when the build
     reads them.
-  - the record index, in `gex index` (which reads the index it replaces),
-    `gex extract` and `gex summary`: `Move it out of the folder results,
-    then run`, `gex index`, `again, which writes it anew.` The same inputs
-    give the same index, byte for byte, so the statements of the stages
-    still hold. `gex build-db` refused such an index before: it is not the
-    index that its statement names.
+  - the record index, in `gex extract` (also with `--record`) and
+    `gex summary`: `Move it out of the folder results, then run`,
+    `gex index`, `again, which writes it anew.` In `gex index`, which reads
+    the index it replaces: `Move it out of the folder results:`,
+    `gex index`, `then writes it anew.` The same inputs give the same
+    index, byte for byte, so the statements of the stages still hold.
+    `gex build-db` refused such an index before: it is not the index that
+    its statement names.
   - the catalog, in `gex index`: `Tell the person who looks after the
     data: where`, `gex sync`, `wrote it, its next run that ends as done
     writes it anew.` A run that ends as planned does not write it.
@@ -940,6 +942,14 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     stop, and tell the person who looks after the data: a whole copy may be
     in the workspace of the last build`. Assignments made anew can give an
     old record other place names than the last build gave it.
+
+  In `gex index` each of these lines then ends as its other refusals do,
+  as the step removed the statement of the record index first: `Any
+  statement of an earlier record index was removed: run gex index again
+  when this is fixed, before gex extract.`, and, with
+  `--new-location-assignments`, `This run began the location assignments
+  at <path>, which hold no record: move that file away before you give
+  gex index again with --new-location-assignments.`
 
   `InputError` now ends any step with one line, as `PipelineError` does
   (`cli._STEP_FAILURES`). A CSV file of a stage cut short outside a quoted
