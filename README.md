@@ -1432,8 +1432,11 @@ in the same words:
   be out of date (those who run the program choose that time): each of
   those runs may have stopped by itself, but a stop that lasts needs a
   person.
-- It wakes a person when a `gex sync run` exits with a status other than 0
-  and leaves `run.name`, `run.phase` and `run.stopped_at` as they were.
+- When a `gex sync run` exits with a status other than 0 and leaves
+  `run.name`, `run.phase` and `run.stopped_at` as they were, it reads
+  status once more. If status shows a holder (`working_now` is `true`, or
+  `readers` is not empty), it tries again later; if no holder shows, or the
+  same happens three times in a row, it wakes a person.
 - It waits and tries again later while `readers` is not empty, and it
   tells that a build is due by `mirror`.
 - `gex sync run` exits with 0 also when some files were not fetched: the

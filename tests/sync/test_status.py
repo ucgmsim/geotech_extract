@@ -1087,6 +1087,14 @@ def test_the_rules_for_a_program_are_the_same_in_the_readme_and_the_run_recipe()
         f"It wakes a person when `runs_since_last_done` reaches"
         f" {status.RUNS_NOT_DONE_IN_A_ROW}, or when `last_done.ended_at` is older"
     ) in rules
+    # A run refused while another command holds the lock is tried again: a
+    # reader may begin between status and the run.
+    assert (
+        "leaves `run.name`, `run.phase` and `run.stopped_at` as they were, it reads"
+        " status once more. If status shows a holder (`working_now` is `true`, or"
+        " `readers` is not empty), it tries again later; if no holder shows, or the"
+        " same happens three times in a row, it wakes a person."
+    ) in rules
     words = " ".join(README.read_text(encoding="utf-8").split())
     assert "Status cannot tell a stop that passes from one that lasts." in words
 
