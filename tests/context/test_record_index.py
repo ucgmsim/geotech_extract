@@ -246,6 +246,25 @@ def test_a_rebuild_reports_what_changed_since_the_previous_index(
     ]
 
 
+def test_names_that_are_all_numbers_are_kept_as_written_and_not_said_to_change(
+    inputs: Inputs, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The names of the catalog are read as text, as the stages read them."""
+    _write_catalog(inputs.catalog, {1: INSIDE, 2: INSIDE})
+    catalog = pd.read_csv(inputs.catalog, dtype=object)
+    catalog["InvestigationId"] = ["01", "1.50"]
+    catalog.to_csv(inputs.catalog, index=False)
+
+    inputs.build()
+    capsys.readouterr()
+    inputs.build()
+
+    index = pd.read_csv(inputs.index, dtype=str, keep_default_na=False)
+    assert index["InvestigationId"].tolist() == ["01", "1.50"]
+    printed = capsys.readouterr().out
+    assert "Catalog-column changes" not in printed
+
+
 def test_a_missing_assignments_file_is_refused_and_nothing_is_written(
     inputs: Inputs, capsys: pytest.CaptureFixture[str]
 ) -> None:

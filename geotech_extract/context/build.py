@@ -1,6 +1,8 @@
 """Pure logic for building nzgd_index.csv.gz from the API investigation catalog."""
 
+from collections.abc import Hashable
 from pathlib import Path
+from typing import Any
 
 import geopandas as gpd
 import numpy as np
@@ -15,6 +17,7 @@ from geotech_extract.context.location import (
 )
 from geotech_extract.context.rasters import MODEL_COLUMNS
 from geotech_extract.errors import PipelineError
+from geotech_extract.files.records import NAMES_AS_TEXT
 
 NZTM_COLUMNS = ["nztm_y", "nztm_x"]
 # Where the latitude and longitude of a record came from: the catalog's own, or
@@ -39,8 +42,16 @@ NZTM_EASTING_BOUNDS = (1_000_000.0, 2_200_000.0)
 
 
 def load_catalog(path: Path) -> pd.DataFrame:
-    """Load the investigation catalog, rename Id to nzgd_id, reject duplicates."""
-    df = pd.read_csv(path, low_memory=False).rename(columns={"Id": "nzgd_id"})
+    """Load the investigation catalog, rename Id to nzgd_id, reject duplicates.
+
+    The columns of names (``NAMES_AS_TEXT``) are read as text, as the stages
+    read them from the record index: a name such as ``01`` stays ``01``.
+    pandas guesses the type of each other column from its cells.
+    """
+    as_text: dict[Hashable, Any] = dict.fromkeys(NAMES_AS_TEXT, str)
+    df = pd.read_csv(path, low_memory=False, dtype=as_text).rename(
+        columns={"Id": "nzgd_id"}
+    )
     duplicates = sorted(df.loc[df["nzgd_id"].duplicated(), "nzgd_id"].unique())
     if duplicates:
         raise PipelineError(f"catalog has duplicate nzgd_id values: {duplicates[:20]}")

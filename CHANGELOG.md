@@ -707,6 +707,11 @@ Changes that alter what the package produces or how it is used.
     investigation named `01` or `1.50` was read as the number 1 or 1.5,
     and did not match its name in the files. The columns `Type`,
     `TypeDisplay` and `InvestigationId` are now always read as text.
+    `gex index` reads them of the catalog as text too: in a catalog whose
+    names are all numbers, a name `01` is now written `01` in the index,
+    not `1.0`, and a second `gex index` no longer says that such names
+    changed. A catalog whose names are words, as NZGD's, gives the same
+    index as before.
   - A run without an AGS file of a borehole wrote no
     `spt/ags_warnings/all_spt_ags_extraction_status.csv`. It now writes
     the file with its header alone, as it writes `spt/ags_log.csv`.
