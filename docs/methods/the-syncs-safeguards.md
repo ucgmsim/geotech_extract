@@ -168,8 +168,8 @@ it was first brought into line with the listing (2 December), and of the first r
   constants of the client and the take-up, and beside `Limits` (10 and 11 December 2026); no
   request and no key for a practice data folder (10 December 2026).
 - **Carried over from the earlier code** (the author wrote that code before this package; nobody
-  weighed the rule again when this package was made; the author has said that the earlier code's
-  rules are not decisions to preserve, so a maintainer may change them with less fear): pages of
-  50 records, a wait of 300 s after a request to slow down, and a timeout of 120 s for a request
-  to the API. `geotech_extract/sync/client.py` records for each that the group's earlier
-  downloader did the same (for 50, that it called 50 the most that the API gives).
+  weighed the rule again when this package was made; the author asked on 24 November 2026 that the
+  earlier code be overhauled wherever it was found wanting, so a maintainer may change them with
+  less fear): pages of 50 records, a wait of 300 s after a request to slow down, and a timeout of
+  120 s for a request to the API. `geotech_extract/sync/client.py` records for each that the group's
+  earlier downloader did the same (for 50, that it called 50 the most that the API gives).

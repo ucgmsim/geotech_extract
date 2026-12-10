@@ -167,7 +167,8 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
   - Of the 46 remnants, 3 are left out although their reported text gives other blows than the
     test kept; the N value and the main drive agree (9 December 2026).
 - **Carried over from the earlier code** (the author's, from before this package; weighed again by
-  nobody; the author said they are not decisions to preserve, so change them with less fear):
+  nobody; the author asked on 24 November 2026 that the earlier code be overhauled wherever it was
+  found wanting, so change them with less fear):
   - The patterns of hole names after the whole name: written, the code says, for seven named
     records, in an order to keep. The first diameter: "a known simplification", the code says.
     Soil types as names in capitals of a fixed list: the code says a log writes them so.

@@ -171,7 +171,8 @@ The reader was measured against the 6,542 boreholes that have an AGS file beside
   - The tolerances marked "Set by hand" in `geotech_extract/borehole/pdf_log.py`: no study of
     each alone is recorded.
 - **Carried over from the earlier code** (the author's, from before this package; weighed again by
-  nobody; the author said they are not decisions to preserve, so change them with less fear):
+  nobody; the author asked on 24 November 2026 that the earlier code be overhauled wherever it was
+  found wanting, so change them with less fear):
   - Soil types as names in capitals of a fixed list: the code says a log writes them so.
   - The pattern of a percentage, `RATIO_RE`: the code gives a reason only for the space it
     allows after the decimal point, which one record's file writes.

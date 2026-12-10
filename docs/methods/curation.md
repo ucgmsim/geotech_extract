@@ -173,10 +173,10 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
   December 2026 the trace's end decided the predrill depth of 7 soundings; in 4 of them the rule
   as written would judge the depth set aside otherwise (counted 11 December 2026).
 - **Carried over from the earlier code** (the author wrote it before this package; nobody weighed
-  these rules again, and the author has said its rules are not decisions to preserve, so a
-  maintainer may change them with less fear): the quality filter, its columns and
-  `min_non_null_rows` (3): the code gives rule 2's reason, none for 3. The folding of copies
-  within a record, and the near pass: the code gives the reasons in rule 3's Why.
+  these rules again, and the author asked on 24 November 2026 that the earlier code be overhauled
+  wherever it was found wanting, so a maintainer may change them with less fear): the quality
+  filter, its columns and `min_non_null_rows` (3): the code gives rule 2's reason, none for 3. The
+  folding of copies within a record, and the near pass: the code gives the reasons in rule 3's Why.
   `spatial_radius_m` (50 m), `name_similarity_min` (80), `trace_score_max` (0.05, also within a
   record), `trace_resample_step_m` (0.05) and `containment_frac` (0.9): no reason recorded, never
   tuned. Identical CPT traces merged at any distance: the code says they are one investigation
