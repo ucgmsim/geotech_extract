@@ -13,6 +13,11 @@ and removed before it is released. A process that ends inside its block
 leaves its note behind; a refusal passes over the notes of processes that
 have ended, and removes them. The notes assume that every holder runs on
 this machine: a process id means nothing elsewhere.
+
+:func:`held_alone` only looks: it tells whether one holds the lock alone at
+this instant, and who, for ``gex sync status``. It opens the lock file for
+reading only, and makes, writes and removes nothing, so that an account that
+may read a sync's folder but not write in it can ask.
 """
 
 import fcntl
@@ -117,6 +122,80 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
                 _logger.warning("could not remove the note %s: %s", note, error)
     finally:
         os.close(descriptor)
+
+
+def held_alone(path: Path) -> list[str] | None:
+    """Tell, without waiting and without writing, whether one holds a lock alone.
+
+    The lock file is opened for reading only, without following a symbolic
+    link at its name, and the lock is asked for shared, without waiting. If
+    it is granted, it is let go at once: the lock was free, or held shared
+    by readers such as ``gex extract``. If it is refused, a holder has it
+    alone. No file and no note is made, and no note is removed: a note of a
+    process that has ended is only passed over.
+
+    The lock is held for an instant: a command that asks for it alone in
+    that instant is refused, as it would be beside any reader.
+
+    Parameters
+    ----------
+    path : Path
+        The lock file.
+
+    Returns
+    -------
+    list[str] or None
+        None if the lock file is not there, or the lock is not held alone.
+        Otherwise the words of each holder whose process is alive, its
+        process id and since when it holds the lock, in the order they took
+        it; an empty list if the holder left no note.
+
+    Raises
+    ------
+    OSError
+        If the lock file cannot be opened for reading, or a symbolic link is
+        at its name (``ELOOP``).
+    """
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return _holders_alive(_notes_folder(path))
+        # Granted: closing the file, below, lets it go.
+        return None
+    finally:
+        os.close(descriptor)
+
+
+def _holders_alive(folder: Path) -> list[str]:
+    """Read, without removing any, the notes of the holders whose process is alive.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder of the notes; it may be absent.
+
+    Returns
+    -------
+    list[str]
+        For each such holder, ``<its words> (process <id>, since <time>)``,
+        in the order they took the lock. Notes that cannot be read, and those
+        of processes that have ended, are passed over and left as they are.
+    """
+    alive: list[_Note] = []
+    for path in sorted(folder.glob("*.json")):
+        note = _read_note(path)
+        if note is not None and _process_exists(note.pid):
+            alive.append(note)
+    alive.sort(key=lambda note: (note.since, note.pid, note.holder))
+    words = []
+    for note in alive:
+        words.append(f"{note.holder} (process {note.pid}, since {note.since})")
+    return words
 
 
 def _mode(shared: bool) -> str:

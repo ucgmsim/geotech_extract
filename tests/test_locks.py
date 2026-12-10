@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from geotech_extract.locks import LockHeldError, hold
+from geotech_extract.locks import LockHeldError, held_alone, hold
 
 TIME = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"
 
@@ -229,7 +229,7 @@ CHILD = """
 import sys
 from pathlib import Path
 
-from geotech_extract.locks import LockHeldError, hold
+from geotech_extract.locks import LockHeldError, held_alone, hold
 
 try:
     with hold(Path(sys.argv[1]), shared=True, holder="the child"):
@@ -280,3 +280,120 @@ def test_the_lock_is_released_when_its_process_ends(tmp_path: Path) -> None:
     assert "after the child" in message
     assert "the child that ended" not in message
     assert notes(lock) == []
+
+
+# The read-only probe of gex sync status: held_alone.
+
+
+def tree(folder: Path) -> dict[str, bytes | None]:
+    """Every name under a folder, with the bytes of each file (None for a folder)."""
+    found: dict[str, bytes | None] = {}
+    for each in sorted(folder.rglob("*")):
+        name = each.relative_to(folder).as_posix()
+        found[name] = None if each.is_dir() else each.read_bytes()
+    return found
+
+
+def test_held_alone_is_none_without_a_lock_file_and_makes_none(tmp_path: Path) -> None:
+    assert held_alone(tmp_path / "lock") is None
+    assert tree(tmp_path) == {}
+
+
+def test_held_alone_is_none_while_the_lock_is_free_or_held_shared(
+    tmp_path: Path,
+) -> None:
+    lock = tmp_path / "lock"
+    with hold(lock, shared=False, holder="before"):
+        pass
+    before = tree(tmp_path)
+
+    assert held_alone(lock) is None
+    with hold(lock, shared=True, holder="gex extract /made/up/workspace"):
+        during = tree(tmp_path)
+        assert held_alone(lock) is None
+        assert tree(tmp_path) == during
+
+    assert tree(tmp_path) == before
+    # The probe released the lock: it can be held alone at once.
+    with hold(lock, shared=False, holder="after"):
+        pass
+
+
+def test_held_alone_names_the_holder_of_a_lock_held_alone(tmp_path: Path) -> None:
+    lock = tmp_path / "lock"
+    with hold(lock, shared=False, holder="gex sync run /made/up/workspace"):
+        before = tree(tmp_path)
+        found = held_alone(lock)
+        assert tree(tmp_path) == before
+
+    assert found is not None
+    (words,) = found
+    assert words.startswith(
+        f"gex sync run /made/up/workspace (process {os.getpid()}, since "
+    )
+    assert re.search(TIME, words)
+
+
+def test_held_alone_by_a_holder_that_left_no_note_is_an_empty_list(
+    tmp_path: Path,
+) -> None:
+    lock = tmp_path / "lock"
+    descriptor = os.open(lock, os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert held_alone(lock) == []
+    finally:
+        os.close(descriptor)
+
+
+def test_held_alone_passes_over_the_note_of_an_ended_process_and_keeps_it(
+    tmp_path: Path,
+) -> None:
+    lock = tmp_path / "lock"
+    folder = tmp_path / "lock.holders"
+    folder.mkdir()
+    gone = ended_process_id()
+    ghost = folder / f"{gone}-0badc0de.json"
+    ghost.write_text(json.dumps({"holder": "ghost words", "pid": gone, "since": "x"}))
+    (folder / "1-0badc0de.json").write_text("{not json")
+
+    with hold(lock, shared=False, holder="the writer"):
+        found = held_alone(lock)
+
+    assert found is not None
+    assert [words.split(" (")[0] for words in found] == ["the writer"]
+    # A probe writes nothing: it does not tidy the notes as a refusal does.
+    assert ghost.exists()
+    assert len(notes(lock)) == 2
+
+
+def test_held_alone_does_not_follow_a_symbolic_link(tmp_path: Path) -> None:
+    (tmp_path / "elsewhere").write_text("")
+    (tmp_path / "lock").symlink_to(tmp_path / "elsewhere")
+
+    with pytest.raises(OSError, match="symbolic links"):
+        held_alone(tmp_path / "lock")
+
+
+@needs_permissions
+def test_held_alone_reads_a_lock_its_caller_cannot_write(tmp_path: Path) -> None:
+    folder = tmp_path / "state"
+    folder.mkdir()
+    lock = folder / "lock"
+    with hold(lock, shared=False, holder="gex sync run /made/up/workspace"):
+        for each in [lock, *notes(lock)]:
+            each.chmod(0o444)
+        for each in (lock.with_name("lock.holders"), folder):
+            each.chmod(0o555)
+        try:
+            before = tree(folder)
+            held = held_alone(lock)
+            assert tree(folder) == before
+        finally:
+            for each in (folder, lock.with_name("lock.holders")):
+                each.chmod(0o755)
+            lock.chmod(0o644)
+    assert held is not None
+    assert held[0].startswith("gex sync run /made/up/workspace (process ")
+    with hold(lock, shared=False, holder="after"):
+        assert held_alone(lock) is not None
