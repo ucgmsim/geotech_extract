@@ -33,11 +33,13 @@ Changes that alter what the package produces or how it is used.
   names `gex restore-registry <workspace of the last build>`, as the
   recipe does (the workspace of the build has no database to make the
   registry from), and last `gex build-db <workspace> --first-build`, only
-  where no registry was ever made for these data. A command
-  that a refusal of `gex build-db` names now carries `<workspace>`, where
-  the workspace goes: for example `gex extract <workspace> --only cpt`,
+  where no registry was ever made for these data. Most commands that a
+  refusal of `gex build-db` names now carry `<workspace>`, where the
+  workspace goes: for example `gex extract <workspace> --only cpt`,
   `gex restore-registry <workspace>` or `gex build-db <workspace>
-  --allow-mass-retirement`.
+  --allow-mass-retirement`. Those that `gex extract` also prints (such as
+  `gex index`), and those of the loaders (such as `gex extract --only
+  velocity`), keep the bare command.
 - `gex build-db` and `gex restore-registry` refuse at once, before any
   work, in one line, a registry of ids that this account cannot write: the
   registry, its folder, its lock or the folder of its lock's notes, of
