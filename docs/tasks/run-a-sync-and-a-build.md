@@ -595,12 +595,11 @@ grep -a -E 'geotech_extract(\.|/[a-z_/]+\.py:)' "$NEW/logs/extract.log" | less -
 grep -a -E 'geotech_extract(\.|/[a-z_/]+\.py:)' "$NEW/logs/extract.log" | grep -a -v 'No diameter data found in' | less -S
 ```
 
-   Of a failure, the search finds little. It does not find the line
-   `Error: ...` of a refusal, nor the traceback of an error of the disk.
-   Of the traceback of an error of the package itself, it finds the last
-   line, which begins with the name of the error, such as
-   geotech_extract.config.ConfigError, and a line of code that names the
-   package. So when the status is not 0, read the end of the log:
+   Of a failure, the search finds little: not the line `Error: ...` of a
+   refusal, and of a traceback at most its last line, where the error is
+   one that the package defines, such as
+   geotech_extract.config.ConfigError. So when the status is not 0, read
+   the end of the log:
 
 ```bash
 tail -n 30 "$NEW/logs/extract.log"

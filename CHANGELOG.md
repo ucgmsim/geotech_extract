@@ -6,8 +6,8 @@ Changes that alter what the package produces or how it is used.
 
 ### In brief
 
-What a user of the databases must know. Each item is short for entries below, which give the rule
-and its numbers. Changes of the commands, the sync and the code alone are left out.
+What a user of the databases must know. Each item is a short form of entries below, which give the
+rule and its numbers. Changes of the commands, the sync and the code alone are left out.
 
 - The databases have a new shape: `curated.db`, one row for each physical test, is the one to use;
   `as_extracted.db` holds every reading of every file; `site_context.db` the place names and model
@@ -34,14 +34,15 @@ and its numbers. Changes of the commands, the sync and the code alone are left o
 - PDF borehole logs: a row's depth is where it stands on its page, more tests are found, and each
   test and soil layer is stored once, not twice.
 - A borehole's groundwater depth is read from more water readings of its AGS file; the earliest
-  dated one is adopted. Its layers (`soil_layer`, `density_layer`) are numbered by depth from 1.
+  dated one is adopted. A borehole's layers (`soil_layer`, `density_layer`) are numbered by depth
+  from 1.
 - Records listed with latitude and longitude 0, those made since November 2024, are placed by their
   northing and easting, and so get place names and model values.
 - Place names are written as the boundary files write them ("Hawkes Bay"), and a model value is
   that of the record's own place.
 - Curation fills a sounding's missing values only from copies of the same sounding. It merges
   boreholes with the same readings only within 1 km, near-identical records only if their
-  investigations ended within 90 days.
+  investigations ended within 90 days of each other.
 - Vs30 estimates come from an optional step, `gex vs30`, into a file of their own: they are not
   part of the published databases.
 

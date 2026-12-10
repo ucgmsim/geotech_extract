@@ -131,8 +131,9 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
   the copy replaced its own (an assumed level from 1.0 to 1.5 m in 5 soundings).
 - **A least size of 0.5 MPa for a pore pressure** in the comparison of copies: fitted to its
   pairs (the last passed by 0.00014), it folded the copies in records 5537 and 13818, whose pore
-  pressures differ by more than rounding. The rule kept leaves such copies apart, since curation
-  cannot tell which one is right, so they stand twice ([What it cannot do](#what-it-cannot-do)).
+  pressures differ by more than rounding. The rule that was kept leaves such copies apart, since
+  curation cannot tell which one is right, so they stand twice
+  ([What it cannot do](#what-it-cannot-do)).
 - **Soundings joined through a third sheet:** a modified push joined the unmodified one (112050).
 - **Borehole logs compared as lines through their tests:** two holes 33.7 m apart were merged
   (records 107970 and 107971). Tests are now paired by depth.

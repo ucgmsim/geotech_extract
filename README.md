@@ -1920,7 +1920,7 @@ Neither removes another file, nor a folder of such a name.
   `soil_layer`, `soil_layer_type` and `density_layer`), a measured
   velocity profile (`velocity_profile`, `velocity_reading`) and a flat
   dilatometer test (`dilatometer`, `dilatometer_reading`), each under its
-  record (`record`). Some tests stand twice all the same: a velocity
+  record (`record`). But some tests stand twice: a velocity
   profile or a dilatometer test that two records hold
   (`reports/curation/not_merged.csv` lists each), and the few copies of a
   sounding or a borehole that the page on curation names, in [What it
