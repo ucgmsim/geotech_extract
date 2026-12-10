@@ -104,7 +104,12 @@ _COLUMNS_OF_ROWS = {
     "soil_layers": SOIL_LAYER_COLUMNS,
     "density_layers": DENSITY_LAYER_COLUMNS,
 }
-"""The fields of a result that hold rows, and the columns of each row."""
+"""The fields of a result that hold rows, and the columns of each row.
+
+:func:`read` asks a row for every column that the stage writes, also for
+``increment_blows`` and ``increment_penetrations_mm``, which no build
+stores. So a column that a build comes to read later is asked for without a
+change here."""
 
 
 class SptTest(NamedTuple):

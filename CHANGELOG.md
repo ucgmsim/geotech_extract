@@ -699,7 +699,9 @@ Changes that alter what the package produces or how it is used.
   rows of a borehole result: that was read as empty, and the build stored the
   column of those tests or layers empty and said nothing (a layer without
   its top stopped the build at the database's check that it is not
-  null). A result without its soil layers, or with a layer without its
+  null). A row is asked for every column that the stage writes, also for
+  the two that no build stores (`increment_blows`,
+  `increment_penetrations_mm`). A result without its soil layers, or with a layer without its
   soil types, was refused before too, as `not a whole result of the
   borehole stage`, with the `KeyError` in its words. The stages write each
   of these fields and columns in every file and every row, an empty value
