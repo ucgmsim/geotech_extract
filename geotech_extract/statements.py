@@ -131,10 +131,15 @@ def syncs_of_the_catalog(workspace: Workspace, config: RunConfig) -> list[Source
     return [sync for sync in found if sync.state.is_dir()]
 
 
-_MOVING_ACTIONS = (model.ARCHIVE, model.RENAME, model.FETCH)
-"""The kinds of action that move a file of the mirror when carried out: a file
-taken to the archive, renamed, or moved in from staging. A ``mark`` changes
-only what the store knows."""
+_MOVING_ACTIONS = {
+    "archive": model.ARCHIVE,
+    "rename": model.RENAME,
+    "fetch": model.FETCH,
+}
+"""The kinds of action that move a file of the mirror when carried out, by
+the name each has in the query of :func:`last_run_that_moved`: a file taken
+to the archive, renamed, or moved in from staging. A ``mark`` changes only
+what the store knows."""
 
 
 def last_run_that_moved(store: sqlite3.Connection) -> dict[str, Any] | None:
@@ -170,18 +175,18 @@ def last_run_that_moved(store: sqlite3.Connection) -> dict[str, Any] | None:
     """
     found = store.execute(
         "SELECT run_id, kind, started_at, ended_at FROM run"
-        " WHERE ended_at IS NOT NULL AND kind IN (?, ?)"
-        " AND ((kind = ? AND phase = ?) OR EXISTS ("
+        " WHERE ended_at IS NOT NULL AND kind IN (:run, :baseline)"
+        " AND ((kind = :baseline AND phase = :done) OR EXISTS ("
         "SELECT 1 FROM action WHERE action.run_id = run.run_id"
-        " AND action.done_at IS NOT NULL AND action.kind IN (?, ?, ?)))"
+        " AND action.done_at IS NOT NULL"
+        " AND action.kind IN (:archive, :rename, :fetch)))"
         " ORDER BY run_id DESC LIMIT 1",
-        (
-            model.KIND_RUN,
-            model.KIND_BASELINE,
-            model.KIND_BASELINE,
-            model.DONE,
-            *_MOVING_ACTIONS,
-        ),
+        {
+            "run": model.KIND_RUN,
+            "baseline": model.KIND_BASELINE,
+            "done": model.DONE,
+            **_MOVING_ACTIONS,
+        },
     ).fetchone()
     if found is None:
         return None
