@@ -2057,12 +2057,12 @@ read.cpt_readings(con, source_record_id=1)  # the readings of a record's soundin
 read.spt_tests(con, source_record_id=3)
 read.findings(
     con, cpt_id=20000001
-)  # what was read beside a sounding, and what was chosen
+)  # the CPT findings of its record, and which were chosen
 read.velocity_profiles(con)  # every velocity profile with its record
 read.velocity_readings(con, source_record_id=6)
 read.dilatometer_tests(con)  # every dilatometer test with its record
 read.dilatometer_readings(con, source_record_id=7)  # depth, A, B, C, p0, p1, p2
-read.findings(con, dilatometer_id=50000001)  # the water level and predrill beside it
+read.findings(con, dilatometer_id=50000001)  # the dilatometer findings of its record
 read.resolve(con, "cpt", 20000002)  # what became of an id
 read.place_names(con)
 read.model_values(con)

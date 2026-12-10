@@ -209,7 +209,7 @@ WHERE v.test_kind = 'cpt' AND v.test_id = 20000001;
 ```
 
 ```python
-read.findings(con, cpt_id=20000001)  # every finding weighed, with is_chosen
+read.findings(con, cpt_id=20000001)  # the CPT findings of its record, with is_chosen
 ```
 
 ### What became of an id
