@@ -35,6 +35,7 @@ from geotech_extract.config import RunConfig
 from geotech_extract.locks import Note, held_alone
 from geotech_extract.sql import read_only_uri
 from geotech_extract.sync import common, model, take_up
+from geotech_extract.sync.backoff import MOST_FAILURES
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import (
     SourceLayout,
@@ -193,6 +194,22 @@ the stop's words name them before the report says what they do."""
 
 _RECOVER = "docs/tasks/recover-a-stopped-sync.md"
 """The recipe a person reads when a run stopped."""
+
+_PHRASES = {
+    "KeyboardInterrupt": "interrupted from the keyboard (Ctrl-C)",
+    "TransportError": "no answer from the network",
+    "FailuresInARow": f"NZGD or the network failed {MOST_FAILURES} times in a row",
+    "UnexpectedAnswer": "NZGD gave an answer the sync was not built for",
+    "Refused": "NZGD refuses the key",
+    "ListingInDoubt": "the listing is in doubt",
+    "UnstorableName": "a name that cannot be stored",
+    "ApplyStop": "the plan cannot be carried out safely",
+    "StoreError": "the sync's store refused a change",
+    "RowRefused": "the sync's store refused a row",
+}
+"""What stopped a run, by the class of its stop, in words for a person: the
+start of the line ``Why:``. ``SystemExit`` is a signal; a ``SyncStop`` says
+itself what stopped the run; a class not here is "an error (<class>)"."""
 
 
 def read_status(
@@ -1131,13 +1148,58 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     if status["state"] != "working":
         lines += _type_lines(status)
     lines.append(f"Next: {status['next']}.")
+    lines.append(f"Do: {_do(status)}")
     for key, title in (("report", "Report"), ("plan", "Plan"), ("log", "Log")):
         if run[key] is not None:
             lines.append(f"{title}: {run[key]}")
-    stopped = ("ended_stopped", "waits_for_a_person", "next_run_takes_it_up")
-    if status["state"] in (*stopped, "half_applied"):
+    if status["needs_a_person"]:
         lines.append(f"Read: {_RECOVER}")
     return lines
+
+
+def _do(status: Mapping[str, Any]) -> str:
+    """Say what the person does now, in the line ``Do:``.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    str
+        A sentence, with its full stop.
+    """
+    state = status["state"]
+    command = model.RUN_COMMAND
+    if state == "working":
+        return "nothing: wait until that command ends, then ask gex sync status again."
+    if status["next_action"] == "none":
+        return (
+            "finish the adoption with the version of gex that began it; the page"
+            " under Read: says how."
+        )
+    if status["needs_a_person"] and state == "half_applied":
+        return (
+            f"read the report, mend what its stop names, then give {command}, which"
+            " finishes the run; until then gex index and gex extract are refused."
+            " The page under Read: says how, stop by stop."
+        )
+    if status["needs_a_person"]:
+        return (
+            f"read the report, mend what its stop names, then give {command};"
+            " the page under Read: says how, stop by stop."
+        )
+    if state == "half_applied":
+        return (
+            f"give {command} soon: it finishes the run, with no key, and gex index"
+            " and gex extract are refused until it has."
+        )
+    if state == "next_run_takes_it_up":
+        return f"give {command} when you choose: it goes on with the run by itself."
+    if state == "next_run_ends_it":
+        return f"give {command} when you choose: it ends this run and begins a new one."
+    return f"nothing is needed; give {command} when you want the next sync."
 
 
 def _state_words(status: Mapping[str, Any]) -> str:
@@ -1256,10 +1318,14 @@ def _why(status: Mapping[str, Any]) -> str | None:
         )
     # The first sentence only (:func:`_first_sentence`): the report, whose
     # path follows, gives the words whole.
-    words = run["stop_words"]
-    if not words:
-        return f"{run['stopped_by']}."
-    return f"{run['stopped_by']}: {words}."
+    words = run["stop_words"] or ""
+    stopped_by = run["stopped_by"]
+    if stopped_by == "SystemExit":
+        return f"ended by a signal ({words})." if words else "ended by a signal."
+    if stopped_by == "SyncStop" and words:
+        return f"{words}."
+    phrase = _PHRASES.get(stopped_by, f"an error ({stopped_by})")
+    return f"{phrase}: {words}." if words else f"{phrase}."
 
 
 def _type_lines(status: Mapping[str, Any]) -> list[str]:

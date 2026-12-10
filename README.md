@@ -1234,7 +1234,7 @@ For a run that stopped at its plan, say, it prints:
 Data folder: /srv/geotech_data/nzgd
 State: run 20261201T102030Z-3 stopped, and waits for a person: the next run cannot get past its stop by itself.
 Run: 20261201T102030Z-3, begun 2026-12-01T10:20:30Z, at phase plan.
-Why: SyncStop: run 20261201T102030Z-3 stops at its plan, which trips 1 safeguard: no record of type SPC is listed.
+Why: run 20261201T102030Z-3 stops at its plan, which trips 1 safeguard: no record of type SPC is listed.
 Types: configured now DMT, RC, SPC; the last run that ended as done, 20261130T020000Z-2, kept DMT, RC, SCP.
   Configured now but not kept by that run: SPC. Kept by that run but not configured now: SCP.
   Records listed of each type: by run 20261201T102030Z-3, DMT 76, RC 30650, SPC 0; by run 20261130T020000Z-2, DMT 76, RC 30650, SCP 46102.

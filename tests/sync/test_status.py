@@ -277,7 +277,10 @@ def test_a_run_done_is_done_with_the_types_beside_it(
         f" {run['name']}, kept DMT, RC, SCP." in lines
     )
     assert f"Report: {folder / 'report.txt'}" in lines
-    assert not any(line.startswith("Why:") for line in lines)
+    assert not any(line.startswith(("Why:", "Read:")) for line in lines)
+    assert (
+        "Do: nothing is needed; give gex sync run when you want the next sync." in lines
+    )
 
 
 def test_a_typo_in_types_waits_for_a_person_and_shows_the_type_with_no_record(
@@ -313,7 +316,7 @@ def test_a_typo_in_types_waits_for_a_person_and_shows_the_type_with_no_record(
     lines = status.status_lines(found)
     (why,) = [line for line in lines if line.startswith("Why:")]
     assert why == (
-        f"Why: SyncStop: run {run['name']} stops at its plan, which trips 2"
+        f"Why: run {run['name']} stops at its plan, which trips 2"
         " safeguards: records with files in the mirror that left the configured"
         " types: 4, more than the limit of 0; no record of type SPC is listed."
     )
@@ -325,6 +328,10 @@ def test_a_typo_in_types_waits_for_a_person_and_shows_the_type_with_no_record(
         " config.toml." in text
     )
     assert "Read: docs/tasks/recover-a-stopped-sync.md" in lines
+    assert (
+        "Do: read the report, mend what its stop names, then give gex sync run;"
+        " the page under Read: says how, stop by stop." in lines
+    )
 
 
 def test_a_run_interrupted_in_its_fetch_is_taken_up_by_itself(
@@ -909,10 +916,13 @@ def test_a_stop_in_the_fetch_or_the_apply_is_classified_by_its_class(
     assert found["run"]["stopped_by"] == type(stop).__name__
     lines = status.status_lines(found)
     (why,) = [line for line in lines if line.startswith("Why:")]
-    if str(stop):
-        assert why == f"Why: {type(stop).__name__}: {stop}."
-    else:
-        assert why == f"Why: {type(stop).__name__}."
+    phrase: dict[str, str] = {
+        "SystemExit": f"Why: ended by a signal ({stop}).",
+        "ApplyStop": "Why: the plan cannot be carried out safely: made up: a"
+        " folder to mend.",
+        "KeyboardInterrupt": "Why: interrupted from the keyboard (Ctrl-C).",
+    }
+    assert why == phrase[type(stop).__name__]
     if state == "half_applied":
         assert found["next_action"] == "finish_it"
         person = "A person must look first" in lines[1]
@@ -984,6 +994,75 @@ def test_a_run_cut_off_after_it_was_taken_up_is_taken_up_by_itself(
     assert found["run"]["stopped_by"] is None
     (why,) = [line for line in status.status_lines(found) if line.startswith("Why:")]
     assert "cut off" in why
+
+
+@pytest.mark.parametrize(
+    ("stopped_by", "words", "why"),
+    [
+        ("KeyboardInterrupt", "", "interrupted from the keyboard (Ctrl-C)."),
+        ("SystemExit", "143", "ended by a signal (143)."),
+        ("TransportError", "made up", "no answer from the network: made up."),
+        (
+            "FailuresInARow",
+            "made up",
+            "NZGD or the network failed 10 times in a row: made up.",
+        ),
+        (
+            "UnexpectedAnswer",
+            "made up",
+            "NZGD gave an answer the sync was not built for: made up.",
+        ),
+        ("Refused", "made up", "NZGD refuses the key: made up."),
+        ("ListingInDoubt", "made up", "the listing is in doubt: made up."),
+        ("UnstorableName", "made up", "a name that cannot be stored: made up."),
+        (
+            "ApplyStop",
+            "made up",
+            "the plan cannot be carried out safely: made up.",
+        ),
+        ("StoreError", "made up", "the sync's store refused a change: made up."),
+        ("RowRefused", "made up", "the sync's store refused a row: made up."),
+        ("SyncStop", "made up. Then more", "made up."),
+        ("OSError", "made up", "an error (OSError): made up."),
+        ("OSError", "", "an error (OSError)."),
+    ],
+)
+def test_why_says_in_plain_words_what_stopped_the_run(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    stopped_by: str,
+    words: str,
+    why: str,
+) -> None:
+    workspace, config = copy("stopped-at-plan")
+    stop = (
+        f"in phase plan, {stopped_by}: {words}"
+        if words
+        else f"in phase plan, {stopped_by}"
+    )
+    with Store(_layout(workspace, config).store) as store:
+        store.add_event(2, "stopped", stop, now=utc_text(NOW + HOUR))
+
+    found = _read(workspace, config)
+
+    assert found["run"]["stopped_by"] == stopped_by
+    assert f"Why: {why}" in status.status_lines(found)
+
+
+@pytest.mark.parametrize("state", status.STATES)
+def test_do_says_what_a_person_does_and_read_is_there_only_when_one_must(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path, state: str
+) -> None:
+    found = _in_state(state, copy, tmp_path)
+
+    lines = status.status_lines(found)
+    (do,) = [line for line in lines if line.startswith("Do: ")]
+    reads = [line for line in lines if line.startswith("Read: ")]
+    assert len(reads) == found["needs_a_person"]
+    assert lines.index(do) == lines.index(f"Next: {found['next']}.") + 1
+    if found["needs_a_person"]:
+        assert "the page under Read:" in do
+    else:
+        assert "Read:" not in do
 
 
 # Status reads and never writes.
@@ -1281,7 +1360,16 @@ def test_gex_sync_status_exits_0_on_a_read_and_1_on_a_failure(
     lines = result.stdout.splitlines()
     assert lines[0].startswith("Data folder: ")
     assert lines[1].startswith("State: ")
-    for start in ("Run: ", "Why: ", "Types: ", "Next: ", "Report: ", "Plan: ", "Log: "):
+    for start in (
+        "Run: ",
+        "Why: ",
+        "Types: ",
+        "Next: ",
+        "Do: ",
+        "Report: ",
+        "Plan: ",
+        "Log: ",
+    ):
         assert any(line.startswith(start) for line in lines), start
 
     nothing = runner.invoke(app, ["sync", "status", str(tmp_path / "nowhere")])
