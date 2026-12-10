@@ -17,6 +17,7 @@
 | fix a sync that stopped | [Recover a stopped sync](tasks/recover-a-stopped-sync.md) |
 | fix the sync after NZGD changed its API | [Adapt to an API change](tasks/adapt-to-an-api-change.md) |
 | change the code safely | [Changing the code](changing-the-code.md) |
+| work on the code with a coding assistant | [AGENTS.md](../AGENTS.md), the rules it must follow here |
 | know what a word means | [Glossary](glossary.md) |
 | know which step makes a file, where a thing is kept, or which file of the code to open | [How the package works](how-it-works.md) |
 | read the databases with Python or SQL | [Reading the databases](../README.md#reading-the-databases), in the README |
@@ -40,6 +41,8 @@
   - [Adapt to an API change](tasks/adapt-to-an-api-change.md)
 - [Changing the code](changing-the-code.md): set up, run the tests, and
   make a change safely.
+- [AGENTS.md](../AGENTS.md), at the top of the repository: the rules that
+  a coding assistant must follow before it changes anything.
 - [Moving from the old database](migrating-from-the-old-shape.md): where
   each table of the old single database went.
 - [The README](../README.md): the full reference. It describes every

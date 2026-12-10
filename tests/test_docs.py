@@ -1,7 +1,8 @@
 """What the documents show a reader, checked against the package and a build.
 
-The documents are the README, the note on the old database and every guide
-in ``docs/`` (the folder ``docs/superpowers/`` is not among them). A guide
+The documents are the README, ``AGENTS.md`` (what a coding assistant reads
+before it works here), the note on the old database and every guide in
+``docs/`` (the folder ``docs/superpowers/`` is not among them). A guide
 names commands, options, files, functions and other pages. The code is
 renamed and split over time, and a guide that names what is gone misleads
 its reader. The tests here check, in every document:
@@ -115,6 +116,9 @@ MAP = ROOT / "docs" / "README.md"
 GETTING_STARTED = ROOT / "docs" / "getting-started.md"
 DOCUMENTS = [
     ROOT / "README.md",
+    # What a coding assistant reads before it works here: its links,
+    # pointers, commands and names are held as a guide's are.
+    ROOT / "AGENTS.md",
     *sorted(
         path
         for path in (ROOT / "docs").rglob("*.md")
