@@ -285,6 +285,47 @@ def test_the_head_keeps_the_words_a_recipe_searches_for_on_one_line(
     assert all(len(line) <= 79 for line in lines[:2]), lines[:2]
 
 
+def test_no_words_of_a_stop_hold_what_a_recipe_searches_a_report_for() -> None:
+    """A stop's words stand in the head of its report, after ``stopped in phase``.
+
+    Section 1, step 3 of docs/tasks/recover-a-stopped-sync.md has a person
+    search the head for ``ended as done`` and the rest: words of a stop that
+    held one would be found in a run with something to recover. Every text
+    of the modules of the sync is looked at, but for those that write the
+    heads and the status, and the docstrings.
+    """
+    import ast
+
+    package = Path(report.__file__).parent
+    found = []
+    for module in sorted(package.glob("*.py")):
+        if module.name in {"report.py", "verify_report.py", "status.py"}:
+            continue
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        docstrings = {
+            id(node.body[0].value)
+            for node in ast.walk(tree)
+            if isinstance(
+                node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            )
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+        }
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and id(node) not in docstrings
+            ):
+                found += [
+                    (module.name, node.lineno, searched)
+                    for searched in report.SEARCHED
+                    if searched in " ".join(node.value.split())
+                ]
+    assert found == []
+
+
 # Tally.
 
 

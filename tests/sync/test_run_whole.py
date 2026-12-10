@@ -49,6 +49,7 @@ from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Action, KnownFile
+from geotech_extract.sync.report import SEARCHED
 from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.sync.transport import Response, Transport
 from geotech_extract.times import utc_seconds, utc_text
@@ -916,6 +917,8 @@ def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
 
     words = str(raised.value)
     assert "stops at its plan, which trips 1 safeguard: files to archive: 101" in words
+    for searched in SEARCHED:
+        assert searched not in words, searched
     # What the safeguard found, then what to read, then the checks of the
     # two settings, and the option that carries the plan out last, with the
     # one case it is right for.
@@ -925,8 +928,9 @@ def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
         f"Read the plan, {site.run_dir() / 'plan.tsv'}, and its report, "
         f"{site.run_dir() / 'report.txt'}, with section 2 of "
         "docs/tasks/recover-a-stopped-sync.md. Check types in config.toml against "
-        "the newest run that ended as done (section 1, step 4 of that page): a "
-        "typo there makes the plan archive every file of a type. Check root in "
+        "the lines under Types: of gex sync status (section 1, step 4 of that "
+        "page): a typo there makes the plan archive every file of a type. Check "
+        "root in "
         "config.toml: the line Data folder: of gex sync status must show the "
         "folder of the real mirror. If either is wrong, fix it, and do not carry "
         "this plan out. Other ways on: gex sync run --abandon drops the run; gex "
@@ -1137,6 +1141,10 @@ def test_a_plan_made_again_that_is_another_is_written_and_stops_the_flag(
     words = _flat(str(raised.value))
     assert "is not the plan written before" in words
     assert f"until {_deadline(site, 2)}" in words
+    # The head of the run's report holds the words of the stop: none of
+    # those that a recipe has a person look for there.
+    for searched in SEARCHED:
+        assert searched not in words, searched
     assert site.runs()[-1] == (2, model.PLAN, "")
     again = site.plan(2)
     assert again == site.actions(2) != first

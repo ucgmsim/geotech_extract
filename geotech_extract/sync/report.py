@@ -108,6 +108,8 @@ _WHY_RECORD = (fetch.EVENT_NO_LINKS, apply_run.EVENT_RECORD_LEFT)
 _DONE = "ended as done"
 _UNDER_WAY = "is under way at phase"
 _STOPPED = "stopped in phase"
+SEARCHED = (_DONE, _UNDER_WAY, _STOPPED)
+"""The words of the head that a recipe has a person search for: no stop holds them."""
 _REFUSED = "Records refused but not listed, the key accepted"
 """The heading of the known records the listing lacked that NZGD refuses when
 asked for directly while it accepts the key."""

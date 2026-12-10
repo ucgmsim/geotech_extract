@@ -136,8 +136,9 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   - The stop of `gex sync run` at a plan that trips a safeguard named the
     option `--allow-large-plan` before any advice to read. After `Nothing
     was fetched or moved.` it now says, in this order: read the plan and
-    its report, with section 2 of the recover recipe; check `types` and
-    `root` in `config.toml`, and do not carry the plan out if either is
+    its report, with section 2 of the recover recipe; check `types` in
+    `config.toml` against the lines under `Types:` of `gex sync status`,
+    and `root`, and do not carry the plan out if either is
     wrong; the other ways on (`--abandon`, `--plan-only`); and last,
     `Only if every action of the plan is right, give gex sync run
     --allow-large-plan until <time> ...`. Its first sentence, which
