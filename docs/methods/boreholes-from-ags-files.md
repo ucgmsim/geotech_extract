@@ -66,11 +66,10 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
      drives by increments, 15,589 totals alone below 50, 5,369 main drives stopped short, 2,784
      seating drives alone, 886 totals of 50 or more alone, 974 with nothing usable.
    - **Where:** `geotech_extract/borehole/counts.py::reconcile`.
-7. **A soil layer is a `GEOL` row of the hole that names a soil type; a row with the top, bottom
-   and words of another is left out.** The types are names in capitals of `GEOL_DESC` and
-   `GEOL_NAME`, by the rule the PDF logs share; the terms of density are words of
-   `density_related_keywords`, as words of their own, once a layer. An AGS 3 continuation line
-   joins its row.
+7. **A soil layer is a `GEOL` row of the hole that names a soil type; a row with the top, bottom and
+   words of another is left out.** The types are names in capitals of `GEOL_DESC` and `GEOL_NAME`,
+   by the rule the PDF logs share; the terms of density are words of `density_related_keywords`, as
+   words of their own, once a layer. An AGS 3 continuation line joins its row.
    - **Why:** such files hold the log twice; a term inside another word is no term.
    - **Evidence:** on the mirror, twin rows: 73 layers of 13 boreholes (5 December 2026); terms
      named twice: 338 rows of 170 boreholes; continuation lines: 16 layers of 15 boreholes gained
@@ -112,8 +111,8 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
 ## Tried and not kept
 
 - **The increments always win over `ISPT_MAIN`:** 21 records have wrong increments and right
-  totals (counted by the review of that work on 25 November 2026; the CHANGELOG's entry gives an
-  earlier count, 8 files).
+  totals (counted by the review of that work on 25 November 2026; the CHANGELOG's entry gives
+  another count, 8 files, whose origin is not recorded).
 - **Only the first `ISPT_WAT`** (the earlier code; see rule 9), and **the water strike nearest a
   groundwater model** (older scripts): a level so chosen cannot be held against that model.
 - **The earliest dated reading of any kind:** in three records (67006 to 67008) standpipe readings
@@ -130,8 +129,7 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
 - About 20 tests with a mistyped increment stay as written (November 2026). About 2,000 tests
   give increments in layouts not read; it matters for the 34 of them without totals.
 - A `GEOL` group without `GEOL_TOP`, `GEOL_BASE` or `GEOL_DESC` drops the whole file. A soil
-  name in small letters is not read. Only AGS files give a level: about 30,600 borehole records
-  with PDF logs alone had none (November 2026).
+  name in small letters is not read.
 
 ## Decisions
 
@@ -143,11 +141,12 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
     total as the N value (103 tests in 85 boreholes, counted on the last build before).
 - **Decided during the work by the coding assistant, and accepted by the author:**
   - 23 November 2026: the water readings (rule 9). A reading made during drilling comes before a
-    standpipe reading (23 boreholes have both): the author called it "probably fine" without
+    standpipe reading (23 boreholes have both): the author let it stand in passing, without
     weighing it. This rule and the earliest dated reading still wait to be put to researchers.
   - 23 November 2026: the whole name of a hole; one AGS file a record. A name found anywhere
-    inside, from the earlier code, was kept on purpose as the last resort: three records
-    (124623 to 124625) need it or the pattern of brackets.
+    inside, from the earlier code, was kept on purpose as the last resort; the three records that
+    needed it then (124623 to 124625) are now found by the name that ends where a word ends, and
+    no count says whether any record needs it now.
   - 24 to 26 November 2026: the bounds and label of the hammer efficiency (rule 8); totals that
     are not blows (rule 4); ten blows to tell a refusal (rule 5); the AGS file first (rule 10).
   - 4 to 9 December 2026: a row a test, remnants (rule 3); twin layers, terms once, continuation
@@ -160,16 +159,15 @@ how, in its section [Usage](../../README.md#usage); the headings read are listed
   - The tests are taken whole from the AGS file also where the PDF log has more: on the trial
     build of 26 November 2026, 80 PDF readings had more tests than the AGS reading, and 57
     reached more than 0.5 m deeper.
-  - Counts above 100 are kept as written; nobody has ruled on them, and they wait for the
-    author: on the trial build of 26 November 2026, 21 tests of 21 records in `ISPT_MAIN`, up to
+  - Counts above 100 are kept as written and wait for the author: on a build of 26 November 2026
+    in the old layout of the releases up to v0.9.0, 21 tests of 21 records in `ISPT_MAIN`, up to
     320, and 7 tests of 5 records in `ISPT_NVAL`, up to 1,510.
   - 5 tests whose increment of three figures makes the main-drive total 100 too large stay as
     stored (9 December 2026): the author was asked and did not speak to them.
   - Of the 46 remnants, 3 are left out although their reported text gives other blows than the
     test kept; the N value and the main drive agree (9 December 2026).
-- **Carried over from the earlier code** (the author wrote that code before this package; nobody
-  weighed these rules again when it was made, and the author has said the earlier code's rules are
-  not decisions to preserve, so a maintainer may change them with less fear):
+- **Carried over from the earlier code** (the author's, from before this package; weighed again by
+  nobody; the author said they are not decisions to preserve, so change them with less fear):
   - The patterns of hole names after the whole name: written, the code says, for seven named
     records, in an order to keep. The first diameter: "a known simplification", the code says.
     Soil types as names in capitals of a fixed list: the code says a log writes them so.

@@ -78,9 +78,9 @@ The reader was measured against the 6,542 boreholes that have an AGS file beside
    give the layer by reference to the one above or by its kind.
    - **Why:** where the text begins matches the AGS tops better than its middle. A bracket holds
      a note of the log (the unit of a layer, the soil a rock is recovered as).
-   - **Evidence:** with the rest of the new reader, the top of a block put 44% of the tops within
-     0.05 m of the AGS top and 72% within 0.15 m; its middle 4% and 27% (November 2026). Lists:
-     2,401 layers of 390 reports. Types joined by a sign: 1,036 layers appear and 407 gain a type
+   - **Evidence:** when the rule was made, the top of a block put 44% of the tops within 0.05 m
+     of the AGS top and 72% within 0.15 m; its middle 4% and 27% (November 2026). Lists: 2,401
+     layers of 390 reports. Types joined by a sign: 1,036 layers appear and 407 gain a type
      (December 2026).
    - **Where:** `geotech_extract/borehole/text.py::extract_soil_report`.
 7. **Pages are put into logs, and the record's log is taken:** the only log with soil
@@ -106,9 +106,8 @@ The reader was measured against the 6,542 boreholes that have an AGS file beside
      records (21106, 13571, 15333, 15335, 19145, 19146) (December 2026).
    - **Where:** `geotech_extract/borehole/miner.py::reports_to_store`.
 9. **The hammer efficiency is the last figure beside a hammer's label on the pages of the log
-   taken;** else on pages of no log (a cover), which in a file of several logs count only if
-   their figures agree; never another log's page. It must lie within
-   `hammer_efficiency_bounds_percent`.
+   taken;** else on pages of no log (a cover), which in a file of several logs count only if their
+   figures agree; never another log's page. It must lie within `hammer_efficiency_bounds_percent`.
    - **Why:** a file of several logs gave a record another borehole's figure.
    - **Evidence:** of 3,548 stored efficiencies, 22 changed or went; where the AGS file gives a
      ratio, the PDF figure disagrees for 9 boreholes, 11 before (December 2026). The pages of no
@@ -118,10 +117,9 @@ The reader was measured against the 6,542 boreholes that have an AGS file beside
 ## Tried and not kept
 
 - **A row at the middle of its block, and a test rounded to 0.25 m** (the reader before): 31% of
-  the tests within 0.03 m of the AGS depth, half 0.25 m too deep; 8% of the AGS layers had a PDF
-  layer within 0.05 m, 56% after (November 2026).
-- **A share of 60% for half metres:** it moved 39 of 2,906 logs wrongly in the AGS comparison;
-  80% moves fewer (November 2026).
+  the tests within 0.03 m of the AGS depth, half 0.25 m too deep; about 8% of the AGS layers had
+  a PDF layer within 0.05 m, about 56% after (November 2026).
+- **60% for half metres:** 39 of 2,906 logs moved wrongly in the AGS comparison (November 2026).
 - **A file fails for an SPT below 70 m or above the ground:** 77 reports so given up are read now.
 - **A label of capitals in brackets as a soil type:** 44 of 131 such PDF layers were wrong
   (December 2026), and it was withdrawn.
@@ -145,7 +143,9 @@ The reader was measured against the 6,542 boreholes that have an AGS file beside
   taken, also from a neighbouring block of comments (records 250740, 250883; rule 9 works round
   them). It has not been counted over the 3,548 efficiencies.
 - In 33 records (250747 to 250895) and 18291 the PDF reading held only the refused tests, about
-  0.6 m below the AGS depths (November 2026). No water level is read from a PDF.
+  0.6 m below the AGS depths (November 2026).
+- No water level is read from a PDF: about 30,600 borehole records with PDF logs alone had none
+  (November 2026).
 
 ## Decisions
 
@@ -166,14 +166,14 @@ The reader was measured against the 6,542 boreholes that have an AGS file beside
   - The 86 records of tables lose their report, which put rows at wrong depths.
   - A main drive that the lines show stopped short below 50 blows is a refusal, unlike in an
     AGS file (9 tests, December 2026).
-  - Counts above 100 are kept as written; nobody has ruled on them, and they wait for the
-    author: on the trial build of 26 November 2026, 27 tests of 17 records, up to 5,050.
+  - Counts above 100 are kept as written and wait for the author: on a build of 26 November
+    2026 in the old layout of the releases up to v0.9.0, 27 tests of 17 records, up to 5,050.
   - The tolerances marked "Set by hand" in `geotech_extract/borehole/pdf_log.py`: no study of
     each alone is recorded.
-- **Carried over from the earlier code** (the author wrote that code before this package; nobody
-  weighed these rules again when it was made, and the author has said the earlier code's rules are
-  not decisions to preserve, so a maintainer may change them with less fear):
+- **Carried over from the earlier code** (the author's, from before this package; weighed again by
+  nobody; the author said they are not decisions to preserve, so change them with less fear):
   - Soil types as names in capitals of a fixed list: the code says a log writes them so.
+  - The pattern of a percentage, `RATIO_RE`: the code says it allows a space after the decimal
+    point for a figure that one record's file writes so.
   - With no reason recorded: the words of a hammer's label ("ratio", "efficiency", "hammer
-    energy") and of a depth heading ("Depth", "Length"); the pattern of a percentage,
-    `RATIO_RE`, and the first percentage of the label's row where the label's text has none.
+    energy") and of a depth heading ("Depth", "Length"); the first percentage of the row (above).
