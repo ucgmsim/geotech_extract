@@ -657,6 +657,9 @@ class _Phase:
             (``model.entries_by_id``); None if the listing gives none.
         """
         if self._sizes is None:
+            # The size the listing gives a file is read the same way, by
+            # hand, in run._bytes_to_fetch: a change to the rule goes into
+            # both.
             sizes: dict[tuple[int, str], int | None] = {}
             for listed in self.store.listed_records(self.run.run_id):
                 if listed.record_id in self._records:

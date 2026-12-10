@@ -767,6 +767,8 @@ def _bytes_to_fetch(store: Store, run_id: int, actions: Sequence[Action]) -> int
         if action.kind == model.FETCH
     }
     sizes: dict[tuple[int, str], int] = {}
+    # The size the listing gives a file is read the same way, by hand, in
+    # fetch._Phase.listed_size: a change to the rule goes into both.
     for listed in store.listed_records(run_id):
         for file_id, entry in model.entries_by_id(listed.files).items():
             key = (listed.record_id, file_id)
