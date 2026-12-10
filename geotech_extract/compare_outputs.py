@@ -72,6 +72,7 @@ columns are printed: in the package's databases they come from the code.
 import filecmp
 import gzip
 import json
+import os
 import sqlite3
 import zlib
 from pathlib import Path
@@ -1862,14 +1863,18 @@ def _open_database(path: Path) -> sqlite3.Connection:
     """
     try:
         with path.open("rb") as file:
-            header = file.read(len(SQLITE_HEADER))
+            header = file.read(100)
+            length = file.seek(0, os.SEEK_END)
     except OSError as error:
         raise CompareError(f"{path} cannot be read: {error.strerror}") from error
-    if header != SQLITE_HEADER:
+    if not header.startswith(SQLITE_HEADER):
         raise CompareError(
             f"{path} is not a SQLite database: give two folders of results, or two"
             " databases"
         )
+    cut_short = _cut_short(header, length)
+    if cut_short:
+        raise CompareError(f"{path} {cut_short}")
     if sql.left_by_a_command_cut_off(path):
         raise CompareError(
             f"{path} cannot be read without writing: beside it is a log or a journal"
@@ -1886,6 +1891,63 @@ def _open_database(path: Path) -> sqlite3.Connection:
         connection.close()
         raise CompareError(_cannot_be_read(path, None, error)) from None
     return connection
+
+
+def _cut_short(header: bytes, length: int) -> str | None:
+    """Say whether a database is cut short, from its header and its length.
+
+    SQLite reads a last page that is cut short as if zeros followed, and
+    says nothing: a file cut by a few bytes would be compared as whole. So
+    the length is held to the header, as "Database File Format" of SQLite's
+    documentation (sqlite.org/fileformat.html, section 1.3) gives it:
+
+    - bytes 16 and 17: the size of a page, a power of two from 512 to 32768,
+      or 1 for 65536;
+    - bytes 24 to 27: the change counter;
+    - bytes 28 to 31: the size of the database, in pages;
+    - bytes 92 to 95: the version-valid-for number.
+
+    The size in pages is trusted, as SQLite trusts it, only when it is not
+    0 and the change counter equals the version-valid-for number. Then a
+    file shorter than those pages is cut short. A file longer than them is
+    read as SQLite reads it, up to them: a program may make the file larger
+    than its pages ahead of time. Where the size in pages is not trusted,
+    SQLite counts the pages of the file, so the length must be a whole
+    number of pages.
+
+    Parameters
+    ----------
+    header : bytes
+        The first 100 bytes of the file, or all of it if it is shorter.
+    length : int
+        The length of the file, in bytes.
+
+    Returns
+    -------
+    str or None
+        What is wrong, in words that follow the name of the file; None if
+        the length fits the header.
+    """
+    if len(header) < 100:
+        return f"is cut short: it ends inside its header, at byte {len(header)}"
+    size = int.from_bytes(header[16:18], "big")
+    if size == 1:
+        size = 65536
+    if size < 512 or size > 32768 and size != 65536 or size & (size - 1):
+        return "is damaged: its header gives no page size SQLite knows"
+    pages = int.from_bytes(header[28:32], "big")
+    trusted = pages != 0 and header[24:28] == header[92:96]
+    if trusted and length < pages * size:
+        return (
+            f"is cut short: its header says that it holds {pages} pages of {size}"
+            f" bytes, {pages * size} bytes, but it has {length} bytes"
+        )
+    if not trusted and length % size:
+        return (
+            f"is cut short: it has {length} bytes, which is not a whole number of"
+            f" its pages of {size} bytes"
+        )
+    return None
 
 
 def _cannot_be_read(path: Path, table: str | None, error: Exception) -> str:

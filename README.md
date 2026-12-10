@@ -1080,8 +1080,11 @@ of two million rows it takes about 5 seconds; on the real `curated.db`,
 minutes.
 
 Two databases cannot be compared, with the exit status 2, when a file is
-not a SQLite database; the same database is given twice, also through a
-link; one is a folder and the other a file; a log or a journal with
+not a SQLite database; a file is cut short (SQLite would read the bytes
+that are missing as zeros, and say nothing): it is shorter than the pages
+its header names, or, where SQLite does not trust that number, its length
+is not a whole number of pages; the same database is given twice, also
+through a link; one is a folder and the other a file; a log or a journal with
 changes in it is beside a database (a command writes it now, or was cut
 off: SQLite could read it only by writing beside it); neither holds a
 table; or a table cannot be read. Its line says why in fixed words, such

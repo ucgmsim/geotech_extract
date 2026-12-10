@@ -1055,7 +1055,7 @@ def test_a_database_and_a_folder_cannot_be_compared(
         (
             database,
             broken,
-            f"{broken} cannot be read: the file is not a database (SQLITE_NOTADB)",
+            f"{broken} is damaged: its header gives no page size SQLite knows",
         ),
         (database, text, f"{text} is not a SQLite database: {give}"),
         (
@@ -1860,6 +1860,162 @@ def test_a_table_that_cannot_be_read_is_refused(
             f"Error: the table finding of {after} cannot be read: the file is damaged"
             " (SQLITE_CORRUPT)\n"
         )
+
+
+def _cut(database: Path, length: int) -> None:
+    """Cut a database short: keep its first bytes, up to a length."""
+    database.write_bytes(database.read_bytes()[:length])
+
+
+def _header_number(database: Path, offset: int, size: int, number: int) -> None:
+    """Write a number into the header of a database, big-endian, as SQLite writes it."""
+    content = bytearray(database.read_bytes())
+    content[offset : offset + size] = number.to_bytes(size, "big")
+    database.write_bytes(bytes(content))
+
+
+def _length(database: Path) -> int:
+    return database.stat().st_size
+
+
+@pytest.mark.parametrize("name", ["as_extracted.db", "curated.db"])
+def test_a_database_cut_short_is_refused(
+    name: str, two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    """SQLite reads a last page cut short as if zeros followed: such a file is refused.
+
+    Its header says how many pages it has, and how large each is; a file
+    shorter than that is refused before it is read, by the full comparison
+    and by --ids-only.
+    """
+    before, after = _two_copies(two_builds.first / name, tmp_path)
+    (size,) = _values(after, "PRAGMA page_size")
+    (pages,) = _values(after, "PRAGMA page_count")
+    whole = _length(after)
+    assert whole == size * pages
+    for cut in (1, 2, 100, size):
+        _cut(after, whole - cut)
+        said = (
+            f"Error: {after} is cut short: its header says that it holds {pages} pages"
+            f" of {size} bytes, {whole} bytes, but it has {whole - cut} bytes\n"
+        )
+        for options in ([], ["--no-values"], ["--ids-only"]):
+            result = _compare(before, after, *options)
+
+            assert result.exit_code == 2, result.output
+            assert result.stdout == ""
+            assert result.stderr == said
+        shutil.copyfile(before, after)
+
+
+def test_a_header_that_cannot_be_trusted_asks_for_whole_pages(tmp_path: Path) -> None:
+    """Where its size in pages cannot be trusted, the length must be whole pages.
+
+    SQLite trusts the size in pages of the header (bytes 28 to 31) only when
+    it is not 0 and the change counter (bytes 24 to 27) equals the
+    version-valid-for number (bytes 92 to 95). Else it counts the pages of
+    the file, and a last page cut short is read as if zeros followed.
+    """
+    statements = [
+        "CREATE TABLE t (k INTEGER PRIMARY KEY, v)",
+        "INSERT INTO t VALUES (1, 256)",
+    ]
+    before = _made_up_database(tmp_path / "a.db", statements)
+    after = _made_up_database(tmp_path / "b.db", statements)
+    _header_number(after, 92, 4, 999)
+    (size,) = _values(after, "PRAGMA page_size")
+    whole = _length(after)
+
+    # A whole number of pages: compared, and equal.
+    result = _compare(before, after)
+    assert result.exit_code == 0, result.output
+    assert result.output.endswith("Equal.\n")
+
+    _cut(after, whole - 1)
+    result = _compare(before, after)
+
+    assert result.exit_code == 2, result.output
+    assert result.stderr == (
+        f"Error: {after} is cut short: it has {whole - 1} bytes, which is not a whole"
+        f" number of its pages of {size} bytes\n"
+    )
+
+
+def test_a_header_cut_short_or_without_a_page_size_is_refused(tmp_path: Path) -> None:
+    statements = ["CREATE TABLE t (k INTEGER PRIMARY KEY, v)"]
+    before = _made_up_database(tmp_path / "a.db", statements)
+    short = _made_up_database(tmp_path / "short.db", statements)
+    _cut(short, 50)
+    no_size = _made_up_database(tmp_path / "no_size.db", statements)
+    _header_number(no_size, 16, 2, 1000)
+
+    for after, said in (
+        (short, f"{short} is cut short: it ends inside its header, at byte 50"),
+        (no_size, f"{no_size} is damaged: its header gives no page size SQLite knows"),
+    ):
+        result = _compare(before, after)
+
+        assert result.exit_code == 2, result.output
+        assert result.stderr == f"Error: {said}\n"
+
+
+def _good(path: Path, *pragmas: str) -> Path:
+    """Make a good database, with settings first, then a table and rows."""
+    connection = sqlite3.connect(path)
+    try:
+        for pragma in pragmas:
+            connection.execute(pragma)
+        connection.execute("CREATE TABLE t (k INTEGER PRIMARY KEY, v BLOB)")
+        connection.executemany(
+            "INSERT INTO t VALUES (?, ?)", ((k, b"y" * 300) for k in range(3000))
+        )
+        connection.commit()
+        connection.execute("DELETE FROM t WHERE k > 100")
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
+def test_a_good_database_is_never_taken_for_one_cut_short(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Databases written by SQLite in its several ways are compared, and are equal to a copy.
+
+    In WAL mode once its log is taken in (as when the last connection
+    closes); shrunk by auto_vacuum; with the smallest and the largest page
+    size; with no table but its first page; and the databases of a build.
+    """
+    made = [
+        _good(tmp_path / "wal.db", "PRAGMA journal_mode = WAL"),
+        _good(
+            tmp_path / "wal_vacuum.db",
+            "PRAGMA auto_vacuum = FULL",
+            "PRAGMA journal_mode = WAL",
+        ),
+        _good(tmp_path / "vacuum.db", "PRAGMA auto_vacuum = FULL"),
+        _good(tmp_path / "small.db", "PRAGMA page_size = 512"),
+        _good(tmp_path / "large.db", "PRAGMA page_size = 65536"),
+    ]
+    empty = tmp_path / "empty.db"
+    with contextlib.closing(sqlite3.connect(empty)) as connection:
+        connection.execute("VACUUM")
+    assert _length(empty) == _values(empty, "PRAGMA page_size")[0]
+    for database in made:
+        assert not Path(f"{database}-wal").exists()
+        copy = tmp_path / "copies" / database.name
+        copy.parent.mkdir(exist_ok=True)
+        shutil.copyfile(database, copy)
+
+        result = _compare(database, copy)
+
+        assert result.exit_code == 0, result.output
+        result = _compare(empty, database)
+        assert result.exit_code == 1, result.output
+        assert "only in B: table t" in result.output
+    for name in DATABASES:
+        result = _compare(two_builds.first / name, two_builds.second / name)
+        assert result.exit_code == 0, result.output
 
 
 MARKER = "MARKERQUIBBLE"
