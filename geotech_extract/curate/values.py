@@ -9,6 +9,47 @@ trace, then the value most sheets hold. An assumed or estimated level has
 columns of its own and is never chosen as the groundwater level. A predrill
 depth is ranked by the trace of the sounding where there is one
 (:mod:`geotech_extract.curate.predrill`).
+
+The passes of curation call these functions, each from its own pass:
+
+- :func:`predrill_by_the_trace` from :func:`geotech_extract.curate.run.curate`,
+  just after the quality filter;
+- :func:`of_the_cluster` from :func:`geotech_extract.curate.soundings.consolidate`,
+  when the copies of a sounding within a record are folded into one;
+- :func:`fill_from` from :func:`geotech_extract.curate.identical.apply`, when
+  records with identical or near-identical soundings are merged;
+- :func:`record_wide` from :func:`geotech_extract.curate.run.curate`, after
+  the passes of the boreholes;
+- :func:`standing_rows` from :func:`geotech_extract.curate.run.curate`, for the
+  report ``value_conflicts.csv``.
+
+:mod:`geotech_extract.summary` calls :func:`among` too: it chooses the values
+of each record again for the summary.
+
+The words of this module:
+
+- A *sheet* (:class:`geotech_extract.curate.picture.Sheet`) is one sheet of a
+  file of a record. A sheet that gave a trace has a ``cpt_id``. A *sheet of
+  values* states values, such as a groundwater level, but gave no trace: its
+  ``cpt_id`` is None.
+- A *SheetKey* tells one sheet from every other: the record it was read
+  under, its file, and its name.
+- The *state* (:class:`geotech_extract.curate.state.State`) holds what the
+  passes left: which tests stand, under which record, and what each sheet
+  holds now.
+- A test is named by a pair, its kind and its id. ``(CPT, cpt_id)`` is the
+  sounding ``cpt_id``, as in ``state.holder((CPT, cpt_id))``, which gives the
+  record that holds it now.
+- A *cluster* is the sheet of a sounding with the sheets that are folded into
+  it: copies of the sounding in the same record, and sheets of values tied
+  to it.
+
+Be careful: the words that say why a value was kept are stored. They are
+the constants ``BY_THE_TRACE``, ``OF_THE_TRACE``, ``OF_MOST_SHEETS``,
+``THE_FIRST``, ``KEPT_BY_THE_SOUNDING`` and ``NOT_GIVEN``, and the words of
+``_BY_RANK``. Curation writes them to the column ``why`` of
+``reports/curation/value_conflicts.csv``. The order of ``_GROUPS``, and the
+last kind of each group, decide what is chosen.
 """
 
 from collections import Counter
@@ -44,8 +85,9 @@ class _Group:
         The kinds the value may be of; the last is taken for a value
         without a kind.
     never : tuple[str, ...]
-        The kinds a value of these columns is never of: one that is named
-        so is not a value of these columns.
+        The kinds that a value of these columns never has. A sheet's value
+        whose kind is one of them does not belong to these columns, and is
+        passed over. (An assumed level is never the groundwater level.)
     """
 
     chosen_as: str
@@ -122,6 +164,13 @@ BY_THE_TRACE = (
 sounding's trace contradicts (:func:`geotech_extract.curate.predrill.contradiction`);
 :func:`by_the_trace` adds how the trace contradicts it."""
 
+# The next five constants are the other words of ``why``, the reason that a
+# row of ``value_conflicts.csv`` gives. The first three name the step of the
+# choice that kept the value (after its rank, which ``_BY_RANK`` words).
+# KEPT_BY_THE_SOUNDING is the reason where a sounding keeps its own value
+# over a copy's (fill_from, standing_rows). NOT_GIVEN is the reason where sheets disagree in
+# record_wide, so that no sheet is given the value. These words are stored:
+# do not change them without a CHANGELOG entry.
 OF_THE_TRACE = "the sheet of the trace"
 OF_MOST_SHEETS = "the value most sheets state"
 THE_FIRST = "the first sheet in the order of the source"
@@ -185,6 +234,9 @@ def _finding(
         (the last of the group's kinds if it names none of them), under the
         label.
     """
+    # The row and the column of the finding are given as 0: they are
+    # placeholders. The choice reads the label of a finding, never its row
+    # or its column.
     value = held[group.value]
     if group.quantity == supplemental.TERMINATION_REASON:
         written = held.get(group.written or "") or value
@@ -217,7 +269,10 @@ def among(
         What gives the values a sheet holds now.
     labels : Callable[[Sheet], Mapping[str, Sequence[str]]] or None, optional
         What gives the labels of the findings that hold those values
-        (``State.labels_of``); None where the sheets have none.
+        (``State.labels_of``); None where the sheets have none. This
+        parameter is not the module ``labels`` (``supplemental_labels``)
+        that this module imports: inside this function the name means the
+        parameter.
     trace : np.ndarray or None, optional
         The readings of the sounding the values are chosen for: a predrill
         depth is then ranked by them
@@ -239,6 +294,10 @@ def among(
         value and is not counted.
     """
     rank = None if trace is None else predrill.rank_by(trace)
+    # The choice of the extraction chooses among the FILES of a record, each
+    # named by text. Here each sheet goes in as such a "file", named by its
+    # place in ``sheets`` as text ("0", "1", ...), so that the same rule
+    # chooses among sheets. ``choice.file`` is then that place.
     holds = {str(place): held(sheet) for place, sheet in enumerate(sheets)}
     key_of = {str(place): sheet.key for place, sheet in enumerate(sheets)}
     findings: dict[str, list[supplemental.Finding]] = {place: [] for place in holds}
@@ -518,7 +577,11 @@ def conflict(
 
 
 def standing_rows(state: State, conflicts: Sequence[Conflict]) -> list[dict]:
-    """Make the rows of the report, each for the sounding that stands for its own.
+    """Make the rows of the report of value conflicts, as things stand at the end.
+
+    A pass records a decision about a sounding as things stood at that
+    pass. A later pass can fold that sounding into another one. So each row
+    names the sounding that stands at the end, not the one of the decision.
 
     Parameters
     ----------
@@ -534,18 +597,25 @@ def standing_rows(state: State, conflicts: Sequence[Conflict]) -> list[dict]:
         whose sounding the quality filter rejected. A rejected sounding is
         not stored as a sounding (no row of ``cpt``, no readings, no
         values): ``rejected_test`` names it, and the findings of its sheet
-        stay as extracted where its record stands. Where the sounding of a decision was folded since (a copy
-        within its record that a merge then folded into the sounding of
-        another record), its row names the sounding that stands for it,
-        under the record that holds that sounding, and gives the value that
-        sounding holds as the one kept, with the decision's own reason
-        where that is the value it chose, else the reason that the sounding
-        that stands keeps what it states. Where the sounding stands but its
-        record or its value kept is no longer the decision's, its row is
-        made in the same way. The row of a sheet of values chosen again
-        (``Conflict.of_sheet``) names the sounding the sheet gave the value
-        to, one of its record's if there is one, and no sounding where none
-        holds the value from that sheet.
+        stay as extracted where its record stands.
+
+        A decision whose sounding was folded later: a later merge can fold
+        a copy within one record into the sounding of another record. The
+        row then names the sounding that stands for the copy, and the
+        record that holds that sounding. The value kept is the value that
+        this sounding holds. The reason is the decision's own reason where
+        the decision chose that value. Otherwise the reason is
+        ``KEPT_BY_THE_SOUNDING``: the sounding that stands keeps what it
+        states.
+
+        A decision whose sounding still stands, but under another record,
+        or with another value kept: its row is made in the same way.
+
+        A decision about a sheet of values chosen again
+        (``Conflict.of_sheet``): the row names the sounding that the sheet
+        gave the value to. That is a sounding of the sheet's own record if
+        there is one. The row names no sounding where no sounding holds the
+        value from that sheet.
     """
     given_by: dict[tuple[SheetKey, str], int] | None = None
     made = []
@@ -642,6 +712,14 @@ def of_the_cluster(
     depth that it contradicts (:mod:`geotech_extract.curate.predrill`).
     Where the sheets state different values, the choice is recorded with
     why it was made (``state.conflicts``).
+
+    Where to read the rule. This function only passes the sheets, in the
+    order of the source, to :func:`among`. :func:`among` hands them to
+    :func:`geotech_extract.cpt.supplemental_choice.choose`, which holds the
+    order of the choice: the rank of the value, then the sheet of the trace,
+    then the value most sheets state, then the first sheet. :func:`_why`
+    makes the words of ``why`` that are recorded: the first step of that
+    order that sets the kept value apart.
     """
     own = state.values_of(stands)
     for column, chosen in among(

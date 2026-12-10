@@ -1,27 +1,42 @@
 """Curate an as-extracted database: the passes in their order, then the database.
 
-The passes are those of the old deduplication, in its order, with one that
-is new (the readings of a borehole within a record):
+``gex curate`` calls :func:`curate` (through
+:func:`geotech_extract.pipeline.curate`). It reads ``as_extracted.db``,
+runs the passes below in this order, and writes ``curated.db`` and the
+reports of ``reports/curation/``. Each pass decides on what the passes
+before it left, so the order of the passes is part of the result. The
+passes are:
 
 1. the quality filter (a flat trace is rejected, a flat pore pressure is
    held empty);
-2. the copies of a sounding within a record are folded into one;
-3. records with identical soundings are merged, then records with
-   near-identical ones;
-4. the same two for borehole records;
-5. the readings of a borehole that a record holds (its own and those of
+2. each sheet's predrill depth is chosen again by the trace, where the
+   sheet states more than one
+   (:func:`geotech_extract.curate.values.predrill_by_the_trace`);
+3. the copies of a sounding within a record are folded into one; the
+   sounding that stands takes the values chosen among its copies
+   (:func:`geotech_extract.curate.values.of_the_cluster`);
+4. records with identical soundings are merged, then records with
+   near-identical ones; a sounding that stands takes from its copy in the
+   merged record only a value that it lacks
+   (:func:`geotech_extract.curate.values.fill_from`);
+5. the same two merges for borehole records;
+6. the readings of a borehole that a record holds (its own and those of
    the records merged into it) become one borehole;
-6. a sounding that lacks a value takes the one that copies of it standing
+7. a sounding that lacks a value takes the one that copies of it standing
    beside it agree on, or, in a record of one sounding, the record's sheets
-   of values; never one of another sounding;
-7. each velocity profile is kept once under the record that stands;
-8. each dilatometer test is kept once under the record that stands.
+   of values; never one of another sounding
+   (:func:`geotech_extract.curate.values.record_wide`);
+8. each velocity profile is kept once under the record that stands;
+9. each dilatometer test is kept once under the record that stands.
 
 No record is merged or left out for its velocity profiles or its
 dilatometer tests: they follow their record.
 
-Nothing is written until every pass has ended; then the database and the
-reports are written under temporary names and put in place together.
+Nothing is written until every pass has ended. Then the database and the
+reports are written under temporary names, and put in place together: all
+of them, or none (:func:`_written_together`). Be careful with the functions
+that do this (``_written_together``, ``_put_in_place``, ``_keep_aside``):
+they make sure that a run that fails leaves what was there before.
 """
 
 import csv
@@ -103,20 +118,20 @@ def _report(path: Path, columns: Sequence[str], rows: Sequence[Mapping]) -> None
 
 
 def _keep_aside(final: Path, aside: Path) -> None:
-    """Keep the file that is at a name under another name, the name still holding it.
+    """Give a file a second name, and keep its first name too.
 
     Parameters
     ----------
     final : Path
         The file.
     aside : Path
-        The other name.
+        The second name.
 
     Notes
     -----
-    A second link to the same file where the folder's file system allows
-    one, else a copy: the name keeps the whole file until another takes
-    its place.
+    The second name is a second link to the same file where the folder's
+    file system allows one, else a copy. The first name keeps the whole
+    file until a new file takes its place.
     """
     try:
         os.link(final, aside)
@@ -133,8 +148,10 @@ def _put_in_place(written: Mapping[Path, Path], token: str) -> None:
         For each file to put in place, the file written under a temporary
         name in its folder.
     token : str
-        What the files they replace are named by while they are put in
-        place.
+        The word in the names of this run's temporary files: 16 random
+        hexadecimal characters, made by :func:`_written_together`. While
+        the new files are put in place, each old file that a new one
+        replaces is kept under the name ``<its name>.<token>.old``.
 
     Raises
     ------
@@ -297,6 +314,10 @@ def curate(
         for path in leftovers_of(final):
             path.unlink(missing_ok=True)
     started = utc_now()
+    # 5000 is the default of random_pair_sample_size in
+    # resources/defaults.toml ([parameters.curation.calibration]), repeated
+    # here for settings without that section (near.merge repeats it too).
+    # The number was set by hand; no study is recorded.
     near_settings = {
         **settings["near_identical"],
         "random_pair_sample_size": settings.get("calibration", {}).get(
@@ -309,6 +330,7 @@ def curate(
     connection = connect_read_only(as_extracted)
     try:
         state = State(picture.read(connection))
+        # Pass 1: the quality filter.
         quality.apply(state, connection, settings.get("quality_filter", {}))
         say(
             f"quality filter: {len(state.rejected)} soundings rejected,"
@@ -316,13 +338,20 @@ def curate(
             f" {len(state.emptied)} pore pressures held empty"
         )
         readings = picture.Readings(connection, state.emptied)
+        # Pass 2: the predrill depth of each sheet, chosen again by the trace.
         values.predrill_by_the_trace(
             state,
             picture.findings_of_sheets(connection, shape.PREDRILL_DEPTH),
             readings.trace,
         )
+        # Pass 3: the copies of a sounding within a record are folded into
+        # one. It calls values.of_the_cluster for the values of the sounding
+        # that stands.
         soundings.consolidate(state, readings, settings)
         say(f"within records: {len(state.folded)} soundings folded")
+        # Passes 4 and 5: records merged for identical, then near-identical
+        # readings; soundings first, then boreholes. For soundings, both
+        # merges call values.fill_from (through identical.apply).
         for kind, rules in (
             (CPT, None),
             (BOREHOLE, settings["identical"]["same_borehole"]),
@@ -335,12 +364,15 @@ def curate(
                 f"{kind} records merged: {identical_merges} for identical readings,"
                 f" {len(state.merged) - before - identical_merges} for near-identical"
             )
+        # Pass 6: the readings of a borehole within a record become one.
         before = len(state.folded)
         boreholes.consolidate(state, readings, apart)
         say(
             f"boreholes: {len(state.folded) - before} readings folded into the one"
             f" borehole of their record; {len(apart)} with tests that lie apart"
         )
+        # Pass 7: a sounding that lacks a value takes the one its copies agree
+        # on.
         score_max = settings["near_identical"]["trace_score_max"]
         step = settings["near_identical"]["trace_resample_step_m"]
         values.record_wide(
@@ -348,6 +380,8 @@ def curate(
             # Soundings alone: no sheet of values is weighed with one here.
             lambda traced: soundings.clusters(traced, readings, score_max, step, {}),
         )
+        # Passes 8 and 9: each velocity profile and each dilatometer test is
+        # kept once.
         profiles.consolidate(state)
         dilatometers.consolidate(state)
         # Records are not merged for these two kinds of test: what two
