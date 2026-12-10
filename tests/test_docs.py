@@ -136,6 +136,7 @@ DOCUMENTS = [
 RUN_FIRST_SCRIPT = [
     ROOT / "docs" / "tasks" / "trace-a-value.md",
     ROOT / "docs" / "tasks" / "add-a-column-name-or-layout.md",
+    ROOT / "docs" / "tasks" / "add-an-ags-heading-or-a-pdf-form.md",
 ]
 """The recipes whose first script is run on the practice workspace."""
 PAGES_NOT_YET_WRITTEN: set[str] = set()
