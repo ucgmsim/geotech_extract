@@ -1,14 +1,16 @@
+import contextlib
 import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
 
-from geotech_extract.locks import LockHeldError, held_alone, hold
+from geotech_extract.locks import LockHeldError, NoLockFileError, held_alone, hold
 
 TIME = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"
 
@@ -395,3 +397,160 @@ def test_held_alone_reads_a_lock_its_caller_cannot_write(tmp_path: Path) -> None
     assert held[0].holder == "gex sync run /made/up/workspace"
     with hold(lock, shared=False, holder="after"):
         assert held_alone(lock) is not None
+
+
+# A reader under another account: a shared hold on a folder it cannot write.
+# Another account cannot be had in a test: the folder is made read-only for
+# the test's own account instead, which binds it as it would bind another.
+
+EXCLUSIVE_CHILD = """
+import sys
+from pathlib import Path
+
+from geotech_extract.locks import LockHeldError, hold
+
+try:
+    with hold(Path(sys.argv[1]), shared=False, holder="gex sync run"):
+        pass
+except LockHeldError as error:
+    sys.stderr.write(str(error))
+    sys.exit(3)
+"""
+
+
+@contextlib.contextmanager
+def read_only(*paths: Path) -> Generator[None]:
+    """Take the write permission off files and folders for a block; put it back after."""
+    modes = {each: each.stat().st_mode for each in paths}
+    for each, mode in modes.items():
+        each.chmod(mode & ~0o222)
+    try:
+        yield
+    finally:
+        for each, mode in modes.items():
+            each.chmod(mode)
+
+
+def _a_lock_made_by_its_owner(tmp_path: Path) -> Path:
+    """A folder of a lock as the owner leaves it: the lock and its folder of notes."""
+    folder = tmp_path / "state"
+    folder.mkdir()
+    lock = folder / "lock"
+    with hold(lock, shared=False, holder="gex sync run /made/up/workspace"):
+        pass
+    assert lock.is_file()
+    assert lock.with_name("lock.holders").is_dir()
+    return lock
+
+
+@needs_permissions
+def test_a_shared_hold_needs_no_write_access_and_writes_nothing(
+    tmp_path: Path,
+) -> None:
+    lock = _a_lock_made_by_its_owner(tmp_path)
+    folder = lock.parent
+    with read_only(folder, lock, lock.with_name("lock.holders")):
+        before = tree(folder)
+        with hold(lock, shared=True, holder="gex extract /made/up/workspace"):
+            during = tree(folder)
+            # Others read too.
+            with hold(lock, shared=True, holder="another reader"):
+                pass
+        after = tree(folder)
+    assert during == before
+    assert after == before
+
+
+@needs_permissions
+def test_a_shared_hold_without_write_access_keeps_an_exclusive_one_out(
+    tmp_path: Path,
+) -> None:
+    lock = _a_lock_made_by_its_owner(tmp_path)
+    folder = lock.parent
+    with read_only(folder, lock, lock.with_name("lock.holders")):
+        holding = hold(lock, shared=True, holder="gex extract /made/up/workspace")
+        holding.__enter__()
+    try:
+        # The owner, who may write, is refused while the reader holds it.
+        done = subprocess.run(
+            [sys.executable, "-c", EXCLUSIVE_CHILD, str(lock)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    finally:
+        holding.__exit__(None, None, None)
+    assert done.returncode == 3, done.stderr
+    assert done.stderr == (
+        f"the lock {lock} cannot be held exclusively now: it is held by a process"
+        " that left no note"
+    )
+    with hold(lock, shared=False, holder="after the reader"):
+        pass
+
+
+@needs_permissions
+def test_a_shared_hold_where_no_folder_of_notes_can_be_made_makes_none(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "state"
+    folder.mkdir()
+    lock = folder / "lock"
+    lock.write_bytes(b"")
+    with read_only(folder, lock):
+        with hold(lock, shared=True, holder="a reader"):
+            assert tree(folder) == {"lock": b""}
+        assert tree(folder) == {"lock": b""}
+
+
+@needs_permissions
+def test_a_shared_hold_writes_its_note_where_it_can(tmp_path: Path) -> None:
+    # A set-up that lets readers write notes, but not the lock: their notes
+    # are written as before, and so named in a refusal.
+    lock = _a_lock_made_by_its_owner(tmp_path)
+    with read_only(lock.parent, lock):
+        with hold(lock, shared=True, holder="gex extract /made/up/workspace"):
+            (note,) = notes(lock)
+            assert json.loads(note.read_text())["holder"] == (
+                "gex extract /made/up/workspace"
+            )
+        assert notes(lock) == []
+
+
+@needs_permissions
+def test_a_shared_hold_of_a_lock_that_is_not_there_and_cannot_be_made_is_refused(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "state"
+    folder.mkdir()
+    lock = folder / "lock"
+    with (
+        read_only(folder),
+        pytest.raises(OSError) as raised,
+        hold(lock, shared=True, holder="a reader"),
+    ):
+        pytest.fail("the lock was taken")
+    assert isinstance(raised.value, NoLockFileError)
+    assert str(raised.value) == (
+        f"the lock {lock} is not there, and this account cannot make it"
+        " (Permission denied): the account that owns its folder makes it with any"
+        " gex index or gex sync run there"
+    )
+    assert tree(folder) == {}
+
+
+@needs_permissions
+def test_an_exclusive_hold_without_write_access_fails_as_before(
+    tmp_path: Path,
+) -> None:
+    lock = _a_lock_made_by_its_owner(tmp_path)
+    folder = lock.parent
+    with read_only(folder, lock, lock.with_name("lock.holders")):
+        before = tree(folder)
+        with (
+            pytest.raises(PermissionError),
+            hold(lock, shared=False, holder="gex sync run"),
+        ):
+            pytest.fail("the lock was taken")
+        assert tree(folder) == before

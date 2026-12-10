@@ -14,6 +14,12 @@ leaves its note behind; a refusal passes over the notes of processes that
 have ended, and removes them. The notes assume that every holder runs on
 this machine: a process id means nothing elsewhere.
 
+A shared hold needs no write access, so that a reader under another
+account than the one that owns a sync's folder can hold that sync's lock:
+it opens the lock file to read only where it cannot write it, and holds the
+lock without a note where it cannot write one. A hold alone needs write
+access, as it always did.
+
 :func:`held_alone` looks, for ``gex sync status``: it tells whether one
 holds the lock alone at this instant, and who. It opens the lock file for
 reading only, holds the lock shared for an instant, without waiting, and
@@ -22,6 +28,7 @@ folder but not write in it can ask. :func:`noted_holders` reads the notes
 alone, for the readers that hold the lock shared, and writes nothing either.
 """
 
+import errno
 import fcntl
 import json
 import logging
@@ -44,6 +51,10 @@ _LARGEST_PROCESS_ID = 2**31 - 1
 
 class LockHeldError(RuntimeError):
     """Raised when a lock cannot be taken at once because others hold it."""
+
+
+class NoLockFileError(OSError):
+    """Raised when a shared hold finds no lock file, and this account cannot make one."""
 
 
 @dataclass(frozen=True)
@@ -74,11 +85,17 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
     processes would. The lock is released on leaving the block, also by an
     exception, and when the process ends.
 
+    A shared hold needs no write access: where this account cannot write
+    the lock file, it is opened to read only (:func:`_open_to_share`), and
+    where it cannot write its note, it holds the lock without one. So a
+    reader under another account than the one that owns a sync's folder
+    keeps the sync out all the same. A hold alone needs write access.
+
     Parameters
     ----------
     path : Path
-        The lock file. It is made if absent; its folder must exist. A
-        symbolic link at its name is not followed.
+        The lock file. It is made if absent, where this account may; its
+        folder must exist. A symbolic link at its name is not followed.
     shared : bool
         True to hold the lock beside other shared holders, False to hold it
         alone.
@@ -100,26 +117,39 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
         words, its process id and the time it took the lock.
     FileNotFoundError
         If the folder of ``path`` does not exist.
+    NoLockFileError
+        For a shared hold, if the lock file is not there and this account
+        cannot make it. The message says who makes it.
     OSError
         If a symbolic link is at the name of ``path`` (``ELOOP``): nothing is
-        opened through it.
+        opened through it. For a hold alone, also if this account cannot
+        write the lock file or its note.
     """
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o666)
+    if shared:
+        descriptor = _open_to_share(path)
+    else:
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o666)
     try:
         operation = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
         try:
             fcntl.flock(descriptor, operation | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise LockHeldError(_refusal(path, shared=shared)) from error
-        note = _notes_folder(path) / f"{os.getpid()}-{secrets.token_hex(8)}.json"
+        note: Path | None = (
+            _notes_folder(path) / f"{os.getpid()}-{secrets.token_hex(8)}.json"
+        )
         try:
-            _write_note(note, holder)
+            if shared:
+                note = _note_if_it_can_be_written(note, holder)
+            else:
+                _write_note(note, holder)
             _logger.debug("holding %s (%s) for %s", path, _mode(shared), holder)
             yield
         finally:
             # A note left behind must not hide what ended the block.
             try:
-                note.unlink(missing_ok=True)
+                if note is not None:
+                    note.unlink(missing_ok=True)
             except OSError as error:
                 _logger.warning("could not remove the note %s: %s", note, error)
     finally:
@@ -201,6 +231,81 @@ def noted_holders(path: Path) -> list[Note] | None:
     except OSError:
         return None
     return _holders(folder, remove_dead=False)
+
+
+_NO_WRITE_ACCESS = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
+"""What opening a file to write answers where this account may not write it:
+no permission, or a file system mounted read-only."""
+
+
+def _open_to_share(path: Path) -> int:
+    """Open a lock file to hold it shared, read-only where this account cannot write it.
+
+    A reader under another account than the one that owns a sync's folder
+    may read the folder and not write in it. ``flock`` needs only a file
+    open for reading, so the lock is held shared all the same, and keeps the
+    sync out as any reader does. Only the locks of a sync are held shared.
+
+    Parameters
+    ----------
+    path : Path
+        The lock file. A symbolic link at its name is not followed.
+
+    Returns
+    -------
+    int
+        The open file's descriptor: open to read and write, the file made if
+        absent, where this account may; else open to read only.
+
+    Raises
+    ------
+    NoLockFileError
+        If the lock file is not there, and this account cannot make it.
+    OSError
+        If it cannot be opened, even to read, or a symbolic link is at its
+        name (``ELOOP``).
+    """
+    try:
+        return os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o666)
+    except OSError as error:
+        if error.errno not in _NO_WRITE_ACCESS:
+            raise
+        cannot_write = error
+    try:
+        return os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        raise NoLockFileError(
+            f"the lock {path} is not there, and this account cannot make it"
+            f" ({cannot_write.strerror}): the account that owns its folder makes"
+            " it with any gex index or gex sync run there"
+        ) from cannot_write
+
+
+def _note_if_it_can_be_written(note: Path, holder: str) -> Path | None:
+    """Write a shared holder's note where this account can, and go on without one where not.
+
+    A reader that may not write beside the lock still holds it; it is then
+    named in a refusal as a process that left no note, and ``gex sync
+    status`` does not list it.
+
+    Parameters
+    ----------
+    note : Path
+        Where the note goes.
+    holder : str
+        The holder's words.
+
+    Returns
+    -------
+    Path or None
+        The note, or None if it could not be written.
+    """
+    try:
+        _write_note(note, holder)
+    except OSError as error:
+        _logger.debug("holding %s shared with no note: %s", note.parent, error)
+        return None
+    return note
 
 
 def _mode(shared: bool) -> str:
