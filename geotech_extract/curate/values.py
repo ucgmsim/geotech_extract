@@ -298,14 +298,16 @@ def among(
     # named by text. Here each sheet goes in as such a "file", named by its
     # place in ``sheets`` as text ("0", "1", ...), so that the same rule
     # chooses among sheets. ``choice.file`` is then that place.
-    holds = {str(place): held(sheet) for place, sheet in enumerate(sheets)}
+    values_by_place = {str(place): held(sheet) for place, sheet in enumerate(sheets)}
     key_of = {str(place): sheet.key for place, sheet in enumerate(sheets)}
-    findings: dict[str, list[supplemental.Finding]] = {place: [] for place in holds}
+    findings: dict[str, list[supplemental.Finding]] = {
+        place: [] for place in values_by_place
+    }
     # For the column of each group, the value each sheet holds, by the place
     # of the sheet.
-    held_by_column: dict[str, dict[str, object]] = {}
+    values_by_column: dict[str, dict[str, object]] = {}
     candidates: dict[str, list[tuple[object, SheetKey]]] = {}
-    for (place, values), sheet in zip(holds.items(), sheets, strict=True):
+    for (place, values), sheet in zip(values_by_place.items(), sheets, strict=True):
         named = {} if labels is None else labels(sheet)
         for group in _GROUPS:
             if values.get(group.value) is None:
@@ -316,7 +318,7 @@ def among(
                 _finding(group, values, label)
                 for label in named.get(group.value) or ("",)
             )
-            held_by_column.setdefault(group.value, {})[place] = values[group.value]
+            values_by_column.setdefault(group.value, {})[place] = values[group.value]
             candidates.setdefault(group.value, []).append(
                 (values[group.value], key_of[place])
             )
@@ -329,11 +331,11 @@ def among(
         choice = choices[group.chosen_as]
         if choice is None or group.value not in candidates:
             continue
-        source = holds[choice.file]
+        source = values_by_place[choice.file]
         why = ""
-        held_by = held_by_column[group.value]
-        if len(set(held_by.values())) > 1:
-            why = _why(group, held_by, choice, with_a_trace, trace)
+        value_by_place = values_by_column[group.value]
+        if len(set(value_by_place.values())) > 1:
+            why = _why(group, value_by_place, choice, with_a_trace, trace)
         chosen[group.value] = Chosen(
             {column: source.get(column) for column in group.columns},
             key_of[choice.file],
@@ -346,7 +348,7 @@ def among(
 
 def _why(
     group: _Group,
-    held_by: Mapping[str, object],
+    value_by_place: Mapping[str, object],
     choice: supplemental_choice.Choice,
     with_a_trace: Sequence[str],
     trace: np.ndarray | None = None,
@@ -357,7 +359,7 @@ def _why(
     ----------
     group : _Group
         The group of columns.
-    held_by : Mapping[str, object]
+    value_by_place : Mapping[str, object]
         The value of the group that each sheet holds, by the place of the
         sheet.
     choice : supplemental_choice.Choice
@@ -381,21 +383,21 @@ def _why(
         them, not rounded as the choice compares them.
     """
     kept = choice.file
-    value = held_by[kept]
+    value = value_by_place[kept]
     # The other sheets whose findings rank as well as those of the sheet kept.
     alike = [place for place in choice.files_ranked_best if place != kept]
-    if all(held_by[place] == value for place in alike):
+    if all(value_by_place[place] == value for place in alike):
         if group.value == "predrill_depth_m" and any(
             predrill.contradiction(float(depth), trace)  # ty: ignore[invalid-argument-type]
-            for depth in held_by.values()
+            for depth in value_by_place.values()
         ):
-            return by_the_trace(held_by.values(), trace)
+            return by_the_trace(value_by_place.values(), trace)
         return _BY_RANK[group.value]
     if kept in with_a_trace:
         alike = [place for place in alike if place in with_a_trace]
-        if all(held_by[place] == value for place in alike):
+        if all(value_by_place[place] == value for place in alike):
             return OF_THE_TRACE
-    sheets_of = Counter(held_by[place] for place in [kept, *alike])
+    sheets_of = Counter(value_by_place[place] for place in [kept, *alike])
     if all(
         sheets_of[other] < sheets_of[value] for other in sheets_of if other != value
     ):
