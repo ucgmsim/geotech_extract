@@ -18,7 +18,7 @@ import pytest
 import geotech_extract
 from geotech_extract import locks, pipeline, registry_place, source_places
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
-from geotech_extract.db.registry import Registry
+from geotech_extract.db.registry import Registry, Standing
 from geotech_extract.errors import PipelineError
 from geotech_extract.inputs import InputError
 from geotech_extract.locks import LockHeldError
@@ -3445,7 +3445,9 @@ def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
     pipeline.restore_registry(workspace, config())
 
     registry = workspace.root / "state" / "id_registry.db"
-    assert Registry(registry).lacking(layout.as_extracted_db) == []
+    assert Registry(registry).standing(layout.as_extracted_db) == Standing(
+        behind=[], ahead=[], disagreeing=[]
+    )
     before = registry.read_bytes()
     # A registry is never written over.
     with pytest.raises(PipelineError, match="already"):
@@ -3495,7 +3497,9 @@ def test_restore_registry_makes_the_registry_of_the_root_under_its_lock(
     pipeline.restore_registry(workspace, rooted)
 
     assert restored == [registry]
-    assert Registry(registry).lacking(layout.as_extracted_db) == []
+    assert Registry(registry).standing(layout.as_extracted_db) == Standing(
+        behind=[], ahead=[], disagreeing=[]
+    )
     assert not (workspace.root / "state").exists()
     before = registry.read_bytes()
     # A registry is never written over, nor is one there looked at but under

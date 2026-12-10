@@ -231,10 +231,16 @@ def test_the_registry_says_which_ids_of_a_database_it_does_not_hold(
     other.number([_record()], "b0")
     other.number([_trace("b.csv", fingerprint="f2"), _trace("a.csv")], "b0")
 
-    assert registry.lacking(database) == []
-    assert behind.lacking(database) == [("cpt", 20_000_002)]
+    assert registry.standing(database) == registry_module.Standing(
+        behind=[], ahead=[], disagreeing=[]
+    )
+    assert behind.standing(database) == registry_module.Standing(
+        behind=[("cpt", 20_000_002)], ahead=[], disagreeing=[]
+    )
     # The same ids given to other readings: neither is the database's.
-    assert other.lacking(database) == [("cpt", 20_000_001), ("cpt", 20_000_002)]
+    assert other.standing(database) == registry_module.Standing(
+        behind=[], ahead=[], disagreeing=[("cpt", 20_000_001), ("cpt", 20_000_002)]
+    )
 
 
 def test_what_the_last_build_held_and_this_one_does_not_is_counted_by_kind(
@@ -495,7 +501,6 @@ def test_a_registry_that_a_later_build_renamed_a_reading_in_is_ahead_not_behind(
     assert standing == registry_module.Standing(
         behind=[], ahead=[("cpt", first)], disagreeing=[]
     )
-    assert Registry(path).lacking(database) == []
 
 
 def test_a_registry_that_holds_ids_the_database_does_not_is_ahead(

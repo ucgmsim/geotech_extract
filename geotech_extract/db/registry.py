@@ -671,28 +671,6 @@ class Registry:
             sorted(behind), sorted(ahead), sorted(disagreeing), renamed_and_reused
         )
 
-    def lacking(self, database: Path) -> list[tuple[str, int]]:
-        """List the ids of a database that the registry does not hold as it does.
-
-        Parameters
-        ----------
-        database : Path
-            A database that holds a copy of the registry it was built
-            with.
-
-        Returns
-        -------
-        list[tuple[str, int]]
-            The kind and id of each id of that copy by which the registry
-            is behind the database or disagrees with it
-            (:meth:`standing`), in the order of kind and id. A reading that
-            a later build renamed is not among them: the registry is ahead
-            there. Any means that a build with the registry would give ids
-            of the database to other readings.
-        """
-        standing = self.standing(database)
-        return sorted([*standing.behind, *standing.disagreeing])
-
     def rows(self) -> list[tuple]:
         """Give every id ever given, with what it was given to.
 
