@@ -19,6 +19,7 @@
 | fix a sync that stopped | [Recover a stopped sync](tasks/recover-a-stopped-sync.md) |
 | fix the sync after NZGD changed its API | [Adapt to an API change](tasks/adapt-to-an-api-change.md) |
 | change the code safely | [Changing the code](changing-the-code.md) |
+| see what a change of the code or of a setting does, first to a few records, then to every result and database | [Trying a change on a few records](../README.md#trying-a-change-on-a-few-records) and [Comparing two extractions](../README.md#comparing-two-extractions-gex-compare), in the README; [Changing the code](changing-the-code.md#show-that-nothing-stored-changed) says when |
 | work on the code with a coding assistant | [AGENTS.md](../AGENTS.md), the rules it must follow here |
 | know what a word means | [Glossary](glossary.md) |
 | know which step makes a file, where a thing is kept, or which file of the code to open | [How the package works](how-it-works.md) |
@@ -79,7 +80,8 @@ package, two colons and a name in that file, such as
 the name.
 
 The tests in `tests/test_docs.py` read the guides, the README and
-[AGENTS.md](../AGENTS.md). They check:
+[AGENTS.md](../AGENTS.md), and some pages have a test file of their own.
+They check:
 
 - each pointer to code, wherever it stands in a piece of code;
 - each path that begins `geotech_extract/`, `tests/` or `docs/`;
@@ -103,9 +105,11 @@ The tests in `tests/test_docs.py` read the guides, the README and
   down to each name it takes from the package or its tests. A line such as
   `import sqlite3` in a sentence is checked the same way. The scripts are
   not run, but for the first script of
-  [Trace a value](tasks/trace-a-value.md) and of
-  [Add a column name or a layout](tasks/add-a-column-name-or-layout.md):
-  each runs on the practice workspace, and must print what its page shows;
+  [Trace a value](tasks/trace-a-value.md), of
+  [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
+  and of [Add an AGS heading, a PDF form or a record
+  type](tasks/add-an-ags-heading-or-a-pdf-form.md): each runs on the
+  practice workspace, and must print what its page shows;
 - each excerpt of the code, a block marked py: it has at most six lines,
   and they must stand, together and as they are, in the definition that
   the pointer nearest above it names;
@@ -119,10 +123,18 @@ The tests in `tests/test_docs.py` read the guides, the README and
 - the practice sections of the two recipes of the sync, and section 5 of
   [Recover a stopped sync](tasks/recover-a-stopped-sync.md): they run on a
   new practice sync and must print what the page shows;
-- what steps 1, 3 and 12 of
-  [Run a sync and a build](tasks/run-a-sync-and-a-build.md) and step 6 of
+- what steps 1, 3 and 12 and checks 4 and 5 of
+  [Run a sync and a build](tasks/run-a-sync-and-a-build.md) and steps 5,
+  6 and 8 of
   [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
-  show: it must be what the same commands print on the practice workspace.
+  show: it must be what the same commands print on the practice workspace
+  (`tests/test_practice_workspace.py`);
+- every part of [Add an AGS heading, a PDF form or a record
+  type](tasks/add-an-ags-heading-or-a-pdf-form.md), with its commands of
+  How to check the result in their order, on copies of the practice
+  workspace (`tests/test_add_an_ags_heading_or_a_pdf_form.py`);
+- the README's list of the generic words of the names of sheets, in What
+  curation decides: it must be the list of the code.
 
 Where a test above compares what a page shows with what was printed,
 each line shown must be a whole line of what was printed; `...` stands
