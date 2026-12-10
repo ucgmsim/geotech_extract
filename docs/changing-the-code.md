@@ -563,7 +563,7 @@ in the same file.
 
 ```py
 @lru_cache(maxsize=4096)
-def _unit(text: str) -> tuple[str, str, float] | None:
+def _unit(text: str) -> _Unit | None:
 ```
 
 It keeps the answers for up to 4096 texts, those used last. When the
@@ -853,8 +853,8 @@ of `geotech_extract/cpt/names.py::_unit` changed, with a comment that says
 why:
 
 ```py
-    # "²" written in UTF-8 and read a byte a character is "Â²" ("â²" in
-    # lower case).
+    # A file written in UTF-8 but read one byte at a time shows "²" as "Â²",
+    # which is "â²" in lower case.
     unit = text.replace(" ", "").replace("â²", "2").replace("²", "2").replace("^", "")
 ```
 
