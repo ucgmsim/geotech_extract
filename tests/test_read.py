@@ -498,6 +498,42 @@ def test_a_record_resolves_to_itself_or_to_its_survivor(
     }
 
 
+def test_a_number_that_two_sources_use_is_refused_unless_the_source_is_named(
+    tmp_path: Path,
+) -> None:
+    """Record 3 of the source nzgd, and a record 3 of another source.
+
+    A number asked without its source must name one record: two sources
+    that both have it are refused, before the record is read.
+    """
+    made = Extracted(tmp_path)
+    of_nzgd = made.record(3)
+    # The same record, under the source other and the next record_id.
+    others = ", ".join(
+        name for name in _columns("record") if name not in ("record_id", "source")
+    )
+    made.connection.execute(
+        f"insert into record (record_id, source, {others})"
+        f" select ?, 'other', {others} from record where record_id = ?",
+        (of_nzgd + 1, of_nzgd),
+    )
+    made.connection.commit()
+    made.connection.close()
+    con = read.open_database(made.path)
+    try:
+        with pytest.raises(read.ReadError) as refused:
+            read.resolve_record(con, "3")
+        assert str(refused.value) == (
+            "the sources nzgd, other each have a record 3: name the source"
+        )
+        assert read.resolve_record(con, "3", source="nzgd")["record_id"] == of_nzgd
+        assert read.resolve_record(con, "3", source="other")["record_id"] == (
+            of_nzgd + 1
+        )
+    finally:
+        con.close()
+
+
 def test_an_id_that_was_never_given_is_unknown(con: sqlite3.Connection) -> None:
     assert read.resolve(con, "cpt", 29_999_999)["status"] == "unknown"
     # A record of the catalog that no file gave data of was never numbered.
