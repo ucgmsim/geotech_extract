@@ -11,10 +11,11 @@ data of has a row that says so.
 ``reports/record_summary.csv``. It reads the curated database through
 :mod:`geotech_extract.read`. It chooses the values beside a sounding (the
 groundwater level, the predrill depth, ...) again, once for each record,
-among the record's soundings and its sheets of values
-(:func:`_chosen`, with :func:`geotech_extract.curate.values.among`). So
-a value of the summary can differ from the value of one sounding in the
-table ``cpt``: that is by design.
+among all the sheets of the record, also those of the copies that curation
+folded (:func:`_chosen`, with :func:`geotech_extract.curate.values.among`).
+So a value of the summary can differ from the value in the table ``cpt``,
+also in a record of one sounding: the summary and curation follow two
+rules (``docs/tasks/trace-a-value.md``, section 11).
 
 Be careful: the summary is handed to researchers. Its columns (``COLUMNS``),
 their order and the words of ``availability`` are public: do not rename or
@@ -190,7 +191,7 @@ class _Curated:
     models : dict[object, dict[str, object]]
         The model values of each record, by its ``record_id``.
     sheets : dict[int, list[Sheet]]
-        The sheets of each record, but those of a sounding that curation
+        The sheets of each record, except those of a sounding that curation
         left out.
     rejected : dict[object, object]
         The ``record_id`` of each rejected record, by its NZGD id.
@@ -529,10 +530,10 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
 
         ``availability`` says what the database holds of the record:
         ``has data`` (a sounding, a borehole, a velocity profile, a
-        dilatometer test, or a value stated in its files); ``merged`` (its
-        data are held under another record that is the same investigation,
-        whose NZGD id is given); ``rejected`` (every test of it was left
-        out); or ``no data``.
+        dilatometer test, or a value stated in its files); ``merged``
+        (another record holds its data; ``merged_into_source_record_id``
+        gives the NZGD id of that record); ``rejected`` (every test of it was
+        left out); or ``no data``.
 
         ``source_status`` is empty for a record of which the database
         holds nothing and whose state in the index is not known.
@@ -541,8 +542,9 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         those of its soundings.
 
         The values beside a sounding are chosen among the sheets of the
-        record (its soundings, and the sheets that state values and gave
-        no trace), as the extraction chooses among the files of a record.
+        record (its soundings, its sheets of values, and the sheets of the
+        copies that curation folded, which come in as sheets with no
+        trace), as the extraction chooses among the files of a record.
         The values of a sounding that curation left out are not among
         them.
 

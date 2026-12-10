@@ -25,9 +25,11 @@ returns is public: do not rename or change them. The functions only read;
 the connection that :func:`open_database` makes cannot write.
 
 A record is asked for by NZGD's id of it (its number in its source, the
-column ``source_record_id``), not by the package's ``record_id``. A test or
-a record that was merged into another one is answered by the one that
-stands: the test or the record that is kept.
+column ``source_record_id``), not by the package's ``record_id``. The
+functions that give tests, readings or findings follow a merged test or
+record to the one that stands: the test or the record that is kept.
+:func:`resolve` and :func:`resolve_record` say what became of an id: of a
+merged one, that it was merged, and into which.
 """
 
 import math
@@ -1097,21 +1099,26 @@ def findings(
     con : sqlite3.Connection
         A connection made by :func:`open_database`.
     cpt_id : int or None, optional
-        The id of a sounding: every CPT finding of the record that holds
-        it, and of the records merged into that record, also those of its
-        other soundings. ``is_chosen`` marks those that gave its values. A
+        The id of a sounding: every CPT finding of the record that holds it
+        now, and of each record merged into it. This includes its other
+        soundings. ``is_chosen`` marks those that gave its values. A
         sounding that was merged gives the findings of the one that stands
         for it. An id that was rejected, retired or never given gives no
         rows.
     borehole_id : int or None, optional
         The id of a borehole: every borehole finding of the record that
-        holds it, and of the records merged into that record, also those
-        of its other boreholes. ``is_chosen`` marks those that gave its
-        values. An id that was rejected, retired or never given gives no
+        holds it now, and of each record merged into it. This includes its
+        other boreholes. ``is_chosen`` marks those that gave its values. A
+        borehole that was merged gives the findings of the one that stands
+        for it. An id that was rejected, retired or never given gives no
         rows.
     dilatometer_id : int or None, optional
         The id of a dilatometer test: every dilatometer finding of the
-        record that holds it, also those of its other tests.
+        record that holds it now, and of each record merged into it. This
+        includes its other dilatometer tests. ``is_chosen`` marks those that
+        gave its values. A test that was merged gives the findings of the
+        one that stands for it. An id that was rejected, retired or never
+        given gives no rows.
     source_record_id : str or float or None, optional
         NZGD's id of a record: the findings of every test of the record
         that holds its data now.
