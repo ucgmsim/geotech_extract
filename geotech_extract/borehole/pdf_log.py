@@ -1943,15 +1943,13 @@ def _why_no_log(read: list[Page], may_be: list[list[DepthScale]]) -> str:
     str
         Why, as stored in the note of ``results/spt/pdf_pages.csv``.
     """
-    why = (
-        "no page with a depth scale holds a test or a soil description"
-        if any(page.scale is not None for page in read)
-        else "no page has a depth scale (a few numbers on a line were not "
-        "taken for one)"
-        if any(may_be)
-        else "no page has a depth scale"
-    )
-    return why
+    if any(page.scale is not None for page in read):
+        return "no page with a depth scale holds a test or a soil description"
+    if any(may_be):
+        return (
+            "no page has a depth scale (a few numbers on a line were not taken for one)"
+        )
+    return "no page has a depth scale"
 
 
 def _page_note(
