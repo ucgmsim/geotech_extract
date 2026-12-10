@@ -1,4 +1,4 @@
-"""Build the as-extracted database of the new shape from the results of the stages.
+"""Build the as-extracted database from the results of the stages.
 
 The database holds every reading of every file, before curation: each
 record that has data, each trace, each reading of a borehole, each velocity
@@ -9,6 +9,33 @@ database and the registry of ids as they were. The registry is written just
 before the database takes its place: should the build die between the two,
 the registry is ahead of the database (it knows ids of a database that
 never came), never behind it, and no id is given twice.
+
+``gex build-db`` calls :func:`build` (through
+:func:`geotech_extract.pipeline.build_databases`). :func:`build` calls one
+loader for each part of the database, in this order. To find where a table
+of ``as_extracted.db`` is written, look here:
+
+- ``build_info``, ``data_dictionary``, ``vocabulary``: made with the empty
+  tables (:func:`geotech_extract.db.schema.create`);
+- ``record``: :func:`geotech_extract.db.records.load`;
+- ``cpt``, ``cpt_reading``, ``cpt_trace_source``:
+  :func:`geotech_extract.db.soundings.load`;
+- ``borehole``, ``spt_test``, ``soil_layer``, ``soil_layer_type``,
+  ``density_layer``: :func:`geotech_extract.db.boreholes.load`;
+- ``velocity_profile``, ``velocity_reading``:
+  :func:`geotech_extract.db.velocities.load`;
+- ``dilatometer``, ``dilatometer_reading``:
+  :func:`geotech_extract.db.dilatometers.load`;
+- ``finding``, ``value_source``: :func:`geotech_extract.db.findings.load_cpt`,
+  then ``load_borehole``, then ``load_dilatometer``;
+- ``retired_id``: here, from the registry (``Registry.retired``);
+- ``id_registry``: a copy of the registry of ids (``Registry.copy_into``).
+
+You would change this file to add a kind of test or a new result file to
+the build. Be careful: the order of the loaders sets the numbers of the
+findings (``finding_id``), so keep it. Keep ``registry.commit()`` before the
+database takes its place. The words of the refusals here are safeguards:
+read them before you change them.
 """
 
 from dataclasses import dataclass, field
@@ -147,7 +174,7 @@ class RestorableRegistryError(RegistryError):
 
 
 class NoRegistryYetError(RestorableRegistryError):
-    """Raised when there is neither a registry nor a database, unless told first.
+    """Raised when there is no registry and no database, and no first build was asked for.
 
     Of the refusals of the registry, it alone may mean the first build ever.
     """
@@ -200,12 +227,16 @@ def records_with_data(inputs: Inputs) -> set[int]:
     return found | {int(whole_number_text(number)) for number in accepted if number}
 
 
+# One in twenty. The limit was set by hand in commit 59673cd (26 November
+# 2026), because so many readings gone at once mean results that are not
+# whole, or a changed key of the readings. No study of the share is
+# recorded. The README and the glossary (*mass retirement*) state it.
 MOST_RETIRED_SHARE = 0.05
 """The share of the ids of a kind that one build may retire unasked."""
 
 
 def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
-    """Refuse the results that a stage wrote before it wrote what a build reads.
+    """Refuse the results of a velocity or dilatometer stage that is too old to build from.
 
     The velocity stage did not always say what kind of file gave a profile,
     and there was not always a dilatometer stage. A workspace whose results
@@ -251,10 +282,11 @@ _NOTHING_SAFE = (
 
 
 def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> None:
-    """Refuse a build that cannot number, as it can be told without the registry.
+    """Refuse a build that cannot give ids safely, by a check of which files exist.
 
-    Only whether the two files are there is looked at: the registry is not
-    opened. A build is checked so again when it reads the registry.
+    This check looks only at whether the registry and the database are
+    there: it does not open the registry. The build makes the same check
+    again when it reads the registry.
 
     Parameters
     ----------

@@ -9,6 +9,22 @@ borehole, a velocity profile, a dilatometer test. Two databases have these
 tables: the one that is used, in which each test stands once (``curated``),
 and its companion, which holds every reading of every file (``as
 extracted``).
+
+Who reads it: :mod:`geotech_extract.db.schema` makes the tables from it;
+the loaders of ``db/``, curation, :mod:`geotech_extract.read` and
+:mod:`geotech_extract.summary` take the names of tables, columns and words
+from it.
+
+Be careful: the descriptions and meanings in this file look like comments,
+but they are data. Every description of a table or a column is stored in
+the table ``data_dictionary`` of every database, and every meaning of a
+word in the table ``vocabulary``. So a change of one word here changes what
+every new database holds: it needs a CHANGELOG entry and the proof that
+AGENTS.md (rule 8) asks for. A change of a table or a column (a name, a
+type, one added or taken away) is also a new version of the shape: raise
+``SCHEMA_VERSION`` in :mod:`geotech_extract.db.schema`. The order of
+``TABLES`` is the order in which the tables are made, and the first ids of
+the kinds (``TESTS``, ``ID_RANGES``) are fixed: never change them.
 """
 
 from dataclasses import dataclass, replace
@@ -1638,7 +1654,7 @@ record and one column for each model."""
 
 
 def tables_of(role: str) -> tuple[Table, ...]:
-    """Give the tables a database of a role has.
+    """Give the tables that a database of one role holds (as extracted, curated, ...).
 
     Parameters
     ----------
