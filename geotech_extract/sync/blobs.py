@@ -622,7 +622,8 @@ class Blobs:
                     _log.debug("%s", call.say(str(status)))
                     if status in (200, 206):
                         reading = self._begin(call, body, status, answer.headers)
-                        whole = reading and body.take(answer)
+                        if reading:
+                            whole = body.take(answer)
             except TransportError:
                 broke = True
             except Unsendable:
