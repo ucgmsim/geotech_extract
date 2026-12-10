@@ -226,13 +226,13 @@ def _says_refused(*written: object) -> bool:
     Returns
     -------
     bool
-        Whether any of them names a refusal, gives a count "or more", or
-        gives blows for a length in millimetres.
+        Whether the words of any of them tell a refusal (see
+        :func:`says_refused`). A number is not words.
     """
     for cell in written:
         if cell is None or isinstance(cell, int | float):
             continue
-        if _SAYS_REFUSED.search(_DENIED.sub(" ", str(cell))):
+        if says_refused(str(cell)):
             return True
     return False
 
