@@ -480,7 +480,6 @@ def _extract_row_heading_and_values(
     if first_cell.startswith("<") and first_cell.endswith(">"):
         tag = first_cell.strip("<>").strip().upper()
         tag = tag.removesuffix("S")
-        tag = {"UNIT": "UNIT", "TYPE": "TYPE", "DATA": "DATA"}.get(tag, tag)
         # In a group of version 3 a mark such as <UNITS> stands in the place
         # of the cell of the first heading, which it leaves empty.
         return tag, [""] + row[1:] if marks_in_place else row[1:]
