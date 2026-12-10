@@ -447,8 +447,9 @@ class Registry:
 
         # Third pass, over the readings that wait, in their order: one with
         # the content of an entry of its record whose key is not in this
-        # build takes that entry's id under its new key (a rename); any other
-        # takes the next id of its kind.
+        # build takes that entry's id under its new key (a rename; only a
+        # reading with a fingerprint, never a record); any other takes the
+        # next id of its kind.
         for at, reading in enumerate(readings):
             if ids[at] is not None:
                 continue
@@ -458,6 +459,9 @@ class Registry:
                 renamed.key = reading.key
                 renamed.last_build_id = build_id
                 self._keep(renamed)
+                # The entry has the reading's key now, so its identity is the
+                # reading's, which the first pass put in `seen`: this line
+                # adds nothing, and is kept as it was.
                 seen.add(renamed.identity)
                 ids[at] = renamed.id
                 continue
@@ -646,7 +650,7 @@ class Registry:
             if not reached.get(build, set()) & (candidates - {build}):
                 latest.append(build)
         # Where the order does not go round, some build is the latest, so
-        # "or candidates" is never taken: no test can reach it, and it is
+        # "or candidates" is never taken: no input can reach it, and it is
         # kept as it was.
         return max(latest or candidates)
 

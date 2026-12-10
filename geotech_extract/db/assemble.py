@@ -12,7 +12,9 @@ never came), never behind it, and no id is given twice.
 
 Where it sits in a run: ``gex build-db`` calls :func:`build` through
 :func:`geotech_extract.pipeline.build_databases`, which first calls
-:func:`refuse_to_number`. :func:`build` reads the registry of ids
+:func:`refuse_to_number`, unless the registry is a file of 0 bytes: another
+command may be beginning it, so it is judged only when :func:`build` reads
+it, under the registry's lock. :func:`build` reads the registry of ids
 (:mod:`geotech_extract.db.registry`), checks it against the database that
 is there, and calls one loader for each part of the database, in the order
 below.
