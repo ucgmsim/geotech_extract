@@ -912,6 +912,40 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   December 2026). The stages write each of these fields and columns in every
   file and every row, an empty value as null, so a result that a stage
   wrote whole is not refused, and nothing that a build stores changes.
+- A step refuses in one line a file that it reads and that is damaged: of
+  0 bytes, cut short, or not of its format. The line names the file by its
+  folder and its name, says what is wrong (`is empty`, `is not a whole
+  gzip file`, `is not a whole CSV file`, `is not a whole parquet file`,
+  then `it is cut short or damaged.`; or `holds bytes that are not text
+  (UTF-8): it is damaged.`), and says what to do. Before, each of these
+  stopped the step with a traceback that named no file, and a gzip file
+  cut short with the bare line `Aborted.`, which says nothing of the cause.
+  What to do depends on the file:
+  - a file of CPT traces or a CSV file of a stage, in `gex build-db`:
+    `Run`, `gex extract --only <stage>`, `again.`, as for a file of an
+    earlier version. An empty CSV file, one with bytes that are not text
+    in its first quarter of a megabyte, and a damaged first file of traces
+    are refused before a database is begun; the others when the build
+    reads them.
+  - the record index, in `gex index` (which reads the index it replaces),
+    `gex extract` and `gex summary`: `Move it out of the folder results,
+    then run`, `gex index`, `again, which writes it anew.` The same inputs
+    give the same index, byte for byte, so the statements of the stages
+    still hold. `gex build-db` refused such an index before: it is not the
+    index that its statement names.
+  - the catalog, in `gex index`: `Tell the person who looks after the
+    data: where`, `gex sync`, `wrote it, its next run that ends writes it
+    anew.`
+  - `location_assignments.csv.gz`, in `gex index`: `Keep it as it is,
+    stop, and tell the person who looks after the data: a whole copy may be
+    in the workspace of the last build`. Assignments made anew can give an
+    old record other place names than the last build gave it.
+
+  `InputError` now ends any step with one line, as `PipelineError` does
+  (`cli._STEP_FAILURES`). A CSV file of a stage cut short outside a quoted
+  cell is not seen as damaged, and some such files still build with no
+  word; what to do about them is not yet decided. An error of the disk or
+  of SQLite still keeps its traceback.
 - A record's results no longer depend on the other records that
   `gex extract` reads. A run over all the records of NZGD writes every
   file as before; in the practice workspace one cell changes. A run over
