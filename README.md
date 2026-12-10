@@ -1083,11 +1083,13 @@ only (a umask of 027: folders 750, files 640), since the mirrored reports
 hold personal data.
 
 Any `gex sync` command of this version but `gex sync status`, a refused one
-and `--abandon` among them, first brings a store an earlier version wrote (schema version
-1) to the version this one reads (2), which an earlier version of gex can no
-longer open: one way. Copy `state/sync.sqlite` aside before the first
-command of a new version if you may go back. A refusal says that no run
-was changed, not that nothing was: the store may have been brought on.
+and `--abandon` among them, first brings a store an earlier version wrote
+(schema version 1) to the version this one reads (2), which an earlier
+version of gex can no longer open: one way. (`--abandon` ends a run by hand;
+it is right in few cases only, and is explained below.) Copy
+`state/sync.sqlite` aside before the first command of a new version if you
+may go back. A refusal says that no run was changed, not that nothing was:
+the store may have been brought on.
 
 A run carries its plan out in three phases after the plan:
 
@@ -1214,11 +1216,11 @@ no run. Taking up a run past its plan it changes nothing; with
 `--plan-only` it changes nothing either. `gex sync run --abandon` drops a
 run waiting at its plan. Apart from the safeguards, a plan the apply would
 refuse (a folder of the mirror named as the archive's own names, say)
-stops the run at its plan too; neither the flag nor abandoning the run
-gets past it, since a new run lists again, plans against the same folder
-and stops in the same way: the folder is mended, and the next
-`gex sync run` goes on. A plan-only run is not stopped by
-the safeguards; its report lists those its plan trips.
+stops the run at its plan too. The flag does not get past it. Nor does
+`--abandon`: a new run lists again, plans against the same folder and
+stops in the same way. Mend the folder, and the next `gex sync run` goes
+on. A plan-only run is not stopped by the safeguards; its report lists
+those its plan trips.
 
 The client asks NZGD's API one request at a time, at most 250 in any
 300 seconds and 2 more (a margin: NZGD counts a request when it arrives,
@@ -1267,9 +1269,9 @@ every call but a plan-only one, `staging/` is emptied of all but the
 files the run has fetched and noted. `gex sync status` (below) says where a
 run stopped and why, and what the next `gex sync run` will do with it.
 
-A run whose listing may be wrong (stopped at its plan by more records no
-longer listed than `max_records_gone`, say) can be given up before its
-apply, so that the next run lists again:
+A run whose listing may be wrong (stopped at its plan by known records
+missing from the listing that NZGD still gives, say) can be given up
+before its apply, so that the next run lists again:
 
 ```bash
 gex sync run my-workspace --abandon

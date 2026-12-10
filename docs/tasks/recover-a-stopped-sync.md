@@ -56,12 +56,13 @@ other `types` is in the box below.
 > phase `apply`) can be ended by hand. Nothing in the mirror is moved.
 > Files that the run already fetched are thrown away. The next
 > `gex sync run` lists NZGD again from the start (about 90 minutes). This
-> is right when the plan can never be carried out, or when you want a new
-> listing within 24 hours. You do not need it after you fix `types`: the
-> next `gex sync run` ends a waiting run whose types differ from those in
-> `config.toml`. A run at phase `fetch` or later is not ended: the next
-> `gex sync run` finishes it with the types it began with. The option is
-> `--abandon`.
+> is right when the listing may be wrong (section 2 says for which stops),
+> or when you want a new listing within 24 hours. It does not help a stop
+> that a new run meets again in the same way. You do not need it after you
+> fix `types`: the next `gex sync run` ends a waiting run whose types
+> differ from those in `config.toml`. A run at phase `fetch` or later is
+> not ended: the next `gex sync run` finishes it with the types it began
+> with. The option is `--abandon`.
 
 ## 1. Find the run and read what it says
 
@@ -299,15 +300,31 @@ each is right, the plan can be carried out (section 3).
 
 #### `records no longer listed: <n>, more than the limit of <limit>`
 
-Usual cause: NZGD removed many records, or its listing left them out by
-mistake.
+This stop is rare. The records that a plan marks as no longer listed are
+among the known records missing from the listing. The run counted those
+against the same limit, `max_records_gone`, at its compare, and if there
+were more, it ended the run there, with the listing in doubt (see
+[Two stops end the run instead](#two-stops-end-the-run-instead)). So this
+stop comes only when `max_records_gone` was lowered after the run's
+compare, between two `gex sync run` commands of the run: for example,
+when the limit was set back while the run waited at its plan for another
+safeguard.
 
 What to do:
 
-1. End the run: `gex sync run "$SYNC" --abandon`.
-2. Run the sync again later, for a new listing.
-3. If the new plan names the same records, and they are truly gone from
-   NZGD, the plan can be carried out (section 3).
+1. Read `plan.tsv`. Each record that the plan marks as no longer listed
+   has a line `mark` with the reason `record no longer listed`, and each
+   file in its folder of the mirror a line `archive` with the same reason.
+2. If those records are truly gone from NZGD, raise `max_records_gone`
+   under `[source.sync]` in `$SYNC/config.toml` to `<n>` or more, and run
+   `gex sync run "$SYNC"` within 24 hours of the run's start. It takes the
+   run up, makes the plan again from the same listing, and checks it
+   against the other safeguards. When the run has ended as done, set the
+   limit back.
+3. If you doubt the listing, end the run instead:
+   `gex sync run "$SYNC" --abandon`. The next run lists NZGD again. If as
+   many records are still missing, that run is ended at its compare, as
+   the section linked above says.
 
 #### `held files lost without a copy`
 
@@ -350,7 +367,9 @@ Usual cause: NZGD's listing left out records that are still there.
 
 What to do:
 
-1. End the run: `gex sync run "$SYNC" --abandon`.
+1. End the run: `gex sync run "$SYNC" --abandon`. A plain
+   `gex sync run` within 24 hours would take the run up with the same
+   listing, and stop again.
 2. Run the sync again later, for a new listing.
 3. If the same records are named again, and the rest of the plan is right,
    the plan can be carried out (section 3). These records keep their
@@ -634,9 +653,10 @@ What to do: make room on that disk, then run again.
 Usual cause: `mirror/`, `archive/` and `staging/` are not on one disk, or
 the account cannot write in one of them. The run is left at phase fetch.
 
-What to do: fix the folders, then run `gex sync run "$SYNC"`. Or end the
-run with `--abandon`: the files that it fetched are thrown away, and the
-next run fetches them again.
+What to do: fix the folders, then run `gex sync run "$SYNC"`. It takes the
+run up at phase fetch and keeps the files it fetched. The message also
+names `--abandon`, but ending the run does not help here: a new run lists
+NZGD again and stops in the same way until the folders are fixed.
 
 #### `staging holds <path>, which is neither a file, a symbolic link nor a folder`
 
@@ -890,7 +910,8 @@ These need no network and no API key:
 
 - read `report.txt`, `plan.tsv` and `run.log` (section 1);
 - fix `config.toml`;
-- end a run that has not yet begun to change the mirror:
+- end a run that has not yet begun to change the mirror, where the box
+  at the top of this page says that this is right:
   `gex sync run "$SYNC" --abandon`;
 - end a verify: `gex sync verify "$SYNC" --abandon`;
 - finish a run that stopped in its apply or its catalog:

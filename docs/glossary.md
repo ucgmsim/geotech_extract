@@ -557,8 +557,8 @@ or of an AGS file has no row and no column.
 A finding's number, `finding_id`, is not kept from one build to the
 next: to name a finding to someone, give its file, sheet and cell.
 
-The sync uses the word in another sense. Its code calls the lines that
-say which safeguards a plan trips its findings
+The sync uses the word in another sense. In the sync's code, a finding
+is one line that names a safeguard the plan trips
 (`geotech_extract/sync/plan.py::findings`). See
 [safeguard](#safeguard).
 
@@ -1055,11 +1055,11 @@ To end, by hand, a run that has not yet begun to change the mirror
 (before its `apply` phase), with no request to NZGD and no file moved. The
 next run lists NZGD again from the start. This is right when the listing
 may be wrong and you want a new one: for example, a run stopped at its
-plan because more records are no longer listed than `max_records_gone`,
-or because known records missing from the listing still answer. It does
-not help a run stopped by a plan that the apply would refuse: a new run
-lists NZGD again, plans against the same folder, and stops in the same
-way. Mend the folder that the message names; then `gex sync run` goes on.
+plan because known records missing from the listing still answer. It does
+not help a stop that a new run meets again in the same way, such as a
+plan that the apply would refuse, or folders that cannot take the run's
+moves: a new run lists NZGD again and stops in the same way. Mend the
+folder that the message names; then `gex sync run` goes on.
 A run in its `apply` or `catalog` phase cannot be abandoned: the next
 `gex sync run` finishes it.
 
@@ -1097,18 +1097,22 @@ make the command fail; the report names it.
 
 ### passed by
 
-Skipped. When NZGD or its file store fails 10 times in a row, the call
-stops, and the record it was working on is noted. If, in a later call of
-the same run, the tenth failure in a row comes again at that record,
-that call passes the record by: it skips the record and goes on with the
-next. The files of that record are not fetched (or not checked, in a
-verify) in that run, and a later run asks for them again. So a record
-that always fails stops a run only once.
+Skipped. When NZGD or its file store fails 10 times in a row while a run
+fetches (its `fetch` phase) or a verify checks, the call stops, and the
+record it was working on is noted. If, in a later call of the same run,
+the tenth failure in a row comes again at that record, that call passes
+the record by: it skips the record and goes on with the next. That call
+does not fetch the files of the record that are still to fetch (or check
+them, in a verify); files that an earlier call fetched stay. A later run
+(or verify) asks for them again. So a record that always fails stops a run
+only once. While a run lists or compares, no record is noted: every call
+that meets 10 failures in a row stops.
 
 The reports also say that an upload as it was is passed by: a held PDF
 of the size that NZGD lists, whose blob has another length, because NZGD
-wrote its PDFs anew in November 2024. The check keeps that copy as it
-is.
+wrote its PDFs anew in November 2024. The check of held files checks that
+copy and keeps it, rather than marking it to fetch, unless
+`gex sync verify` is given `--replace-uploads`.
 
 Also written as: the words of an event that end
 `it stopped an earlier call too: passed by`;

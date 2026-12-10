@@ -2300,8 +2300,9 @@ Changes that alter what the package produces or how it is used.
   still listing, one too old, or one `--plan-only` ended), the flag is
   refused, asking nothing and changing no run; with `--plan-only`, or for
   a run past its plan, it changes nothing. A plan the apply would refuse
-  stops the run at its plan too, and the flag does not let it through: the
-  folder is mended, or the run abandoned. A known record that the listing
+  stops the run at its plan too, and neither the flag nor `--abandon` gets
+  past it: a new run lists again and stops in the same way; the folder is
+  mended, and the next `gex sync run` goes on. A known record that the listing
   lacks and that NZGD still gives is kept as known, and the plan's
   safeguards name it (a plan-only run lists it and ends); the run is no
   longer ended for it. A run that stops (a signal, a closed terminal, a full
@@ -2319,8 +2320,9 @@ Changes that alter what the package produces or how it is used.
   in its apply or catalog it needs no key and asks nothing. `staging/` is
   emptied, at the start of every call but a plan-only one, of all but the
   files the run fetched. `gex sync run <workspace> --abandon` ends the
-  unfinished run before its apply (a plan that no longer fits the folder),
-  with no key and no request; the next run lists again and empties
+  unfinished run before its apply (when its listing may be wrong: known
+  records missing from it still answer, say), with no key and no request;
+  the next run lists again and empties
   staging; while only a baseline waits, `--abandon` points to
   `gex sync baseline --abandon`. A request the standard library cannot send
   (an address of a proxy in the environment it cannot read) stops a
