@@ -2031,6 +2031,29 @@ def _made_together(
     ]
 
 
+def _require_the_results(layout: Layout) -> None:
+    """Refuse a build where a result it needs is not there.
+
+    Nothing is read or written. The record index is looked for first, then
+    what each stage must leave, in the order of the stages.
+
+    Parameters
+    ----------
+    layout : Layout
+        Where the workspace's results are.
+
+    Raises
+    ------
+    PipelineError
+        If a result is not there: the words name the first one missing, and
+        the command that makes it (:attr:`_Stage.owed`).
+    """
+    _require(layout.record_index, "the record index", "gex index")
+    for stage in _STAGES:
+        for name, what in stage.needed:
+            _require(getattr(layout, name), what, stage.owed)
+
+
 def build_databases(
     workspace: Workspace,
     config: RunConfig,
@@ -2120,10 +2143,7 @@ def build_databases(
         is written.
     """
     layout = Layout(workspace)
-    _require(layout.record_index, "the record index", "gex index")
-    for stage in _STAGES:
-        for name, what in stage.needed:
-            _require(getattr(layout, name), what, stage.owed)
+    _require_the_results(layout)
 
     from geotech_extract.db import assemble, schema, site_context
     from geotech_extract.db.registry import RegistryError
