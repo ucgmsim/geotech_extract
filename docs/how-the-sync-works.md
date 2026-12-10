@@ -39,7 +39,7 @@ began, in UTC, and its number in the store. Its files are in the folder
 
 **A call** is one `gex sync run` command, from when you give it to when
 it ends. Most runs take one call. A run that stops (Ctrl-C, a safeguard,
-that is a limit on how much a plan may do, or a failure of NZGD) is left
+a check on the plan before it is carried out, or a failure of NZGD) is left
 unfinished, at the phase where it stopped. The next call goes on with it:
 it **takes it up** (see the [glossary](glossary.md#take-up)). So one run
 can take several calls. No number of calls is fixed; section 3 says how
@@ -68,21 +68,21 @@ The list is in `geotech_extract/sync/model.py::WORKING_PHASES` and
 for the rules of section 3:
 
 - fetch, apply and catalog (`geotech_extract/sync/model.py::CARRYING_OUT_PHASES`):
-  the run is carrying its plan out, and **the plan is final**. Nothing
-  makes the plan again; the run keeps the types it began with.
+  the run is carrying its plan out, and
+  [the plan is final](glossary.md#plan).
 - apply and catalog (`geotech_extract/sync/model.py::APPLYING_PHASES`):
   the run is moving files in the mirror. It asks NZGD nothing, needs no
   key, and can only be finished.
 
-Three more words of the code. A record or a file is **known** when the
-store has a row for it, from earlier runs. It is **listed** when the
-listing of this run has it. A file is **held** when the mirror holds its
-copy and the store knows it (its status is `held`).
+Three more words come back on every page of the sync: a record or a file
+is [known, listed](glossary.md#known-and-listed) or
+[held](glossary.md#held). The glossary says what each means.
 
 The sync makes three promises. It never deletes or writes over a file of
 the mirror without a copy in the archive. A run that has begun to move
 files in the mirror can only be finished. A call that is refused changes
-no run. Section 6 names the tests that hold the sync to each.
+no run. Section 6 names the tests that hold the sync to each, and to a
+fourth promise: the key is written nowhere.
 
 ### The kinds of run
 
@@ -135,7 +135,8 @@ Two rules of the comparison protect the mirror:
   it answers, it is kept as it is, and the plan trips a safeguard: the
   listing may be wrong. If NZGD refuses it while it accepts the key, it is
   kept too, and the report names it.
-- A record that does not answer is **first missed**: the plan marks it
+- A record that does not answer is
+  [first missed](glossary.md#no-longer-listed): the plan marks it
   (reason `record first missed`) and moves nothing. If a later run misses
   it too, it is marked no longer listed, and its files go to the archive.
   The store notes the first run that missed it in the column
@@ -155,57 +156,66 @@ This page tells what each does inside a call. Never give one to see what
 happens.
 
 A call of `gex sync run` is the function
-`geotech_extract/sync/run.py::run`. It checks things in this order, and
-stops at the first that fails:
+`geotech_extract/sync/run.py::run`. Its docstring numbers its steps, and
+the list below has the same nine, in the same order. The call stops at the
+first that fails:
 
-1. The configuration: the source must be `nzgd`, with `root` and `types`
-   set (`geotech_extract/sync/common.py::check_source`,
+1. The configuration and the owner. The source must be `nzgd`, with `root`
+   and `types` set (`geotech_extract/sync/common.py::check_source`,
    `geotech_extract/sync/layout.py::source_layout`,
-   `geotech_extract/sync/layout.py::configured_types`). The limits of the
-   safeguards are read (`geotech_extract/sync/plan.py::limits_of`).
-2. The owner: every folder of the sync that is there must belong to you,
-   and neither your group nor others may write in it
+   `geotech_extract/sync/layout.py::configured_types`), and the limits of
+   the safeguards are read (`geotech_extract/sync/plan.py::limits_of`).
+   Every folder of the sync that is there must belong to you, and neither
+   your group nor others may write in it
    (`geotech_extract/sync/layout.py::refuse_others`).
-3. With `--abandon`, the call ends the unfinished run here, and stops
-   (see below).
-4. With `--allow-large-plan`, without `--plan-only`, and no store yet:
-   refused, nothing made.
-5. The folders of `<root>/nzgd/` that are missing are made
-   (`geotech_extract/sync/layout.py::SourceLayout.create`).
-6. The lock: the call holds it alone, or is refused at once. It never
-   waits.
-7. With no store yet, the key is read now, so that no store is made
-   without a key.
-8. The store is opened. A new one is made; a store of schema version 1 is
-   brought to version 2; any other version is refused.
-9. An unfinished baseline: refused.
-10. The clock is read once. Both decisions about the 24 hours (steps 11
-    and 13) use this one reading, so they can never disagree.
-11. An option that does not fit the run that waits is refused
-    (`geotech_extract/sync/take_up.py::refuse`). `--plan-only` is refused
-    for a run whose plan is final. Without `--plan-only`,
-    `--allow-large-plan` is refused when no run waits, when the run waits
-    at its list or compare, or when it waits at its plan but began 24
-    hours ago or more, or under other types. For a run at its fetch, apply
-    or catalog the flag changes nothing: the run goes on as without it.
-    With `--plan-only` it changes nothing either.
-12. The key is read, unless the run waits at its apply or its catalog.
-13. The unfinished run is taken up, or ended and a new one begun
-    (`geotech_extract/sync/take_up.py::current_run`; see below).
-14. The run's folder and its `run.log` are opened.
-15. The phases are carried out
-    (`geotech_extract/sync/run.py::_Running.carry_out`). First, unless the
-    call was given `--plan-only`, the sweep of staging (below), and a
-    `report.txt` that says the run is under way. Then each phase, from the
-    one the run is at.
-16. The call prints one line, and ends.
+2. With `--abandon`, the call ends the unfinished run (see below), and goes
+   no further.
+3. With `--allow-large-plan`, without `--plan-only`, and no store yet:
+   refused, nothing made. Then the folders of `<root>/nzgd/` that are
+   missing are made (`geotech_extract/sync/layout.py::SourceLayout.create`).
+4. The lock: the call holds it alone for the rest of the call, or is
+   refused at once. It never waits.
+5. With no store yet, the key is read now, so that no store is made
+   without a key. Then the store is opened: a new one is made, a store of
+   schema version 1 is brought to version 2, and any other version is
+   refused.
+6. An unfinished baseline: refused. Then an option that does not fit the
+   run that waits is refused (`geotech_extract/sync/take_up.py::refuse`).
+   `--plan-only` is refused for a run whose plan is final. Without
+   `--plan-only`, `--allow-large-plan` is refused when no run waits, when
+   the run waits at its list or compare, or when it waits at its plan but
+   began 24 hours ago or more, or under other types. For a run at its
+   fetch, apply or catalog the flag changes nothing: the run goes on as
+   without it. With `--plan-only` it changes nothing either. In the one
+   case left, a run at its plan, begun less than 24 hours ago, under the
+   types configured now, the flag carries out the plan that the safeguards
+   stopped: right only once a person has read every action of it.
+7. The clock is read once, for both the refusal of step 6 and the take-up
+   of step 9, so the two can never disagree about the 24 hours. (In the
+   code it is read just before the refusal of the options.)
+8. The key is read, unless the run waits at its apply or its catalog.
+9. The unfinished run is taken up, or ended and a new one begun
+   (`geotech_extract/sync/take_up.py::current_run`; see below). The run's
+   folder and its `run.log` are opened, and the phases are carried out
+   (`geotech_extract/sync/run.py::_Running.carry_out`): first, unless the
+   call was given `--plan-only`, the sweep of staging (below) and a
+   `report.txt` that says the run is under way; then each phase, from the
+   one the run is at. The call prints one line, and ends.
+
+Where steps 5 and 8 read the key
+(`geotech_extract/sync/common.py::read_key`), they refuse first a practice
+data folder (section 7), then a key that is not set, then a key that a
+request header cannot carry.
 
 **Why a refusal changes nothing.** Every refusal comes before a row of a
-run is written. Steps 1 to 7 refuse before the store is opened; this
-holds the key refused at step 7. Steps 8, 9, 11 and 12 refuse after the
-store is opened, and before step 13 writes; step 12 is the key again. Two
-things can happen before a refusal all the same. Step 5 makes the folders
-if they are missing. Step 8 brings a store of schema version 1 to version
+run is written. Steps 1, 3 and 4 refuse before the store is opened, and so
+does step 5 when it refuses the key. Step 2 (`--abandon`) refuses another
+option, or a missing store, at once; otherwise it holds the lock and opens
+the store to see the run, and refuses before it writes. Step 5 (another
+schema version), step 6 and step 8 refuse after the store is opened, and
+before step 9 writes; step 8 is the key again. Two things can happen
+before a refusal all the same. Step 3 makes the folders if they are
+missing. Step 5 (or step 2) brings a store of schema version 1 to version
 2, which changes no row of a run. So a refusal means that no run was
 changed, not that no file was. The README says this too:
 [Keeping a mirror of NZGD](../README.md#keeping-a-mirror-of-nzgd).
@@ -213,7 +223,7 @@ changed, not that no file was. The README says this too:
 ### What the next call does with an unfinished run
 
 At most one run of each kind is unfinished at a time: the store refuses a
-second. Step 13 decides what happens to it:
+second. Step 9 decides what happens to it:
 
 | The run waits at | It began less than 24 hours ago, with the types configured now | Else |
 | --- | --- | --- |
@@ -229,11 +239,12 @@ hours ago. The limit is
 TAKEN_UP_WITHIN = 24 * 3600.0
 ```
 
-**Why 24 hours.** No file of the repository gives the reason for this
-number. What the limit does: a plan is carried out only if it was made
-from a listing begun less than 24 hours earlier. So the plan says what
-NZGD holds now, not what it held days ago. Once the fetch has begun, the
-limit no longer applies, because the run has begun to carry its plan out.
+**Why 24 hours.** The docstring of `geotech_extract/sync/take_up.py`
+gives the reason: a listing older than a day may no longer describe NZGD,
+so a plan made from it is not carried out, and a new run lists again. So a
+plan is carried out only if it was made from a listing begun less than 24
+hours earlier. Once the fetch has begun, the limit no longer applies,
+because the run has begun to carry its plan out.
 
 **Why the types are kept from the fetch on.** From the fetch on, the plan
 is final: the run only carries out what it planned. The plan was made for
@@ -260,8 +271,9 @@ still has, so it is not used. The recipe tells what to do:
 by hand: its phase becomes `stopped`, with the event `abandoned by hand`.
 It needs no key and asks NZGD nothing, and the next call lists from the
 start. It is refused with another option, and refused for a run at its
-apply or its catalog: such a run can only be finished. The code is
-`geotech_extract/sync/run.py::_abandon`.
+apply or its catalog: such a run can only be finished. It is right only in
+the cases that [Recover a stopped sync](tasks/recover-a-stopped-sync.md)
+names. The code is `geotech_extract/sync/run.py::_abandon`.
 
 ### The lock and the sweep
 
@@ -278,8 +290,9 @@ refused: it never waits.
 Many readers can hold the lock shared at once, but none while the sync
 holds it alone. So the mirror never changes under a reader. Each holder
 leaves a note in the folder `lock.holders/` in `state/`, so that
-`gex sync status` can name the command that holds the lock. A reader under an account that may not
-write there holds the lock with no note: status cannot name it, and a
+`gex sync status` can name the command that holds the lock. A reader under
+an account that may not write there holds the lock with no note: status
+cannot name it, and a
 `gex sync run` that it keeps out names only `a process that left no note`.
 
 **Who reads the mirror.** `gex index` and `gex extract` need no write
@@ -297,11 +310,10 @@ beside the store, which SQLite can take in only by writing there. The recipe say
 what to do: [If it refuses](tasks/a-workspace-of-your-own.md#if-it-refuses).
 
 **The sweep** is the first thing a call does once it has its run (step
-15), unless it was given `--plan-only`
+9), unless it was given `--plan-only`
 (`geotech_extract/sync/fetch.py::sweep`). It removes everything under
-`staging/` that is not a staged copy, then every folder left empty. A
-**staged copy** is a file fetched into staging that the store noted, with
-its length and its SHA-256: the apply moves only those into the mirror.
+`staging/` that is not a [staged copy](glossary.md#staging), then every
+folder left empty: the apply moves only staged copies into the mirror.
 Staging is scratch: it may hold a file cut off by a stop in the middle of
 a download, a copy whose note was lost, or something a person left there.
 Anything else in staging cannot be trusted, so the sweep removes it.
@@ -318,6 +330,7 @@ Anything else in staging cannot be trusted, so the sweep removes it.
   state/investigation_catalog.csv.gz   the catalog of records, for gex index
   state/lock                        the lock
   state/runs/<run>/                 plan.tsv, report.txt and run.log of each run
+  practice-folder.txt               only in a practice data folder (section 7)
 ```
 
 A file directly in the mirror, in no folder, goes into the archive in a
@@ -361,10 +374,13 @@ and should be your first step. To read it yourself, open it as the
 package does to read: with `geotech_extract/sql.py::connect_writing_nothing`.
 It opens the store read-only and makes no file beside it, so it works in
 a folder that you may not write in (unless a command cut off left changes
-beside the store). Do it only while `gex sync status`
-says that no command works. The store is then opened as a file that does
-not change, which takes no lock: a command that wrote to it meanwhile
-could make what you read wrong. From Python:
+beside the store: SQLite must then write beside it to read them, so in a
+folder you may not write in the block fails with "unable to open database
+file"; the next `gex sync run` of the folder's owner takes the changes
+in). Do it only when `gex sync status` does not say that a gex sync
+command works on this data folder now. The store is then opened as a file
+that does not change, which takes no lock: a command that wrote to it
+meanwhile could make what you read wrong. From Python:
 
 ```python
 from pathlib import Path
@@ -418,13 +434,11 @@ The code writes the plan with `geotech_extract/sync/plan.py::write_plan`
 and reads it back with `geotech_extract/sync/plan.py::read_plan`.
 
 **`report.txt`** is written whole each time, in place of the last
-(`geotech_extract/sync/report.py`). Its first line names the run and says
-`ended as done`, `is under way at phase <phase>`, or
-`stopped in phase <phase>: <words>`. A report that says the run is
-**under way** was written at the start of a call or of a phase. If no call
-is working now, that call ended without a chance to write why: a crash, a
-kill, a power cut. Look in `run.log`.
-The report of a plan only says `plan only`. The parts that follow are the
+(`geotech_extract/sync/report.py`). Its head names the run and when it
+began, and says `ended as done`, `is under way at phase <phase>`, or
+`stopped in phase <phase>: <words>`. The glossary says what
+[under way](glossary.md#under-way) tells when no call works now. The
+report of a plan only says `plan only`. The parts that follow are the
 counts of the listing, the plan, the safeguards, what left NZGD, what was
 fetched, the catalog, and the events of the run.
 
@@ -504,20 +518,25 @@ run at its plan, and nothing is fetched or moved.
 | records no longer listed | the plan marks more records as no longer listed than the limit | 20: `max_records_gone` in `[source.sync]` |
 | records that left the types | a record whose files are in the mirror is no longer of a configured type | 0: fixed |
 | no record of a type | the listing has no record of a configured type, which is likely a typo in `types` | fixed |
-| held files lost | a held file that the plan would take to the archive is not in its folder: it was lost with no copy | 0: fixed |
+| held files lost | a held file that the plan would take out of the mirror is not in its folder: it was lost with no copy | 0: fixed |
 | files to fetch | the plan fetches more files than the limit | 1000: `max_fetched_files` in `[source.sync]` |
 | bytes free | the disk has fewer bytes free than twice the bytes to fetch | fixed: twice |
 | known records that answer | known records are missing from the listing but answer when asked for directly | 0: fixed. They are kept, but the listing may be wrong |
 
 The limits are `geotech_extract/sync/plan.py::Limits`. The limit of
-records no longer listed is used twice: by the safeguard, and by the
-comparison, which ends the run when more known records than the limit are
-missing from the listing (section 3). The docstring of the limit gives
-only the first use.
+records no longer listed is used twice. First the comparison ends the run
+when more known records than the limit are missing from the listing
+(section 3). So in the plain case the safeguard does not trip: it trips
+only if the limit was lowered between two calls of the run. The docstring
+of the limit says both.
 
-No file of the repository gives the reasons for the numbers 100, 20, 1000
-and twice. The docstring of the limit of files to fetch says why it is
-there: so that a full download is never begun by accident.
+The docstring of `Limits` says where the numbers 100, 20 and 1000 come
+from: they were chosen by hand in the design of the sync, far above what a
+week of NZGD's changes brings and far below a change of the whole source.
+No study is recorded. The comments in
+`geotech_extract/sync/plan.py::findings` say the same of the limits of 0
+and of the factor twice. The limit of files to fetch is there so that a
+full download is never begun by accident.
 
 Then the engine looks at the plan (`geotech_extract/sync/apply.py::check_plan`).
 It refuses a plan that it could not carry out safely, for example one
@@ -530,7 +549,7 @@ safeguard](tasks/recover-a-stopped-sync.md#the-run-stopped-at-its-plan-a-safegua
 
 The option `--allow-large-plan` (section 3 says when it is right) carries
 a plan out only when the call takes up a run that waits at its plan,
-began less than 24 hours ago, and has the types configured now. Step 11
+began less than 24 hours ago, and has the types configured now. Step 6
 of section 3 says when it is refused, and when it changes nothing. Then:
 
 1. The plan is made again, from the same stored listing.
@@ -562,7 +581,8 @@ So the rule of `geotech_extract/sync/stops.py::once` applies:
 
 1. The first time a record stops the run, the event `stopped at record`
    is noted with the record, and the call stops as before.
-2. In a later call of the same run, that record is **passed by**: skipped.
+2. In a later call of the same run, that record is
+   [passed by](glossary.md#passed-by): skipped.
    An event says so; its words end `it stopped an earlier call too: passed by`.
    Each file of the record still to fetch is noted too, and the call goes
    on with the next record.
@@ -580,7 +600,8 @@ other stop stops every call that meets it, and no record is passed by:
 NZGD asking the sync to slow down, a request that cannot be sent, the key
 refused, an answer the sync does not expect. These are not the fault of
 one record. Passing records by would only hide them. The same rule holds in
-`gex sync verify`.
+`gex sync verify`. In the list and the compare no record is noted, so a
+`FailuresInARow` there stops every call that meets it.
 
 ### What the sync promises, and the tests that hold it to it
 
@@ -736,38 +757,51 @@ uv run pytest tests/sync/test_run_whole.py
 `tests/sync/breaking.py` makes a made-up NZGD whose records fail for good,
 for the rule of section 6.
 
-### Make a practice stopped sync
+### Practise on a practice sync
 
-`tests/sync/states.py::build` makes a sync folder in one of four states,
-by real calls of `run` on the made-up NZGD: `done`, `stopped-at-plan`,
-`interrupted-in-fetch` and `interrupted-in-apply`. Then
-`tests/sync/states.py::go_on` gives the next call, on the made-up NZGD
-too. In the folder of the clone, start Python with uv run python, and
-give it these lines:
+A practice sync is a workspace and a
+[practice data folder](glossary.md#practice-data-folder) of made-up
+records, made by real runs of the sync on the made-up NZGD of the tests.
+On it you can follow a run, a stop and a take-up with the real commands,
+and NZGD is never asked. [Practise first](tasks/recover-a-stopped-sync.md#practise-first)
+of the recover recipe holds the walk: the lines to type, and what you see.
 
-```python
-import time
-from pathlib import Path
+The practice command has two parts, both given in the folder of the
+repository (`tests/sync/practice.py`):
 
-from tests.sync.states import build, go_on
+- python -m tests.sync.practice make, with a new or empty folder outside
+  the repository and the option --state, makes a practice sync in one of
+  four states (`tests/sync/practice.py::STATES`):
+  - `done`: one run, ended as done;
+  - `stopped-at-plan`: a run done, then a run whose `types` hold a typo,
+    which stops at its plan for two safeguards;
+  - `interrupted-in-fetch`: a run done, then a run stopped (Ctrl-C) at the
+    first file it fetched;
+  - `interrupted-in-apply`: a run done, then a run stopped as its apply
+    began; `gex sync run` itself finishes it, with no key.
+- python -m tests.sync.practice run, with the same folder, gives the next
+  call of the sync on it, as `gex sync run` would, but on the made-up NZGD.
+  It takes `--plan-only` and `--allow-large-plan`, and refuses a folder
+  that make did not make.
 
-folder = Path("/tmp/practice-sync")
-workspace, config = build(folder, "interrupted-in-fetch", now=time.time())
-# Look now, in another terminal: gex sync status /tmp/practice-sync/workspace
-go_on(workspace, config, now=time.time())
-```
+**What keeps NZGD out.** The practice data folder holds the marker file
+practice-folder.txt, beside `state/`
+(`geotech_extract/sync/common.py::PRACTICE_MARKER`). `gex sync run` and
+`gex sync verify` never read the key for such a folder:
+`geotech_extract/sync/common.py::read_key` refuses it first, so nothing is
+asked of NZGD. The practice command hands the made-up NZGD to the sync as
+its transport, so it runs there. The steps that ask NZGD nothing work on a
+practice sync as on a real one: `gex sync status` (which says, after its
+first line, that this is a practice data folder), `gex sync run --abandon`,
+and `gex sync run` for a run stopped in its apply. Never delete the file
+practice-folder.txt, and never copy it into another folder: it is the only
+thing that keeps gex sync from asking NZGD for this folder, and a copy
+makes another folder look like one for practice.
 
-`build` prints one line, for the first run it makes. The folder holds a
-workspace, `workspace/`, and the folder of the sync, `data/nzgd/`. After
-`build`, `gex sync status` on the workspace says that
-the run stopped in its fetch, and that the next call goes on with it by
-itself. After `go_on`, it says that the last run ended as done, and the
-archive holds the changed file.
-
-**Give only `gex sync status` to a practice folder, never `gex sync run`
-or `gex sync verify`.** These commands use the real transport: they would
-send requests to the real NZGD (rule 1 of [AGENTS.md](../AGENTS.md)). To
-take a practice run up, use `go_on`, which uses the made-up NZGD.
+**In a test**, make the same states with `tests/sync/states.py::build`, and
+give the next call with `tests/sync/states.py::go_on`. Both use the
+made-up NZGD and a made-up clock. `build` writes the marker only when it is
+given `practice=True`, as the practice command does.
 
 ## 8. What must not change
 
@@ -795,29 +829,27 @@ old reports:
 The line that a call prints at its end, and the words of a refusal before
 a run begins, are not stored. But the recipes quote many messages as
 their headings, and `tests/test_docs.py` checks that each phrase they
-quote in backticks is still in the code. When you change a message, change the guide that
-quotes it in the same commit.
+quote in backticks is still in the code. When you change a message,
+change the guide that quotes it in the same commit.
 
 ## 9. The sync's own words
 
-The code uses some words in its own sense. Most are also in the
-[glossary](glossary.md).
+The words that a person meets in the sync's messages, reports and guides
+are in the sync's group of the [glossary](glossary.md#the-sync), each in
+one place: [call](glossary.md#call), [take up](glossary.md#take-up),
+[passed by](glossary.md#passed-by), [known and
+listed](glossary.md#known-and-listed), [held](glossary.md#held), [no
+longer listed](glossary.md#no-longer-listed) (and a record first missed),
+[plan](glossary.md#plan) (and a plan that is final), [under
+way](glossary.md#under-way), [safeguard](glossary.md#safeguard) (and one
+let through), [staging](glossary.md#staging) (and a staged copy, and the
+sweep), and [baseline](glossary.md#baseline).
 
-| Word | What it means here |
+The words below are words of the code only: its docstrings and comments
+use them in a sense of their own.
+
+| Word | What it means in the code |
 | --- | --- |
-| call | One `gex sync run` command. A run can take several calls. |
-| take up, taken up | A call goes on with the unfinished run, at its phase. |
-| passed by | A record that stopped an earlier call of the run is skipped (section 6). In a verify and in the report, an upload as it was is also passed by: checked, and left as it is. |
-| known | The store has a row for the record or file. |
-| listed | The listing of this run has the record or file. |
-| held | The mirror holds the file's copy, and the store knows it (status `held`). |
-| first missed | A known record that the listing lacked for the first time, and that did not answer. Its files stay until a later run misses it too. |
-| the plan is final | From the fetch on: the plan is no longer made again, and the run keeps its types. |
-| under way | A report written at the start of a call or a phase; if no call is working, the call was cut off. |
 | the engine | `geotech_extract/sync/apply.py`, which carries out the moves of a plan. |
-| the site | NZGD: its API and its file store together, in the docstrings of the sync. The tests make up their own (`FakeSite`). |
-| findings, found | The safeguards that a plan trips. Not the finding of the glossary, a value found in a file. |
-| let through | A safeguard that `--allow-large-plan` let pass, once a person had read the plan. |
-| staged copy | A file fetched into staging that the run noted, with its length and SHA-256. |
-| the sweep | The removal, at the start of a call, of what in staging is not a staged copy. |
-| baseline | A run of an earlier version that brought an older mirror into the store. |
+| the site | NZGD: its API and its file store together. The tests make up their own (`FakeSite`). |
+| findings, found | The safeguards that a plan trips (`geotech_extract/sync/plan.py::findings`). Not the [finding](glossary.md#finding) of the glossary, a value read in a source file. |

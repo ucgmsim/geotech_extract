@@ -57,13 +57,15 @@ names of each value side by side.
   [build_info](#build_info), [refused](#refused).
 - **The sync:** [sync](#sync), [root](#root), [mirror](#mirror),
   [archive](#archive), [staging](#staging), [store](#store), [run](#run),
-  [call](#call), [phase](#phase), [listing](#listing), [plan](#plan),
-  [safeguard](#safeguard), [take up](#take-up), [abandon](#abandon), [half
-  applied](#half-applied), [held back](#held-back), [not
-  fetched](#not-fetched), [passed by](#passed-by), [verify](#verify),
-  [API](#api), [file store and blob](#file-store-and-blob), [API
-  key](#api-key), [no longer listed](#no-longer-listed), [lock](#lock),
-  [baseline](#baseline), [practice data folder](#practice-data-folder).
+  [call](#call), [phase](#phase), [under way](#under-way),
+  [listing](#listing), [known and listed](#known-and-listed),
+  [held](#held), [plan](#plan), [safeguard](#safeguard), [take
+  up](#take-up), [abandon](#abandon), [half applied](#half-applied), [held
+  back](#held-back), [not fetched](#not-fetched), [passed by](#passed-by),
+  [verify](#verify), [API](#api), [file store and
+  blob](#file-store-and-blob), [API key](#api-key), [no longer
+  listed](#no-longer-listed), [lock](#lock), [baseline](#baseline),
+  [practice data folder](#practice-data-folder).
 
 
 ## The source and its records
@@ -959,9 +961,14 @@ record and the file `manifest.tsv`.
 ### staging
 
 The folder where a run puts the files it fetches, before they join the
-mirror.
+mirror. A file fetched there that the store noted, with its length and
+its SHA-256, is a staged copy: only those go into the mirror. At the start
+of each call (but a call with `--plan-only`), the sweep removes from
+staging everything that is not a staged copy of the run.
 
-Also written as: `<root>/nzgd/staging/`.
+Also written as: `<root>/nzgd/staging/`; staged copy and sweep (in the
+code and in some messages, such as
+`the sweep at the start of the next call removes it`).
 
 ### store
 
@@ -997,10 +1004,45 @@ How far a run has come. The phases are, in order: `list`, `compare`,
 `plan`, `fetch`, `apply` and `catalog`. A run ends as `planned` (a run
 with `--plan-only`), `done` or `stopped`.
 
+### under way
+
+What the report of a run says while the run works. A call writes it at
+its start (but a call with `--plan-only`), and when the run begins its
+fetch, its apply and its catalog; the report of a plan says it too. If no
+`gex sync run` is running, the call was cut off without a chance to write
+why (a crash, a kill), and `run.log` may tell more. The report then says
+what the next `gex sync run` does with the run.
+
+Also written as: `is under way at phase <phase>` (in `report.txt`).
+
 ### listing
 
 The list of every record of NZGD with its files, which a run gets from
 NZGD's API. A listing of all of NZGD takes about 90 minutes.
+
+### known and listed
+
+A record or a file is known when the sync's store has a row for it, from
+earlier runs. It is listed when the listing of this run has it. A known
+record that the listing lacks is asked for directly. One that still
+answers is kept as it is, its files with it, and the plan stops at a
+safeguard, since the listing may be wrong.
+
+Also written as: `known records missing from the listing that answer when
+asked for directly` (a safeguard); `record listed again` and
+`listed again` (reasons in a plan).
+
+### held
+
+A file is held when the mirror holds its copy and the sync's store knows
+it there: its status in the store is `held`. A file's other statuses are
+`to fetch`, `archived` and `not held`. A held file that a plan would take
+out of the mirror, but that is not in its folder, was lost with no copy,
+and the plan stops at a safeguard.
+
+Also written as: `held files lost without a copy` (a safeguard);
+`held file missing` (the reason in a plan of a held file, still listed,
+that is not in its folder).
 
 ### plan
 
@@ -1008,8 +1050,13 @@ The list of actions a run will carry out: files to fetch, to rename and to
 take to the archive, and records to mark. You can read it before anything
 moves.
 
+From the fetch on, the plan is final: no call makes it again, the run
+keeps the types it began with, and `--plan-only` is refused until the run
+ends.
+
 Also written as: `plan.tsv` and `report.txt` in the folder of the run;
-`--plan-only` of `gex sync run` (stop after the plan).
+`--plan-only` of `gex sync run` (stop after the plan); `its plan is final`
+(in the words of a refusal).
 
 ### safeguard
 
@@ -1035,7 +1082,9 @@ Once `types` is changed, or 24 hours after the run began, it shows
 again.
 
 Also written as: `max_archived_files`, `max_records_gone` and
-`max_fetched_files` under `[source.sync]`.
+`max_fetched_files` under `[source.sync]`; `safeguards let through` (the
+event of each safeguard that `--allow-large-plan` let through, which the
+report names too).
 
 ### take up
 
@@ -1146,8 +1195,12 @@ variable `NZGD_API_KEY` only. Never write it in a file.
 A record that NZGD listed before and no longer lists. The first run that
 does not find it only notes that it is missing. When the next run does not
 find it either, it is no longer listed, and its files go to the archive.
+A record that the listing lacks but that answers when asked for directly
+is not missed: see [known and listed](#known-and-listed).
 
-Also written as: `no longer listed` (`record.source_status`);
+Also written as: `record first missed` (the reason of the first run's
+plan; the report's `Records first missed`); `no longer listed`
+(`record.source_status`);
 `no_longer_in_nzgd` (`State` in the catalog).
 
 ### lock
