@@ -4,10 +4,28 @@
 small JSON file into ``results/statements/`` (``pipeline.Layout.statement``)
 that says what their results were made from: the record index (by its
 SHA-256), the state of the source where it is a sync's (the sync's last run
-that moved a file of its mirror), the settings, and the version and commit of the code. A
-stage removes its statement when it begins, so the file's being there means
-that the stage ended. ``gex build-db`` reads the statements and refuses
-results that were not made together.
+that moved a file of its mirror), the settings, and the version and commit
+of the code. A stage removes its statement when it begins, so the file's
+being there means that the stage ended. ``gex build-db`` reads the
+statements and refuses results that were not made together.
+
+Where it sits in a run: :mod:`geotech_extract.pipeline` calls it. ``gex
+index`` calls :func:`begin_the_index` and :func:`end_the_index`; each stage
+of ``gex extract`` calls :func:`begin` and :func:`end` (through
+``pipeline._stating``); ``gex build-db`` calls :func:`read` and
+:func:`changed_settings` (through ``pipeline._made_together``). It reads the
+store of a sync (:func:`last_run_that_moved`, which ``gex sync status``
+calls too), and writes nothing but the statements.
+
+When you would change it: to state one more thing about the results that a
+build must check.
+
+Be careful: a statement is a stored file, kept with the results. A key added
+to ``OF_THE_INDEX`` or ``OF_A_STAGE`` makes every statement written before
+unreadable (:func:`read` gives None for it), so ``gex build-db`` refuses
+every workspace extracted before until its steps run again. ``gex compare``
+compares the statements of two folders, but for their times, commit and
+version.
 """
 
 import contextlib
@@ -32,7 +50,7 @@ from geotech_extract.workspace import Workspace
 
 
 def syncs_of_the_files(workspace: Workspace, config: RunConfig) -> list[SourceLayout]:
-    """Name the syncs whose mirror the source files of a workspace are.
+    """Give the folders of each sync whose mirror holds the source files of a workspace.
 
     They are those whose lock ``gex extract`` holds
     (``sync.reading.holding_the_mirrors_read``): the mirror under
@@ -104,6 +122,9 @@ def syncs_of_the_catalog(workspace: Workspace, config: RunConfig) -> list[Source
         found = []
         if isinstance(named, str) and named:
             catalog = (workspace.root / named).resolve()
+            # A sync keeps its catalog at state/investigation_catalog.csv.gz
+            # in its own folder: the folder two up from the catalog is the
+            # sync's, if the file is a sync's catalog at all (checked next).
             sync = SourceLayout(catalog.parent.parent)
             if catalog == sync.catalog and sync.lock.exists():
                 found = [sync]
@@ -219,7 +240,7 @@ def _last_run_that_moved(sync: SourceLayout) -> dict[str, Any] | None:
 
 
 def source_state(syncs: Sequence[SourceLayout]) -> list[dict[str, Any]]:
-    """State what the source a step reads is: the last run of each sync of it.
+    """Give the state of the source a step reads: each sync's folder and its last run that moved a file.
 
     Parameters
     ----------
@@ -259,7 +280,7 @@ class Begun:
 
 
 def begin(index: Path, syncs: Sequence[SourceLayout]) -> Begun:
-    """Take what a stage reads, as it begins.
+    """Record the time, the SHA-256 of the record index and the state of the source as a stage begins.
 
     Parameters
     ----------
@@ -351,6 +372,9 @@ def _with_the_files_of_its_name(path: Path) -> dict[str, str]:
         and each of its folder named as it is with another suffix.
     """
     stem = path.stem
+    # What follows the stem and its dot is the suffix: a name with one more
+    # dot there (such as a .shp.xml beside a .shp) is not a file of this
+    # name.
     return {
         each.name: sha256_file(each)
         for each in sorted(path.parent.glob(f"{glob.escape(stem)}.*"))
@@ -364,7 +388,7 @@ def begin_the_index(
     boundaries: Mapping[str, Path],
     rasters: Mapping[str, Path],
 ) -> dict[str, Any]:
-    """Take what ``gex index`` reads, as it begins.
+    """Record what ``gex index`` reads as it begins: the state of the source, and the SHA-256 of each file.
 
     Parameters
     ----------
@@ -498,6 +522,10 @@ def _rasters(value: object) -> bool:
     )
 
 
+# What a step reads of a statement: each key it reads, with the function
+# that tells whether a value is of the key's kind. read() calls that function
+# on the value of the key; a statement without the key, or with a value of
+# another kind, is no statement.
 OF_THE_INDEX: Mapping[str, Callable[[object], bool]] = {
     "record_index_sha256": _a_text,
     "source": _a_source,
