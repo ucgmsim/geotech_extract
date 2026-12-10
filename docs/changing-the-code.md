@@ -1042,6 +1042,19 @@ what to run and check after.
   `gex compare`. A file read anew can give new tests: run `gex build-db`
   and `gex curate` too, and compare each database with `gex compare`.
 
+**A column of a result file that holds the rows of many records**
+
+- Where: the stage that writes the file, through
+  `geotech_extract/files/tables.py::write_rows`. Its text at the top says
+  how a new column is written: as a decimal, as a whole number, or as each
+  value came. Never let pandas write such a file: it would guess the type
+  of the column from the rows of every record, and a record's row would
+  then change with the other records of a run.
+- Tests: `tests/files/test_tables.py`, and the folder of tests of the
+  stage.
+- Then: `gex extract` of the stage, then compare the results with
+  `gex compare`.
+
 **A rule of curation**
 
 - Where: `geotech_extract/curate/`. The text at the top of

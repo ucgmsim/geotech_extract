@@ -681,6 +681,32 @@ Changes that alter what the package produces or how it is used.
 
 ### Fixed
 
+- A record's results no longer depend on the other records that
+  `gex extract` reads. A run over all the records writes every result
+  file as before; a run over fewer records now writes each record's rows
+  and files as that run writes them. Before, three things changed with
+  the other records of a run:
+  - pandas guessed the type of each column of a file of many records
+    from all its rows, so a whole number was written `12` in one run and
+    `12.0` in another. Now each stage says which columns are written as
+    decimals and which as whole numbers, and every other value is
+    written as it came. This is in the five files of
+    `results/dilatometer/`, in `spt/ags_log.csv`,
+    `spt/ags_groundwater_readings.csv`, `spt/ags_spt_increments.csv` and
+    `spt/ags_warnings/all_spt_ags_extraction_status.csv`, and in the two
+    files of `results/velocity/`. Of the practice workspace, the cell
+    `effective_vertical_stress_kpa` of record 7 in
+    `dilatometer/dilatometer_as_reported.csv` is now `12`, where it was
+    `12.0`: on the real data the column holds whole numbers beside
+    decimals, as the tables give them.
+  - The stages read the record index with pandas, which guessed the type
+    of each column from its cells. In an index of a few records, an
+    investigation named `01` or `1.50` was read as the number 1 or 1.5,
+    and did not match its name in the files. The columns `Type`,
+    `TypeDisplay` and `InvestigationId` are now always read as text.
+  - A run without an AGS file of a borehole wrote no
+    `spt/ags_warnings/all_spt_ags_extraction_status.csv`. It now writes
+    the file with its header alone, as it writes `spt/ags_log.csv`.
 - An SPT test that an AGS file writes as two or more rows at one depth
   of one hole is stored once. Some files write a test as a whole row
   (the blows by increment, the totals, the result reported with its N

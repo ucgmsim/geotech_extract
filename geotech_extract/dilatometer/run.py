@@ -35,9 +35,9 @@ from geotech_extract.cpt.supplemental import finding_row
 from geotech_extract.db.shape import AGS_FILE, FILE_OF_THE_INVESTIGATION
 from geotech_extract.dilatometer import ags, layouts, setup
 from geotech_extract.dilatometer.layouts import MEASURED_COLUMNS, REPORTED_COLUMNS
-from geotech_extract.fileio import atomic_path
 from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.records import DILATOMETER, read_index
+from geotech_extract.files.tables import write_rows
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.result_files import (
     DILATOMETER_FINDING_COLUMNS as FINDINGS_COLUMNS,
@@ -71,6 +71,27 @@ READINGS_COLUMNS = (*TEST_KEY, "reading_number", "depth_m", *MEASURED_COLUMNS)
 
 AS_REPORTED_COLUMNS = (*TEST_KEY, "reading_number", "depth_m", *REPORTED_COLUMNS)
 """The columns of the file of what the tables report, in order."""
+
+# How each file of many records writes its numbers (see
+# geotech_extract/files/tables.py). The decimals are the columns whose
+# values are written as decimals in a run over every record of the
+# source: a whole number in them is written 12.0. Every other value
+# reported is written as it came, so 12 beside 12.5, as the tables give it.
+_DECIMALS_OF_TESTS = (
+    "membrane_calibration_a_kpa",
+    "membrane_calibration_b_kpa",
+    "min_depth_m",
+    "max_depth_m",
+)
+_DECIMALS_OF_READINGS = ("depth_m", *MEASURED_COLUMNS)
+_DECIMALS_AS_REPORTED = (
+    "depth_m",
+    "total_vertical_stress_kpa",
+    "pore_pressure_index_ud",
+    "horizontal_effective_stress_kpa",
+    "total_horizontal_stress_kpa",
+)
+_DECIMALS_OF_FINDINGS = ("value",)
 
 SHEETS_COLUMNS = (
     "nzgd_id",
@@ -675,34 +696,6 @@ def _tests_of(task: tuple[Path, str | None]) -> Results:
     return record_tests(record_dir, investigation_id)
 
 
-def _write(
-    path: Path,
-    rows: Sequence[Mapping[str, Any]],
-    columns: Sequence[str],
-    whole_numbers: Sequence[str] = (),
-) -> None:
-    """Write the rows of one file of the stage.
-
-    Parameters
-    ----------
-    path : Path
-        The CSV file to write. Its parent folder is created.
-    rows : Sequence[Mapping[str, Any]]
-        The rows.
-    columns : Sequence[str]
-        The columns of the file, in order.
-    whole_numbers : Sequence[str], optional
-        The columns that hold whole numbers, which are written as such
-        also where some of their cells are empty.
-    """
-    frame = pd.DataFrame(list(rows), columns=pd.Index(columns))
-    if whole_numbers:
-        frame[list(whole_numbers)] = frame[list(whole_numbers)].astype("Int64")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with atomic_path(path) as temporary:
-        frame.to_csv(temporary, index=False)
-
-
 def extract_dilatometer_tests(
     index_path: Path,
     source_dir: Path,
@@ -757,10 +750,32 @@ def extract_dilatometer_tests(
         for of_a_record in of_the_records:
             result.extend(of_a_record)
 
-    _write(tests_path, result.tests, TESTS_COLUMNS, ["readings"])
-    _write(readings_path, result.readings, READINGS_COLUMNS, ["reading_number"])
-    _write(findings_path, result.findings, FINDINGS_COLUMNS, ["row", "column"])
-    _write(
-        as_reported_path, result.as_reported, AS_REPORTED_COLUMNS, ["reading_number"]
+    write_rows(
+        tests_path,
+        result.tests,
+        TESTS_COLUMNS,
+        whole_numbers=["readings"],
+        decimals=_DECIMALS_OF_TESTS,
     )
-    _write(sheets_path, result.sheets, SHEETS_COLUMNS, ["readings"])
+    write_rows(
+        readings_path,
+        result.readings,
+        READINGS_COLUMNS,
+        whole_numbers=["reading_number"],
+        decimals=_DECIMALS_OF_READINGS,
+    )
+    write_rows(
+        findings_path,
+        result.findings,
+        FINDINGS_COLUMNS,
+        whole_numbers=["row", "column"],
+        decimals=_DECIMALS_OF_FINDINGS,
+    )
+    write_rows(
+        as_reported_path,
+        result.as_reported,
+        AS_REPORTED_COLUMNS,
+        whole_numbers=["reading_number"],
+        decimals=_DECIMALS_AS_REPORTED,
+    )
+    write_rows(sheets_path, result.sheets, SHEETS_COLUMNS, whole_numbers=["readings"])

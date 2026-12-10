@@ -17,9 +17,9 @@ import pandas as pd
 from geotech_extract.db.shape import AGS_FILE, FILE_OF_THE_INVESTIGATION
 from geotech_extract.dilatometer import ags
 from geotech_extract.dilatometer.layouts import HEADER_NOT_KNOWN, number_of
-from geotech_extract.fileio import atomic_path
 from geotech_extract.files import sheets, suffixes
 from geotech_extract.files.records import DILATOMETER, read_index
+from geotech_extract.files.tables import write_rows
 from geotech_extract.parameters import VelocityParameters
 from geotech_extract.pools import imap_with_progress
 from geotech_extract.result_files import ACCEPTED, REJECTED
@@ -95,7 +95,19 @@ _WHOLE_NUMBER_COLUMNS = [
     "ignored_below",
     "readings",
 ]
+# The readings of an AGS file have no column number or header row.
 _MEASUREMENT_WHOLE_NUMBERS = ["column_number", "header_row"]
+# The columns written as decimals (see geotech_extract/files/tables.py): a
+# whole number in them is written 12.0, as a run over every record wrote it.
+_REPORT_DECIMALS = ["median_spacing_m", "min_velocity_m_per_s", "max_velocity_m_per_s"]
+_MEASUREMENT_DECIMALS = [
+    "top_depth_m",
+    "bottom_depth_m",
+    "depth_m",
+    "velocity_m_per_s",
+    "lower_bound_m_per_s",
+    "upper_bound_m_per_s",
+]
 _RECORDS_PER_TASK = 20
 _UNIT_OF_A_VELOCITY = "m/s"
 
@@ -518,21 +530,17 @@ def extract_velocity_profiles(
             report.extend(record_report)
             measurements.extend(record_measurements)
 
-    report_frame = pd.DataFrame(report, columns=pd.Index(COLUMN_REPORT_COLUMNS))
-    report_frame[_WHOLE_NUMBER_COLUMNS] = report_frame[_WHOLE_NUMBER_COLUMNS].astype(
-        "Int64"
+    write_rows(
+        columns_path,
+        report,
+        COLUMN_REPORT_COLUMNS,
+        whole_numbers=_WHOLE_NUMBER_COLUMNS,
+        decimals=_REPORT_DECIMALS,
     )
-    measurement_frame = pd.DataFrame(
-        measurements, columns=pd.Index(MEASUREMENT_COLUMNS)
+    write_rows(
+        measurements_path,
+        measurements,
+        MEASUREMENT_COLUMNS,
+        whole_numbers=_MEASUREMENT_WHOLE_NUMBERS,
+        decimals=_MEASUREMENT_DECIMALS,
     )
-    # The readings of an AGS file have no column number or header row.
-    measurement_frame[_MEASUREMENT_WHOLE_NUMBERS] = measurement_frame[
-        _MEASUREMENT_WHOLE_NUMBERS
-    ].astype("Int64")
-    for path, frame in (
-        (columns_path, report_frame),
-        (measurements_path, measurement_frame),
-    ):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with atomic_path(path) as temporary:
-            frame.to_csv(temporary, index=False)

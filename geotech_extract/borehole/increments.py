@@ -62,6 +62,12 @@ REPORT_COLUMNS = (
     "outcome",
 )
 
+DECIMALS = ("depth_m", "main_drive_penetration_mm")
+"""The columns of the report that are written as decimals, ``12.0`` for a
+whole number (see :mod:`geotech_extract.files.tables`). Each other value is
+written as it came: the counts of blows as whole numbers, the texts as
+they were read."""
+
 SEATING_DRIVE_MM = 150.0
 """The length of the seating drive, in millimetres."""
 MAIN_DRIVE_MM = 300.0

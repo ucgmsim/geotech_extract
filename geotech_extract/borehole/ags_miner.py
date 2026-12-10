@@ -85,9 +85,9 @@ from geotech_extract.borehole.text import (
     hammer_label,
     nearest_percentage,
 )
-from geotech_extract.fileio import atomic_path
 from geotech_extract.files.ags import data_rows, location_column
 from geotech_extract.files.ags_parser import NOT_READ, load_ags_tables
+from geotech_extract.files.tables import write_rows
 from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
 
@@ -2625,10 +2625,12 @@ def _write_status(warnings_dir: Path, statuses: Sequence[dict[str, Any]]) -> Non
         has its header alone, as the log has: a run over fewer records
         writes every file that a run over all of them writes.
     """
-    status_df = pd.DataFrame(list(statuses), columns=pd.Index(STATUS_COLUMNS))
-    status_df.sort_values(by=["nzgd_id", "file_name"], inplace=True, ignore_index=True)
-    with atomic_path(warnings_dir / "all_spt_ags_extraction_status.csv") as temporary:
-        status_df.to_csv(temporary, index=False)
+    write_rows(
+        warnings_dir / "all_spt_ags_extraction_status.csv",
+        sorted(statuses, key=lambda row: (row["nzgd_id"], row["file_name"])),
+        STATUS_COLUMNS,
+        whole_numbers=STATUS_COLUMNS[2:],
+    )
 
 
 def _row_value_or_none(row: pd.Series, col: str) -> Any:
@@ -2714,11 +2716,12 @@ def mine_borehole_log(
     for report in reports:
         results.write(report, results_dir)
 
-    log_df = pd.DataFrame(log_rows, columns=LOG_COLUMNS)
-    log_df.sort_values(by=["nzgd_id", "AGS_file_name"], inplace=True, ignore_index=True)
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with atomic_path(log_path) as temporary:
-        log_df.to_csv(temporary, index=False)
+    # Each file mined has one row in the log, as in the file of statuses.
+    write_rows(
+        log_path,
+        sorted(log_rows, key=lambda row: (row["nzgd_id"], row["AGS_file_name"])),
+        LOG_COLUMNS,
+    )
 
     # Python's sort is stable, so the readings of a file stay in the order
     # they were read.
@@ -2726,25 +2729,25 @@ def mine_borehole_log(
         (row for result in processed for row in result.groundwater_rows),
         key=lambda row: (row["nzgd_id"], row["AGS_file_name"]),
     )
-    groundwater_df = pd.DataFrame(
-        groundwater_rows, columns=pd.Index(groundwater.REPORT_COLUMNS)
+    write_rows(
+        groundwater_path,
+        groundwater_rows,
+        groundwater.REPORT_COLUMNS,
+        whole_numbers=["usable_readings"],
+        decimals=groundwater.DECIMALS,
     )
-    groundwater_path.parent.mkdir(parents=True, exist_ok=True)
-    with atomic_path(groundwater_path) as temporary:
-        groundwater_df.to_csv(temporary, index=False)
 
     if increments_path is not None:
         increment_rows = sorted(
             (row for result in processed for row in result.increment_rows),
             key=lambda row: (row["nzgd_id"], row["AGS_file_name"]),
         )
-        # Whole numbers stay whole beside the empty cells of other rows.
-        increments_df = pd.DataFrame(
-            increment_rows, columns=pd.Index(increments.REPORT_COLUMNS), dtype=object
+        write_rows(
+            increments_path,
+            increment_rows,
+            increments.REPORT_COLUMNS,
+            decimals=increments.DECIMALS,
         )
-        increments_path.parent.mkdir(parents=True, exist_ok=True)
-        with atomic_path(increments_path) as temporary:
-            increments_df.to_csv(temporary, index=False)
 
     # The extraction status of every file, those that failed among them.
     _write_status(warnings_dir, [status for _result, status in outcomes])
