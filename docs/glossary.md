@@ -140,6 +140,13 @@ package reads the SPT tests, soil layers and water readings of a borehole
 from it. It reads a CPT [trace](#trace) from an AGS file only when no
 other file of the record gives one.
 
+An AGS file holds **groups**, one for each kind of data: `ISPT` for the SPT
+tests, `GEOL` for the soil layers. A **heading** is the name of a column of a
+group, such as `ISPT_TOP`. Each row names its **hole**, the borehole or
+sounding it is of, under `LOCA_ID` (AGS 4) or `HOLE_ID` (AGS 3); a file may
+hold several holes. In the names of the code, a group is often a table and a
+heading a column.
+
 Also written as: `AGS` (`borehole.source_file_kind`); `AGS file` and `AGS
 file digitised by the source` (`cpt.trace_origin`); `AGS_file_name` (files
 of `results/spt/`).
