@@ -425,7 +425,7 @@ class NzgdApi:
         except _Refusal as refused:
             refusal = refused
         if refusal is not None:
-            self._is_the_key_refused(refusal)
+            self._stop_if_the_key_is_refused(refusal)
             raise RecordRefused(
                 f"{refusal.request}: {refusal.status}, record {record_id} is refused"
                 " while the key is accepted (the count answers)",
@@ -480,7 +480,7 @@ class NzgdApi:
         except _Refusal as refused:
             refusal = refused
         if refusal is not None:
-            self._is_the_key_refused(refusal)
+            self._stop_if_the_key_is_refused(refusal)
             raise UnexpectedAnswer(
                 f"{refusal.request}: {refusal.status}, the links of record"
                 f" {record_id} are refused while the key is accepted (the count"
@@ -488,7 +488,7 @@ class NzgdApi:
             )
         return parse_linked_files(request, record_id, _json(request, body))
 
-    def _is_the_key_refused(self, refusal: _Refusal) -> None:
+    def _stop_if_the_key_is_refused(self, refusal: _Refusal) -> None:
         """Ask for the count, to tell a request refused from a key refused.
 
         Parameters
