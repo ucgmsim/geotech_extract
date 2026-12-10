@@ -47,7 +47,7 @@ choosing, outside the package.
 gex init my-workspace       # create the directory and a starter config.toml
 gex index my-workspace      # build the record index from the source's catalog
 gex extract my-workspace    # CPT traces and values, borehole data, velocity profiles, dilatometer tests
-gex build-db my-workspace --first-build   # every reading of every file, and the site context
+gex build-db my-workspace --first-build   # --first-build: the first build of a new registry only; see Ids
 gex curate my-workspace     # one row for each physical test: the database to use
 gex vs30 my-workspace       # optional: Vs30 estimates, not part of the published database
 gex combine my-workspace    # optional: the curated database and the site context in one file
@@ -1260,9 +1260,9 @@ They are of one build: `build_info.build_id` is the same in each.
   `soil_layer`, `soil_layer_type` and `density_layer`), a measured
   velocity profile (`velocity_profile`, `velocity_reading`) and a flat
   dilatometer test (`dilatometer`, `dilatometer_reading`), each under its
-  record (`record`). This is the database to use, and the one to hand
-  over: with `site_context.db` beside it, or in one file with it,
-  `combined.db` (below).
+  record (`record`). This is the database to use. Hand over `curated.db`
+  with `site_context.db`, or the one file `combined.db` (below) that holds
+  both.
 - `as_extracted.db` holds every reading of every file, before anything was
   merged or left out, under the same ids. It is there to check a decision.
 - `site_context.db` holds the names of each record's place
