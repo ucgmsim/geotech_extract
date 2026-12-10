@@ -687,11 +687,13 @@ def _clear(layout: Layout, kind: str) -> None:
         removed = getattr(layout, name)
         removed.unlink(missing_ok=True)
         # What a run killed while it wrote the file left: the file under its
-        # temporary name.
+        # temporary name. A folder of such a name is no leftover, and is
+        # passed over; a link of such a name goes, whatever it points to.
         left = re.compile(rf"{re.escape(removed.name)}\.[0-9a-f]{{16}}\.part")
         if removed.parent.is_dir():
             for each in removed.parent.iterdir():
-                if left.fullmatch(each.name):
+                is_a_folder = each.is_dir() and not each.is_symlink()
+                if left.fullmatch(each.name) and not is_a_folder:
                     each.unlink()
 
 

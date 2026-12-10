@@ -662,6 +662,32 @@ def test_a_link_named_like_a_leftover_is_removed_whatever_it_points_to(
     assert (folder / "inside.csv").exists()
 
 
+@pytest.mark.parametrize("kind", pipeline.EXTRACT_KINDS)
+def test_a_folder_named_like_a_leftover_is_passed_over(
+    workspace: Workspace, kind: str
+) -> None:
+    """A folder is no leftover, whatever its name: it stays, with what is in it.
+
+    The stage is cleared all the same: the leftovers beside it go.
+    """
+    layout = Layout(workspace)
+    folders, leftovers = [], []
+    for name in pipeline._STAGE[kind].removed:
+        path = getattr(layout, name)
+        folder = path.with_name(f"{path.name}.0123456789abcdef.part")
+        folder.mkdir(parents=True)
+        (folder / "inside.csv").write_text("x\n")
+        folders.append(folder)
+        leftover = path.with_name(f"{path.name}.fedcba9876543210.part")
+        leftover.write_text("x\n")
+        leftovers.append(leftover)
+
+    pipeline._clear(layout, kind)
+
+    assert [each.name for each in folders if not (each / "inside.csv").exists()] == []
+    assert [each.name for each in leftovers if each.exists()] == []
+
+
 def test_a_cpt_trace_run_that_stops_leaves_no_report_of_an_earlier_run(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
