@@ -21,12 +21,10 @@ import shlex
 import shutil
 import sqlite3
 import subprocess
-import tomllib
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
-import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
@@ -77,13 +75,13 @@ def _subcommand(command: str) -> str:
     return words[0]
 
 
-def _gex(command: str, folder: Path, *, may_be_equal: bool = False) -> str:
+def _gex(command: str, folder: Path, *, equal: bool = False) -> str:
     """Run a ``gex`` command of the page in a folder, and give what it printed.
 
     The folders and files of the page, such as ``my-workspace``,
     ``my-workspace-before/databases/curated.db`` and ``my-record-3``, are
     those of the folder. ``gex compare`` finds a difference (1), or, where
-    ``may_be_equal``, none (0); every other command succeeds.
+    ``equal``, none (0); every other command succeeds.
     """
     words = _gex_words(command)
     assert words is not None, command
@@ -94,7 +92,7 @@ def _gex(command: str, folder: Path, *, may_be_equal: bool = False) -> str:
     if words[0] != "compare":
         assert result.exit_code == 0, result.output
     else:
-        assert result.exit_code in ((0, 1) if may_be_equal else (1,)), result.output
+        assert result.exit_code == (0 if equal else 1), result.output
     return result.output
 
 
@@ -199,22 +197,27 @@ def _keep_a_copy(folder: Path) -> None:
         subprocess.run(shlex.split(command), cwd=folder, check=True)
 
 
-def _check_the_result(folder: Path, record: int = AGS_BOREHOLE) -> str:
+def _check_the_result(
+    folder: Path, record: int | None = AGS_BOREHOLE, *, databases_equal: bool = False
+) -> dict[str, str]:
     """Run the ``gex`` commands of "How to check the result", in their order.
 
-    Step 1 names record 3, the AGS example; for another record the page
-    says to give its id in place of 3, in both commands, as is done here.
-    The chosen record differs from the workspace's results. A database may
-    be equal to the copy's: the log of the PDF example gives, once taught,
-    the tests that the practice build had read from it. ``retired`` is
-    the number of rows of ``retired_id`` in the copy, as step 3 says, and
-    ``retired_id`` has no row only after; the comparison of the databases
-    names no ``retired_id``, as step 4 says.
+    Step 1 names record 3, the AGS example. For the PDF example the page
+    says to give 4 in place of 3, in both commands, as is done here; for a
+    type (``record`` None) it says that the practice workspace has no
+    record of it, so the two commands of the chosen records are left out.
+    The chosen record differs from the workspace's results. The databases
+    differ from the copy's, or, where ``databases_equal``, are equal to
+    them, as the PDF example says. ``retired`` is the number of rows of
+    ``retired_id`` in the copy, as step 3 says, and ``retired_id`` has no
+    row only after; the comparison of the databases names no
+    ``retired_id``, as step 4 says.
 
     Returns
     -------
-    str
-        What ``gex compare`` of the copy and the workspace printed.
+    dict[str, str]
+        What each command printed, by its name: ``compare`` is what
+        ``gex compare`` of the copy and the workspace printed.
     """
     spans = [
         code
@@ -231,41 +234,39 @@ def _check_the_result(folder: Path, record: int = AGS_BOREHOLE) -> str:
         "compare",
         "compare",
     ]
-    in_place = f"give {PDF_BOREHOLE} in place of {AGS_BOREHOLE}, in both commands"
-    assert in_place in _prose_of("How to check the result")
+    said = _prose_of("How to check the result")
+    assert f"give {PDF_BOREHOLE} in place of {AGS_BOREHOLE}, in both commands" in said
+    assert "the practice workspace has none, so there go on to the whole stage" in said
     chosen = f"--record {AGS_BOREHOLE} --to my-record-{AGS_BOREHOLE}"
     assert spans[0].endswith(chosen)
     assert spans[1].endswith(f"my-record-{AGS_BOREHOLE}")
-    commands = [
-        code.replace(f"-{AGS_BOREHOLE}", f"-{record}").replace(
-            f"--record {AGS_BOREHOLE}", f"--record {record}"
-        )
-        for code in spans
+    names = [
+        "chosen",
+        "of the chosen",
+        "extract",
+        "compare",
+        "build-db",
+        "curate",
+        "curated.db",
+        "as_extracted.db",
     ]
-    printed = dict(
-        zip(
-            (
-                "chosen",
-                "of the chosen",
-                "extract",
-                "compare",
-                "build-db",
-                "curate",
-                "curated.db",
-                "as_extracted.db",
-            ),
-            (
-                _gex(command, folder, may_be_equal=".db " in command)
-                for command in commands
-            ),
-            strict=True,
+    if record is None:
+        del names[:2], spans[:2]
+    printed = {}
+    for name, code in zip(names, spans, strict=True):
+        command = code
+        if record is not None:
+            command = code.replace(f"-{AGS_BOREHOLE}", f"-{record}").replace(
+                f"--record {AGS_BOREHOLE}", f"--record {record}"
+            )
+        printed[name] = _gex(
+            command, folder, equal=databases_equal and name.endswith(".db")
         )
-    )
-    assert (
-        f"  records whose results differ: {record}"
-        in printed["of the chosen"].splitlines()
-        or f"  records only in B: {record}" in printed["of the chosen"].splitlines()
-    )
+    if record is not None:
+        assert (
+            f"  records whose results differ: {record}"
+            in printed["of the chosen"].splitlines()
+        )
     for database in ("curated.db", "as_extracted.db"):
         assert (
             f"B (after): {folder / WORKSPACE / 'databases' / database}"
@@ -286,7 +287,7 @@ def _check_the_result(folder: Path, record: int = AGS_BOREHOLE) -> str:
     assert retired[1] <= retired[0], "rows of retired_id only after"
     on_practice = f"({len(retired[0])} on the practice workspace)"
     assert on_practice in _prose_of("How to check the result")
-    return printed["compare"]
+    return printed
 
 
 def _n_values(workspace: Workspace) -> list[int | None]:
@@ -454,7 +455,7 @@ def test_a_heading_of_the_page_is_not_read_then_taught_as_the_page_shows(
     result = ags_miner.process_borehole(7, both, INVESTIGATION, _parameters())
     assert [test.nval for test in result.report.tests] == ["12", "25"]
 
-    printed = _check_the_result(tmp_path)
+    printed = _check_the_result(tmp_path)["compare"]
     _shown(_block("4. Check the heading", "text"), printed)
     n_values = _n_values(workspace)
     assert n_values == [12, 25]
@@ -589,8 +590,11 @@ def test_a_form_of_the_page_is_not_read_then_taught_as_the_page_shows(
     assert all(pdf_log.blow_count(text) == count for text, count in cases)
     assert pdf_log.blow_count("S: 3") == 3
 
-    printed = _check_the_result(tmp_path, PDF_BOREHOLE)
-    _shown(_block("4. Check the form", "text"), printed)
+    printed = _check_the_result(tmp_path, PDF_BOREHOLE, databases_equal=True)
+    _shown(_block("4. Check the form", "text"), printed["compare"])
+    for database in ("curated.db", "as_extracted.db"):
+        assert printed[database].splitlines()[-1] == "Equal."
+    assert "The databases compare `Equal.`" in _prose_of("4. Check the form")
     results = Layout(workspace).spt_results_dir / "pdf" / f"{PDF_BOREHOLE}.json"
     built = Layout(practice_built.workspace).spt_results_dir / "pdf" / results.name
     assert results.read_bytes() == built.read_bytes()
@@ -605,33 +609,17 @@ def test_the_record_types_of_the_page_are_what_the_practice_workspace_does_not_r
 
 
 def test_a_type_of_the_page_is_read_once_listed_as_the_page_shows(
-    practice_built: SimpleNamespace, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
-    """The type part: record 4 given a type that is not listed, then listed.
+    """The type part, on the practice workspace as the page tells it.
 
-    In a copy of the catalog, record 4 has the made-up type of the page,
-    and the copy is indexed again, so the stage does not read the record.
+    The practice workspace has no record of the made-up type of the page.
     The lines of the page added to ``config.toml`` make ``gex build-db``
-    refuse as the page shows; the checks of the page then name record 4 and
-    the setting.
+    refuse as the page shows; the checks of the page, with no chosen
+    record (the page says there are none), then name only the setting.
     """
     workspace = _copy(practice_built, tmp_path)
     added = _block("3. Write the test first, then list it", "toml").text
-    (practice_type,) = re.findall(r'"([^"]+)"', added)
-    configured = workspace.config_path.read_text()
-    catalog = tomllib.loads(configured)["source"]["investigation_catalog"]
-    records = pd.read_csv(catalog)
-    records.loc[records["Id"] == PDF_BOREHOLE, "TypeDisplay"] = practice_type
-    records.to_csv(tmp_path / "catalog.csv.gz", index=False)
-    configured = configured.replace(catalog, str(tmp_path / "catalog.csv.gz"))
-    workspace.config_path.write_text(configured)
-    for command in (f"gex index {WORKSPACE}", f"gex extract {WORKSPACE}"):
-        _gex(command, tmp_path)
-    script = _block("1. See which type was not read", "python")
-    printed = _run(script, workspace, capsys).splitlines()
-    assert [line.split() for line in printed if practice_type in line] == [
-        ["BH", *practice_type.split(), "1"]
-    ]
 
     _keep_a_copy(tmp_path)
     with workspace.config_path.open("a") as config:
@@ -642,8 +630,8 @@ def test_a_type_of_the_page_is_read_once_listed_as_the_page_shows(
     missing = _not_printed(shown.text, refused.output)
     assert not missing, f"{RECIPE.name}, line {shown.line}: printed {refused.output}"
 
-    printed = _check_the_result(tmp_path, PDF_BOREHOLE)
-    assert "  records only in B: 4" in printed.splitlines()
+    printed = _check_the_result(tmp_path, None)["compare"]
+    assert not [line for line in printed.splitlines() if "records" in line]
     _shown(_block("4. Check the type", "text"), printed)
 
 

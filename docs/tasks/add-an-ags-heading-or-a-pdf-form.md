@@ -404,6 +404,10 @@ Do [How to check the result](#how-to-check-the-result). For the example,
   spt/pdf_pages.csv: 1 row in A, 1 in B; record 4, row 0, spt_results: '0' -> '2'; ...
 ```
 
+The databases compare `Equal.`: you did not build them again after you
+wrote the log, so the copy already holds the two tests that the practice
+build read.
+
 ## A type or a density word that is not listed
 
 ### 1. See which type was not read
@@ -520,14 +524,15 @@ gives its ids for good.
    to: do it yourself. First the records that you meant to change, alone,
    into a folder of their own. On the real data this takes minutes, where
    the whole stage takes much longer. For the AGS example it is record 3:
-   `gex extract my-workspace --only spt --record 3 --to my-record-3`. For
-   the PDF example and the type, give 4 in place of 3, in both commands.
+   `gex extract my-workspace --only spt --record 3 --to my-record-3`.
    Then compare them with the workspace's results, which are still those
    from before your change, the workspace first:
-   `gex compare my-workspace my-record-3`. Only the files and rows of the
-   chosen records are compared: they must have changed as you meant. If
-   not, fix your change, and extract the records alone again. The README
-   says more in
+   `gex compare my-workspace my-record-3`. For the PDF example, give 4 in
+   place of 3, in both commands. For a type, give the records of that
+   type; the practice workspace has none, so there go on to the whole
+   stage. Only the files and rows of the chosen records are compared:
+   they must have changed as you meant. If not, fix your change, and
+   extract the records alone again. The README says more in
    [Trying a change on a few records](../../README.md#trying-a-change-on-a-few-records).
    Then the whole stage: `gex extract my-workspace --only spt`.
 2. Compare the results with the copy, the copy first:
