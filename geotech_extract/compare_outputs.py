@@ -49,6 +49,7 @@ from pathlib import Path
 import pandas as pd
 
 from geotech_extract.fileio import sha256_file
+from geotech_extract.pipeline import EXTRACT_KINDS
 from geotech_extract.result_files import CHOSEN_RECORDS
 
 LEFT_OUT_OF_STATEMENTS = ("started_at", "ended_at", "git_commit", "package_version")
@@ -76,10 +77,6 @@ KIND_OF = {
 }
 """The kind of a result file, by the first part of its name under
 ``results/``. A name that is not here is of the kind ``other``."""
-
-EXTRACTION_KINDS = ("cpt", "spt", "velocity", "dilatometer")
-"""The kinds of the stages of ``gex extract`` (``pipeline.EXTRACT_KINDS``),
-which a file of chosen records names."""
 
 OTHER = "other"
 """The kind of a file whose name is not in ``KIND_OF``."""
@@ -1352,10 +1349,10 @@ def _chosen_records(folder: Path) -> dict | None:
         raise CompareError(f"{path} names no list of kinds of extraction")
     if not kinds:
         raise CompareError(f"{path} names no kind of extraction")
-    if any(kind not in EXTRACTION_KINDS for kind in kinds):
+    if any(kind not in EXTRACT_KINDS for kind in kinds):
         raise CompareError(
             f"{path} names a kind of extraction that is not known: the kinds are"
-            f" {', '.join(EXTRACTION_KINDS)}"
+            f" {', '.join(EXTRACT_KINDS)}"
         )
     return chosen
 
@@ -1396,7 +1393,7 @@ def _chosen_of_both(
     -------
     tuple[set[int], list[str]]
         The records, and the kinds of extraction that the files name, in
-        the order of ``EXTRACTION_KINDS``.
+        the order of ``EXTRACT_KINDS``.
 
     Raises
     ------
@@ -1414,7 +1411,7 @@ def _chosen_of_both(
             raise CompareError(
                 "the two folders hold chosen records of other kinds of extraction"
             )
-    return records, [kind for kind in EXTRACTION_KINDS if kind in kinds]
+    return records, [kind for kind in EXTRACT_KINDS if kind in kinds]
 
 
 def _has_record_column(path: Path) -> bool:
@@ -1472,7 +1469,7 @@ def _of_the_chosen(
     for name in names:
         kind = _kind(name)
         record = _record_of(name)
-        if kind not in EXTRACTION_KINDS:
+        if kind not in EXTRACT_KINDS:
             left_out.append(name)
         elif kind not in kinds:
             continue
@@ -1521,7 +1518,7 @@ def _chosen_lines(
     else:
         who = "B holds"
     of_kinds = ""
-    if kinds != list(EXTRACTION_KINDS):
+    if kinds != list(EXTRACT_KINDS):
         of_kinds = f" of the kinds {', '.join(kinds)}"
     words = f"{who} the chosen records {_listed(sorted(records))}{of_kinds}"
     lines = [f"{words}: only their files and their rows are compared"]

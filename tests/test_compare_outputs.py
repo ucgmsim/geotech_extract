@@ -21,7 +21,6 @@ from typer.testing import CliRunner, Result
 from geotech_extract import compare_outputs, pipeline
 from geotech_extract.cli import app
 from geotech_extract.compare_outputs import (
-    EXTRACTION_KINDS,
     KIND_OF,
     KINDS_IN_ORDER,
     LEFT_OUT_OF_STATEMENTS,
@@ -90,8 +89,6 @@ def test_the_constants_are_those_of_the_plan() -> None:
     }
     # Each kind once, in its order, then the kind of a name that is not listed.
     assert KINDS_IN_ORDER == (*dict.fromkeys(KIND_OF.values()), "other")
-    # The kinds of `gex extract --only`, which a file of chosen records names.
-    assert EXTRACTION_KINDS == pipeline.EXTRACT_KINDS
     assert issubclass(CompareError, RuntimeError)
     assert CHOSEN_RECORDS == "chosen_records.json"
 
@@ -631,7 +628,7 @@ def _chosen_folder(
                 kept.to_csv(results / relative, index=False)
     chosen = {
         "records": records,
-        "kinds": list(EXTRACTION_KINDS),
+        "kinds": list(pipeline.EXTRACT_KINDS),
         "workspace": "a-made-up-workspace",
         "record_index_sha256": hashlib.sha256(
             (whole / "record_index.csv.gz").read_bytes()
