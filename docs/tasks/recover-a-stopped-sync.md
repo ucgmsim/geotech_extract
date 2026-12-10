@@ -10,7 +10,7 @@
   Sections 1 and 2 need no network and no API key.
 
 Each command begins with `gex`. If your terminal does not find it, put
-`uv run` before it, in the folder of the repository. The words of the
+"uv run" before it, in the folder of the repository. The words of the
 package are explained in the [glossary](../glossary.md). The times in the
 names of runs and in the messages are in UTC (they end with `Z`). New
 Zealand summer time is UTC+13.
@@ -421,7 +421,7 @@ What to do: nothing.
 
 #### `run <name> is at phase apply: its plan is half carried out`
 
-The message can also say `phase catalog`.
+The message can also say "phase catalog".
 
 Usual cause: you tried to end a run that is moving files into the mirror.
 

@@ -13,7 +13,7 @@
   25 GB free.
 
 Each command begins with `gex`. If your terminal does not find it, put
-`uv run` before it, in the folder of the repository. A build is the steps
+"uv run" before it, in the folder of the repository. A build is the steps
 from `gex index` to `gex curate`: the databases of one build share one
 build id. The words of the package are explained in the
 [glossary](../glossary.md).
@@ -111,7 +111,7 @@ site_context.db: {'record_place_name': 3, 'model': 5, 'record_model_value': 20}
 
 The sync takes about 90 minutes or more, and `gex extract` about 2 hours
 on the real data. If you close the terminal, the command running in it
-ends. To keep it running, start it with `nohup`, and send what it prints
+ends. To keep it running, start it with nohup, and send what it prints
 to a file in the `logs/` folder of the workspace. For example, for
 `gex extract`:
 
@@ -384,7 +384,7 @@ boreholes: 0 readings folded into the one borehole of their record; 0 with tests
 curated.db: 4 records, 1 soundings, 2 boreholes, 0 profiles, 0 dilatometer tests
 ```
 
-   The words `rejected`, `held empty`, `folded` and `merged` are decisions
+   The words "rejected", "held empty", "folded" and "merged" are decisions
    of curation, not faults. The glossary explains each:
    [rejected](../glossary.md#rejected),
    [emptied channel](../glossary.md#emptied-channel),
@@ -439,7 +439,7 @@ chmod a-w "$COPIES/id_registry_$(date +%Y-%m-%d).db"
 
 1. No step ended with a line that begins `Error:`, or with a
    `Traceback`. Right after a step, `echo $?` prints `0` if it went well.
-   For a step run with `nohup`, the last line of its log says the status.
+   For a step run with nohup, the last line of its log says the status.
 2. The folder of the databases holds the three files of the build:
 
 ```bash
@@ -507,13 +507,13 @@ records with another id: 0
 ids that now name another record: 0
 ```
 
-   - `records with another id` is 0, or very small. Each such record is
+   - "records with another id" is 0, or very small. Each such record is
      one whose NZGD number NZGD gave to another investigation: it is a new
      record, with a new id.
-   - `ids that now name another record` is always 0.
+   - "ids that now name another record" is always 0.
 
-   If `ids that now name another record` is not 0, or
-   `records with another id` is large (hundreds or thousands), the build
+   If "ids that now name another record" is not 0, or
+   "records with another id" is large (hundreds or thousands), the build
    was numbered with another registry. Hand nothing over. Read
    [The registry of ids is missing](#the-registry-of-ids-is-missing). For
    example, a build numbered with the registry of a build of part of the
@@ -604,7 +604,7 @@ ls "$NEW/databases/as_extracted.db"
 gex restore-registry "$NEW"
 ```
 
-   If `ls` says `No such file or directory`, the last build is the one
+   If ls says `No such file or directory`, the last build is the one
    before. Give:
 
 ```bash
@@ -778,8 +778,8 @@ mv "$ROOT/nzgd/state/id_registry.db" "$ROOT/nzgd/state/id_registry.db.put-back"
 #### `Nothing safe can be advised`
 
 The message says that the registry and the databases built with it have
-to be looked at by hand. A message that the registry is `behind` the
-database `and ahead of it` ends in the same way.
+to be looked at by hand. A message that the registry is "behind" the
+database "and ahead of it" ends in the same way.
 
 Usual cause: the registry and the database disagree about ids.
 

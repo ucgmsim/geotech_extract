@@ -14,9 +14,9 @@
   a copy of its `results/`, `databases/` and `reports/`, and the Python of
   the environment where the package is installed.
 
-**The commands on this page.** `gex` and `python` are the commands of the
+**The commands on this page.** `gex` and "python" are the commands of the
 environment where the package is installed. If you work in a clone of the
-repository, write `uv run gex` and `uv run python` in place of them, in
+repository, write `uv run gex` and "uv run python" in place of them, in
 the folder of the clone. Then give the workspace by its full path, and
 write the full path of the workspace in each script, because a short path
 starts at the folder where you run the command.
@@ -25,7 +25,7 @@ A table of a sounding is read only if its header names a listed
 [column name combination](../glossary.md#column-name-combination): the
 names of the depth, the cone resistance, the sleeve friction and the pore
 pressure that are known to stand together in one header. (This holds
-while `take_unlisted_column_name_combinations` is `false`, as the package
+while `take_unlisted_column_name_combinations` is false, as the package
 sets it.) A name is never looked for inside other words, and no column is
 chosen by its values. So a new way to write a header needs a new
 combination in the list. On this page, a "layout" is such a set of names
@@ -87,7 +87,7 @@ by ` | `. Keep the list: you compare with it in step 5. This page is for
 three reasons:
 
 - `no row names two of the depth, the cone resistance and the sleeve friction`
-- `the header names no cone resistance` (or no depth, or no sleeve
+- "the header names no cone resistance" (or no depth, or no sleeve
   friction)
 - `the names '...', '...', '...' have not been seen together in a header`:
   each name is known, but not in this combination. The reason gives the
@@ -111,10 +111,10 @@ unit of the right kind, a column number, or a listed name of the same
 quantity. Else the cell names nothing, even with your combination listed.
 These three cells name nothing:
 
-- `Cone tip resistance (qt) (MPa)`: `qt` is not a listed name of the cone
-  resistance. Do not list it as one: `qt` is the corrected cone
+- `Cone tip resistance (qt) (MPa)`: "qt" is not a listed name of the cone
+  resistance. Do not list it as one: "qt" is the corrected cone
   resistance, another quantity.
-- `Depth (mtrs)`: `mtrs` is not a known unit.
+- `Depth (mtrs)`: "mtrs" is not a known unit.
 - `Penetration (MPa)`: a depth cannot be in MPa.
 
 Such a header cannot be mended on this page: see

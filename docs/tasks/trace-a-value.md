@@ -11,9 +11,9 @@
   installed. For the files themselves you need the workspace of the build,
   or a mirror of NZGD.
 
-**The commands on this page.** `python` is the Python of the environment
+**The commands on this page.** "python" is the Python of the environment
 where the package is installed, and `gex` its command. If you work in a
-clone of the repository, write `uv run python` and `uv run gex` in their
+clone of the repository, write "uv run python" and `uv run gex` in their
 place, in the folder of the clone, and write the full path of each
 database in the scripts: a short path starts at the folder where you run
 the command. In each script, change the lines that begin with a name in

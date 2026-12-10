@@ -17,7 +17,7 @@
 
 **The commands on this page.** Run each command in the folder of your
 clone of the repository. There, write `uv run gex` in place of `gex`, and
-`uv run python` in place of `python`, and give the workspace by its full
+"uv run python" in place of "python", and give the workspace by its full
 path.
 
 The sync stops on purpose at most answers of another shape. It does not
@@ -303,9 +303,14 @@ uv run pytest
 ```
 
 The first takes seconds. The whole suite takes some minutes. They must
-all pass. Then run the checks of the repository: `uv run ruff check`,
-`uv run ruff format --check`, `uv run ty check` and
-`uvx npdlint check`.
+all pass. Then run the checks of the repository:
+
+```bash
+uv run ruff check
+uv run ruff format --check
+uv run ty check
+uvx npdlint check
+```
 
 ### 7. Read a plan made with the new code
 
@@ -397,7 +402,7 @@ Error: the sync's folder ... can be written by its group or by others (owner ...
 ```
 
 Another account could write in a folder of the sync. Nothing was done.
-Run the `chmod` command that the line gives, as the owner of the folder.
+Run the chmod command that the line gives, as the owner of the folder.
 If the words are `is owned by ..., not by ..., who runs gex`, you run the
 sync as another account than the one that owns its folder: run it as the
 owner.
