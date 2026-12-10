@@ -3,8 +3,9 @@
 A build numbers what it holds through the registry. What the registry
 already knows keeps its id; what is new takes the next id of its kind; what
 an earlier build held and this one does not is retired, and its id is never
-given again. So an id that someone has kept means the same thing in every
-later database.
+given to another record or reading: the same one takes it again if it comes
+back, under its key or renamed with the same content. So an id that someone
+has kept means the same thing in every later database.
 
 A record is known by its source, its id in the source and the time the
 source says it was created: a source that gives an old number to a new

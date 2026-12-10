@@ -232,7 +232,9 @@ name another file); the table `id_registry` in `as_extracted.db` and
 ### retired id
 
 An id whose record or test a build no longer finds, for example because
-its file left the source. A retired id is never given again.
+its file left the source. A retired id is never given to another record or
+test. The same one takes it again if a later build finds it again: under
+its old name, or renamed with the same readings.
 
 Also written as: the table `retired_id`, with its `reason`.
 

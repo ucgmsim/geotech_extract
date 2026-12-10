@@ -1833,9 +1833,11 @@ registry is written by the account that owns it.
   by hand, and name no step: set aside, the database would let a build give
   its ids to other readings.
 - An id whose reading a build no longer has is retired (`retired_id`, with
-  the reason) and never given again. A build that would retire more than
-  one in twenty of the ids of a kind is refused, since so many readings gone
-  at once mean extraction results that are not whole;
+  the reason) and never given to another reading: the same reading takes it
+  again if a later build has it again, under its old key or renamed with
+  the same readings. A build that would retire more than one in twenty of
+  the ids of a kind is refused, since so many readings gone at once mean
+  extraction results that are not whole;
   `--allow-mass-retirement` lets it through. What a build would retire is
   counted of the ids that the last build held, also where that build let go
   of more ids than it held. The last build is the one known to have come
