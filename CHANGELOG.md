@@ -50,11 +50,14 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
 
 - What commands print. Each line below is a message whose words changed,
   or a line added; no check, limit or exit status changed. These words are
-  printed. The words of a stop of `gex sync run` also go into that run's
-  `report.txt` and `run.log`, and into its event `stopped` in the sync's
-  store; `gex sync status` shows their first sentence after `Why:`, and
-  the few words that it looks for in them did not change. No result,
-  database or statement holds any of them.
+  printed. The sync also keeps some of them: the words of a stop of
+  `gex sync run` (below: the stops at fetch and at apply that say "fix",
+  and the stop at a plan) go into the head of that run's `report.txt`,
+  into its `run.log`, and into its event `stopped` in the sync's store;
+  the warning of a stop goes into `run.log` too. The others are printed
+  only. `gex sync status` shows the first sentence of a stop after `Why:`,
+  and the few words that it looks for in them did not change. No result,
+  built database or statement holds any of them.
   - `gex sync status` and the stops of `gex sync run` say "fix", as the
     guides do, where they said "mend": `until a person fixes the cause`
     (`Next:`), `read the report, fix what its stop names` (`Do:`), `Its

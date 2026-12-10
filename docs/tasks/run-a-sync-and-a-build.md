@@ -618,7 +618,8 @@ gex build-db "$NEW"
    `site_context.db: {...}`, and the registry of ids that the build
    numbered with, with how many ids it holds after the build (step 3 of
    [Practise first](#practise-first) shows them). The path of the
-   registry must be `<root>/nzgd/state/id_registry.db`. In the first line:
+   registry must be `<root>/nzgd/state/id_registry.db`. If it is not,
+   stop and tell the person who looks after the data. In the first line:
    - `retired` counts every id in the registry that this build does not
      hold: ids retired by this build or by any build before it. It grows
      a little from build to build (125 in December 2026). `gex build-db`
@@ -902,7 +903,7 @@ data: the registry is lost, or the configuration names the wrong place.
 Both name `gex restore-registry`. The first names it with
 `<workspace of the last build>`, because the new workspace has no
 database to make the registry from. The first also ends by naming the
-option that begins a new registry: on the real data it is wrong. Do
+option that begins a new registry: with the shared registry it is wrong. Do
 this:
 
 1. Check `root` in `$NEW/config.toml`. A wrong `root` finds no registry.
@@ -932,7 +933,8 @@ gex restore-registry "$LAST"
    You see
    `<path>: made again from as_extracted.db, the database of build <build id>, with its <n> ids ...`.
    The path must be
-   `<root>/nzgd/state/id_registry.db`.
+   `<root>/nzgd/state/id_registry.db`. If it is not, stop and tell the
+   person who looks after the data.
 
 3. Run `gex build-db "$NEW"` again.
 
