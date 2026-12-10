@@ -963,9 +963,11 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
 
   `InputError` now ends any step with one line, as `PipelineError` does
   (`cli._STEP_FAILURES`). A CSV file of a stage cut short outside a quoted
-  cell is not seen as damaged, and some such files still build with no
-  word; what to do about them is not yet decided. An error of the disk or
-  of SQLite still keeps its traceback.
+  cell is not seen as damaged: some such files still build with no word,
+  and some end with a traceback (`KeyError`, or a CHECK of SQLite); a file
+  of traces whose bytes were changed, not cut, still ends with a traceback
+  of pyarrow (`OSError`). What to do about them is not yet decided. An
+  error of the disk or of SQLite still keeps its traceback.
 - A record's results no longer depend on the other records that
   `gex extract` reads. A run over all the records of NZGD writes every
   file as before; in the practice workspace one cell changes. A run over
