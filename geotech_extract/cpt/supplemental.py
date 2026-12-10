@@ -1327,8 +1327,9 @@ class _Reader:
                 return False
             among_words = AMONG_WORDS
         if label.quantity == CONE_AREA_RATIO:
-            ratio = number[0]
-            if number[1] or not _AREA_RATIO_FROM <= ratio <= _AREA_RATIO_TO:
+            ratio, unit = number
+            # A ratio has no unit.
+            if unit or not _AREA_RATIO_FROM <= ratio <= _AREA_RATIO_TO:
                 self._refuse(CONE_AREA_RATIO, at, NOT_AN_AREA_RATIO)
             else:
                 self._add(CONE_AREA_RATIO, ratio, labels.STATED, at)
