@@ -599,18 +599,19 @@ def _another_quantity(
         different values, or, if none, the first that the header names
         over the value of a pair of another.
     """
-    if all(cell.quantity == logger[place].quantity for place, cell in own.items()):
+    # The places where the header names another quantity than the logger.
+    differ = []
+    for place, cell in own.items():
+        if cell.quantity != logger[place].quantity:
+            differ.append(place)
+    if not differ:
         return None
     own_place = {cell.quantity: place for place, cell in own.items()}
     logger_place = {cell.quantity: place for place, cell in logger.items()}
     for quantity in names.QUANTITIES:
         if quantity in own_place and own_place[quantity] != logger_place.get(quantity):
             return quantity
-    return next(
-        str(cell.quantity)
-        for place, cell in own.items()
-        if cell.quantity != logger[place].quantity
-    )
+    return str(own[differ[0]].quantity)
 
 
 def _own_header(
