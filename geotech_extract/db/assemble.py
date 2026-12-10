@@ -255,13 +255,20 @@ MOST_RETIRED_SHARE = 0.05
 def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
     """Refuse a CSV file of a stage that is too old to build from.
 
-    :func:`build` calls this first, before a database is begun. The
-    velocity stage did not always say what kind of file gave a profile, and
-    there was not always a dilatometer stage. The CPT stage's findings and
-    the borehole stage's water readings are looked at here too:
-    :func:`records_with_data` reads their ``nzgd_id`` before their loaders
-    read them. A workspace whose results are of before is refused, with the
-    command that makes them again.
+    :func:`build` calls this first, before a database is begun, so that a
+    workspace whose results are of before is refused at once, with the
+    command that makes them again. Each file is asked for the columns that
+    its loader asks for when it comes to the file, and no others:
+
+    - the CPT stage's report of the sheets and its file of the values of
+      each sheet, which :func:`geotech_extract.db.soundings.load` reads only
+      after every file of traces;
+    - the CPT stage's findings and the borehole stage's water readings,
+      whose ``nzgd_id`` :func:`records_with_data` reads before their loaders
+      do;
+    - the files of the velocity and the dilatometer stage: the velocity
+      stage did not always say what kind of file gave a profile, and there
+      was not always a dilatometer stage.
 
     Parameters
     ----------
@@ -271,11 +278,11 @@ def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
     Raises
     ------
     InputError
-        If a file of the velocity or the dilatometer stage, the findings of
-        the CPT stage or the water readings of the borehole stage lacks a
-        column that the build reads.
+        If one of these files lacks a column that the build reads.
     """
     for path, needed, kind in (
+        (inputs.cpt_sheets, soundings.OF_THE_REPORT_OF_SHEETS, "cpt"),
+        (inputs.sheet_values, soundings.OF_THE_VALUES_OF_SHEETS, "cpt"),
         (inputs.findings, FINDING_COLUMNS, "cpt"),
         (inputs.groundwater_readings, findings.OF_A_WATER_READING, "spt"),
         (inputs.velocity_columns, velocities.OF_A_PROFILE, "velocity"),

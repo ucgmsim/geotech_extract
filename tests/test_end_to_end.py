@@ -1001,6 +1001,20 @@ def _without_the_record_of_the_water_readings(layout: Layout) -> str:
     return "ags_groundwater_readings.csv lacks the columns nzgd_id: "
 
 
+def _without_the_outcome_of_a_sheet(layout: Layout) -> str:
+    path = layout.cpt_sheets
+    table = pd.read_csv(path, dtype=str, keep_default_na=False)
+    table.drop(columns=["outcome"]).to_csv(path, index=False)
+    return "cpt_sheets.csv lacks the columns outcome: "
+
+
+def _without_the_collapse_depth_of_a_sheet(layout: Layout) -> str:
+    path = layout.supplemental_values
+    table = pd.read_csv(path, dtype=str, keep_default_na=False)
+    table.drop(columns=["collapse_depth"]).to_csv(path, index=False)
+    return "cpt_supplemental_values.csv lacks the columns collapse_depth: "
+
+
 @pytest.mark.parametrize(
     ("take_away", "kind"),
     [
@@ -1009,6 +1023,8 @@ def _without_the_record_of_the_water_readings(layout: Layout) -> str:
         (_without_the_note_of_a_trace, "cpt"),
         (_without_the_record_of_the_findings, "cpt"),
         (_without_the_record_of_the_water_readings, "spt"),
+        (_without_the_outcome_of_a_sheet, "cpt"),
+        (_without_the_collapse_depth_of_a_sheet, "cpt"),
     ],
 )
 def test_a_result_that_lacks_what_its_stage_writes_now_is_refused_before_a_database_is_begun(

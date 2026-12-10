@@ -1063,6 +1063,12 @@ def test_the_velocity_files_of_these_tests_have_the_columns_the_stage_writes(
         # file without it stopped the build with an error of pandas.
         ("findings", "nzgd_id"),
         ("groundwater_readings", "nzgd_id"),
+        # Read by the loader of the soundings only after every file of
+        # traces: before, refused only then.
+        ("cpt_sheets", "outcome"),
+        ("cpt_sheets", "file_name"),
+        ("sheet_values", "collapse_depth"),
+        ("sheet_values", "nzgd_id"),
     ],
 )
 def test_results_of_an_earlier_version_are_refused_before_a_database_is_begun(
@@ -1101,6 +1107,8 @@ def test_a_first_result_of_an_earlier_version_is_refused_before_a_database_is_be
     before = (workspace.database.read_bytes(), Registry(workspace.registry).rows())
     if which == "traces":
         path = workspace.inputs.trace_dir / f"{CPT}.parquet"
+        # A whole file after it in the order of the records, before it as text.
+        shutil.copy(path, workspace.inputs.trace_dir / f"{SEISMIC}.parquet")
         pd.read_parquet(path).drop(columns=["u"]).to_parquet(path)
         words, kind = f"traces/{CPT}.parquet lacks the columns u", "cpt"
     else:

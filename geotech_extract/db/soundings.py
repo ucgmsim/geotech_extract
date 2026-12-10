@@ -89,6 +89,11 @@ _SOURCE_COLUMNS = {
 """The columns of ``cpt_trace_source`` and the columns of the stage's report
 of the sheets that give them."""
 
+OF_THE_REPORT_OF_SHEETS = (*_KEY_OF_A_SHEET, "outcome", *_SOURCE_COLUMNS.values())
+"""The columns that are read of the stage's report of the sheets."""
+OF_THE_VALUES_OF_SHEETS = (*_KEY_OF_A_SHEET, *_VALUE_COLUMNS.values())
+"""The columns that are read of the stage's file of the values of each sheet."""
+
 
 def fingerprint(trace: pd.DataFrame) -> str:
     """Make the fingerprint of a trace: of its readings and nothing else.
@@ -160,10 +165,12 @@ def _by_sheet(
     Parameters
     ----------
     path : Path
-        A CSV file with the columns ``nzgd_id``, ``file_name`` and
-        ``sheet_name``, which are read of every row.
+        A CSV file with a row for each sheet.
     needed : Collection[str]
-        The other columns the file must have.
+        The columns the file must have: :data:`OF_THE_REPORT_OF_SHEETS` or
+        :data:`OF_THE_VALUES_OF_SHEETS`, which ``assemble.build`` also asks
+        of it before a database is begun. Each begins with ``nzgd_id``,
+        ``file_name`` and ``sheet_name``, which are read of every row.
     kind : str
         The kind of extraction that writes the file.
 
@@ -180,7 +187,7 @@ def _by_sheet(
         the extraction wrote it), or two rows come to one sheet: the
         values of one would be given to the sounding of the other.
     """
-    columns = columns_of(path, (*_KEY_OF_A_SHEET, *needed), kind)
+    columns = columns_of(path, needed, kind)
     rows: dict[tuple[int, str, str], pd.Series] = {}
     # The names of files and sheets are text, whatever they look like: a
     # sheet may be named "01", "1e3" or "NA".
@@ -355,12 +362,10 @@ def load(
 
     sheets = {
         key: row
-        for key, row in _by_sheet(
-            sheets_path, ("outcome", *_SOURCE_COLUMNS.values()), "cpt"
-        ).items()
+        for key, row in _by_sheet(sheets_path, OF_THE_REPORT_OF_SHEETS, "cpt").items()
         if _given(row.get("outcome")) == TRACE
     }
-    values = _by_sheet(sheet_values_path, _VALUE_COLUMNS.values(), "cpt")
+    values = _by_sheet(sheet_values_path, OF_THE_VALUES_OF_SHEETS, "cpt")
     for number, file, sheet, trace in _traces(trace_dir):
         cpt_id = ids[(number, file, sheet)]
         trace = trace[trace["Depth"].notna()]
