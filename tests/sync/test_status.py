@@ -1020,7 +1020,7 @@ def test_a_run_whose_listing_is_short_is_ended_stopped_and_needs_no_person(
     assert _runs(layout)[3] == ("done", "")
 
 
-def test_a_listing_short_three_nights_running_is_told_in_do_with_no_person_needed(
+def test_a_listing_short_three_nights_running_is_told_in_do_while_no_person_is_needed(
     copy: Callable[[str], tuple[Workspace, RunConfig]],
 ) -> None:
     # A listing short for good: each night's run ends as stopped by itself.
@@ -1051,6 +1051,24 @@ def test_a_listing_short_three_nights_running_is_told_in_do_with_no_person_neede
         " should read their reports."
     )
     assert _keys(found) == list(KEYS)
+
+    # The fourth night the key is refused: a person is needed, and Do: says
+    # what the person does, without the sentence.
+    clock = FakeTime(NOW + 4 * 24 * HOUR)
+    site = Breaking(states.now_site(clock))
+    site.key_refused = True
+    with pytest.raises(SyncStop):
+        states.run_once(workspace, config, site, clock)
+
+    found = _read(workspace, config, now=NOW + 4 * 24 * HOUR + HOUR)
+
+    assert (
+        found["state"],
+        found["needs_a_person"],
+        found["runs_since_last_done"],
+    ) == ("waits_for_a_person", True, 4)
+    (do,) = [line for line in status.status_lines(found) if line.startswith("Do: ")]
+    assert told not in do
 
 
 def test_the_readme_names_the_runs_in_a_row_after_which_do_tells() -> None:
