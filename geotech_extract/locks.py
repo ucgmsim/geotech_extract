@@ -119,7 +119,8 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
         If the folder of ``path`` does not exist.
     NoLockFileError
         For a shared hold, if the lock file is not there and this account
-        cannot make it. The message says who makes it.
+        cannot make it. The message says who makes it, and where: not on a
+        file system mounted to be read only.
     OSError
         If a symbolic link is at the name of ``path`` (``ELOOP``): nothing is
         opened through it. For a hold alone, also if this account cannot
@@ -140,7 +141,7 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
         )
         try:
             if shared:
-                note = _note_if_it_can_be_written(note, holder)
+                note = _note_if_it_can_be_written(path, note, holder)
             else:
                 _write_note(note, holder)
             _logger.debug("holding %s (%s) for %s", path, _mode(shared), holder)
@@ -260,7 +261,8 @@ def _open_to_share(path: Path) -> int:
     Raises
     ------
     NoLockFileError
-        If the lock file is not there, and this account cannot make it.
+        If the lock file is not there, and this account cannot make it,
+        with other words where the file system is mounted to be read only.
     OSError
         If it cannot be opened, even to read, or a symbolic link is at its
         name (``ELOOP``).
@@ -274,6 +276,14 @@ def _open_to_share(path: Path) -> int:
     try:
         return os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
+        if cannot_write.errno == errno.EROFS:
+            # Not even the owner can make it on this mount.
+            raise NoLockFileError(
+                f"the lock {path} is not there, and it cannot be made"
+                f" ({cannot_write.strerror}): its folder is on a file system mounted"
+                " to be read only. The account that owns the folder makes it with"
+                " any gex index or gex sync run, where the folder can be written"
+            ) from cannot_write
         raise NoLockFileError(
             f"the lock {path} is not there, and this account cannot make it"
             f" ({cannot_write.strerror}): the account that owns its folder makes"
@@ -281,15 +291,20 @@ def _open_to_share(path: Path) -> int:
         ) from cannot_write
 
 
-def _note_if_it_can_be_written(note: Path, holder: str) -> Path | None:
+def _note_if_it_can_be_written(lock: Path, note: Path, holder: str) -> Path | None:
     """Write a shared holder's note where this account can, and go on without one where not.
 
     A reader that may not write beside the lock still holds it; it is then
     named in a refusal as a process that left no note, and ``gex sync
-    status`` does not list it.
+    status`` does not list it. No write access (:data:`_NO_WRITE_ACCESS`) is
+    said at debug level only: it is what such a reader meets. Any other
+    error, such as a full disk, is said as a warning, and the lock is held
+    all the same.
 
     Parameters
     ----------
+    lock : Path
+        The lock file, for the words of a warning.
     note : Path
         Where the note goes.
     holder : str
@@ -303,7 +318,17 @@ def _note_if_it_can_be_written(note: Path, holder: str) -> Path | None:
     try:
         _write_note(note, holder)
     except OSError as error:
-        _logger.debug("holding %s shared with no note: %s", note.parent, error)
+        if error.errno in _NO_WRITE_ACCESS:
+            _logger.debug("holding %s shared with no note: %s", note.parent, error)
+        else:
+            # Not what a reader under another account meets: a full disk, or
+            # a fault of the disk. The lock is held all the same.
+            _logger.warning(
+                "the lock %s is held shared without a note, which could not be"
+                " written: %s",
+                lock,
+                error,
+            )
         return None
     return note
 

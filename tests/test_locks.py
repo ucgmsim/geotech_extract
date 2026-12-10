@@ -1,6 +1,8 @@
 import contextlib
+import errno
 import fcntl
 import json
+import logging
 import os
 import re
 import subprocess
@@ -10,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from geotech_extract import locks
 from geotech_extract.locks import LockHeldError, NoLockFileError, held_alone, hold
 
 TIME = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"
@@ -554,3 +557,92 @@ def test_an_exclusive_hold_without_write_access_fails_as_before(
         ):
             pytest.fail("the lock was taken")
         assert tree(folder) == before
+
+
+@needs_permissions
+def test_an_exclusive_hold_of_a_lock_file_it_cannot_write_fails_at_the_open(
+    tmp_path: Path,
+) -> None:
+    # Only the lock file cannot be written: its folder and the folder of its
+    # notes can. A hold alone never opens the lock to read only, as a shared
+    # hold does: it fails at the open, and writes no note.
+    lock = _a_lock_made_by_its_owner(tmp_path)
+    folder = lock.parent
+    with read_only(lock):
+        before = tree(folder)
+        with (
+            pytest.raises(PermissionError) as raised,
+            hold(lock, shared=False, holder="gex sync run"),
+        ):
+            pytest.fail("the lock was taken")
+        assert raised.value.filename == str(lock)
+        assert tree(folder) == before
+    assert notes(lock) == []
+
+
+@pytest.mark.parametrize(
+    ("number", "warned"),
+    [
+        (errno.EACCES, False),
+        (errno.EPERM, False),
+        (errno.EROFS, False),
+        (errno.ENOSPC, True),
+        (errno.EIO, True),
+    ],
+)
+def test_a_shared_hold_goes_on_without_a_note_and_warns_of_an_unforeseen_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    number: int,
+    warned: bool,
+) -> None:
+    # No write access is what a reader under another account meets, and is
+    # said at debug level only; a full disk or a fault of the disk is not,
+    # and is said as a warning. The lock is held in either case.
+    def fails(note: Path, holder: str) -> None:
+        raise OSError(number, os.strerror(number), str(note))
+
+    monkeypatch.setattr(locks, "_write_note", fails)
+    lock = tmp_path / "lock"
+    caplog.set_level(logging.DEBUG, logger=locks.__name__)
+    with hold(lock, shared=True, holder="a reader"):
+        held = True
+    assert held
+    warnings = [
+        record for record in caplog.records if record.levelno >= logging.WARNING
+    ]
+    if warned:
+        (warning,) = warnings
+        assert warning.getMessage().startswith(
+            f"the lock {lock} is held shared without a note, which could not be"
+            f" written: [Errno {number}] {os.strerror(number)}"
+        )
+    else:
+        assert warnings == []
+
+
+def test_a_lock_that_is_not_there_on_a_file_system_mounted_read_only_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Not even the owner can make it there: the words do not say it can.
+    real_open = os.open
+
+    def opens(path: object, flags: int, *rest: int) -> int:
+        if flags & os.O_RDWR:
+            raise OSError(errno.EROFS, os.strerror(errno.EROFS), str(path))
+        return real_open(path, flags, *rest)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(locks.os, "open", opens)
+    lock = tmp_path / "lock"
+    with (
+        pytest.raises(NoLockFileError) as raised,
+        hold(lock, shared=True, holder="a reader"),
+    ):
+        pytest.fail("the lock was taken")
+    assert str(raised.value) == (
+        f"the lock {lock} is not there, and it cannot be made (Read-only file"
+        " system): its folder is on a file system mounted to be read only. The"
+        " account that owns the folder makes it with any gex index or gex sync"
+        " run, where the folder can be written"
+    )
