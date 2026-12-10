@@ -40,6 +40,11 @@ on that one machine, since a lock names its holder by the process's id there.
 
 ## Usage
 
+Step by step: a first build on made-up records, in
+[Getting started](docs/getting-started.md) (the same steps build your own
+folder of files); an update of the NZGD data, in
+[Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md).
+
 Everything a run reads and writes lives in a *workspace*: a directory of your
 choosing, outside the package.
 
@@ -139,6 +144,10 @@ as New Zealand Transverse Mercator 2000, and the index holds the latitude
 and longitude worked out from them. `gex index` says how many records it
 placed this way and names any record that has no place either way.
 
+Step by step: a sheet that gave no trace, in
+[Add a column name or a layout](docs/tasks/add-a-column-name-or-layout.md);
+where a value came from, in [Trace a value](docs/tasks/trace-a-value.md).
+
 A CPT trace is read from every sheet of a CPT record's workbooks and text
 files (a logger's own `.cpt` file among them) that holds the table of a
 sounding. An AGS file is read only where none of those gives a trace. NZGD
@@ -233,6 +242,10 @@ rows at negative depths among positive ones are left out. Where a table
 holds a few soundings at the same depths, one under the other, the longest
 is the trace; a table of many soundings in no order, and one whose depths
 have been rounded until many rows share each, give no trace.
+
+Step by step: a label that was not read, in
+[Add a column name or a layout](docs/tasks/add-a-column-name-or-layout.md);
+where a value came from, in [Trace a value](docs/tasks/trace-a-value.md).
 
 Beside its trace, a CPT file states the groundwater level, the depth that
 was predrilled, the area ratio of the cone and why the sounding ended. These
@@ -879,6 +892,11 @@ extracted next.
 
 ## Keeping a mirror of NZGD
 
+Step by step: to run one, [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md);
+a run that stopped, or the codes that `types` takes,
+[Recover a stopped sync](docs/tasks/recover-a-stopped-sync.md); NZGD changed
+its answer, [Adapt to an API change](docs/tasks/adapt-to-an-api-change.md).
+
 `gex sync run` lists every record of NZGD, with its files, through NZGD's
 API, and compares the listing with what is held: the sync's own store of
 the records and files it knows, and the folder of mirrored files. From the
@@ -1177,6 +1195,9 @@ makes `state/` and its `lock` where they are not there.
 
 ### Checking held files against NZGD's file store
 
+Step by step: a verify that was refused, in
+[Recover a stopped sync](docs/tasks/recover-a-stopped-sync.md#gex-sync-verify-was-refused).
+
 A file adopted from a folder held before the sync (by an earlier version
 of the package) was never checked against the copy NZGD's file store
 serves (a file a run fetches is checked as it comes).
@@ -1252,6 +1273,9 @@ verify that has not ended, and the verify goes on after it.
 
 ## The databases
 
+Step by step: which files to hand over, and which never leave the group, in
+[Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md#what-to-hand-over-and-what-never-leaves-the-group).
+
 `gex build-db` and `gex curate` write three SQLite files into `databases/`.
 They are of one build: `build_info.build_id` is the same in each.
 
@@ -1311,6 +1335,11 @@ are metres below the ground. A record is known by its `source` and its
 number there (`source_record_id`, as text).
 
 ### Ids
+
+Step by step, in Run a sync and a build: a registry of ids that is
+[missing](docs/tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing), or that
+[disagrees](docs/tasks/run-a-sync-and-a-build.md#the-registry-of-ids-at-path-disagrees-with-the-database-at-path)
+with a database.
 
 Every record, sounding, borehole reading, velocity profile and dilatometer
 test has an id that it keeps from one build to the next, in both databases:
@@ -1397,6 +1426,9 @@ registry passed by) makes nothing, not the lock nor its folder.
   the latest build id of all is the last build.
 
 ### What curation decides
+
+Step by step: why curation decided something about a test, in
+[Trace a value](docs/tasks/trace-a-value.md#9-a-decision-of-curation).
 
 `gex curate` makes `curated.db` of `as_extracted.db` and records every
 decision in a table, so each can be looked up by the id it concerns. Run it
