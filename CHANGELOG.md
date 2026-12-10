@@ -633,18 +633,24 @@ Changes that alter what the package produces or how it is used.
   with an error.
 - Five warnings of the borehole stage about an AGS file say in other words
   what the record lost and where to read on. They go to the terminal alone,
-  so nothing stored changes. Each begins with the record id:
-  - `Failed to process <file>: <error>` is now `Record <id>: the AGS file
-    <file> could not be mined (<kind of error>: <error>)`, then that nothing
-    of the file is kept and its row of the extraction status is all 0.
-  - The three warnings that ended `returning empty DataFrame` (no
-    investigation name, no hole that matches it, a group without the
-    record's hole) now say that the record gets no rows from such a group
-    and may lack SPT tests, soil layers or diameters, and point to
-    `results/spt/ags_log.csv`.
+  so nothing stored changes. Each begins with the record id, and none prints
+  the name of the file or the record's investigation name any more: either
+  can hold a person's name, and one AGS file is mined for a record.
+  - `Failed to process <file>: <error>` is now `Record <id>: its AGS file
+    could not be mined (<kind of error>: <error>)`, then that nothing of the
+    file is kept and that the flags of its row of the extraction status are
+    all 0.
+  - The two warnings that ended `returning empty DataFrame` where the miner
+    has no hole of the record (the record has no investigation name, or no
+    hole was found in it) now say that the file names more than one hole,
+    that a group of the file gives the record nothing and that others may,
+    and point to `results/spt/ags_log.csv`.
+  - The third (a group without the record's hole) now says that the group
+    names other holes but not the record's, and that the record gets no
+    rows from it.
   - `No SPT ISPT_MAIN or ISPT_NVAL values found in <file>, creating empty
-    SPT measurements` is now `Record <id>: no SPT test is kept from the AGS
-    file <file>`, with the headings that would have given one.
+    SPT measurements` is now `Record <id>: no SPT test is kept from its AGS
+    file`, with the headings that would have given one.
 
 ### Fixed
 

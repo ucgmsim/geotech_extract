@@ -312,7 +312,11 @@ def test_another_boreholes_readings_are_not_used_and_do_not_change_the_log(
     assert result.groundwater_rows[0]["hole_depth_m"] == 12.0
     assert result.log_row["matched_LOCA_ID"] == "BH02"
     assert result.log_row["warning_no_match"] is False
-    assert not [warning for warning in caught if "gets no rows" in str(warning.message)]
+    assert not [
+        warning
+        for warning in caught
+        if "this is said once for a file" in str(warning.message)
+    ]
 
 
 def _two_holes_file(path: Path, spt_hole: str, diameter_hole: str) -> Path:
@@ -375,10 +379,104 @@ def test_a_file_that_cannot_be_mined_says_that_the_record_gets_nothing_from_it(
         if "could not be mined" in str(warning.message)
     ]
     assert failed.startswith(
-        f"Record {RECORD}: the AGS file {ags_file} could not be mined (KeyError: "
+        f"Record {RECORD}: its AGS file could not be mined (KeyError: "
     )
     assert "Nothing of it is kept" in failed
-    assert "all_spt_ags_extraction_status.csv is all 0" in failed
+    assert ags_file.name not in failed
+
+
+def _said(caught: list[warnings.WarningMessage], words: str) -> str:
+    """The one warning of the record that holds the words."""
+    [said] = [
+        str(warning.message)
+        for warning in caught
+        if str(warning.message).startswith(f"Record {RECORD}:")
+        and words in str(warning.message)
+    ]
+    return said
+
+
+def test_a_file_of_several_holes_for_a_record_without_a_name_says_so(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The SPTs are of BH01 and the layers of BH02: the file names two holes,
+    # though no group names more than one, and the record has no name.
+    lines = (
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL"',
+        '"UNIT","","m",""',
+        '"TYPE","ID","2DP","X"',
+        '"DATA","BH01","1.50","12"',
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+        '"UNIT","","m","m",""',
+        '"TYPE","ID","2DP","2DP","X"',
+        '"DATA","BH02","0.00","2.00","Loose SAND"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result, status = ags_miner.process_borehole_no_exceptions(
+            (RECORD, ags_file, None), default_parameters
+        )
+
+    said = _said(caught, "no investigation name")
+    assert said.startswith(
+        f"Record {RECORD}: its AGS file names more than one hole, and the record "
+        "has no investigation name to find its own hole by."
+    )
+    assert ags_file.name not in said
+    # Neither group gives the record anything: nothing is left of the file.
+    assert result is None
+    assert status["extracted_spt_measurements"] == 0
+
+
+def test_a_group_of_several_holes_where_the_miner_looked_for_none_says_so(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The SPTs and the layers are of BH01 alone, so the miner looks for no
+    # hole in the name, though it names BH01; the diameters name two holes.
+    lines = (
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_NVAL"',
+        '"UNIT","","m",""',
+        '"TYPE","ID","2DP","X"',
+        '"DATA","BH01","1.50","12"',
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+        '"UNIT","","m","m",""',
+        '"TYPE","ID","2DP","2DP","X"',
+        '"DATA","BH01","0.00","2.00","Loose SAND"',
+        '"GROUP","HDIA"',
+        '"HEADING","LOCA_ID","HDIA_DPTH","HDIA_DIAM"',
+        '"UNIT","","m","mm"',
+        '"TYPE","ID","2DP","0DP"',
+        '"DATA","BH01","5.00","100"',
+        '"DATA","BH02","5.00","150"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = ags_miner.process_borehole(
+            RECORD, ags_file, _naming("BH01"), default_parameters
+        )
+
+    said = _said(caught, "has not found which is the record's own")
+    assert said.startswith(
+        f"Record {RECORD}: its AGS file names more than one hole, and the miner "
+        "has not found which is the record's own."
+    )
+    assert ags_file.name not in said
+    assert result.log_row["has_multiple_LOCA_ID"] is False
+    # The SPTs are kept; the group of the diameters gives nothing.
+    assert _depths(result.report) == [1.5]
+    assert result.report.borehole_diameter_mm is None
 
 
 def test_a_group_that_names_only_another_borehole_gives_the_record_nothing(
@@ -388,7 +486,7 @@ def test_a_group_that_names_only_another_borehole_gives_the_record_nothing(
     # of the file are BH1's alone.
     ags_file = _two_holes_file(tmp_path / "Borehole_7.ags", "BH1", "BH1")
 
-    with pytest.warns(UserWarning, match="does not name the record's hole 'HA1'"):
+    with pytest.warns(UserWarning, match="but not the record's hole 'HA1'"):
         result = ags_miner.process_borehole(
             RECORD, ags_file, _naming("HA1"), default_parameters
         )
@@ -1521,7 +1619,7 @@ def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_f
     ags_file = tmp_path / "Borehole_7.ags"
     ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
 
-    with pytest.warns(UserWarning, match="no SPT test is kept from the AGS file"):
+    with pytest.warns(UserWarning, match="no SPT test is kept from its AGS file"):
         result = ags_miner.process_borehole(
             RECORD, ags_file, _naming("BH01"), default_parameters
         )
