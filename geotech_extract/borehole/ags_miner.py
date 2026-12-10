@@ -1517,7 +1517,7 @@ def _states_all_of(test: tuple[object, ...], other: tuple[object, ...]) -> bool:
 
 
 def _each_test_once(spt_table: pd.DataFrame) -> tuple[list[results.SptTest], int]:
-    """Keep one row of a test that the file writes as several rows.
+    """Give the tests as the result holds them, a test written as several rows once.
 
     Some files write one test as two rows at one hole and one depth: a
     whole row (the blows by increment, the totals, the result reported
@@ -1537,13 +1537,12 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[list[results.SptTest], int
         their order, where those of one place are one test, that one alone.
         A place is the tests of one hole (a row whose hole is empty is of no
         hole the file names) at one depth, as it is stored; a test without a
-        depth is in no place. The
-        tests of a place are one test where one of them states every value
-        that any of them states (see :func:`_what_it_states`) and no two of
-        them state a value differently: that one is kept, of several such
-        the first. No cell of one row goes into another's test. In every
-        other case each test of the place is kept. Then how many rows were
-        left out.
+        depth is in no place. The tests of a place are one test where one of
+        them states every value that any of them states (see
+        :func:`_what_it_states`) and no two of them state a value
+        differently: that one is kept, of several such the first. No cell of
+        one row goes into another's test. In every other case each test of
+        the place is kept. Then how many rows were left out.
     """
     stored = _stored_tests(spt_table)
     location = location_column(spt_table)
