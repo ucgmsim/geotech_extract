@@ -634,6 +634,34 @@ def test_a_run_removes_what_a_killed_write_of_its_files_left_and_nothing_else(
     assert [path.name for path in kept if not path.exists()] == []
 
 
+@pytest.mark.parametrize("kind", pipeline.EXTRACT_KINDS)
+def test_a_link_named_like_a_leftover_is_removed_whatever_it_points_to(
+    workspace: Workspace, kind: str
+) -> None:
+    """A link that points nowhere and a link to a folder go, as a leftover does.
+
+    The folder a link points to stays, with what is in it.
+    """
+    layout = Layout(workspace)
+    folder = workspace.root / "a folder"
+    folder.mkdir()
+    (folder / "inside.csv").write_text("x\n")
+    links = []
+    for name in pipeline._STAGE[kind].removed:
+        path = getattr(layout, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        to_nothing = path.with_name(f"{path.name}.0123456789abcdef.part")
+        to_nothing.symlink_to(workspace.root / "nothing is here")
+        to_a_folder = path.with_name(f"{path.name}.fedcba9876543210.part")
+        to_a_folder.symlink_to(folder, target_is_directory=True)
+        links.extend([to_nothing, to_a_folder])
+
+    pipeline._clear(layout, kind)
+
+    assert [link.name for link in links if link.is_symlink()] == []
+    assert (folder / "inside.csv").exists()
+
+
 def test_a_cpt_trace_run_that_stops_leaves_no_report_of_an_earlier_run(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
