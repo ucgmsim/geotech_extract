@@ -880,11 +880,12 @@ apart.
 
 The sheets of one record that hold one sounding: the soundings whose
 traces match, directly or through others, and the [sheets of
-values](#sheet-of-values) weighed with one of them. Sheets of values
-weighed with no sounding are a cluster of their own. Curation folds into
-the sounding that stands the copies that match it and lie within its
-depths; a copy that reaches deeper stays a sounding. It chooses each value
-beside that sounding among its own sheet and the sheets folded into it.
+values](#sheet-of-values) weighed with one of them. The sheets of values
+of one file that are weighed with no sounding are a cluster of their own.
+Curation folds into the sounding that stands the copies that match it and
+lie within its depths; a copy that reaches above or below it stays a
+sounding. It chooses each value beside that sounding among its own sheet
+and the sheets folded into it.
 
 Also written as: `geotech_extract/curate/soundings.py::clusters`;
 `geotech_extract/curate/values.py::of_the_cluster`.
