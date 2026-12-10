@@ -1133,12 +1133,7 @@ def process_borehole(
         data: bytes | None = report.read_bytes()
     except OSError:
         data = None
-    tables = load_ags_tables(report, data)
-    # A group whose cells the reader could not tell to their headings gives
-    # nothing, and the warning says why; the other groups are read.
-    for group in [name for name, table in tables.items() if NOT_READ in table.attrs]:
-        reason = tables.pop(group).attrs[NOT_READ]
-        warnings.warn(f"The group {group} of {report} is not read: {reason}")
+    tables = _readable_groups(report, data)
 
     # The holes the file's SPT and soil rows name, by the number of those
     # groups each is in: read once, for the matching and for the water.
@@ -1180,8 +1175,6 @@ def process_borehole(
     if casing_diameter is None:
         warnings.warn(f"No casing diameter data found in {report}")
 
-    efficiency = _first_numeric_value(spt_table, "ISPT_ERAT", allow_zero=False)
-
     # The water readings of the record's own borehole, and the one adopted as
     # its groundwater depth. The rows are picked without the matching
     # diagnostics, so reading a water group never changes the matching log.
@@ -1200,21 +1193,13 @@ def process_borehole(
         warnings.warn(f"Could not read the water readings of {report}: {e}")
         groundwater_level = groundwater.GroundwaterLevel(None, [])
 
-    # Try to extract efficiency from report text only if not already found
-    if efficiency is None:
-        efficiency = _efficiency_in_text(report, data)
-
-    # A figure outside the bounds is not a hammer efficiency: a few per cent
-    # is another number read by mistake.
+    efficiency = _hammer_efficiency(
+        spt_table, report, data, parameters.hammer_efficiency_bounds_percent
+    )
     low, high = parameters.hammer_efficiency_bounds_percent
-    if efficiency is not None and not low <= efficiency <= high:
-        warnings.warn(
-            f"Efficiency of {efficiency} per cent in {report} is outside "
-            f"{low} to {high} and is not stored"
-        )
-        efficiency = None
     if "energy_ratio_percent" in spt_table.columns:
-        # The same holds for the figure of each test.
+        # The figure of each test is kept only within the same bounds as the
+        # hammer efficiency (see _hammer_efficiency).
         ratios = pd.to_numeric(spt_table["energy_ratio_percent"], errors="coerce")
         spt_table["energy_ratio_percent"] = ratios.where(ratios.between(low, high))
 
@@ -1274,6 +1259,80 @@ def process_borehole(
             repeated_spt_rows=repeated_spt_rows,
         ),
     )
+
+
+def _readable_groups(ags_file: Path, data: bytes | None) -> dict[str, pd.DataFrame]:
+    """Read the groups of an AGS file, without those that cannot be read.
+
+    Parameters
+    ----------
+    ags_file : Path
+        The path of the file, read if ``data`` is None, and named in a
+        warning.
+    data : bytes or None
+        The content of the file, where it was read.
+
+    Returns
+    -------
+    dict[str, pd.DataFrame]
+        The groups of the file, by their names (see
+        :func:`geotech_extract.files.ags_parser.load_ags_tables`). A group
+        whose cells the reader could not tell to their headings is left out,
+        with a warning that says why.
+    """
+    tables = load_ags_tables(ags_file, data)
+    # A group whose cells the reader could not tell to their headings gives
+    # nothing, and the warning says why; the other groups are read.
+    for group in [name for name, table in tables.items() if NOT_READ in table.attrs]:
+        reason = tables.pop(group).attrs[NOT_READ]
+        warnings.warn(f"The group {group} of {ags_file} is not read: {reason}")
+    return tables
+
+
+def _hammer_efficiency(
+    spt_table: pd.DataFrame,
+    ags_file: Path,
+    data: bytes | None,
+    bounds: tuple[float, float],
+) -> float | None:
+    """Give the hammer efficiency of an AGS file, in per cent.
+
+    Parameters
+    ----------
+    spt_table : pd.DataFrame
+        The SPTs of the record's borehole (see :func:`_spt_table`).
+    ags_file : Path
+        The path of the file, named in a warning.
+    data : bytes or None
+        The content of the file, where it was read.
+    bounds : tuple[float, float]
+        The least and the greatest efficiency that is accepted, in per cent.
+
+    Returns
+    -------
+    float or None
+        The first ``ISPT_ERAT`` of the SPTs that is a number and not 0; if
+        there is none, the figure that the text of the file gives beside the
+        label of the hammer's efficiency (see :func:`_efficiency_in_text`).
+        None if neither gives one, or if the figure is outside the bounds:
+        a warning then says so.
+    """
+    efficiency = _first_numeric_value(spt_table, "ISPT_ERAT", allow_zero=False)
+
+    # The text of the file is searched only where no test gives a figure.
+    if efficiency is None:
+        efficiency = _efficiency_in_text(ags_file, data)
+
+    # A figure outside the bounds is not a hammer efficiency: a few per cent
+    # is another number read by mistake.
+    low, high = bounds
+    if efficiency is not None and not low <= efficiency <= high:
+        warnings.warn(
+            f"Efficiency of {efficiency} per cent in {ags_file} is outside "
+            f"{low} to {high} and is not stored"
+        )
+        efficiency = None
+    return efficiency
 
 
 def _result_of(
