@@ -14,7 +14,8 @@ You change this file when you add a setting. A new setting of the CPT stage
 needs six changes:
 
 1. its key in ``_CPT_KEYS``;
-2. a field of ``CptParameters``;
+2. a field of ``CptParameters``, with a line for it under ``Parameters`` in
+   the class's docstring (else ``npdlint``, one of the gates, fails);
 3. its value given to that field in the ``CptParameters(...)`` call at the
    end of :func:`cpt_parameters`;
 4. where its value has a range, an entry in the ranges that
@@ -29,8 +30,10 @@ A key within ``depth_scale`` or ``unit_judgement`` needs only 4 to 6, in
 given whole. A list that grows with what is seen in source files also needs
 its place in ``config.LISTS_ADDED_TO``. Every key of ``_CPT_KEYS`` must have
 a value in ``defaults.toml``, and every key there must be in ``_CPT_KEYS``:
-else ``gex extract`` refuses to run. A setting of another stage needs the
-same changes, with its own keys, class and function.
+else ``gex extract`` refuses to run. These six are enough for the gates
+and the tests to pass; the code that reads the setting comes on top. A
+setting of another stage needs the same changes, with its own keys, class
+and function.
 
 Be careful: a new default changes what the next build stores.
 """
