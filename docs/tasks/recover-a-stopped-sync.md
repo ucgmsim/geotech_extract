@@ -1026,9 +1026,11 @@ more in its section
   The stops that the next run gets past by itself:
   `geotech_extract/sync/status.py::GOT_PAST_BY_ITSELF`, and those told by
   their words, `geotech_extract/sync/status.py::_told_by_its_words`.
-- The order of a run, its phases and what stops each:
-  `geotech_extract/sync/run.py::run`. The text at the top of that file
-  lists the phases.
+- What a command checks before a run goes on, in its order:
+  `geotech_extract/sync/run.py::run`. The phases, one after the other,
+  and what a stop in each leaves:
+  `geotech_extract/sync/run.py::_Running.carry_out`. The text at the top
+  of that file lists the phases.
 - The safeguards and their messages:
   `geotech_extract/sync/plan.py::findings`, and their limits,
   `geotech_extract/sync/plan.py::Limits`. The stop at a plan:
@@ -1044,10 +1046,14 @@ more in its section
   `geotech_extract/sync/common.py::refuse_while_another_waits`.
 - The stops of the requests to NZGD:
   `geotech_extract/sync/client.py::NzgdApi`. A short listing:
-  `geotech_extract/sync/listing.py::list_all`.
+  `geotech_extract/sync/listing.py::list_all`. A record that stopped a
+  run with 10 failures in a row, which the next command passes by if it
+  fails so again: `geotech_extract/sync/stops.py::once`.
 - The names in the mirror: `geotech_extract/sync/folder.py::check_name`
   and `geotech_extract/sync/folder.py::scan`.
 - The reasons of a plan: `geotech_extract/sync/compare.py::REASONS`.
-- The report: `geotech_extract/sync/report.py::write_stopped`.
+- The report, `report.txt`, part by part:
+  `geotech_extract/sync/report.py::_Report`. When it is written: the text
+  at the top of `geotech_extract/sync/report.py`.
 - The refusal of `gex index` and `gex extract` while a run is half
   applied: `geotech_extract/sync/reading.py::refuse_half_applied`.
