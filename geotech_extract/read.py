@@ -471,10 +471,9 @@ def _refuse_an_id_of_another_kind(kind: str, test_id: int) -> None:
         was never given.
     """
     first = shape.ID_RANGES[kind]
-    if first <= test_id < first + shape.ID_SPAN:
-        return
+    # The ranges do not overlap: an id in its own kind's range is in no other.
     for other, start in shape.ID_RANGES.items():
-        if start <= test_id < start + shape.ID_SPAN:
+        if other != kind and start <= test_id < start + shape.ID_SPAN:
             raise ValueError(
                 f"{test_id} is not an id of kind {kind}, whose ids run from "
                 f"{first} to {first + shape.ID_SPAN - 1}: it is in the range of "
