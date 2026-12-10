@@ -1,9 +1,29 @@
-"""Sample model GeoTIFFs at NZTM points, mapping nodata/out-of-bounds to NaN.
+"""Read the value of each model raster at the place of each record.
 
-Replaces the duplicated sampling code formerly in put_nzgd_metadata.py. The
-legacy index baked nodata sentinels (e.g. -32767) into its model columns;
-this module never lets a sentinel through. The points are taken into each
-raster's own coordinate system before it is sampled.
+:func:`sample_model_columns` gives the five model columns of the record
+index (``MODEL_COLUMNS``): the groundwater depth of two models, the standard
+deviation of one of them, and Vs30 of Foster (2019) with the standard
+deviation of its ln. The rasters are GeoTIFF files. Each is opened once, and
+each of its bands is read at the records' points (NZTM), taken into the
+raster's own coordinate system first. A nodata value, a masked value or a
+point outside the raster gives NaN, never a number.
+
+Where it sits in a run: in ``gex index``, ``pipeline.build_index`` names
+the rasters from ``[context.models]`` (:class:`ModelRasters`), and
+``record_index.build_record_index`` calls :func:`sample_model_columns`.
+
+When you would change it: when a model is added, or a raster holds its
+values in other bands. ``_SOURCES`` names the raster and the band of each
+column.
+
+Be careful: the names of the columns are stored in the record index, and
+``gex build-db`` reads them by the names in ``db.shape.MODELS``: a column
+renamed or added here must be named there too.
+
+The details follow. The index of the group's earlier code wrote the nodata
+value of a raster (such as -32767) into its model columns, as if it were a
+value; this module never lets one through. It took the place of the
+sampling code that the earlier script put_nzgd_metadata.py held twice.
 """
 
 from dataclasses import dataclass

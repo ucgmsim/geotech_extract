@@ -1,7 +1,28 @@
-"""Rebuild the record index from the current investigation catalog.
+"""Build the record index from the catalog of the source.
 
-Inputs are all local: the catalog, the location assignments, LINZ shapefiles,
-and the model GeoTIFFs. No NZGD API calls are made.
+:func:`build_record_index` reads the catalog, and gives each record a place
+(its latitude and longitude, or else its northing and easting), its place
+names and its model values. It writes ``results/record_index.csv.gz``, one
+row for each record of the catalog. Inputs are all local: the catalog, the
+location assignments, the boundary files of LINZ and the model rasters. No
+request is sent to NZGD.
+
+Where it sits in a run: ``gex index`` calls :func:`build_record_index`
+through ``pipeline.build_index``, which also writes the statement of the
+index. It calls ``build.py`` for the catalog, the place and the location
+assignments, ``location.read_boundaries``, and
+``rasters.sample_model_columns``. It prints what changed since the index it
+replaces.
+
+When you would change it: when ``gex index`` should take another step, or
+print something more. A new model starts in ``rasters.py``.
+
+Be careful: a record of the index it replaces may not leave the index, and
+a record's place names in ``location_assignments.csv.gz`` may not change:
+either is refused with :class:`~geotech_extract.errors.PipelineError`.
+:func:`write_csv_gz` writes the same bytes for the same content, because a
+statement names the record index by its SHA-256
+(``tests/context/test_record_index.py``).
 """
 
 import gzip

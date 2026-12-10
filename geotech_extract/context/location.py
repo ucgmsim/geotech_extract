@@ -1,8 +1,31 @@
-"""Classify NZGD record locations against local LINZ shapefiles.
+"""Name the region, district, city and suburb of each record from the boundary files.
 
-Port of an earlier per-row `find_region` implementation, vectorized with a single spatial join instead of a per-row pool.
-A name is kept as the boundary file writes it. A point is joined to a boundary file
-in the file's own coordinate system, into which it is taken.
+:func:`classify_locations` places the point of each record (its latitude and
+longitude) in two boundary files of LINZ: the land districts, and the
+suburbs and localities. A name is kept as the boundary file writes it. A
+record outside every shape, or with no place, is named ``unclassified``
+(``UNCLASSIFIED``). A point is joined to a boundary file in the file's own
+coordinate system, into which it is taken, so that a point near a boundary
+is decided where the boundary is drawn.
+
+Where it sits in a run: in ``gex index``, ``record_index.build_record_index``
+reads each boundary file with :func:`read_boundaries`, and
+``build.update_sidecar`` calls :func:`classify_locations` for the records
+that have no place names yet.
+
+When you would change it: when another boundary file is used, or LINZ names
+the fields of its files otherwise. :func:`classify_locations` names the
+fields it reads.
+
+Be careful: a record that has place names in ``location_assignments.csv.gz``
+keeps them, so a change here names only the records classified after it.
+The names are stored: in the record index, in ``site_context.db`` and in the
+summary. ``tests/context/test_location.py`` pins the names as written and
+the join in the file's own system.
+
+The details follow. One spatial join for each file does here what the
+group's earlier code (its function find_region) did row by row, in a pool
+of processes.
 """
 
 from pathlib import Path
