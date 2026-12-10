@@ -77,9 +77,9 @@ def write_rows(
     -----
     A value written as it came, in a column of decimals or in a column
     named nowhere, is written as Python writes it with ``str``, whatever the
-    other rows hold: a date as ``2020-03-02 00:00:00`` (with its time of
-    day, also at midnight), and a ``numpy.float32`` as the shortest text
-    that gives it back (``0.1``).
+    other rows hold: a datetime as ``2020-03-02 00:00:00`` (with its time of
+    day, also at midnight), a ``datetime.date`` as ``2020-03-02``, and a
+    ``numpy.float32`` as the shortest text that gives it back (``0.1``).
     """
     frame = pd.DataFrame(list(rows), columns=pd.Index(columns), dtype=object)
     for column in whole_numbers:

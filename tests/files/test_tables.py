@@ -120,7 +120,9 @@ def test_a_column_of_whole_numbers_refuses_a_decimal_with_a_part_after_the_point
 
 LETS_PANDAS_WRITE = {
     "files/tables.py": "write_rows, which states the type of each column",
-    "context/record_index.py": "the record index, over the whole catalog",
+    "context/record_index.py": (
+        "the record index and the location assignments, over the whole catalog"
+    ),
     "summary.py": "the summary of a build, over the whole database",
     "pipeline.py": (
         "an empty file of location assignments, and the rows of chosen records"
