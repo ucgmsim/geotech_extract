@@ -1887,6 +1887,52 @@ def _owed_of_another_index(
     )
 
 
+def _owed_of_other_settings(
+    config: RunConfig, of_the_stages: Mapping[str, Mapping[str, Any]]
+) -> _Owed | None:
+    """Give what is owed for the stages run with other settings than now, if any.
+
+    The settings are named by their keys, never their values.
+
+    Parameters
+    ----------
+    config : RunConfig
+        The configuration now.
+    of_the_stages : Mapping[str, Mapping[str, Any]]
+        The statement of each stage that has one, by its kind.
+
+    Returns
+    -------
+    _Owed | None
+        What extracting those stages again cures; None if every stage was run
+        with the settings of the configuration now.
+    """
+    changed = {
+        kind: statements.changed_settings(
+            each["parameters"], _settings_of(config, kind), "parameters"
+        )
+        for kind, each in of_the_stages.items()
+    }
+    run_with_others = [kind for kind, names in changed.items() if names]
+    if not run_with_others:
+        return None
+    named = _stages_named(run_with_others)
+    were = "were" if len(run_with_others) > 1 else "was"
+    settings = ", ".join(sorted({name for each in changed.values() for name in each}))
+    return _Owed(
+        kinds=run_with_others,
+        before=(
+            f"{named} {were} run with other settings than those of the"
+            f" configuration now ({settings}): run `"
+        ),
+        after="` to extract with these, or set them back",
+        clause=(
+            f"{named}, run with other settings than those of the"
+            f" configuration now ({settings})"
+        ),
+    )
+
+
 def _made_together(
     workspace: Workspace, config: RunConfig, rasters: Mapping[str, Path]
 ) -> list[str]:
@@ -1947,33 +1993,9 @@ def _made_together(
     of_another_index = _owed_of_another_index(layout, of_the_index, of_the_stages)
     if of_another_index is not None:
         owed.append(of_another_index)
-    changed = {
-        kind: statements.changed_settings(
-            each["parameters"], _settings_of(config, kind), "parameters"
-        )
-        for kind, each in of_the_stages.items()
-    }
-    run_with_others = [kind for kind, names in changed.items() if names]
-    if run_with_others:
-        named = _stages_named(run_with_others)
-        were = "were" if len(run_with_others) > 1 else "was"
-        settings = ", ".join(
-            sorted({name for each in changed.values() for name in each})
-        )
-        owed.append(
-            _Owed(
-                kinds=run_with_others,
-                before=(
-                    f"{named} {were} run with other settings than those of the"
-                    f" configuration now ({settings}): run `"
-                ),
-                after="` to extract with these, or set them back",
-                clause=(
-                    f"{named}, run with other settings than those of the"
-                    f" configuration now ({settings})"
-                ),
-            )
-        )
+    of_other_settings = _owed_of_other_settings(config, of_the_stages)
+    if of_other_settings is not None:
+        owed.append(of_other_settings)
     if owed:
         command = _extract_command([kind for each in owed for kind in each.kinds])
         first, *others = owed
