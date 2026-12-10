@@ -760,10 +760,10 @@ def build_index(
     """
     layout = Layout(workspace)
     catalog = source_catalog(workspace, config)
-    boundaries = [
-        path_setting(config.context, key, f"context.{key}", workspace)
+    boundaries = {
+        key: path_setting(config.context, key, f"context.{key}", workspace)
         for key in _BOUNDARY_KEYS
-    ]
+    }
     models = _models_table(workspace, config, required=True)
     rasters = {
         key: path_setting(models, key, f"context.models.{key}", workspace)
@@ -780,8 +780,7 @@ def build_index(
     _require_inputs(
         {
             "source.investigation_catalog": catalog,
-            "context.district_boundaries": boundaries[0],
-            "context.suburb_boundaries": boundaries[1],
+            **{f"context.{key}": path for key, path in boundaries.items()},
             **{f"context.models.{key}": path for key, path in rasters.items()},
         }
     )
@@ -813,7 +812,7 @@ def build_index(
     begun = statements.begin_the_index(
         catalog,
         statements.syncs_of_the_catalog(workspace, config),
-        dict(zip(_BOUNDARY_KEYS, boundaries, strict=True)),
+        boundaries,
         rasters,
     )
     layout.record_index.parent.mkdir(parents=True, exist_ok=True)
@@ -826,8 +825,8 @@ def build_index(
         catalog,
         layout.location_assignments,
         layout.record_index,
-        boundaries[0],
-        boundaries[1],
+        boundaries["district_boundaries"],
+        boundaries["suburb_boundaries"],
         ModelRasters(**rasters),
     )
     statements.end_the_index(
