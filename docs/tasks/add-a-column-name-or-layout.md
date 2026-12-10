@@ -16,16 +16,18 @@
 
 **Where you work.** Work in a folder of your own, outside the folder of
 the repository, so that nothing you make on this page lands in the
-repository. The commands `gex` and python on this page are those of the
-environment where the package is installed. If you work from a clone of
-the repository, activate its environment once in your terminal:
+repository. A step that must run in the folder of the repository says so.
+The commands `gex` and python on this page are those of the environment
+where the package is installed. If you work from a clone of the
+repository, activate its environment in each new terminal:
 
 ```bash
 source /path/to/the/clone/.venv/bin/activate
 ```
 
-Then `gex` and python work in any folder, as this page writes them. A
-step that must run in the folder of the repository says so.
+In most shells your prompt then begins with (geotech-extract). Then `gex`
+and python are found in any folder, and `gex --version` prints the version
+of the package.
 
 A table of a sounding is read only if its header names a listed
 [column name combination](../glossary.md#column-name-combination): the

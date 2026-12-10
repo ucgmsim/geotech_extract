@@ -15,15 +15,18 @@
 the repository, so that nothing you make on this page lands in the
 repository. The commands `gex` and python on this page are those of the
 environment where the package is installed. If you work from a clone of
-the repository, activate its environment once in your terminal:
+the repository, activate its environment in each new terminal:
 
 ```bash
 source /path/to/the/clone/.venv/bin/activate
 ```
 
-Then `gex` and python work in any folder, as this page writes them. In
-each script, change the lines that begin with a name in capitals (such as
-`DATABASE`) to your workspace and your ids. The scripts open the
+In most shells your prompt then begins with (geotech-extract). Then `gex`
+and python are found in any folder, and `gex --version` prints the version
+of the package.
+
+In each script, change the lines that begin with a name in capitals (such
+as `DATABASE`) to your workspace and your ids. The scripts open the
 databases read-only, and change nothing.
 
 The examples use a copy of the practice workspace, built, named

@@ -43,9 +43,20 @@ it cannot find `gex`, run the package as a module of Python in place of
 uv run python -m geotech_extract --version
 ```
 
-The examples of the README write `gex` alone. To type `gex` alone too,
-first run `source .venv/bin/activate` in your shell, in the folder of the
-repository.
+The examples of the README and of the recipes write `gex` and python
+alone. To type them alone too, activate the environment of the clone in
+each new terminal. In the folder of the repository:
+
+```bash
+source .venv/bin/activate
+```
+
+From another folder, give its full path:
+`source /path/to/the/clone/.venv/bin/activate`. In most shells your prompt
+then begins with (geotech-extract). Then `gex` and python are found in
+any folder, and `gex --version` prints the version of the package. The
+rest of this page puts uv run before each command, in the folder of the
+repository: that works whether the environment is active or not.
 
 ## 2. Make the practice workspace
 
