@@ -642,7 +642,10 @@ class Registry:
                 continue
             given = by_id.get(number)
             # The same build gave the id to the same record, under another
-            # name: a rename keeps the id and the build that gave it.
+            # name: a rename keeps the id and the build that gave it. It is
+            # another name because, under the database's own name, the
+            # registry would know the reading as `known`, with this id, and
+            # that case was passed over above.
             same_giver = (
                 given is not None
                 and given.record == entry.record
