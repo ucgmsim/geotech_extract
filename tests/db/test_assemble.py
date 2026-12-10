@@ -316,6 +316,25 @@ def test_a_record_number_that_is_not_whole_is_refused_where_data_is_looked_for(
         assemble.records_with_data(workspace.inputs)
 
 
+def test_a_profile_without_all_its_readings_is_refused_with_what_to_run(
+    workspace: Workspace,
+) -> None:
+    """The report of velocity columns and the readings are then not of one run."""
+    path = workspace.inputs.velocity_columns
+    rows = pd.read_csv(path, dtype=str, keep_default_na=False)
+    rows.loc[0, "readings"] = "2"
+    rows.to_csv(path, index=False)
+
+    with pytest.raises(InputError) as refused:
+        workspace.build()
+
+    assert str(refused.value) == (
+        f"s.xlsx of record {SEISMIC}: 1 readings were found for a profile that"
+        " the report of velocity columns gives 2. The two files are not of one"
+        " run: run `gex extract --only velocity` again."
+    )
+
+
 def test_a_workspace_of_results_becomes_a_database(workspace: Workspace) -> None:
     summary = workspace.build()
 

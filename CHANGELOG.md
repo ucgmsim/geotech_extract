@@ -87,6 +87,9 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     hold a person's name or an address, so the warning names neither the
     path nor the name: where the words of the error give either, they say
     `the file`. The note in `pdf_pages.csv` is as before.
+  - The refusal of `gex build-db` of a velocity profile without all its
+    readings ends `The two files are not of one run: run gex extract --only
+    velocity again.`, as the same refusal of a dilatometer test does.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of
