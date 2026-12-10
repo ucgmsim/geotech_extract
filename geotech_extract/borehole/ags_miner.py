@@ -1177,7 +1177,6 @@ def process_borehole(
         desired_ispt_columns,
         investigation_id,
         diagnostics,
-        report,
     )
     soil_layers, density_layers = _geology(
         tables,
@@ -1576,7 +1575,6 @@ def _spt_table(
     desired_ispt_columns: list[str],
     investigation_id: str | None,
     diagnostics: LocaDiagnostics,
-    ags_file: Path,
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """Read the SPTs of the record's borehole.
 
@@ -1590,9 +1588,6 @@ def _spt_table(
         The borehole's InvestigationId.
     diagnostics : LocaDiagnostics
         The matching of the file's holes.
-    ags_file : Path
-        The path of the AGS file. It is not used: the warning that named it
-        names the record, since a file's name can hold a person's name.
 
     Returns
     -------
