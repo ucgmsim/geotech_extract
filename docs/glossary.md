@@ -160,20 +160,35 @@ Also written as: the table `retired_id`, with its `reason`.
 
 The build that begins a registry of ids. Every later build needs the
 registry of the build before it. The real data of NZGD has a registry
-already, under the sync's root. If it is missing there, it is lost: make
-it again with `gex restore-registry`, and do not begin a new one. The
-option that begins a new registry is `--first-build` of `gex build-db`. It
-is right only where no registry exists for the data yet, as in the
-practice workspace.
+already, under the sync's root.
+
+If that registry is missing, it is lost. Do not begin a new one. Make it
+again with `gex restore-registry`, in the workspace of the last build: the
+command reads that build's `databases/as_extracted.db`. If you work in a
+new workspace, first copy that file into its `databases/` folder. The
+database of an older build lacks the ids given since, and a build would
+give them a second time.
+
+Only where no registry exists for the data yet, as in the practice
+workspace, give `gex build-db` the option `--first-build`. It begins a new
+registry.
 
 ### mass retirement
 
 A build that would retire more than one in twenty of the ids of a kind.
 Such a build is refused, because so many tests gone at once can mean that
-the results of the extraction are not whole. Find the cause first, such as
-a stage that stopped or a wrong folder of files. Only if the tests are
-truly gone from the source is it right to let the build go on, with the
-option `--allow-mass-retirement` of `gex build-db`.
+the results of the extraction are incomplete. Find the cause first: a
+stage that stopped, a wrong folder of files, or a build of only part of
+the source. Only when you have checked that the tests are really gone from
+the source, give `gex build-db` the option `--allow-mass-retirement`. It
+lets the build go on, and retires those ids.
+
+A build of only part of the source (some types or records, or a test) must
+name a registry of its own, with `id_registry` under `[source]`. Every
+build in a workspace whose `[source]` sets `root` writes its ids into the
+shared registry under the root. There, a build of part of the source is
+refused, and `--allow-mass-retirement` would retire every other id of the
+source.
 
 ## Tests and readings
 
@@ -872,12 +887,14 @@ before anything is fetched or moved, so that a person can read `plan.tsv`
 and `report.txt`. Two examples: more files would go to the archive than
 `max_archived_files`; or a type in `types` has no record (often a typo).
 
-The option `--allow-large-plan` of `gex sync run` carries out the plan
-that the stopped run wrote: it fetches, archives and renames every file
-the plan names. It works only within 24 hours of the start of the run. It
-is right only after a person has read the plan and found every action
-right. It is never the first answer: first find out why the plan is large,
-and fix the configuration if it is wrong.
+When a run stops at a safeguard, first read `plan.tsv` and `report.txt`,
+and find out why the plan is large. If the configuration is wrong, fix it.
+Only when a person has found every action of the plan right, and within
+24 hours of the start of the run, give `gex sync run` the option
+`--allow-large-plan`. It takes the run up and makes the plan again from the
+same listing. If that plan is the same as the one you read, action for
+action, it carries it out: it fetches, archives and renames every file the
+plan names. If not, it writes the new plan and stops again.
 
 Also written as: `max_archived_files`, `max_records_gone` and
 `max_fetched_files` under `[source.sync]`.

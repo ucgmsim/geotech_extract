@@ -201,7 +201,10 @@ in its section [What curation decides](../README.md#what-curation-decides).
 | `gex combine --with-vs30` | `curated.db`, `site_context.db`, `vs30_estimates.db` | `databases/combined_with_vs30.db` | `geotech_extract/curate/combine.py::combine` |
 
 `gex restore-registry` makes the registry of ids again from the copy in
-`databases/as_extracted.db`, when the registry was lost. Code:
+`databases/as_extracted.db`, when the registry was lost. Run it in the
+workspace of the last build, or first copy that build's
+`databases/as_extracted.db` into the workspace: the database of an older
+build lacks the ids given since. Code:
 `geotech_extract/pipeline.py::restore_registry`.
 
 To read the databases from Python, use `geotech_extract/read.py`: start
@@ -224,7 +227,7 @@ section [Reading the databases](../README.md#reading-the-databases).
 | The record index | `results/record_index.csv.gz` | `gex index` | every later step |
 | The results | `results/` | `gex extract` | `gex build-db` |
 | The statements | `results/statements/` | `gex index`, `gex extract` | `gex extract`, `gex build-db` |
-| The as-extracted database | `databases/as_extracted.db` | `gex build-db` | `gex curate`, a person who checks a decision |
+| The as-extracted database | `databases/as_extracted.db` | `gex build-db` | `gex curate`, `gex restore-registry`, a person who checks a decision |
 | The site context | `databases/site_context.db` | `gex build-db` | the optional steps, a person |
 | The curated database | `databases/curated.db` | `gex curate` | a person, the optional steps |
 | The combined database | `databases/combined.db` | `gex combine` | a person |
