@@ -343,6 +343,24 @@ def test_a_file_on_one_side_is_named(
     )
 
 
+def test_a_record_whose_own_files_are_gone_but_not_its_rows_has_results_on_both_sides(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Records only in A have no results at all in B, also in an equal CSV file."""
+    before, after = _copies(practice_built, tmp_path)
+    for folder in ("cpt_trace", "failed_cpt_trace"):
+        (after / "results" / folder / "1.parquet").unlink()
+    sheets = pd.read_csv(after / "results" / "cpt_sheets.csv", dtype=str)
+    assert "1" in set(sheets["nzgd_id"])
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    lines = result.output.splitlines()
+    assert "  records whose results differ: 1" in lines
+    assert not any(line.startswith("  records only in A") for line in lines)
+
+
 def test_rows_of_one_record_in_a_report_are_named_by_record(
     practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
