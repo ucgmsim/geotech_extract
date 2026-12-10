@@ -334,7 +334,6 @@ def curate(
     }
     not_merged: list[dict] = []
     apart: list[dict] = []
-    conflicts: list[dict] = []
     compared: dict[str, dict[str, list]] = {CPT: {}, BOREHOLE: {}}
     connection = connect_read_only(as_extracted)
     try:
@@ -375,7 +374,6 @@ def curate(
         step = settings["near_identical"]["trace_resample_step_m"]
         values.record_wide(
             state,
-            conflicts,
             # Soundings alone: no sheet of values is weighed with one here.
             lambda traced: soundings.clusters(traced, readings, score_max, step, {}),
         )
@@ -392,7 +390,7 @@ def curate(
         report_dir / "borehole_readings_apart.csv": (boreholes.APART_COLUMNS, apart),
         report_dir / "value_conflicts.csv": (
             CONFLICT_COLUMNS,
-            values.standing_rows(state, [*state.conflicts, *conflicts]),
+            values.standing_rows(state, state.conflicts),
         ),
     }
     for kind, found in compared.items():

@@ -856,7 +856,6 @@ def fill_from(state: State, stands: Sheet, copy: Sheet) -> None:
 
 def record_wide(
     state: State,
-    conflicts: list[dict],
     copies: Callable[[Sequence[Sheet]], list[list[Sheet]]],
 ) -> None:
     """Give a sounding that lacks a value the one that copies of it agree on.
@@ -865,11 +864,9 @@ def record_wide(
     ----------
     state : State
         What each record and sheet holds; what a sheet is given is
-        recorded in it.
-    conflicts : list[dict]
-        Gains a row (:func:`conflict`) for each value that such sheets
-        state differently, so that nothing is filled: the record, the
-        column, the values and the sheets that state them.
+        recorded in it, and so is each value that such sheets state
+        differently, so that nothing is filled (``state.conflicts``): the
+        record, the column, the values and the sheets that state them.
     copies : Callable[[Sequence[Sheet]], list[list[Sheet]]]
         What puts the soundings of a record into clusters of copies of one
         sounding (:func:`geotech_extract.curate.soundings.clusters`).
@@ -905,7 +902,7 @@ def record_wide(
                 group, state.values_of, state.labels_of
             ).items():
                 if len({value for value, _ in chosen.candidates}) > 1:
-                    conflicts.append(
+                    state.conflicts.append(
                         conflict(
                             state,
                             record_id,

@@ -138,9 +138,10 @@ class State:
         For each borehole that stands: where each of its parts is taken
         from (:class:`geotech_extract.curate.boreholes.Parts`).
     conflicts : list[dict]
-        For each value that copies of a sounding state differently, where
-        one of them is kept: a row of ``value_conflicts.csv``
-        (:func:`geotech_extract.curate.values.conflict`).
+        For each value that copies of a sounding, or the sheets of a
+        record, state differently, with the one kept or none: a row of
+        ``value_conflicts.csv`` (:func:`geotech_extract.curate.values.conflict`),
+        in the order the passes made them.
     """
 
     def __init__(self, picture: Picture) -> None:
