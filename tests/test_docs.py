@@ -1127,8 +1127,22 @@ COLUMN_RECIPE = ROOT / "docs" / "tasks" / "add-a-column-name-or-layout.md"
 # A line of the table of reasons of the column recipe: the words of a reason,
 # then the function that gives it.
 _REASON_ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+\.py)::(\w+)` \|$", re.MULTILINE)
-# The files of the CPT stage whose code writes the reasons that it stores.
+# The files of the CPT stage whose code writes the reasons that it stores,
+# for a sheet, a file or a record that gave no trace.
 _REASON_FILES = ("tables.py", "trace.py", "grids.py", "record.py")
+# The other files of the CPT stage: they write no such reason. (The
+# supplemental files read the reason why a sounding ended, a stored value.)
+_FILES_WITHOUT_REASONS = (
+    "__init__.py",
+    "depth_scale.py",
+    "names.py",
+    "run.py",
+    "supplemental.py",
+    "supplemental_choice.py",
+    "supplemental_labels.py",
+    "supplemental_record.py",
+    "supplemental_words.py",
+)
 
 
 def _texts_named_in(function: ast.AST, module: object) -> list[str]:
@@ -1274,10 +1288,12 @@ def _ways_of_writing(
 
 
 def _reasons_written_in_the_cpt_stage() -> list[tuple[str, list[str]]]:
-    """Give each reason that the code of the CPT stage writes out, with where.
+    """Give each reason that the code of the CPT stage writes out, with its function.
 
-    A reason is taken where the code gives one: a category of a failure with
-    its words (``_NO_FILES``), the first value of ``NoTable``, the words of
+    The function is given by its whole path, as a line of the table gives it.
+    A reason is taken where the code gives one: a constant that holds a
+    category of a failure with its words (``_NO_FILES``), named by the
+    function that gives it, the first value of ``NoTable``, the words of
     ``NotReadError``, a value given as ``reason=``, and what a function marked
     to return a text returns. Each reason is given as the fixed parts of its
     text. A reason with no letter in its fixed parts, such as the words of an
@@ -1289,22 +1305,21 @@ def _reasons_written_in_the_cpt_stage() -> list[tuple[str, list[str]]]:
         path = ROOT / "geotech_extract" / "cpt" / file_name
         module = importlib.import_module(f"geotech_extract.cpt.{path.stem}")
         tree = ast.parse(path.read_text())
-        for node in tree.body:
-            if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Tuple)):
-                continue
-            items = [
-                item.value
-                for item in node.value.elts
-                if isinstance(item, ast.Constant) and isinstance(item.value, str)
-            ]
-            if len(items) == len(node.value.elts) == 2 and re.fullmatch(
-                r"[a-z_]+", str(items[0])
-            ):
-                where = f"{file_name}::{ast.unparse(node.targets[0])}"
-                found.append((where, [str(items[1])]))
         for function in ast.walk(tree):
             if not isinstance(function, ast.FunctionDef):
                 continue
+            where = f"{path.relative_to(ROOT).as_posix()}::{function.name}"
+            for name in ast.walk(function):
+                if not isinstance(name, ast.Name):
+                    continue
+                value = getattr(module, name.id, None)
+                if (
+                    isinstance(value, tuple)
+                    and len(value) == 2
+                    and all(isinstance(item, str) for item in value)
+                    and re.fullmatch(r"[a-z_]+", value[0])
+                ):
+                    found.append((where, [value[1]]))
             given: list[ast.expr] = []
             if _returns_text(function):
                 given += [
@@ -1324,7 +1339,7 @@ def _reasons_written_in_the_cpt_stage() -> list[tuple[str, list[str]]]:
             for expression in given:
                 for parts in _ways_of_writing(expression, function, module):
                     if any(re.search("[a-z]", part) for part in parts):
-                        found.append((f"{file_name}::{function.name}", parts))
+                        found.append((where, parts))
     return found
 
 
@@ -1345,7 +1360,32 @@ def test_the_table_of_reasons_of_the_column_recipe_holds_every_reason() -> None:
             if not any(words in part for words, _, _ in rows for part in parts)
         }
     )
-    assert not missing, "no line of the table of reasons for:\n" + "\n".join(missing)
+    assert not missing, (
+        "add a line | `<words of the reason>` | "
+        "`geotech_extract/cpt/<file>::<function>` | to the table of reasons in "
+        "docs/tasks/add-a-column-name-or-layout.md (section Where this page "
+        "ends) for:\n" + "\n".join(missing)
+    )
+
+
+def test_each_file_of_the_cpt_stage_is_looked_at_for_reasons() -> None:
+    """Each Python file of geotech_extract/cpt/ is named in one of two lists.
+
+    ``_REASON_FILES`` (the test above reads their reasons) or
+    ``_FILES_WITHOUT_REASONS``: so a new file is not passed over.
+    """
+    files = {path.name for path in (ROOT / "geotech_extract" / "cpt").glob("*.py")}
+    listed = set(_REASON_FILES) | set(_FILES_WITHOUT_REASONS)
+    assert files <= listed, (
+        f"put each of {sorted(files - listed)} in a list of tests/test_docs.py: "
+        "in _REASON_FILES if its code writes a reason why a sheet, a file or a "
+        "record gave no trace, else in _FILES_WITHOUT_REASONS"
+    )
+    assert listed <= files, (
+        f"take {sorted(listed - files)} out of _REASON_FILES or "
+        "_FILES_WITHOUT_REASONS in tests/test_docs.py: no such file is in "
+        "geotech_extract/cpt/"
+    )
 
 
 def test_changing_the_code_shows_excerpts_of_the_code() -> None:
