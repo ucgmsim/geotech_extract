@@ -1,11 +1,24 @@
-"""Say what the header cell of a CPT table names.
+"""Say what a cell of the header of a CPT table names: a quantity, a unit, or nothing.
 
 A column is taken for what its header says it is. A header cell names a
 quantity only if, with its unit taken off, it is exactly one of the names
 known for that quantity: a name is never looked for inside other words, so
 ``Friction ratio`` is not a sleeve friction and ``Resource`` not a cone
 resistance. The names are those of the combinations of names that stand
-together in the headers of source files.
+together in the headers of source files (``column_name_combinations`` of
+the settings).
+
+Where it sits in a run: ``tables.Rules.of`` makes the table of names with
+:func:`lexicon`, and ``tables.find_table`` reads each cell of a row that may
+be a header with :func:`read_cell`. The reader of the supplemental values
+uses the units of this file too.
+
+When you would change it: to teach the package a unit, in ``_UNITS``. A new
+name of a column does not go here: it goes into a combination of the
+settings (docs/tasks/add-a-column-name-or-layout.md).
+
+Be careful: a change here changes which columns the sheets are read from,
+and so the traces that are stored.
 """
 
 import re
@@ -15,11 +28,21 @@ from functools import lru_cache
 
 from geotech_extract.cells import compared
 
+# The two kinds of unit: a depth is a length, and the other quantities are
+# pressures.
 LENGTH = "length"
 PRESSURE = "pressure"
 
-# The units that are read, with the factor that brings a value to metres or
-# to megapascals. They are written here without spaces, "^" or "²".
+# The units that are read, each with its kind and the factor that brings a
+# value in it to metres or to megapascals. Each factor is the definition of
+# the unit (1 kgf/cm2 is 98.0665 kPa; 1 tsf, a short ton-force per square
+# foot, is 95.76 kPa).
+#
+# To add a unit: write it as _unit reads it, in lower case and without
+# spaces, "^" or "²" ("kN/m²" is "kn/m2"); give its kind, LENGTH or
+# PRESSURE, and its factor. If the notes of a trace should write it with
+# capitals, add it to _WRITTEN too. Then run the tests of tests/cpt. A header
+# that states the new unit is then read, so the traces of such sheets change.
 _UNITS: dict[str, tuple[str, float]] = {
     "m": (LENGTH, 1.0),
     "meter": (LENGTH, 1.0),
@@ -44,7 +67,8 @@ _UNITS: dict[str, tuple[str, float]] = {
     "tsf": (PRESSURE, 0.095760518),
     "psi": (PRESSURE, 0.006894757),
 }
-# How a unit is written in the notes of a trace, where it is not as read.
+# How a unit is written in the notes of a trace, where it is not as read. The
+# notes are stored, so a change here changes stored words.
 _WRITTEN = {
     "mpa": "MPa",
     "kpa": "kPa",
@@ -95,8 +119,11 @@ QUANTITIES = ("depth", "qc", "fs", "u")
 
 KIND_OF = {"depth": LENGTH, "qc": PRESSURE, "fs": PRESSURE, "u": PRESSURE}
 """Whether a quantity is a length or a pressure."""
+# What stands in one pair of round or square brackets: "(MPa)", "[m]".
 _BRACKETS = re.compile(r"[\[(]([^\[\]()]*)[\])]")
+# A unit written after "in" at the end of a cell: "Cone resistance in MPa".
 _IN_A_UNIT = re.compile(r"\bin\s+(\S+)\s*$")
+# The marks that may stand before or after a name or a unit, and are taken off.
 _EDGES = " :;,."
 
 Lexicon = Mapping[str, str]
@@ -132,7 +159,11 @@ class HeaderCell:
 
 
 def as_listed(name: str) -> str:
-    """Write a name as it is compared.
+    """Write a name of a column as it is compared.
+
+    It is not :func:`geotech_extract.cpt.supplemental_labels.as_listed`,
+    which writes a label of a supplemental value: that one keeps the
+    underscores and takes off a closing colon.
 
     Parameters
     ----------
@@ -149,7 +180,18 @@ def as_listed(name: str) -> str:
 
 
 def lexicon(combinations: Sequence[Sequence[str]]) -> Lexicon:
-    """Make the table of names from the combinations of the parameters.
+    """Make the table of names from the combinations of the settings.
+
+    Each name of each combination is written as :func:`as_listed` writes
+    it, and given the quantity of its place: depth, cone resistance, sleeve
+    friction, pore pressure. An empty name, the fourth of a combination
+    without a pore pressure, is passed over.
+
+    To add a name: do not change this function. Add a combination that
+    holds the name to ``column_name_combinations``, in
+    ``resources/defaults.toml`` or in a workspace's ``config.toml``, as
+    docs/tasks/add-a-column-name-or-layout.md shows. This function then
+    reads it.
 
     Parameters
     ----------
@@ -195,8 +237,8 @@ def _unit(text: str) -> tuple[str, str, float] | None:
         The unit without spaces, its kind and its factor; None if the text
         is not a unit that is read.
     """
-    # "²" written in UTF-8 and read a byte a character is "Â²" ("â²" in
-    # lower case).
+    # A file written in UTF-8 but read one byte at a time shows "²" as "Â²",
+    # which is "â²" in lower case.
     unit = text.replace(" ", "").replace("â²", "2").replace("²", "2").replace("^", "")
     unit = unit.strip(_EDGES + "()[]")
     known = _UNITS.get(unit)
@@ -220,7 +262,14 @@ def kind_of(unit: str | None) -> str | None:
 
 
 def read_cell(cell: object, names: Lexicon) -> HeaderCell:
-    """Say what a cell above a table names.
+    """Say what a cell above a table names: a quantity, a unit, or nothing.
+
+    The unit, a column number in brackets and a symbol in brackets are
+    taken off the cell. What is left must be exactly a name. A symbol in
+    brackets must be a name of the same quantity as the words. The unit must
+    be of the quantity's kind: a length for the depth, a pressure for the
+    others. Anything else in brackets makes the cell name nothing, because
+    it is not known what it says of the column.
 
     Parameters
     ----------
@@ -232,12 +281,7 @@ def read_cell(cell: object, names: Lexicon) -> HeaderCell:
     Returns
     -------
     HeaderCell
-        The quantity and the unit of the cell. The cell names a quantity
-        only if what is left of it, once its unit, a column number in
-        brackets and a symbol in brackets are taken off, is exactly a name;
-        a symbol in brackets must be of the same quantity as the words, and
-        the unit of the quantity's kind. Anything else in brackets makes the
-        cell name nothing: it is not known what it says of the column.
+        The quantity and the unit of the cell.
     """
     if not isinstance(cell, str):
         return HeaderCell(None, None, None, None, "")
@@ -260,7 +304,7 @@ def read_cell(cell: object, names: Lexicon) -> HeaderCell:
     stated = _IN_A_UNIT.search(rest)
     if stated is not None and (found := _unit(stated.group(1))) is not None:
         unit, rest = found, rest[: stated.start()]
-    # A bracket left over is a slip of the hand ("(m)    (", "MPa)").
+    # A bracket left over is a typing slip ("(m)    (", "MPa)").
     rest = " ".join(rest.split()).strip(_EDGES + "()[]")
     *before, last = rest.split(" ")
     if unit is None and (found := _unit(last)) is not None:

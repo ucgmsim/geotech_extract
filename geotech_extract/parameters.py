@@ -1,9 +1,23 @@
-"""Typed views of the algorithm parameters each part of the pipeline uses.
+"""Check the settings of each stage, and give them to the code of the stage.
 
-The parameters themselves live in ``RunConfig.parameters``: the packaged
-defaults with a workspace's overrides merged in. Each builder here checks one
-group of them and returns an object that is passed explicitly to the code
-that needs it, including to worker processes.
+The settings are the ``[parameters]`` tables of a workspace's
+configuration: the package's own values in ``resources/defaults.toml``,
+with the workspace's ``config.toml`` added over them
+(:mod:`geotech_extract.config` reads the two). Each function here checks one
+table, such as ``parameters.cpt``, refuses a value that makes no sense, and
+gives an object that the code of the stage reads. The pipeline
+(:mod:`geotech_extract.pipeline`) calls these functions before a stage
+begins. The objects hold only plain values, so that they can be sent to the
+worker processes: the copies of Python that extract records side by side.
+
+You change this file when you add a setting. A new setting of the CPT stage
+needs four changes: its key in ``_CPT_KEYS``, a field of ``CptParameters``,
+a value in ``resources/defaults.toml``, and a line in the README. Every key
+of ``_CPT_KEYS`` must have a value in ``defaults.toml``, and every key there
+must be in ``_CPT_KEYS``: else ``gex extract`` refuses to run. A setting of
+another stage needs the same four changes, with its own keys and class.
+
+Be careful: a new default changes what the next build stores.
 """
 
 import math
@@ -446,7 +460,10 @@ def cpt_parameters(parameters: Mapping[str, Any]) -> CptParameters:
         or a ratio is negative, a share is not from 0 to 1, the step of the
         depths of metres has its smaller limit not below its larger, the
         largest depth or the usual step is not above 0, or a share at which
-        a unit is in doubt is above the share that decides it.
+        a unit is in doubt is above the share that decides it. Also if
+        ``column_name_combinations`` is not a list of combinations of four
+        texts, or a combination has no name for the depth, the cone
+        resistance or the sleeve friction (:func:`_combinations`).
     """
     path = "parameters.cpt"
     table = _checked_table(parameters, "cpt", path, _CPT_KEYS)
