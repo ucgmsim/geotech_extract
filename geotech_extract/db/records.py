@@ -9,10 +9,10 @@ that does not say its offset from UTC stops the load.
 
 Where it sits in a run: ``gex build-db`` calls :func:`load` first of the
 loaders (``assemble.build``), and has the registry number the records. The
-other loaders find the ``record_id`` of each record in the
-:data:`RecordRefs` that it gives (:func:`record_of`). ``gex summary`` reads
-what the index says of a record here too (:func:`listed`,
-:func:`status_of`).
+other loaders, and ``site_context.build``, find the ``record_id`` of each
+record in the :data:`RecordRefs` that it gives (some through
+:func:`record_of`). ``gex summary`` reads what the index says of a record
+here too (:func:`listed`, :func:`status_of`).
 
 When you would change it: when the record index gains a column that
 ``record`` should hold, or the source writes a time, a day or a state in

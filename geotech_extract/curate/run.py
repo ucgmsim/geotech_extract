@@ -23,9 +23,9 @@ database and the reports are written under temporary names, and put in
 place together: all of them, or none (:func:`_written_together`). The
 functions that do this (``_written_together``, ``_put_in_place``,
 ``_keep_aside``) make sure that a run that fails leaves what was there
-before; ``tests/curate/test_run.py`` pins it. The columns of the reports,
-such as ``CONFLICT_COLUMNS``, are stored words: docs/tasks/trace-a-value.md
-and the README name them.
+before; ``tests/curate/test_run.py`` pins it. The columns of
+``value_conflicts.csv`` (``CONFLICT_COLUMNS``) are named in the README and
+in section 9 of docs/tasks/trace-a-value.md: change them together.
 
 The details follow. The passes, in their order:
 

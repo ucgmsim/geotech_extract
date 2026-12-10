@@ -7,9 +7,9 @@ and where it was refused (:func:`geotech_extract.borehole.counts.reconcile`),
 beside what its file writes.
 
 Where it sits in a run: ``gex build-db`` calls :func:`load` after the
-soundings (``assemble.build``), and gives what it returns (:class:`Loaded`)
-to ``findings.load_borehole``. It reads the stage's results with
-``results.read`` and has the registry number each reading.
+soundings (``assemble.build``); ``findings.load_borehole`` then takes the
+results and the ids that it returns (:class:`Loaded`). It reads the stage's
+results with ``results.read`` and has the registry number each reading.
 
 When you would change it: when the borehole stage writes a new part of a
 borehole. How the count of a test is reconciled is not decided here, but

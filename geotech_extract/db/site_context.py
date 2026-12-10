@@ -8,10 +8,11 @@ them, and for each model the raster file its values were sampled from.
 
 Where it sits in a run: ``gex build-db`` calls :func:`build` (through
 :func:`geotech_extract.pipeline.build_databases`) after ``assemble.build``,
-with the records that the as-extracted database holds. It reads the record
-index only: ``gex index`` sampled the values from the rasters, and here
-each raster is only hashed (``model.raster_sha256``). ``gex combine`` and
-``gex vs30`` read the database it makes.
+with the records that the as-extracted database holds. It takes the place
+names and the values from the record index: ``gex index`` sampled the
+values from the rasters, and here each raster is only hashed
+(``model.raster_sha256``). ``gex combine`` and ``gex vs30`` read the
+database it makes.
 
 When you would change it: when the record index gains a place name or a
 model; both are declared in ``db/shape.py`` (``PLACE_COLUMNS``,

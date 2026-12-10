@@ -14,10 +14,12 @@ test to the findings that fill its columns.
 
 Where it sits in a run: ``gex build-db`` calls :func:`load_cpt`, then
 :func:`load_borehole`, then :func:`load_dilatometer`, last of the loaders
-(``assemble.build``). Curation uses its rule again: ``curate/write.py``
-links a value that a sounding was given from another sheet by
-:func:`column_of` and :func:`is_the_value_of`, and ``curate/picture.py``
-finds the labels of a sheet's values with them.
+(``assemble.build``). Before a database is begun, ``db/assemble.py``
+refuses a file of dilatometer findings that lacks a column of
+``OF_A_DILATOMETER_FINDING``. Curation uses its rule again:
+``curate/write.py`` links a value that a sounding was given from another
+sheet by :func:`column_of` and :func:`is_the_value_of`, and
+``curate/picture.py`` finds the labels of a sheet's values with them.
 
 When you would change it: when a stage writes a new kind of finding, or a
 test gets a new column that a finding fills.

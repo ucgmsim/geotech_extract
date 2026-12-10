@@ -10,34 +10,41 @@ is used, in which each physical test stands once (``curated``), and its
 companion, which holds every reading of every file (``as extracted``).
 
 Where it sits in a run: nothing here runs by itself; other modules read
-it. :mod:`geotech_extract.db.schema` makes the tables from it. The loaders of
-``db/`` (``gex build-db``), curation, ``gex combine``, the Vs30 step,
-:mod:`geotech_extract.read` and :mod:`geotech_extract.summary` take the
-names of tables, columns and words from it. Some stages use its words in
+it. :mod:`geotech_extract.db.schema` makes the tables from it. The other
+modules of ``db/`` (``gex build-db``), curation, ``gex combine``, the Vs30
+step, :mod:`geotech_extract.read` and :mod:`geotech_extract.summary` take
+the names of tables, columns and words from it. Some stages use its words in
 their results too: the velocity and dilatometer stages write
 ``FILE_OF_THE_INVESTIGATION`` and ``AGS_FILE``, and the borehole stage
-reads the soil types of ``SOIL_TYPES`` and writes the words of a refusal
-(``borehole/counts.py``). ``gex build-db`` and ``gex index`` take the
-rasters of the models from ``MODELS``.
+reads the soil types of ``SOIL_TYPES``. ``borehole/counts.py`` gives the
+words of a refusal, which ``gex build-db`` stores (``db/boreholes.py``).
+``gex build-db`` and ``gex index`` take the rasters of the models from
+``MODELS``. ``parameters.py`` checks the soil unit weights of
+``[parameters.vs30]`` against ``SOIL_TYPES``.
 
 When you would change it: to add or change a table, a column, or a word of
 a closed set. Read docs/changing-the-code.md ("A table or a column of the
 databases") first.
 
 Be careful: the descriptions and meanings in this file look like comments,
-but they are data. Every description of a column is stored in the table
-``data_dictionary`` of every database, and every meaning of a word in the
-table ``vocabulary``. The description of a table is not stored in a
-database, but stands above its table in ``resources/schema.sql``. So a
-change of a column's description or of a word's meaning changes what every
-new database holds: it needs a CHANGELOG entry and the proof that AGENTS.md
-(rule 8) asks for. A change of a table or a column (a name, a
-type, one added or taken away) is also a new version of the shape: raise
-``SCHEMA_VERSION`` in :mod:`geotech_extract.db.schema`. The order of
-``TABLES`` is the order in which the tables are made, and the first ids of
-the kinds (``TESTS``, ``ID_RANGES``) are fixed: never change them.
-``tests/db/test_shape.py`` holds the rules of the names, the units and the
-descriptions.
+but they are data. The description of each column is stored in the table
+``data_dictionary`` of each database that has the column, and the meaning
+of each word in the table ``vocabulary``. The description of a table is not
+stored in a database, but stands above its table in
+``resources/schema.sql``. So a change of a column's description or of a
+word's meaning changes what the new databases hold: it needs a CHANGELOG
+entry and the proof that AGENTS.md (rule 8) asks for. A change of a table
+or a column (a name, a type, one added or taken away) is also a new version
+of the shape: raise ``SCHEMA_VERSION`` in :mod:`geotech_extract.db.schema`.
+The order of ``TABLES`` is the order in which the tables are made, and the
+first ids of the kinds (``TESTS``, ``ID_RANGES``) are fixed: never change
+them. ``tests/db/test_shape.py`` holds the rules of the names, the units
+and the descriptions.
+
+A new soil type in ``SOIL_TYPES`` needs its row under
+``[parameters.vs30.soil_unit_weights_kn_per_m3]`` in
+``resources/defaults.toml``, or no ``gex`` command starts: ``cli.py``
+checks the defaults when it is loaded (``parameters.vs30_parameters``).
 """
 
 from dataclasses import dataclass, replace

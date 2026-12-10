@@ -19,7 +19,8 @@ Be careful: an earlier build gave the ids of the profiles of a sheet by
 ``_OF_A_SHEET``, so those keys must stay as they are. A profile is carried
 across a rename by a SHA-256 of its readings (docs/methods/the-ids.md,
 rules 4 and 5). The tests of this file are in ``tests/db/test_records.py``;
-one of them holds that a profile of a sheet keeps its key.
+one of them holds that a profile of a sheet keeps its key and the digest
+of its readings.
 """
 
 import hashlib

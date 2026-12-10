@@ -30,7 +30,8 @@ fingerprint, and the ``folded_copies`` that show a pair, are stored in the
 ``evidence`` of ``merged_record`` and ``merged_test``.
 ``tests/curate/test_small_pieces.py``
 pins what :func:`compute_trace_hash` takes for equal: nothing and
-not-a-number are one, and a number is never equal to words.
+not-a-number are one, the count 12 is the number 12.0, and words are
+compared as written (``N=50+`` is not ``N=50``).
 """
 
 import hashlib

@@ -23,10 +23,11 @@ rule 3.
 
 Be careful: the likeness of each pair that matched (the keys that
 :func:`features` gives) is stored in the ``evidence`` of ``merged_record``
-and ``merged_test``, with the rule ``near-identical readings``. The report
-``reports/curation/near_identical_calibration_<kind>.csv`` gives the same
-keys as columns: ``run._LIKENESS`` must name each of them, or the report
-cannot be written.
+(rule ``near-identical readings``) and, for each sounding folded in the
+merge, of ``merged_test`` (rule ``same test in a merged record``). The
+report ``reports/curation/near_identical_calibration_<kind>.csv`` gives
+the same keys as columns: ``run._LIKENESS`` must name each of them, or the
+report cannot be written.
 """
 
 import datetime as dt

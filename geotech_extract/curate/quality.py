@@ -8,12 +8,12 @@ the channel is held empty and the sounding stands. This comes before every
 other pass, so that a flat trace is never the one that stands for a
 sounding nor compared with another.
 
-Where it sits in a run: ``run.curate`` calls :func:`check` before anything
-is read, and pass 1 of ``run._run_the_passes`` calls :func:`apply`. It finds
-the flat columns of every sounding with one query of ``as_extracted.db``
-(:func:`constant_columns`), and records its decisions in the state
-(``State.reject``, ``State.emptied``). The later passes read a channel held
-empty as empty (``picture.Readings``).
+Where it sits in a run: ``run.curate`` calls :func:`check` before the
+passes read the database, and pass 1 of ``run._run_the_passes`` calls
+:func:`apply`. It finds the flat columns of every sounding with one query
+of ``as_extracted.db`` (:func:`constant_columns`), and records its
+decisions in the state (``State.reject``, ``State.emptied``). The later
+passes read a channel held empty as empty (``picture.Readings``).
 
 When you would change it: to judge other columns, or with another least
 count of values, change the settings

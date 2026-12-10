@@ -18,16 +18,23 @@ that gave it by the rule of ``db/findings.py`` (``findings.column_of``,
 ``schema.shape_faults`` and :func:`_unresolved`.
 
 When you would change it: when curation makes a new kind of decision, or
-``db/shape.py`` gives ``borehole`` a new column. The columns of a borehole
-are named here one by one; those of the other tables are taken from the
-shape.
+``db/shape.py`` gives a new column to a table whose columns are named here.
+The columns of ``borehole``, of ``cpt_reading`` (``picture.TRACE_COLUMNS``),
+of ``value_source`` and of the tables of curation's decisions are named
+here one by one; the other tables are copied with the columns the shape
+declares.
 
 Be careful: the evidence of each decision is written as JSON with its keys
 in order (``_json``; ``tests/curate/test_write.py``). A finding stays under
 the record it was read under, also where that record was merged
 (docs/methods/curation.md, rule 9). The tables ``retired_id`` and
 ``id_registry`` are copied whole from ``as_extracted.db``, so that an id
-can be looked up in either database.
+can be looked up in either database. A column that the shape adds to a
+table named here one by one, and that is not added here, stays empty in
+``curated.db`` and nothing says so (one that may not be empty stops the
+write). ``tests/db/test_shape.py`` lists the columns of ``cpt_reading``, so
+a new one fails it, but no test compares them with
+``picture.TRACE_COLUMNS``.
 """
 
 import json

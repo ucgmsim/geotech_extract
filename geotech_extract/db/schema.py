@@ -15,21 +15,27 @@ Where it sits in a run: each command that makes a database makes it empty
 with :func:`create` (``gex build-db`` in ``assemble.build`` and
 ``site_context.build``, ``gex curate`` in ``curate/write.py``,
 ``gex combine``) or :func:`create_shaped` (``gex vs30``, and
-``gex combine --with-vs30``), writes it through
-:func:`open_new`, and checks it with :func:`shape_faults` before it takes
-its place. Each command that reads a database first checks what it is with
-:func:`require` or :func:`identity`: curation, ``gex combine``, the
-summary, the Vs30 step and :mod:`geotech_extract.read`.
+``gex combine --with-vs30``), writes it through :func:`open_new`, and
+checks it with :func:`shape_faults` before it takes its place. The modules
+of ``db/`` write their rows with :func:`insert_sql`. Each command that
+reads a database first checks what it is with :func:`require` or
+:func:`identity`: curation, ``gex combine``, the summary, the Vs30 step and
+:mod:`geotech_extract.read`. ``gex build-db`` and ``gex restore-registry``
+read only the copy of the registry in ``as_extracted.db``, without this
+check.
 
 When you would change it: when the shape changes the database itself (a
-table, a column, a word): raise ``SCHEMA_VERSION``, and read
-docs/changing-the-code.md ("A table or a column of the databases").
+table or a column: a name, a type, one added or taken away): raise
+``SCHEMA_VERSION``, and read docs/changing-the-code.md ("A table or a
+column of the databases").
 
 Be careful: ``tests/db/test_schema.py`` keeps ``resources/schema.sql``
 equal to :func:`statements`, joined by blank lines: write it again after a
 change of the shape. The same file holds that no statement uses a feature
 newer than ``WITHOUT ROWID``. A database of another ``SCHEMA_VERSION`` is
-refused by every reader, in the words of :func:`of_another_version`.
+refused by :func:`require` and by :mod:`geotech_extract.read`, in the words
+of :func:`of_another_version`; the file of the Vs30 estimates has a version
+of its own.
 """
 
 import json

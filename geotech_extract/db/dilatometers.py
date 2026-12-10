@@ -19,7 +19,8 @@ a test or of a reading.
 Be careful: a test is known by its record and its file, sheet, name and
 push, and carried across a rename by a SHA-256 of its readings
 (docs/methods/the-ids.md, rules 4 and 5). A change of either changes which
-id a test keeps; ``tests/db/test_dilatometers.py`` pins both.
+id a test keeps. ``tests/db/test_dilatometers.py`` holds that a test is
+known by these, and that a renamed test keeps its id by its readings.
 """
 
 import hashlib
