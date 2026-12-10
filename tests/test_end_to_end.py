@@ -1211,6 +1211,11 @@ def test_a_damaged_file_of_traces_is_refused_in_one_line(
         ("supplemental_findings", "not UTF-8 far in", "cpt"),
         ("velocity_columns", "not UTF-8 far in", "velocity"),
         ("velocity_measurements", "not UTF-8 far in", "velocity"),
+        # Each line names the stage that writes the file.
+        ("supplemental_values", "not UTF-8 far in", "cpt"),
+        ("spt_ags_groundwater", "not UTF-8 far in", "spt"),
+        ("dilatometer_tests", "not UTF-8 far in", "dilatometer"),
+        ("dilatometer_findings", "not UTF-8 far in", "dilatometer"),
     ],
 )
 def test_a_damaged_csv_file_of_a_stage_is_refused_in_one_line(
@@ -1241,6 +1246,24 @@ def test_a_damaged_csv_file_of_a_stage_is_refused_in_one_line(
         f"{_DAMAGED[how]} Run `gex extract --only {kind}` again."
     )
     assert not list(layout.as_extracted_db.parent.glob("*"))
+
+
+def test_a_folder_in_the_place_of_a_csv_file_of_a_stage_keeps_its_traceback(
+    workspace: Workspace,
+) -> None:
+    """An error of the disk is no damaged file: it keeps its traceback, which
+    shows where it happened (cli._STEP_FAILURES)."""
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+    layout.cpt_sheets.unlink()
+    layout.cpt_sheets.mkdir()
+
+    failed = runner.invoke(app, ["build-db", str(workspace.root), "--first-build"])
+
+    assert failed.exit_code == 1
+    assert isinstance(failed.exception, IsADirectoryError), failed.output
+    assert "Error:" not in failed.output
 
 
 _AGAIN_FROM_THE_CATALOG = (

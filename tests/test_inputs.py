@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from geotech_extract.inputs import InputError, columns_of, read_as_text
+from geotech_extract.inputs import (
+    InputError,
+    columns_of,
+    read_as_text,
+    refusing_a_damaged_file,
+)
 
 
 def _file(folder: Path, text: str) -> Path:
@@ -58,3 +63,33 @@ def test_a_record_number_that_is_not_whole_is_refused(tmp_path: Path) -> None:
     path = _file(tmp_path, "nzgd_id\n7\n7.5\n")
     with pytest.raises(ValueError, match="not a whole number: '7.5'"):
         read_as_text(path, ["nzgd_id"], "spt", whole=("nzgd_id",))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        # Of the disk: a folder in the place of the file, no leave to read it.
+        IsADirectoryError(21, "Is a directory"),
+        PermissionError(13, "Permission denied"),
+        # pyarrow's, with no errno, for a file of traces whose bytes were
+        # changed, not cut.
+        OSError("Couldn't deserialize thrift"),
+        # Of the code: in the reading's own arguments, or after it.
+        ValueError("a fault of the code"),
+        KeyError("nzgd_id"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_an_error_of_the_disk_or_of_the_code_keeps_its_traceback(
+    tmp_path: Path, error: Exception
+) -> None:
+    """Only the errors of a damaged file become one line. An OSError, a
+    ValueError or a KeyError, caught too, would word a full disk or a fault
+    of the code as a damaged file, and hide where it happened."""
+    with (
+        pytest.raises(type(error)) as raised,
+        refusing_a_damaged_file(tmp_path / "stage.csv", "Run it again."),
+    ):
+        raise error
+
+    assert raised.value is error
