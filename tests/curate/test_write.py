@@ -1,7 +1,9 @@
 """The curated database is written from the as-extracted rows and the decisions."""
 
+import ast
 import hashlib
 import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import pytest
 
 from geotech_extract.curate import write
 from geotech_extract.curate.boreholes import Parts
+from geotech_extract.curate.picture import TRACE_COLUMNS
 from geotech_extract.curate.state import Merged, State
 from geotech_extract.db import schema, shape
 from tests.curate.making import BUILD, DEPTHS, Extracted, trace
@@ -760,3 +763,57 @@ def test_the_standing_tests_of_a_kind_are_copied_under_their_record_now(
         f"select * from temp.standing_{kind} order by 1"
     ).fetchall() == [(own, stands), (moved, stands)]
     connection.close()
+
+
+def _named_one_by_one() -> dict[str, list[tuple[str, ...]]]:
+    """Find the tables that curate/write.py writes by names of its own.
+
+    Returns
+    -------
+    dict[str, list[tuple[str, ...]]]
+        For each table that a statement ``INSERT INTO <table> (<names>)`` of
+        the module names, the names of each such statement. A statement
+        whose names are made from a list (an f-string) is not among them.
+    """
+    tree = ast.parse(Path(write.__file__).read_text(encoding="utf-8"))
+    named: dict[str, list[tuple[str, ...]]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            for table, names in re.findall(
+                r"INSERT INTO (\w+) \(([^(){}]*)\)", node.value
+            ):
+                named.setdefault(table, []).append(
+                    tuple(name.strip() for name in names.split(","))
+                )
+    return named
+
+
+_LEFT_OUT_ON_PURPOSE: dict[str, tuple[str, ...]] = {}
+"""The columns of a table of the shape that curate/write.py leaves out of its
+own names on purpose, with the reason beside each. There are none: a column
+added here needs its reason."""
+
+
+def test_a_table_written_by_names_of_its_own_has_every_column_of_the_shape() -> None:
+    """A column added to such a table of the shape, and not to these names,
+    would stay empty in curated.db, and nothing would say so.
+
+    The readings of a sounding are copied by ``picture.TRACE_COLUMNS``; the
+    boreholes, the links of the values and the tables of the decisions by
+    names written in their statements. The other tables are copied by the
+    columns that the shape declares, and need no check.
+    """
+    named = _named_one_by_one()
+    named["cpt_reading"] = [("cpt_id", "reading_number", *TRACE_COLUMNS)]
+    curated = {table.name for table in shape.tables_of(shape.CURATED)}
+    of_the_shape = {table: names for table, names in named.items() if table in curated}
+
+    assert {"cpt_reading", "borehole", "value_source"} <= set(of_the_shape)
+    for table, statements in of_the_shape.items():
+        declared = [column.name for column in shape.table(table).columns]
+        for names in statements:
+            assert len(set(names)) == len(names), (table, names)
+            assert set(names) <= set(declared), (table, names)
+            assert tuple(sorted(set(declared) - set(names))) == (
+                _LEFT_OUT_ON_PURPOSE.get(table, ())
+            ), table
