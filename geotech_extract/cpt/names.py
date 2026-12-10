@@ -217,8 +217,9 @@ def lexicon(combinations: Sequence[Sequence[str]]) -> Lexicon:
     ------
     ValueError
         If a name is listed for two quantities. The message gives the two
-        names as the combinations write them, so that a search of the
-        settings for each, with its quotes, finds it.
+        names as the combinations write them, in double quotes, so that a
+        search of the settings for each, with its quotes, finds it; and the
+        name as compared, in single quotes.
         ``parameters.cpt_parameters`` calls this function when the settings
         are read, so that ``gex extract`` refuses such settings before it
         reads any record.
@@ -235,7 +236,7 @@ def lexicon(combinations: Sequence[Sequence[str]]) -> Lexicon:
                 message = (
                     f'"{written[name]}" is listed for the {_IN_WORDS[table[name]]} '
                     f'and "{listed}" for the {_IN_WORDS[quantity]}, and the package '
-                    f"compares both as {name!r}"
+                    f"compares both as '{name}'"
                 )
                 raise ValueError(message)
     return table

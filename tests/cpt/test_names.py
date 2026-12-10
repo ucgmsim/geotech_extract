@@ -187,6 +187,26 @@ def test_a_name_listed_for_two_quantities_is_refused_with_both_as_written() -> N
     )
 
 
+def test_a_name_with_an_apostrophe_is_refused_with_the_compared_name_in_single_quotes() -> (
+    None
+):
+    # The names as written stand in double quotes, so that a search of the
+    # settings finds them; the name as compared stands in single quotes, so
+    # that it is not taken for a third name to search for.
+    with pytest.raises(ValueError) as raised:
+        names.lexicon(
+            [
+                ["Driller's depth", "qc", "fs", ""],
+                ["depth", "qc", "DRILLER'S DEPTH", ""],
+            ]
+        )
+
+    assert str(raised.value) == (
+        '"Driller\'s depth" is listed for the depth and "DRILLER\'S DEPTH" for '
+        "the sleeve friction, and the package compares both as 'driller's depth'"
+    )
+
+
 def test_the_names_are_those_of_the_combinations() -> None:
     assert names.lexicon([["Depth", "Cone_Resistance", "fs", ""]]) == {
         "depth": "depth",
