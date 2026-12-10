@@ -58,7 +58,10 @@ the [glossary](../glossary.md).
 >   mean something else. If a step says that the registry is missing, it
 >   is lost: read [The registry of ids is missing](#the-registry-of-ids-is-missing).
 >   The option that begins a new registry is `--first-build`. It is only
->   for a registry that does not exist yet, as in the practice workspace.
+>   for a registry that was never made for these data, as in the practice
+>   workspace. Never give it only because a build said that no registry
+>   is there: the registry may be lost, or the configuration may name the
+>   wrong place.
 > - A build of only part of NZGD (some types, some records, a test) must
 >   have a registry of its own. Set it under `[source]` in that
 >   workspace's `config.toml` before its first build, for example

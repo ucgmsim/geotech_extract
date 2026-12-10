@@ -268,9 +268,11 @@ new workspace, first copy that file into its `databases/` folder. The
 database of an older build lacks the ids given since, and a build would
 give them a second time.
 
-Only where no registry exists for the data yet, as in the practice
+Only where no registry was ever made for the data, as in the practice
 workspace, give `gex build-db` the option `--first-build`. It begins a new
-registry.
+registry. Never give it only because a build said that no registry is
+there: the registry may be lost, or the configuration may name the wrong
+place.
 
 ### mass retirement
 

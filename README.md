@@ -63,8 +63,12 @@ gex summary my-workspace    # one row per record, as CSV
 ```
 
 `--first-build` is given once: for the first build that gives ids with the
-registry of ids that the configuration names, where there is no registry
-yet. That build begins it; see [Ids](#ids). The databases are described under
+registry of ids that the configuration names, where no registry was ever
+made for these data. That build begins it; see [Ids](#ids). Never give it
+only because a build said that no registry is there: the registry may be
+lost, or the configuration may name the wrong place (read [The registry of ids is
+missing](docs/tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing)).
+The databases are described under
 [The databases](#the-databases); people who used the earlier, single
 database will find what moved where in
 [docs/migrating-from-the-old-shape.md](docs/migrating-from-the-old-shape.md).
@@ -1991,7 +1995,9 @@ registry is written by the account that owns it.
 - The first build, which begins the registry, is told that it is the first:
   `gex build-db my-workspace --first-build`. Every later build needs the
   registry of the build before it and is refused without it, because it
-  would give every reading another id. Every build, a first one or not, is
+  would give every reading another id. Never give the option only because
+  a build said that no registry is there: the registry may be lost, or the
+  configuration may name the wrong place. Every build, a first one or not, is
   refused while the workspace's own `state/id_registry.db` is there and
   another registry is in use (under the root, or named): move the
   workspace's registry to the place in use if none is there and its ids are

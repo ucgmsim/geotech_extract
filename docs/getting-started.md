@@ -130,7 +130,9 @@ the same ids. This workspace has no registry of ids yet: its first build
 begins one, which is right here and never on the real data (see
 [Run a sync and a build](tasks/run-a-sync-and-a-build.md)). The option
 that begins a new registry is `--first-build`. Give it only for this
-first build. Never give it for the real data: read
+first build. Never give it for the real data, nor only because a build
+said that no registry is there: the registry may be lost, or the
+configuration may name the wrong place. Read
 [first build](glossary.md#first-build).
 
 ```bash

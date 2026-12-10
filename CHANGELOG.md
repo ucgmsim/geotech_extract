@@ -14,12 +14,15 @@ Changes that alter what the package produces or how it is used.
   Before, it said to move the registry away first, which no one may do by
   hand. The help of `--first-build` of `gex build-db`, and the refusal of a
   build with no registry, now say that the option is for the first build
-  that gives ids with the registry the configuration names (none is there
-  yet), not for "the first build ever": a build of part of NZGD with a
-  registry of its own takes it too. The progress bar of each stage of
-  `gex extract` begins with the name of its stage (`cpt`, `spt (AGS
-  files)`, `spt (PDF logs)`, `velocity`, `dilatometer`), so that the last
-  lines of a log say which stage is running. The refusal of a build where
+  that gives ids with the registry the configuration names (no registry
+  was ever made for these data), not for "the first build ever": a build
+  of part of NZGD with a registry of its own takes it too. The help adds:
+  never give it only because a build said that no registry is there, for
+  the registry may be lost, or the configuration may name the wrong place.
+  The progress bar of each stage of `gex extract` begins with the name of
+  its stage (`cpt`, `spt (AGS files)`, `spt (PDF logs)`, `velocity`,
+  `dilatometer`), so that the last lines of a log say which stage is
+  running. The refusal of a build where
   no registry of ids is (`no registry of ids is at <path>`) no longer says
   to put the registry of the last build there, which invites a copy of an
   older registry: unless the build is the first with that registry, it

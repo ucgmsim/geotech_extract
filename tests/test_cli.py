@@ -1325,6 +1325,20 @@ def test_the_help_of_allow_large_plan_names_every_safeguard() -> None:
         assert safeguard in words, safeguard
 
 
+def test_the_help_of_first_build_says_never_to_give_it_because_no_registry_is_there() -> (
+    None
+):
+    """A registry that is lost, or a wrong root, also leaves no registry there."""
+    words = _help("build-db")
+
+    assert "no registry was ever made for these data" in words
+    assert (
+        "Never give it only because a build said that no registry is there: the "
+        "registry may be lost, or the configuration may name the wrong place." in words
+    )
+    assert "no registry is there yet" not in words
+
+
 def test_the_help_of_gex_sync_says_what_a_run_does() -> None:
     words = _help("sync")
 
