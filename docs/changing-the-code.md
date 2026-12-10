@@ -65,7 +65,8 @@ uv run pytest tests/cpt -k unit                # those whose name holds the word
 ```
 
 To run one test, write two colons and its name after the file, as below.
-Every test, about 7,200 of them, takes several minutes. Run them all
+Every test, about 7,200 of them, takes from a few minutes to more than
+half an hour, by how fast and how busy the computer is. Run them all
 before each commit. While you work, run the file or the folder of the
 part you change: that takes seconds.
 
