@@ -360,11 +360,25 @@ def _run_the_passes(
         # on.
         score_max = settings["near_identical"]["trace_score_max"]
         step = settings["near_identical"]["trace_resample_step_m"]
-        values.record_wide(
-            state,
-            # Soundings alone: no sheet of values is weighed with one here.
-            lambda traced: soundings.clusters(traced, readings, score_max, step, {}),
-        )
+
+        def copies_of(traced: Sequence[picture.Sheet]) -> list[list[picture.Sheet]]:
+            """Put the soundings of a record into clusters of copies of one sounding.
+
+            Soundings alone: no sheet of values is weighed with one here.
+
+            Parameters
+            ----------
+            traced : Sequence[picture.Sheet]
+                The sheets of a record that gave a trace.
+
+            Returns
+            -------
+            list[list[picture.Sheet]]
+                The clusters (:func:`geotech_extract.curate.soundings.clusters`).
+            """
+            return soundings.clusters(traced, readings, score_max, step, {})
+
+        values.record_wide(state, copies_of)
         # Passes 8 and 9: each velocity profile and each dilatometer test is
         # kept once.
         profiles.consolidate(state)
