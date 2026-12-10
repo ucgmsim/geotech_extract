@@ -3,7 +3,28 @@
 The reader of the values beside a CPT trace
 (:mod:`geotech_extract.cpt.supplemental`) makes a :class:`Finding` of every
 value it finds; :func:`choose` gives one value of each kind for a record
-by a stated rule, and curation applies it as the stage does.
+by a stated rule, and curation applies it as the stage does. The rule ranks
+the findings (a measured level before a stated one, for example). Among
+those of the best rank it takes a file of the trace, then the value that
+most files agree on, then the first.
+
+Where it sits in a run: in the ``cpt`` stage,
+``supplemental_record.read_record`` calls :func:`choose` for each sheet and
+for the record as a whole. In ``gex curate``, ``curate/values.py`` (``among``
+and ``predrill_by_the_trace``) and ``curate/picture.py`` call it again, with
+the predrill depth ranked by the trace where there is one
+(``curate.predrill.rank_by``).
+
+When you would change it: to change how one value is chosen among the
+findings of a record. The rule is also written in the README and in
+docs/methods/curation.md: change them with it.
+
+Be careful: a change here changes the values of the sheets that
+``gex build-db`` stores and the values that curation chooses. It uses
+``_DECIMALS`` of ``supplemental.py`` and ``_number`` of
+``supplemental_words.py``. Curation imports this file, so it must not load
+the readers of files (``tests/db/test_layers.py`` lists what curation may
+import of the stage).
 """
 
 from collections import Counter

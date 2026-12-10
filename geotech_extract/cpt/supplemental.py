@@ -17,7 +17,11 @@ Where it sits in a run: ``supplemental_record.read_record`` calls
 :func:`read_sheet` for each sheet of a record's files, and writes the
 findings to ``results/supplemental_values/``. A "layout" here is where a
 value stands from its label: to its right, below it, or as the yes or no
-beside a reason.
+beside a reason. The ``dilatometer`` stage makes its findings with
+:class:`Finding`, writes them with :func:`finding_row`, and uses some of the
+notes of this file. Curation makes a :class:`Finding` again of each value in
+the database, to choose among them (``curate/values.py``,
+``curate/picture.py``).
 
 When you would change it: a new label does not go here. It goes into
 ``LABELS`` of ``supplemental_labels.py``, as the recipe
@@ -29,7 +33,11 @@ files since this file was split in commit 7c68993. This file uses twelve
 of ``supplemental_words.py``, and ``supplemental_choice.py`` uses
 ``_DECIMALS`` of this file and ``_number`` of ``supplemental_words.py``. A
 change to one of them changes those files too. The notes of the findings
-are stored words.
+are stored words, also those that ``dilatometer/setup.py`` takes from here
+(such as ``NEGATIVE_DEPTH``). Curation imports this file and
+``supplemental_choice.py`` (``tests/db/test_layers.py`` allows it), so
+neither may load the readers of files: ``grids.py`` is imported here only
+for the type hints.
 """
 
 import re

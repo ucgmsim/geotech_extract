@@ -10,15 +10,24 @@ the settings).
 
 Where it sits in a run: ``tables.Rules.of`` makes the table of names with
 :func:`lexicon`, and ``tables.find_table`` reads each cell of a row that may
-be a header with :func:`read_cell`. The reader of the supplemental values
-uses the units of this file too.
+be a header with :func:`read_cell`. ``grids.py`` reads the names above a
+logger's pairs with :func:`read_cell` too. ``parameters.py`` checks the
+combinations of the settings with :func:`lexicon` when it reads them, so
+that a name listed for two quantities is refused before any record is read.
+``trace.py``, ``depth_scale.py`` and the reader of the supplemental values
+use the units of this file, and write the note of a conversion with
+:func:`conversion_note`.
 
 When you would change it: to teach the package a unit, in ``_UNITS``. A new
 name of a column does not go here: it goes into a combination of the
 settings (docs/tasks/add-a-column-name-or-layout.md).
 
 Be careful: a change here changes which columns the sheets are read from,
-and so the traces that are stored.
+and so the traces that are stored. The notes of a conversion are stored
+words too, in the unit conversions of a trace and in the notes of findings.
+``parameters.py``, which both the stages and the database side load,
+imports this file: so this file imports only the standard library and
+``cells.py`` (``tests/db/test_layers.py`` says why).
 """
 
 import re

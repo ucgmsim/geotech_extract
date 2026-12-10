@@ -4,6 +4,12 @@ A cone records every centimetre or two as it is pushed, whatever the length
 of the sounding, so the step between the depths of a trace says in which unit
 they are written. The size of the depths does not: a count of centimetres to
 45 m reads like millimetres, and one to 0.9 m like metres.
+
+Where it sits in a run: ``trace._depths_in_metres`` calls :func:`depth_factor`
+with the limits of ``[parameters.cpt.depth_scale]`` in the settings.
+
+Be careful: the words of ``NOTES`` are stored, as the judged unit conversions
+of a trace.
 """
 
 import math

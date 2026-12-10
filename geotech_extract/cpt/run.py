@@ -3,7 +3,24 @@
 Reading a workbook or a text file into sheets is most of the work of the
 reader of the traces (:mod:`geotech_extract.cpt.record`) and of the reader of
 the values beside them (:mod:`geotech_extract.cpt.supplemental_record`): each
-file of a record is read once and its sheets given to both readers.
+file of a record is read once and its sheets given to both readers. The
+records are read in worker processes, one record a task, and what each gives
+is written in the order of the records.
+
+Where it sits in a run: ``gex extract`` (``pipeline.extract``) calls
+:func:`extract_cpt_soundings` for the ``cpt`` stage. It lists the CPT records
+(type ``SCP`` in the record index) with :func:`cpt_record_dirs`. For each
+record, :func:`record_soundings` calls ``record.process_one_record``, then
+``supplemental_record.ends_of_traces`` and ``supplemental_record.read_record``.
+This file writes ``results/cpt_sheets.csv``, and the files of
+``results/supplemental_values/`` through ``supplemental_record.writing_values``;
+``record.py`` writes the traces.
+
+When you would change it: to add a file of results to the stage. A new rule
+of reading goes into the readers, not here.
+
+Be careful: the two readers share the sheets of a file, so neither may
+change a sheet it is given (``tests/cpt/test_run.py`` checks it).
 """
 
 import csv

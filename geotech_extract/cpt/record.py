@@ -9,6 +9,29 @@ one. What became of each sheet goes to the report of the sheets: which rows
 were the header, which column was taken for which quantity and on what name,
 the units, where a trace of an AGS file is from, or why the sheet gave no
 trace.
+
+Where it sits in a run: in the ``cpt`` stage of ``gex extract``,
+``run.record_soundings`` calls :func:`process_one_record` for each record.
+For each sheet, ``_read_sheet`` calls
+``grids.in_the_units_its_values_bear_out``, then ``tables.find_table``, then
+``trace.read_trace``. The traces go to
+``results/cpt_trace/<NZGD id>.parquet``, and what gave no trace to
+``results/failed_cpt_trace/``. The rows of the report of the sheets go back
+to ``run.py``, which writes them to ``results/cpt_sheets.csv``.
+``supplemental_record.py`` lists the files of a record with
+:func:`record_files` too.
+
+When you would change it: to change which files of a record are read, and
+in which order (such as the rule for an AGS file), or what a row of the
+report of the sheets holds. A record whose files are known to be unusable is
+listed in ``known_special_cases`` of the settings, not here.
+
+Be careful: the reasons and notes of the report of the sheets, such as
+``_AGS_NOT_NEEDED`` and ``_NO_OTHER_FILE``, and the categories of
+``results/failed_cpt_trace/`` are stored words.
+``gex build-db`` reads each file of ``results/cpt_trace/`` as a whole trace,
+so the file takes its name only when it is whole
+(``tests/cpt/test_record.py`` checks it).
 """
 
 from collections.abc import Callable

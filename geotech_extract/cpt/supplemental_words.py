@@ -5,6 +5,16 @@ Pure functions of text, which the reader of the values beside a CPT trace
 a number with its unit, the depth that words state, a level, a collapse,
 the kind of level an origin names, and a label written with its value.
 
+Where it sits in a run: in the ``cpt`` stage, the reader of
+``supplemental.py`` calls these functions on the cells of each sheet. This
+file reads the words and labels of ``supplemental_labels.py``, and the units
+of ``names.py``.
+
+When you would change it: when a cell writes a number, a depth or a level
+in a form that is not read, as ``supplemental_unread.csv`` of
+``results/supplemental_values/`` shows. A new label or word goes into
+``supplemental_labels.py`` (docs/tasks/add-a-column-name-or-layout.md).
+
 Be careful: most names here begin with an underscore, but other files use
 them since ``supplemental.py`` was split in commit 7c68993.
 ``supplemental.py`` imports twelve of them, and ``supplemental_choice.py``

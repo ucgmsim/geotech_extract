@@ -1,7 +1,8 @@
 """Read the values beside the trace in the files of CPT records, and write them.
 
-Every sheet of every file of a CPT record is read
-(:mod:`geotech_extract.cpt.supplemental`). Four files are written: the
+Every sheet of every workbook and text file of a CPT record is read
+(:mod:`geotech_extract.cpt.supplemental`); an AGS file and the workbook of
+another kind of test are not. Four files are written: the
 values of each sheet, which the database takes; every finding; the values
 chosen for each record from the findings of all its files; and the cells
 that hold a word of the values and were not understood.
@@ -14,6 +15,24 @@ can hold another predrill depth than the record's, and gives each sounding
 of a record its own values.
 Nothing reads the file of the records afterwards; the values to use are
 those of the database, by sounding.
+
+Where it sits in a run: in the ``cpt`` stage, ``run.record_soundings`` calls
+:func:`ends_of_traces` on the rows of the report of the sheets, then
+:func:`read_record` with the sheets that the trace reader read.
+:func:`read_record` calls ``supplemental.read_sheet`` for each sheet and
+``supplemental_choice.choose``. ``run.extract_cpt_soundings`` opens the four
+files with :func:`writing_values` and writes each record in turn.
+``gex build-db`` reads the values of each sheet and the findings.
+
+When you would change it: to add a column or a file of the values. A new
+label goes into ``supplemental_labels.py``
+(docs/tasks/add-a-column-name-or-layout.md).
+
+Be careful: the columns (``VALUE_COLUMNS``, ``RECORD_COLUMNS``,
+``UNREAD_COLUMNS``) are those of stored files, and ``gex build-db`` reads
+the values of each sheet by their names. The values are read after the
+traces: the reader needs the depth at which each trace of a file ends, to
+refuse a level that is the depth of the test.
 """
 
 import contextlib
