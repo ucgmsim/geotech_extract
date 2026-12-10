@@ -230,7 +230,10 @@ def test_no_store_is_no_run_yet_and_nothing_is_made(tmp_path: Path) -> None:
     assert found["runs_since_last_done"] == 0
     assert found["configured_types"] == ["DMT", "RC", "SCP"]
     assert found["configured_not_in_last_done"] is None
-    assert found["data_folder"] == str(_layout(workspace, config).root)
+    # Paths are given whole, wherever the workspace was named from.
+    root = _layout(workspace, config).root
+    assert ".." in str(root)
+    assert found["data_folder"] == str(root.resolve())
 
 
 def test_a_run_done_is_done_with_the_types_beside_it(
@@ -248,7 +251,8 @@ def test_a_run_done_is_done_with_the_types_beside_it(
     assert (run["kind"], run["phase"], run["ended_as"]) == ("run", "done", "done")
     assert run["types"] == ["DMT", "RC", "SCP"]
     assert run["stopped_by"] is run["take_up_until"] is None
-    folder = layout.run_dir(run["name"])
+    folder = layout.run_dir(run["name"]).resolve()
+    assert found["data_folder"] == str(layout.root.resolve())
     assert run["report"] == str(folder / "report.txt")
     assert run["plan"] == str(folder / "plan.tsv")
     assert run["log"] == str(folder / "run.log")
@@ -449,6 +453,24 @@ def test_a_command_that_takes_the_lock_while_the_store_is_read_is_working(
     assert found["held_by"][0].startswith("gex sync run (process ")
     assert found["run"]["name"] is None
     assert _keys(found) == list(KEYS)
+
+
+def test_a_first_run_that_holds_the_lock_before_it_made_the_store_is_working(
+    tmp_path: Path,
+) -> None:
+    workspace, config = states.make_workspace(tmp_path, states.TYPES)
+    layout = _layout(workspace, config)
+    layout.state.mkdir(parents=True)
+
+    with hold(layout.lock, shared=False, holder="gex sync run"):
+        found = _read(workspace, config)
+
+    assert (found["state"], found["next_action"]) == ("working", "wait")
+    assert not layout.store.exists()
+
+
+def test_the_keys_of_the_json_are_those_the_module_names() -> None:
+    assert status.KEYS == KEYS
 
 
 def test_a_run_at_its_plan_24_hours_old_is_ended_by_the_next_run(
@@ -1027,7 +1049,7 @@ def test_the_readme_lists_every_key_of_the_json() -> None:
     section = text[start : end.start()]
     listed = re.findall(r"^\| `([\w.]+)` \|", section, flags=re.MULTILINE)
 
-    assert listed == list(KEYS)
+    assert listed == list(status.KEYS)
     for state in status.STATES:
         assert f"`{state}`" in section, state
     for action in status.NEXT_ACTIONS:

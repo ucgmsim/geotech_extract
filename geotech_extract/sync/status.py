@@ -69,6 +69,50 @@ NEXT_ACTIONS = (
 )
 """What the next ``gex sync run`` does: the values of the key ``next_action``."""
 
+KEYS = (
+    "format",
+    "data_folder",
+    "state",
+    "needs_a_person",
+    "working_now",
+    "held_by",
+    "next_action",
+    "next",
+    "run",
+    "run.name",
+    "run.kind",
+    "run.phase",
+    "run.started_at",
+    "run.ended_at",
+    "run.ended_as",
+    "run.note",
+    "run.types",
+    "run.stopped_by",
+    "run.stop_words",
+    "run.stopped_at",
+    "run.take_up_until",
+    "run.report",
+    "run.plan",
+    "run.log",
+    "run.listed_of_type",
+    "runs_since_last_done",
+    "configured_types",
+    "last_done",
+    "last_done.name",
+    "last_done.ended_at",
+    "last_done.types",
+    "last_done.listed_of_type",
+    "configured_not_in_last_done",
+    "in_last_done_not_configured",
+    "unfinished_verify",
+    "unfinished_verify.name",
+    "unfinished_verify.started_at",
+    "unfinished_verify.types",
+)
+"""Every key of the JSON, in its order; a key of an object inside it comes
+after a dot (``run.name``). :func:`read_status` gives them all, in every
+state, and the README's table lists them."""
+
 # Each stop is classified by the name of its class, as ``common.note_stop``
 # stores it in the run's event ``in phase <phase>, <Class>[: <words>]``.
 # The test ``test_every_stop_the_sync_defines_is_classified_once`` fails
@@ -188,14 +232,15 @@ def read_status(
     layout = source_layout(workspace, config)
     configured = sorted(set(configured_types(config)))
     status = _blank(layout, configured)
+    # The lock first: a first run holds it before it has made the store.
+    holders = held_alone(layout.lock)
+    if holders is not None:
+        return _working(_blank(layout, configured), holders)
     if not layout.store.is_file():
         status["state"] = "no_run_yet"
         status["runs_since_last_done"] = 0
         _set_next(status, "begin_a_new_run", needs_a_person=False)
         return status
-    holders = held_alone(layout.lock)
-    if holders is not None:
-        return _working(_blank(layout, configured), holders)
     try:
         with contextlib.closing(_open_store(layout.store)) as store:
             adoption = _read_store(store, layout, status)
@@ -252,7 +297,7 @@ def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
     """
     return {
         "format": FORMAT,
-        "data_folder": str(layout.root),
+        "data_folder": str(layout.root.resolve()),
         "state": None,
         "needs_a_person": None,
         "working_now": False,
@@ -321,7 +366,8 @@ def _open_store(path: Path) -> sqlite3.Connection:
     uri = read_only_uri(path)
     if not _left_by_a_command_cut_off(path):
         uri += "&immutable=1"
-    return sqlite3.connect(uri, uri=True, timeout=2.0)
+    # timeout=0: a store that is busy is not waited for.
+    return sqlite3.connect(uri, uri=True, timeout=0)
 
 
 def _left_by_a_command_cut_off(path: Path) -> bool:
@@ -582,15 +628,15 @@ def _fill_run(
         shown["stopped_by"], shown["stop_words"], shown["stopped_at"] = stop
     if not ended and run["phase"] not in model.CARRYING_OUT_PHASES:
         as_begun = model.Run(
-            run["run_id"],
-            run["kind"],
-            run["name"],
-            run["phase"],
-            run["started_at"],
-            run["types"],
+            run_id=run["run_id"],
+            kind=run["kind"],
+            name=run["name"],
+            phase=run["phase"],
+            started_at=run["started_at"],
+            types=run["types"],
         )
         shown["take_up_until"] = take_up.deadline(as_begun)
-    folder = layout.run_dir(run["name"])
+    folder = layout.run_dir(run["name"]).resolve()
     for key, file in (
         ("report", common.REPORT_FILE),
         ("plan", common.PLAN_FILE),
@@ -797,7 +843,8 @@ def _next_for_unfinished(
 
     It is the rule of ``take_up.current_run``: from its fetch on, a run is
     taken up whatever its age and its types; before it, only if it began
-    less than 24 hours before ``now`` and keeps the configured types.
+    less than ``take_up.HOURS`` (24) hours before ``now`` and keeps the
+    configured types.
 
     Parameters
     ----------
@@ -862,15 +909,15 @@ def _set_next(
     elif action == "take_it_up":
         words = (
             f"the next {command} takes run {run['name']} up at its phase"
-            f" {run['phase']}, if it is given before {run['take_up_until']} (24"
-            " hours after the run began) and the configured types stay as they"
-            " are; else it ends the run and begins a new one"
+            f" {run['phase']}, if it is given before {run['take_up_until']}"
+            f" ({take_up.HOURS} hours after the run began) and the configured"
+            " types stay as they are; else it ends the run and begins a new one"
         )
     else:
         if run["types"] != status["configured_types"]:
             why = "it kept other types than those configured now"
         else:
-            why = "it began 24 hours ago or more"
+            why = f"it began {take_up.HOURS} hours ago or more"
         words = (
             f"the next {command} ends run {run['name']} ({why}) and begins a new"
             " run, which lists NZGD from the start"

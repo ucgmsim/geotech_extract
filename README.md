@@ -1221,9 +1221,9 @@ give it, and it does not refuse a folder another account owns, as the other
 alone, it says so at once, naming the command, and does not read the store,
 which that command is writing. One case it cannot read: a command cut off
 in the middle of a write (a kill, a power cut) can leave changes in a log
-beside the store (`state/sync.sqlite-wal`) that SQLite reads only by
+beside the store (`sync.sqlite-wal`, in `state/`) that SQLite reads only by
 writing in `state/`. Where the caller may write there, SQLite brings its
-index of the log, `state/sync.sqlite-shm`, up to date, as any reader of
+index of the log, `sync.sqlite-shm`, up to date, as any reader of
 the store does, and leaves the store and the log as they are; where the
 caller may not, status is refused in one line that names the folder's
 owner, and the next `gex sync run`, run by that owner, takes the log in.
