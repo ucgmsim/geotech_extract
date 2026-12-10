@@ -88,9 +88,6 @@ KINDS_IN_ORDER = ("cpt", "spt", "velocity", "dilatometer", "statements", "index"
 """The kinds, in the order of their lines in the report: each kind of
 ``KIND_OF`` once, then ``other``."""
 
-_BLOCK = 1024 * 1024
-"""How many bytes of a decompressed file are compared at a time."""
-
 
 class CompareError(RuntimeError):
     """Two folders that cannot be compared. The words say why."""
@@ -657,30 +654,21 @@ def _same_bytes(path_a: Path, path_b: Path) -> bool:
     """
     if not path_a.name.endswith(".gz"):
         return filecmp.cmp(path_a, path_b, shallow=False)
-    with gzip.open(path_a, "rb") as file_a, gzip.open(path_b, "rb") as file_b:
-        while True:
-            block_a = _decompressed_block(file_a, path_a)
-            block_b = _decompressed_block(file_b, path_b)
-            if block_a != block_b:
-                return False
-            if not block_a:
-                return True
+    return _decompressed(path_a) == _decompressed(path_b)
 
 
-def _decompressed_block(file: gzip.GzipFile, path: Path) -> bytes:
-    """Read the next block of a gzip file, decompressed.
+def _decompressed(path: Path) -> bytes:
+    """Give the bytes of a gzip file, decompressed. A file of the results is small.
 
     Parameters
     ----------
-    file : gzip.GzipFile
-        The file, open.
     path : Path
-        Its path, for the words of an error.
+        The file.
 
     Returns
     -------
     bytes
-        Up to ``_BLOCK`` bytes; none at the end of the file.
+        What it holds.
 
     Raises
     ------
@@ -688,7 +676,7 @@ def _decompressed_block(file: gzip.GzipFile, path: Path) -> bytes:
         If the file is not a whole gzip file.
     """
     try:
-        return file.read(_BLOCK)
+        return gzip.decompress(path.read_bytes())
     except (gzip.BadGzipFile, EOFError, zlib.error) as error:
         # Not the words of the error: they can quote the first bytes of the file.
         raise CompareError(f"{path} is not a whole gzip file") from error
