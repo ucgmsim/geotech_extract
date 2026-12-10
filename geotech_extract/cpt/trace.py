@@ -5,6 +5,19 @@ A unit that the header states is applied. Relations that hold for any soil
 then say whether the values are in the unit they are taken to be in: the
 step between the depths, the size of the cone resistance, the friction ratio
 and the pore pressure a water column can give.
+
+Where it sits in a run: ``record._read_sheet`` calls :func:`read_trace` with
+the table that ``tables.find_table`` found in a sheet. The trace it gives is
+stored in ``results/cpt_trace/``, and what it judged and noted goes to the
+report of the sheets.
+
+When you would change it: when a sheet gives a table, but its trace is
+wrong or refused (a placeholder that is not known, a unit judged wrongly).
+
+Be careful: the thresholds of the judgements are settings, in
+``resources/defaults.toml`` (``depth_scale``, ``unit_judgement`` and the
+placeholders), not constants of this file. Any change here changes stored
+traces and stored words: compare the results before and after.
 """
 
 import math
@@ -31,16 +44,23 @@ PORE_PRESSURE_AS_THE_FRICTION = (
     "kilopascals: the pore pressure is taken to be in kilopascals too"
 )
 
-# A depth this little below zero is the surface.
+# A depth this little below zero is the surface. It is in the unit of the
+# sheet, before any conversion: the depths are compared with it as written.
+# Set by hand in commit 12dd4fd; no study is recorded.
 _A_HAIR = 0.005
 # The parts of a table are soundings of their own if, put in order of depth
 # together, more than this share of the rows stand at a depth that another
 # part had. Of at most this many such soundings the longest is taken; a
-# table of more is not read.
+# table of more is not read. Set by hand in commit 6851766. Commit 5221da0
+# refused a table of more than five parts again, after records 5447, 24174
+# and 22456 had each stored two soundings as one. No study of the values is
+# recorded.
 _MOST_DEPTHS_MET_AGAIN = 0.1
 _MOST_SOUNDINGS_IN_A_TABLE = 5
 # Depths that are met by more rows than this each, on average, have been
-# rounded: a sounding logged by time has two to four rows a depth.
+# rounded: a sounding logged by time has two to four rows a depth. Set by
+# hand in commit 12dd4fd, against AGS files whose depths were divided by 100;
+# no study is recorded.
 _MOST_ROWS_A_DEPTH = 6
 
 _MEASURED = ("qc", "fs", "u")
@@ -48,7 +68,9 @@ _MEASURED = ("qc", "fs", "u")
 # of megapascals. Written as they are in a column whose header states another
 # unit, they are readings: -7.752 kPa is a pore pressure, also where a user
 # lists one again. Every other value of the list, and any other a user adds, is
-# a placeholder as written in every column.
+# a placeholder as written in every column. The list is
+# known_missing_value_placeholders in resources/defaults.toml: a value added
+# there that is a placeholder only in megapascals must be added here too.
 _PLACEHOLDERS_OF_MEGAPASCALS = frozenset({-9.999, -8.888, -7.7777, -7.777, -7.752})
 _WORDS = {"qc": "cone resistance", "fs": "sleeve friction"}
 _ALL_WORDS = {**_WORDS, "u": "pore pressure"}
@@ -86,7 +108,10 @@ class Trace:
 
 
 def with_single_precision(values: Iterable[float]) -> set[float]:
-    """Give values with the single-precision form of each.
+    """Give each value together with its 32-bit form.
+
+    Some workbooks keep their numbers in 32 bits, so that a placeholder
+    must also be matched in that form.
 
     Parameters
     ----------
@@ -124,6 +149,10 @@ def _scaled(values: Any, factor: float) -> Any:
         multiplication does not.
     """
     inverse = 1.0 / factor
+    # rel_tol is tight: it allows for the rounding error of the division
+    # 1.0 / factor only. So the inverse of 0.001 is taken as 1000, and that
+    # of 0.3048 (feet) is not a whole number. Set by hand in commit 6851766;
+    # no study is recorded.
     if inverse > 1.0 and math.isclose(inverse, round(inverse), rel_tol=1e-12):
         return values / round(inverse)
     return values * factor
@@ -479,7 +508,20 @@ def read_trace(
     parameters: CptParameters,
     of_an_ags_file: bool = False,
 ) -> Trace | str:
-    """Make the trace of a table.
+    """Make the trace of a table: its readings in metres and megapascals.
+
+    A value that is a placeholder becomes empty:
+
+    - A value is matched with the placeholders as written. A pressure is
+      matched again once the unit its header states is applied.
+    - In a column whose header states a unit other than MPa, the
+      placeholders that are placeholders only as numbers of MPa are not
+      matched as written.
+    - Each placeholder is matched also in its 32-bit form, as a workbook
+      that keeps its numbers in 32 bits writes it.
+    - On a row whose cone resistance is a placeholder, a sleeve friction or
+      a pore pressure of the size of a placeholder, or of its thousandth, is
+      a placeholder too.
 
     Parameters
     ----------
@@ -488,17 +530,9 @@ def read_trace(
     table : Table
         The table of the sounding found in it.
     parameters : CptParameters
-        The parameters; their placeholders for a missing value, their fewest
-        numbers a column must hold and their thresholds for judging the
-        depth scale and the units of the pressures are used. A value is
-        matched with the placeholders as written, and a pressure again once
-        the unit its header states is applied; in a column whose header
-        states a unit other than MPa, the placeholders that are so only as
-        numbers of MPa are not matched as written. Each placeholder is
-        matched also in its single-precision form, as a workbook that keeps
-        its numbers in 32 bits writes it. On a row whose cone resistance is
-        a placeholder, a sleeve friction or a pore pressure of the size of a
-        placeholder or of its thousandth is one too.
+        The settings of the stage. These are used: the placeholders of a
+        missing value, the fewest numbers a column must hold, and the
+        thresholds that judge the unit of the depths and of the pressures.
     of_an_ags_file : bool, optional
         Whether the table is of an AGS file, whose rows of units alone say
         the units of its columns (see :func:`_in_megapascals`).
@@ -514,6 +548,8 @@ def read_trace(
     of_megapascals = with_single_precision(_PLACEHOLDERS_OF_MEGAPASCALS)
 
     def as_written(quantity: str) -> set[float]:
+        # The placeholders matched as written in a column. It reads table,
+        # placeholders and of_megapascals from read_trace.
         column = table.columns.get(quantity)
         if (
             quantity in _MEASURED
@@ -526,6 +562,8 @@ def read_trace(
     written_placeholders = {quantity: as_written(quantity) for quantity in COLUMN_OF}
 
     def value(row: int, quantity: str) -> float:
+        # The number of a cell, or NaN where it is empty or a placeholder.
+        # It reads grid, table and written_placeholders from read_trace.
         column = table.columns.get(quantity)
         if column is None:
             return math.nan
@@ -545,6 +583,8 @@ def read_trace(
     }
 
     def a_placeholder_of_the_cone(row: int) -> bool:
+        # Whether the cone resistance of a row is a placeholder. It reads
+        # grid, table, written_placeholders and placeholders from read_trace.
         column = table.columns["qc"]
         read = number(cell_at(grid[row], column.index))
         if read is None:
