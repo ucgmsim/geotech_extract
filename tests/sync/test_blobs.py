@@ -572,6 +572,21 @@ def test_a_206_of_another_etag_begins_again_from_nothing(part: Path) -> None:
     assert time.sleeps == [2]
 
 
+def test_a_206_of_another_etag_is_not_read(part: Path) -> None:
+    # Its body breaks off at once. Read, it would be a failure and a wait;
+    # not read, all of the blob is asked for again at once.
+    time, files = _made()
+    files.cut(1, CUT)
+    files.answer(2, 206, _another('"0x8DDOTHER1"', CUT, b"x"), b"x")
+    files.cut(2, 0)
+
+    make_blobs(files, time).download(_link(files), part, ABOUT, never)
+
+    assert part.read_bytes() == CONTENT
+    assert time.sleeps == [2]
+    assert _asked(files)[2] == ("GET", {})
+
+
 def _changing_412(files: FakeBlobs, time: FakeTime) -> Blobs:
     """Each body broken off; the blob put again during each wait."""
     for n in range(1, 10):
