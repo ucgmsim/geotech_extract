@@ -44,10 +44,11 @@ The words of this module:
 - A *cluster* is the sheets of one record that hold one sounding: the
   soundings whose traces match, directly or through others, and the sheets of
   values weighed with one of them
-  (:func:`geotech_extract.curate.ties.weighed_with`). Sheets of values weighed
-  with no sounding are a cluster of their own. Curation folds into the
-  sounding that stands the copies that match it and lie within its depths; a
-  copy that reaches deeper stays a sounding.
+  (:func:`geotech_extract.curate.ties.weighed_with`). The sheets of values of
+  one file that are weighed with no sounding are a cluster of their own.
+  Curation folds into the sounding that stands the copies that match it and
+  lie within its depths; a copy that reaches above or below it stays a
+  sounding.
 
 Be careful: the words that say why a value was kept are stored. They are
 the constants ``BY_THE_TRACE``, ``OF_THE_TRACE``, ``OF_MOST_SHEETS``,
@@ -182,9 +183,9 @@ sounding's trace contradicts (:func:`geotech_extract.curate.predrill.contradicti
 # choice that kept the value (after its rank: ``_BY_RANK`` gives the words for
 # the rank).
 # KEPT_BY_THE_SOUNDING is the reason where a sounding keeps its own value
-# over a copy's (fill_from, standing_rows). NOT_GIVEN is the reason where sheets disagree in
-# record_wide, so that no sheet is given the value. These words are stored:
-# do not change them without a CHANGELOG entry.
+# over a copy's (fill_from, standing_rows). NOT_GIVEN is the reason where
+# sheets disagree in record_wide, so that no sheet is given the value. These
+# words are stored: do not change them without a CHANGELOG entry.
 OF_THE_TRACE = "the sheet of the trace"
 OF_MOST_SHEETS = "the value most sheets state"
 THE_FIRST = "the first sheet in the order of the source"

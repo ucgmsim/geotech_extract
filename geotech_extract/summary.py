@@ -11,11 +11,13 @@ data of has a row that says so.
 ``reports/record_summary.csv``. It reads the curated database through
 :mod:`geotech_extract.read`. It chooses the values beside a sounding (the
 groundwater level, the predrill depth, ...) again, once for each record,
-among all the sheets of the record, also those of the copies that curation
-folded (:func:`_chosen`, with :func:`geotech_extract.curate.values.among`).
-So a value of the summary can differ from the value in the table ``cpt``,
-also in a record of one sounding: the summary and curation follow two
-rules (``docs/tasks/trace-a-value.md``, section 11).
+among the record's own sheets, also those of the copies folded within the
+record (:func:`_chosen`, with :func:`geotech_extract.curate.values.among`).
+It does not weigh the sheets of values of a record merged into it, nor a
+copy that a merge folded into one of its soundings. So a value of the
+summary can differ from the value in the table ``cpt``, also in a record of
+one sounding: the summary and curation follow two rules
+(``docs/tasks/trace-a-value.md``, section 11).
 
 Be careful: the summary is handed to researchers. Its columns (``COLUMNS``),
 their order and the words of ``availability`` are public: do not rename or
@@ -541,12 +543,13 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         The counts are of the tests the record holds now. The depths are
         those of its soundings.
 
-        The values beside a sounding are chosen among the sheets of the
-        record (its soundings, its sheets of values, and the sheets of the
-        copies that curation folded, which come in as sheets with no
+        The values beside a sounding are chosen among the record's own
+        sheets (its soundings, its sheets of values, and the sheets of the
+        copies folded within the record, which come in as sheets with no
         trace), as the extraction chooses among the files of a record.
         The values of a sounding that curation left out are not among
-        them.
+        them, nor the sheets of values of a record merged into this one,
+        nor a copy that a merge folded into one of its soundings.
 
         The files are those of the record's tests (for a borehole, also the
         files its tests and its layers were taken from) and those of its
