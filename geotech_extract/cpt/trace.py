@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from geotech_extract.cells import cell_at
 from geotech_extract.cpt import depth_scale, names
 from geotech_extract.cpt.tables import SAME_DEPTH, Column, Grid, Table, number
 from geotech_extract.parameters import CptParameters
@@ -103,22 +104,23 @@ def with_single_precision(values: Iterable[float]) -> set[float]:
     }
 
 
-def _scaled(values: pd.Series, factor: float) -> pd.Series:
+def _scaled(values: Any, factor: float) -> Any:
     """Multiply values by a factor, dividing where the factor is one over a whole.
 
     Parameters
     ----------
-    values : pd.Series
-        The values.
+    values : pd.Series or float
+        The values of a column, or one value.
     factor : float
         What brings them to metres or megapascals.
 
     Returns
     -------
-    pd.Series
-        The values in metres or megapascals. A factor like 0.001 is applied
-        as a division by 1000, which gives the decimal number a reader
-        expects where a multiplication does not.
+    pd.Series or float
+        The values in metres or megapascals, a column for a column and a
+        number for a number. A factor like 0.001 is applied as a division
+        by 1000, which gives the decimal number a reader expects where a
+        multiplication does not.
     """
     inverse = 1.0 / factor
     if inverse > 1.0 and math.isclose(inverse, round(inverse), rel_tol=1e-12):
@@ -542,10 +544,8 @@ def read_trace(
     }
 
     def a_placeholder_of_the_cone(row: int) -> bool:
-        column = table.columns.get("qc")
-        if column is None or column.index >= len(grid[row]):
-            return False
-        read = number(grid[row][column.index])
+        column = table.columns["qc"]
+        read = number(cell_at(grid[row], column.index))
         if read is None:
             return False
         if read in written_placeholders["qc"]:
@@ -553,10 +553,7 @@ def read_trace(
         factor = _stated_factor(column)
         if factor == 1.0:
             return False
-        inverse = 1.0 / factor
-        if inverse > 1.0 and math.isclose(inverse, round(inverse), rel_tol=1e-12):
-            return read / round(inverse) in placeholders
-        return read * factor in placeholders
+        return _scaled(read, factor) in placeholders
 
     rows = []
     for row in table.data_rows:
