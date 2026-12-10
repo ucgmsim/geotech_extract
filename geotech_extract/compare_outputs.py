@@ -181,16 +181,28 @@ def compare_results(
     Raises
     ------
     CompareError
-        If a folder is neither a folder of results nor holds one, a file of
-        chosen records cannot be used, or a gzip file is not whole.
+        If a folder is neither a folder of results nor holds one, the two
+        are the same folder, neither holds a file (or a file or a row of the
+        chosen records), a file of chosen records cannot be used, or a gzip
+        file is not whole: whatever was not compared is never ``Equal.``.
     """
     # filecmp remembers what it found of two files. Start afresh, so that a
     # file changed since an earlier call is read again.
     filecmp.clear_cache()
     folder_a = _results_folder(before)
     folder_b = _results_folder(after)
+    if folder_a.samefile(folder_b):
+        raise CompareError(
+            f"{before} and {after} are the same folder of results: compare a copy"
+            " kept before a change with the results after it"
+        )
     files_a = _files(folder_a)
     files_b = _files(folder_b)
+    if not files_a and not files_b:
+        raise CompareError(
+            f"neither {folder_a} nor {folder_b} holds a file: there is nothing to"
+            " compare"
+        )
     names = sorted(set(files_a) | set(files_b), key=_order)
     lines = [f"A: {folder_a}", f"B: {folder_b}"]
 
@@ -207,6 +219,7 @@ def compare_results(
     differ = 0
     only_a = 0
     only_b = 0
+    seen = set()  # the records with results on either side
     for kind in KINDS_IN_ORDER:
         of_the_kind = [name for name in names if _kind(name) == kind]
         if not of_the_kind:
@@ -216,6 +229,12 @@ def compare_results(
         differ += len(found["differ"])
         only_a += len(found["only_a"])
         only_b += len(found["only_b"])
+        seen |= found["records"]
+    if records is not None and not seen:
+        raise CompareError(
+            "neither A nor B holds a file or a row of the chosen records: there is"
+            " nothing to compare"
+        )
 
     equal = differ == 0 and only_a == 0 and only_b == 0
     if equal:
@@ -469,8 +488,9 @@ def _compare_kind(
         ``equal`` (a count); ``differ``, ``only_a`` and ``only_b`` (the
         names of the files that differ, or are on one side only);
         ``records_differ``, ``records_only_a`` and ``records_only_b`` (sets
-        of record ids); and ``descriptions`` (how each CSV file of many
-        records that was read differs, by its name).
+        of record ids); ``records``, those with results on either side, as
+        far as they were seen; and ``descriptions`` (how each CSV file of
+        many records that was read differs, by its name).
     """
     found = {
         "equal": 0,
@@ -538,6 +558,7 @@ def _compare_kind(
             on_both = _records_in(files_a[name])
             gone -= on_both
             new -= on_both
+    found["records"] = seen_a | seen_b
     found["records_differ"] = changed - gone - new
     found["records_only_a"] = gone
     found["records_only_b"] = new
@@ -1268,8 +1289,10 @@ def _chosen_records(folder: Path) -> dict | None:
     Raises
     ------
     CompareError
-        If the file cannot be read, names no list of records or a kind that
-        is not known, or its extraction did not end.
+        If the file cannot be read; names no list of records, or an empty
+        one; its extraction did not end; or it names no list of kinds of
+        extraction, an empty one, or a kind that is not known. The words
+        never repeat what the file holds.
     """
     path = folder / CHOSEN_RECORDS
     if not path.is_file():
@@ -1282,17 +1305,22 @@ def _chosen_records(folder: Path) -> dict | None:
         ) from error
     if not isinstance(chosen, dict) or not _whole_numbers(chosen.get("records")):
         raise CompareError(f"{path} names no list of chosen records")
+    if not chosen["records"]:
+        raise CompareError(f"{path} names no chosen record")
     if chosen.get("ended_at") is None:
         raise CompareError(
             f"{folder} holds chosen records whose extraction did not end"
         )
     kinds = chosen.get("kinds")
-    if isinstance(kinds, list):
-        for kind in kinds:
-            if kind not in EXTRACTION_KINDS:
-                raise CompareError(
-                    f"{path} names a kind of extraction that is not known: {kind}"
-                )
+    if not isinstance(kinds, list):
+        raise CompareError(f"{path} names no list of kinds of extraction")
+    if not kinds:
+        raise CompareError(f"{path} names no kind of extraction")
+    if any(kind not in EXTRACTION_KINDS for kind in kinds):
+        raise CompareError(
+            f"{path} names a kind of extraction that is not known: the kinds are"
+            f" {', '.join(EXTRACTION_KINDS)}"
+        )
     return chosen
 
 
@@ -1331,25 +1359,26 @@ def _chosen_of_both(
     Returns
     -------
     tuple[set[int], list[str]]
-        The records, and the kinds that the files name (where both name
-        kinds, those of both). A file that names no kind stands for every
-        kind of extraction.
+        The records, and the kinds of extraction that the files name, in
+        the order of ``EXTRACTION_KINDS``.
 
     Raises
     ------
     CompareError
-        If both sides hold chosen records, and not the same.
+        If both sides hold chosen records, and not the same records or not
+        of the same kinds.
     """
     sides = [chosen for chosen in (chosen_a, chosen_b) if chosen is not None]
     records = set(sides[0]["records"])
-    kinds = list(EXTRACTION_KINDS)
+    kinds = set(sides[0]["kinds"])
     for chosen in sides:
         if set(chosen["records"]) != records:
             raise CompareError("the two folders hold other chosen records")
-        named = chosen.get("kinds")
-        if isinstance(named, list) and named:
-            kinds = [kind for kind in kinds if kind in named]
-    return records, kinds
+        if set(chosen["kinds"]) != kinds:
+            raise CompareError(
+                "the two folders hold chosen records of other kinds of extraction"
+            )
+    return records, [kind for kind in EXTRACTION_KINDS if kind in kinds]
 
 
 def _has_record_column(path: Path) -> bool:

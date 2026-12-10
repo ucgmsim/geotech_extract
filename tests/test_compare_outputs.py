@@ -659,33 +659,19 @@ def test_two_folders_of_the_same_chosen_records_are_compared(
     ) in lines
 
 
-@pytest.mark.parametrize(
-    ("ended_at", "records"), [(None, [1]), ("2026-12-10T00:00:01Z", "1")]
-)
 def test_a_chosen_folder_that_did_not_end_is_refused(
-    practice_built: SimpleNamespace,
-    tmp_path: Path,
-    ended_at: str | None,
-    records: object,
+    practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
     before, _ = _copies(practice_built, tmp_path)
-    chosen = _chosen_folder(before / "results", tmp_path / "chosen", [1])
-    path = chosen / CHOSEN_RECORDS
-    content = json.loads(path.read_text())
-    content["ended_at"] = ended_at
-    content["records"] = records
-    path.write_text(json.dumps(content))
+    chosen = _chosen_folder(before / "results", tmp_path / "chosen", [1], ended_at=None)
 
     result = _compare(before, chosen)
 
     assert result.exit_code == 2
     assert result.stdout == ""
-    if ended_at is None:
-        assert result.stderr == (
-            f"Error: {chosen} holds chosen records whose extraction did not end\n"
-        )
-    else:
-        assert result.stderr == f"Error: {path} names no list of chosen records\n"
+    assert result.stderr == (
+        f"Error: {chosen} holds chosen records whose extraction did not end\n"
+    )
 
 
 def test_two_folders_of_other_chosen_records_are_refused(
@@ -700,27 +686,111 @@ def test_two_folders_of_other_chosen_records_are_refused(
     assert result.exit_code == 2
     assert result.stderr == "Error: the two folders hold other chosen records\n"
 
+    # The same records, extracted for other kinds: no file would be compared.
+    one = _chosen_folder(before / "results", tmp_path / "spt", [1, 9], kinds=["spt"])
+    other = _chosen_folder(before / "results", tmp_path / "cpt", [1, 9], kinds=["cpt"])
+
+    result = _compare(one, other)
+
+    assert result.exit_code == 2
+    assert result.stderr == (
+        "Error: the two folders hold chosen records of other kinds of extraction\n"
+    )
+
 
 @pytest.mark.parametrize(
     ("words", "why"),
     [
         ("not json", "cannot be read as a file of chosen records"),
-        ('{"records": [1], "kinds": ["cpt-traces"], "ended_at": "x"}', "names a kind"),
+        ('{"records": "1"}', "names no list of chosen records"),
+        ('{"records": [1, true]}', "names no list of chosen records"),
+        ('{"records": []}', "names no chosen record"),
+        ('{"kinds": "spt"}', "names no list of kinds of extraction"),
+        ('{"kinds": null}', "names no list of kinds of extraction"),
+        ('{"kinds": []}', "names no kind of extraction"),
+        (
+            '{"kinds": ["cpt-traces"]}',
+            (
+                "names a kind of extraction that is not known: the kinds are cpt,"
+                " spt, velocity, dilatometer"
+            ),
+        ),
     ],
 )
-def test_a_file_of_chosen_records_that_cannot_be_read_is_refused(
+def test_a_file_of_chosen_records_that_cannot_be_used_is_refused(
     tmp_path: Path, words: str, why: str
 ) -> None:
     for side in ("one", "other"):
         (tmp_path / side / "results" / "cpt_trace").mkdir(parents=True)
+        (tmp_path / side / "results" / "cpt_trace" / "1.parquet").write_bytes(b"")
     path = tmp_path / "other" / "results" / CHOSEN_RECORDS
+    if words.startswith("{"):
+        chosen = {"records": [1], "kinds": ["cpt"], "ended_at": "2026-12-10T00:00:01Z"}
+        chosen.update(json.loads(words))
+        words = json.dumps(chosen)
     path.write_text(words)
 
     result = _compare(tmp_path / "one", tmp_path / "other")
 
     assert result.exit_code == 2
-    assert result.stderr.startswith(f"Error: {path} ")
-    assert why in result.stderr
+    assert result.stderr == f"Error: {path} {why}\n"
+
+
+def test_a_comparison_of_nothing_is_refused(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Equal. is said only of what was compared: some file, or some row."""
+    for side in ("one", "other"):
+        (tmp_path / side / "results" / "cpt_trace").mkdir(parents=True)
+
+    result = _compare(tmp_path / "one", tmp_path / "other")
+
+    assert result.exit_code == 2
+    one, other = tmp_path / "one" / "results", tmp_path / "other" / "results"
+    assert result.stderr == (
+        f"Error: neither {one} nor {other} holds a file: there is nothing to compare\n"
+    )
+
+    # Record 3 has no results of the kind velocity, on either side.
+    before, _ = _copies(practice_built, tmp_path)
+    chosen = _chosen_folder(
+        before / "results", tmp_path / "chosen", [3], kinds=["velocity"]
+    )
+
+    result = _compare(before, chosen)
+
+    assert result.exit_code == 2
+    assert result.stderr == (
+        "Error: neither A nor B holds a file or a row of the chosen records: there is"
+        " nothing to compare\n"
+    )
+
+
+def test_the_same_folder_twice_is_refused(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, _ = _copies(practice_built, tmp_path)
+    link = tmp_path / "link"
+    link.symlink_to(before, target_is_directory=True)
+
+    for one, other in ((before, before), (before, before / "results"), (link, before)):
+        result = _compare(one, other)
+
+        assert result.exit_code == 2, result.output
+        assert result.stderr == (
+            f"Error: {one} and {other} are the same folder of results: compare a copy"
+            " kept before a change with the results after it\n"
+        )
+
+    # An empty text is no folder: a shell variable that is not set gives one.
+    for words, side in (([str(before), ""], "AFTER"), (["", str(before)], "BEFORE")):
+        result = runner.invoke(app, ["compare", *words])
+
+        assert result.exit_code == 2, result.output
+        assert result.stderr == (
+            f"Error: {side} is empty: give two folders (a shell variable that is not"
+            " set is empty)\n"
+        )
 
 
 def test_every_name_an_extraction_writes_has_a_kind(

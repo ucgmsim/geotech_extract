@@ -642,11 +642,11 @@ def restore_registry(workspace: WorkspaceArgument) -> None:
 )
 def compare_command(
     before: Annotated[
-        Path,
+        str,
         typer.Argument(help="A: the results before, or a folder that holds them."),
     ],
     after: Annotated[
-        Path,
+        str,
         typer.Argument(help="B: the results after, or a folder that holds them."),
     ],
     no_values: Annotated[
@@ -664,9 +664,11 @@ def compare_command(
 
     Parameters
     ----------
-    before : Path
-        A: a folder of results, or a folder that holds ``results/``.
-    after : Path
+    before : str
+        A: a folder of results, or a folder that holds ``results/``. Text,
+        and not a path: an empty text would be read as the folder one
+        stands in.
+    after : str
         B: the same, to compare with A.
     no_values : bool
         Print no value taken from a file.
@@ -680,8 +682,18 @@ def compare_command(
         error: so a script can tell "they differ" from "they cannot be
         compared", as with ``diff``.
     """
+    for side, text in (("BEFORE", before), ("AFTER", after)):
+        if not text:
+            typer.echo(
+                f"Error: {side} is empty: give two folders (a shell variable that is"
+                " not set is empty)",
+                err=True,
+            )
+            raise typer.Exit(code=2)
     try:
-        equal, lines = compare_outputs.compare(before, after, values=not no_values)
+        equal, lines = compare_outputs.compare(
+            Path(before), Path(after), values=not no_values
+        )
     except (compare_outputs.CompareError, OSError) as error:
         typer.echo(" ".join(redact(f"Error: {error}").splitlines()), err=True)
         raise typer.Exit(code=2) from error
