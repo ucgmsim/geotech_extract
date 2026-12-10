@@ -116,7 +116,9 @@ example, `DMT` is a flat dilatometer test.
 
 Also written as: `Type` (catalog), `TypeDisplay` (the type in words);
 `source_type` (table `record`, summary); `types` under `[source]` (the
-types whose files the sync copies).
+types whose files the sync copies); `record_types` under
+`[parameters.borehole]` (the types, in words, whose records the stage
+`spt` reads).
 
 ### catalog
 
@@ -158,6 +160,11 @@ of `results/spt/`).
 
 The log of a borehole as a PDF file. The package reads the words of each
 page and where each word stands on the page.
+
+A **form** is one way in which a log writes a thing, such as a blow count
+written `N = 12` or `N>50`. Each form that the package reads is one pattern
+of the code (see the top of `geotech_extract/borehole/pdf_log.py`). A form
+that no pattern reads is passed over, often with no word of it.
 
 Also written as: `PDF` (`borehole.source_file_kind`).
 

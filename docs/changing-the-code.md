@@ -1048,6 +1048,36 @@ what to run and check after.
   `gex compare` for a few records; then `gex extract --only cpt`; then the
   recipe's step 8: the report of the sheets, and the columns.
 
+**A heading of an AGS file, or a type of record, that the borehole stage
+does not read**
+
+- Where: the recipe [Add an AGS heading, a PDF form or a record
+  type](tasks/add-an-ags-heading-or-a-pdf-form.md). The map of the
+  headings is at the top of `geotech_extract/borehole/ags_miner.py`.
+- Tests: `tests/borehole`, `tests/files`; for a type,
+  `tests/test_parameters.py` and `tests/test_config.py`.
+- Then: `gex extract --only spt`, and the recipe's
+  [How to check the result](tasks/add-an-ags-heading-or-a-pdf-form.md#how-to-check-the-result).
+
+**A form of a PDF log that is not read**
+
+- Where: the same recipe. The map of the forms is at the top of
+  `geotech_extract/borehole/pdf_log.py`.
+- Tests: `tests/borehole/test_pdf_log.py`, then `tests/borehole`.
+- Then: `gex extract --only spt`, and the recipe's
+  [How to check the result](tasks/add-an-ags-heading-or-a-pdf-form.md#how-to-check-the-result).
+
+**How an AGS file is read into its groups**
+
+- Where: `geotech_extract/files/ags_parser.py::load_ags_tables`, and
+  `geotech_extract/files/ags.py`, which reads the groups it gives. The
+  stages `spt`, `dilatometer` and `velocity` read AGS files through the
+  first, and these and the stage `cpt` through the second.
+- Tests: `tests/files`, `tests/borehole`, `tests/cpt`,
+  `tests/dilatometer`, `tests/velocity`.
+- Then: `gex extract` of every stage, without `--only`, then compare all
+  the results with `gex compare`.
+
 **A new kind of file**
 
 - Where: the endings of the names of files that the stages read are in

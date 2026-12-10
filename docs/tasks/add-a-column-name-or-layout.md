@@ -959,9 +959,9 @@ The rules that the code follows are in the README, section
 - `geotech_extract/cpt/supplemental_labels.py::LABELS`: lists the labels
   of the supplemental values.
 
-The same two places hold three other lists that grow with what is seen in
-source files: `known_missing_value_placeholders` under `[parameters.cpt]`
-(run the stage `cpt` again), and `record_types` and
-`density_related_keywords` under `[parameters.borehole]` (run
-`gex extract my-workspace --only spt` again). The README explains the
-lists in its section [Usage](../../README.md#usage).
+The same two places hold `known_missing_value_placeholders` under
+`[parameters.cpt]`, which grows with what is seen in source files (run the
+stage `cpt` again). The README explains it in its section
+[Usage](../../README.md#usage). For a borehole whose tests, layers or water
+readings were not read, see [Add an AGS heading, a PDF form or a record
+type](add-an-ags-heading-or-a-pdf-form.md).

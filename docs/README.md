@@ -13,6 +13,7 @@
 | install the package, and try a build on made-up records | [Getting started](getting-started.md) |
 | know where a value in a database came from (a value looks wrong) | [Trace a value](tasks/trace-a-value.md) |
 | teach the package a new column name of a CPT table, or a new label of a supplemental value (a sheet gave no trace, a label was not read) | [Add a column name or a layout](tasks/add-a-column-name-or-layout.md) |
+| teach the package a heading of an AGS file, a form of a PDF log or a type of record (a borehole's tests, layers or water readings were not read) | [Add an AGS heading, a PDF form or a record type](tasks/add-an-ags-heading-or-a-pdf-form.md) |
 | update the data: run the sync and a build, and hand the databases over | [Run a sync and a build](tasks/run-a-sync-and-a-build.md) |
 | build on the real data in a workspace of your own, where the data folder belongs to another account (to check a change of the code, say) | [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md) |
 | fix a sync that stopped | [Recover a stopped sync](tasks/recover-a-stopped-sync.md) |
@@ -42,6 +43,7 @@
 - The tasks, one page each:
   - [Trace a value](tasks/trace-a-value.md)
   - [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
+  - [Add an AGS heading, a PDF form or a record type](tasks/add-an-ags-heading-or-a-pdf-form.md)
   - [Run a sync and a build](tasks/run-a-sync-and-a-build.md)
   - [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md)
   - [Recover a stopped sync](tasks/recover-a-stopped-sync.md)
