@@ -601,8 +601,8 @@ def build_db(
     workspace : Path
         The workspace directory.
     first_build : bool
-        Whether this is the first build ever, which begins the registry of
-        ids.
+        Whether this is the first build that gives ids with the registry of
+        ids that the configuration names, which begins that registry.
     allow_mass_retirement : bool
         Whether the build may retire a large share of the ids of a kind.
     """

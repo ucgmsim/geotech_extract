@@ -2307,10 +2307,12 @@ def build_databases(
         that is not a registry at its place, the workspace's own registry
         passed by) is refused before the lock is made.
     first_build : bool, optional
-        Whether this is the first build ever, which begins the registry of ids.
-        Every later build needs the registry of the build before it (at the
-        place :func:`~geotech_extract.source_places.id_registry` names), and is
-        refused without it: it would give every record and reading another id.
+        Whether this is the first build that gives ids with the registry of
+        ids that the configuration names (at the place
+        :func:`~geotech_extract.source_places.id_registry` names): no registry
+        is there yet, and this build begins it. Every later build needs that
+        registry, and is refused without it: it would give every record and
+        reading another id.
         Every build, a first one or not, is refused while the workspace's own
         registry (``state/id_registry.db``) is there and another is in use: the
         ids of the one would be passed by for those of the other.

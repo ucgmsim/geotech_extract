@@ -189,7 +189,8 @@ class RestorableRegistryError(RegistryError):
 class NoRegistryYetError(RestorableRegistryError):
     """Raised when there is no registry and no database, and no first build was asked for.
 
-    Of the refusals of the registry, it alone may mean the first build ever.
+    Of the refusals of the registry, it alone may mean the first build that
+    gives ids with this registry.
     """
 
 
@@ -308,7 +309,8 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
     registry_path : Path
         The file of the registry of ids.
     first_build : bool
-        Whether the caller says that no build has given an id yet.
+        Whether the caller says that this is the first build that gives ids
+        with this registry: no build has given an id with it yet.
 
     Raises
     ------
@@ -413,7 +415,8 @@ def _registry(database: Path, registry_path: Path, first_build: bool) -> Registr
     registry_path : Path
         The file of the registry of ids.
     first_build : bool
-        Whether the caller says that no build has given an id yet.
+        Whether the caller says that this is the first build that gives ids
+        with this registry: no build has given an id with it yet.
 
     Returns
     -------
@@ -520,8 +523,8 @@ def build(
     source : str
         The name of the source of the record index.
     first_build : bool, optional
-        Whether this is the first build ever, which begins the registry.
-        Every later build needs the registry of the build before it.
+        Whether this is the first build that gives ids with this registry,
+        which begins it. Every later build needs that registry.
     most_retired_share : float or None, optional
         The largest share of the ids of a kind, among those the last build
         held, that this build may retire. None allows any.
