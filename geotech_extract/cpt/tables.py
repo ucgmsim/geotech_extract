@@ -66,8 +66,8 @@ _STEPS_OVER_A_BREAK = 10
 _A_STEP_OR_SO = 1.01
 # Where these come from: they came with the reading of tables by names
 # (commit 6851766), which was compared with the extraction before it on the
-# 3,270 records of the reference sample. They were set by hand; no study of
-# each value is recorded.
+# 3,270 records of the reference sample. Commit 12dd4fd made _ROWS_BETWEEN 6,
+# where it was 4. They were set by hand; no study of each value is recorded.
 
 
 @dataclass(frozen=True)

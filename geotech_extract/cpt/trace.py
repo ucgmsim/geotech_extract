@@ -14,10 +14,14 @@ report of the sheets.
 When you would change it: when a sheet gives a table, but its trace is
 wrong or refused (a placeholder that is not known, a unit judged wrongly).
 
-Be careful: the thresholds of the judgements are settings, in
+Be careful: most thresholds of the judgements are settings, in
 ``resources/defaults.toml`` (``depth_scale``, ``unit_judgement`` and the
-placeholders), not constants of this file. Any change here changes stored
-traces and stored words: compare the results before and after.
+placeholders). Five are constants of this file, each with a comment that
+says where it comes from: ``_A_HAIR``, ``_MOST_DEPTHS_MET_AGAIN``,
+``_MOST_SOUNDINGS_IN_A_TABLE``, ``_MOST_ROWS_A_DEPTH`` and the ``rel_tol``
+of ``_scaled``. ``_PLACEHOLDERS_OF_MEGAPASCALS`` must follow the list of
+placeholders. Any change here changes stored traces and stored words:
+compare the results before and after.
 """
 
 import math
@@ -51,16 +55,18 @@ _A_HAIR = 0.005
 # The parts of a table are soundings of their own if, put in order of depth
 # together, more than this share of the rows stand at a depth that another
 # part had. Of at most this many such soundings the longest is taken; a
-# table of more is not read. Set by hand in commit 6851766. Commit 5221da0
-# refused a table of more than five parts again, after records 5447, 24174
-# and 22456 had each stored two soundings as one. No study of the values is
-# recorded.
+# table of more is not read. The share was set by hand in commit 6851766.
+# The count came in commit 12dd4fd, where a table of more parts was read as
+# one sounding out of order; commit 5221da0 refused such a table again,
+# after records 5447, 24174 and 22456 had each stored two soundings as one.
+# No study of the values is recorded.
 _MOST_DEPTHS_MET_AGAIN = 0.1
 _MOST_SOUNDINGS_IN_A_TABLE = 5
 # Depths that are met by more rows than this each, on average, have been
-# rounded: a sounding logged by time has two to four rows a depth. Set by
-# hand in commit 12dd4fd, against AGS files whose depths were divided by 100;
-# no study is recorded.
+# rounded: a sounding logged by time has two to four rows a depth. The rule
+# came in commit 12dd4fd, against AGS files whose depths were divided by 100,
+# with 10 rows; commit 5221da0 set it to 6. Both set by hand; no study is
+# recorded.
 _MOST_ROWS_A_DEPTH = 6
 
 _MEASURED = ("qc", "fs", "u")

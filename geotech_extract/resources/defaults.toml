@@ -198,10 +198,12 @@ min_distinct_depths = 10
 # reference sample that state their units. Of the sample's sleeve friction
 # columns, the right ones have a median friction ratio of 0.07 at most; those
 # in kilopascals, read as megapascals, have a median above 1. Hence
-# max_friction_ratio and least_friction_ratio_of_kpa. Read blind, 373 of the
-# 374 sleeve frictions and 359 of the 363 pore pressures that state
-# kilopascals were known as such. Commit 12dd4fd judged the sleeve friction
-# by a share of its readings in place of their median. Commit 5221da0 made
+# max_friction_ratio. Read blind, 373 of the 374 sleeve frictions and 359 of
+# the 363 pore pressures that state kilopascals were known as such. Commit
+# 12dd4fd judged the sleeve friction by a share of its readings in place of
+# their median, and added least_friction_ratio_of_kpa, set by hand: a column
+# too large for megapascals and too small for kilopascals is left as it is
+# and marked. Commit 5221da0 made
 # max_plausible_fs_mpa a test of its own (the 95th percentile, below).
 # qc_kpa_threshold, its share (75 per cent) and the value of
 # max_plausible_fs_mpa were taken over from the older extraction code

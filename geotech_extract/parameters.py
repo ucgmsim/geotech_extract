@@ -11,11 +11,26 @@ begins. The objects hold only plain values, so that they can be sent to the
 worker processes: the copies of Python that extract records side by side.
 
 You change this file when you add a setting. A new setting of the CPT stage
-needs four changes: its key in ``_CPT_KEYS``, a field of ``CptParameters``,
-a value in ``resources/defaults.toml``, and a line in the README. Every key
-of ``_CPT_KEYS`` must have a value in ``defaults.toml``, and every key there
-must be in ``_CPT_KEYS``: else ``gex extract`` refuses to run. A setting of
-another stage needs the same four changes, with its own keys and class.
+needs six changes:
+
+1. its key in ``_CPT_KEYS``;
+2. a field of ``CptParameters``;
+3. its value given to that field in the ``CptParameters(...)`` call at the
+   end of :func:`cpt_parameters`;
+4. where its value has a range, an entry in the ranges that
+   ``cpt_parameters`` gives ``_check_ranges``; where it and another value
+   must be in order, a pair in ``_IN_DOUBT_BELOW`` or a call of
+   ``_check_order``;
+5. a value in ``resources/defaults.toml``;
+6. a line in the README.
+
+A key within ``depth_scale`` or ``unit_judgement`` needs only 4 to 6, in
+``_DEPTH_SCALE_RANGES`` or ``_UNIT_JUDGEMENT_RANGES``: those tables are
+given whole. A list that grows with what is seen in source files also needs
+its place in ``config.LISTS_ADDED_TO``. Every key of ``_CPT_KEYS`` must have
+a value in ``defaults.toml``, and every key there must be in ``_CPT_KEYS``:
+else ``gex extract`` refuses to run. A setting of another stage needs the
+same changes, with its own keys, class and function.
 
 Be careful: a new default changes what the next build stores.
 """
