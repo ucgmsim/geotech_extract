@@ -2199,21 +2199,18 @@ def _scale_of_the_page(
         alike = [other for other in beside if _are_drawn_alike(scale, other)]
         if alike:
             return _at_the_size_of(scale, alike[0]), False
-    under_a_heading = next(
-        (
-            scale
-            for scale in scales
-            if headed[place]
-            and scale.whole
-            and (
-                scale.labels > _FEWEST_LABELS_WITH_SUPPORT
-                or (scale.deepest - scale.shallowest) / abs(scale.slope)
-                >= _TWO_LABELS_APART_PT
-            )
-        ),
-        None,
-    )
-    return under_a_heading, under_a_heading is not None
+    if not headed[place]:
+        return None, False
+    # On a page with a depth heading: the first scale with no number off its
+    # line whose labels, if they are two, stand far apart.
+    for scale in scales:
+        if scale.whole and (
+            scale.labels > _FEWEST_LABELS_WITH_SUPPORT
+            or (scale.deepest - scale.shallowest) / abs(scale.slope)
+            >= _TWO_LABELS_APART_PT
+        ):
+            return scale, True
+    return None, False
 
 
 def _names_the_record(lines: Sequence[TextLine], name: str | None) -> bool:
