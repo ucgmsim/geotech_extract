@@ -25,6 +25,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import NamedTuple
 
 from geotech_extract.cells import compared
 
@@ -222,8 +223,26 @@ def lexicon(combinations: Sequence[Sequence[str]]) -> Lexicon:
     return table
 
 
+class _Unit(NamedTuple):
+    """A unit read in a header cell.
+
+    Attributes
+    ----------
+    text : str
+        The unit as written, in lower case and without spaces.
+    kind : str
+        ``LENGTH`` or ``PRESSURE``.
+    factor : float
+        What brings a value in this unit to metres or to megapascals.
+    """
+
+    text: str
+    kind: str
+    factor: float
+
+
 @lru_cache(maxsize=4096)
-def _unit(text: str) -> tuple[str, str, float] | None:
+def _unit(text: str) -> _Unit | None:
     """Read a unit.
 
     Parameters
@@ -233,7 +252,7 @@ def _unit(text: str) -> tuple[str, str, float] | None:
 
     Returns
     -------
-    tuple[str, str, float] or None
+    _Unit or None
         The unit without spaces, its kind and its factor; None if the text
         is not a unit that is read.
     """
@@ -242,7 +261,10 @@ def _unit(text: str) -> tuple[str, str, float] | None:
     unit = text.replace(" ", "").replace("â²", "2").replace("²", "2").replace("^", "")
     unit = unit.strip(_EDGES + "()[]")
     known = _UNITS.get(unit)
-    return None if known is None else (unit, *known)
+    if known is None:
+        return None
+    kind, factor = known
+    return _Unit(unit, kind, factor)
 
 
 def kind_of(unit: str | None) -> str | None:
@@ -314,19 +336,15 @@ def read_cell(cell: object, names: Lexicon) -> HeaderCell:
     if not rest and symbol is None:
         if unit is None or not understood:
             return nothing
-        return HeaderCell(None, None, unit[0], unit[2], text)
+        return HeaderCell(None, None, unit.text, unit.factor, text)
     name = rest or symbol
     quantity = None if name is None else names.get(name)
     if quantity is None or not understood:
         return nothing
     if symbol is not None and names[symbol] != quantity:
         return nothing
-    if unit is not None and unit[1] != KIND_OF[quantity]:
+    if unit is not None and unit.kind != KIND_OF[quantity]:
         return nothing
-    return HeaderCell(
-        quantity,
-        name,
-        None if unit is None else unit[0],
-        None if unit is None else unit[2],
-        text,
-    )
+    if unit is None:
+        return HeaderCell(quantity, name, None, None, text)
+    return HeaderCell(quantity, name, unit.text, unit.factor, text)
