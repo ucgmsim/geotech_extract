@@ -617,6 +617,11 @@ def test_a_run_removes_what_a_killed_write_of_its_files_left_and_nothing_else(
                 f"other_{path.name}.0123456789abcdef.part",
                 f"{path.stem}.0123456789abcdef.part",
                 f"notes beside {path.name}",
+                # Sixteen letters that are not hexadecimal; the dots of the
+                # pattern as other characters; the dots of the file's name so.
+                f"{path.name}.{'g' * 16}.part",
+                f"{path.name}x0123456789abcdefxpart",
+                path.name.replace(".", "x") + ".0123456789abcdef.part",
             ]
             kept.extend(path.with_name(each) for each in looks_like_one)
     for path in left + kept:
