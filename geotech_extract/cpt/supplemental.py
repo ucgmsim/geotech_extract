@@ -1891,13 +1891,16 @@ class _Reader:
             level estimated to be at 1.8m``). A finding is kept if so.
         """
         found = labels.SENTENCE_OF_A_LEVEL.match(text.lower())
-        depth = None if found is None else _depth_in_words(found, alone=True, at=2)
-        if found is None or depth is None or depth[0] == 0:
+        if found is None:
+            return False
+        depth = _depth_in_words(found, alone=True, at=2)
+        if depth is None:
+            return False
+        metres, note = depth
+        if metres == 0:
             return False
         kind = labels.ESTIMATED if found[1] == "estimated" else labels.ASSUMED
-        self._add(
-            GROUNDWATER_LEVEL, depth[0], kind, _At((row, column), "", text), depth[1]
-        )
+        self._add(GROUNDWATER_LEVEL, metres, kind, _At((row, column), "", text), note)
         self.used.add((row, column))
         return True
 
