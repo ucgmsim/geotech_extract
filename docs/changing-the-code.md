@@ -154,13 +154,17 @@ calls that led to the error. Find the lowest line that names a file of
 
 ### How the tests are laid out
 
-| Tests | What they test |
-| --- | --- |
-| a folder of `tests/`, such as `tests/cpt/` | the folder of the same name in `geotech_extract/`, such as `geotech_extract/cpt/` |
-| a file `test_<name>.py` at the top of `tests/`, such as `tests/test_locks.py` | the file of the same name at the top of `geotech_extract/`, such as `geotech_extract/locks.py` |
-| `tests/test_end_to_end.py` | the whole build, run with the `gex` commands on made-up records |
-| `tests/test_docs.py` | the guides and the README (see [How the guides are written](README.md#how-the-guides-are-written)) |
-| `tests/test_repo_hygiene.py` | that no data, path, address, key or session link is committed |
+- A folder of `tests/`, such as `tests/cpt/`, tests the folder of the
+  same name in `geotech_extract/`, such as `geotech_extract/cpt/`.
+- A file `test_<name>.py` at the top of `tests/`, such as
+  `tests/test_locks.py`, tests the file of the same name at the top of
+  `geotech_extract/`, such as `geotech_extract/locks.py`.
+- `tests/test_end_to_end.py` tests the whole build, run with the `gex`
+  commands on made-up records.
+- `tests/test_docs.py` tests the guides and the README (see
+  [How the guides are written](README.md#how-the-guides-are-written)).
+- `tests/test_repo_hygiene.py` tests that no data, path, address, key or
+  session link is committed.
 
 Some files in `tests/` hold no tests. They make what the tests need:
 
@@ -847,8 +851,13 @@ The [steps](tasks/add-a-column-name-or-layout.md#steps) of the recipe
 Add a column name or a layout show how. In short:
 
 1. Try your change on the practice workspace first (see
-   [Getting started](getting-started.md)), then on a workspace of the
-   real data.
+   [Getting started](getting-started.md)). Run it on a workspace of the
+   real data only when its tests and the practice workspace show nothing
+   unexpected, and with the word of the person responsible for the
+   databases. On a workspace of the real data, `gex build-db` numbers with
+   the shared registry of ids: a test that your changed code finds anew
+   gets an id there for good. If a later build does not find that test,
+   its id is listed as retired.
 2. Before you change the code, keep a copy of `results/`, `databases/`
    and `reports/` of the workspace (step 3 of the recipe).
 3. Change the code. Run again the step that your change touches, and
@@ -898,24 +907,31 @@ over](tasks/add-a-column-name-or-layout.md#before-you-hand-the-databases-over).
 - **Never give a dangerous option to see what it does.** Each is right
   only in one case, which the glossary and the recipes name:
   - the option that begins a new registry of ids, which gives every
-    record and test new ids, and is right only for the very first build
-    of a set of data ([first build](glossary.md#first-build)):
-    `--first-build`;
-  - the option that lets a build retire, for ever, the ids of every test
-    it does not find, which is right only when those tests have truly
-    left the source ([mass retirement](glossary.md#mass-retirement)):
+    record and test new ids. It is right only where no registry exists
+    for the data yet, as in the practice workspace
+    ([first build](glossary.md#first-build)). The real data of NZGD has
+    one, under the sync's root: `--first-build`;
+  - the option that lets a build go on when it would retire more than one
+    in twenty of the ids of a kind: the tests it does not find leave its
+    databases, and their ids are listed as retired. It is right only when
+    those tests have truly left the source
+    ([mass retirement](glossary.md#mass-retirement)):
     `--allow-mass-retirement`;
   - the option that carries out a plan that a safeguard stopped, and
     fetches, archives and renames every file the plan names, which is
     right only once a person has found every action of the plan right
     ([safeguard](glossary.md#safeguard)): `--allow-large-plan`;
-  - the option that ends an unfinished run of the sync by hand, after
-    which the next run lists NZGD again from the start, which is right
-    only when the plan no longer fits the folder
+  - the option that ends an unfinished run of the sync, or of a verify,
+    by hand. After it, the next run of the sync lists NZGD again from the
+    start, and the next verify begins a new pass. It is right only in the
+    cases that
+    [Recover a stopped sync](tasks/recover-a-stopped-sync.md) names
     ([abandon](glossary.md#abandon)): `--abandon`.
 - **Never move, delete or change by hand** a file of the mirror, the
-  archive, the sync's store or the registry of ids. The package keeps
-  them in step with each other; a change by hand breaks that.
+  archive, the sync's store or the registry of ids, unless a recipe says
+  so, and then only with the word of the person responsible for them. The
+  package keeps them in step with each other; a change by hand breaks
+  that.
 
 ### Ask an assistant for help
 
@@ -924,10 +940,12 @@ have it read [AGENTS.md](../AGENTS.md) at the top of the repository: it
 holds the rules of this page in short. Claude Code, one such assistant,
 reads it by itself, through `CLAUDE.md`.
 
-- Never paste a source file, a sheet, a row of a result, a log of a run
-  or an answer of NZGD's API into a chat with an assistant, or into an
-  issue. They hold names and addresses of people. Paste the words of an
-  error, NZGD's id of a record, counts, and the names of columns.
+- Never paste a source file, a sheet, a row of a result or of a
+  database, a log of a run or an answer of NZGD's API into a chat with an
+  assistant, into an issue, or into any service outside your computer,
+  such as a search or a paste site. They hold names and addresses of
+  people. Paste the words of an error, NZGD's id of a record, counts, and
+  the names of columns.
 - Read each change that it proposes, and run the tests and the gates
   yourself.
 - It must not run `gex sync run` or `gex sync verify`, nor give a
@@ -935,18 +953,85 @@ reads it by itself, through `CLAUDE.md`.
 
 ## 6. Where to change what
 
-| To change | Where | The tests that guard it | Then |
-| --- | --- | --- | --- |
-| a column name of a CPT table, or a label of a supplemental value | the recipe [Add a column name or a layout](tasks/add-a-column-name-or-layout.md) | `tests/cpt`, `tests/test_parameters.py`, `tests/test_config.py` | the recipe's step 8 |
-| how a header cell of a CPT table is read, or a unit in it | `geotech_extract/cpt/names.py::read_cell`; the units are `geotech_extract/cpt/names.py::_UNITS`, read by `geotech_extract/cpt/names.py::_unit` | `tests/cpt/test_names.py`, then `tests/cpt` | `gex extract --only cpt`; then the recipe's step 8: the report of the sheets, and the columns |
-| a new kind of file | the endings of the names of files that the stages read: `geotech_extract/files/suffixes.py`; how a workbook or a text file is read into cells: `geotech_extract/files/sheets.py::read_grids`; which files a stage reads: the code of the stage, from [How the package works](how-it-works.md#4-the-results-gex-extract) | `tests/files`, and the folder of tests of each stage that reads it | `gex extract` of those stages, then compare |
-| a rule of curation | `geotech_extract/curate/`: the text at the top of `geotech_extract/curate/run.py` lists the passes; the rules in words are in the README, [What curation decides](../README.md#what-curation-decides) | `tests/curate` | `gex curate` alone; compare `curated.db` and `reports/curation/` |
-| a table or a column of the databases | `geotech_extract/db/shape.py`, where each is declared once; those of the Vs30 estimates in `geotech_extract/vs30/shape.py`; the version of the shape is `geotech_extract/db/schema.py::SCHEMA_VERSION` | `tests/db`, `tests/vs30/test_shape.py`, `tests/test_docs.py` | this changes what is stored: see [A change that is meant to change what is stored](#a-change-that-is-meant-to-change-what-is-stored), and the README's section [The databases](../README.md#the-databases) |
-| how the sync asks NZGD, or reads its answers | the recipe [Adapt to an API change](tasks/adapt-to-an-api-change.md); `geotech_extract/sync/client.py::NzgdApi` and `geotech_extract/sync/listing.py::parse_record` | `tests/sync` (on the fake API), `tests/test_catalog_columns.py` | the recipe's step 6; its step 7 asks NZGD, so only with the word of the person responsible for the sync |
-| a setting under `[parameters]` | `geotech_extract/resources/defaults.toml` (each with a comment), checked by `geotech_extract/parameters.py` | `tests/test_parameters.py`, `tests/test_config.py` | extract again with the stage that reads it: `gex build-db` refuses results made with other settings |
-| a command or an option of gex | `geotech_extract/cli.py` | `tests/test_cli.py`, `tests/test_docs.py` (the commands of the guides) | the README's section [Usage](../README.md#usage), and the recipe that uses it |
+For each kind of change: where to make it, the tests that guard it, and
+what to run and check after.
+
+**A column name of a CPT table, or a label of a supplemental value**
+
+- Where: the recipe
+  [Add a column name or a layout](tasks/add-a-column-name-or-layout.md).
+- Tests: `tests/cpt`, `tests/test_parameters.py`, `tests/test_config.py`.
+- Then: the recipe's step 8.
+
+**How a header cell of a CPT table is read, or a unit in it**
+
+- Where: `geotech_extract/cpt/names.py::read_cell`. The units are
+  `geotech_extract/cpt/names.py::_UNITS`, read by
+  `geotech_extract/cpt/names.py::_unit`.
+- Tests: `tests/cpt/test_names.py`, then `tests/cpt`.
+- Then: `gex extract --only cpt`; then the recipe's step 8: the report of
+  the sheets, and the columns.
+
+**A new kind of file**
+
+- Where: the endings of the names of files that the stages read are in
+  `geotech_extract/files/suffixes.py`. How a workbook or a text file is
+  read into cells: `geotech_extract/files/sheets.py::read_grids`. Which
+  files a stage reads: the code of the stage, found from
+  [How the package works](how-it-works.md#4-the-results-gex-extract).
+- Tests: `tests/files`, and the folder of tests of each stage that reads
+  it.
+- Then: `gex extract` of those stages, then compare.
+
+**A rule of curation**
+
+- Where: `geotech_extract/curate/`. The text at the top of
+  `geotech_extract/curate/run.py` lists the passes. The rules in words are
+  in the README, [What curation decides](../README.md#what-curation-decides).
+- Tests: `tests/curate` (about 7 minutes on a busy computer).
+- Then: `gex curate` alone; compare `curated.db` and `reports/curation/`.
+
+**A table or a column of the databases**
+
+- Where: `geotech_extract/db/shape.py`, where each is declared once; those
+  of the Vs30 estimates in `geotech_extract/vs30/shape.py`. The version of
+  the shape is `geotech_extract/db/schema.py::SCHEMA_VERSION`.
+- Tests: `tests/db`, `tests/vs30/test_shape.py`, `tests/test_docs.py`.
+- Then: this changes what is stored. See
+  [A change that is meant to change what is
+  stored](#a-change-that-is-meant-to-change-what-is-stored), and the
+  README's section [The databases](../README.md#the-databases).
+
+**How the sync asks NZGD, or reads its answers**
+
+- Where: the recipe [Adapt to an API change](tasks/adapt-to-an-api-change.md);
+  `geotech_extract/sync/client.py::NzgdApi` and
+  `geotech_extract/sync/listing.py::parse_record`.
+- Tests: `tests/sync`, on the fake API (about 13 minutes on a busy
+  computer), and `tests/test_catalog_columns.py`.
+- Then: the recipe's step 6. Its step 7 asks NZGD, so take it only with
+  the word of the person responsible for the sync.
+
+**A setting under `[parameters]`**
+
+- Where: `geotech_extract/resources/defaults.toml` (each setting with a
+  comment), checked by `geotech_extract/parameters.py`.
+- Tests: `tests/test_parameters.py`, `tests/test_config.py`.
+- Then: extract again with the stage that reads it: `gex build-db`
+  refuses results made with other settings.
+
+**A command or an option of gex**
+
+- Where: `geotech_extract/cli.py`.
+- Tests: `tests/test_cli.py`, and `tests/test_docs.py` for the commands of
+  the guides.
+- Then: the README's section [Usage](../README.md#usage), and the recipe
+  that uses it.
+
+**Another file of the sync**
 
 The other files of `geotech_extract/sync/` keep the mirror, the archive
 and the store safe when a run stops at any point. Read the text at the top
-of a file before you change it. Change them only to mend a fault that a
-test of `tests/sync` shows, and run every test of `tests/sync` after.
+of a file before you change it. Change them only to fix a fault that a
+test of `tests/sync` shows, and run every test of `tests/sync` after:
+about 13 minutes on a busy computer.
