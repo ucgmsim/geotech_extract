@@ -104,6 +104,7 @@ def with_single_precision(values: Iterable[float]) -> set[float]:
     }
 
 
+# Hinted Any: the union pd.Series | float and a type variable of the two fail ty.
 def _scaled(values: Any, factor: float) -> Any:
     """Multiply values by a factor, dividing where the factor is one over a whole.
 
