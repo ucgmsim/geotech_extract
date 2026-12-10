@@ -200,11 +200,10 @@ ids that your build does not keep: 0
 
    The second number must be 0. If it is not, your copy of the registry is
    not that of the last shared build: it was made before that build, or
-   from another registry, or `last` names an older build. Your databases
-   do not then have the shared ids. Make a new workspace, with a new copy,
-   from step 2. Never move, change or remove anything in the shared data
-   folder or in the workspace of the last shared build: they are the
-   owner's.
+   from another registry. Your databases do not then have the shared ids.
+   Make a new workspace, with a new copy, from step 2. Never move, change
+   or remove anything in the shared data folder or in the workspace of the
+   last shared build: they are the owner's.
 
 Now change the code, and run again the steps that your change touches, in
 the same workspace, as [Changing the code](../changing-the-code.md#show-that-nothing-stored-changed)
