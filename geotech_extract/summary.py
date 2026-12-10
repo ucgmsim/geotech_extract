@@ -245,15 +245,15 @@ def _read_curated(curated: Path, site_context: Path) -> _Curated:
         # reading_key is what the registry of ids knows a reading by: for a
         # sounding, the JSON list [file, sheet, ""]. Its first two items
         # are the file and the sheet of the sounding.
-        left_out = {
-            (record_id, *json.loads(key)[:2])
-            for record_id, key in con.execute(
-                "SELECT j.record_id, g.reading_key FROM rejected_test j"
-                " JOIN id_registry g ON g.kind = j.test_kind AND g.id = j.test_id"
-                " WHERE j.test_kind = ?",
-                (shape.CPT,),
-            )
-        }
+        left_out = set()
+        for record_id, key in con.execute(
+            "SELECT j.record_id, g.reading_key FROM rejected_test j"
+            " JOIN id_registry g ON g.kind = j.test_kind AND g.id = j.test_id"
+            " WHERE j.test_kind = ?",
+            (shape.CPT,),
+        ):
+            file, sheet = json.loads(key)[:2]
+            left_out.add((record_id, file, sheet))
         sheets: dict[int, list[Sheet]] = {}
         for sheet in picture.read_sheets(con):
             place = (sheet.record_id, sheet.source_file, sheet.source_sheet or "")
