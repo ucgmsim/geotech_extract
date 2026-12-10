@@ -1331,7 +1331,14 @@ def test_the_help_of_first_build_says_never_to_give_it_because_no_registry_is_th
     """A registry that is lost, or a wrong root, also leaves no registry there."""
     words = _help("build-db")
 
-    assert "no registry was ever made for these data" in words
+    # One condition, the strict one, with each case where it holds: nothing
+    # that a person whose registry is lost could take for their case.
+    assert (
+        "Begin a new registry of ids, at the place that the configuration names. "
+        "Give it only where no registry was ever made for these data: the "
+        "practice workspace or a new set of data." in words
+    )
+    assert "the first build that gives ids" not in words
     assert (
         "Never give it only because a build said that no registry is there: the "
         "registry may be lost, or the configuration may name the wrong place." in words

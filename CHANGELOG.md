@@ -110,6 +110,12 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   - `gex build-db` prints, after its two lines, a third:
     `<path>: the registry of ids that this build numbered with, which holds
     <n> ids after this build`.
+  - The refusal `no registry of ids is at <path>` of `gex build-db` said
+    `Unless this is the first build that gives ids with this registry, stop
+    and tell ...`, which a person whose registry is lost could take for
+    their case. It now says `Unless no registry was ever made for these
+    data, stop and tell ...`. The help of `--first-build` now gives that one
+    condition, in the same words.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of

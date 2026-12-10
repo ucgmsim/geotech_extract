@@ -591,7 +591,9 @@ def test_the_results_of_the_stages_become_the_databases(
     _gex("extract", workspace.root)
 
     # No build has given an id yet, and a build must be told so.
-    with pytest.raises(PipelineError, match="first build"):
+    with pytest.raises(
+        PipelineError, match="Unless no registry was ever made for these data"
+    ):
         pipeline.build_databases(workspace, load_config(workspace.config_path))
     # A first database that fails leaves no second.
     assert not layout.as_extracted_db.exists()
@@ -725,8 +727,10 @@ def test_the_whole_chain_from_source_files_to_the_summary(
         f"Error: no registry of ids is at {workspace.root / 'state' / 'id_registry.db'}:"
     )
     # It asks for no copy of a registry: it says to stop, and where to read.
+    # One condition, the strict one: a person whose registry is lost cannot
+    # take it for theirs.
     assert (
-        "Unless this is the first build that gives ids with this registry, stop "
+        "Unless no registry was ever made for these data, stop "
         "and tell the person who looks after the data: the registry is lost, or "
         "the configuration names the wrong place (read The registry of ids is "
         "missing, in docs/tasks/run-a-sync-and-a-build.md)"

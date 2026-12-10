@@ -397,9 +397,9 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
             raise NoRegistryYetError(
                 f"no registry of ids is at {registry_path}: a build would number "
                 "every record and reading afresh, and the ids of every earlier "
-                "database would mean something else. Unless this is the first "
-                "build that gives ids with this registry, stop and tell the "
-                f"person who looks after the data: {_LOST}"
+                "database would mean something else. Unless no registry was ever "
+                "made for these data, stop and tell the person who looks after "
+                f"the data: {_LOST}"
             )
     elif first_build:
         raise RegistryError(
