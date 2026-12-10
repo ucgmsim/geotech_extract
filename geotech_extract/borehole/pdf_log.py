@@ -1978,6 +1978,16 @@ def _page_note(
     PageNote
         The page's row of the report.
     """
+    # How many of the page's tests and descriptions stand more than
+    # _BELOW_THE_END_M below the end of the borehole; None where the end is
+    # not known.
+    below_the_end = None
+    if final_depth is not None and final_depth > 0:
+        test_depths = [test.depth for test in page.tests]
+        layer_tops = [layer.top for layer in page.layers]
+        below_the_end = sum(
+            depth > final_depth + _BELOW_THE_END_M for depth in test_depths + layer_tops
+        )
     return PageNote(
         number=page.number,
         labels=page.scale.labels if page.scale else None,
@@ -1988,17 +1998,7 @@ def _page_note(
         tests=len(page.tests),
         layers=len(page.layers),
         left_out=page.left_out,
-        below_the_end=(
-            None
-            if final_depth is None or not final_depth > 0
-            else sum(
-                depth > final_depth + _BELOW_THE_END_M
-                for depth in (
-                    *(test.depth for test in page.tests),
-                    *(layer.top for layer in page.layers),
-                )
-            )
-        ),
+        below_the_end=below_the_end,
     )
 
 
