@@ -52,8 +52,25 @@ def of_other_code(stated: str, building: str) -> bool:
         The build's own changes are its own mark.
     """
     return stated.endswith(f"({UNCOMMITTED})") or (
-        stated.split(" ")[0] != building.split(" ")[0]
+        _hash_of(stated) != _hash_of(building)
     )
+
+
+def _hash_of(commit: str) -> str:
+    """Give the hash of a commit, without the marks in brackets after it.
+
+    Parameters
+    ----------
+    commit : str
+        The commit, as :func:`code_commit` gives it, perhaps with marks
+        (``<hash> (<mark>)``).
+
+    Returns
+    -------
+    str
+        The text before the first space: the hash alone.
+    """
+    return commit.split(" ")[0]
 
 
 def with_mark(commit: str, mark: str) -> str:
