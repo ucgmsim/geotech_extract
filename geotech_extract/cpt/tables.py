@@ -409,7 +409,8 @@ def _no_names(grid: Grid, parsed: Mapping[int, Sequence[HeaderCell]]) -> NoTable
     grid : Grid
         The cells of the sheet.
     parsed : Mapping[int, Sequence[HeaderCell]]
-        What each cell says as a header cell, by row.
+        What each cell says as a header cell, by row, from the top (as
+        :func:`_header_rows` gives it).
 
     Returns
     -------
@@ -417,11 +418,15 @@ def _no_names(grid: Grid, parsed: Mapping[int, Sequence[HeaderCell]]) -> NoTable
         The reason ``NO_NAMES``, with the row that names the most quantities,
         and of those the upper one; or with no row, where no row names one.
     """
-    nearest = max(
-        (row for row, cells in parsed.items() if _quantities(cells)),
-        key=lambda row: (len(_quantities(parsed[row])), -row),
-        default=None,
-    )
+    nearest = None
+    most = 0
+    for row, cells in parsed.items():
+        count = len(_quantities(cells))
+        # The rows come from the top, so a row that names only as many
+        # quantities as one above it does not replace it.
+        if count > most:
+            nearest = row
+            most = count
     header = () if nearest is None else written(grid[nearest])
     return NoTable(NO_NAMES, nearest, header)
 
