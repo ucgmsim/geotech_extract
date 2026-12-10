@@ -1088,8 +1088,9 @@ does not read**
   (`geotech_extract/cpt/grids.py`).
 - Tests: `tests/files`, `tests/borehole`, `tests/cpt`,
   `tests/dilatometer`, `tests/velocity`.
-- Then: `gex extract` of every stage, without `--only`, then compare all
-  the results with `gex compare`.
+- Then: `gex extract` of a few records, with `--record` and `--to`, and
+  `gex compare`; then `gex extract` of every stage, without `--only`, and
+  compare all the results with `gex compare`.
 
 **A new kind of file**
 
@@ -1211,7 +1212,9 @@ geotech_extract.config.ConfigError: parameters.vs30.soil_unit_weights_kn_per_m3.
 - Where: `geotech_extract/resources/defaults.toml` (each setting with a
   comment), checked by `geotech_extract/parameters.py`.
 - Tests: `tests/test_parameters.py`, `tests/test_config.py`.
-- Then: extract again with the stage that reads it: `gex build-db`
+- Then: extract again with the stage that reads it, first for a few
+  records, with `--record` and `--to`, and `gex compare`; then the whole
+  stage, and compare its results with `gex compare`: `gex build-db`
   refuses results made with other settings.
 
 **A command or an option of gex**
