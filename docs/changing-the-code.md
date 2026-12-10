@@ -1050,8 +1050,9 @@ what to run and check after.
   value came. Never let pandas write such a file: it would guess the type
   of the column from the rows of every record, and a record's row would
   then change with the other records of a run.
-- Tests: `tests/files/test_tables.py`, and the folder of tests of the
-  stage.
+- Tests: `tests/files/test_tables.py`, `tests/test_results_of_each_record.py`
+  (each record's results are the same in a run over every record and in
+  runs over fewer), and the folder of tests of the stage.
 - Then: `gex extract` of the stage, then compare the results with
   `gex compare`.
 

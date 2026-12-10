@@ -236,10 +236,16 @@ def write_spt_ags(
     return path
 
 
-def write_two_borehole_ags(path: Path) -> Path:
-    """Write the AGS4 file that logs the boreholes BH01 and BH02."""
+def write_two_borehole_ags(
+    path: Path, names: tuple[str, str] = ("BH01", "BH02")
+) -> Path:
+    """Write the AGS4 file that logs the boreholes BH01 and BH02, or of other names."""
+    lines = [
+        line.replace('"BH01"', f'"{names[0]}"').replace('"BH02"', f'"{names[1]}"')
+        for line in _TWO_BOREHOLE_AGS_LINES
+    ]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes("\r\n".join(_TWO_BOREHOLE_AGS_LINES).encode("ascii"))
+    path.write_bytes("\r\n".join(lines).encode("ascii"))
     return path
 
 
