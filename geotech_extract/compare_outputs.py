@@ -515,21 +515,16 @@ def _compare_kind(
             if path_b is not None:
                 seen_b.add(record)
 
+        # First the verdict: is the file the same on both sides?
         rows = None
-        if path_a is None or path_b is None:
-            same = False
-        elif kind == "statements":
-            same = _same_statement(path_a, path_b)
-        elif records is not None and record is None:
+        if records is not None and record is None and path_a and path_b:
             # A CSV file of many records, of which only the chosen are
-            # compared: its rows decide, or its bytes if it has no records.
+            # compared: their rows decide.
             rows = _compare_rows(path_a, path_b, records, values)
-            same = rows["same"] if rows is not None else _same_bytes(path_a, path_b)
-        else:
-            same = _same_bytes(path_a, path_b)
+        same = rows["same"] if rows is not None else _same_file(kind, path_a, path_b)
+        # Then, for a CSV file of many records that differs, or is on one
+        # side only, whose rows differ.
         if rows is None and not same and record is None and _is_table(name):
-            # A CSV file of many records that differs, or is on one side
-            # only: read it, to know whose rows differ.
             rows = _compare_rows(path_a, path_b, records, values)
         if rows is not None:
             seen_a |= rows["records_a"]
@@ -564,6 +559,30 @@ def _compare_kind(
     found["records_only_a"] = gone
     found["records_only_b"] = new
     return found
+
+
+def _same_file(kind: str, path_a: Path | None, path_b: Path | None) -> bool:
+    """Say whether a file is the same on both sides.
+
+    Parameters
+    ----------
+    kind : str
+        Its kind.
+    path_a, path_b : Path or None
+        The file in A and in B; None on a side without it.
+
+    Returns
+    -------
+    bool
+        False if it is on one side only; for a statement, whether the two
+        are equal but for what is left out (:func:`_same_statement`); for
+        any other file, whether their bytes are equal (:func:`_same_bytes`).
+    """
+    if path_a is None or path_b is None:
+        return False
+    if kind == "statements":
+        return _same_statement(path_a, path_b)
+    return _same_bytes(path_a, path_b)
 
 
 def _kind_lines(
