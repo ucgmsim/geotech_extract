@@ -367,9 +367,8 @@ def apply(
         Whether a matched sounding is folded only if its depths lie within
         those of the sounding it is folded into
         (:func:`geotech_extract.curate.soundings.lies_within`, as within a
-        record); one that reaches
-        beyond then moves to the survivor as a sounding of its own, so that
-        no depth is lost.
+        record); one that reaches beyond then moves to the survivor as a
+        sounding of its own, so that no depth is lost.
     order : Callable[[Record, Record], Any] or None, optional
         What the other records are merged in the order of, given the
         survivor and a record; the order of the source if not given.
