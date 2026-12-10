@@ -1,26 +1,44 @@
 """From a profile of Vs against depth to Vs30.
 
 A profile is the Vs of a correlation at each reading of a sounding or each
-test of a borehole. Its time-averaged velocity to a depth z is ``VsZ = z /
-tt(z)``, with ``tt(z)`` the time a shear wave takes from the surface to z:
-Boore (2004), BSSA 94(2): 591-597, eq. 1 and 2. The velocity is taken as a
-staircase: each reading's Vs holds from the midpoint with the reading above to
-the midpoint with the reading below, the first from the surface, the last to
-the depth of the average (the audit of the correlations of ``vs_calc``, 3
-December 2026, section 17, where the first reading's Vs carried up to the
-surface is noted as the old code's assumption). Two readings at one depth
-share it, the first given above the second, as the midpoint rule gives.
+test of a borehole. Where the profile reaches 30 m, Vs30 is its average to
+30 m (the method ``direct``). Where it does not, Vs30 is extrapolated from
+its average to a shallower depth by one of two published relations
+(``boore_2004`` and ``boore_2011``). :func:`vs30_of` gives the three, or the
+reason why a method gives none.
 
-Where the profile reaches 30 m, Vs30 is its average to 30 m. Where it does
-not, Vs30 is extrapolated from the average to the whole metres of its deepest
-reading, d, by the two published relations: Boore (2004), Table 2, from d = 10
-to 29 m; and Boore, Thompson and Cadet (2011), BSSA 101(6): 3046-3059, eq. 2
-and Table 2 (KiK-net data, without regard to site class), from d = 5 to 29 m.
-The two tables were taken from ``vs_calc`` (``vs30_correlations.py``) and have
-been read against the papers cell by cell (Boore 2004, Table 2, p. 594; Boore,
-Thompson and Cadet 2011, Table 2, p. 3051): the audit found them equal in
-every printed digit (sections 18 and 19). The standard deviation of ln Vs30 is
-formed as the audit's section 20 says.
+Where it sits in a run: in ``gex vs30``, ``estimate.py`` gives the profile of
+each correlation to :func:`vs30_of`, and asks :func:`averaged_to_m` the depth
+each method averages to. ``shape.py`` and ``store.py`` take the names of the
+methods from ``VS30_METHODS``.
+
+When you would change it: when a method of Vs30 is added, or the rule of
+the average changes (docs/methods/vs30.md, rule 3).
+
+Be careful: the reasons of :func:`vs30_of` are stored, as the reason of an
+estimate ``not eligible``, and the names of ``VS30_METHODS`` as the
+``vs30_method`` of every estimate. ``tests/vs30/test_profile.py`` pins the
+first and last rows of both tables, and that the tables cannot be changed.
+
+The details follow. The time-averaged velocity of a profile to a depth z is
+``VsZ = z / tt(z)``, with ``tt(z)`` the time a shear wave takes from the
+surface to z: Boore (2004), BSSA 94(2): 591-597, eq. 1 and 2. The velocity
+is taken as a staircase: each reading's Vs holds from the midpoint with the
+reading above to the midpoint with the reading below, the first from the
+surface, the last to the depth of the average. To carry the first reading's
+Vs up to the surface was the assumption of the old code, ``vs_calc``. Two
+readings at one depth share it, the first given above the second, as the
+midpoint rule gives.
+
+Where the profile does not reach 30 m, Vs30 is extrapolated from the average
+to the whole metres of its deepest reading, d, by the two published
+relations: Boore (2004), Table 2, from d = 10 to 29 m; and Boore, Thompson
+and Cadet (2011), BSSA 101(6): 3046-3059, eq. 2 and Table 2 (KiK-net data,
+without regard to site class), from d = 5 to 29 m. The two tables were taken
+from ``vs_calc`` (its file vs30_correlations.py) and have been read against
+the papers cell by cell (Boore 2004, Table 2, p. 594; Boore, Thompson and
+Cadet 2011, Table 2, p. 3051): they were found equal in every printed digit.
+The standard deviation of ln Vs30 is formed as :func:`vs30_of` says.
 """
 
 import math

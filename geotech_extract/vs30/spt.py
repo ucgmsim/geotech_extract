@@ -18,6 +18,23 @@ layer, naming the soils of all of them, whose bottom is the deepest of their
 stated bottoms. The bottoms a log states say only where a depth lies outside
 the layers it names (``place_in_the_log``): in a gap of the log or below its
 end. Where a log states no bottoms, neither is known.
+
+Where it sits in a run: in ``gex vs30``, ``estimate.estimates_of_a_borehole``
+calls :func:`place_in_the_log` for each test, and :func:`n60` and
+:func:`effective_stress_at_kpa` for the Vs of each test. The soil groups
+(``KWAK_GROUP_OF``, ``BRANDENBERG_GROUP_OF``) choose the coefficients of
+``spt_correlations.py``. ``methods.py`` and ``shape.py`` name the soils of
+``SAMPLER_CAN_SINK`` and ``SAMPLER_CANNOT_SINK`` in their words.
+
+When you would change it: when the borehole stage learns a new soil type,
+or a rule of the soils changes (docs/methods/vs30.md, rules 4 and 7).
+
+Be careful: every soil type of the database (``db.shape.SOIL_TYPES``) must
+be in both group tables, and in exactly one of ``SAMPLER_CAN_SINK`` and
+``SAMPLER_CANNOT_SINK``; ``tests/vs30/test_spt.py`` fails where one is
+missing. Each soil type also needs its two unit weights under
+``[parameters.vs30.soil_unit_weights_kn_per_m3]`` in
+``resources/defaults.toml``, or ``gex vs30`` refuses to start.
 """
 
 import bisect

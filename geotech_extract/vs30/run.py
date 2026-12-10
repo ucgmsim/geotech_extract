@@ -8,13 +8,33 @@ in: the soundings first, then every borehole that has at least one SPT test.
 The readings of a piece are read in a few queries, never one a test and
 never the whole table at once.
 
-Where a sounding's water was not met is tied to the sounding by rule
-(departure D2 of the plan): the database records it by file, not by
-sounding. A sounding takes it when it has no measured and no assumed
-level, its file (the same record and ``source_file``) has a groundwater
-finding of kind ``not encountered`` and no groundwater finding that gives a
-level, and either that finding is on the sounding's own sheet or the
-sounding is the only one of the database read from that file.
+Where it sits in a run: ``gex vs30`` calls :func:`run` through
+``pipeline.vs30``. It checks the databases with ``read.open_database``.
+Each worker of ``pools.worker_pool`` reads its piece with
+:func:`soundings_of` or :func:`boreholes_of`, and gives each test to
+``estimate.estimates_of_a_sounding`` or ``estimate.estimates_of_a_borehole``.
+``store.write`` writes the rows. Then the run prints how many tests were
+estimated, the outcomes, and the count of each reason.
+
+When you would change it: when an estimate needs another value of the
+curated database (:func:`soundings_of`, :func:`boreholes_of`), or the lines
+it prints should say more. The rules of an estimate are in ``estimate.py``
+and the modules it calls.
+
+Be careful: the rows reach the file in order of id, whatever order the
+workers finish in, and ``tests/vs30/test_run.py`` holds that. The curated
+database and the site context are only read. Where the limits on a
+profile's start and gaps withhold estimates, the run says how many and how
+to compute them all the same: the author asked that every run say so
+(docs/methods/vs30.md, rule 5).
+
+The details follow. Where a sounding's water was not met is tied to the
+sounding by rule: the database records it by file, not by sounding. A
+sounding takes it when it has no measured and no assumed level, its file
+(the same record and ``source_file``) has a groundwater finding of kind
+``not encountered`` and no groundwater finding that gives a level, and
+either that finding is on the sounding's own sheet or the sounding is the
+only one of the database read from that file.
 """
 
 import collections

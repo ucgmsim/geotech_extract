@@ -2,7 +2,8 @@
 
 This is the optional step run by ``gex vs30``. It estimates the time-averaged
 shear wave velocity of the top 30 m from the soundings and the boreholes of a
-curated database, with published correlations.
+curated database, with published correlations. Start at ``run.run``; the
+page docs/methods/vs30.md says why each rule of an estimate is as it is.
 
 The equations were taken over from ``vs_calc``, a module of the Vs30 project of
 ucgmsim (https://github.com/ucgmsim/Vs30; MIT licence, Copyright (c) 2020

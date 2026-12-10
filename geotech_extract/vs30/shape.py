@@ -13,6 +13,20 @@ borehole's estimates took (``vs30_input``) and the estimates
 (``vs30_estimate``); and the three tables by which every database of the
 package describes itself, its ``build_info`` holding the roles of this shape.
 The words of its closed sets are the constants of the code that writes them.
+
+Where it sits in a run: ``store.write`` (``gex vs30``) makes the file from
+:func:`tables_of`. ``curate.combine`` (``gex combine --with-vs30``) puts the
+four tables beside those of the curated database, in a file of the role
+``combined with vs30 estimates``. ``read.py`` knows both roles.
+
+When you would change it: when the file of estimates gains a column, or a
+column gains a word (docs/changing-the-code.md, section 6, "A table or a
+column of the databases").
+
+Be careful: this is what is stored. Version 2 of the shape added a column
+(``VERSION``; CHANGELOG.md), and ``gex combine --with-vs30`` refuses a file
+of estimates of another version. ``tests/vs30/test_shape.py`` pins the
+tables, their columns, and that the words are the constants of the code.
 """
 
 from collections.abc import Iterable, Mapping

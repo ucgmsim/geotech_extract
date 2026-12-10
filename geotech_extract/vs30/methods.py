@@ -4,10 +4,22 @@ Each method is a row of the table ``vs30_method`` of the file of estimates:
 the seven CPT correlations of Vs (``cone_correlations.CONE_CORRELATIONS``),
 the two SPT correlations (``spt_correlations.SPT_CORRELATIONS``) and the
 three ways of making Vs30 of a profile (``profile.VS30_METHODS``). The
-citations, the ranges and how each was checked are those of the audit of
-the correlations of ``vs_calc`` (3 December 2026: its list of sources, the
-section of each method and section 23); a note says what the package does
-that a reader of an estimate should know.
+citations, the ranges and how each was checked come from the check of each
+method against its source that was made when the step was written
+(docs/methods/vs30.md, rule 1); the notes of that check are not in the
+repository. A note says what the package does that a reader of an estimate
+should know.
+
+Where it sits in a run: in ``gex vs30``, ``store.write`` writes ``METHODS``
+into the table ``vs30_method``. ``shape.py`` takes the words of the columns
+``kind`` and ``checked_against`` from here.
+
+When you would change it: when a correlation or a Vs30 method is added, or
+when a citation, a range or a note should say more.
+
+Be careful: these rows are stored in every file of estimates.
+``tests/vs30/test_methods.py`` pins the twelve names in the code's order,
+and what the notes must say.
 """
 
 from dataclasses import dataclass

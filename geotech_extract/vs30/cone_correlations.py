@@ -8,9 +8,24 @@ make: a cone resistance of 0 or less is no measurement. The correlations
 printed with qt take qc where a reading has no u2, and so no qt, as their
 papers did; Robertson (2009) alone does not (``NEEDS_PORE_PRESSURE``).
 Resistances and stresses are in kPa and depths in metres, as the papers take
-them. The published form of each, with its page and equation, was checked in
-the audit of the correlations of ``vs_calc`` (3 December 2026, sections 1 to
-7).
+them. The published form of each, with its page and equation, was checked
+against its paper when the step was written (docs/methods/vs30.md, rule 1).
+
+Where it sits in a run: in ``gex vs30``,
+``estimate.estimates_of_a_sounding`` gives the ``cone.ConeState`` of a
+sounding to each function of ``CONE_CORRELATIONS``, in that order. Where no
+reading of the sounding has a pore pressure, a correlation of
+``NEEDS_PORE_PRESSURE`` is not called: its estimates are ``not eligible``.
+``shape.py`` and ``store.py`` take the names from ``CONE_CORRELATIONS``.
+
+When you would change it: when a CPT correlation is added, or a form is
+found to differ from its paper. A new correlation needs its row in
+``methods.METHODS`` too.
+
+Be careful: the names of ``CONE_CORRELATIONS`` are stored, as the
+``vs_method`` of every estimate of a sounding.
+``tests/vs30/test_cone_correlations.py`` pins the value of each correlation
+on worked examples.
 """
 
 from collections.abc import Callable, Mapping

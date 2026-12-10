@@ -1,4 +1,11 @@
-"""The check of a number that the Vs30 estimators are handed: finite, and not below 0."""
+"""The check of a number that the Vs30 estimators are handed: finite, and not below 0.
+
+``profile.py``, ``spt.py`` and ``spt_correlations.py`` call
+:func:`require_finite` on what they are given. Be careful: its message can
+be stored. Where the error stops one correlation of a test, ``estimate.py``
+writes its class and message as the reason of that correlation's estimates,
+whose outcome is then ``failed``.
+"""
 
 import math
 

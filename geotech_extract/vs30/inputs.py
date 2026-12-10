@@ -8,6 +8,21 @@ take plain values and return plain values, and ``None`` means that the file
 gives none. A value that is NaN is treated like ``None`` on every rung, and so
 is a value that cannot be one (a depth below 0, a net area ratio outside
 (0, 1], an energy ratio outside (0, 150], a diameter not above 0).
+:func:`tests_chosen` also says which SPT tests of a borehole are used, and
+with what N.
+
+Where it sits in a run: in ``gex vs30``, ``estimate.estimates_of_a_sounding``
+and ``estimate.estimates_of_a_borehole`` call these functions for each test.
+``shape.py`` takes the words of the origins from here.
+
+When you would change it: when the order of the sources of an input changes
+(docs/methods/vs30.md, rule 2), or the rule for a refused test or an N
+above the limit (rule 4). The defaults themselves are settings under
+``[parameters.vs30]``.
+
+Be careful: the words of an origin are stored, in the columns of
+``vs30_input`` that end in ``_origin``. ``tests/vs30/test_inputs.py`` pins
+the order of the rungs.
 """
 
 import math

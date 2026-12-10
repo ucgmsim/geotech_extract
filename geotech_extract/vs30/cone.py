@@ -3,10 +3,27 @@
 The readings are taken in once, in MPa as the database holds them, by
 ``cone_state``, which works out the corrected cone resistance, the unit
 weight of the soil, the vertical stresses and the pore pressure of each
-reading kept. Two normalisations of the cone resistance follow, each with its
-soil behaviour type index: Robertson's (2009), and the stepped one of
-Robertson and Wride (1998) that Hegazy and Mayne (2006) take. Every stress
-and resistance here is in kPa.
+reading kept. ``readings_kept`` says which readings are kept: those above a
+sounding's predrill depth are left out. Two normalisations of the cone
+resistance follow, each with its soil behaviour type index: Robertson's
+(2009), and the stepped one of Robertson and Wride (1998) that Hegazy and
+Mayne (2006) take. Every stress and resistance here is in kPa.
+
+Where it sits in a run: in ``gex vs30``, ``estimate.estimates_of_a_sounding``
+calls :func:`readings_kept` and :func:`cone_state` for each sounding. The
+correlations of ``cone_correlations.py`` take the :class:`ConeState` and the
+two normalisations. ``spt.py`` takes ``WATER_UNIT_WEIGHT_KN_PER_M3`` from
+here.
+
+When you would change it: when a correlation needs another quantity of a
+sounding, or the rule of the readings kept changes (docs/methods/vs30.md,
+rule 6).
+
+Be careful: every CPT estimate rests on what this module gives.
+``tests/vs30/test_cone.py`` pins worked examples; and
+``tests/vs30/test_against_vs_calc.py`` compares the results with the old
+code, ``vs_calc``, where the environment variable ``GEX_VS_CALC_DIR`` names
+its folder.
 """
 
 import math

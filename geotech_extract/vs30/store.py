@@ -7,6 +7,18 @@ context is (``db/site_context.build``). Its shape is that of
 databases; its ``build_info`` carries the build id of the curated database
 whose soundings and boreholes were estimated, so that the two are known to
 belong together.
+
+Where it sits in a run: in ``gex vs30``, ``run.run`` calls :func:`write`
+with the rows as the workers give them. :func:`write` makes the file with
+``db.schema``, writes the run, the methods (``methods.METHODS``), the inputs
+and the estimates, and checks that every test has all its estimates.
+
+When you would change it: when the file of estimates gains a table, or the
+run records more of itself (:class:`RunInfo`).
+
+Be careful: the curated database is only read, never written over, and a
+file of estimates that is there is replaced only by a whole new one; a run
+that fails leaves no file. ``tests/vs30/test_store.py`` pins each of these.
 """
 
 import math

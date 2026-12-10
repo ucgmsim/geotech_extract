@@ -9,9 +9,23 @@ the form of Brandenberg et al. (2010), which Kwak et al. (2015), eq. 1 (p.
 Earthquake Engineering 30: 1026-1035, eq. 5 and Table 4 (p. 1030), the same
 as eq. 4.1 and Table 4.1 of the authors' PEER report 2010/03. A test they
 cannot use is refused with a ``ValueError``: the caller leaves such tests out
-before. The published form of each was checked in the audit of the
-correlations of ``vs_calc`` (3 December 2026, sections 12 and 13), and
-Brandenberg's against the journal paper since.
+before. The published form of each was checked against its source when the
+step was written (docs/methods/vs30.md, rule 1), and Brandenberg's against
+the journal paper since.
+
+Where it sits in a run: in ``gex vs30``, ``estimate.estimates_of_a_borehole``
+calls :func:`brandenberg_2010` and :func:`kwak_2015` at each test of a
+borehole. ``shape.py`` and ``store.py`` take the names from
+``SPT_CORRELATIONS``.
+
+When you would change it: when an SPT correlation is added, or a coefficient
+is found to differ from its paper. A new correlation needs its row in
+``methods.METHODS`` too.
+
+Be careful: the names of ``SPT_CORRELATIONS`` are stored, as the
+``vs_method`` of every estimate of a borehole.
+``tests/vs30/test_spt_correlations.py`` checks every row of the tables of
+coefficients.
 """
 
 import math

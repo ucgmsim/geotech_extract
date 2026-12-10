@@ -5,13 +5,31 @@ Everything the run reads of one CPT sounding (``Sounding``) or one borehole
 that stood for each input and where it came from, and the counts of what was
 used and what was left out) and its estimates (``Estimate``): one for every
 combination of a Vs correlation and a Vs30 method, each with its outcome, so
-that a sounding gives 7 x 3 = 21 rows and a borehole 2 x 3 = 6, always.
+that a sounding gives 7 x 3 = 21 rows and a borehole 2 x 3 = 6, always. The
+outcome is ``estimated``, ``not eligible`` or ``failed``.
 
-A correlation's profile is the Vs it gives at each reading of a sounding or
-each test of a borehole. A Vs that is not a finite number within
-``Vs30Parameters.vs_bounds_m_per_s`` is not a velocity and is left out of the
-profile: the printed equations have no bound of their own near the surface,
-where the first step of the stepped normalisation, ``Q = (q - sv)/s'v``,
+Where it sits in a run: in ``gex vs30``, the worker processes of ``run.py``
+call :func:`estimates_of_a_sounding` and :func:`estimates_of_a_borehole` for
+each test, and ``store.write`` writes what they give. They take each input
+from ``inputs.py``, the readings of a sounding from ``cone.py``, the N60, the
+soil and the stress of a test of a borehole from ``spt.py``, the Vs of each
+correlation from ``cone_correlations.py`` and ``spt_correlations.py``, and
+Vs30 from ``profile.py``.
+
+When you would change it: when a rule of an estimate changes, such as the
+bounds on a Vs, the limits on a profile's start and gaps, or which tests of a
+borehole are used. The page docs/methods/vs30.md says why each rule is as it
+is, and who decided it.
+
+Be careful: the words of a reason are stored, in ``vs30_estimate.reason``,
+and the run prints how many estimates have each reason.
+``tests/vs30/test_estimate.py`` pins the rules.
+
+The details follow. A correlation's profile is the Vs it gives at each
+reading of a sounding or each test of a borehole. A Vs that is not a finite
+number within ``Vs30Parameters.vs_bounds_m_per_s`` is not a velocity and is
+left out of the profile: the printed equations have no bound of their own
+near the surface, where the first step of the stepped normalisation, ``Q = (q - sv)/s'v``,
 grows without limit as the effective stress goes to 0 (Hegazy and Mayne's Vs
 is 1e5 m/s and more a centimetre below the ground in a soil of high friction
 ratio). The profile goes to ``profile.vs30_of``, whose reasons become the
