@@ -18,6 +18,7 @@ is one supported data source, and a plain folder of files is another.
   kind of data is read, in this order: CPT traces, the values beside a
   trace, boreholes from AGS files, boreholes from PDF logs, velocity
   profiles, dilatometer tests; then the statements of each step.
+  - [Trying a change on a few records](#trying-a-change-on-a-few-records)
   - [Comparing two extractions: `gex compare`](#comparing-two-extractions-gex-compare)
 - [Keeping a mirror of NZGD](#keeping-a-mirror-of-nzgd): the sync.
   - [How the sync stands: `gex sync status`](#how-the-sync-stands-gex-sync-status)
@@ -912,6 +913,40 @@ run of it that moved a file (`gex index`, then `gex extract`). No run of the syn
 sync's lock), so what it finds at its start holds to its end. It does not
 look at the statements of the other stages: with `--only`, they may be
 extracted next.
+
+### Trying a change on a few records
+
+On the real data `gex extract` takes about 2 hours. To see in minutes
+what a change of the code or of the settings does to a few records,
+extract them alone into a folder of their own, then compare them with the
+workspace's results:
+
+```bash
+gex extract my-workspace --record 9 --to my-record-9
+gex compare my-workspace my-record-9
+```
+
+`--record` names a chosen record by its NZGD id, and may be given more
+than once; `--to` names the folder, and the two go together. `--only` and
+`--workers` work as for the whole extraction. The folder gets `results/`,
+laid out as a workspace's: `record_index.csv.gz` (the rows of the chosen
+records in the workspace's index), the results of each kind of extraction,
+and `chosen_records.json`, which names the records, the kinds, the
+workspace, the SHA-256 of its index, the version and commit of the package,
+and when the extraction began and ended (`ended_at` is `null` until it
+ended). It never gets a statement, a database or a `config.toml`, so
+`gex build-db` cannot take it, and nothing of the workspace is written. A
+record's results there are those that the whole extraction gives it: no
+stage lets a record's results depend on the other records it reads
+(`tests/test_results_of_each_record.py` holds this). It is refused, in one
+line and before anything is written, where `--to` is the workspace or lies
+in its `results/`, in the folder of the source files or under `root`; where
+the folder holds anything but the `results/` of an earlier extraction of
+chosen records (which is removed and made anew, but never through a
+link); where there is no record index; where a chosen record is not in the
+index, or has no folder of source files; and where `gex extract` would
+refuse the index, in the same words. It holds the workspace's lock, and
+the sync's lock shared while it reads the mirror, as `gex extract` does.
 
 ### Comparing two extractions: `gex compare`
 

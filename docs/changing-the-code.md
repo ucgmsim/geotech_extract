@@ -894,8 +894,23 @@ Add a column name or a layout show how. In short:
    [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md).
 2. Before you change the code, keep a copy of `results/`, `databases/`
    and `reports/` of the workspace (step 3 of the recipe).
-3. Change the code. Run again the step that your change touches, and
-   each step after it up to `gex curate`. For a change of a stage, that is
+3. Change the code. For a change of a stage, first extract the few
+   records it is about, alone, into a folder of their own, and compare
+   them with the workspace's results. It takes minutes, where the whole
+   extraction takes hours:
+
+   ```bash
+   gex extract my-workspace --only <stage> --record <NZGD id> --to my-records
+   gex compare my-workspace my-records
+   ```
+
+   Their results there are those that the whole extraction would give
+   them (see [Trying a change on a few
+   records](../README.md#trying-a-change-on-a-few-records) in the
+   README). On a workspace of the real data, this too reads the source
+   files and keeps the sync out while it runs: ask the word of 1 for it.
+   Then run again the step that your change touches, and each step after
+   it up to `gex curate`. For a change of a stage, that is
    `gex extract --only <stage>`, then `gex build-db` and `gex curate`. For
    a change of curation, it is `gex curate` alone.
 4. Compare with the copy (step 8 of the recipe): `gex compare` for the
@@ -1026,8 +1041,9 @@ what to run and check after.
   `geotech_extract/cpt/names.py::_UNITS`, read by
   `geotech_extract/cpt/names.py::_unit`.
 - Tests: `tests/cpt/test_names.py`, then `tests/cpt`.
-- Then: `gex extract --only cpt`; then the recipe's step 8: the report of
-  the sheets, and the columns.
+- Then: `gex extract --only cpt --record <NZGD id> --to <folder>` and
+  `gex compare` for a few records; then `gex extract --only cpt`; then the
+  recipe's step 8: the report of the sheets, and the columns.
 
 **A new kind of file**
 
@@ -1038,9 +1054,11 @@ what to run and check after.
   [How the package works](how-it-works.md#4-the-results-gex-extract).
 - Tests: `tests/files`, and the folder of tests of each stage that reads
   it.
-- Then: `gex extract` of those stages, then compare the results with
-  `gex compare`. A file read anew can give new tests: run `gex build-db`
-  and `gex curate` too, and compare each database with `gex compare`.
+- Then: `gex extract` of those stages for a few records, with `--record`
+  and `--to`, and `gex compare`; then `gex extract` of those stages, and
+  compare the results with `gex compare`. A file read anew can give new
+  tests: run `gex build-db` and `gex curate` too, and compare each
+  database with `gex compare`.
 
 **A column of a result file that holds the rows of many records**
 
@@ -1053,8 +1071,9 @@ what to run and check after.
 - Tests: `tests/files/test_tables.py`, `tests/test_results_of_each_record.py`
   (each record's results are the same in a run over every record and in
   runs over fewer), and the folder of tests of the stage.
-- Then: `gex extract` of the stage, then compare the results with
-  `gex compare`.
+- Then: `gex extract` of the stage for a few records, with `--record` and
+  `--to`, and `gex compare`; then `gex extract` of the stage, and compare
+  the results with `gex compare`.
 
 **A rule of curation**
 

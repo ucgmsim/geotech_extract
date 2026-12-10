@@ -451,6 +451,17 @@ def ready_workspace(tmp_path: Path) -> Workspace:
             {"only": ["dilatometer"], "workers": 2},
         ),
         (
+            ["extract", "--record", "3", "--to", "elsewhere/try"],
+            "extract_chosen_records",
+            {"records": [3], "to": Path("elsewhere/try"), "only": [], "workers": None},
+        ),
+        (
+            ["extract", "--record", "8", "--record", "3", "--only", "spt"]
+            + ["--to", "try", "--workers", "2"],
+            "extract_chosen_records",
+            {"records": [8, 3], "to": Path("try"), "only": ["spt"], "workers": 2},
+        ),
+        (
             ["build-db"],
             "build_databases",
             {"first_build": False, "allow_mass_retirement": False},

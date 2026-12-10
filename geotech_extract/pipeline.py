@@ -7,20 +7,21 @@ optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
 import contextlib
+import json
 import math
 import re
 import shutil
 from collections.abc import Collection, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import geotech_extract
 from geotech_extract import parameters, provenance, statements
 from geotech_extract.config import ConfigError, RunConfig, canonical_json
 from geotech_extract.db import shape
 from geotech_extract.errors import PipelineError
-from geotech_extract.fileio import leftovers_of, sha256_file
+from geotech_extract.fileio import atomic_path, leftovers_of, sha256_file
 from geotech_extract.logs import say
 from geotech_extract.registry_place import (
     BUILD_COMMAND,
@@ -29,14 +30,18 @@ from geotech_extract.registry_place import (
     checked_registry,
     holding_the_registry,
 )
+from geotech_extract.result_files import CHOSEN_RECORDS
 from geotech_extract.source_places import (
     path_setting,
     source_catalog,
     source_files_dir,
 )
 from geotech_extract.sql import connect_read_only
-from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.layout import SourceLayout, has_root
 from geotech_extract.workspace import Workspace
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 @dataclass(frozen=True)
@@ -893,13 +898,7 @@ def extract(
         changed while a kind ran (it then states nothing), or the store of
         the sync whose mirror the files are cannot be read.
     """
-    wanted = set(only or EXTRACT_KINDS)
-    unknown = sorted(wanted - set(EXTRACT_KINDS))
-    if unknown:
-        raise ValueError(
-            f"unknown kind of extraction {unknown[0]!r}; "
-            f"expected one of {', '.join(EXTRACT_KINDS)}"
-        )
+    wanted = set(_kinds_asked(only))
     layout = Layout(workspace)
     source_dir = source_files_dir(workspace, config)
     parameters_of = _stage_parameters(config)
@@ -929,6 +928,35 @@ def extract(
         if kind in wanted:
             with _stating(layout, config, syncs, kind):
                 _extract_kind(layout, source_dir, kind, parameters_of, workers)
+
+
+def _kinds_asked(only: Collection[str] | None) -> list[str]:
+    """Give the kinds of extraction asked for, in the order they run.
+
+    Parameters
+    ----------
+    only : Collection[str] or None
+        The kinds asked for, from ``EXTRACT_KINDS``. None or empty asks for
+        them all.
+
+    Returns
+    -------
+    list[str]
+        The kinds, in the order of ``EXTRACT_KINDS``.
+
+    Raises
+    ------
+    ValueError
+        If ``only`` names a kind that does not exist.
+    """
+    wanted = set(only or EXTRACT_KINDS)
+    unknown = sorted(wanted - set(EXTRACT_KINDS))
+    if unknown:
+        raise ValueError(
+            f"unknown kind of extraction {unknown[0]!r}; "
+            f"expected one of {', '.join(EXTRACT_KINDS)}"
+        )
+    return [kind for kind in EXTRACT_KINDS if kind in wanted]
 
 
 def _stage_parameters(config: RunConfig) -> dict[str, Any]:
@@ -1047,6 +1075,271 @@ def _extract_kind(
             layout.dilatometer_sheets,
             **worker_option,
         )
+
+
+def extract_chosen_records(
+    workspace: Workspace,
+    config: RunConfig,
+    records: Collection[int],
+    to: Path,
+    only: Collection[str] | None = None,
+    workers: int | None = None,
+) -> None:
+    """Extract chosen records only, into a folder of their own.
+
+    It is for trying a change of the code on a few records: in minutes,
+    where the whole extraction takes hours. ``gex compare`` then compares
+    their results with the workspace's. Each stage reads an index of the
+    chosen records alone, so a record's results are those of the whole
+    extraction only because no stage lets a record's results depend on the
+    other records it reads (``tests/test_results_of_each_record.py``).
+
+    The folder is laid out as a workspace (:class:`Layout`), and gets:
+
+    - ``results/record_index.csv.gz``: the rows of the chosen records in the
+      workspace's index, each cell as it is written there.
+    - The results of each kind of extraction asked for.
+    - ``results/chosen_records.json`` (``result_files.CHOSEN_RECORDS``):
+      which records and kinds, from which index and code, and when. It is
+      written before the first kind runs, with ``ended_at`` null, and again
+      when the last kind ends.
+
+    It gets no statement, no database and no ``config.toml``: it is not the
+    results of every record, and ``gex build-db`` cannot take it. Nothing of
+    the workspace is written.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace whose index and source files are read.
+    config : RunConfig
+        Its configuration.
+    records : Collection[int]
+        The NZGD ids of the chosen records; at least one.
+    to : Path
+        The folder that the results go into, as ``results/`` in it. It must
+        not exist, be empty, or hold nothing but the ``results/`` of an
+        earlier extraction of chosen records, which is removed first.
+    only : Collection[str] or None
+        The kinds of extraction to run, from ``EXTRACT_KINDS``. None or
+        empty runs them all, in the order of ``EXTRACT_KINDS``.
+    workers : int or None
+        The number of worker processes for the steps that take one. None
+        leaves each step its own default.
+
+    Raises
+    ------
+    ValueError
+        If no record is given, or ``only`` names a kind that does not exist.
+    ConfigError
+        If a parameter of the extraction is missing or unknown, or
+        ``context.models`` is not a table or names a raster that is not
+        there.
+    PipelineError
+        Before anything is written: if ``to`` is the workspace or lies in
+        its ``results/``, in the folder of the source files or under
+        ``source.root`` (:func:`_refuse_a_place_of_the_source`); if ``to``
+        holds anything else than an earlier chosen folder
+        (:func:`_refuse_a_folder_of_other_files`); if there is no record
+        index, or a chosen record is not in it or has no folder of source
+        files; or if the index is refused as :func:`extract` refuses it.
+        After: if a kind of extraction stops (``ended_at`` stays null).
+    """
+    kinds = _kinds_asked(only)
+    chosen_ids = sorted(set(records))
+    if not chosen_ids:
+        raise ValueError("no record was chosen to extract")
+    layout = Layout(workspace)
+    source_dir = source_files_dir(workspace, config)
+    parameters_of = _stage_parameters(config)
+    _refuse_a_place_of_the_source(workspace, config, source_dir, to)
+    _refuse_a_folder_of_other_files(to)
+    _require(layout.record_index, "the record index", "gex index")
+    rows = _rows_of(layout.record_index, chosen_ids)
+    for record in chosen_ids:
+        if not (source_dir / str(record)).is_dir():
+            raise PipelineError(
+                f"record {record} has no folder of source files in {source_dir}:"
+                " there is nothing of it to extract"
+            )
+    # What extract refuses of the index, in the same words.
+    syncs = statements.syncs_of_the_files(workspace, config)
+    of_the_index = _the_index_stated(layout)
+    _refuse_a_raster_the_index_did_not_sample(
+        of_the_index, _the_rasters_named(workspace, config)
+    )
+    _refuse_a_source_the_index_is_not_of(
+        of_the_index, dict.fromkeys(kinds, statements.source_state(syncs))
+    )
+
+    chosen = Layout(Workspace(to))
+    # An earlier chosen folder: the checks above made sure that results/ is
+    # a folder, not a link, and that this command wrote it.
+    _empty_folder(chosen.workspace.results_dir)
+    chosen.workspace.results_dir.mkdir(parents=True)
+    rows.to_csv(chosen.record_index, index=False)
+    made = provenance.stamp()
+    about: dict[str, Any] = {
+        "records": chosen_ids,
+        "kinds": kinds,
+        "workspace": str(workspace.root),
+        "record_index_sha256": sha256_file(layout.record_index),
+        "package_version": made.package_version,
+        "git_commit": made.git_commit,
+        "started_at": made.made_at,
+        "ended_at": None,
+    }
+    _write_chosen_records(chosen, about)
+    for kind in kinds:
+        _clear(chosen, kind)
+        _extract_kind(chosen, source_dir, kind, parameters_of, workers)
+    about["ended_at"] = provenance.utc_now()
+    _write_chosen_records(chosen, about)
+    say(
+        f"extracted the chosen records {', '.join(str(id) for id in chosen_ids)}"
+        f" ({', '.join(kinds)}) into {chosen.workspace.results_dir};"
+        f" gex compare {workspace.root} {to} compares them with the workspace's"
+        " results"
+    )
+
+
+def _refuse_a_place_of_the_source(
+    workspace: Workspace, config: RunConfig, source_dir: Path, to: Path
+) -> None:
+    """Refuse a folder for chosen records that is a place of the workspace or of the source.
+
+    The paths are compared once resolved, so that ``..`` and symbolic
+    links do not hide where a folder is.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration: ``source.root``, where it is set.
+    source_dir : Path
+        The folder of the source files.
+    to : Path
+        The folder asked for the results of the chosen records.
+
+    Raises
+    ------
+    PipelineError
+        If ``to`` is the workspace, or is or lies inside its ``results/``
+        (a build would take the results with those of every record), the
+        folder of the source files, or the folder ``source.root`` names
+        (where only ``gex sync`` writes).
+    """
+    place = to.resolve()
+    results = workspace.results_dir
+    if place == workspace.root.resolve() or place.is_relative_to(results.resolve()):
+        raise PipelineError(
+            f"--to {to} is the workspace or is inside its results/ ({results}): the"
+            " results of chosen records never go there, where a build would take"
+            " them with the results of every record"
+        )
+    if place.is_relative_to(source_dir.resolve()):
+        raise PipelineError(
+            f"--to {to} is the folder of the source files or is inside it"
+            f" ({source_dir}): the results of chosen records never go there, among"
+            " the files that the stages read"
+        )
+    if has_root(config):
+        root = (workspace.root / config.source_options["root"]).resolve()
+        if place.is_relative_to(root):
+            raise PipelineError(
+                f"--to {to} is the folder of source.root or is inside it ({root}):"
+                " the results of chosen records never go there, where only gex sync"
+                " writes"
+            )
+
+
+def _refuse_a_folder_of_other_files(to: Path) -> None:
+    """Refuse a folder for chosen records that holds other files.
+
+    A folder is taken when it does not exist, is empty, or holds nothing
+    but a folder ``results`` with ``results/chosen_records.json`` in it:
+    the results of an earlier extraction of chosen records, which are
+    removed and made anew.
+
+    Parameters
+    ----------
+    to : Path
+        The folder asked for the results of the chosen records.
+
+    Raises
+    ------
+    PipelineError
+        If ``to`` is not a folder, holds anything else, or its ``results``
+        is a symbolic link: a folder is never removed through a link.
+    """
+    if not to.exists() and not to.is_symlink():
+        return
+    if not to.is_dir():
+        raise PipelineError(f"--to {to} is not a folder: give a new or empty folder")
+    held = [entry.name for entry in to.iterdir()]
+    if not held:
+        return
+    results = to / "results"
+    if held == ["results"] and results.is_symlink():
+        raise PipelineError(
+            f"--to {to} holds results/ as a link to another folder, which gex extract"
+            " --record never removes: give a new or empty folder"
+        )
+    if held != ["results"] or not (results / CHOSEN_RECORDS).is_file():
+        raise PipelineError(
+            f"--to {to} holds files that gex extract --record did not write (it has"
+            f" no results/{CHOSEN_RECORDS}): give a new or empty folder"
+        )
+
+
+def _rows_of(index: Path, records: Sequence[int]) -> "pd.DataFrame":
+    """Give the rows of some records of the record index, each cell as it is written.
+
+    Parameters
+    ----------
+    index : Path
+        The record index.
+    records : Sequence[int]
+        The NZGD ids of the records.
+
+    Returns
+    -------
+    pd.DataFrame
+        Their rows, in the order of the index, every cell the text of the
+        file (an empty cell is empty text).
+
+    Raises
+    ------
+    PipelineError
+        If a record is not in the index; the first such is named.
+    """
+    import pandas as pd
+
+    rows = pd.read_csv(index, dtype=str, keep_default_na=False)
+    named = set(rows["nzgd_id"])
+    for record in records:
+        if str(record) not in named:
+            raise PipelineError(
+                f"record {record} is not in the record index {index}: a chosen record"
+                " is a record of the index"
+            )
+    return rows[rows["nzgd_id"].isin([str(record) for record in records])]
+
+
+def _write_chosen_records(chosen: Layout, about: Mapping[str, Any]) -> None:
+    """Write the file that says a folder holds the results of chosen records.
+
+    Parameters
+    ----------
+    chosen : Layout
+        The places of the folder's files.
+    about : Mapping[str, Any]
+        What the file holds (``result_files.CHOSEN_RECORDS``).
+    """
+    path = chosen.workspace.results_dir / CHOSEN_RECORDS
+    with atomic_path(path) as temporary:
+        temporary.write_text(json.dumps(about, indent=2) + "\n", encoding="utf-8")
 
 
 @contextlib.contextmanager

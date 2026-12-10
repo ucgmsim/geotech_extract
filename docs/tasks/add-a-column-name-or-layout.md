@@ -245,6 +245,56 @@ They must all pass.
 
 ### 5. Extract the CPT records again
 
+**First the record of your sheet, alone.** Extract it into a folder of
+its own, and compare it with the workspace's results, which are still
+those from before your change. On the real data this takes minutes,
+where the whole extraction takes about 2 hours. The folder must not be
+there yet, or be one that this command made:
+
+```bash
+gex extract my-workspace --only cpt --record 9 --to my-record-9
+```
+
+You see a bar of progress, then:
+
+```text
+extracted the chosen records 9 (cpt) into my-record-9/results; gex compare my-workspace my-record-9 compares them with the workspace's results
+```
+
+Then compare. Give the workspace first (A), then the folder (B):
+
+```bash
+gex compare my-workspace my-record-9
+```
+
+For the example, it prints these lines. Two long lines are cut short here
+at `...`:
+
+```text
+A (before): my-workspace/results
+B (after): my-record-9/results
+B holds the chosen records 9 of the kinds cpt: only their files and their rows are compared
+left out: record_index.csv.gz, statements/cpt.json, ..., supplemental_values/supplemental_unread.csv
+cpt: 4 files in both: 3 equal, 1 differs; 1 only in A; 1 only in B
+  records whose results differ: 9
+  files only in A: failed_cpt_trace/9.parquet
+  files only in B: cpt_trace/9.parquet
+  cpt_sheets.csv: 1 row in A, 1 in B; record 9, row 0, outcome: 'no trace' -> 'trace'; ...
+Different: 1 file differs, 1 only in A, 1 only in B (of 6 files).
+```
+
+Only the files and the rows of record 9 are compared; the line
+`left out:` names the files of no record. Record 9 now has a trace, in
+`cpt_trace/`, and no longer a file in
+`failed_cpt_trace/`, which said why it had none. Its row of
+`cpt_sheets.csv` now says `trace`. If the line `files only in B:` does not
+name its trace, the sheet still gives none: read its row in
+`my-record-9/results/cpt_sheets.csv`, mend the combination (step 4), and
+extract the record alone again. Its results there are those that the
+whole extraction will give it. Step 8 checks its columns.
+
+**Then every CPT record.**
+
 ```bash
 gex extract my-workspace --only cpt
 ```

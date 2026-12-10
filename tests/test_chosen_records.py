@@ -1,0 +1,469 @@
+"""Extracting chosen records into a folder of their own: ``gex extract --record ... --to ...``.
+
+Every test works on a copy of the practice workspace, built once for the
+session (``practice_built``), and never writes in the built one.
+"""
+
+import hashlib
+import json
+import shutil
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+from typer.testing import CliRunner, Result
+
+import geotech_extract
+from geotech_extract import pipeline
+from geotech_extract.cli import app
+from geotech_extract.config import RunConfig, load_config
+from geotech_extract.errors import PipelineError
+from geotech_extract.pipeline import Layout
+from geotech_extract.result_files import CHOSEN_RECORDS
+from geotech_extract.workspace import Workspace
+from tests import synthetic_workspace
+
+# The practice build runs the context step, whose libraries warn of threads.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
+
+runner = CliRunner()
+
+WITH_FILES = sorted(
+    set(synthetic_workspace.PRACTICE_RECORDS) - {synthetic_workspace.NO_FILES}
+)
+"""The practice records that have a folder of source files: all but record 5."""
+
+ALL_KINDS = ", ".join(pipeline.EXTRACT_KINDS)
+
+
+@pytest.fixture(scope="module")
+def practice(
+    practice_built: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory
+) -> Workspace:
+    """A copy of the practice workspace, indexed and extracted, for this module."""
+    copy = tmp_path_factory.mktemp("chosen") / "workspace"
+    shutil.copytree(practice_built.workspace.root, copy, symlinks=True)
+    return Workspace(copy)
+
+
+def _extract(workspace: Workspace, to: Path, *records: int, more: tuple = ()) -> Result:
+    """Run ``gex extract`` with a ``--record`` for each record and ``--to``."""
+    arguments = ["extract", str(workspace.root)]
+    for record in records:
+        arguments += ["--record", str(record)]
+    return runner.invoke(app, [*arguments, "--to", str(to), *more])
+
+
+def _words(result: Result) -> str:
+    """Give what a command printed, its lines and the frame of an error joined."""
+    return " ".join(result.output.replace("│", " ").split())
+
+
+def _files(folder: Path) -> dict[str, tuple[bytes, int]]:
+    """Give every file in a folder, but the lock, with its bytes and its mtime."""
+    found = {}
+    for path in sorted(folder.rglob("*")):
+        if path.is_file() and path.name != ".lock":
+            found[path.relative_to(folder).as_posix()] = (
+                path.read_bytes(),
+                path.stat().st_mtime_ns,
+            )
+    return found
+
+
+def _chosen(to: Path) -> dict:
+    """Read the file of chosen records of a chosen folder."""
+    return json.loads((to / "results" / CHOSEN_RECORDS).read_text(encoding="utf-8"))
+
+
+def _index_rows(path: Path) -> pd.DataFrame:
+    """Read a record index, each cell as the text written."""
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
+def test_chosen_records_go_into_their_own_folder_and_the_workspace_is_untouched(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    before = _files(practice.root)
+    to = tmp_path / "try"
+
+    result = _extract(practice, to, 3)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [
+        (
+            f"extracted the chosen records 3 ({ALL_KINDS}) into {to / 'results'};"
+            f" gex compare {practice.root} {to} compares them with the workspace's"
+            " results"
+        )
+    ]
+    assert _files(practice.root) == before
+    assert sorted(path.name for path in to.iterdir()) == ["results"]
+    chosen = _chosen(to)
+    assert list(chosen) == [
+        "records",
+        "kinds",
+        "workspace",
+        "record_index_sha256",
+        "package_version",
+        "git_commit",
+        "started_at",
+        "ended_at",
+    ]
+    whole_index = Layout(practice).record_index
+    assert chosen["records"] == [3]
+    assert chosen["kinds"] == list(pipeline.EXTRACT_KINDS)
+    assert chosen["workspace"] == str(practice.root)
+    assert chosen["record_index_sha256"] == (
+        hashlib.sha256(whole_index.read_bytes()).hexdigest()
+    )
+    assert chosen["package_version"] == geotech_extract.__version__
+    assert chosen["started_at"] <= chosen["ended_at"]
+    # The index of the folder holds the record's row of the workspace's
+    # index, each cell as it is written there.
+    index = _index_rows(to / "results" / "record_index.csv.gz")
+    whole = _index_rows(whole_index)
+    pd.testing.assert_frame_equal(
+        index, whole[whole["nzgd_id"] == "3"].reset_index(drop=True)
+    )
+    assert (to / "results" / "spt" / "records" / "ags" / "3.json").is_file()
+
+
+@pytest.mark.parametrize("record", WITH_FILES)
+def test_each_record_alone_gives_its_results_of_the_whole_extraction(
+    practice: Workspace, tmp_path: Path, record: int
+) -> None:
+    """Every practice record with files, every kind: ``gex compare`` finds them equal."""
+    to = tmp_path / "alone"
+
+    extracted = _extract(practice, to, record)
+    compared = runner.invoke(app, ["compare", str(practice.root), str(to)])
+
+    assert extracted.exit_code == 0, extracted.output
+    assert compared.exit_code == 0, compared.output
+    lines = compared.stdout.splitlines()
+    assert lines[2].startswith(f"B holds the chosen records {record}: ")
+    assert lines[-1] == "Equal."
+
+
+def test_only_the_kinds_asked_are_extracted_in_their_order(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    to = tmp_path / "try"
+
+    result = _extract(
+        practice, to, 8, 3, more=("--only", "dilatometer", "--only", "spt")
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "the chosen records 3, 8 (spt, dilatometer) into" in result.stdout
+    assert _chosen(to)["records"] == [3, 8]
+    assert _chosen(to)["kinds"] == ["spt", "dilatometer"]
+    assert sorted(path.name for path in (to / "results").iterdir()) == [
+        CHOSEN_RECORDS,
+        "dilatometer",
+        "record_index.csv.gz",
+        "spt",
+    ]
+    compared = runner.invoke(app, ["compare", str(practice.root), str(to)])
+    assert compared.exit_code == 0, compared.output
+
+
+@pytest.mark.parametrize("given", [["--record", "3"], ["--to", "elsewhere"]])
+def test_record_and_to_go_together(
+    practice: Workspace, monkeypatch: pytest.MonkeyPatch, given: list[str]
+) -> None:
+    called: list[str] = []
+
+    def reading(*arguments: object, **options: object) -> None:
+        called.append("a step was run")
+
+    monkeypatch.setattr(pipeline, "extract", reading)
+    monkeypatch.setattr(pipeline, "extract_chosen_records", reading, raising=False)
+    monkeypatch.setattr("geotech_extract.cli.load_config", reading)
+
+    result = runner.invoke(app, ["extract", str(practice.root), *given])
+
+    assert result.exit_code == 2
+    assert (
+        "--record and --to go together: --record names the records to extract,"
+        " and --to the folder their results go into"
+    ) in _words(result)
+    assert called == []
+
+
+@pytest.mark.parametrize("record", ["0", "-3"])
+def test_a_record_id_below_1_is_refused(
+    practice: Workspace, tmp_path: Path, record: str
+) -> None:
+    to = tmp_path / "try"
+
+    result = runner.invoke(
+        app, ["extract", str(practice.root), "--record", record, "--to", str(to)]
+    )
+
+    assert result.exit_code == 2
+    assert "--record" in result.output
+    assert not to.exists()
+
+
+def _refused(practice: Workspace, to: Path, *records: int) -> str:
+    """Extract records into a folder that must be refused; give the error's line.
+
+    Nothing of the workspace may change, and the folder is not made.
+    """
+    before = _files(practice.root)
+    made = to.exists() or to.is_symlink()
+
+    result = _extract(practice, to, *records)
+
+    assert result.exit_code == 1, result.output
+    assert result.stdout == ""
+    assert _files(practice.root) == before
+    assert (to.exists() or to.is_symlink()) == made
+    (line,) = result.stderr.splitlines()
+    assert line.startswith("Error: ")
+    return line.removeprefix("Error: ")
+
+
+@pytest.mark.parametrize(
+    "place", ["results", "results/try", ".", "x/../results/try", "a link to results"]
+)
+def test_a_destination_that_reaches_the_results_is_refused(
+    practice: Workspace, tmp_path: Path, place: str
+) -> None:
+    if place == "a link to results":
+        to = tmp_path / "try"
+        to.symlink_to(practice.results_dir)
+    else:
+        to = practice.root / place
+
+    line = _refused(practice, to, 3)
+
+    assert line == (
+        f"--to {to} is the workspace or is inside its results/"
+        f" ({practice.results_dir}): the results of chosen records never go there,"
+        " where a build would take them with the results of every record"
+    )
+
+
+def test_a_destination_among_the_source_files_is_refused(
+    practice: Workspace,
+) -> None:
+    to = practice.files_dir / "try"
+
+    line = _refused(practice, to, 3)
+
+    assert line == (
+        f"--to {to} is the folder of the source files or is inside it"
+        f" ({practice.files_dir}): the results of chosen records never go there,"
+        " among the files that the stages read"
+    )
+
+
+@pytest.mark.parametrize("place", [".", "nzgd/archive/try", "nzgd/try"])
+def test_a_destination_under_the_source_root_is_refused(
+    tmp_path: Path, place: str
+) -> None:
+    """Where only gex sync writes: the mirror, the archive and the store of a sync."""
+    workspace = Workspace(tmp_path / "workspace")
+    root = tmp_path / "shared"
+    config = RunConfig("nzgd", {"root": "../shared"}, {}, {})
+    to = root / place
+
+    with pytest.raises(PipelineError) as refused:
+        pipeline._refuse_a_place_of_the_source(
+            workspace, config, root / "nzgd" / "mirror", to
+        )
+
+    assert str(refused.value) == (
+        f"--to {to} is the folder of source.root or is inside it ({root}): the"
+        " results of chosen records never go there, where only gex sync writes"
+    )
+
+
+def test_a_destination_beside_the_source_root_is_taken(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "workspace")
+    config = RunConfig("nzgd", {"root": "../shared"}, {}, {})
+
+    pipeline._refuse_a_place_of_the_source(
+        workspace, config, tmp_path / "shared" / "nzgd" / "mirror", tmp_path / "try"
+    )
+
+
+def test_no_record_chosen_is_refused(practice: Workspace, tmp_path: Path) -> None:
+    to = tmp_path / "try"
+
+    with pytest.raises(ValueError, match="no record was chosen to extract"):
+        pipeline.extract_chosen_records(
+            practice, load_config(practice.config_path), [], to
+        )
+
+    assert not to.exists()
+
+
+def test_a_folder_not_made_by_this_command_is_refused(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    to = tmp_path / "notes"
+    to.mkdir()
+    (to / "notes.txt").write_text("my notes\n")
+    # A folder of results without the file of chosen records is no chosen
+    # folder: it may be the results of a workspace.
+    of_a_workspace = tmp_path / "copy"
+    (of_a_workspace / "results").mkdir(parents=True)
+    (of_a_workspace / "results" / "cpt_sheets.csv").write_text("nzgd_id\n")
+    a_file = tmp_path / "a_file"
+    a_file.write_text("text\n")
+
+    for folder in (to, of_a_workspace):
+        line = _refused(practice, folder, 3)
+        assert line == (
+            f"--to {folder} holds files that gex extract --record did not write (it has"
+            " no results/chosen_records.json): give a new or empty folder"
+        )
+    assert (to / "notes.txt").read_text() == "my notes\n"
+    assert (of_a_workspace / "results" / "cpt_sheets.csv").is_file()
+    assert _refused(practice, a_file, 3) == (
+        f"--to {a_file} is not a folder: give a new or empty folder"
+    )
+
+
+def test_a_results_folder_that_is_a_link_is_refused_and_not_removed_through(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    assert _extract(practice, elsewhere, 3).exit_code == 0
+    kept = _files(elsewhere)
+    to = tmp_path / "try"
+    to.mkdir()
+    (to / "results").symlink_to(elsewhere / "results")
+
+    line = _refused(practice, to, 1)
+
+    assert line == (
+        f"--to {to} holds results/ as a link to another folder, which gex extract"
+        " --record never removes: give a new or empty folder"
+    )
+    assert _files(elsewhere) == kept
+
+
+def test_an_earlier_chosen_folder_is_made_anew(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    to = tmp_path / "try"
+    assert _extract(practice, to, 3).exit_code == 0
+    assert (to / "results" / "spt" / "records" / "ags" / "3.json").is_file()
+
+    result = _extract(practice, to, 1)
+
+    assert result.exit_code == 0, result.output
+    assert _chosen(to)["records"] == [1]
+    records = set(_index_rows(to / "results" / "record_index.csv.gz")["nzgd_id"])
+    assert records == {"1"}
+    named = {path.name.split(".")[0] for path in to.rglob("*") if path.is_file()}
+    assert "3" not in named
+    assert "1" in named
+
+
+def test_an_empty_folder_is_taken(practice: Workspace, tmp_path: Path) -> None:
+    to = tmp_path / "empty"
+    to.mkdir()
+
+    assert _extract(practice, to, 1).exit_code == 0
+    assert _chosen(to)["records"] == [1]
+
+
+def test_a_record_not_in_the_index_is_refused(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    line = _refused(practice, tmp_path / "try", 3, 99)
+
+    assert line == (
+        f"record 99 is not in the record index {Layout(practice).record_index}:"
+        " a chosen record is a record of the index"
+    )
+
+
+def test_a_record_without_source_files_is_refused(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    line = _refused(practice, tmp_path / "try", synthetic_workspace.NO_FILES)
+
+    assert line == (
+        f"record {synthetic_workspace.NO_FILES} has no folder of source files in"
+        f" {practice.files_dir}: there is nothing of it to extract"
+    )
+
+
+def test_a_workspace_without_a_record_index_is_refused(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    bare = Workspace(tmp_path / "bare")
+    shutil.copytree(practice.root, bare.root, symlinks=True)
+    Layout(bare).record_index.unlink()
+
+    line = _refused(bare, tmp_path / "try", 3)
+
+    assert line == (
+        f"the record index not found at {Layout(bare).record_index};"
+        " run `gex index` first"
+    )
+
+
+def test_an_index_without_its_statement_is_refused_as_extract_refuses_it(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    bare = Workspace(tmp_path / "bare")
+    shutil.copytree(practice.root, bare.root, symlinks=True)
+    Layout(bare).statement("index").unlink()
+
+    line = _refused(bare, tmp_path / "try", 3)
+    whole = runner.invoke(app, ["extract", str(bare.root), "--only", "spt"])
+
+    assert line.startswith("there is no statement of what the record index at ")
+    assert whole.exit_code == 1
+    assert whole.stderr.splitlines() == [f"Error: {line}"]
+
+
+def test_the_chosen_folder_has_no_statement(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    to = tmp_path / "try"
+
+    assert _extract(practice, to, 3).exit_code == 0
+
+    assert not (to / "results" / "statements").exists()
+    assert not (to / "databases").exists()
+    assert not (to / "config.toml").exists()
+    built = runner.invoke(app, ["build-db", str(to)])
+    assert built.exit_code == 1
+
+
+def test_a_chosen_extraction_that_stops_leaves_ended_at_null(
+    practice: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def stopping(*arguments: object, **options: object) -> None:
+        raise PipelineError("the stage stopped")
+
+    monkeypatch.setattr(
+        "geotech_extract.dilatometer.run.extract_dilatometer_tests", stopping
+    )
+    to = tmp_path / "try"
+
+    result = _extract(practice, to, 7)
+
+    assert result.exit_code == 1
+    # The kinds before it ran, and showed their progress.
+    assert result.stderr.splitlines()[-1] == "Error: the stage stopped"
+    chosen = _chosen(to)
+    assert chosen["records"] == [7]
+    assert chosen["ended_at"] is None
+    compared = runner.invoke(app, ["compare", str(practice.root), str(to)])
+    assert compared.exit_code == 2
+    assert f"{to / 'results'} holds chosen records whose extraction did not end" in (
+        _words(compared)
+    )

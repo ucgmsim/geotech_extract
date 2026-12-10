@@ -2159,6 +2159,25 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- `gex extract WORKSPACE --record ID ... --to FOLDER` extracts only the
+  chosen records, into `results/` of a folder of their own, so that a
+  change of the code or of the settings can be tried on a few records in
+  minutes, where the whole extraction of the real data takes about 2
+  hours. `gex compare WORKSPACE FOLDER` then compares them with the
+  workspace's results. Each record gives there the results that the whole
+  extraction gives it. The folder holds the rows of the chosen records of
+  the workspace's index, the results of each kind of extraction asked for
+  (`--only`), and `results/chosen_records.json`, which names the records,
+  the kinds, the workspace, its index and the code; it holds no statement,
+  no database and no `config.toml`, so no build takes it. Nothing of the
+  workspace is written. A folder that is the workspace or lies in its
+  `results/`, in the folder of the source files or under `root`, a folder
+  that holds other files than an earlier extraction of chosen records, a
+  record not in the index or without a folder of source files, and an
+  index that `gex extract` refuses, are each refused in one line before
+  anything is written. The README says how, in [Trying a change on a few
+  records](README.md#trying-a-change-on-a-few-records). Nothing that the
+  package stores changes.
 - A researcher under an account of their own can now read a sync's data
   folder that another account owns, and may not write in. `gex index` and
   `gex extract` hold the sync's lock shared with the lock file open to read

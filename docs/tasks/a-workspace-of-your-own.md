@@ -60,6 +60,14 @@ What you must know, each with its reason:
   steps on the real data.** Rule 8 of [AGENTS.md](../../AGENTS.md) says so:
   they read files that hold personal data, and they keep the owner's sync
   out for hours.
+- **To try a change on a few records, extract them alone.**
+  `gex extract my-workspace --record <NZGD id> --to <folder>` extracts
+  only those records, into a folder of their own. Then
+  `gex compare my-workspace <folder>` compares them with your workspace's
+  results (see [Trying a change on a few
+  records](../../README.md#trying-a-change-on-a-few-records)).
+  It keeps the owner's sync out for minutes, not hours. A coding assistant
+  asks you first all the same: it reads the same files.
 - **You cannot run `gex sync run` on the shared folder, and must not.**
   Only the owner runs the sync. Rule 1 of [AGENTS.md](../../AGENTS.md)
   says why. `gex sync status` works for you, as it only reads: give it the

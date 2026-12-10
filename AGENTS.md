@@ -90,14 +90,16 @@ Its maintainers are researchers who write Python now and then.
 8. **Nothing that the package stores changes** without a decision of a
    person, an entry in [CHANGELOG.md](CHANGELOG.md) and a proof: the
    results and the databases compared before and after the change. Run a
-   trial build on a workspace of the real data (a workspace whose
-   `[source]` sets `root`) only with the person's word, with a copy of
-   the registry of ids or without: it reads files that hold personal data,
-   and its `gex extract` holds the sync's lock for hours, so that every
-   `gex sync run` given meanwhile is refused. One whose `id_registry`
-   names a copy of your own leaves the shared registry of ids as it is,
-   and its databases are for the proof, never to hand over ([A workspace
-   of your own on the shared data](docs/tasks/a-workspace-of-your-own.md)).
+   trial build, or an extraction of chosen records (`--record` of
+   `gex extract`), on a workspace of the real data (a workspace whose
+   `[source]` sets `root`) only with the person's word, with a copy of the
+   registry of ids or without: it reads files that hold personal data, and
+   its `gex extract` holds the sync's lock while it runs (hours for a
+   trial build), so that every `gex sync run` given meanwhile is refused.
+   One whose `id_registry` names a copy of your own leaves the shared
+   registry of ids as it is, and its databases are for the proof, never
+   to hand over ([A workspace of your own on the shared
+   data](docs/tasks/a-workspace-of-your-own.md)).
    One without a copy numbers with the shared registry: the ids it gives
    are given for good. Why: researchers
    use the databases, and a silent change misleads them. See [A change

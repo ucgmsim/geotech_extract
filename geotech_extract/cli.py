@@ -439,8 +439,26 @@ def extract(
             help="The number of worker processes. Each step has its own default.",
         ),
     ] = None,
+    record: Annotated[
+        list[int] | None,
+        typer.Option(
+            "--record",
+            min=1,
+            help="Extract only this record, by its NZGD id, into the folder --to "
+            "names. May be given more than once.",
+        ),
+    ] = None,
+    to: Annotated[
+        Path | None,
+        typer.Option(
+            "--to",
+            help="The folder the results of the chosen records go into, as results/ "
+            "in it, laid out as a workspace's; never the workspace's own results/. "
+            "Needed with --record.",
+        ),
+    ] = None,
 ) -> None:
-    """Extract data from the source files of every record in the index.
+    """Extract data from the source files of every record in the index, or of chosen records.
 
     Parameters
     ----------
@@ -451,16 +469,37 @@ def extract(
     workers : int or None
         The number of worker processes; each step's own default if not
         given.
+    record : list[int] or None
+        The chosen records, by their NZGD ids: only they are extracted,
+        into ``to`` (:func:`pipeline.extract_chosen_records`). Every record
+        of the index if none is given.
+    to : Path or None
+        The folder of the chosen records' results; given with ``record``
+        only.
+
+    Raises
+    ------
+    typer.BadParameter
+        If ``record`` is given without ``to``, or ``to`` without
+        ``record``; nothing is read.
     """
-    _run_step(
-        workspace,
-        functools.partial(
-            pipeline.extract,
-            only=[kind.value for kind in only or []],
+    kinds = [kind.value for kind in only or []]
+    if not record and to is None:
+        step = functools.partial(pipeline.extract, only=kinds, workers=workers)
+    elif record and to is not None:
+        step = functools.partial(
+            pipeline.extract_chosen_records,
+            records=record,
+            to=to,
+            only=kinds,
             workers=workers,
-        ),
-        reads_source=True,
-    )
+        )
+    else:
+        raise typer.BadParameter(
+            "--record and --to go together: --record names the records to extract,"
+            " and --to the folder their results go into"
+        )
+    _run_step(workspace, step, reads_source=True)
 
 
 @app.command(

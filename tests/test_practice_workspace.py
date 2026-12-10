@@ -261,6 +261,43 @@ def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_tra
     assert (str(UNLISTED_HEADER),) in records
 
 
+def test_the_record_of_the_recipe_alone_shows_what_step_5_shows(
+    practice_built: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Step 5 first extracts record 9 alone, then compares it: as the page shows.
+
+    The commands are those of the page, run in a folder that holds
+    ``my-workspace``, a copy of the practice build with the combination of
+    step 4 added, so that the names the page prints are the names given.
+    """
+    workspace = Workspace(tmp_path / "my-workspace")
+    shutil.copytree(practice_built.workspace.root, workspace.root)
+    added = next(
+        block.text
+        for block in _fenced_blocks(RECIPE)
+        if block.language == "toml" and "column_name_combinations" in block.text
+    )
+    with workspace.config_path.open("a") as config:
+        config.write("\n" + added)
+    monkeypatch.chdir(tmp_path)
+    shown = [
+        (words, following)
+        for block, words, following in _shown_after(RECIPE)
+        if _heading_above(block).startswith("5.")
+    ]
+    assert [words[0] for words, _ in shown] == ["extract", "compare"]
+
+    for (words, following), status in zip(shown, (0, 1), strict=True):
+        result = CliRunner().invoke(app, words)
+
+        assert result.exit_code == status, result.output
+        assert _printed_together(following.text, result.stdout), (
+            f"{RECIPE.name}, line {following.line}: gex {words[0]} printed\n"
+            f"{result.stdout}"
+        )
+    assert (tmp_path / "my-record-9" / "results" / "cpt_trace" / "9.parquet").exists()
+
+
 def test_the_label_of_the_recipe_is_read_and_gex_compare_shows_what_the_page_shows(
     practice_built: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

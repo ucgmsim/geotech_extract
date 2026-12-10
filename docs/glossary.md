@@ -47,7 +47,8 @@ names of each value side by side.
   [record index](#record-index), [location
   assignments](#location-assignments), [place names](#place-names),
   [model](#model), [site context](#site-context), [stage](#stage),
-  [results](#results), [statement](#statement), [build](#build),
+  [results](#results), [statement](#statement), [chosen
+  records](#chosen-records), [build](#build),
   [as-extracted database](#as-extracted-database), [curation](#curation),
   [pass](#pass), [curated database](#curated-database), [stands](#stands),
   [merged record](#merged-record), [folded copy](#folded-copy),
@@ -792,6 +793,19 @@ refuses results without one.
 
 Also written as: `results/statements/index.json`, `cpt.json`, `spt.json`,
 `velocity.json` and `dilatometer.json`.
+
+### chosen records
+
+Records that `gex extract` extracts alone, into a folder of their own,
+to try a change on them in minutes. Each gives there the results that
+the whole extraction gives it. The folder has no
+[statement](#statement), no database and no configuration, so no build
+takes it: `gex compare` compares it with the results of the workspace.
+The README says how, in [Trying a change on a few
+records](../README.md#trying-a-change-on-a-few-records).
+
+Also written as: `--record` and `--to` of `gex extract`;
+`results/chosen_records.json` in the folder.
 
 ### build
 
