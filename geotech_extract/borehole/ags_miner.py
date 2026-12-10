@@ -798,15 +798,26 @@ def _filter_by_investigation(
             if not diagnostics.warned_no_InvestigationID:
                 diagnostics.warned_no_InvestigationID = True
                 warnings.warn(
-                    f"Multiple {location_id_col} values present but no InvestigationId found; "
-                    "returning empty DataFrame."
+                    f"Record {diagnostics.nzgd_id}: a group of the AGS file "
+                    f"{diagnostics.ags_file_name} names several holes under "
+                    f"{location_id_col}, and the record has no investigation name "
+                    "to tell which hole is its own. The record gets no rows from "
+                    "a group whose hole cannot be told: it may lack SPT tests, "
+                    "soil layers or diameters. Read its row in "
+                    "results/spt/ags_log.csv."
                 )
         else:
             if not diagnostics.warned_no_match:
                 diagnostics.warned_no_match = True
                 warnings.warn(
-                    f"No {location_id_col} found in InvestigationId '{investigation_id}'; "
-                    "returning empty DataFrame."
+                    f"Record {diagnostics.nzgd_id}: no hole that the AGS file "
+                    f"{diagnostics.ags_file_name} names under {location_id_col} "
+                    f"matches the record's investigation name '{investigation_id}'. "
+                    "The record gets no rows from a group whose hole cannot be "
+                    "told: it may lack SPT tests, soil layers or diameters. Read "
+                    "its row in results/spt/ags_log.csv, and the comment above "
+                    "_try_context_based_match in "
+                    "geotech_extract/borehole/ags_miner.py to teach the miner a name."
                 )
         # Return empty DataFrame with same columns
         return df.iloc[0:0].copy()
@@ -825,8 +836,12 @@ def _filter_by_investigation(
         if not diagnostics.warned_no_match:
             diagnostics.warned_no_match = True
             warnings.warn(
-                f"Matched {location_id_col} '{matched_loca_id}' from InvestigationId "
-                f"'{investigation_id}' not found in this table; returning empty DataFrame."
+                f"Record {diagnostics.nzgd_id}: a group of the AGS file "
+                f"{diagnostics.ags_file_name} does not name the record's hole "
+                f"'{matched_loca_id}' under {location_id_col}. The record gets no "
+                "rows from it, nor from another group that lacks the hole (this "
+                "is said once for a file): it may lack SPT tests, soil layers or "
+                "diameters. Read its row in results/spt/ags_log.csv."
             )
         # Return empty DataFrame with same columns
         return df.iloc[0:0].copy()
@@ -1613,7 +1628,13 @@ def _spt_table(
         if spt_table.empty:
             spt_table = pd.DataFrame(columns=desired_ispt_columns)
             warnings.warn(
-                f"No SPT ISPT_MAIN or ISPT_NVAL values found in {ags_file}, creating empty SPT measurements"
+                f"Record {diagnostics.nzgd_id}: no SPT test is kept from the AGS "
+                f"file {ags_file}: no row of its ISPT group for the record's hole "
+                "gives ISPT_MAIN, ISPT_NVAL, ISPT_REP or the blows of an "
+                "increment. Its soil layers, diameters and water readings are "
+                "still read. If the file writes its counts under other headings, "
+                "read the map of headings at the top of "
+                "geotech_extract/borehole/ags_miner.py."
             )
     return spt_table, increment_rows
 
@@ -2557,7 +2578,15 @@ def process_borehole_no_exceptions(
     try:
         result = process_borehole(nzgd_id, ags_file, investigation_id, parameters)
     except Exception as e:
-        warnings.warn(f"Failed to process {ags_file}: {e}")
+        warnings.warn(
+            f"Record {nzgd_id}: the AGS file {ags_file} could not be mined "
+            f"({type(e).__name__}: {e}). Nothing of it is kept: no SPT tests, "
+            "soil layers, diameters, hammer efficiency or water readings, and "
+            "its row in results/spt/ags_warnings/all_spt_ags_extraction_status.csv "
+            "is all 0. One known cause is a GEOL group without GEOL_TOP, "
+            "GEOL_BASE or GEOL_DESC: read 'Be careful' at the top of "
+            "geotech_extract/borehole/ags_miner.py."
+        )
         # Nothing was extracted from a file that failed.
         return None, _status(nzgd_id, ags_file.name, *[False] * 6)
     return result, result.status

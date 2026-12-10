@@ -631,6 +631,20 @@ Changes that alter what the package produces or how it is used.
   starts again; before, only the CPT stage did so, for `cpt_sheets.csv`. A
   folder of such a name is passed over: before, it stopped the CPT stage
   with an error.
+- Five warnings of the borehole stage about an AGS file say in other words
+  what the record lost and where to read on. They go to the terminal alone,
+  so nothing stored changes. Each begins with the record id:
+  - `Failed to process <file>: <error>` is now `Record <id>: the AGS file
+    <file> could not be mined (<kind of error>: <error>)`, then that nothing
+    of the file is kept and its row of the extraction status is all 0.
+  - The three warnings that ended `returning empty DataFrame` (no
+    investigation name, no hole that matches it, a group without the
+    record's hole) now say that the record gets no rows from such a group
+    and may lack SPT tests, soil layers or diameters, and point to
+    `results/spt/ags_log.csv`.
+  - `No SPT ISPT_MAIN or ISPT_NVAL values found in <file>, creating empty
+    SPT measurements` is now `Record <id>: no SPT test is kept from the AGS
+    file <file>`, with the headings that would have given one.
 
 ### Fixed
 

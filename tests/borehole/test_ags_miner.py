@@ -312,9 +312,7 @@ def test_another_boreholes_readings_are_not_used_and_do_not_change_the_log(
     assert result.groundwater_rows[0]["hole_depth_m"] == 12.0
     assert result.log_row["matched_LOCA_ID"] == "BH02"
     assert result.log_row["warning_no_match"] is False
-    assert not [
-        warning for warning in caught if "empty DataFrame" in str(warning.message)
-    ]
+    assert not [warning for warning in caught if "gets no rows" in str(warning.message)]
 
 
 def _two_holes_file(path: Path, spt_hole: str, diameter_hole: str) -> Path:
@@ -343,6 +341,46 @@ def _two_holes_file(path: Path, spt_hole: str, diameter_hole: str) -> Path:
     return path
 
 
+def test_a_file_that_cannot_be_mined_says_that_the_record_gets_nothing_from_it(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The GEOL group lacks GEOL_DESC, which the miner needs.
+    lines = (
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE"',
+        '"UNIT","","m","m"',
+        '"TYPE","ID","2DP","2DP"',
+        '"DATA","BH01","0.00","4.00"',
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_MAIN","ISPT_NVAL"',
+        '"UNIT","","m","",""',
+        '"TYPE","ID","2DP","X","X"',
+        '"DATA","BH01","1.50","12","12"',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result, status = ags_miner.process_borehole_no_exceptions(
+            (RECORD, ags_file, _naming("BH01")), default_parameters
+        )
+
+    assert result is None
+    assert status["extracted_spt_measurements"] == 0
+    [failed] = [
+        str(warning.message)
+        for warning in caught
+        if "could not be mined" in str(warning.message)
+    ]
+    assert failed.startswith(
+        f"Record {RECORD}: the AGS file {ags_file} could not be mined (KeyError: "
+    )
+    assert "Nothing of it is kept" in failed
+    assert "all_spt_ags_extraction_status.csv is all 0" in failed
+
+
 def test_a_group_that_names_only_another_borehole_gives_the_record_nothing(
     tmp_path: Path, default_parameters: BoreholeParameters
 ) -> None:
@@ -350,7 +388,7 @@ def test_a_group_that_names_only_another_borehole_gives_the_record_nothing(
     # of the file are BH1's alone.
     ags_file = _two_holes_file(tmp_path / "Borehole_7.ags", "BH1", "BH1")
 
-    with pytest.warns(UserWarning, match="not found in this table"):
+    with pytest.warns(UserWarning, match="does not name the record's hole 'HA1'"):
         result = ags_miner.process_borehole(
             RECORD, ags_file, _naming("HA1"), default_parameters
         )
@@ -1464,7 +1502,7 @@ def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_f
     ags_file = tmp_path / "Borehole_7.ags"
     ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
 
-    with pytest.warns(UserWarning, match="No SPT ISPT_MAIN or ISPT_NVAL values found"):
+    with pytest.warns(UserWarning, match="no SPT test is kept from the AGS file"):
         result = ags_miner.process_borehole(
             RECORD, ags_file, _naming("BH01"), default_parameters
         )
