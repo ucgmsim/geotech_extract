@@ -126,9 +126,11 @@ It shows the line of `record` that gives `"EndDate": "2020-01-02T00:00:00"`.
 
 Now compare it with what NZGD's API gives today. The sync keeps nothing
 of the answer, so you must ask NZGD once. This script asks for the first
-page of the listing, and prints only the NAMES of the fields of its first
-record, and of a file of a record, never their values. Values hold
-personal data. Save it as `field_names.py`:
+page of the listing, and prints only the NAMES of the fields of its
+records, and of their files, never their values. Values hold personal
+data. A field that only some records of the page have is counted, not
+named: a name that is data, such as a surname, would differ from record
+to record, and you will paste these lines. Save it as `field_names.py`:
 
 ```python
 import re
@@ -140,8 +142,9 @@ from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.sync.common import make_client, read_key
 from geotech_extract.sync.store import Store
 
-# A name of a field of NZGD is letters and digits. Any other key could be data,
-# such as the name of a file: it is counted, and not printed.
+# A field of NZGD is in every record of the page, and its name is letters and
+# digits. Any other key could be data, such as a surname or the name of a file:
+# it is counted, and not printed.
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,39}")
 
 # The client counts its requests in a store of the sync. Give it a new, empty
@@ -154,39 +157,43 @@ with tempfile.TemporaryDirectory() as folder, Store(Path(folder) / "s.sqlite") a
 # From here on, print names and kinds only, never a value: values hold personal data.
 if not rows:
     raise SystemExit("NZGD gave an empty page: see Where this page ends.")
-record = rows[0]
-if not isinstance(record, dict):
-    raise SystemExit(f"A record is not an object, but a {type(record).__name__}.")
-names = sorted(key for key in record if NAME.fullmatch(key))
+if not all(isinstance(row, dict) for row in rows):
+    raise SystemExit("A record is not an object.")
+# The keys that every record has; set().union gives every key of any record.
+in_every_record = set.intersection(*(set(row) for row in rows))
+names = sorted(key for key in in_every_record if NAME.fullmatch(key))
 print("The fields of a record:", names)
-print("Keys of the record not printed:", len(record) - len(names))
-lacks = [name for name in CATALOG_FIELDS if name not in record]
+print("Keys of the records not printed:", len(set().union(*rows)) - len(names))
+lacks = [name for name in CATALOG_FIELDS if name not in names]
 not_kept = [name for name in names if name not in CATALOG_FIELDS]
 print("Fields of the catalog that it lacks:", lacks)
 print("Its fields that the catalog does not keep:", not_kept)
 
-# The files of the first record that has any.
-files = next((row["Files"] for row in rows if row.get("Files")), None)
-if files is None:
+# The files: every entry of every record of the page.
+files = [row.get("Files") for row in rows]
+entries = [entry for listed in files if isinstance(listed, list) for entry in listed]
+kinds = {type(listed).__name__ for listed in files if not isinstance(listed, list)}
+kinds |= {type(entry).__name__ for entry in entries if not isinstance(entry, dict)}
+if kinds:
+    print("Files is not a list of objects. Kinds found:", sorted(kinds))
+elif not entries:
     print("No record of the page has files.")
-elif not isinstance(files, list):
-    print("Files is not a list, but a", type(files).__name__)
-elif not isinstance(files[0], dict):
-    print("A file is not an object, but a", type(files[0]).__name__)
 else:
-    names = sorted(key for key in files[0] if NAME.fullmatch(key))
+    in_every_file = set.intersection(*(set(entry) for entry in entries))
+    names = sorted(key for key in in_every_file if NAME.fullmatch(key))
     print("The fields of a file of a record:", names)
-    print("Keys of the file not printed:", len(files[0]) - len(names))
+    print("Keys of the files not printed:", len(set().union(*entries)) - len(names))
 ```
 
 Before you run it:
 
 - It sends one request to NZGD, with the API key. If NZGD does not
-  answer, or answers with an error of its server (a status of 500 or
-  more), it waits and asks again, as the sync does: 2 s, then 4 s, 8 s
+  answer, or answers with an error of its server (a status from 500 to
+  599), it waits and asks again, as the sync does: 2 s, then 4 s, 8 s
   and so on, at most ten requests in all. If NZGD asks it to slow down
-  (429), it waits five minutes and asks again, and stops at the third
-  time.
+  (429), it waits five minutes, or longer if NZGD asks (at most an
+  hour), and asks again; it stops at the third time. A 429 does not
+  count toward the ten.
 - Put the key in `NZGD_API_KEY` as the README says in
   [Keeping a mirror of NZGD](../../README.md#keeping-a-mirror-of-nzgd).
   Never type the key on a command line.
@@ -207,17 +214,17 @@ here):
 
 ```text
 The fields of a record: ['CreatedOn', 'Eastings', ..., 'InvestigationEndDate', ...]
-Keys of the record not printed: 0
+Keys of the records not printed: 0
 Fields of the catalog that it lacks: ['EndDate']
 Its fields that the catalog does not keep: ['Files', 'InvestigationEndDate', 'MadeUpExtra']
 The fields of a file of a record: ['CreatedOn', 'EntityKey', ..., 'OriginalFileName']
-Keys of the file not printed: 0
+Keys of the files not printed: 0
 ```
 
-A count of keys not printed above 0, or a line that says that `Files` or
-a file is not what it should be, is a change of the answer too. The
-script then prints only the kind of the thing ("dict" for an object,
-"str" for a text), never the thing.
+A count of keys not printed above 0, or the line "Files is not a list of
+objects", is a change of the answer too. The script then prints only the
+kind of the thing ("dict" for an object, "str" for a text), never the
+thing.
 
 If the script stops, its last line says why:
 
@@ -228,8 +235,8 @@ If the script stops, its last line says why:
   the API has moved.
 - `UnexpectedAnswer: GET ...: 404, where an answer must be found`: the
   address of the API has changed.
-- `Refused: GET ...: 401, the API refuses the key`: the key is wrong, or
-  NZGD wants the key given in another way.
+- `Refused: GET ...: 401, the API refuses the key`, or the same with 403:
+  the key is wrong, or NZGD wants the key given in another way.
 - `NZGD gave an empty page: see Where this page ends.`: NZGD lists no
   record on the first page.
 
@@ -267,12 +274,13 @@ rename one:
   lack the new name (written from the code, `sync/catalog.py`).
 
 So change the code that reads the answer. Let it read the new shape, and
-keep the catalog's name for what it reads. For the example, add a table
-of the renamed fields near the top of `geotech_extract/sync/listing.py`,
-after the other constants such as `EVENT_LISTED`, and read through it in
-`parse_record`. In the two blocks below, a line that begins with `+` is
-added, a line that begins with `-` is taken out, and the other lines stay
-as they are:
+keep the catalog's name for what it reads. For the example, make two
+changes in `geotech_extract/sync/listing.py`. First, add a table of the
+renamed fields. Put it just after the two lines that set `EVENT_LISTED`
+and say what it is, near the top of the file. Second, read each field
+through that table in the function `parse_record`. In the two blocks
+below, a line that begins with `+` is added, a line that begins with `-`
+is taken out, and the other lines stay as they are:
 
 ```diff
 +RENAMED_FIELDS = {"EndDate": "InvestigationEndDate"}
@@ -350,8 +358,9 @@ uv run pytest tests/sync/test_listing.py tests/test_catalog_columns.py
 uv run pytest
 ```
 
-The first takes seconds. The whole suite takes some minutes. They must
-all pass. Then run the checks of the repository:
+The first takes seconds. On a desktop of eight cores, the tests of the
+sync (`tests/sync/`) take about 35 s, and the whole suite about two and a
+half minutes. They must all pass. Then run the checks of the repository:
 
 ```bash
 uv run ruff check
@@ -507,8 +516,8 @@ the links answer too: its reader is
 `tests/sync/test_links.py`. It does not cover these changes:
 
 - **A field written in another form,** such as a date as `02/01/2020`.
-  Nothing stops. `investigation_date` is left empty
-  (`geotech_extract/db/records.py::day`), or, for the time of a file,
+  Nothing stops for a date of a record: `investigation_date` is left
+  empty (`geotech_extract/db/records.py::day`). For the time of a file,
   every file looks changed: the plan archives and fetches every file, a
   safeguard trips, and the run stops at its plan; do not carry it out.
   Look at the readers of step 2 and at `db/records.py`.
