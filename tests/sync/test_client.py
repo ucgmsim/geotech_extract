@@ -287,6 +287,20 @@ def test_page_asks_after_an_id_with_its_parameters_percent_encoded(
     ]
 
 
+def test_an_address_sends_the_characters_of_safe_as_they_are(store: Store) -> None:
+    # No value that the client sends today holds a character of _SAFE, so
+    # made-up values are given here: the first holds each of them, the
+    # second others, which are percent-encoded. The names are sent as they
+    # are.
+    api = make_api(FakeNzgd([]), store, FakeTime())
+    query = [("$select", "made$up=1,(2)'3"), ("$filter", "a b&c#d/e%f?g")]
+
+    assert api._address("/Investigation", query) == (
+        f"{BASE_URL}/Investigation"
+        "?$select=made$up=1,(2)'3&$filter=a%20b%26c%23d%2Fe%25f%3Fg"
+    )
+
+
 def test_record_exists_is_true_for_a_record_and_false_for_a_404(
     store: Store,
 ) -> None:
