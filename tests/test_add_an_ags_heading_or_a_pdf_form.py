@@ -77,18 +77,24 @@ def _subcommand(command: str) -> str:
     return words[0]
 
 
-def _gex(command: str, folder: Path) -> str:
+def _gex(command: str, folder: Path, *, may_be_equal: bool = False) -> str:
     """Run a ``gex`` command of the page in a folder, and give what it printed.
 
-    The folders of the page, ``my-workspace`` and ``my-workspace-before``,
-    are those of the folder. ``gex compare`` finds a difference (1); every
-    other command succeeds.
+    The folders and files of the page, such as ``my-workspace``,
+    ``my-workspace-before/databases/curated.db`` and ``my-record-3``, are
+    those of the folder. ``gex compare`` finds a difference (1), or, where
+    ``may_be_equal``, none (0); every other command succeeds.
     """
     words = _gex_words(command)
     assert words is not None, command
-    named = {WORKSPACE: str(folder / WORKSPACE), BEFORE: str(folder / BEFORE)}
-    result = CliRunner().invoke(app, [named.get(word, word) for word in words])
-    assert result.exit_code == (1 if words[0] == "compare" else 0), result.output
+    in_folder = [
+        str(folder / word) if word.startswith("my-") else word for word in words
+    ]
+    result = CliRunner().invoke(app, in_folder)
+    if words[0] != "compare":
+        assert result.exit_code == 0, result.output
+    else:
+        assert result.exit_code in ((0, 1) if may_be_equal else (1,)), result.output
     return result.output
 
 
@@ -193,24 +199,79 @@ def _keep_a_copy(folder: Path) -> None:
         subprocess.run(shlex.split(command), cwd=folder, check=True)
 
 
-def _check_the_result(folder: Path) -> str:
+def _check_the_result(folder: Path, record: int = AGS_BOREHOLE) -> str:
     """Run the ``gex`` commands of "How to check the result", in their order.
 
-    ``retired`` is the number of rows of ``retired_id`` in the copy, as step
-    3 says, and ``retired_id`` has no row only after.
+    Step 1 names record 3, the AGS example; for another record the page
+    says to give its id in place of 3, in both commands, as is done here.
+    The chosen record differs from the workspace's results. A database may
+    be equal to the copy's: the log of the PDF example gives, once taught,
+    the tests that the practice build had read from it. ``retired`` is
+    the number of rows of ``retired_id`` in the copy, as step 3 says, and
+    ``retired_id`` has no row only after; the comparison of the databases
+    names no ``retired_id``, as step 4 says.
 
     Returns
     -------
     str
-        What ``gex compare`` printed.
+        What ``gex compare`` of the copy and the workspace printed.
     """
-    commands = {
-        _subcommand(code): code
+    spans = [
+        code
         for code in _spans_of("How to check the result")
         if code.startswith("gex ") and WORKSPACE in code
-    }
-    assert list(commands) == ["extract", "compare", "build-db", "curate"]
-    printed = {name: _gex(command, folder) for name, command in commands.items()}
+    ]
+    assert [_subcommand(code) for code in spans] == [
+        "extract",
+        "compare",
+        "extract",
+        "compare",
+        "build-db",
+        "curate",
+        "compare",
+        "compare",
+    ]
+    in_place = f"give {PDF_BOREHOLE} in place of {AGS_BOREHOLE}, in both commands"
+    assert in_place in _prose_of("How to check the result")
+    chosen = f"--record {AGS_BOREHOLE} --to my-record-{AGS_BOREHOLE}"
+    assert spans[0].endswith(chosen)
+    assert spans[1].endswith(f"my-record-{AGS_BOREHOLE}")
+    commands = [
+        code.replace(f"-{AGS_BOREHOLE}", f"-{record}").replace(
+            f"--record {AGS_BOREHOLE}", f"--record {record}"
+        )
+        for code in spans
+    ]
+    printed = dict(
+        zip(
+            (
+                "chosen",
+                "of the chosen",
+                "extract",
+                "compare",
+                "build-db",
+                "curate",
+                "curated.db",
+                "as_extracted.db",
+            ),
+            (
+                _gex(command, folder, may_be_equal=".db " in command)
+                for command in commands
+            ),
+            strict=True,
+        )
+    )
+    assert (
+        f"  records whose results differ: {record}"
+        in printed["of the chosen"].splitlines()
+        or f"  records only in B: {record}" in printed["of the chosen"].splitlines()
+    )
+    for database in ("curated.db", "as_extracted.db"):
+        assert (
+            f"B (after): {folder / WORKSPACE / 'databases' / database}"
+            in printed[database]
+        )
+        assert "  retired_id:" not in printed[database]
     copy, built = (
         folder / name / "databases" / "as_extracted.db" for name in (BEFORE, WORKSPACE)
     )
@@ -528,7 +589,8 @@ def test_a_form_of_the_page_is_not_read_then_taught_as_the_page_shows(
     assert all(pdf_log.blow_count(text) == count for text, count in cases)
     assert pdf_log.blow_count("S: 3") == 3
 
-    _shown(_block("4. Check the form", "text"), _check_the_result(tmp_path))
+    printed = _check_the_result(tmp_path, PDF_BOREHOLE)
+    _shown(_block("4. Check the form", "text"), printed)
     results = Layout(workspace).spt_results_dir / "pdf" / f"{PDF_BOREHOLE}.json"
     built = Layout(practice_built.workspace).spt_results_dir / "pdf" / results.name
     assert results.read_bytes() == built.read_bytes()
@@ -580,7 +642,7 @@ def test_a_type_of_the_page_is_read_once_listed_as_the_page_shows(
     missing = _not_printed(shown.text, refused.output)
     assert not missing, f"{RECIPE.name}, line {shown.line}: printed {refused.output}"
 
-    printed = _check_the_result(tmp_path)
+    printed = _check_the_result(tmp_path, PDF_BOREHOLE)
     assert "  records only in B: 4" in printed.splitlines()
     _shown(_block("4. Check the type", "text"), printed)
 

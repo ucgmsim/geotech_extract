@@ -516,8 +516,20 @@ while it runs, for hours, a `gex sync run` is refused (rule 8 of
 check: never hand them over. A build that numbers with the shared registry
 gives its ids for good.
 
-1. Extract the stage again: `gex extract my-workspace --only spt`. After a
-   change of the code, nothing asks you to: do it yourself.
+1. Extract the stage again. After a change of the code, nothing asks you
+   to: do it yourself. First the records that you meant to change, alone,
+   into a folder of their own. On the real data this takes minutes, where
+   the whole stage takes much longer. For the AGS example it is record 3:
+   `gex extract my-workspace --only spt --record 3 --to my-record-3`. For
+   the PDF example and the type, give 4 in place of 3, in both commands.
+   Then compare them with the workspace's results, which are still those
+   from before your change, the workspace first:
+   `gex compare my-workspace my-record-3`. Only the files and rows of the
+   chosen records are compared: they must have changed as you meant. If
+   not, fix your change, and extract the records alone again. The README
+   says more in
+   [Trying a change on a few records](../../README.md#trying-a-change-on-a-few-records).
+   Then the whole stage: `gex extract my-workspace --only spt`.
 2. Compare the results with the copy, the copy first:
    `gex compare my-workspace-before my-workspace`. The README says what
    each line means, in
@@ -529,11 +541,18 @@ gives its ids for good.
    it must be the number that the build before your change printed (0 on
    the practice workspace), which is the number of rows of the table
    `retired_id` in `my-workspace-before/databases/as_extracted.db`.
-4. Compare `curated.db`, then `as_extracted.db`, with the copy, with the
-   script compare_databases.py of [step 8 of the column
-   recipe](add-a-column-name-or-layout.md#8-check-the-sheet-its-columns-and-that-nothing-else-changed).
-   `retired_id` must have no row only after. Compare the reports with
-   diff -rq.
+4. Compare each database with the copy, the copy first:
+   `gex compare my-workspace-before/databases/curated.db my-workspace/databases/curated.db`,
+   then
+   `gex compare my-workspace-before/databases/as_extracted.db my-workspace/databases/as_extracted.db`.
+   [Step 8 of the column
+   recipe](add-a-column-name-or-layout.md#8-check-the-sheet-its-columns-and-that-nothing-else-changed)
+   says what the lines mean. Only the rows of the records you meant to
+   change may differ, and after a change of a setting, the row of
+   `build_info`, whose settings hold it. No line may begin `retired_id:`:
+   such a line names tests that your change took out of the databases.
+   Then compare the reports:
+   `diff -rq my-workspace-before/reports my-workspace/reports`.
 
 **What must not change:** every record that you did not mean to change:
 its result file, its rows of the reports of `results/spt/`, and its rows
