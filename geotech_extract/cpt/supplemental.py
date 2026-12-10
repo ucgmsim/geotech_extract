@@ -537,6 +537,24 @@ def reason_of(text: str, under_its_label: bool) -> tuple[str, str] | None:
     return first, ""
 
 
+class _Labelled(NamedTuple):
+    """A label of a grid, as :class:`_Reader` keeps it.
+
+    Attributes
+    ----------
+    label : Label
+        What the label says.
+    written : str
+        The label as it is written, with the white space as single spaces.
+    carried : str or None
+        The value written in the same cell after the label, if any.
+    """
+
+    label: Label
+    written: str
+    carried: str | None
+
+
 class _Reader:
     """The reading of one grid: its labels, their values, and what is left.
 
@@ -608,7 +626,7 @@ class _Reader:
         self.unread: list[Unread] = []
         # The cells that are a label, hold one with its value, or were read
         # as the value of one.
-        self.labelled: dict[tuple[int, int], tuple[Label, str, str | None]] = {}
+        self.labelled: dict[tuple[int, int], _Labelled] = {}
         self.used: set[tuple[int, int]] = set()
         self.reported: set[tuple[int, int]] = set()
         # Where each label of an origin stands.
@@ -664,12 +682,17 @@ class _Reader:
                 listed = labels.as_listed(text)
                 label = labels.LABELS.get(listed)
                 if label is not None:
-                    self.labelled[(row, column)] = (label, text, None)
+                    self.labelled[(row, column)] = _Labelled(label, text, None)
                     continue
                 carried = _label_with_its_value(text)
                 if carried is not None:
-                    # A label closed by its colon alone is the label.
-                    self.labelled[(row, column)] = (*carried[:2], carried[2] or None)
+                    label, written, value = carried
+                    # A label closed by its colon alone is the label, with no
+                    # value.
+                    if value == "":
+                        self.labelled[(row, column)] = _Labelled(label, written, None)
+                    else:
+                        self.labelled[(row, column)] = _Labelled(label, written, value)
                     continue
                 if (
                     len(text) <= _LONGEST_REPORTED
@@ -717,7 +740,9 @@ class _Reader:
             label = labels.WITHOUT_SPACES.get(together[:at].lower())
             if label is not None and label.quantity in _NUMBERS:
                 value = together[at + 1 :] or None
-                self.labelled[(row, filled[0][0])] = (label, together[:at], value)
+                self.labelled[(row, filled[0][0])] = _Labelled(
+                    label, together[:at], value
+                )
                 self.used.update((row, column) for column, _ in filled)
             return
 
@@ -915,7 +940,7 @@ class _Reader:
             belong to (:meth:`_origin_of`).
         """
         self.used.add(place)
-        self.origins.setdefault(labels.as_listed(self.labelled[place][1]), place)
+        self.origins.setdefault(labels.as_listed(self.labelled[place].written), place)
         self.used.update((row, column) for row, column, _ in self._at(place, label))
 
     def _origin_of(
@@ -957,10 +982,10 @@ class _Reader:
             kind = _kind_of_an_origin(text)
             self.used.add(at)
             if kind is None:
-                self._report(text, self.labelled[place][1], *at)
+                self._report(text, self.labelled[place].written, *at)
             return kind, text
         understood = []
-        for row, column, other in self._at(place, self.labelled[place][0]):
+        for row, column, other in self._at(place, self.labelled[place].label):
             if isinstance(other, str) and (row, column) not in self.labelled:
                 text = " ".join(other.split())
                 kind = _kind_of_an_origin(text)
