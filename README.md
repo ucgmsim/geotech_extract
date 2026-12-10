@@ -19,6 +19,7 @@ is one supported data source, and a plain folder of files is another.
   trace, boreholes from AGS files, boreholes from PDF logs, velocity
   profiles, dilatometer tests; then the statements of each step.
 - [Keeping a mirror of NZGD](#keeping-a-mirror-of-nzgd): the sync.
+  - [How the sync stands: `gex sync status`](#how-the-sync-stands-gex-sync-status)
   - [Checking held files against NZGD's file store](#checking-held-files-against-nzgds-file-store)
 - [The databases](#the-databases): the files of a build, and which to use.
   - [Ids](#ids)
@@ -967,7 +968,8 @@ are made by the first run:
 ```
 
 The source's folder must be the own of the account that runs the sync, and
-writable by it alone. Every `gex sync` command first refuses, in one line
+writable by it alone. Every `gex sync` command but `gex sync status` (which
+only reads) first refuses, in one line
 and before it takes the lock, a `<root>/nzgd/` (or its `state/`,
 `state/runs/`, `mirror/`, `archive/` or `staging/`) that another account
 owns or that its group or others can write; the line names the folder, its
@@ -981,8 +983,8 @@ command makes is writable by the caller alone and readable by its group
 only (a umask of 027: folders 750, files 640), since the mirrored reports
 hold personal data.
 
-Any `gex sync` command of this version, a refused one and `--abandon`
-among them, first brings a store an earlier version wrote (schema version
+Any `gex sync` command of this version but `gex sync status`, a refused one
+and `--abandon` among them, first brings a store an earlier version wrote (schema version
 1) to the version this one reads (2), which an earlier version of gex can no
 longer open: one way. Copy `state/sync.sqlite` aside before the first
 command of a new version if you may go back. A refusal says that no run
@@ -1161,7 +1163,8 @@ next run keeps the configured ones), and `--plan-only` is refused for it.
 The API key is needed only until the apply: a run stopped in its apply or
 its catalog is taken up without it, and asks nothing. At the start of
 every call but a plan-only one, `staging/` is emptied of all but the
-files the run has fetched and noted.
+files the run has fetched and noted. `gex sync status` (below) says where a
+run stopped and why, and what the next `gex sync run` will do with it.
 
 A run whose plan no longer fits the folder (stopped by a plan the apply
 would refuse, say) can be given up before its apply:
@@ -1197,6 +1200,151 @@ the sync's `state/` the folder of the lock's holders (`lock.holders/`,
 its own note removed) and, from its read of the store, `sync.sqlite-wal`
 and `sync.sqlite-shm`; it writes nothing else there, but that `gex extract`
 makes `state/` and its `lock` where they are not there.
+
+### How the sync stands: `gex sync status`
+
+```bash
+gex sync status my-workspace          # lines for a person
+gex sync status my-workspace --json   # one JSON object, for a program
+```
+
+`gex sync status` says how the sync stands: the last run, its phase,
+whether it ended, stopped or was interrupted and why, what the next
+`gex sync run` will do with it, where its report, plan and log are, and the
+configured `types` beside those of the last run that ended as done, with
+the records listed of each. It asks NZGD nothing, needs no key, takes no
+lock and writes nothing: it opens the store read-only, and is refused, in
+one line, by a store of another schema version, which it does not bring on.
+So an account that may read the source's folder but not write in it can
+give it, and it does not refuse a folder another account owns, as the other
+`gex sync` commands do. While a `gex sync` command holds the source's lock
+alone, it says so at once, naming the command, and does not read the store,
+which that command is writing. One case it cannot read: a command cut off
+in the middle of a write (a kill, a power cut) can leave changes in a log
+beside the store (`state/sync.sqlite-wal`) that SQLite reads only by
+writing in `state/`. Where the caller may write there, SQLite brings its
+index of the log, `state/sync.sqlite-shm`, up to date, as any reader of
+the store does, and leaves the store and the log as they are; where the
+caller may not, status is refused in one line that names the folder's
+owner, and the next `gex sync run`, run by that owner, takes the log in.
+
+For a run that stopped at its plan, say, it prints:
+
+```text
+Data folder: /srv/geotech_data/nzgd
+State: run 20261201T102030Z-3 stopped, and waits for a person: the next run cannot get past its stop by itself.
+Run: 20261201T102030Z-3, begun 2026-12-01T10:20:30Z, at phase plan.
+Why: SyncStop: run 20261201T102030Z-3 stops at its plan, which trips 1 safeguard: no record of type SPC is listed; the report gives the rest.
+Types: configured now DMT, RC, SPC; the last run that ended as done, 20261130T020000Z-2, kept DMT, RC, SCP.
+  Configured now but not kept by that run: SPC. Kept by that run but not configured now: SCP.
+  Records listed of each type: by run 20261201T102030Z-3, DMT 76, RC 30650, SPC 0; by run 20261130T020000Z-2, DMT 76, RC 30650, SCP 46102.
+  A type with no record listed is almost always a typo in types, in config.toml.
+Next: the next gex sync run takes run 20261201T102030Z-3 up at its phase plan, if it is given before 2026-12-02T10:20:30Z (24 hours after the run began) and the configured types stay as they are; else it ends the run and begins a new one.
+Report: /srv/geotech_data/nzgd/state/runs/20261201T102030Z-3/report.txt
+Plan: /srv/geotech_data/nzgd/state/runs/20261201T102030Z-3/plan.tsv
+Log: /srv/geotech_data/nzgd/state/runs/20261201T102030Z-3/run.log
+Read: docs/tasks/recover-a-stopped-sync.md
+```
+
+`Why:` gives the first sentence of the stop only: the report gives the
+rest, with the options that would carry the plan out or end the run, and
+what each does. The state is one of:
+
+- `no_run_yet`: the store is not there; the first run makes it.
+- `working`: a `gex sync` command holds the source's lock alone now
+  (`held_by` names it). A reader, such as `gex extract`, holds it shared
+  and is not counted.
+- `done`, `planned`: the last run ended as done, or as planned (it made its
+  plan and changed nothing).
+- `ended_stopped`: the last run was ended as stopped: abandoned (by hand,
+  or by the next run, 24 hours after it began), or its listing in doubt.
+- `waits_for_a_person`: a run has not ended, and its last stop is one the
+  next run cannot get past by itself; or an adoption begun by an earlier
+  version of the package has not ended, and no run can go on until it is.
+- `next_run_takes_it_up`: a run has not ended, and the next run gets past
+  its last stop by itself.
+- `half_applied`: a run has not ended and is at its apply or its catalog:
+  its plan is half carried out, `gex index` and `gex extract` are refused
+  until it is finished, and the next `gex sync run` finishes it, with no
+  key.
+
+A stop the next run gets past by itself is Ctrl-C, a signal (a terminal
+closed, the machine shut down), no answer from the network, ten failures
+in a row (the next call passes that record by), or NZGD's request to slow
+down (the next run waits out what NZGD asked, an hour at most); so is a run
+cut off with no word (a crash, a kill), and one a person ended by hand.
+Every other stop waits for a person: a safeguard of the plan, the key
+refused, an answer the sync was not built for, a listing in doubt, a name
+that cannot be stored, a plan the apply refuses, the store, or an error of
+any other kind. `needs_a_person` is false for `no_run_yet`, `working`,
+`done` and `planned`, and follows the last stop for the other states.
+
+What the next `gex sync run` will do (`next_action`) is one of:
+
+- `begin_a_new_run`: nothing is unfinished; it begins a new run, which
+  lists NZGD from the start.
+- `take_it_up`: it goes on with the unfinished run where it stopped. A run
+  before its fetch is taken up only within 24 hours of its start and under
+  the types it began with (`run.take_up_until` says until when); from its
+  fetch on, whatever its age and the types configured.
+- `end_it_and_begin_a_new_run`: the unfinished run, before its fetch, began
+  24 hours ago or more, or kept other types than those configured now: it
+  is ended as stopped and a new run begun.
+- `finish_it`: it finishes the half-applied run.
+- `wait`: a command works now; ask again once it has ended.
+- `none`: an adoption begun by an earlier version has not ended, and every
+  `gex sync run` is refused until that version finishes it.
+
+The keys of the JSON are all there in every state, `null` where one does
+not apply; a key with a dot is a key of the object named before the dot.
+`format` changes when a key is taken away or changes its meaning, not when
+one is added.
+
+| Key | Value |
+|---|---|
+| `format` | The version of these keys: 1. |
+| `data_folder` | The source's folder, `<root>/nzgd`. |
+| `state` | One of the states above. |
+| `needs_a_person` | `true` if a person must look before the next run can get on. |
+| `working_now` | `true` if a `gex sync` command holds the source's lock alone now. |
+| `held_by` | The commands that hold it, each with its process and since when (a list, maybe empty); `null` when none does. |
+| `next_action` | What the next `gex sync run` will do, one of those above. |
+| `next` | The same, in words for a person. |
+| `run` | The run of kind `run` that has not ended, else the last that ended; its keys are `null` if there is none, and while the state is `working` (the store is not read then). |
+| `run.name` | Its name, `<start>-<number>`: its folder under `state/runs/`. |
+| `run.kind` | `run`. |
+| `run.phase` | The phase it has reached, or, once it ended, how it ended. |
+| `run.started_at` | When it began, in UTC. |
+| `run.ended_at` | When it ended, in UTC; `null` if it has not. |
+| `run.ended_as` | `done`, `planned` or `stopped`; `null` if it has not ended. |
+| `run.note` | Why it was ended as stopped (`abandoned`, `abandoned by hand`, the listing in doubt). |
+| `run.types` | The types of record it kept. |
+| `run.stopped_by` | The class of its last stop (`SyncStop`, `KeyboardInterrupt`, `FailuresInARow`, ...); `null` if its last call noted no stop. |
+| `run.stop_words` | The words of that stop, whole, as the run printed them. |
+| `run.stopped_at` | When it stopped, in UTC. |
+| `run.take_up_until` | For a run not ended and before its fetch: until when the next run takes it up. |
+| `run.report` | Its `report.txt`, if it is there. |
+| `run.plan` | Its `plan.tsv`, if it is there. |
+| `run.log` | Its `run.log`, if it is there. |
+| `run.listed_of_type` | The records its listing gave of each of its types, once its listing reached its end. |
+| `runs_since_last_done` | How many runs of kind `run` began after the last that ended as done (all of them, if none did); `null` while the state is `working`. |
+| `configured_types` | The `types` of `config.toml`, sorted. |
+| `last_done` | The last run that ended as done; its keys are `null` if there is none, and while the state is `working`. |
+| `last_done.name` | Its name. |
+| `last_done.ended_at` | When it ended, in UTC. |
+| `last_done.types` | The types it kept. |
+| `last_done.listed_of_type` | The records its listing gave of each of its types. |
+| `configured_not_in_last_done` | The configured types that run did not keep; `null` if no run ended as done. |
+| `in_last_done_not_configured` | The types that run kept and that are not configured now; `null` if no run ended as done. |
+| `unfinished_verify` | A `gex sync verify` that has not ended, which no run waits for; its keys are `null` if there is none, and while the state is `working`. |
+| `unfinished_verify.name` | Its name. |
+| `unfinished_verify.started_at` | When it began, in UTC. |
+| `unfinished_verify.types` | The types it checks. |
+
+| Exit status | When |
+|---|---|
+| 0 | The state was read, whatever it is: a run stopped, or one that waits for a person, among them. |
+| 1 | It cannot be read: the configuration, a store of another schema version or not a sync's, a store that cannot be read without writing, or an error of the disk. One line on standard error says why, and nothing is changed. |
 
 ### Checking held files against NZGD's file store
 

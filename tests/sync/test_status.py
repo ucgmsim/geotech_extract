@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 import pwd
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -41,6 +42,7 @@ from tests.sync.fake_api import START, FakeTime
 NOW = START
 """When the last run of each state began."""
 HOUR = 3600.0
+README = Path(__file__).resolve().parents[2] / "README.md"
 runner = CliRunner()
 
 KEYS = (
@@ -960,7 +962,7 @@ def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
     assert _tree(folder) == before
 
 
-# The JSON, and the command.
+# The JSON, the README, and the command.
 
 
 def _in_state(
@@ -1015,6 +1017,21 @@ def test_status_names_no_option_that_carries_out_or_ends_a_run(
     for option in DANGEROUS:
         assert option not in text
         assert option not in found["next"]
+
+
+def test_the_readme_lists_every_key_of_the_json() -> None:
+    text = README.read_text(encoding="utf-8")
+    start = text.index("### How the sync stands: `gex sync status`")
+    end = re.compile(r"^##+ ", flags=re.MULTILINE).search(text, start + 1)
+    assert end is not None
+    section = text[start : end.start()]
+    listed = re.findall(r"^\| `([\w.]+)` \|", section, flags=re.MULTILINE)
+
+    assert listed == list(KEYS)
+    for state in status.STATES:
+        assert f"`{state}`" in section, state
+    for action in status.NEXT_ACTIONS:
+        assert f"`{action}`" in section, action
 
 
 def test_gex_sync_status_exits_0_on_a_read_and_1_on_a_failure(
