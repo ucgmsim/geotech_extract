@@ -606,6 +606,23 @@ def test_a_record_without_a_sounding_gives_what_its_files_state(made: Made) -> N
     assert table.loc[7, "source_files"] == "CPT_7.csv; CPT_7.xls"
 
 
+def test_the_files_of_the_tests_come_before_those_of_the_sheets(made: Made) -> None:
+    """The files of a record: those of its tests, then those of its sheets.
+
+    The sheet of values of record 7 is in a file that comes first in the
+    order of the source; its file is still named after the sounding's.
+    """
+    seven = made.record(7)
+    made.extracted.sounding(seven, "CPT_7.csv", None, trace(DEPTHS))
+    made.extracted.finding(
+        seven, "A_7.xls", "Setup", "groundwater level", 1.1, "measured"
+    )
+
+    table = made.summary()
+
+    assert table.loc[7, "source_files"] == "CPT_7.csv; A_7.xls"
+
+
 def test_a_record_whose_soundings_have_no_depth_has_no_depth(made: Made) -> None:
     """A sounding of a trace without a depth has none: the database allows it."""
     seven = made.record(7)
