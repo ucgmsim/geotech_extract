@@ -3,7 +3,27 @@
 A record has a row if a file of it gave data. What the row holds is taken
 from the columns of the index that say what and where the investigation is;
 the free text of a catalog (its remarks, its descriptions of the location)
-is never read.
+is never read. The registry of ids knows a record by its source, its number
+there and the time the source says it was created (:func:`utc`); a time
+that does not say its offset from UTC stops the load.
+
+Where it sits in a run: ``gex build-db`` calls :func:`load` first of the
+loaders (``assemble.build``), and has the registry number the records. The
+other loaders find the ``record_id`` of each record in the
+:data:`RecordRefs` that it gives (:func:`record_of`). ``gex summary`` reads
+what the index says of a record here too (:func:`listed`,
+:func:`status_of`).
+
+When you would change it: when the record index gains a column that
+``record`` should hold, or the source writes a time, a day or a state in
+another form. Why a record is known as it is: docs/methods/the-ids.md,
+rule 3.
+
+Be careful: what the registry knows a record by (``RecordRef.known_by``)
+gives every record its id. A record has no fingerprint, so a change of
+what it is known by retires the id of every record and gives new ones
+(docs/methods/the-ids.md, "What it cannot do"). ``tests/db/test_records.py``
+holds that the free text of the catalog never enters.
 """
 
 import math

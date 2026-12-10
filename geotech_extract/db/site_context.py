@@ -5,6 +5,21 @@ in a boundary never changes the database of the tests. It holds, for each
 record that the as-extracted database of the same build holds, the names
 of its place and the value of each model at it, as the record index gives
 them, and for each model the raster file its values were sampled from.
+
+Where it sits in a run: ``gex build-db`` calls :func:`build` (through
+:func:`geotech_extract.pipeline.build_databases`) after ``assemble.build``,
+with the records that the as-extracted database holds. It reads the record
+index only: ``gex index`` sampled the values from the rasters, and here
+each raster is only hashed (``model.raster_sha256``). ``gex combine`` and
+``gex vs30`` read the database it makes.
+
+When you would change it: when the record index gains a place name or a
+model; both are declared in ``db/shape.py`` (``PLACE_COLUMNS``,
+``MODELS``).
+
+Be careful: ``NOT_NAMED`` must be the word that ``context/location.py``
+writes where no boundary names a place (``UNCLASSIFIED``);
+``tests/db/test_site_context.py`` checks it.
 """
 
 import math

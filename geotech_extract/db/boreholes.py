@@ -5,6 +5,22 @@ gives) is one reading of a borehole: a row of ``borehole`` with its tests
 and the layers of its log. Each test gets the one count a reader can use
 and where it was refused (:func:`geotech_extract.borehole.counts.reconcile`),
 beside what its file writes.
+
+Where it sits in a run: ``gex build-db`` calls :func:`load` after the
+soundings (``assemble.build``), and gives what it returns (:class:`Loaded`)
+to ``findings.load_borehole``. It reads the stage's results with
+``results.read`` and has the registry number each reading.
+
+When you would change it: when the borehole stage writes a new part of a
+borehole. How the count of a test is reconciled is not decided here, but
+in ``borehole/counts.py``.
+
+Be careful: a reading is known by its record and the kind of its file (AGS
+or PDF), not by the file's name, and has no fingerprint: a change of that
+key retires the id of every borehole (docs/methods/the-ids.md, rule 4 and
+"What it cannot do"). The tests and the layers are numbered by their place
+in order of depth. Of the stage, this file may import only
+``borehole.counts`` and ``borehole.results`` (``tests/db/test_layers.py``).
 """
 
 import sqlite3

@@ -11,6 +11,23 @@ database that holds every reading as extracted, a sounding is linked to the
 findings of its own sheet that hold its values, a borehole reading to the
 water reading that was adopted and to its own efficiency, and a dilatometer
 test to the findings that fill its columns.
+
+Where it sits in a run: ``gex build-db`` calls :func:`load_cpt`, then
+:func:`load_borehole`, then :func:`load_dilatometer`, last of the loaders
+(``assemble.build``). Curation uses its rule again: ``curate/write.py``
+links a value that a sounding was given from another sheet by
+:func:`column_of` and :func:`is_the_value_of`, and ``curate/picture.py``
+finds the labels of a sheet's values with them.
+
+When you would change it: when a stage writes a new kind of finding, or a
+test gets a new column that a finding fills.
+
+Be careful: the findings are numbered (``finding_id``) in the order in
+which they are loaded, so keep the order of the three loads. A value of a
+sounding is linked to the first finding of its sheet that holds it, and
+``curate/write.py`` follows the same rule. Of the stages, this file may
+import only ``borehole.results`` and ``cpt.supplemental_labels``
+(``tests/db/test_layers.py``).
 """
 
 import itertools

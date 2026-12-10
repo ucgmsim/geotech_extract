@@ -5,6 +5,21 @@ depth, the readings A, B and C and the corrected pressures, as the stage
 gives them. The values a file gives beside a test (the water level, the
 depth of a collapse, the predrill depth) are findings, and fill the columns
 of the test when they are loaded (:mod:`geotech_extract.db.findings`).
+
+Where it sits in a run: ``gex build-db`` calls :func:`load` after the
+velocity profiles (``assemble.build``); ``findings.load_dilatometer`` then
+fills the columns of each test from its findings. Before a database is
+begun, ``db/assemble.py`` refuses a file of the stage that lacks a column of
+``OF_A_TEST`` or ``OF_A_READING`` (an earlier version of the stage wrote
+it).
+
+When you would change it: when the dilatometer stage writes a new column of
+a test or of a reading.
+
+Be careful: a test is known by its record and its file, sheet, name and
+push, and carried across a rename by a SHA-256 of its readings
+(docs/methods/the-ids.md, rules 4 and 5). A change of either changes which
+id a test keeps; ``tests/db/test_dilatometers.py`` pins both.
 """
 
 import hashlib

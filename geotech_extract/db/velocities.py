@@ -1,4 +1,26 @@
-"""Load the velocity profiles of the velocity stage into a database of the new shape."""
+"""Load the velocity profiles of the velocity stage into a database of the new shape.
+
+Each column of velocities that the stage accepted (its ``decision`` is
+``accepted``) is one profile: a row of ``velocity_profile``, with its
+readings in ``velocity_reading`` in the order of the stage's file. A profile
+of a sheet is known by its file, sheet, column number and header row; one
+of an AGS file by its file, group of readings, location and test.
+
+Where it sits in a run: ``gex build-db`` calls :func:`load` after the
+boreholes (``assemble.build``). Before a database is begun,
+``db/assemble.py`` refuses a file of the stage that lacks a column of
+``OF_A_PROFILE`` or ``OF_A_READING`` (an earlier version of the stage wrote
+it).
+
+When you would change it: when the velocity stage writes a new column of a
+profile or of a reading.
+
+Be careful: an earlier build gave the ids of the profiles of a sheet by
+``_OF_A_SHEET``, so those keys must stay as they are. A profile is carried
+across a rename by a SHA-256 of its readings (docs/methods/the-ids.md,
+rules 4 and 5). The tests of this file are in ``tests/db/test_records.py``;
+one of them holds that a profile of a sheet keeps its key.
+"""
 
 import hashlib
 import sqlite3

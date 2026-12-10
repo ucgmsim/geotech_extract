@@ -4,6 +4,25 @@ Each sheet (or file without sheets) that gave a trace is one reading of a
 sounding: a row of ``cpt`` with its readings, how the trace was read, and
 the values its own sheet gives beside it. A sheet that gave only values is
 no sounding; its values are findings (:mod:`geotech_extract.db.findings`).
+
+Where it sits in a run: ``gex build-db`` calls :func:`load` after
+``records.load`` (``assemble.build``). It reads the stage's traces (one
+file a record), its report of the sheets and its file of the values of
+each sheet, and has the registry number every trace at once, so that a
+trace under a new file name is told from one that stands beside its copy.
+Curation, the Vs30 step and ``db/findings.py`` call :func:`as_stored` to
+meet a sheet's name as the trace extraction stores it.
+
+When you would change it: when the CPT stage writes a new column of a
+trace, of the report of the sheets, or of the values of a sheet.
+
+Be careful: a trace is known by its record, its file and its sheet as
+stored (a hyphen is an underscore), and carried across a rename by
+:func:`fingerprint` (docs/methods/the-ids.md, rules 4 and 5). A change of
+either changes which id a trace keeps. ``tests/db/test_soundings.py`` pins
+what the fingerprint is of, and that a sheet named with a hyphen meets its
+values. A note of where a trace is from that :func:`_origin` does not know
+stops the load.
 """
 
 import hashlib
