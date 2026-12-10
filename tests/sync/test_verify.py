@@ -788,7 +788,7 @@ def test_abandon_beside_records_or_replace_uploads_is_refused(
 def test_the_trace_of_a_trial_verify_left_under_other_types(
     tmp_path: Path,
 ) -> None:
-    # The reviewer's verify_stuck.py: CPT records 1 to 4 and BH records 5
+    # A reviewer's case: CPT records 1 to 4 and BH records 5
     # and 6, all held. A trial verify of CPT is given one record; forty days
     # later a workspace of BH gives gex sync verify.
     site = _site(tmp_path)
@@ -1600,7 +1600,7 @@ def test_a_new_pass_can_be_stopped_once_again_by_the_same_record(
     assert [phase for _, _, phase, _ in site.runs()] == [model.DONE, model.DONE]
 
 
-# What the report and the line count (the review's M1, M4, M5 and M8).
+# What the report and the line count (found by a review).
 
 
 def _killed_at_event(
@@ -1640,7 +1640,7 @@ def test_a_file_not_had_twice_is_counted_once(tmp_path: Path) -> None:
 def test_a_file_given_up_in_an_outage_then_found_the_same_is_counted_once(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The review's sync-data 6: the file store does not answer ten times in a
+    # A case found by a review: the file store does not answer ten times in a
     # row. The first file is given up after five (no blob), the second meets
     # the tenth (the stop); the next call finds both the same.
     site = _site(tmp_path)
@@ -1858,6 +1858,6 @@ def test_the_report_of_50000_events_is_read_in_little_memory(tmp_path: Path) -> 
     flat = _flat(text)
     assert "Events (2):" in text
     assert "and 16666 events of kind 'record checked', counted and not listed" in flat
-    # Read whole, the 50,000 events held some 36 MB (the review's measure).
+    # Read whole, the 50,000 events held some 36 MB (measured in a review).
     assert counted_peak < 100_000, counted_peak
     assert report_peak < 500_000, report_peak

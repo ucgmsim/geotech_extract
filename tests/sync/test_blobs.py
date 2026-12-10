@@ -551,7 +551,7 @@ def _another(etag: str, start: int, body: bytes) -> dict[str, str]:
 
 
 def test_a_206_of_another_etag_begins_again_from_nothing(part: Path) -> None:
-    # The review's reproduction: a server that does not honour If-Match, a
+    # A case found by a review: a server that does not honour If-Match, a
     # blob of the same length and no MD5 (a PDF).
     time, files = _made(md5=False)
     files.cut(1, CUT)
@@ -1568,7 +1568,7 @@ def test_the_made_up_files_route_gives_each_files_link(store: Store) -> None:
         make_api(nzgd, store, time).files(RECORD + 1)
 
 
-# A link on the API's own host (the security review's M1).
+# A link on the API's own host (found by a security review).
 
 
 @pytest.mark.parametrize(
@@ -1612,7 +1612,7 @@ def test_a_renewed_link_on_the_api_s_own_host_is_not_asked(
     assert len(files.requests) == 1
 
 
-# The disk of staging (the security review's M3).
+# The disk of staging (found by a security review).
 
 BIG = 10**18
 """An announced length no disk has free."""
@@ -1666,7 +1666,7 @@ def test_a_body_is_never_written_past_its_announced_length(part: Path) -> None:
     assert part.read_bytes() == CONTENT[:10]
 
 
-# Numbers of more than 20 digits in a header (the security review's L4).
+# Numbers of more than 20 digits in a header (found by a security review).
 
 
 @pytest.mark.parametrize("method", METHODS)

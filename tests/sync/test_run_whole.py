@@ -1329,9 +1329,9 @@ def _refused_events(site: Site, run_id: int) -> list[tuple[int | None, str]]:
 def test_a_missing_record_refused_while_the_key_is_accepted_is_kept_and_stops_no_run(
     tmp_path: Path,
 ) -> None:
-    # The review's sync-data 4 and fix round 1 (R1): record 2 leaves the
-    # listing and answers 403 when asked for directly, while the key lists and
-    # counts. It is its own kind: kept, named, and no stop.
+    # A case found by a review: record 2 leaves the listing and answers 403
+    # when asked for directly, while the key lists and counts. It is its own
+    # kind: kept, named, and no stop.
     site = _site(tmp_path)
     _first_listing(site)
     site.run()
@@ -1641,8 +1641,8 @@ def _files_asked(site: Site) -> tuple[int, int]:
 def test_a_staging_the_caller_cannot_write_in_stops_a_run_before_a_file_is_asked_for(
     tmp_path: Path,
 ) -> None:
-    # Fix round 1 (M-1): the folders are looked at before the first file of
-    # the plan is fetched, not only once the whole plan is downloaded.
+    # The folders are looked at before the first file of the plan is
+    # fetched, not only once the whole plan is downloaded.
     site = _site(tmp_path)
     _first_listing(site)
     site.layout.create()
@@ -1823,7 +1823,7 @@ def test_no_key_and_no_store_is_refused_before_anything_is_made(
     assert site.nzgd.requests == []
 
 
-# The end of a run, and its report while it carries its plan out (M1, M2).
+# The end of a run, and its report while it carries its plan out.
 
 
 def _killed_after(patch: pytest.MonkeyPatch, owner: object, name: str) -> None:
@@ -1940,7 +1940,7 @@ def test_a_run_carrying_out_its_plan_has_a_report_that_says_so(
     assert "Nothing in the mirror was changed" not in report
 
 
-# What no other test pins (M9).
+# What no other test pins.
 
 
 def _at_catalog(site: Site) -> None:
@@ -2054,7 +2054,7 @@ def test_a_run_at_its_plan_24_hours_old_is_ended_and_a_new_one_lists_again(
     assert site.kinds(2)[0] == take_up.EVENT_ABANDONED
 
 
-# A record broken for good stops a run once (the ruling on task 9's review).
+# A record broken for good stops a run once.
 
 
 def _eight_to_fetch(site: Site) -> Breaking:
@@ -2226,7 +2226,7 @@ def test_two_records_broken_for_good_end_a_run_in_three_calls(tmp_path: Path) ->
 def test_a_stop_not_of_failures_in_a_row_stops_every_run_call_and_passes_none_by(
     tmp_path: Path, how: str, words: str, per_call: int
 ) -> None:
-    # The reviewer's slow_down.py: the API answers 429 to every request for
+    # A reviewer's case: the API answers 429 to every request for
     # links (or the request cannot be sent). Each call asks for record 1
     # alone, and stops with the client's own words; no record is passed by,
     # and the run never ends as done with nothing fetched.
@@ -2314,13 +2314,13 @@ def test_a_new_run_can_be_stopped_once_again_by_the_same_record(
     assert site.known(5, 51).status == model.TO_FETCH
 
 
-# A record's fields are changed as the comparison says (the branch review's M-1).
+# A record's fields are changed as the comparison says (found by a review).
 
 
 def test_a_field_changed_only_as_json_is_written_once_and_planned_no_more(
     tmp_path: Path,
 ) -> None:
-    # The reviewer's seams.py: ProjectId 7 becomes 7.0, equal in Python, other
+    # A reviewer's case: ProjectId 7 becomes 7.0, equal in Python, other
     # as JSON. The comparison marks it; the run must write it, so that the
     # next comparison plans nothing for it.
     site = _site(tmp_path)
@@ -2462,7 +2462,7 @@ def test_times_written_another_way_plan_nothing_and_the_listed_text_is_kept(
     assert site.actions() == []
 
 
-# What a run's report says while it lists and plans (the branch review's M-2).
+# What a run's report says while it lists and plans (found by a review).
 
 
 def _report_when(

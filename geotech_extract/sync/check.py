@@ -72,7 +72,9 @@ _log = logging.getLogger(__name__)
 SAME = "the same"
 """The verdict on a copy of its blob's length and, where the blob gives one, MD5."""
 UPLOAD = "upload as it was"
-"""The verdict on a PDF of the listed size and another length than its blob (P1)."""
+"""The verdict on a PDF of the listed size and another length than its blob.
+
+Section 5 of ``docs/how-the-sync-works.md`` says why such a copy is kept."""
 DIFFERS = "differs"
 """The verdict on any other copy: it is not the file the source serves."""
 

@@ -54,7 +54,7 @@ NO_COPY: dict[str, Any] = {
     "held_modified_at": None,
     "checked_at": None,
 }
-"""The columns of a row without a copy, as the brief names them."""
+"""The columns of a row without a copy, each empty."""
 CHANGED = {"size": 5555, "last_modified_on": "2026-11-30T01:02:03.4"}
 """A listed file's size and time changed at the source."""
 
@@ -832,7 +832,7 @@ def test_the_files_of_a_record_that_answered_are_as_they_were() -> None:
     assert got == (known, [held, never])
 
 
-# Cases the plan names.
+# Cases that a source can give over several runs.
 
 
 def test_a_file_changed_at_the_source_fetched_and_not_fetched() -> None:

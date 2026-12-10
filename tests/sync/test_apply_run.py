@@ -1189,7 +1189,7 @@ def test_a_stop_of_no_record_before_apply_goes_up_as_it_is(source: Source) -> No
         source.apply()
 
 
-# The folders every move needs, looked at before APPLY (the review's sync-engine 2).
+# The folders every move needs, looked at before APPLY (found by a review).
 
 needs_permissions = pytest.mark.skipif(
     os.geteuid() == 0, reason="root writes whatever the permissions say"

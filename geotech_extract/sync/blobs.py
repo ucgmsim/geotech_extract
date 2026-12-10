@@ -108,25 +108,25 @@ from geotech_extract.sync.transport import (
 _log = logging.getLogger(__name__)
 
 _MOST_REFUSALS = 3
-"""The third 403 in one call gives its file up. Why: set by hand in the
-design of the sync (December 2026); no study is recorded."""
+"""The third 403 in one call gives its file up. Why: set by hand when the
+sync was designed (December 2026); no study is recorded."""
 _MOST_MD5_DIFFERENCES = 2
 """In one download, the second MD5 that differs gives its file up. Why: set
-by hand in the design of the sync (December 2026); no study is recorded."""
+by hand when the sync was designed (December 2026); no study is recorded."""
 _MOST_TRIES = 5
 """The fifth failure in a row in one call gives its file up. Why: set by
-hand in the design of the sync (December 2026); no study is recorded."""
+hand when the sync was designed (December 2026); no study is recorded."""
 _MOST_CHANGES = 2
 """In one download, the second change of the blob gives its file up. Why:
-set by hand in the design of the sync (December 2026); no study is
+set by hand when the sync was designed (December 2026); no study is
 recorded."""
 _API_HOST = urlsplit(BASE_URL).hostname or ""
 """The host of NZGD's API. A link to a blob must not name it: only the API's
 client asks that host, and its limiter counts every request there."""
 _RESERVE = 2**30
 """How many bytes the disk of staging must keep free, at least, after a
-blob: 1 GiB. Why: set by hand in the design of the sync (December 2026); no
-study is recorded."""
+blob: 1 GiB. Why: set by hand when the sync was designed (December 2026);
+no study is recorded."""
 
 
 class BlobError(RuntimeError):
@@ -445,7 +445,7 @@ class Blobs:
         transport: Transport,
         *,
         sleep: Callable[[float], None] = time.sleep,
-        # 300 s. Why: set by hand in the design of the sync (December 2026);
+        # 300 s. Why: set by hand when the sync was designed (December 2026);
         # no study is recorded.
         timeout: float = 300.0,
     ) -> None:

@@ -1106,7 +1106,7 @@ def test_nothing_written_or_logged_holds_a_link(  # [link]
     site.store = Store(site.layout.store)
 
 
-# A link on the API's own host (the security review's M1).
+# A link on the API's own host (found by a security review).
 
 
 class _OnTheApiHost:
@@ -1143,7 +1143,7 @@ def test_a_link_on_the_api_s_host_is_not_asked_and_the_file_not_fetched(
     assert site.staging() == {"5/b.xls": content(2)}
 
 
-# A record's folder in staging is not left empty (the branch review's M-7).
+# A record's folder in staging is not left empty (found by a review).
 
 
 @pytest.mark.parametrize("passed_by", [False, True])

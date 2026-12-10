@@ -854,8 +854,8 @@ def test_a_miss_is_noted_and_read(tmp_path: Path) -> None:
 
 
 def test_a_miss_and_its_event_are_noted_together_or_not_at_all(tmp_path: Path) -> None:
-    # Fix round 1 (R1): a record refused is told from one that answers by its
-    # event, so the two must never be kept apart (a stop between them).
+    # A record refused is told from one that answers by its event, so the
+    # two must never be kept apart (a stop between them).
     with Store(tmp_path / "sync.sqlite") as store:
         run = store.begin_run("run", "1.2.3", NOW, types=TYPES)
 

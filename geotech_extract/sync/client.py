@@ -117,18 +117,18 @@ PAGE_SIZE = 50
 asked for 50, and called it the most that the API gives."""
 MOST_BODY_BYTES = 64 * 2**20
 """The longest body of an answer that the client reads: 64 MB; a longer one
-is an answer not expected. Why: set by hand in the design of the sync
+is an answer not expected. Why: set by hand when the sync was designed
 (December 2026); no study is recorded."""
 
 _RATE_LIMIT_WAIT = 300.0
 """How long to wait after a 429, in seconds, unless ``Retry-After`` says
 longer: 300. Why: the group's earlier downloader waited as long."""
 _MOST_RATE_LIMITS = 3
-"""The third 429 of one client stops it. Why: set by hand in the design of
-the sync (December 2026); no study is recorded."""
+"""The third 429 of one client stops it. Why: set by hand when the sync was
+designed (December 2026); no study is recorded."""
 _LONGEST_RETRY_AFTER = 3600.0
 """The longest wait that a 429 may ask for, in seconds: 3600, an hour; a
-longer one stops the run. Why: set by hand in the design of the sync
+longer one stops the run. Why: set by hand when the sync was designed
 (December 2026); no study is recorded."""
 _SAFE = "$=,()'"
 """The characters of a parameter's value that are sent as they are."""

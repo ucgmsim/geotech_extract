@@ -494,7 +494,7 @@ def test_a_file_id_a_plan_cannot_hold_is_refused(file_id_text: str) -> None:
     )
 
 
-# A lone surrogate (the review's sync-data 7): JSON may carry half of a
+# A lone surrogate (found by a review): JSON may carry half of a
 # character as an escape (a text cut in the middle of an emoji, say), which
 # json.loads keeps and the store cannot hold. The made-up API writes its answers
 # with json.dumps, which escapes it so.

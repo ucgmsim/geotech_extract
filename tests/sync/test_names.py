@@ -199,7 +199,7 @@ def test_a_name_with_its_id_of_more_than_239_bytes_is_refused() -> None:
 
 
 # A listed name the rule cannot store: the file is stored under its id, in a
-# run's comparison (the security review's L3). The baseline keeps its rule.
+# run's comparison (found by a security review). The baseline keeps its rule.
 
 
 @pytest.mark.parametrize(

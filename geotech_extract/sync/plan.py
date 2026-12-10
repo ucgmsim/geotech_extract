@@ -66,9 +66,9 @@ class Limits:
     A limit of 0 allows none. Each limit can be set under ``[source.sync]``
     in the configuration.
 
-    Where the defaults come from: they were chosen by hand (100 and 20 in
-    the design of the sync, 30 November 2026; 1000 in its first plan,
-    1 December 2026) as numbers meant to be far above what a week of
+    Where the defaults come from: they were chosen by hand (100 and 20 when
+    the sync was designed, 30 November 2026; 1000 when its code was first
+    planned, 1 December 2026) as numbers meant to be far above what a week of
     NZGD's changes brings, and far below a change of the whole source. No
     study is recorded. The first ``gex sync run`` on the real data
     (3 December 2026, New Zealand time) planned less than each of them.
@@ -205,8 +205,8 @@ def findings(
     # The limit 0 is fixed; the configuration cannot set it. Any record with
     # files in the mirror that left the configured types trips it: the plan
     # would take all its files to the archive, and a typo in source.types is
-    # the usual cause. The choice of 0 was set in the design; no study is
-    # recorded.
+    # the usual cause. The choice of 0 was set when the sync was designed; no
+    # study is recorded.
     if left:
         lines.append(
             "records with files in the mirror that left the configured types:"
@@ -219,8 +219,8 @@ def findings(
     )
     # The limit 0 is fixed here too. Any held file lost without a copy trips
     # it: a held file that the plan would take out of the mirror, but that is
-    # not in its folder (compare.HELD_FILE_LOST). The choice of 0 was set in
-    # the design; no study is recorded.
+    # not in its folder (compare.HELD_FILE_LOST). The choice of 0 was set when
+    # the sync was designed; no study is recorded.
     if lost:
         lines.append(
             "held files lost without a copy (not in the mirror and no longer"
@@ -233,8 +233,8 @@ def findings(
         )
     # The disk of the source's folder must have at least twice as many bytes
     # free as the plan fetches, by the sizes that the listing gives (a size
-    # not given counts 0: run.py::_bytes_to_fetch). The factor 2 was set in
-    # the design; no study is recorded.
+    # not given counts 0: run.py::_bytes_to_fetch). The factor 2 was set when
+    # the sync was designed; no study is recorded.
     if free_bytes < 2 * bytes_to_fetch:
         lines.append(
             f"bytes free: {free_bytes}, fewer than the {2 * bytes_to_fetch} the plan"

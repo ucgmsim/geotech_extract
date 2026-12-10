@@ -572,7 +572,7 @@ def _knowing(site: Site, record_ids: range) -> None:
 def test_more_records_missing_than_the_limit_stop_the_run_before_any_is_asked(
     tmp_path: Path, allow_large_plan: bool
 ) -> None:
-    # The reviewer's first probe: an API that counts and lists nothing, and
+    # A reviewer's probe: an API that counts and lists nothing, and
     # a store that knows 1,000 records. With --plan-only the flag changes
     # nothing.
     site = _site(tmp_path, [])
@@ -660,7 +660,7 @@ def test_as_many_records_missing_as_the_limit_are_asked_for(tmp_path: Path) -> N
 def test_missing_records_that_answer_are_kept_and_named_among_the_safeguards(
     tmp_path: Path, allow_large_plan: bool
 ) -> None:
-    # The reviewer's second probe: the known records all still answer. A
+    # A reviewer's probe: the known records all still answer. A
     # plan-only run keeps them and names them; the flag changes nothing.
     site = _site(tmp_path, [record(n, "BH") for n in range(1, 6)])
     for n, body in LISTING_OF_NOTHING.items():
@@ -701,10 +701,10 @@ def test_missing_records_that_answer_are_kept_and_named_among_the_safeguards(
 def test_a_missing_record_refused_while_the_count_answers_is_kept_and_named(
     tmp_path: Path, status: int
 ) -> None:
-    # The review's sync-data 4: one record missing from the listing that the
+    # A case found by a review: one record missing from the listing that the
     # API refuses when asked for directly, while the key lists and counts;
     # beside it one that answers. Each is named apart, and only the one that
-    # answers trips the safeguard of records that answer (fix round 1, R1).
+    # answers trips the safeguard of records that answer.
     site = _site(tmp_path, [record(n, "BH") for n in range(1, 3)])
     for n, body in LISTING_OF_NOTHING.items():
         site.fake.answer(n, 200, body=body)
@@ -790,7 +790,7 @@ def test_the_report_counts_the_listed_records_of_each_configured_type(
 def test_a_name_that_cannot_be_stored_is_planned_under_its_id(
     tmp_path: Path,
 ) -> None:
-    # The security review's L3: it no longer stops every run.
+    # Found by a security review: such a name no longer stops every run.
     site = _site(tmp_path, [record(1, "CPT", files=[file_entry(file_id(1), "???")])])
 
     site.run()

@@ -142,7 +142,7 @@ def test_no_window_of_the_limiter_holds_more_than_the_limit(store: Store) -> Non
 def test_no_302_s_hold_more_than_250_requests_burst_or_not(store: Store) -> None:
     # The margin holds for every request after a burst too, not only the
     # first: the API counts a request when it arrives, our clock when it is
-    # sent (the security review's L2).
+    # sent (found by a security review).
     time = FakeTime()
     limiter = Limiter(store, clock=time.clock, sleep=time.sleep)
     made = []
@@ -697,7 +697,7 @@ def test_a_404_ends_the_row_of_failures(store: Store) -> None:
 def test_a_429_neither_counts_in_the_row_of_failures_nor_ends_it(
     store: Store,
 ) -> None:
-    # The review's sync-data 8: five 503s, a 429, then 503s: the tenth 503
+    # A case found by a review: five 503s, a 429, then 503s: the tenth 503
     # stops, the 429 between them not counted and the row not ended by it.
     fake = FakeNzgd(_records(3))
     for n in range(1, 21):

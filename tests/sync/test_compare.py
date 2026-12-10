@@ -521,9 +521,9 @@ def test_a_held_file_changed_at_the_source_is_archived_and_fetched(
     ]
 
 
-# The forms of LastModifiedOn in the real listing (the round's measurement of 4
-# December): a Z with 7, 6, 5, 4 or 3 fraction digits, +12:00 with 3, 2, 1 or
-# 0; and the reviewer's +13:00 and +00:00. Each family is one instant.
+# The forms of LastModifiedOn in the real listing (measured on 4 December
+# 2026): a Z with 7, 6, 5, 4 or 3 fraction digits, +12:00 with 3, 2, 1 or 0;
+# and +13:00 and +00:00, which a reviewer added. Each family is one instant.
 _ONE_INSTANT = (
     "2024-06-03T00:41:51.2000000Z",
     "2024-06-03T00:41:51.200000Z",

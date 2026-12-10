@@ -410,7 +410,7 @@ def test_a_second_call_finds_nothing_to_do(
     assert (files(layout), manifest(layout)) == before
 
 
-# Actions that depend on one another within a record (review focus 2).
+# Actions that depend on one another within a record.
 
 
 def test_a_file_is_renamed_onto_the_name_of_a_file_archived_first(
@@ -567,7 +567,7 @@ def test_records_go_in_order_and_a_record_archives_before_it_renames(
     ]
 
 
-# Taking up after a stop (review focus 1).
+# Taking up after a stop.
 
 
 def _every_kind(layout: SourceLayout, store: Store, run: Run) -> None:
@@ -2930,7 +2930,7 @@ def test_the_event_of_a_ring_of_a_record_left_whole_is_passed_by(
     assert pending(store, run) == [3]
 
 
-# What the engine would hold back, said before it moves (fix round 0).
+# What the engine would hold back, said before it moves.
 
 
 def _state(layout: SourceLayout, store: Store, run: Run) -> object:
@@ -3092,8 +3092,8 @@ def test_the_engine_refuses_to_say_what_it_would_refuse_to_carry_out(
     )
 
 
-# Fix round 1: every stop for one record's sake names it; a staged file is a
-# regular file; which records have begun.
+# Every stop for one record's sake names it; a staged file is a regular
+# file; which records have begun.
 
 
 def _looks(
@@ -3116,7 +3116,7 @@ def _looks(
 def test_a_record_that_cannot_be_finished_is_named(
     source: tuple[SourceLayout, Store, Run],
 ) -> None:
-    # The reviewer's probe P5: staging/3 can be passed through, not listed.
+    # A reviewer's probe: staging/3 can be passed through, not listed.
     layout, store, run = source
     write(layout, "staging/3/x.pdf", b"new")
     store.set_actions(run.run_id, [fetch(3, "x.pdf", FILE_A)])
@@ -3199,7 +3199,7 @@ def _begun(
 def _probe_p3(
     layout: SourceLayout, store: Store, run: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The reviewer's probe P3: record 3's old copy archived, its fetch moved in, a
+    """A reviewer's probe: record 3's old copy archived, its fetch moved in, a
     ring member set aside with two names, a stop; nothing marked."""
     write(layout, "mirror/3/x.pdf", b"old X")
     write(layout, "staging/3/x.pdf", b"new X")
@@ -3322,11 +3322,11 @@ def test_after_a_stop_the_record_begun_is_named_and_none_once_taken_up(
     assert everything(layout) == STAGED_END
 
 
-# Fix round 2: a record has begun only where the folder proves a move.
+# A record has begun only where the folder proves a move.
 
 
 def _p6(layout: SourceLayout, store: Store, run: Run, case: str) -> None:
-    """The reviewer's probe P6: nothing moved; record 3's staged file lost."""
+    """A reviewer's probe: nothing moved; record 3's staged file lost."""
     same = case == "the new bytes as the old"
     write(layout, "mirror/3/x.pdf", b"same" if same else b"old X")
     write(layout, "staging/3/x.pdf", b"same" if same else b"new X")
